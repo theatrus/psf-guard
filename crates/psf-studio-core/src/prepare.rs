@@ -735,6 +735,19 @@ where
                 registration.matched_stars
             )),
         }
+        if let Some(comet) = &placement.comet {
+            report(&format!(
+                "  {:?} comet placed by the stack made on the stars; nucleus at ({:.1}, {:.1}){}",
+                placement.role,
+                comet.nucleus.0,
+                comet.nucleus.1,
+                if comet.measured {
+                    ", found in the stack's pixels"
+                } else {
+                    ""
+                }
+            ));
+        }
     }
     for (role, fit) in &prepared.backgrounds {
         let model = match &fit.model {
@@ -1544,6 +1557,10 @@ pub fn write_file_sources(
             if stack.stars {
                 record["stars"] = serde_json::Value::Bool(true);
             }
+            // Only a stack made on a comet says so.
+            if stack.comet {
+                record["comet"] = serde_json::Value::Bool(true);
+            }
             Ok(record)
         })
         .collect::<Result<Vec<_>>>()?;
@@ -1577,6 +1594,19 @@ pub struct StackFile {
     /// Whether the file holds the stars of its channel's stack alone
     /// ([`PrepareStack::stars`]).
     pub stars: bool,
+    /// Whether the file is its channel's stack made on a comet: the
+    /// picture's second set of stacks, placed by the channel's stack made
+    /// on the stars ([`Document::follow_comet`]).
+    pub comet: bool,
+}
+
+/// The stack files a person marked as other than a channel's stack, beyond
+/// what the files' names and headers say: stars removed in another program
+/// ([`StackFile::stars`]) and stacks made on a comet ([`StackFile::comet`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FileMarks {
+    pub stars: Vec<PathBuf>,
+    pub comets: Vec<PathBuf>,
 }
 
 /// The one-shot-color stack file a channel stack was split from, as a
@@ -1625,6 +1655,7 @@ impl StackFile {
             path,
             osc: None,
             stars: false,
+            comet: false,
         })
     }
 
@@ -1775,6 +1806,7 @@ pub fn osc_stack_files(path: &Path, split: &OscSplit, folder: &Path) -> Result<V
                     split: split.clone(),
                 }),
                 stars: false,
+                comet: false,
             })
         })
         .collect::<Result<_>>()?;
@@ -1886,11 +1918,11 @@ pub fn picture_files(folder: &Path) -> Option<Vec<PathBuf>> {
     (!files.is_empty()).then_some(files)
 }
 
-/// The files of the stars a picture's sources folder lists as stars in a
-/// file of their own ([`PrepareStack::stars`]), each once: the files of
-/// [`picture_files`] that hold stars rather than stacks. Empty for a
-/// picture with none, and for a picture from a server.
-pub fn picture_stars_files(folder: &Path) -> Vec<PathBuf> {
+/// The files a picture's sources folder marks ([`FileMarks`]), each once:
+/// the files of [`picture_files`] that hold stars rather than stacks, and
+/// those that are stacks made on a comet. Empty for a picture with none,
+/// and for a picture from a server.
+pub fn picture_marks(folder: &Path) -> FileMarks {
     let read = |name: &str| std::fs::read_to_string(folder.join(name)).ok();
     let records: Vec<serde_json::Value> = read(SOURCES_FILE)
         .and_then(|text| serde_json::from_str(&text).ok())
@@ -1898,21 +1930,36 @@ pub fn picture_stars_files(folder: &Path) -> Vec<PathBuf> {
     let paths: BTreeMap<String, PathBuf> = read(PATHS_FILE)
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default();
-    let mut files: Vec<PathBuf> = Vec::new();
-    for record in records.iter().filter(|record| record["stars"] == true) {
-        let file = match serde_json::from_value::<OscOrigin>(record["osc"].clone()) {
-            Ok(origin) => Some(origin.file),
-            Err(_) => record["job_id"]
-                .as_str()
-                .and_then(|job| paths.get(job).cloned()),
-        };
-        if let Some(file) = file
-            && !files.contains(&file)
-        {
-            files.push(file);
+    let marked = |key: &str| {
+        let mut files: Vec<PathBuf> = Vec::new();
+        for record in records.iter().filter(|record| record[key] == true) {
+            let file = match serde_json::from_value::<OscOrigin>(record["osc"].clone()) {
+                Ok(origin) => Some(origin.file),
+                Err(_) => record["job_id"]
+                    .as_str()
+                    .and_then(|job| paths.get(job).cloned()),
+            };
+            if let Some(file) = file
+                && !files.contains(&file)
+            {
+                files.push(file);
+            }
         }
+        files
+    };
+    FileMarks {
+        stars: marked("stars"),
+        comets: marked("comet"),
     }
-    files
+}
+
+/// Whether the stack file at `path` was made on a comet by PSF Guard or
+/// Seiza: its headers record where the comet lies
+/// ([`crate::stacked_comet::STACKED_COMET_CARDS`]). A file that cannot be
+/// read is not.
+pub fn is_comet_stack_file(path: &Path) -> bool {
+    seiza_image_io::read_header(path)
+        .is_ok_and(|header| crate::stacked_comet::StackedComet::from_cards(&header.cards).is_some())
 }
 
 /// What a picture from stack files is called: what the first file shows,
@@ -2854,8 +2901,11 @@ mod tests {
             [false, true]
         );
         assert_eq!(
-            picture_stars_files(&sources),
-            std::slice::from_ref(&stars.path)
+            picture_marks(&sources),
+            FileMarks {
+                stars: vec![stars.path.clone()],
+                comets: Vec::new(),
+            }
         );
         assert_eq!(
             picture_files(&sources),
@@ -4720,6 +4770,7 @@ mod tests {
             label: "M42".to_string(),
             osc: None,
             stars: false,
+            comet: false,
         };
         let folder = tempfile::tempdir().unwrap();
         let sources = folder.path().join("sources");

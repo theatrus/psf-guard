@@ -15,7 +15,10 @@
 use super::Studio;
 use gpui::{Context, PathPromptOptions};
 use psf_studio_core::osc::{OscMode, OscSplit};
-use psf_studio_core::prepare::{default_split_of_file, is_starless_file_name, is_stars_file_name};
+use psf_studio_core::prepare::{
+    default_split_of_file, is_comet_stack_file, is_starless_file_name, is_stars_file_name,
+    FileMarks,
+};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -168,13 +171,15 @@ impl Studio {
     /// stack, which is split into channels the way its filter suggests.
     /// Returns whether the run that prepares them started.
     pub(super) fn open_files(&mut self, files: Vec<PathBuf>) -> bool {
-        self.open_files_as(files, &BTreeMap::new(), &[])
+        self.open_files_as(files, &BTreeMap::new(), &FileMarks::default())
     }
 
     /// [`Self::open_files`], with the one-shot-color stacks among `files`
-    /// that `modes` lists split in the mode it gives, and the files among
-    /// them in `stars` taken as the stars of their channel's stack, as a
-    /// file named for its stars is ([`is_stars_file_name`]).
+    /// that `modes` lists split in the mode it gives, the files among them
+    /// that `marks` lists as stars taken as the stars of their channel's
+    /// stack, as a file named for its stars is ([`is_stars_file_name`]),
+    /// and those it lists as comets taken as stacks made on a comet, as a
+    /// file whose headers record its comet is ([`is_comet_stack_file`]).
     ///
     /// The same files are the same picture, and a one-shot-color stack in
     /// another mode than its filter suggests is another picture: its inputs
@@ -183,7 +188,7 @@ impl Studio {
         &mut self,
         mut files: Vec<PathBuf>,
         modes: &BTreeMap<PathBuf, OscMode>,
-        stars: &[PathBuf],
+        marks: &FileMarks,
     ) -> bool {
         if files.is_empty() {
             return false;
@@ -205,9 +210,13 @@ impl Studio {
                     hash.update(split.key().as_bytes());
                     hash.update([0]);
                 }
-                // Stars a file's name does not say are stars.
-                if stars.contains(file) && !is_stars_file_name(file) {
+                // Stars a file's name does not say are stars, and a comet
+                // its headers do not record.
+                if marks.stars.contains(file) && !is_stars_file_name(file) {
                     hash.update(b"stars\0");
+                }
+                if marks.comets.contains(file) && !is_comet_stack_file(file) {
+                    hash.update(b"comet\0");
                 }
             }
             hash.finalize()
@@ -221,7 +230,7 @@ impl Studio {
             |stem| stem.to_string_lossy().into_owned(),
         );
         let name = format!("{stem}-{identity}");
-        self.prepare_files_here(&name, files, splits, stars.to_vec())
+        self.prepare_files_here(&name, files, splits, marks.clone())
     }
 
     /// Opens the open picture's stack files with the one-shot-color stack
@@ -244,21 +253,22 @@ impl Studio {
             .map(|origin| (origin.file, origin.split.mode))
             .collect();
         modes.insert(file.to_path_buf(), mode);
-        let stars = psf_studio_core::prepare::picture_stars_files(&folder);
-        self.open_files_as(files, &modes, &stars)
+        let marks = psf_studio_core::prepare::picture_marks(&folder);
+        self.open_files_as(files, &modes, &marks)
     }
 
     /// Prepares the picture `name` from stack files in this program, on a
     /// thread of its own, and opens it when it is ready. `splits` gives,
     /// for each file that is a one-shot-color stack, how it is split, and
-    /// `stars` the files that hold the stars of a stack ([`prepare_files`]).
+    /// `marks` the files that hold the stars of a stack or are stacks made
+    /// on a comet ([`prepare_files`]).
     /// Returns whether the job started.
     pub(super) fn prepare_files_here(
         &mut self,
         name: &str,
         files: Vec<PathBuf>,
         splits: Vec<Option<OscSplit>>,
-        stars: Vec<PathBuf>,
+        marks: FileMarks,
     ) -> bool {
         let folder = pictures_folder();
         let name = file_name(name);
@@ -267,7 +277,7 @@ impl Studio {
         let opens = Some((store.clone(), document.clone()));
         let host = self.tool_host();
         self.start_job(opens, move |run| {
-            prepare_files(&host, &files, &splits, &stars, &store, &document, run)
+            prepare_files(&host, &files, &splits, &marks, &store, &document, run)
                 .map_err(|error| format!("{error:#}"))
         })
     }
@@ -367,17 +377,21 @@ pub(super) fn wants_calibration(picture: &crate::studio_model::Document) -> bool
 /// file's channel comes from its FILTER header or its name; a
 /// one-shot-color stack, a file `splits` has a split for, gives the
 /// channels of its mode, each written as a stack file in the store's
-/// sources folder. A file in `stars`, or one named for its stars
-/// ([`is_stars_file_name`]), holds the stars of its channel's stack: they
-/// are that input's stars from the start, as a star removal's are after
-/// it. The document's tools run on `host`. `run` shows what is
+/// sources folder. A file `marks` lists as stars, or one named for its
+/// stars ([`is_stars_file_name`]), holds the stars of its channel's stack:
+/// they are that input's stars from the start, as a star removal's are
+/// after it. A file `marks` lists as a comet, or one whose headers record
+/// its comet ([`is_comet_stack_file`]), is its channel's stack made on the
+/// comet: the stacks made on the comet are the picture's second set, placed
+/// by the stacks of their channels made on the stars, and a new picture
+/// starts from the comet recipe. The document's tools run on `host`. `run` shows what is
 /// being done, and stops the work when a person asks. The files are listed
 /// in the sources folder, so Run tools can prepare the picture again.
 fn prepare_files(
     host: &psf_studio_core::tools::host::LocalHost,
     files: &[PathBuf],
     splits: &[Option<OscSplit>],
-    stars: &[PathBuf],
+    marks: &FileMarks,
     store: &std::path::Path,
     document: &std::path::Path,
     run: &std::sync::Arc<Mutex<super::tools::Run>>,
@@ -392,11 +406,18 @@ fn prepare_files(
     let folder = psf_studio_core::tools::host::sources_folder(store);
     super::tools::set_line(run, "Reading the stack files");
     let canonical = |file: &std::path::Path| std::fs::canonicalize(file).ok();
-    let marked: Vec<PathBuf> = stars.iter().filter_map(|file| canonical(file)).collect();
+    let marked = |listed: &[PathBuf], file: &std::path::Path| {
+        canonical(file).is_some_and(|file| {
+            listed
+                .iter()
+                .any(|listed| canonical(listed).is_some_and(|listed| listed == file))
+        })
+    };
     let mut stacks: Vec<StackFile> = Vec::new();
     for (at, file) in files.iter().enumerate() {
-        let of_stars =
-            is_stars_file_name(file) || canonical(file).is_some_and(|file| marked.contains(&file));
+        let of_stars = is_stars_file_name(file) || marked(&marks.stars, file);
+        // Stars are never a comet's.
+        let of_comet = !of_stars && (marked(&marks.comets, file) || is_comet_stack_file(file));
         let of_file = match splits.get(at).and_then(Option::as_ref) {
             Some(split) => {
                 super::tools::set_line(
@@ -420,13 +441,22 @@ fn prepare_files(
         };
         for mut stack in of_file {
             stack.stars = of_stars;
-            if let Some(other) = stacks
-                .iter()
-                .find(|other| other.role == stack.role && other.stars == stack.stars)
-            {
+            stack.comet = of_comet;
+            if let Some(other) = stacks.iter().find(|other| {
+                other.role == stack.role && other.stars == stack.stars && other.comet == stack.comet
+            }) {
                 if stack.stars {
                     anyhow::bail!(
                         "{} and {} are both the stars of {}: a stack takes one file of stars",
+                        other.label,
+                        stack.label,
+                        stack.role.label()
+                    );
+                }
+                if stack.comet {
+                    anyhow::bail!(
+                        "{} and {} are both stacks of {} made on the comet: a picture takes one \
+                         per channel",
                         other.label,
                         stack.label,
                         stack.role.label()
@@ -442,10 +472,27 @@ fn prepare_files(
             stacks.push(stack);
         }
     }
+    // A stack made on a comet is placed by its channel's stack made on the
+    // stars from the same frames.
+    if let Some(comet) = stacks.iter().find(|comet| {
+        comet.comet
+            && !stacks
+                .iter()
+                .any(|other| !other.stars && !other.comet && other.role == comet.role)
+    }) {
+        anyhow::bail!(
+            "{} is a stack of {} made on the comet, and is placed by the stack of the same \
+             frames made on the stars: open that stack with it",
+            comet.label,
+            comet.role.label()
+        );
+    }
     // The stacks before the stars, so the first file is a stack: its grid
-    // is the picture's, and it is plate solved. A starless stack, one with
-    // its stars in a file of their own or one named starless, comes after
-    // the others: registration and a solve match stars.
+    // is the picture's, and it is plate solved. The stacks made on a comet
+    // come after the others: they are the picture's second set. A starless
+    // stack, one with its stars in a file of their own or one named
+    // starless, comes after the others: registration and a solve match
+    // stars.
     let starred: Vec<_> = stacks
         .iter()
         .filter(|stack| stack.stars)
@@ -458,6 +505,7 @@ fn prepare_files(
             .map_or(&stack.path, |origin| &origin.file);
         (
             stack.stars,
+            stack.comet,
             starred.contains(&stack.role) || is_starless_file_name(named),
         )
     });
@@ -484,7 +532,9 @@ fn prepare_files(
         .map(|stack| stack.role)
         .collect();
     let saved = document.is_file().then_some(document);
-    let picture = picture_document(&title, &roles, None, saved)?;
+    // The stacks made on a comet are the second set.
+    let comet_set = stacks.iter().any(|stack| stack.comet).then_some(2);
+    let mut picture = picture_document(&title, &roles, comet_set, saved)?;
     let prepare_stacks: Vec<_> = stacks.iter().map(StackFile::stack).collect();
     // The list of the files goes in first: color calibration reads the
     // first stack from it, and its plate solve is kept beside it.
@@ -535,6 +585,7 @@ fn prepare_files(
     })?;
     debug_assert_eq!(size, (shape.width, shape.height));
     if saved.is_none() {
+        super::target_open::fit_comet(&mut picture, store);
         write_atomically(document, picture.to_json())?;
     }
     Ok(())
@@ -588,19 +639,166 @@ mod tests {
         // A computer with no tools prepares a picture that has none.
         let host = psf_studio_core::tools::host::LocalHost::with_rc_astro(None);
         let run = super::super::tools::Run::for_test();
-        prepare_files(&host, &files, &[None], &[], &store, &document, &run).unwrap();
+        prepare_files(
+            &host,
+            &files,
+            &[None],
+            &FileMarks::default(),
+            &store,
+            &document,
+            &run,
+        )
+        .unwrap();
         let saved = std::fs::read_to_string(&document).unwrap();
         let mut picture = crate::studio_model::Document::from_json(&saved).unwrap();
         assert_eq!(picture.name, "M 42");
         picture.name = "Edited M 42".into();
         std::fs::write(&document, picture.to_json()).unwrap();
 
-        prepare_files(&host, &files, &[None], &[], &store, &document, &run).unwrap();
+        prepare_files(
+            &host,
+            &files,
+            &[None],
+            &FileMarks::default(),
+            &store,
+            &document,
+            &run,
+        )
+        .unwrap();
         assert_eq!(
             std::fs::read_to_string(document).unwrap(),
             picture.to_json()
         );
         assert!(crate::store_tiles::open_store(&store).is_ok());
+    }
+
+    /// Writes a 192 by 128 stack of `filter` to `path`: a field of stars,
+    /// or, with `comet`, the comet's coma there and no stars, as a stack
+    /// made on the comet keeps it. With `cards`, its headers record the
+    /// comet.
+    fn write_comet_field(
+        path: &std::path::Path,
+        filter: &str,
+        comet: Option<(f32, f32)>,
+        cards: bool,
+    ) {
+        use seiza_fits::{write_f32_image, F32ImageData, HeaderValue, WriteHeaderCard};
+        let (width, height) = (192, 128);
+        let stars: Vec<(f32, f32)> = (0..24)
+            .map(|at| ((12 + at * 37 % 168) as f32, (10 + at * 23 % 108) as f32))
+            .collect();
+        let mut seed = 7_u32;
+        let pixels: Vec<f32> = (0..width * height)
+            .map(|at| {
+                let (x, y) = ((at % width) as f32, (at / width) as f32);
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let noise = (seed >> 8) as f32 / (1 << 24) as f32 - 0.5;
+                let light: f32 = match comet {
+                    Some((cx, cy)) => 0.4 * (-((x - cx).powi(2) + (y - cy).powi(2)) / 32.0).exp(),
+                    None => stars
+                        .iter()
+                        .map(|(cx, cy)| 0.6 * (-((x - cx).powi(2) + (y - cy).powi(2)) / 4.0).exp())
+                        .sum(),
+                };
+                65535.0 * (0.05 + 0.02 * x / width as f32 + 0.002 * noise + light)
+            })
+            .collect();
+        let mut header = vec![
+            WriteHeaderCard::new("OBJECT", HeaderValue::String("C/2025 A1".into())),
+            WriteHeaderCard::new("FILTER", HeaderValue::String(filter.into())),
+        ];
+        if let (Some((x, y)), true) = (comet, cards) {
+            let marked =
+                psf_studio_core::stacked_comet::StackedComet::of((f64::from(x), f64::from(y)), []);
+            header.extend(
+                marked
+                    .cards()
+                    .into_iter()
+                    .map(|(key, value)| WriteHeaderCard::new(&key, value)),
+            );
+        }
+        write_f32_image(path, width, height, F32ImageData::Mono(&pixels), &header).unwrap();
+    }
+
+    /// Stacks made on a comet open with the stacks made on the stars as
+    /// the picture's second set, whether a person marks them or their
+    /// headers record the comet. The picture starts from the comet recipe,
+    /// and its sources folder keeps the marks. A comet stack with no stack
+    /// of its channel made on the stars is refused.
+    #[test]
+    fn stacks_made_on_a_comet_open_as_the_comet_set() {
+        use psf_studio_core::prepare::picture_marks;
+
+        let folder = tempfile::tempdir().unwrap();
+        let file = |name: &str| folder.path().join(name);
+        for filter in ["R", "G", "B"] {
+            write_comet_field(&file(&format!("{filter}.fits")), filter, None, false);
+        }
+        // Red's comet stack records nothing of its comet; green's and
+        // blue's headers do.
+        write_comet_field(&file("R comet.fits"), "R", Some((96.0, 64.0)), false);
+        write_comet_field(&file("G comet.fits"), "G", Some((96.0, 64.0)), true);
+        write_comet_field(&file("B comet.fits"), "B", Some((96.0, 64.0)), true);
+        let files: Vec<PathBuf> = ["R", "G", "B", "R comet", "G comet", "B comet"]
+            .iter()
+            .map(|name| file(&format!("{name}.fits")))
+            .collect();
+        let marks = FileMarks {
+            stars: Vec::new(),
+            comets: vec![file("R comet.fits")],
+        };
+        let workspace = folder.path().join("Studio pictures");
+        let store = workspace.join("comet.pgtiles");
+        let document = workspace.join("comet.json");
+        let host = psf_studio_core::tools::host::LocalHost::with_rc_astro(None);
+        let run = super::super::tools::Run::for_test();
+        let splits = vec![None; files.len()];
+        prepare_files(&host, &files, &splits, &marks, &store, &document, &run).unwrap();
+
+        let picture =
+            crate::studio_model::Document::from_json(&std::fs::read_to_string(&document).unwrap())
+                .unwrap();
+        assert_eq!(picture.comet_set, Some(2));
+        let channels = picture.channels();
+        for input in ["red", "green", "blue", "red.2", "green.2", "blue.2"] {
+            assert!(channels.iter().any(|own| own == input), "{channels:?}");
+        }
+        assert_eq!(picture.input_label("red.2"), "R comet");
+        assert!(
+            picture
+                .layers()
+                .iter()
+                .any(|layer| layer.name == crate::studio_model::PartKind::Comet.label()),
+            "the comet recipe's group"
+        );
+        let sources = psf_studio_core::tools::host::sources_folder(&store);
+        let mut comets = picture_marks(&sources).comets;
+        comets.sort();
+        let mut expected: Vec<PathBuf> = ["B comet", "G comet", "R comet"]
+            .iter()
+            .map(|name| std::fs::canonicalize(file(&format!("{name}.fits"))).unwrap())
+            .collect();
+        expected.sort();
+        assert_eq!(comets, expected);
+        assert!(crate::store_tiles::open_store(&store).is_ok());
+
+        // Without the red stack made on the stars, red's comet stack has
+        // nothing to be placed by.
+        let alone = workspace.join("alone.pgtiles");
+        let error = prepare_files(
+            &host,
+            &[file("G.fits"), file("R comet.fits"), file("G comet.fits")],
+            &[None, None, None],
+            &marks,
+            &alone,
+            &workspace.join("alone.json"),
+            &run,
+        )
+        .unwrap_err();
+        assert!(
+            format!("{error:#}").contains("R comet.fits is a stack of R made on the comet"),
+            "{error:#}"
+        );
     }
 
     /// A one-shot-color stack file opens as the channels of its mode: a
@@ -673,7 +871,16 @@ mod tests {
         let host = psf_studio_core::tools::host::LocalHost::with_rc_astro(None);
         let run = super::super::tools::Run::for_test();
         let files = [path.clone()];
-        prepare_files(&host, &files, &[split], &[], &store, &document, &run).unwrap();
+        prepare_files(
+            &host,
+            &files,
+            &[split],
+            &FileMarks::default(),
+            &store,
+            &document,
+            &run,
+        )
+        .unwrap();
 
         let picture =
             crate::studio_model::Document::from_json(&std::fs::read_to_string(&document).unwrap())
