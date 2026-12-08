@@ -53,9 +53,14 @@ pub(super) struct ValueRange {
 }
 
 /// `value` as a slider shows it: two decimals, or as many as it has up to
-/// four. `signed` puts a plus before a value above zero.
+/// four. A value of 1000 or more is shown whole, so it fits the value
+/// column. `signed` puts a plus before a value above zero.
 pub(super) fn shown(value: f64, signed: bool) -> String {
-    let mut text = format!("{value:.MOST_DECIMALS$}");
+    let mut text = if value.abs() >= 1000.0 {
+        format!("{value:.0}")
+    } else {
+        format!("{value:.MOST_DECIMALS$}")
+    };
     while text.ends_with('0')
         && text
             .split('.')
@@ -804,6 +809,9 @@ mod tests {
         assert_eq!(shown(0.3, true), "+0.30");
         assert_eq!(shown(-0.3, true), "-0.30");
         assert_eq!(shown(0.0, true), "0.00");
+        // A saturation level fits the value column.
+        assert_eq!(shown(65535.0, false), "65535");
+        assert_eq!(shown(1000.4, false), "1000");
     }
 
     #[test]
