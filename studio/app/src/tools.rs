@@ -356,8 +356,10 @@ impl Studio {
 
     /// Sets the saturation level of the input `channel` for continuum
     /// subtraction, or with `None` takes it from the stack's file again.
+    /// A level of zero or less is no level: every star would be left out.
     /// It takes effect when the store is prepared again.
     pub(super) fn set_saturation(&mut self, channel: &str, level: Option<f64>) {
+        let level = level.filter(|level| level.is_finite() && *level > 0.0);
         let Some((id, settings)) = self.continuum_step() else {
             return;
         };

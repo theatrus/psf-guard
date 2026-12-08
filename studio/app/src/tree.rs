@@ -1938,7 +1938,7 @@ impl Studio {
                     Self::button("Add comet stack from a file…", "inputs-add-comet-file", false)
                         .tooltip(super::top_bar::tip(
                             "Add comet stack from a file",
-                            "Adds a stack made on a comet, such as one from PixInsight's CometAlignment, to the picture. The picture must have the stack of the same channel made on the stars from the same frames: the comet stack is placed by it. Its channel is read from the FILTER header or the name, such as C2025_R_comet.fits. When the file's headers do not say where the comet is, its nucleus is found in its pixels, and the comets of different channels are lined up on it. The stacks made on the comet are listed as R comet, G comet and so on, and the Comet over its stars recipe uses them.",
+                            "Adds a stack made on a comet, such as one from PixInsight's CometAlignment, to the picture. The picture must have the stack of the same channel made on the stars from the same frames: the comet stack is placed by it. Its channel is read from the FILTER header or the name, such as C2025_R_comet.fits. When the file's headers do not say where the comet is, its nucleus is found in its pixels, and the comets of different channels are lined up on it. The stacks made on the comet are listed as R comet, G comet and so on. When they are ready, choose Comet over its stars under Recipe in Setup to make the comet's layers.",
                         ))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.pick_input_file(AddedFile::Comet, cx);
