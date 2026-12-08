@@ -2561,14 +2561,24 @@ impl RegisteredChannels {
                     )
                 })
                 .collect();
-            let source = |input: usize, mask: &Option<Vec<u8>>| ContinuumSource {
-                name: channel_names[input].clone(),
-                revision: format!("studio:{}", channel_names[input]),
-                transfer: ContinuumTransfer::Linear,
-                saturation: continuum.config.saturation.get(&roles[input]).copied(),
-                clipping_revision: mask
-                    .as_ref()
-                    .map(|_| format!("clipping:{}", channel_names[input])),
+            // Seiza reads a mask for every source when it reads one for
+            // any: a source with a level and no clipping map gives an
+            // empty mask, named for its level as PSF Guard's server names
+            // it.
+            let source = |input: usize, mask: &Option<Vec<u8>>| {
+                let saturation = continuum.config.saturation.get(&roles[input]).copied();
+                ContinuumSource {
+                    name: channel_names[input].clone(),
+                    revision: format!("studio:{}", channel_names[input]),
+                    transfer: ContinuumTransfer::Linear,
+                    saturation,
+                    clipping_revision: mask
+                        .as_ref()
+                        .map(|_| format!("clipping:{}", channel_names[input]))
+                        .or_else(|| {
+                            saturation.map(|level| format!("explicit-working-ceiling:{level}"))
+                        }),
+                }
             };
             let sources = ContinuumSources {
                 width,

@@ -3373,6 +3373,129 @@ mod tests {
         assert_ne!(key(&declared), key(&plain));
     }
 
+    /// A 512 x 384 stack of `filter`: a field of 60 stars, scaled by
+    /// `stars` and each by its color, from 1 - `tint` / 2 to 1 + `tint` / 2,
+    /// over a sky, with `nebula` of glow in a disc, and the SATURATE header
+    /// `saturate`.
+    fn write_line_field(
+        folder: &Path,
+        file: &str,
+        filter: &str,
+        (stars, tint): (f32, f32),
+        nebula: f32,
+        saturate: f64,
+    ) -> PathBuf {
+        let (width, height) = (512, 384);
+        let mut state = 11_u32;
+        let mut noise = move || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 8) as f32 / (1 << 24) as f32 - 0.5
+        };
+        // The same field in every stack: its own sequence of positions.
+        let mut place = 5_u32;
+        let mut uniform = move || {
+            place = place.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (place >> 8) as f32 / (1 << 24) as f32
+        };
+        let field: Vec<(f32, f32, f32)> = (0..60)
+            .map(|_| {
+                let (x, y, peak) = (
+                    24.0 + 464.0 * uniform(),
+                    24.0 + 336.0 * uniform(),
+                    0.05 + 0.4 * uniform(),
+                );
+                (x, y, peak * (1.0 + tint * (uniform() - 0.5)))
+            })
+            .collect();
+        let pixels: Vec<f32> = (0..width * height)
+            .map(|at| {
+                let (x, y) = ((at % width) as f32, (at / width) as f32);
+                let star: f32 = field
+                    .iter()
+                    .map(|(cx, cy, peak)| {
+                        peak * (-((x - cx).powi(2) + (y - cy).powi(2)) / 4.5).exp()
+                    })
+                    .sum();
+                let glow = nebula * (-((x - 256.0).powi(2) + (y - 192.0).powi(2)) / 7200.0).exp();
+                0.02 + 0.0005 * noise() + stars * star + glow
+            })
+            .collect();
+        let path = folder.join(file);
+        seiza_xisf::write_f32_image(
+            &path,
+            width,
+            height,
+            seiza_fits::F32ImageData::Mono(&pixels),
+            &[
+                WriteHeaderCard::new("FILTER", HeaderValue::String(filter.into())),
+                WriteHeaderCard::new("SATURATE", HeaderValue::Float(saturate)),
+            ],
+        )
+        .expect("the stack is written");
+        path
+    }
+
+    /// Stacks with a saturation level and no clipping map, as files from
+    /// another stacker are, have their continuum subtracted: the fit finds
+    /// the quarter of R's light that lies under Ha.
+    #[test]
+    fn a_line_with_saturation_levels_alone_has_its_continuum_subtracted() {
+        let folder = tempfile::tempdir().unwrap();
+        let ha = write_line_field(
+            folder.path(),
+            "Field_Ha.xisf",
+            "Ha",
+            (0.25, 0.2),
+            0.05,
+            10.0,
+        );
+        let red = write_line_field(folder.path(), "Field_R.xisf", "R", (1.0, 0.0), 0.0, 10.0);
+        let stacks: Vec<PrepareStack> = [&ha, &red]
+            .iter()
+            .map(|path| {
+                StackFile::new(channel_of_file(path).unwrap(), path)
+                    .unwrap()
+                    .stack()
+            })
+            .collect();
+        let document = crate::studio::document_from_color_setup(
+            "Field",
+            &serde_json::json!({ "emission": {} }),
+            &["ha", "red"],
+        )
+        .unwrap();
+        let output = folder.path().join("picture.pgtiles");
+        let lines = Mutex::new(Vec::new());
+        prepare_store(Prepare {
+            stacks: &stacks,
+            document: &document,
+            tools: None::<&NoTools>,
+            folder: &output.with_extension("sources"),
+            output: &output,
+            calibrate: &|_| Calibration::NotAsked,
+            report: &|line| lines.lock().unwrap().push(line.to_string()),
+            progress: &|_, _, _| {},
+            stopped: &|| false,
+        })
+        .unwrap();
+        let lines = lines.into_inner().unwrap();
+        let continuum = lines
+            .iter()
+            .find(|line| line.contains("continuum:"))
+            .unwrap_or_else(|| panic!("no continuum line in {lines:#?}"));
+        assert!(continuum.contains("subtracted"), "{continuum}");
+        let weight: f64 = continuum
+            .rsplit("weights ")
+            .next()
+            .and_then(|weights| weights.trim().parse().ok())
+            .unwrap_or_else(|| panic!("no weight in {continuum}"));
+        assert!((weight - 0.25).abs() < 0.03, "{continuum}");
+        assert!(
+            lines.iter().any(|line| line.contains("saturates at 10")),
+            "{lines:#?}"
+        );
+    }
+
     use crate::channels::{ChainResult, ChainRun, LinearProgram, LinearStep};
     use crate::studio::{tool_step, StepRecord};
     use seiza_stacking::SimilarityTransform;
