@@ -195,3 +195,24 @@ panic = "unwind"
 [build-dependencies]
 tauri-build = { version = "2.7.4", features = [] }
 toml_edit = "0.25"
+
+# Seiza from theatrus/seiza#564 (continuum-measured-clipping) until a release has it.
+# Remove this block and raise seiza-stacking once one does.
+[patch.crates-io]
+seiza = { git = "https://github.com/theatrus/seiza", rev = "e15031dfedb49c51b798d0d946adf58e20c1fe20" }
+seiza-background = { git = "https://github.com/theatrus/seiza", rev = "e15031dfedb49c51b798d0d946adf58e20c1fe20" }
+seiza-calibration = { git = "https://github.com/theatrus/seiza", rev = "e15031dfedb49c51b798d0d946adf58e20c1fe20" }
+seiza-compose = { git = "https://github.com/theatrus/seiza", rev = "e15031dfedb49c51b798d0d946adf58e20c1fe20" }
+seiza-core = { git = "https://github.com/theatrus/seiza", rev = "e15031dfedb49c51b798d0d946adf58e20c1fe20" }
+seiza-deconvolution = { git = "https://github.com/theatrus/seiza", rev = "e15031dfedb49c51b798d0d946adf58e20c1fe20" }
+seiza-download = { git = "https://github.com/theatrus/seiza", rev = "e15031dfedb49c51b798d0d946adf58e20c1fe20" }
+seiza-fits = { git = "https://github.com/theatrus/seiza", rev = "e15031dfedb49c51b798d0d946adf58e20c1fe20" }
+seiza-image-io = { git = "https://github.com/theatrus/seiza", rev = "e15031dfedb49c51b798d0d946adf58e20c1fe20" }
+seiza-imgproc = { git = "https://github.com/theatrus/seiza", rev = "e15031dfedb49c51b798d0d946adf58e20c1fe20" }
+seiza-model = { git = "https://github.com/theatrus/seiza", rev = "e15031dfedb49c51b798d0d946adf58e20c1fe20" }
+seiza-satellites = { git = "https://github.com/theatrus/seiza", rev = "e15031dfedb49c51b798d0d946adf58e20c1fe20" }
+seiza-stacking = { git = "https://github.com/theatrus/seiza", rev = "e15031dfedb49c51b798d0d946adf58e20c1fe20" }
+seiza-stars = { git = "https://github.com/theatrus/seiza", rev = "e15031dfedb49c51b798d0d946adf58e20c1fe20" }
+seiza-stats = { git = "https://github.com/theatrus/seiza", rev = "e15031dfedb49c51b798d0d946adf58e20c1fe20" }
+seiza-stretch = { git = "https://github.com/theatrus/seiza", rev = "e15031dfedb49c51b798d0d946adf58e20c1fe20" }
+seiza-xisf = { git = "https://github.com/theatrus/seiza", rev = "e15031dfedb49c51b798d0d946adf58e20c1fe20" }

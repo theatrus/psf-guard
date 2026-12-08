@@ -1415,24 +1415,28 @@ pub fn clipping_map_usable(path: &Path) -> std::result::Result<bool, String> {
 /// Where the samples of the stack file at `path` saturate, as the file
 /// says, on the scale PSF Studio reads them on, with what the level came
 /// from: the file's SATURATE or SATLEVEL header, or else the top of the
-/// range its samples are declared to span
-/// ([`crate::image_io::declared_full_scale`]), such as a WBPP master's
-/// 0 to 1. `None` for a float file that declares neither, as many stackers
-/// write: a person gives its level.
+/// range its samples are declared to span, read by Seiza's
+/// [`seiza_stacking::saturation_level`] for an integer file and by
+/// [`crate::image_io::declared_full_scale`] for a file that declares its
+/// range, such as a WBPP master's 0 to 1. `None` for a float file that
+/// declares neither, as many stackers write: a person gives its level.
 pub fn stack_saturation_level(path: &Path) -> Option<(f64, &'static str)> {
+    use seiza_stacking::SaturationSource;
     let header = seiza_image_io::read_header(path).ok()?;
-    for key in ["SATURATE", "SATLEVEL"] {
-        let level = header
-            .cards
-            .iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case(key))
-            .and_then(|(_, value)| value.as_f64())
-            .filter(|level| level.is_finite() && *level > 0.0);
-        if let Some(level) = level {
-            return Some((level, "the file's saturation header"));
+    match seiza_stacking::saturation_level(&header.cards) {
+        Some(level) => Some((
+            f64::from(level.level),
+            match level.source {
+                SaturationSource::Saturate | SaturationSource::Satlevel => {
+                    "the file's saturation header"
+                }
+                SaturationSource::Encoding => "the file's full scale",
+            },
+        )),
+        None => {
+            crate::image_io::declared_full_scale(path).map(|level| (level, "the file's full scale"))
         }
     }
-    crate::image_io::declared_full_scale(path).map(|level| (level, "the file's full scale"))
 }
 
 /// `config` with a saturation level for each of `stacks` that has no usable

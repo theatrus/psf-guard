@@ -5641,8 +5641,7 @@ dependencies = [
 [[package]]
 name = "seiza"
 version = "0.65.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5472bd4a8af0aaef75996196a75c72a0214dfcfa5f79fa5345237ee1fe78cce7"
+source = "git+https://github.com/theatrus/seiza?rev=e15031dfedb49c51b798d0d946adf58e20c1fe20#e15031dfedb49c51b798d0d946adf58e20c1fe20"
 dependencies = [
  "directories",
  "image",
@@ -5665,8 +5664,7 @@ dependencies = [
 [[package]]
 name = "seiza-background"
 version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "86b9b0f7c381dc6e08282b002019f21071ae8b79a796f8286f291e176875b39f"
+source = "git+https://github.com/theatrus/seiza?rev=e15031dfedb49c51b798d0d946adf58e20c1fe20#e15031dfedb49c51b798d0d946adf58e20c1fe20"
 dependencies = [
  "multiversion",
  "rayon",
@@ -5678,8 +5676,7 @@ dependencies = [
 [[package]]
 name = "seiza-calibration"
 version = "0.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c8cbf715da854934669cdcab39960e3edf4b8ff51cd5790fac341d2f9c4bf7a"
+source = "git+https://github.com/theatrus/seiza?rev=e15031dfedb49c51b798d0d946adf58e20c1fe20#e15031dfedb49c51b798d0d946adf58e20c1fe20"
 dependencies = [
  "chrono",
  "nalgebra",
@@ -5695,8 +5692,7 @@ dependencies = [
 [[package]]
 name = "seiza-compose"
 version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5f8137daa55337ccff914b0af5b8141b1bb3ec3fbf2eb752dbc3361c0d421abb"
+source = "git+https://github.com/theatrus/seiza?rev=e15031dfedb49c51b798d0d946adf58e20c1fe20#e15031dfedb49c51b798d0d946adf58e20c1fe20"
 dependencies = [
  "bytemuck",
  "half",
@@ -5715,14 +5711,12 @@ dependencies = [
 [[package]]
 name = "seiza-core"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e17c1f787b013062ec36e7684424b11d791ebdfcfcabd1e1f010142904f0790"
+source = "git+https://github.com/theatrus/seiza?rev=e15031dfedb49c51b798d0d946adf58e20c1fe20#e15031dfedb49c51b798d0d946adf58e20c1fe20"
 
 [[package]]
 name = "seiza-deconvolution"
 version = "0.3.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ca18910e7cdbb72f975f674aea0c98ef49c9f03c3407fc1700c1dd3451e5970"
+source = "git+https://github.com/theatrus/seiza?rev=e15031dfedb49c51b798d0d946adf58e20c1fe20#e15031dfedb49c51b798d0d946adf58e20c1fe20"
 dependencies = [
  "multiversion",
  "rayon",
@@ -5735,8 +5729,7 @@ dependencies = [
 [[package]]
 name = "seiza-download"
 version = "0.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ef4cbb1dac23a640517d70ba39edd1c8632bef73bbe5a3c4e5732cbcdec04905"
+source = "git+https://github.com/theatrus/seiza?rev=e15031dfedb49c51b798d0d946adf58e20c1fe20#e15031dfedb49c51b798d0d946adf58e20c1fe20"
 dependencies = [
  "async-compression",
  "directories",
@@ -5758,8 +5751,7 @@ dependencies = [
 [[package]]
 name = "seiza-fits"
 version = "0.14.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2a912f9fd4e61d0ca82081ff453abef896d979341a3094c0b446ce680eee4192"
+source = "git+https://github.com/theatrus/seiza?rev=e15031dfedb49c51b798d0d946adf58e20c1fe20#e15031dfedb49c51b798d0d946adf58e20c1fe20"
 dependencies = [
  "flate2",
  "memmap2",
@@ -5773,8 +5765,7 @@ dependencies = [
 [[package]]
 name = "seiza-image-io"
 version = "0.19.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c50449fb97367a637bb30e4bc26cae2b93740f2cc6d10fad256c14fc45b401dc"
+source = "git+https://github.com/theatrus/seiza?rev=e15031dfedb49c51b798d0d946adf58e20c1fe20#e15031dfedb49c51b798d0d946adf58e20c1fe20"
 dependencies = [
  "avif-serialize",
  "chrono",
@@ -5792,8 +5783,7 @@ dependencies = [
 [[package]]
 name = "seiza-imgproc"
 version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "43903045bca0b629b5bda14bfda11b26758bbb3fd51d24dedb253c0155020f1d"
+source = "git+https://github.com/theatrus/seiza?rev=e15031dfedb49c51b798d0d946adf58e20c1fe20#e15031dfedb49c51b798d0d946adf58e20c1fe20"
 dependencies = [
  "rayon",
 ]
@@ -5801,8 +5791,7 @@ dependencies = [
 [[package]]
 name = "seiza-model"
 version = "0.16.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e3b3c62032618550ca93c99254475081c69c5bd9550d262cdf2f4137bef92c52"
+source = "git+https://github.com/theatrus/seiza?rev=e15031dfedb49c51b798d0d946adf58e20c1fe20#e15031dfedb49c51b798d0d946adf58e20c1fe20"
 dependencies = [
  "directories",
  "half",
@@ -5821,8 +5810,7 @@ dependencies = [
 [[package]]
 name = "seiza-satellites"
 version = "0.27.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "03ccb0e8c64cc44cab19f292268a71381120384bbc6c75da44e5fa10155b4222"
+source = "git+https://github.com/theatrus/seiza?rev=e15031dfedb49c51b798d0d946adf58e20c1fe20#e15031dfedb49c51b798d0d946adf58e20c1fe20"
 dependencies = [
  "directories",
  "fs2",
@@ -5839,8 +5827,7 @@ dependencies = [
 [[package]]
 name = "seiza-stacking"
 version = "0.73.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d03a3f69f0af809970e0050099859cd9af4eb6b8ea346cf0e09cefb09d6b95a0"
+source = "git+https://github.com/theatrus/seiza?rev=e15031dfedb49c51b798d0d946adf58e20c1fe20#e15031dfedb49c51b798d0d946adf58e20c1fe20"
 dependencies = [
  "bytemuck",
  "fs2",
@@ -5876,8 +5863,7 @@ dependencies = [
 [[package]]
 name = "seiza-stars"
 version = "0.7.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "17a2fe68667ae00fcfbaf47e7c13d3ce80d1b6279d85bfe90bc5f3b7bc7dd532"
+source = "git+https://github.com/theatrus/seiza?rev=e15031dfedb49c51b798d0d946adf58e20c1fe20#e15031dfedb49c51b798d0d946adf58e20c1fe20"
 dependencies = [
  "nalgebra",
  "rayon",
@@ -5888,8 +5874,7 @@ dependencies = [
 [[package]]
 name = "seiza-stats"
 version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7c8186b69bfb28834e39261d8caa00f07059d26ddf0712888e80d73a573ee9c6"
+source = "git+https://github.com/theatrus/seiza?rev=e15031dfedb49c51b798d0d946adf58e20c1fe20#e15031dfedb49c51b798d0d946adf58e20c1fe20"
 dependencies = [
  "bytemuck",
 ]
@@ -5897,8 +5882,7 @@ dependencies = [
 [[package]]
 name = "seiza-stretch"
 version = "0.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5f777a8d67fc2c520ca31f83599396289da030d832aff138ae393b802cf5e129"
+source = "git+https://github.com/theatrus/seiza?rev=e15031dfedb49c51b798d0d946adf58e20c1fe20#e15031dfedb49c51b798d0d946adf58e20c1fe20"
 dependencies = [
  "rayon",
  "seiza-stats",
@@ -5909,8 +5893,7 @@ dependencies = [
 [[package]]
 name = "seiza-xisf"
 version = "0.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bd723e33828fcfa70ef91761aaf3743f50a7c89b6b136c4032e6c73eced0a763"
+source = "git+https://github.com/theatrus/seiza?rev=e15031dfedb49c51b798d0d946adf58e20c1fe20#e15031dfedb49c51b798d0d946adf58e20c1fe20"
 dependencies = [
  "flate2",
  "lz4_flex",

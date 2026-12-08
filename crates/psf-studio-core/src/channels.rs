@@ -2530,7 +2530,8 @@ impl RegisteredChannels {
         place: &dyn Fn(usize, LinearImage) -> Result<Vec<f32>>,
     ) -> Result<()> {
         use seiza_stacking::{
-            ContinuumFitOutcome, ContinuumSource, ContinuumSources, ContinuumTransfer,
+            ContinuumClippingOrigin, ContinuumFitOutcome, ContinuumSource, ContinuumSources,
+            ContinuumTransfer,
         };
         if continuum.config.mode == ContinuumMode::Off {
             return Ok(());
@@ -2558,12 +2559,13 @@ impl RegisteredChannels {
                 continue;
             };
             let inputs: Vec<usize> = std::iter::once(line).chain(references.clone()).collect();
-            // Each stack's clipping map, or else the stars measured as
-            // saturated in its pixels with what a person painted over them:
-            // a mask either way, and the revision that names it. Seiza
-            // reads a mask for every source when it reads one for any.
+            // Each stack's clipping map, which its stacker recorded, or else
+            // the stars measured as saturated in its pixels with what a
+            // person painted over them, which Seiza is told was measured:
+            // a mask either way, and the revision that names it.
             let mut masks: Vec<Option<Vec<u8>>> = Vec::with_capacity(inputs.len());
-            let mut revisions: Vec<String> = Vec::with_capacity(inputs.len());
+            let mut revisions: Vec<(String, ContinuumClippingOrigin)> =
+                Vec::with_capacity(inputs.len());
             for input in &inputs {
                 let name = &channel_names[*input];
                 let mapped = continuum.clipping.get(&roles[*input]).and_then(|map| {
@@ -2581,7 +2583,10 @@ impl RegisteredChannels {
                 });
                 if let Some(mask) = mapped {
                     masks.push(Some(mask));
-                    revisions.push(format!("clipping:{name}"));
+                    revisions.push((
+                        format!("clipping:{name}"),
+                        ContinuumClippingOrigin::Producer,
+                    ));
                     continue;
                 }
                 if !self.saturated.contains_key(name) {
@@ -2597,12 +2602,15 @@ impl RegisteredChannels {
                     touch_ups,
                 )));
                 // The revision names the mask, touch-ups included.
-                revisions.push(format!(
-                    "{}:{name}:{}",
-                    crate::saturated_stars::MEASUREMENT,
-                    crate::prepare::short_digest(
-                        &serde_json::to_string(touch_ups).unwrap_or_default()
-                    )
+                revisions.push((
+                    format!(
+                        "{}:{name}:{}",
+                        crate::saturated_stars::MEASUREMENT,
+                        crate::prepare::short_digest(
+                            &serde_json::to_string(touch_ups).unwrap_or_default()
+                        )
+                    ),
+                    ContinuumClippingOrigin::Measured,
                 ));
             }
             let source = |at: usize| {
@@ -2612,7 +2620,8 @@ impl RegisteredChannels {
                     revision: format!("studio:{}", channel_names[input]),
                     transfer: ContinuumTransfer::Linear,
                     saturation: continuum.config.saturation.get(&roles[input]).copied(),
-                    clipping_revision: Some(revisions[at].clone()),
+                    clipping_revision: Some(revisions[at].0.clone()),
+                    clipping_origin: revisions[at].1,
                 }
             };
             let sources = ContinuumSources {
