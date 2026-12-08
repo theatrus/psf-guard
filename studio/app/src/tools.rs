@@ -294,10 +294,19 @@ impl Studio {
             })
             .collect::<serde_json::Map<_, _>>();
         chains.insert("format".to_string(), 2.into());
+        // What a person painted over the stars measured as saturated
+        // changes the continuum fit as its settings do. A picture without
+        // any touch-ups compares as it did before they counted.
+        let touch_ups = self.document.saturated_star_touch_ups();
         chains.insert(
             "continuum".to_string(),
             self.continuum_step()
-                .map_or(serde_json::Value::Null, |(_, settings)| settings),
+                .map_or(serde_json::Value::Null, |(_, mut settings)| {
+                    if !touch_ups.is_empty() {
+                        settings["saturated_star_touch_ups"] = serde_json::json!(touch_ups);
+                    }
+                    settings
+                }),
         );
         chains.insert(
             CALIBRATION_KEY.to_string(),

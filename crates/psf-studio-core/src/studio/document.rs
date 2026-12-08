@@ -1175,8 +1175,8 @@ impl Document {
 
     /// Shows the stars a run measured as saturated, by input, each input's
     /// as its mask of saturated stars: a new mask for an input with none,
-    /// and new stars for one that has one, which keeps its touch-ups.
-    /// Returns whether anything changed.
+    /// unless the run found none in it, and new stars for one that has
+    /// one, which keeps its touch-ups. Returns whether anything changed.
     pub fn show_saturated_stars(&mut self, measured: &BTreeMap<String, Vec<Stroke>>) -> bool {
         let mut changed = false;
         for (input, stars) in measured {
@@ -1193,6 +1193,7 @@ impl Document {
                         changed = true;
                     }
                 }
+                None if stars.is_empty() => {}
                 None => {
                     self.masks
                         .push(SharedMask::of_saturated_stars(input, stars.clone()));

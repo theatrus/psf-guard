@@ -763,6 +763,14 @@ fn a_picture_step_is_not_added_under_an_id_the_picture_has() {
 #[test]
 fn saturated_stars_are_shown_as_a_mask_that_keeps_its_touch_ups() {
     let mut document = document(&["ha", "red", "red.2"]);
+    let masks = document.masks().len();
+    assert!(
+        !document.show_saturated_stars(&std::collections::BTreeMap::from([(
+            "ha".to_string(),
+            Vec::new()
+        )]))
+    );
+    assert_eq!(document.masks().len(), masks, "no mask of no stars");
     let star = |x: f64| {
         crate::saturated_stars::SaturatedStar {
             x,
