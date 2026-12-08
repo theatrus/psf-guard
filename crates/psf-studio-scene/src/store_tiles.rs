@@ -21,6 +21,12 @@ mod highlights;
 
 /// A document read from a tile store.
 pub struct StoreTiles {
+    /// The picture's sources folder, which keeps the plate solve of its
+    /// first stack: where a star layer's Catalog color finds the Gaia
+    /// stars on the picture. `None` for a store opened without one.
+    sources: Option<std::path::PathBuf>,
+    /// Where the Gaia photometry catalog is read from.
+    gaia: psf_studio_core::calibration::GaiaSource,
     highlights: highlights::Cache,
     /// Whether an HDR layered stretch's white is measured on a thread of
     /// its own while the stretch is drawn with the white of its maps.
@@ -1437,6 +1443,8 @@ impl StoreTiles {
             .map(|level| store.level(level))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
+            sources: None,
+            gaia: Default::default(),
             highlights: Default::default(),
             highlights_soon: Default::default(),
             pyramid: Pyramid {
@@ -1451,6 +1459,27 @@ impl StoreTiles {
             display: Vec::new(),
             states: BTreeMap::new(),
         })
+    }
+
+    /// Reads the Gaia photometry catalog from `gaia` in place of Seiza's
+    /// standard places.
+    pub fn read_gaia_from(&mut self, gaia: psf_studio_core::calibration::GaiaSource) {
+        self.gaia = gaia;
+    }
+
+    /// The Gaia stars on the picture, each at its pixel: see
+    /// [`psf_studio_core::calibration::catalog_stars`].
+    pub fn catalog_stars(&self) -> Result<Vec<seiza_compose::ColorReferenceStar>, String> {
+        let sources = self
+            .sources
+            .as_deref()
+            .ok_or("the store has no sources folder")?;
+        psf_studio_core::calibration::catalog_stars(
+            sources,
+            self.pyramid.width as usize,
+            self.pyramid.height as usize,
+            &self.gaia,
+        )
     }
 
     /// An even sample of every channel over the whole image at full
@@ -1788,6 +1817,7 @@ fn half_bits(value: f32) -> u16 {
 /// its channels are divided by.
 pub fn open_store(path: &Path) -> Result<(StoreTiles, Bands), String> {
     let mut store = StoreTiles::open(path).map_err(|error| error.to_string())?;
+    store.sources = Some(psf_studio_core::tools::host::sources_folder(path));
     let record = psf_studio_core::prepare::read_prepared_record(path).unwrap_or_default();
     // The planes already stretched for display keep a scale of 1.
     store.display = record["display"]

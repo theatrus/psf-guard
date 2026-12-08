@@ -1250,7 +1250,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -5640,9 +5640,9 @@ dependencies = [
 
 [[package]]
 name = "seiza"
-version = "0.64.0"
+version = "0.65.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a028099042b5842e5630ed0bd18afee099b7dc9eb5ab3c221f5280814e60bb6e"
+checksum = "5472bd4a8af0aaef75996196a75c72a0214dfcfa5f79fa5345237ee1fe78cce7"
 dependencies = [
  "directories",
  "image",
@@ -5694,9 +5694,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-compose"
-version = "0.8.0"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "12cb0b4d25764a313e46b50e28444a9daa4e82ade12bd4c25fdd554649749a53"
+checksum = "5f8137daa55337ccff914b0af5b8141b1bb3ec3fbf2eb752dbc3361c0d421abb"
 dependencies = [
  "bytemuck",
  "half",
@@ -5800,9 +5800,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-model"
-version = "0.15.0"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c6695a739f93fe2889b2df68a3dcae4e33c689798c4d44ffea23c9fb24004024"
+checksum = "e3b3c62032618550ca93c99254475081c69c5bd9550d262cdf2f4137bef92c52"
 dependencies = [
  "directories",
  "half",
@@ -5820,9 +5820,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-satellites"
-version = "0.27.4"
+version = "0.27.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "52320c8042e1d666519cb3bf89a7b60f4f70868cf090e0c0ec2024ffb1be77a2"
+checksum = "03ccb0e8c64cc44cab19f292268a71381120384bbc6c75da44e5fa10155b4222"
 dependencies = [
  "directories",
  "fs2",
@@ -5838,9 +5838,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-stacking"
-version = "0.72.0"
+version = "0.73.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "80f19b30bc1e454de8be83cff238461465c45b87f005ff17baf6ea9ea23ceff6"
+checksum = "d03a3f69f0af809970e0050099859cd9af4eb6b8ea346cf0e09cefb09d6b95a0"
 dependencies = [
  "bytemuck",
  "fs2",

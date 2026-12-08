@@ -1418,6 +1418,35 @@ pub fn calibrate_colors(
     }
 }
 
+// ---- the catalog's stars on a picture ----------------------------------
+
+/// The Gaia stars on a picture `width` by `height`, each at its pixel, for
+/// a star layer's Catalog color: read from the photometry catalog `gaia`
+/// through the plate solve `sources_folder` keeps for the picture's first
+/// stack. The error says what is missing, in words for a person.
+pub fn catalog_stars(
+    sources_folder: &Path,
+    width: usize,
+    height: usize,
+    gaia: &GaiaSource,
+) -> Result<Vec<seiza_compose::ColorReferenceStar>, String> {
+    let first = FirstStack::read(sources_folder)?;
+    let layout = first
+        .layout
+        .as_ref()
+        .ok_or("the first stack records no sky layout")?;
+    if (layout.output_width, layout.output_height) != (width, height) {
+        return Err("the first stack's sky layout does not match the picture's pixels".into());
+    }
+    let solve = read_solve::<KeptSolve>(sources_folder, &first.identity)
+        .ok_or("the sources have no plate solve of the first stack; run the tools to solve it")?;
+    let wcs = solve.on_stack(layout)?;
+    let catalog = gaia.photometry()?;
+    GaiaColors::Catalog(&catalog)
+        .stars_on(&wcs, width, height, seiza_compose::GaiaColorUse::Show)
+        .map_err(|error| error.to_string())
+}
+
 // ---- solving a stack file ---------------------------------------------
 
 /// How long [`solve_stack_file`] searches before it gives up.
