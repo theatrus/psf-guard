@@ -1,5 +1,28 @@
 [
   {
+    "version": "0.15.4",
+    "deprecations": [],
+    "upgradeNotes": [],
+    "highlights": [
+      {
+        "title": "Catalog color for one channel's stars",
+        "body": "In PSF Studio, select a stars layer such as Ha stars, set its color to white and raise Catalog color. Each star takes the color the Gaia catalog measured for it, so red stars turn orange and hot stars blue. Changes chooses whether each star keeps its brightness. This needs the Gaia photometry catalog and a plate solve, which Run tools makes."
+      },
+      {
+        "title": "Stars from another program in PSF Studio",
+        "body": "Open a starless stack together with its stars from StarXTerminator, StarNet or another program, in a file named like M42_Ha_stars.fits. Studio lists the stars under Stars and lines and draws them on their own layer, and Star stretch, Star reduction and the tools work on them."
+      },
+      {
+        "title": "Tonight's plan before dusk",
+        "body": "PSF Guard can send each rig's plan for the night before dusk: when the sky is dark, the Moon, and each target with its times, filters and frames. Turn on Tonight's plan under Settings → Exports & integrations → Alerts. This needs Director."
+      },
+      {
+        "title": "Saving storage settings on Windows",
+        "body": "Saving storage or PixInsight settings on Windows no longer fails now and then with \"Access is denied\"."
+      }
+    ]
+  },
+  {
     "version": "0.15.3",
     "deprecations": [],
     "upgradeNotes": [],

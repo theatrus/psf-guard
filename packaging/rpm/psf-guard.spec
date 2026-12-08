@@ -8,7 +8,7 @@
 %global rustflags_debuginfo 0
 
 Name:           psf-guard
-Version:        0.15.3
+Version:        0.15.4
 Release:        1%{?dist}
 Summary:        Astronomical image analysis and quality assessment tool for N.I.N.A.
 
@@ -105,6 +105,9 @@ install -Dpm0600 packaging/rpm/systemd/psf-guard-worker.conf \
 %config(noreplace) %attr(0600,root,root) %{_sysconfdir}/%{name}/worker.conf
 
 %changelog
+* Tue Dec 08 2026 Yann Ramin <github@theatr.us> - 0.15.4-1
+- Catalog color and stars from another program in PSF Studio, tonight's plan alerts, and a fix for saving storage settings on Windows
+
 * Mon Dec 07 2026 Yann Ramin <github@theatr.us> - 0.15.3-1
 - Publish the Linux packages and the update feed that 0.15.2 lacked
 
