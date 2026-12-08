@@ -53,6 +53,7 @@ import { useGridGroups } from '../hooks/useGridGroups';
 import { mosaicLabel, useProjectMosaic } from '../hooks/useProjectMosaic';
 import { useDisplayPreferences } from '../hooks/useDisplayPreferences';
 import SecondaryScoreToggle from './SecondaryScoreToggle';
+import SmallCardsChoice from './SmallCardsChoice';
 import { useCalibrationMarks } from '../hooks/useCalibrationMarks';
 import { useNavigateNow } from '../hooks/useNavigateNow';
 import { chipFocus } from '../utils/calibrationFocus';
@@ -1010,6 +1011,7 @@ export default function GroupedImageGrid({ useLazyImages = false }: GroupedImage
                 <span className="toolbar-caption">Chips</span>
                 <SecondaryScoreToggle />
               </div>
+              <SmallCardsChoice />
               {dbId && projectId != null && <ProjectExposureGrouping
                 key={`${dbId}:${projectId}`}
                 dbId={dbId}
@@ -1241,7 +1243,7 @@ export default function GroupedImageGrid({ useLazyImages = false }: GroupedImage
                           data-image-id={image.id}
                           data-scroll-anchor={`image:${image.id}`}
                           data-time-break={slot['data-time-break']}
-                          className={`image-card-wrapper ${slot.className} ${
+                          className={`image-card-wrapper card-slot ${slot.className} ${
                             selectedImages.has(image.id) ? 'multi-selected' : ''
                           } ${
                             image.id === activeImageId ? 'current-selection' : ''

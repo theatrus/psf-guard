@@ -9,6 +9,7 @@ import {
 } from '../hooks/useDisplayPreferences';
 import { CalibrationIcon, LayersIcon, MoonIcon } from './ScoreChipIcons';
 import ScoringDefaultsSettings from './ScoringDefaultsSettings';
+import { SIMPLIFY_SMALL_CARDS_HELP } from './SmallCardsChoice';
 import StarDetectionSettings from './StarDetectionSettings';
 
 /**
@@ -93,6 +94,19 @@ export default function ReviewPreferences({ analysis }: { analysis?: ReactNode }
         <h3>Display</h3>
         <fieldset className="settings-group">
           <legend>Images and Sequence</legend>
+          <label className="review-preference">
+            <input
+              type="checkbox"
+              checked={preferences.simplifySmallCards ?? true}
+              onChange={(event) => set({ simplifySmallCards: event.target.checked })}
+            />
+            <span>
+              Simplify small cards
+              <small>
+                {SIMPLIFY_SMALL_CARDS_HELP} The View panel changes this too.
+              </small>
+            </span>
+          </label>
           <label className="review-preference">
             <span>
               Night and hour marks

@@ -1255,6 +1255,44 @@
   contain-intrinsic-height: auto var(--card-height-estimate, 300px);
 }
 
+/* A small card shows its preview and one line of facts. Its slot (the grid
+   cell around the card) is the container, so the query can reach the card's
+   own border. With Simplify small cards on (`.simplify-when-small`), a card
+   narrower than 240px hides the score, chips and overlays drawn on the
+   preview, drops the status, reason and signal lines (the border colour still
+   shows the grade), and draws a thinner border. */
+.card-slot {
+  container: card-slot / inline-size;
+}
+
+@container card-slot (max-width: 240px) {
+  .image-card.simplify-when-small {
+    border-width: 1px;
+    border-radius: 4px;
+  }
+
+  .image-card.simplify-when-small .image-preview {
+    border-radius: 0;
+  }
+
+  .image-card.simplify-when-small .quality-badge,
+  .image-card.simplify-when-small .score-chip-stack,
+  .image-card.simplify-when-small .category-label,
+  .image-card.simplify-when-small .copy-mark,
+  .image-card.simplify-when-small .card-quality-reason-overlay,
+  .image-card.simplify-when-small .image-info > .image-status,
+  .image-card.simplify-when-small .image-info > .image-signals,
+  .image-card.simplify-when-small .image-info > .sequence-score-basis,
+  .image-card.simplify-when-small .image-info > .sequence-reason-trigger {
+    display: none;
+  }
+
+  .image-card.simplify-when-small .image-info {
+    gap: 0.15rem;
+    padding-block: 0.25rem;
+  }
+}
+
 @container (max-width: 260px) {
   .image-facts .fact-label {
     display: none;

@@ -139,7 +139,12 @@ export default function ImageCard({
   isNew = false,
 }: ImageCardProps) {
   const color = useColorPreview();
-  const { showNightChip, showAllChip, showCalibrationChip } = useDisplayPreferences();
+  const {
+    showNightChip,
+    showAllChip,
+    showCalibrationChip,
+    simplifySmallCards = true,
+  } = useDisplayPreferences();
   const scoreChips = quality && basisScores && (showNightChip || showAllChip) ? basisScores : null;
   const calibrationChip = showCalibrationChip ? calibration : undefined;
   const shouldDeferPreview = lazyPreview && typeof IntersectionObserver !== 'undefined';
@@ -223,7 +228,9 @@ export default function ImageCard({
     <div
       ref={setCardRef}
       data-card-image-id={image.id}
-      className={`image-card ${getStatusClass()} ${isSelected ? 'selected' : ''} ${className}`.trim()}
+      className={`image-card ${getStatusClass()} ${isSelected ? 'selected' : ''} ${
+        simplifySmallCards ? 'simplify-when-small' : ''
+      } ${className}`.replace(/\s+/g, ' ').trim()}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
     >

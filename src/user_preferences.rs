@@ -83,6 +83,7 @@ pub const KNOWN_KEYS: &[(&str, PreferenceKind)] = &[
     ("showNightChip", PreferenceKind::Bool),
     ("showAllChip", PreferenceKind::Bool),
     ("showCalibrationChip", PreferenceKind::Bool),
+    ("simplifySmallCards", PreferenceKind::Bool),
     ("advanceOnGrade", PreferenceKind::Bool),
     (
         "projectPickerGrouping",

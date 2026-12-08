@@ -593,6 +593,25 @@ Under a Date grouping each group is one night, so only the hours are marked.
 Review, draws nights and hours, nights only, or no marks; the choice is kept
 with the other review preferences and changes both views.
 
+### Small cards
+
+At small thumbnail sizes the score, chips and overlays can cover much of a
+preview. A card narrower than 240 pixels therefore shows only its preview and
+one line of facts: filter, time, HFR and stars. It hides the score, the score
+and calibration chips, the category label, the copy mark and the reason
+button. It also hides the status, reason and signal lines, and draws a thinner
+border. The border colour still shows the grade. Open the image, or choose a
+larger size, to see the rest.
+
+The width counts, not the size setting: in a narrow window, cards at the same
+size may stretch past 240 pixels and keep everything. Mosaic sequences
+simplify their cards the same way.
+
+To keep every extra on small cards, clear **Small cards › Simplify** in the
+View panel of Images or Sequence, or **Simplify small cards** in Settings ›
+Review. The choice is kept with the other review preferences and changes
+every view.
+
 ### Order and new frames
 
 Images and Sequence show frames in capture order. **View › Sort › Newest

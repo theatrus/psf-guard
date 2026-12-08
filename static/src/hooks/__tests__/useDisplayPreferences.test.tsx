@@ -37,6 +37,7 @@ describe('display preferences', () => {
     expect(result.current).toEqual({
       showNightChip: true,
       showAllChip: true, showCalibrationChip: true,
+      simplifySmallCards: true,
       advanceOnGrade: true,
       projectPickerGrouping: 'activity',
       libraryDensity: 'compact',
@@ -125,6 +126,7 @@ describe('display preferences', () => {
     ).toEqual({
       showNightChip: false,
       showAllChip: false, showCalibrationChip: true,
+      simplifySmallCards: true,
       advanceOnGrade: false,
       projectPickerGrouping: 'database',
       libraryDensity: 'compact',
@@ -171,6 +173,22 @@ describe('display preferences', () => {
     const { result } = renderHook(() => useDisplayPreferences());
     expect(result.current.showNightChip).toBe(true);
     expect(result.current.projectPickerGrouping).toBe('activity');
+  });
+
+  it('simplifies small cards until the person turns it off', () => {
+    const { result } = renderHook(() => useDisplayPreferences());
+    expect(result.current.simplifySmallCards).toBe(true);
+    act(() => setDisplayPreferences({ ...getDisplayPreferences(), simplifySmallCards: false }));
+    expect(result.current.simplifySmallCards).toBe(false);
+    expect(
+      JSON.parse(window.localStorage.getItem('psf-guard.display-preferences')!).simplifySmallCards,
+    ).toBe(false);
+    // A stored value that is not a switch reads as the default.
+    act(() => setDisplayPreferences({
+      ...getDisplayPreferences(),
+      simplifySmallCards: 'no' as unknown as boolean,
+    }));
+    expect(result.current.simplifySmallCards).toBe(true);
   });
 
   it('honors the earlier single-switch stored form', () => {

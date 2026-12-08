@@ -79,6 +79,7 @@ import {
 import { thumbnailGridColumns } from '../utils/thumbnailSizing';
 import { formatCategory } from '../utils/issueCategory';
 import SecondaryScoreToggle from './SecondaryScoreToggle';
+import SmallCardsChoice from './SmallCardsChoice';
 import { useCalibrationMarks } from '../hooks/useCalibrationMarks';
 import { useNavigateNow } from '../hooks/useNavigateNow';
 import {
@@ -1079,6 +1080,7 @@ export default function SequenceView() {
               <span className="toolbar-caption">Chips</span>
               <SecondaryScoreToggle />
             </div>
+            <SmallCardsChoice />
           </>
         )}
         tools={(
@@ -1773,7 +1775,11 @@ const SequenceStrip = memo(function SequenceStrip({
         const belowThreshold = pastCutoffIds.has(quality.image_id);
         const slot = timeSlotAttributes(marks, index);
         return (
-          <div key={quality.image_id} className={slot.className} data-time-break={slot['data-time-break']}>
+          <div
+            key={quality.image_id}
+            className={`card-slot ${slot.className}`}
+            data-time-break={slot['data-time-break']}
+          >
             <TimeBreakMark marks={marks} index={index} />
             <ImageCard
               dbId={dbId}

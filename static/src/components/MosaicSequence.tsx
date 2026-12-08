@@ -98,7 +98,7 @@ export default function MosaicSequence({ dbId, mosaic, images }: MosaicSequenceP
           {frames.map(image => {
             const panel = panelOf.get(image.target_id)!;
             return (
-              <li key={image.id} data-image-id={image.id} className="mosaic-sequence-frame">
+              <li key={image.id} data-image-id={image.id} className="mosaic-sequence-frame card-slot">
                 <span className="mosaic-sequence-panel" title={panel.target_name}>{panel.panel_id}</span>
                 <ImageCard
                   dbId={dbId}

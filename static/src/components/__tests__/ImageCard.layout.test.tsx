@@ -1,8 +1,10 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act } from 'react';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { Image } from '../../api/types';
 import { GradingStatus } from '../../api/types';
 import ImageCard from '../ImageCard';
+import { getDisplayPreferences, setDisplayPreferences } from '../../hooks/useDisplayPreferences';
 
 const image = {
   id: 7,
@@ -98,5 +100,24 @@ describe('ImageCard preview shape', () => {
   it('holds an odd ROI between a portrait 3:5 and a 5:2 strip', () => {
     expect(preview({ width: 6000, height: 500 }).style.aspectRatio).toBe('2.5 / 1');
     expect(preview({ width: 500, height: 6000 }).style.aspectRatio).toBe('0.6 / 1');
+  });
+});
+
+describe('ImageCard on a small card', () => {
+  afterEach(() => setDisplayPreferences({ ...getDisplayPreferences(), simplifySmallCards: true }));
+
+  // The stylesheet hides the extras only when the card's slot is narrow
+  // (`.card-slot` in App.css); the card carries the class while the
+  // setting is on. The browser test in image-grid.spec.ts checks the width.
+  it('may be simplified while Simplify small cards is on, the default', () => {
+    const { container } = card();
+    expect(container.querySelector('.image-card')).toHaveClass('simplify-when-small');
+  });
+
+  it('keeps every extra when Simplify small cards is off', () => {
+    const { container } = card();
+    act(() => setDisplayPreferences({ ...getDisplayPreferences(), simplifySmallCards: false }));
+    expect(container.querySelector('.image-card')).not.toHaveClass('simplify-when-small');
+    expect(container.querySelector('.image-card')!.className).not.toMatch(/\s{2}/);
   });
 });

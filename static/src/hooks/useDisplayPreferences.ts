@@ -64,6 +64,11 @@ export interface DisplayPreferences {
   /** Mark lights the calibration library serves poorly, or that are worth
    * a look, with a chip from the background calibration health results. */
   showCalibrationChip: boolean;
+  /** On a card narrower than 240px (`.card-slot` in App.css), hide the
+   *  score, chips, overlays and status line and draw a thinner border, so
+   *  the preview fills more of the card. On unless the person turns it
+   *  off; a caller that leaves it out keeps it on. */
+  simplifySmallCards?: boolean;
   /** Move to the next image after accept/reject/pending. Holding Shift
    * while grading does the opposite of this setting for that one grade. */
   advanceOnGrade: boolean;
@@ -118,6 +123,7 @@ const DEFAULTS: Required<DisplayPreferences> = {
   showNightChip: true,
   showAllChip: true,
   showCalibrationChip: true,
+  simplifySmallCards: true,
   advanceOnGrade: true,
   projectPickerGrouping: 'activity',
   libraryDensity: 'compact',
@@ -190,6 +196,7 @@ export function sanitizeDisplayPreferences(parsed: StoredPreferences): Required<
     showNightChip: flag(parsed.showNightChip, legacy ?? DEFAULTS.showNightChip),
     showAllChip: flag(parsed.showAllChip, legacy ?? DEFAULTS.showAllChip),
     showCalibrationChip: flag(parsed.showCalibrationChip, DEFAULTS.showCalibrationChip),
+    simplifySmallCards: flag(parsed.simplifySmallCards, DEFAULTS.simplifySmallCards),
     advanceOnGrade: flag(parsed.advanceOnGrade, DEFAULTS.advanceOnGrade),
     projectPickerGrouping: oneOf(parsed.projectPickerGrouping, ['activity', 'database'], DEFAULTS.projectPickerGrouping),
     libraryDensity: oneOf(parsed.libraryDensity, ['compact', 'detailed'], DEFAULTS.libraryDensity),

@@ -119,3 +119,31 @@ test('the toolbar keeps its shape: one height for every control, and a long choi
   expect(chosen.height).toBe(plain.height);
   expect(new Set(chosen.controls)).toEqual(new Set([30]));
 });
+
+test('a small card shows its preview and facts, and Simplify small cards brings the rest back', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const card = page.locator('.image-card').first();
+  const borderWidth = () => card.evaluate((node) => getComputedStyle(node).borderTopWidth);
+
+  // At the default size a card keeps its status line and its full border.
+  await page.goto(`/#/grid?db=${encodeURIComponent(dbId)}&project=1&size=300`);
+  await expect(page.locator('.image-card')).toHaveCount(3, { timeout: 15_000 });
+  await expect(card.locator('.image-status')).toBeVisible();
+  expect(await borderWidth()).toBe('2px');
+
+  // At the smallest size it drops the status line and thins its border.
+  await page.goto(`/#/grid?db=${encodeURIComponent(dbId)}&project=1&size=150`);
+  await expect(page.locator('.image-card')).toHaveCount(3, { timeout: 15_000 });
+  expect(await card.evaluate((node) => node.getBoundingClientRect().width)).toBeLessThanOrEqual(240);
+  await expect(card.locator('.image-status')).toBeHidden();
+  await expect(card.locator('.image-facts')).toBeVisible();
+  expect(await borderWidth()).toBe('1px');
+
+  // Turned off in the View panel, the small card shows everything again.
+  await page.getByRole('button', { name: /^View/ }).click();
+  const simplify = page.getByRole('checkbox', { name: 'Simplify' });
+  await expect(simplify).toBeChecked();
+  await simplify.uncheck();
+  await expect(card.locator('.image-status')).toBeVisible();
+  expect(await borderWidth()).toBe('2px');
+});
