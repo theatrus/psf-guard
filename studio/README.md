@@ -281,22 +281,40 @@ fitted from the R, G and B stacks, so the line shows only its emission.
 3. Click **Run tools**. PSF Studio adds each line without its continuum
    as an input, such as **Ha line**.
 
-The fit leaves out stars whose cores saturated, so it needs to know where
-each stack saturates. Select an input and read **Saturation level**:
+The fit leaves out stars whose cores saturated. PSF Studio finds them in
+one of two ways:
 
 - A stack from PSF Guard has a clipping map that marks each pixel that
-  saturated. The field shows **From the stack's clipping map**.
-- For a stack opened from a file, PSF Studio reads the level from its
-  `SATURATE` or `SATLEVEL` header. When the file has neither, PSF Studio
-  takes the file's full scale: 65535 for a 16-bit stack and for a WBPP
-  master.
-- A floating-point stack with no header and no declared range shows **Not
-  known**. Continuum subtraction then leaves the lines as they are.
+  saturated. **Saturation level** shows **From the stack's clipping map**.
+- For a stack without a clipping map, such as one opened from a file,
+  each run measures which stars saturated from the stack's pixels: stars
+  with flat or widened cores, and stars that peak at the brightest level
+  in the stack. PSF Studio covers each with a disc and adds the discs to
+  **Masks** as a mask such as **Saturated stars of R**.
 
-To set the level yourself, drag **Saturation level** to the value of the
-stack's saturated star cores. Click **Use the file's** to go back to the
-file's level, or **Clear** when the file gives none. PSF Studio applies a
-new level the next time the tools run.
+### Check the saturated stars
+
+1. Under **Masks**, select **Saturated stars of R**, or the mask of another
+   stack. **Measured** shows how many stars the last run found.
+2. To leave out a star the run missed, choose the mask brush, choose
+   **Adds**, and paint over the star.
+3. To keep a star in the fit, choose **Removes** and paint over its disc.
+4. Click **Run tools**. The next run measures the stars again and keeps
+   your strokes.
+
+### Set a saturation level
+
+A saturation level also leaves out stars that peak near it. For a stack
+opened from a file, PSF Studio reads the level from its `SATURATE` or
+`SATLEVEL` header. When the file has neither, PSF Studio takes the file's
+full scale: 65535 for a 16-bit stack and for a WBPP master. A
+floating-point stack with no header and no declared range shows **Not
+given**.
+
+To set the level yourself, select the input and drag **Saturation level**
+to the value of the stack's saturated star cores. Click **Use the file's**
+to go back to the file's level, or **Clear** when the file gives none. PSF
+Studio applies a new level the next time the tools run.
 
 ## Process a comet
 

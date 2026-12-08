@@ -95,6 +95,10 @@ pub struct RegisteredChannels {
     /// What continuum subtraction did for each emission line it was asked
     /// for, in words.
     pub continuum: Vec<(StackColorRole, String)>,
+    /// The stars measured as saturated in each stack continuum subtraction
+    /// read that has no clipping map, by the channel's name, on the
+    /// reference grid ([`crate::saturated_stars`]).
+    pub saturated: BTreeMap<String, Vec<crate::saturated_stars::SaturatedStar>>,
     /// Each channel's states after the Linear steps that changed it, in
     /// the order they ran, by the channel's name.
     pub states: BTreeMap<String, Vec<ChannelState>>,
@@ -112,11 +116,15 @@ pub struct RegisteredChannels {
     fits: BTreeMap<String, Vec<(uuid::Uuid, f32)>>,
 }
 
-/// Continuum subtraction: its settings, and where each channel's stack
-/// clipped, in the channel's own frame, as its stacker recorded it.
+/// Continuum subtraction: its settings, where each channel's stack
+/// clipped, in the channel's own frame, as its stacker recorded it, and
+/// what a person painted over the stars measured as saturated in a stack
+/// without such a map, by the channel's name
+/// ([`crate::studio::Document::saturated_star_touch_ups`]).
 pub struct ChannelContinuum {
     pub config: EmissionProcessing,
     pub clipping: BTreeMap<StackColorRole, LinearImage>,
+    pub touch_ups: BTreeMap<String, Vec<crate::studio::Stroke>>,
 }
 
 /// The name of the channel that holds an emission line with the continuum
@@ -2140,6 +2148,11 @@ impl RegisteredChannels {
                 .into_iter()
                 .filter(|(role, _)| own.contains(role)),
         );
+        for (channel, stars) in other.saturated {
+            if let Some(channel) = renamed(&channel) {
+                self.saturated.insert(channel, stars);
+            }
+        }
         for (channel, states) in other.states {
             let Some(channel) = renamed(&channel) else {
                 continue;
@@ -2490,6 +2503,7 @@ impl RegisteredChannels {
             backgrounds,
             tools: tool_runs,
             continuum: Vec::new(),
+            saturated: BTreeMap::new(),
             states,
             starless,
             strengths,
@@ -2544,10 +2558,15 @@ impl RegisteredChannels {
                 continue;
             };
             let inputs: Vec<usize> = std::iter::once(line).chain(references.clone()).collect();
-            let masks: Vec<Option<Vec<u8>>> = inputs
-                .iter()
-                .map(|input| {
-                    let map = continuum.clipping.get(&roles[*input])?;
+            // Each stack's clipping map, or else the stars measured as
+            // saturated in its pixels with what a person painted over them:
+            // a mask either way, and the revision that names it. Seiza
+            // reads a mask for every source when it reads one for any.
+            let mut masks: Vec<Option<Vec<u8>>> = Vec::with_capacity(inputs.len());
+            let mut revisions: Vec<String> = Vec::with_capacity(inputs.len());
+            for input in &inputs {
+                let name = &channel_names[*input];
+                let mapped = continuum.clipping.get(&roles[*input]).and_then(|map| {
                     let placed = place(*input, map.clone()).ok()?;
                     // A map of another size is not this stack's.
                     if placed.len() != width * height {
@@ -2557,38 +2576,43 @@ impl RegisteredChannels {
                         placed
                             .iter()
                             .map(|value| u8::from(!value.is_finite() || *value > 0.0))
-                            .collect(),
+                            .collect::<Vec<u8>>(),
                     )
-                })
-                .collect();
-            // Seiza reads a mask for every source when it reads one for
-            // any: a source with a level and no clipping map gives an
-            // empty mask, named for its level as PSF Guard's server names
-            // it.
-            let source = |input: usize, mask: &Option<Vec<u8>>| {
-                let saturation = continuum.config.saturation.get(&roles[input]).copied();
+                });
+                if let Some(mask) = mapped {
+                    masks.push(Some(mask));
+                    revisions.push(format!("clipping:{name}"));
+                    continue;
+                }
+                if !self.saturated.contains_key(name) {
+                    let stars =
+                        crate::saturated_stars::measure(&image(self.planes[*input].clone())?);
+                    self.saturated.insert(name.clone(), stars);
+                }
+                let touch_ups = continuum.touch_ups.get(name).map_or(&[][..], Vec::as_slice);
+                masks.push(Some(crate::saturated_stars::mask(
+                    width,
+                    height,
+                    &self.saturated[name],
+                    touch_ups,
+                )));
+                revisions.push(format!("{}:{name}", crate::saturated_stars::MEASUREMENT));
+            }
+            let source = |at: usize| {
+                let input = inputs[at];
                 ContinuumSource {
                     name: channel_names[input].clone(),
                     revision: format!("studio:{}", channel_names[input]),
                     transfer: ContinuumTransfer::Linear,
-                    saturation,
-                    clipping_revision: mask
-                        .as_ref()
-                        .map(|_| format!("clipping:{}", channel_names[input]))
-                        .or_else(|| {
-                            saturation.map(|level| format!("explicit-working-ceiling:{level}"))
-                        }),
+                    saturation: continuum.config.saturation.get(&roles[input]).copied(),
+                    clipping_revision: Some(revisions[at].clone()),
                 }
             };
             let sources = ContinuumSources {
                 width,
                 height,
-                narrowband: source(line, &masks[0]),
-                references: references
-                    .iter()
-                    .zip(&masks[1..])
-                    .map(|(input, mask)| source(*input, mask))
-                    .collect(),
+                narrowband: source(0),
+                references: (1..inputs.len()).map(source).collect(),
             };
             let stacked: Vec<LinearImage> = inputs
                 .iter()
@@ -3193,6 +3217,7 @@ impl RegisteredChannels {
             backgrounds: Vec::new(),
             tools: Vec::new(),
             continuum: Vec::new(),
+            saturated: BTreeMap::new(),
             states: BTreeMap::new(),
             starless: BTreeMap::new(),
             strengths: BTreeMap::new(),
@@ -3442,6 +3467,7 @@ mod tests {
             backgrounds: Vec::new(),
             tools: Vec::new(),
             continuum: Vec::new(),
+            saturated: BTreeMap::new(),
             states: BTreeMap::new(),
             starless: BTreeMap::new(),
             strengths: BTreeMap::new(),

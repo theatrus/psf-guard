@@ -2088,8 +2088,20 @@ impl Studio {
         // The inputs the store brings, such as the stars a run took out,
         // are Studio's change, not an edit for Undo to take back.
         self.studio_change(Self::take_in_new_inputs);
+        self.studio_change(Self::take_in_saturated_stars);
         self.tools_are_prepared(ran);
         self.refresh_canvas();
+    }
+
+    /// Shows the stars the run that prepared the store measured as
+    /// saturated, each input's as its mask of saturated stars under Masks,
+    /// where a person can paint stars in or out of it.
+    pub(super) fn take_in_saturated_stars(&mut self) {
+        let Some(store) = self.tools.store.clone() else {
+            return;
+        };
+        let measured = psf_studio_core::prepare::read_saturated_stars(&store);
+        self.document.show_saturated_stars(&measured);
     }
 
     /// Gives the document the inputs the store has that it lacks; see

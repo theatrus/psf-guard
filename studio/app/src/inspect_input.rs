@@ -697,8 +697,27 @@ impl Studio {
             }
             (None, false, Some((_, from))) => format!("From {from}."),
             (None, false, None) if !self.stack_facts_read() => String::new(),
-            (None, false, None) => "Not known: the stack's file does not say where it saturates, so continuum subtraction leaves the lines as they are. Enter the level of the stack's saturated star cores.".to_string(),
+            (None, false, None) => "Not given: the stack's file does not say where it saturates. Enter the level of the stack's saturated star cores to leave out stars that peak near it too.".to_string(),
         };
+        // Without a clipping map, each run measures the stars that
+        // saturated and shows them as a mask.
+        let measured = (!mapped)
+            .then(|| {
+                self.document.masks().iter().find(|mask| {
+                    mask.saturated_stars
+                        .as_ref()
+                        .is_some_and(|of| of.input == channel)
+                })
+            })
+            .flatten()
+            .map(|mask| {
+                let count = mask.saturated_stars.as_ref().map_or(0, |of| of.stars.len());
+                format!(
+                    "{} measured as saturated: {}, under Masks.",
+                    crate::studio::panes::counted(count, "star"),
+                    mask.name
+                )
+            });
         let channel = channel.to_string();
         column()
             .child(self.value_slider(
@@ -712,6 +731,7 @@ impl Studio {
                 cx,
             ))
             .children((!note.is_empty()).then(|| div().text_xs().child(note)))
+            .children(measured.map(|words| div().text_xs().child(words)))
             .children(set.is_some().then(|| {
                 Self::segmented().child(Self::act(
                     if mapped || declared.is_some() {
@@ -726,7 +746,7 @@ impl Studio {
                 ))
             }))
             .children(Self::help(
-                "Where this stack's samples saturate, on its 16-bit scale: 65535 for a 16-bit stack, and for a WBPP master, whose 0 to 1 samples PSF Studio reads on that scale. Continuum subtraction leaves stars that peak near this level out of its fit. A level set here replaces the one the file gives.",
+                "Where this stack's samples saturate, on its 16-bit scale: 65535 for a 16-bit stack, and for a WBPP master, whose 0 to 1 samples PSF Studio reads on that scale. Continuum subtraction leaves stars that peak near this level out of its fit. A level set here replaces the one the file gives. For a stack without a clipping map, each run also measures which stars saturated and leaves them out.",
             ))
     }
 }

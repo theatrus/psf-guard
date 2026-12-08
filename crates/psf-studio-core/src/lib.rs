@@ -54,6 +54,7 @@ pub mod prepare;
 pub mod release_notice;
 #[cfg(feature = "downloads")]
 pub mod run_download;
+pub mod saturated_stars;
 pub mod stacked_comet;
 pub mod studio;
 pub mod studio_frames;

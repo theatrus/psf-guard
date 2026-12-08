@@ -756,3 +756,52 @@ fn a_picture_step_is_not_added_under_an_id_the_picture_has() {
     assert!(refusal(&document, add(one, one)).contains("already"));
     assert!(edited(&document, add(Uuid::new_v4(), Uuid::new_v4())).is_ok());
 }
+
+/// A run's measured stars replace the ones a mask of saturated stars
+/// showed, and keep what a person painted; a stack in another set of
+/// stacks reads its own mask under the name the set gives it.
+#[test]
+fn saturated_stars_are_shown_as_a_mask_that_keeps_its_touch_ups() {
+    let mut document = document(&["ha", "red", "red.2"]);
+    let star = |x: f64| {
+        crate::saturated_stars::SaturatedStar {
+            x,
+            y: 20.0,
+            radius: 10.0,
+        }
+        .stroke()
+    };
+    let measured = |input: &str, stars: Vec<Stroke>| {
+        std::collections::BTreeMap::from([(input.to_string(), stars)])
+    };
+    assert!(document.show_saturated_stars(&measured("red", vec![star(10.0)])));
+    let id = document.masks().last().unwrap().id;
+    assert_eq!(document.mask(id).unwrap().name, "Saturated stars of R");
+    assert!(document.touch_up_mask(id, star(50.0)));
+    assert!(!document.show_saturated_stars(&measured("red", vec![star(10.0)])));
+    assert!(document.show_saturated_stars(&measured("red", vec![star(30.0)])));
+    let mask = document.mask(id).unwrap();
+    assert_eq!(mask.strokes().count(), 2);
+    assert_eq!(mask.touch_ups.len(), 1);
+    assert_eq!(
+        document
+            .saturated_star_touch_ups()
+            .keys()
+            .collect::<Vec<_>>(),
+        ["red"]
+    );
+
+    document.show_saturated_stars(&measured("red.2", vec![star(40.0)]));
+    let second = document.masks().last().unwrap().id;
+    assert!(document.touch_up_mask(second, star(60.0)));
+    let set = document.for_stack_set(2, &["red"]);
+    assert_eq!(
+        set.saturated_star_touch_ups().keys().collect::<Vec<_>>(),
+        ["red"],
+        "set 2 reads red.2's mask as its red"
+    );
+    assert_eq!(
+        set.saturated_star_touch_ups()["red"],
+        document.mask(second).unwrap().touch_ups
+    );
+}

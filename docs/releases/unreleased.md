@@ -15,3 +15,7 @@
   as WBPP masters. It reads where each stack saturates from its headers or
   its full scale. To set a level yourself, use the new **Saturation level**
   field.
+- When a stack has no clipping map, PSF Studio measures which of its stars
+  saturated and leaves them out of the continuum fit. The stars appear
+  under **Masks** as **Saturated stars of R**, for example, where you can
+  paint stars in or out.
