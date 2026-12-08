@@ -234,6 +234,42 @@ card in PSF Guard.
 [One-shot-color processing](../docs/design/osc-processing.md) explains the
 split and what its defaults assume.
 
+## Use stars removed in another program
+
+When you removed a stack's stars in another program, such as StarXTerminator
+or StarNet in PixInsight, open the starless stack together with its stars.
+PSF Studio lists the stars under **Stars and lines**, as it lists the stars
+its own star removal keeps, and draws them on a layer of their own over the
+picture. Star stretch, Star reduction and the tools work on them.
+
+1. Save the stars as a FITS or XISF file, with `stars` as a separate word in
+   its name, such as `M42_Ha_stars.fits`. PSF Studio reads its channel from
+   its `FILTER` header or its name, as it reads a stack's.
+2. Name the starless stack with `starless`, such as `M42_Ha_starless.fits`.
+3. Click **Open** and choose the starless stack, its stars and the other
+   channels' stacks together.
+
+The stars must fit the starless stack:
+
+- They are the size of the stack, and PSF Studio refuses them otherwise.
+- They come from the same run as the starless stack and keep its scale.
+  StarXTerminator's command-line program rescales what it writes to 0–1,
+  so its stars fit its starless output, not the stack you gave it.
+- Each channel has at most one stars file.
+
+Registration matches stars, so PSF Studio registers a starless stack with
+its stars added back, and registers the other stacks to a stack that has
+no stars file. A starless stack opened without its stars, next to other
+stacks, cannot be registered; PSF Studio says so and the picture does not
+open.
+
+To add stars to a picture opened from files, click **Add stars from a
+file…** at the foot of **Inputs** and choose the file. The picture needs
+an input of the stars' channel and no stars for it yet, so use it for a
+picture of one starless stack, or for a stars file whose name does not
+contain `stars`. **Add input from a file…** adds a file whose name
+contains `stars` as stars too.
+
 ## Process a comet
 
 Before you start, build the comet target's stacks in PSF Guard: each

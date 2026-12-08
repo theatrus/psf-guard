@@ -32,6 +32,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 /// One channel stack to prepare a picture from.
+#[derive(Clone, Debug)]
 pub struct PrepareStack {
     pub role: StackColorRole,
     /// The stack's file, FITS or XISF.
@@ -47,6 +48,16 @@ pub struct PrepareStack {
     /// what continuum subtraction keeps out of its fit. It is read only
     /// when the document subtracts the continuum.
     pub clipping: Option<PathBuf>,
+    /// Whether the file holds the stars of the channel's stack alone, made
+    /// outside PSF Studio, rather than the stack: the stars are then that
+    /// channel's stars from the start ([`crate::channels::StarsFile`]).
+    pub stars: bool,
+}
+
+/// The stacks that are channels, in their order, and the stars given in
+/// files of their own ([`PrepareStack::stars`]).
+fn split_stars(stacks: &[PrepareStack]) -> (Vec<PrepareStack>, Vec<PrepareStack>) {
+    stacks.iter().cloned().partition(|stack| !stack.stars)
 }
 
 /// What color calibration did, as the record beside a store keeps it.
@@ -184,6 +195,10 @@ where
         progress,
         stopped,
     } = prepare;
+    // Stars in files of their own join the first set's stacks of their
+    // channels.
+    let (stacks, stars) = split_stars(stacks);
+    let stacks = stacks.as_slice();
     if stacks.is_empty() {
         bail!("there are no channel stacks to prepare");
     }
@@ -201,6 +216,7 @@ where
         input_stretches,
     } = prepare_set(
         &first.stacks,
+        &stars,
         None,
         &[],
         &document.for_stack_set(1, &first.own),
@@ -257,6 +273,7 @@ where
             |prepared: &mut RegisteredChannels| apply_calibration(prepared, &calibration);
         let more = prepare_set(
             &set.stacks,
+            &[],
             grid,
             &twins,
             &document.for_stack_set(set.number, &set.own),
@@ -333,6 +350,7 @@ where
     // store's stretched planes.
     let key = key_before_calibration(
         stacks,
+        &stars,
         document.comet_set,
         &programs,
         continuum.as_ref().map(|continuum| {
@@ -446,6 +464,7 @@ where
     if continuum.is_none() {
         prepared_record["channel_keys"] = serde_json::Value::Object(channel_keys(
             stacks,
+            &stars,
             &programs,
             &calibration,
             &input_stretches,
@@ -554,6 +573,7 @@ struct SetPrepared {
 #[allow(clippy::too_many_arguments)]
 fn prepare_set<R: LinearTools>(
     stacks: &[&PrepareStack],
+    stars: &[PrepareStack],
     grid: Option<&Path>,
     comet_twins: &[Option<&Path>],
     document: &Document,
@@ -619,8 +639,17 @@ where
         stopped,
         masks: step_masks(document),
     };
+    let stars: Vec<crate::channels::StarsFile> = stars
+        .iter()
+        .map(|stars| crate::channels::StarsFile {
+            role: stars.role,
+            path: &stars.path,
+            revision: format!("stars-file:{}:{}", stars.source, stars.revision),
+        })
+        .collect();
     let mut prepared = RegisteredChannels::prepare_on(
         &inputs,
+        &stars,
         grid,
         comet_twins,
         Some(&program),
@@ -812,6 +841,7 @@ pub fn step_masks(document: &Document) -> BTreeMap<uuid::Uuid, crate::channels::
 /// continuum subtraction with the stacks that have a clipping map.
 fn key_before_calibration(
     stacks: &[PrepareStack],
+    stars: &[PrepareStack],
     comet_set: Option<u32>,
     programs: &serde_json::Map<String, serde_json::Value>,
     continuum: Option<(&EmissionProcessing, Vec<StackColorRole>)>,
@@ -821,6 +851,11 @@ fn key_before_calibration(
         .map(|stack| stack.key.as_str())
         .collect::<Vec<_>>()
         .join("|");
+    // Stars in files of their own. A picture without any keeps the key it
+    // had.
+    for stars in stars {
+        key.push_str(&format!("|stars:{}", stars.key));
+    }
     // The set made on a comet is placed by its twins, not registered on
     // its stars. A picture without one keeps the key it had.
     if let Some(set) = comet_set {
@@ -900,6 +935,7 @@ fn program_through(program: &[serde_json::Value], through: Option<&str>) -> Vec<
 /// its tools go by the store's whole key.
 fn channel_keys(
     stacks: &[PrepareStack],
+    stars: &[PrepareStack],
     programs: &serde_json::Map<String, serde_json::Value>,
     calibration: &Calibration,
     input_stretches: &InputStretches,
@@ -985,18 +1021,39 @@ fn channel_keys(
             }))?,
         )))
     };
+    // The file of each channel's stars given in a file of their own, by
+    // the channel's name.
+    let stars_files: BTreeMap<String, &str> = stars
+        .iter()
+        .filter_map(|stars| Some((role_name(stars.role).ok()?, stars.key.as_str())))
+        .collect();
     // What the stars taken out of `channel` are made from: the channel up
-    // to the star removal that took them out, and the Star stretch when
-    // they stay linear for it. `None` when no step takes them out.
+    // to the star removal that took them out, or the file they were given
+    // in, and the Star stretch when they stay linear for it. `None` when
+    // nothing gives them.
     let taken_from = |channel: &str| -> Option<BTreeMap<String, Vec<serde_json::Value>>> {
         let own = program(channel);
         let removal = own
             .iter()
             .rev()
             .find(|entry| entry["operation"] == op::STAR_REMOVAL)
-            .and_then(|entry| entry["step"].as_str())?;
-        let mut read = reads(channel, Some(removal));
-        if let Some(steps) = read.get_mut(channel) {
+            .and_then(|entry| entry["step"].as_str());
+        let mut read = match removal {
+            Some(removal) => reads(channel, Some(removal)),
+            None => {
+                let file = stars_files.get(channel)?;
+                BTreeMap::from([(
+                    "the stars file".to_string(),
+                    vec![serde_json::Value::String((*file).to_string())],
+                )])
+            }
+        };
+        let stretched = if removal.is_some() {
+            read.get_mut(channel)
+        } else {
+            read.get_mut("the stars file")
+        };
+        if let Some(steps) = stretched {
             steps.extend(
                 own.iter()
                     .filter(|entry| entry["operation"] == op::STAR_STRETCH)
@@ -1109,6 +1166,8 @@ pub fn planned_key(stacks: &[PrepareStack], document: &Document, tools: bool) ->
     // As `prepare_store` works them out: the steps that do not run, from
     // every set of the stacks, and continuum subtraction and the baked
     // stretches from the first set.
+    let (stacks, stars) = split_stars(stacks);
+    let stacks = stacks.as_slice();
     let sets = stack_sets(stacks);
     let Some(first) = sets.first() else {
         bail!("there are no channel stacks to prepare");
@@ -1143,6 +1202,7 @@ pub fn planned_key(stacks: &[PrepareStack], document: &Document, tools: bool) ->
         .collect();
     let key = key_before_calibration(
         stacks,
+        &stars,
         document.comet_set,
         &input_programs(&ran),
         emission.as_ref().map(|config| (config, clipping)),
@@ -1390,6 +1450,7 @@ impl PrepareStack {
             revision: revision.to_string(),
             key: format!("{job_id}:{group_index}:{revision}"),
             clipping,
+            stars: false,
         }
     }
 }
@@ -1416,13 +1477,16 @@ pub fn stacks_of_sources(folder: &Path) -> Result<Vec<PrepareStack>> {
                     format!("{} lists a stack of {}", listing.display(), record["role"])
                 })?;
             let group = record["group_index"].as_u64().unwrap_or(0);
-            Ok(listed_stack(
-                folder,
-                role,
-                text("job_id")?,
-                group,
-                text("artifact_revision")?,
-            ))
+            Ok(PrepareStack {
+                stars: record["stars"].as_bool().unwrap_or(false),
+                ..listed_stack(
+                    folder,
+                    role,
+                    text("job_id")?,
+                    group,
+                    text("artifact_revision")?,
+                )
+            })
         })
         .collect()
 }
@@ -1476,6 +1540,10 @@ pub fn write_file_sources(
             if let Some(origin) = &stack.osc {
                 record["osc"] = serde_json::to_value(origin)?;
             }
+            // Only stars in a file of their own say so.
+            if stack.stars {
+                record["stars"] = serde_json::Value::Bool(true);
+            }
             Ok(record)
         })
         .collect::<Result<Vec<_>>>()?;
@@ -1490,6 +1558,7 @@ pub fn write_file_sources(
 }
 
 /// One stack file a person has, as a picture's source.
+#[derive(Clone, Debug)]
 pub struct StackFile {
     pub role: StackColorRole,
     /// The file, as a whole path.
@@ -1505,6 +1574,9 @@ pub struct StackFile {
     /// picture's file is one: `path` is then the channel's own file, made
     /// from it.
     pub osc: Option<OscOrigin>,
+    /// Whether the file holds the stars of its channel's stack alone
+    /// ([`PrepareStack::stars`]).
+    pub stars: bool,
 }
 
 /// The one-shot-color stack file a channel stack was split from, as a
@@ -1552,6 +1624,7 @@ impl StackFile {
             label,
             path,
             osc: None,
+            stars: false,
         })
     }
 
@@ -1564,6 +1637,7 @@ impl StackFile {
             revision: self.revision.clone(),
             key: format!("{}:0:{}", self.identity, self.revision),
             clipping: None,
+            stars: self.stars,
         }
     }
 }
@@ -1616,6 +1690,32 @@ pub fn channel_of_file(path: &Path) -> Result<StackColorRole> {
             path.display()
         )
     })
+}
+
+/// Whether a stack file's name says it holds the stars of a stack alone:
+/// one of the parts of its name is `stars`, in any case, as in
+/// `M42_Ha_stars.fits`. A starless stack named `M42_Ha_starless.fits` is
+/// a stack.
+pub fn is_stars_file_name(path: &Path) -> bool {
+    name_has_part(path, "stars")
+}
+
+/// Whether a stack file's name says the stack is starless: one of the
+/// parts of its name is `starless`, in any case, as in
+/// `M42_Ha_starless.fits`.
+pub fn is_starless_file_name(path: &Path) -> bool {
+    name_has_part(path, "starless")
+}
+
+/// Whether one of the parts of the name of the file at `path`, split where
+/// it is not a letter or a digit, is `part` in any case.
+fn name_has_part(path: &Path, part: &str) -> bool {
+    path.file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .is_some_and(|stem| {
+            stem.split(|character: char| !character.is_alphanumeric())
+                .any(|other| other.eq_ignore_ascii_case(part))
+        })
 }
 
 /// How a one-shot-color stack file is split unless a person says: by its
@@ -1674,6 +1774,7 @@ pub fn osc_stack_files(path: &Path, split: &OscSplit, folder: &Path) -> Result<V
                     filter: filter.clone(),
                     split: split.clone(),
                 }),
+                stars: false,
             })
         })
         .collect::<Result<_>>()?;
@@ -1783,6 +1884,35 @@ pub fn picture_files(folder: &Path) -> Option<Vec<PathBuf>> {
         }
     }
     (!files.is_empty()).then_some(files)
+}
+
+/// The files of the stars a picture's sources folder lists as stars in a
+/// file of their own ([`PrepareStack::stars`]), each once: the files of
+/// [`picture_files`] that hold stars rather than stacks. Empty for a
+/// picture with none, and for a picture from a server.
+pub fn picture_stars_files(folder: &Path) -> Vec<PathBuf> {
+    let read = |name: &str| std::fs::read_to_string(folder.join(name)).ok();
+    let records: Vec<serde_json::Value> = read(SOURCES_FILE)
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    let paths: BTreeMap<String, PathBuf> = read(PATHS_FILE)
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    let mut files: Vec<PathBuf> = Vec::new();
+    for record in records.iter().filter(|record| record["stars"] == true) {
+        let file = match serde_json::from_value::<OscOrigin>(record["osc"].clone()) {
+            Ok(origin) => Some(origin.file),
+            Err(_) => record["job_id"]
+                .as_str()
+                .and_then(|job| paths.get(job).cloned()),
+        };
+        if let Some(file) = file
+            && !files.contains(&file)
+        {
+            files.push(file);
+        }
+    }
+    files
 }
 
 /// What a picture from stack files is called: what the first file shows,
@@ -2586,6 +2716,225 @@ mod tests {
             .unwrap()
             .iter()
             .any(|line| line.contains("background")),);
+    }
+
+    /// A file of the stars of the stack [`write_ha`] writes, of its size,
+    /// with no sky; or with `starless`, that stack's sky without them.
+    fn write_ha_part(folder: &Path, (width, height): (usize, usize), starless: bool) -> PathBuf {
+        let pixels: Vec<f32> = (0..width * height)
+            .map(|at| {
+                let (x, y) = ((at % width) as f32, (at / width) as f32);
+                if starless {
+                    return 0.05 + 0.02 * x / width as f32;
+                }
+                (0..24)
+                    .map(|at| {
+                        let at = at as f32;
+                        let (cx, cy) = (12.0 + (at * 37.0) % 168.0, 10.0 + (at * 23.0) % 108.0);
+                        0.6 * (-((x - cx).powi(2) + (y - cy).powi(2)) / 4.0).exp()
+                    })
+                    .sum::<f32>()
+            })
+            .collect();
+        let part = if starless { "starless" } else { "stars" };
+        let path = folder.join(format!("M42_Ha_{part}-{width}.xisf"));
+        seiza_xisf::write_f32_image(
+            &path,
+            width,
+            height,
+            seiza_fits::F32ImageData::Mono(&pixels),
+            &[WriteHeaderCard::new(
+                "FILTER",
+                HeaderValue::String("Ha".into()),
+            )],
+        )
+        .expect("the stars are written");
+        path
+    }
+
+    #[test]
+    fn a_file_named_for_its_stars_is_known_by_its_name() {
+        assert!(is_stars_file_name(Path::new("/stacks/M42_Ha_stars.fits")));
+        assert!(is_stars_file_name(Path::new("M42 Ha STARS.xisf")));
+        assert!(!is_stars_file_name(Path::new("M42_Ha_starless.fits")));
+        assert!(!is_stars_file_name(Path::new("M42_Ha.fits")));
+        assert!(is_starless_file_name(Path::new("M42_Ha_starless.fits")));
+        assert!(!is_starless_file_name(Path::new("M42_Ha_stars.fits")));
+        // The filter still comes from the name.
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("M42_Ha_stars.xisf");
+        seiza_xisf::write_f32_image(&path, 4, 3, seiza_fits::F32ImageData::Mono(&[0.0; 12]), &[])
+            .unwrap();
+        assert_eq!(channel_of_file(&path).unwrap(), StackColorRole::Ha);
+    }
+
+    /// Stars given in a file of their own are their stack's stars: the
+    /// store has them as the channel's stars, the sources folder keeps
+    /// them apart from the stacks, and the store's key changes with them.
+    #[test]
+    fn a_stars_file_gives_its_stack_its_stars() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = write_ha(folder.path());
+        let stack = StackFile::new(
+            StackColorRole::Ha,
+            &write_ha_part(folder.path(), (192, 128), true),
+        )
+        .unwrap();
+        let stars = StackFile {
+            stars: true,
+            ..StackFile::new(
+                StackColorRole::Ha,
+                &write_ha_part(folder.path(), (192, 128), false),
+            )
+            .unwrap()
+        };
+        let document = picture_document("M 42", &[StackColorRole::Ha], None, None).unwrap();
+        let prepare = |stacks: &[PrepareStack], output: &Path| {
+            prepare_store(Prepare {
+                stacks,
+                document: &document,
+                tools: None::<&NoTools>,
+                folder: &output.with_extension("sources"),
+                output,
+                calibrate: &|_| Calibration::NotAsked,
+                report: &|_| {},
+                progress: &|_, _, _| {},
+                stopped: &|| false,
+            })
+        };
+        let with = folder.path().join("with.pgtiles");
+        let stacks = [stack.stack(), stars.stack()];
+        prepare(&stacks, &with).unwrap();
+        let store = TileStore::open(&with).unwrap();
+        let at = store
+            .channel_names()
+            .iter()
+            .position(|name| name == "ha@stars")
+            .unwrap_or_else(|| panic!("no stars in {:?}", store.channel_names()));
+        let level = store.level(0).unwrap();
+        let whole = crate::image_steps::Region {
+            x: 0,
+            y: 0,
+            width: 192,
+            height: 128,
+        };
+        let samples = level.read_planes(whole, &[at]).unwrap();
+        // The first star, at 12, 10, and the sky between the stars, which
+        // most pixels are.
+        assert!(samples[10 * 192 + 12] > 0.5, "{}", samples[10 * 192 + 12]);
+        let mut sorted = samples.clone();
+        sorted.sort_by(f32::total_cmp);
+        assert!(
+            sorted[sorted.len() / 2].abs() < 0.01,
+            "{}",
+            sorted[sorted.len() / 2]
+        );
+        let record = read_prepared_record(&with).unwrap();
+        assert!(record["channel_keys"]["ha@stars"].is_string(), "{record}");
+
+        // The key is the planned one, and the stars change it.
+        let planned = planned_key(&stacks, &document, false).unwrap();
+        let (before, _) = planned.rsplit_once("|stretches:").unwrap();
+        assert!(store
+            .key()
+            .strip_prefix("channels:")
+            .unwrap()
+            .starts_with(before));
+        assert_ne!(
+            planned_key(&[stack.stack()], &document, false).unwrap(),
+            planned
+        );
+
+        // The sources folder lists the stars as stars.
+        let sources = folder.path().join("listed");
+        write_file_sources(&sources, &[stack.clone(), stars.clone()], (192, 128)).unwrap();
+        let listed = stacks_of_sources(&sources).unwrap();
+        assert_eq!(
+            listed.iter().map(|stack| stack.stars).collect::<Vec<_>>(),
+            [false, true]
+        );
+        assert_eq!(
+            picture_stars_files(&sources),
+            std::slice::from_ref(&stars.path)
+        );
+        assert_eq!(
+            picture_files(&sources),
+            Some(vec![stack.path.clone(), stars.path.clone()])
+        );
+
+        // Stars of another size than their stack's are refused, as are
+        // stars with no stack of their channel.
+        let small = StackFile {
+            stars: true,
+            ..StackFile::new(
+                StackColorRole::Ha,
+                &write_ha_part(folder.path(), (96, 64), false),
+            )
+            .unwrap()
+        };
+        let error = prepare(
+            &[stack.stack(), small.stack()],
+            &folder.path().join("small.pgtiles"),
+        )
+        .unwrap_err();
+        assert!(
+            format!("{error:#}").contains("must be the size"),
+            "{error:#}"
+        );
+        let oiii = StackFile::new(StackColorRole::Oiii, &file).unwrap();
+        let error = prepare(
+            &[oiii.stack(), stars.stack()],
+            &folder.path().join("alone.pgtiles"),
+        )
+        .unwrap_err();
+        assert!(
+            format!("{error:#}").contains("no H-alpha stack"),
+            "{error:#}"
+        );
+    }
+
+    /// A starless stack has no stars to register by: with its stars in a
+    /// file of their own, it is registered with them added back.
+    #[test]
+    fn a_starless_stack_is_registered_with_its_stars() {
+        let folder = tempfile::tempdir().unwrap();
+        let starless = StackFile::new(
+            StackColorRole::Ha,
+            &write_ha_part(folder.path(), (192, 128), true),
+        )
+        .unwrap();
+        let stars = StackFile {
+            stars: true,
+            ..StackFile::new(
+                StackColorRole::Ha,
+                &write_ha_part(folder.path(), (192, 128), false),
+            )
+            .unwrap()
+        };
+        let oiii = StackFile::new(StackColorRole::Oiii, &write_ha(folder.path())).unwrap();
+        let document = picture_document(
+            "M 42",
+            &[StackColorRole::Ha, StackColorRole::Oiii],
+            None,
+            None,
+        )
+        .unwrap();
+        let prepare = |stacks: &[PrepareStack]| {
+            let output = folder.path().join("picture.pgtiles");
+            prepare_store(Prepare {
+                stacks,
+                document: &document,
+                tools: None::<&NoTools>,
+                folder: &output.with_extension("sources"),
+                output: &output,
+                calibrate: &|_| Calibration::NotAsked,
+                report: &|_| {},
+                progress: &|_, _, _| {},
+                stopped: &|| false,
+            })
+        };
+        assert!(prepare(&[starless.stack(), oiii.stack()]).is_err());
+        prepare(&[starless.stack(), oiii.stack(), stars.stack()]).unwrap();
     }
 
     /// The planned key is the store's key without what color calibration
@@ -3470,6 +3819,7 @@ mod tests {
             revision: String::new(),
             key: format!("{role:?}-1"),
             clipping: None,
+            stars: false,
         };
         let stacks = [stack(StackColorRole::Red)];
         let entry = |step: &str, operation: &str, band: &str, settings: f64| {
@@ -3495,7 +3845,14 @@ mod tests {
             programs
         };
         let keys = |programs| {
-            channel_keys(&stacks, &programs, &Calibration::NotAsked, &BTreeMap::new()).unwrap()
+            channel_keys(
+                &stacks,
+                &[],
+                &programs,
+                &Calibration::NotAsked,
+                &BTreeMap::new(),
+            )
+            .unwrap()
         };
         let without = keys(programs(None));
         let with = keys(programs(Some(1.0)));
@@ -3516,6 +3873,7 @@ mod tests {
             revision: String::new(),
             key: format!("{role:?}-1"),
             clipping: None,
+            stars: false,
         };
         let stacks = [
             stack(StackColorRole::Red),
@@ -3547,7 +3905,7 @@ mod tests {
         };
         let keys = |programs: &serde_json::Map<String, serde_json::Value>,
                     calibration: &Calibration| {
-            channel_keys(&stacks, programs, calibration, &BTreeMap::new()).unwrap()
+            channel_keys(&stacks, &[], programs, calibration, &BTreeMap::new()).unwrap()
         };
         let not_asked = Calibration::NotAsked;
         let before = keys(&programs(1.0, 1.0, 1.0), &not_asked);
@@ -3590,6 +3948,7 @@ mod tests {
             .collect();
         let rebuilt = channel_keys(
             &restacked,
+            &[],
             &programs(1.0, 1.0, 1.0),
             &not_asked,
             &BTreeMap::new(),
@@ -3600,14 +3959,7 @@ mod tests {
     }
 
     fn copy_stack(stack: &PrepareStack) -> PrepareStack {
-        PrepareStack {
-            role: stack.role,
-            path: stack.path.clone(),
-            source: stack.source.clone(),
-            revision: stack.revision.clone(),
-            key: stack.key.clone(),
-            clipping: stack.clipping.clone(),
-        }
+        stack.clone()
     }
 
     /// The same through a picture's document: a tool step before the
@@ -4367,6 +4719,7 @@ mod tests {
             revision: "1-2".to_string(),
             label: "M42".to_string(),
             osc: None,
+            stars: false,
         };
         let folder = tempfile::tempdir().unwrap();
         let sources = folder.path().join("sources");

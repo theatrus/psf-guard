@@ -283,6 +283,24 @@ pub struct ChainResult {
     pub ids: Vec<String>,
 }
 
+/// The stars of one channel's stack in a file of their own, made outside
+/// PSF Studio: the stars StarXTerminator or StarNet saves beside the
+/// starless stack, which is then the channel's stack. They are an input of
+/// the picture from the start, as the stars a star removal takes out are
+/// from its step on, and the steps that run on that channel's stars run on
+/// them.
+///
+/// The file must be the size of the stack it was taken from: it is placed
+/// on the picture's grid with that stack's registration, which is measured
+/// on the stack with these stars added back.
+pub struct StarsFile<'a> {
+    pub role: StackColorRole,
+    pub path: &'a Path,
+    /// What the results of tools run on the stars are kept by: the file's
+    /// source and revision.
+    pub revision: String,
+}
+
 /// The Linear steps to run on the channels, and what runs their tools.
 pub struct LinearProgram<'a, R: LinearTools> {
     /// What runs the tools and deconvolutions. With none, or with tools
@@ -2063,7 +2081,7 @@ impl RegisteredChannels {
         continuum: Option<&ChannelContinuum>,
         gpu: &GpuOptions,
     ) -> Result<Self> {
-        Self::prepare_on(stacks, None, &[], program, continuum, gpu)
+        Self::prepare_on(stacks, &[], None, &[], program, continuum, gpu)
     }
 
     /// Adds the channels of `other`, a further set of the picture's
@@ -2157,8 +2175,14 @@ impl RegisteredChannels {
     /// `comet_twins` gives, for a stack made on a comet, the stack of its
     /// channel made on the stars: see [`CometPlacement`]. It is read only
     /// with a `grid`, and only for a stack whose headers record its comet.
+    ///
+    /// `stars` are the stars of some of the stacks, each in a file of its
+    /// own ([`StarsFile`]): each is placed as its stack is, and is that
+    /// channel's stars.
+    #[allow(clippy::too_many_arguments)]
     pub fn prepare_on<R: LinearTools>(
         stacks: &[(StackColorRole, &Path)],
+        stars: &[StarsFile<'_>],
         grid: Option<&Path>,
         comet_twins: &[Option<&Path>],
         program: Option<&LinearProgram<'_, R>>,
@@ -2181,15 +2205,63 @@ impl RegisteredChannels {
             .map(|(_, path)| open_mono(path))
             .collect::<Result<Vec<_>>>()?;
         let roles: Vec<StackColorRole> = stacks.iter().map(|(role, _)| *role).collect();
+        // The stars given in files of their own, by channel, each the size
+        // of its channel's stack.
+        let mut star_files: Vec<Option<(LinearImage, &str)>> =
+            (0..roles.len()).map(|_| None).collect();
+        for file in stars {
+            let label = file.role.label();
+            let Some(channel) = roles.iter().position(|role| *role == file.role) else {
+                bail!(
+                    "{} holds the stars of {label}, and the picture has no {label} stack to \
+                     place them by",
+                    file.path.display()
+                );
+            };
+            if star_files[channel].is_some() {
+                bail!("two files are given for the stars of {label}: a channel has one");
+            }
+            let image = open_mono(file.path)?.image;
+            let stack = &frames[channel].image;
+            if (image.width, image.height) != (stack.width, stack.height) {
+                bail!(
+                    "the stars in {} are {} x {} pixels: they must be the size of the {label} \
+                     stack they were taken from, {} x {}",
+                    file.path.display(),
+                    image.width,
+                    image.height,
+                    stack.width,
+                    stack.height
+                );
+            }
+            star_files[channel] = Some((image, file.revision.as_str()));
+        }
+        // A stack whose stars are in a file of their own is starless, and
+        // registration matches stars: it is measured with its stars added
+        // back.
+        let with_stars: Vec<Option<LinearImage>> = frames
+            .iter()
+            .zip(&star_files)
+            .map(|(frame, stars)| {
+                let (stars, _) = stars.as_ref()?;
+                let mut image = frame.image.clone();
+                for (sample, star) in image.data.iter_mut().zip(&stars.data) {
+                    *sample += *star;
+                }
+                Some(image)
+            })
+            .collect();
         // The grid is the first stack's, which is then not moved, or
         // another stack's, which every channel is registered to.
         let grid_path = grid;
         let grid = grid.map(open_mono).transpose()?;
         let images = || {
-            roles
-                .iter()
-                .copied()
-                .zip(frames.iter().map(|frame| &frame.image))
+            roles.iter().copied().zip(
+                frames
+                    .iter()
+                    .zip(&with_stars)
+                    .map(|(frame, with_stars)| with_stars.as_ref().unwrap_or(&frame.image)),
+            )
         };
         let mut placed_comets: Vec<Option<PlacedComet>> = vec![None; frames.len()];
         let (reference, registrations) = match &grid {
@@ -2232,8 +2304,10 @@ impl RegisteredChannels {
             None => {
                 let others: Vec<(StackColorRole, &LinearImage)> = images().skip(1).collect();
                 let registered =
-                    register_channels((roles[0], &frames[0].image), &others, gpu, |_, _| Ok(()))
-                        .map_err(anyhow::Error::msg)?;
+                    register_channels(images().next().expect("a stack"), &others, gpu, |_, _| {
+                        Ok(())
+                    })
+                    .map_err(anyhow::Error::msg)?;
                 (
                     (roles[0], frames[0].image.width, frames[0].image.height),
                     std::iter::once(None)
@@ -2247,6 +2321,7 @@ impl RegisteredChannels {
             }
         };
         drop(grid);
+        drop(with_stars);
         let (width, height) = (reference.1, reference.2);
         let placements: Vec<ChannelPlacement> = roles
             .iter()
@@ -2302,6 +2377,27 @@ impl RegisteredChannels {
         for (channel, frame) in frames.iter().enumerate() {
             planes.push(place(channel, frame.image.clone())?);
         }
+        // The stars a star removal took out of each channel, as an input
+        // a later step runs on, from when they are taken out, and the
+        // stars given in a file of their own, from the start. On the
+        // reference grid.
+        let mut star_tracks: Vec<Option<Track<R::Tool>>> = (0..roles.len()).map(|_| None).collect();
+        for (channel, stars) in star_files.into_iter().enumerate() {
+            let Some((image, revision)) = stars else {
+                continue;
+            };
+            let samples = place(channel, image)?;
+            set_plane(
+                &mut names,
+                &mut planes,
+                (width, height),
+                stars_channel(&channel_names[channel]),
+                samples.clone(),
+            )?;
+            let mut track = Track::new(LinearImage::new(width, height, 1, samples)?, revision);
+            track.on_grid = true;
+            star_tracks[channel] = Some(track);
+        }
         let tracks: Vec<Track<R::Tool>> = frames
             .iter()
             .zip(&roles)
@@ -2319,10 +2415,6 @@ impl RegisteredChannels {
         let mut fits: BTreeMap<String, Vec<(uuid::Uuid, f32)>> = BTreeMap::new();
         let mut tool_runs = Vec::new();
         let group: Option<GroupTrack<R::Tool>> = None;
-        // The stars a star removal took out of each channel, as an input
-        // a later step runs on, from when they are taken out. On the
-        // reference grid.
-        let star_tracks: Vec<Option<Track<R::Tool>>> = (0..roles.len()).map(|_| None).collect();
 
         let transforms: Vec<Option<seiza_stacking::SimilarityTransform>> = registrations
             .iter()
@@ -3112,6 +3204,7 @@ mod tests {
                 (StackColorRole::Red, red_comet.as_path()),
                 (StackColorRole::Green, green_comet.as_path()),
             ],
+            &[],
             Some(&red),
             &[Some(red.as_path()), Some(green.as_path())],
             None,
@@ -3133,6 +3226,7 @@ mod tests {
         // Without twins, a comet stack is registered as any stack is.
         let error = RegisteredChannels::prepare_on::<crate::prepare::NoTools>(
             &[(StackColorRole::Green, green_comet.as_path())],
+            &[],
             Some(&red),
             &[],
             None,

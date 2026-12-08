@@ -4371,6 +4371,31 @@ stack stays the same. A one-shot-color stack, a channel the picture
 already has, and a picture whose stacks come from a server are refused
 with the reason.
 
+**Stars from another program.** A stack's stars removed elsewhere, such
+as by StarXTerminator or StarNet, become the stack's stars input
+(`<input>@stars`), as a Studio star removal's would, so every feature for
+stars applies to them. `PrepareStack::stars` marks the file; the sources
+folder records it (`"stars": true`), and a file named with the word
+`stars` is marked by its name (`is_stars_file_name`). `prepare_store`
+splits marked files from the stacks and `RegisteredChannels::prepare_on`
+takes them as `StarsFile`s: each belongs to the stack of its role, must be
+that stack's size, and is placed on the grid with the stack's transform,
+so a stars file is the stars of a starless stack from the same run. Two
+things follow from that:
+
+- Registration measures the starless stack with its stars added back,
+  since a starless frame has too few stars to match.
+- A stack with no stars file is put first, so the grid and the plate
+  solve come from a stack with stars; a stack named `starless` with no
+  stars file goes after the others, and the error explains the pairing.
+
+The stars become a track (`star_tracks`) as a star removal's would, so
+steps on stars run on them; their store key is the file's
+(`channel_keys` lists them as taken from "the stars file"). **Add stars
+from a file…** adds one to a picture opened from files; `add_input_file`
+refuses stars of a channel the picture has no input for, or has stars
+for already.
+
 A tool or a deconvolution runs on stars as on a stack. Preparing a store
 keeps the stars a star removal took out of each channel as a track of
 their own from that step on (`RegisteredChannels::prepare`), and a

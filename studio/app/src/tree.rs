@@ -1895,17 +1895,32 @@ impl Studio {
         }
         // A new input, beside what is added to the selected one.
         div().flex().flex_col().gap_1().child(row).child(
-            div().flex().child(
-                Self::button("Add input from a file…", "inputs-add-file", false)
-                    .tooltip(super::top_bar::tip(
-                        "Add input from a file",
-                        "Adds a stack file to the picture as a new input. Its channel is read from the file's FILTER header or its name, such as M42_Ha.fits. The picture is prepared again with it, and keeps its layers and steps.",
-                    ))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.pick_input_file(cx);
-                        cx.stop_propagation();
-                    })),
-            ),
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_1()
+                .child(
+                    Self::button("Add input from a file…", "inputs-add-file", false)
+                        .tooltip(super::top_bar::tip(
+                            "Add input from a file",
+                            "Adds a stack file to the picture as a new input. Its channel is read from the file's FILTER header or its name, such as M42_Ha.fits. The picture is prepared again with it, and keeps its layers and steps. A file with the word stars in its name, such as M42_Ha_stars.fits, is added as the stars of its input.",
+                        ))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.pick_input_file(false, cx);
+                            cx.stop_propagation();
+                        })),
+                )
+                .child(
+                    Self::button("Add stars from a file…", "inputs-add-stars-file", false)
+                        .tooltip(super::top_bar::tip(
+                            "Add stars from a file",
+                            "Adds stars you removed in another program, such as StarXTerminator or StarNet, as the stars of one of the picture's inputs. The file must be the size of that input's stack. Its channel is read from the FILTER header or the name, such as M42_Ha_stars.fits. The stars are listed under Stars and lines and get a layer, and Star stretch and Star reduction work on them as on stars a star removal took out.",
+                        ))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.pick_input_file(true, cx);
+                            cx.stop_propagation();
+                        })),
+                ),
         )
     }
 
@@ -2114,13 +2129,15 @@ impl Studio {
             .children(self.menu_picks(&step_menu, steps))
     }
 
-    /// Asks for a stack file, then adds it to the picture as a new input.
-    fn pick_input_file(&mut self, cx: &mut Context<Self>) {
+    /// Asks for a stack file, then adds it to the picture as a new input,
+    /// or with `stars` as the stars of one of its inputs
+    /// ([`Self::add_input_file`]).
+    fn pick_input_file(&mut self, stars: bool, cx: &mut Context<Self>) {
         let picked = cx.prompt_for_paths(gpui::PathPromptOptions {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Add input".into()),
+            prompt: Some(if stars { "Add stars" } else { "Add input" }.into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(files))) = picked.await else {
@@ -2128,7 +2145,7 @@ impl Studio {
             };
             let _ = this.update(cx, |this, cx| {
                 if let Some(file) = files.into_iter().next() {
-                    this.add_input_file(file);
+                    this.add_input_file(file, stars);
                     this.refresh_canvas();
                 }
                 cx.notify();
@@ -2141,10 +2158,21 @@ impl Studio {
     /// channel is read from its FILTER header or its name, the document
     /// gets the input with a stretch, and the picture is prepared again
     /// with the file among its stacks. The picture keeps its layers and
-    /// steps; the new input is shown once a layer is given it. Returns
-    /// whether the run that prepares the picture started.
-    pub(super) fn add_input_file(&mut self, file: std::path::PathBuf) -> bool {
-        use psf_studio_core::prepare::{channel_of_file, osc_origins, picture_files};
+    /// steps; the new input is shown once a layer is given it.
+    ///
+    /// With `stars`, or for a file named for its stars
+    /// ([`is_stars_file_name`]), the file holds the stars of the picture's
+    /// stack of its channel: StarXTerminator's or StarNet's stars, of that
+    /// stack's size. They become that input's stars, as a star removal's
+    /// would, and the run that prepares the picture gives them an input and
+    /// a layer. A one-shot-color picture takes stars of three channels,
+    /// split as its stack is.
+    ///
+    /// Returns whether the run that prepares the picture started.
+    pub(super) fn add_input_file(&mut self, file: std::path::PathBuf, stars: bool) -> bool {
+        use psf_studio_core::prepare::{
+            channel_of_file, is_stars_file_name, osc_origins, picture_files, picture_stars_files,
+        };
         let Some(store) = self.store_path().map(std::path::Path::to_path_buf) else {
             self.say("Not added: no picture is open");
             return false;
@@ -2158,57 +2186,101 @@ impl Studio {
             self.say("Not added: wait for the run under way to end, then add the input");
             return false;
         }
+        let stars = stars || is_stars_file_name(&file);
+        // The picture's one-shot-color stacks keep their modes, and stars
+        // of three channels are split as the picture's first one is.
+        let origins = osc_origins(&folder);
+        let mut modes: std::collections::BTreeMap<_, _> = origins
+            .iter()
+            .map(|origin| (origin.file.clone(), origin.split.mode))
+            .collect();
         // A stack of three planes is one-shot color.
-        if psf_studio_core::osc::planes(&file).is_ok_and(|planes| planes == 3) {
-            self.say("Not added: a one-shot-color stack is several channels. Open it as a picture of its own.");
-            return false;
-        }
-        let role = match channel_of_file(&file) {
-            Ok(role) => role,
-            Err(why) => {
-                self.say(&format!(
-                    "Not added: {why:#}. Rename the file to end in its filter, such as M42_Ha.fits, or set its FILTER header."
-                ));
+        let roles = if psf_studio_core::osc::planes(&file).is_ok_and(|planes| planes == 3) {
+            if !stars {
+                self.say("Not added: a one-shot-color stack is several channels. Open it as a picture of its own.");
                 return false;
             }
+            if let Some(first) = origins.first() {
+                modes.insert(file.clone(), first.split.mode);
+            }
+            match super::open::split_of_file(&file, &modes) {
+                Some(split) => split.mode.roles().to_vec(),
+                None => {
+                    self.say("Not added: the stars' file could not be read");
+                    return false;
+                }
+            }
+        } else {
+            match channel_of_file(&file) {
+                Ok(role) => vec![role],
+                Err(why) => {
+                    self.say(&format!(
+                        "Not added: {why:#}. Rename the file to end in its filter, such as M42_Ha.fits, or set its FILTER header."
+                    ));
+                    return false;
+                }
+            }
         };
-        let Ok(channel) = psf_studio_core::color::role_name(role) else {
+        let Ok(channels) = roles
+            .iter()
+            .map(|role| psf_studio_core::color::role_name(*role))
+            .collect::<Result<Vec<_>, _>>()
+        else {
             self.say("Not added: the file's filter is not one a picture takes");
             return false;
         };
-        if self.document.channels().contains(&channel) {
-            self.say(&format!(
-                "Not added: the picture already has a {} input",
-                self.document.input_label(&channel)
-            ));
-            return false;
+        let known = self.document.channels();
+        if stars {
+            for channel in &channels {
+                let label = self.document.input_label(channel);
+                if !known.contains(channel) {
+                    self.say(&format!(
+                        "Not added: these are the stars of {label}, and the picture has no {label} input. Add the {label} stack first."
+                    ));
+                    return false;
+                }
+                if known.contains(&crate::studio_model::stars_channel(channel)) {
+                    self.say(&format!(
+                        "Not added: the picture already has stars of {label}"
+                    ));
+                    return false;
+                }
+            }
+        } else {
+            let channel = &channels[0];
+            if known.contains(channel) {
+                self.say(&format!(
+                    "Not added: the picture already has a {} input",
+                    self.document.input_label(channel)
+                ));
+                return false;
+            }
+            let source = StepRecord::new(StepKind::Operation {
+                operation: crate::studio_model::flow_operations::CHANNEL_STACK.to_string(),
+                accepts: crate::image_steps::Accepts::Linear,
+                settings: serde_json::json!({}),
+            })
+            .for_band(channel);
+            if let Err(why) = self
+                .document
+                .insert_step(StageKind::Sources, usize::MAX, source)
+            {
+                self.say(&format!("Not added: {why}"));
+                return false;
+            }
+            self.add_input_stretch(channel);
+            self.selected = Row::Input(channel.clone());
         }
-        let source = StepRecord::new(StepKind::Operation {
-            operation: crate::studio_model::flow_operations::CHANNEL_STACK.to_string(),
-            accepts: crate::image_steps::Accepts::Linear,
-            settings: serde_json::json!({}),
-        })
-        .for_band(&channel);
-        if let Err(why) = self
-            .document
-            .insert_step(StageKind::Sources, usize::MAX, source)
-        {
-            self.say(&format!("Not added: {why}"));
-            return false;
-        }
-        self.add_input_stretch(&channel);
-        self.selected = Row::Input(channel);
         // The run reads the document from its file.
         if let Err(why) = self.save_document_now() {
             self.say(&format!("Not added: the picture was not saved: {why}"));
             return false;
         }
+        let mut marked = picture_stars_files(&folder);
+        if stars {
+            marked.push(file.clone());
+        }
         files.push(file);
-        // The picture's one-shot-color stacks keep their modes.
-        let modes: std::collections::BTreeMap<_, _> = osc_origins(&folder)
-            .into_iter()
-            .map(|origin| (origin.file, origin.split.mode))
-            .collect();
         let splits = files
             .iter()
             .map(|file| super::open::split_of_file(file, &modes))
@@ -2217,7 +2289,7 @@ impl Studio {
             .file_stem()
             .map(|stem| stem.to_string_lossy().into_owned())
             .unwrap_or_default();
-        self.prepare_files_here(&name, files, splits)
+        self.prepare_files_here(&name, files, splits, marked)
     }
 
     /// Gives the input `channel` the adjustment `name` after its last

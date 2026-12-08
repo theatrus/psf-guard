@@ -15,7 +15,7 @@
 use super::Studio;
 use gpui::{Context, PathPromptOptions};
 use psf_studio_core::osc::{OscMode, OscSplit};
-use psf_studio_core::prepare::default_split_of_file;
+use psf_studio_core::prepare::{default_split_of_file, is_starless_file_name, is_stars_file_name};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -168,11 +168,13 @@ impl Studio {
     /// stack, which is split into channels the way its filter suggests.
     /// Returns whether the run that prepares them started.
     pub(super) fn open_files(&mut self, files: Vec<PathBuf>) -> bool {
-        self.open_files_as(files, &BTreeMap::new())
+        self.open_files_as(files, &BTreeMap::new(), &[])
     }
 
     /// [`Self::open_files`], with the one-shot-color stacks among `files`
-    /// that `modes` lists split in the mode it gives.
+    /// that `modes` lists split in the mode it gives, and the files among
+    /// them in `stars` taken as the stars of their channel's stack, as a
+    /// file named for its stars is ([`is_stars_file_name`]).
     ///
     /// The same files are the same picture, and a one-shot-color stack in
     /// another mode than its filter suggests is another picture: its inputs
@@ -181,6 +183,7 @@ impl Studio {
         &mut self,
         mut files: Vec<PathBuf>,
         modes: &BTreeMap<PathBuf, OscMode>,
+        stars: &[PathBuf],
     ) -> bool {
         if files.is_empty() {
             return false;
@@ -202,6 +205,10 @@ impl Studio {
                     hash.update(split.key().as_bytes());
                     hash.update([0]);
                 }
+                // Stars a file's name does not say are stars.
+                if stars.contains(file) && !is_stars_file_name(file) {
+                    hash.update(b"stars\0");
+                }
             }
             hash.finalize()
                 .iter()
@@ -214,7 +221,7 @@ impl Studio {
             |stem| stem.to_string_lossy().into_owned(),
         );
         let name = format!("{stem}-{identity}");
-        self.prepare_files_here(&name, files, splits)
+        self.prepare_files_here(&name, files, splits, stars.to_vec())
     }
 
     /// Opens the open picture's stack files with the one-shot-color stack
@@ -237,18 +244,21 @@ impl Studio {
             .map(|origin| (origin.file, origin.split.mode))
             .collect();
         modes.insert(file.to_path_buf(), mode);
-        self.open_files_as(files, &modes)
+        let stars = psf_studio_core::prepare::picture_stars_files(&folder);
+        self.open_files_as(files, &modes, &stars)
     }
 
     /// Prepares the picture `name` from stack files in this program, on a
     /// thread of its own, and opens it when it is ready. `splits` gives,
-    /// for each file that is a one-shot-color stack, how it is split.
+    /// for each file that is a one-shot-color stack, how it is split, and
+    /// `stars` the files that hold the stars of a stack ([`prepare_files`]).
     /// Returns whether the job started.
     pub(super) fn prepare_files_here(
         &mut self,
         name: &str,
         files: Vec<PathBuf>,
         splits: Vec<Option<OscSplit>>,
+        stars: Vec<PathBuf>,
     ) -> bool {
         let folder = pictures_folder();
         let name = file_name(name);
@@ -257,7 +267,7 @@ impl Studio {
         let opens = Some((store.clone(), document.clone()));
         let host = self.tool_host();
         self.start_job(opens, move |run| {
-            prepare_files(&host, &files, &splits, &store, &document, run)
+            prepare_files(&host, &files, &splits, &stars, &store, &document, run)
                 .map_err(|error| format!("{error:#}"))
         })
     }
@@ -357,13 +367,17 @@ pub(super) fn wants_calibration(picture: &crate::studio_model::Document) -> bool
 /// file's channel comes from its FILTER header or its name; a
 /// one-shot-color stack, a file `splits` has a split for, gives the
 /// channels of its mode, each written as a stack file in the store's
-/// sources folder. The document's tools run on `host`. `run` shows what is
+/// sources folder. A file in `stars`, or one named for its stars
+/// ([`is_stars_file_name`]), holds the stars of its channel's stack: they
+/// are that input's stars from the start, as a star removal's are after
+/// it. The document's tools run on `host`. `run` shows what is
 /// being done, and stops the work when a person asks. The files are listed
 /// in the sources folder, so Run tools can prepare the picture again.
 fn prepare_files(
     host: &psf_studio_core::tools::host::LocalHost,
     files: &[PathBuf],
     splits: &[Option<OscSplit>],
+    stars: &[PathBuf],
     store: &std::path::Path,
     document: &std::path::Path,
     run: &std::sync::Arc<Mutex<super::tools::Run>>,
@@ -377,8 +391,12 @@ fn prepare_files(
     }
     let folder = psf_studio_core::tools::host::sources_folder(store);
     super::tools::set_line(run, "Reading the stack files");
+    let canonical = |file: &std::path::Path| std::fs::canonicalize(file).ok();
+    let marked: Vec<PathBuf> = stars.iter().filter_map(|file| canonical(file)).collect();
     let mut stacks: Vec<StackFile> = Vec::new();
     for (at, file) in files.iter().enumerate() {
+        let of_stars =
+            is_stars_file_name(file) || canonical(file).is_some_and(|file| marked.contains(&file));
         let of_file = match splits.get(at).and_then(Option::as_ref) {
             Some(split) => {
                 super::tools::set_line(
@@ -400,8 +418,20 @@ fn prepare_files(
                 vec![StackFile::new(role, file)?]
             }
         };
-        for stack in of_file {
-            if let Some(other) = stacks.iter().find(|other| other.role == stack.role) {
+        for mut stack in of_file {
+            stack.stars = of_stars;
+            if let Some(other) = stacks
+                .iter()
+                .find(|other| other.role == stack.role && other.stars == stack.stars)
+            {
+                if stack.stars {
+                    anyhow::bail!(
+                        "{} and {} are both the stars of {}: a stack takes one file of stars",
+                        other.label,
+                        stack.label,
+                        stack.role.label()
+                    );
+                }
                 anyhow::bail!(
                     "{} and {} are both {}: a picture takes one stack per channel",
                     other.label,
@@ -412,9 +442,34 @@ fn prepare_files(
             stacks.push(stack);
         }
     }
+    // The stacks before the stars, so the first file is a stack: its grid
+    // is the picture's, and it is plate solved. A starless stack, one with
+    // its stars in a file of their own or one named starless, comes after
+    // the others: registration and a solve match stars.
+    let starred: Vec<_> = stacks
+        .iter()
+        .filter(|stack| stack.stars)
+        .map(|stack| stack.role)
+        .collect();
+    stacks.sort_by_key(|stack| {
+        let named = stack
+            .osc
+            .as_ref()
+            .map_or(&stack.path, |origin| &origin.file);
+        (
+            stack.stars,
+            starred.contains(&stack.role) || is_starless_file_name(named),
+        )
+    });
     let Some(first) = stacks.first() else {
         anyhow::bail!("no stack files were given");
     };
+    if first.stars {
+        anyhow::bail!(
+            "{} holds stars alone: open the stack the stars were taken from with them",
+            first.label
+        );
+    }
     // A channel split from a one-shot-color stack is named after the stack
     // it came from.
     let named = first
@@ -423,7 +478,11 @@ fn prepare_files(
         .map_or(&first.path, |origin| &origin.file);
     let header = seiza_image_io::read_header(named)?;
     let title = picture_title(&header.cards, named);
-    let roles: Vec<_> = stacks.iter().map(|stack| stack.role).collect();
+    let roles: Vec<_> = stacks
+        .iter()
+        .filter(|stack| !stack.stars)
+        .map(|stack| stack.role)
+        .collect();
     let saved = document.is_file().then_some(document);
     let picture = picture_document(&title, &roles, None, saved)?;
     let prepare_stacks: Vec<_> = stacks.iter().map(StackFile::stack).collect();
@@ -455,7 +514,25 @@ fn prepare_files(
         store,
         super::local_tools::MissingTool::LeavesTools,
         run,
-    )?;
+    )
+    .map_err(|error| {
+        // A starless stack has no stars for registration to match.
+        let starless = stacks.iter().find(|stack| {
+            !stack.stars
+                && is_starless_file_name(&stack.path)
+                && !stacks
+                    .iter()
+                    .any(|other| other.stars && other.role == stack.role)
+        });
+        match starless {
+            Some(stack) => error.context(format!(
+                "{} is starless, and registration matches stars. Open it together with its \
+                 stars, a file named like M42_Ha_stars.fits",
+                stack.label
+            )),
+            None => error,
+        }
+    })?;
     debug_assert_eq!(size, (shape.width, shape.height));
     if saved.is_none() {
         write_atomically(document, picture.to_json())?;
@@ -511,14 +588,14 @@ mod tests {
         // A computer with no tools prepares a picture that has none.
         let host = psf_studio_core::tools::host::LocalHost::with_rc_astro(None);
         let run = super::super::tools::Run::for_test();
-        prepare_files(&host, &files, &[None], &store, &document, &run).unwrap();
+        prepare_files(&host, &files, &[None], &[], &store, &document, &run).unwrap();
         let saved = std::fs::read_to_string(&document).unwrap();
         let mut picture = crate::studio_model::Document::from_json(&saved).unwrap();
         assert_eq!(picture.name, "M 42");
         picture.name = "Edited M 42".into();
         std::fs::write(&document, picture.to_json()).unwrap();
 
-        prepare_files(&host, &files, &[None], &store, &document, &run).unwrap();
+        prepare_files(&host, &files, &[None], &[], &store, &document, &run).unwrap();
         assert_eq!(
             std::fs::read_to_string(document).unwrap(),
             picture.to_json()
@@ -596,7 +673,7 @@ mod tests {
         let host = psf_studio_core::tools::host::LocalHost::with_rc_astro(None);
         let run = super::super::tools::Run::for_test();
         let files = [path.clone()];
-        prepare_files(&host, &files, &[split], &store, &document, &run).unwrap();
+        prepare_files(&host, &files, &[split], &[], &store, &document, &run).unwrap();
 
         let picture =
             crate::studio_model::Document::from_json(&std::fs::read_to_string(&document).unwrap())
