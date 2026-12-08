@@ -185,6 +185,8 @@ enum SliderId {
     StarHeadroomAmount,
     /// The Star stretch's Preserve highlights.
     StarPreserveHighlights,
+    /// The selected star layer's Catalog color.
+    StarCatalogColor,
     /// One setting of one processing tool of the selected input, by its
     /// place in the list of the input's tool settings.
     ToolParam(usize),
@@ -2308,7 +2310,9 @@ impl Studio {
                 Arc::new(crate::store_tiles::Blank) as Arc<dyn psf_studio_render::TileSource>,
                 Bands::default(),
             )),
-            None => crate::store_tiles::source(options.open.as_deref()),
+            None => {
+                crate::store_tiles::source(options.open.as_deref(), settings::photometry_source())
+            }
         };
         if timing() && deferred.is_none() {
             eprintln!(

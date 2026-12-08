@@ -821,6 +821,56 @@ pub struct LayerRecord {
     /// layer's own amount, when above 0, is used in place of its group's.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub star_reduction: f32,
+    /// How strongly a layer that shows the stars of one input draws each
+    /// star in the color the Gaia catalog measured for it, from 0 to
+    /// [`STAR_CATALOG_COLOR_MOST`]. At 0 the stars keep the layer's color.
+    /// At 1 each star is multiplied by the color a camera with red, green
+    /// and blue filters, calibrated to draw a star like the Sun white,
+    /// records of a star of its Gaia BP − RP. Above 1 the colors are
+    /// stronger. The stars of one input have one channel and so no color
+    /// of their own: stars taken from an H-alpha stack, for example.
+    ///
+    /// The colors need the plate solve the picture's sources folder keeps
+    /// and the Gaia photometry catalog. A star the catalog does not list,
+    /// one fainter than its limit, takes the typical color of the stars it
+    /// does list.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub star_catalog_color: f32,
+    /// What [`LayerRecord::star_catalog_color`] changes: each star's hue
+    /// alone, or its brightness too.
+    #[serde(default, skip_serializing_if = "StarCatalogChange::is_hue")]
+    pub star_catalog_change: StarCatalogChange,
+}
+
+/// The most [`LayerRecord::star_catalog_color`] goes to.
+pub const STAR_CATALOG_COLOR_MOST: f32 = 2.0;
+
+/// What a layer's Catalog color changes about each star.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StarCatalogChange {
+    /// The hue alone: a star keeps its brightness, and its brightest
+    /// channel rises above its value.
+    #[default]
+    Hue,
+    /// The hue and the brightness: a star keeps its brightest channel and
+    /// loses some of the others' light, so a red or blue star is darker
+    /// than a white one.
+    HueAndBrightness,
+}
+
+impl StarCatalogChange {
+    fn is_hue(&self) -> bool {
+        *self == Self::Hue
+    }
+
+    /// The choice's label, as the inspector shows it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Hue => "Hue",
+            Self::HueAndBrightness => "Hue and brightness",
+        }
+    }
 }
 
 fn is_zero(value: &f32) -> bool {
@@ -847,6 +897,8 @@ impl LayerRecord {
             slot: None,
             palette: None,
             star_reduction: 0.0,
+            star_catalog_color: 0.0,
+            star_catalog_change: StarCatalogChange::Hue,
         }
     }
 }

@@ -1348,6 +1348,14 @@ impl Studio {
                     );
                 }
             }
+            SliderId::StarCatalogColor => {
+                if let Row::Layer(id) = &self.selected
+                    && let Some(layer) = self.document.layer_mut(*id)
+                {
+                    layer.star_catalog_color =
+                        position * crate::studio_model::STAR_CATALOG_COLOR_MOST;
+                }
+            }
             SliderId::StarHeadroomFrom | SliderId::StarHeadroomAmount => {
                 if let Some((id, _, _)) = self.star_stretch() {
                     let (key, value) = if slider == SliderId::StarHeadroomFrom {

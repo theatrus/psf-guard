@@ -245,6 +245,7 @@ impl Studio {
             ))
             .children(self.group_star_stretch_block(layer, cx))
             .children(self.star_reduction_block(layer, cx))
+            .children(self.star_catalog_color_block(layer, cx))
             .child(self.blend_block(layer, cx))
             .child(self.mask_block(layer, cx))
             .child(self.shared_mask_block(layer, cx))
@@ -513,6 +514,54 @@ impl Studio {
                     ))
                 }))
                 .children(Self::help(help)),
+        )
+    }
+
+    /// The Catalog color slider, for a layer that shows the stars a tool
+    /// took out of one input.
+    fn star_catalog_color_block(
+        &self,
+        layer: &LayerRecord,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
+        if !matches!(&layer.source, LayerSource::Band { band } if band.is_stars()) {
+            return None;
+        }
+        use crate::studio_model::StarCatalogChange;
+        let most = crate::studio_model::STAR_CATALOG_COLOR_MOST;
+        let id = layer.id;
+        let current = layer.star_catalog_change;
+        let choice = |change: StarCatalogChange, key: &'static str, cx: &mut Context<Self>| {
+            Self::act(change.label(), key, current == change, cx, move |this| {
+                if let Some(layer) = this.document.layer_mut(id) {
+                    layer.star_catalog_change = change;
+                }
+            })
+        };
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(self.labelled_slider(
+                    format!("Catalog color {:.2}", layer.star_catalog_color),
+                    SliderId::StarCatalogColor,
+                    layer.star_catalog_color / most,
+                    cx,
+                ))
+                .child(Self::field(
+                    "Changes",
+                    Self::segmented()
+                        .child(choice(StarCatalogChange::Hue, "catalog-change-hue", cx))
+                        .child(choice(
+                            StarCatalogChange::HueAndBrightness,
+                            "catalog-change-brightness",
+                            cx,
+                        )),
+                ))
+                .children(Self::help(
+                    "Draws each star in the color the Gaia catalog measured for it. Use it for stars taken from one channel, such as H-alpha, and set this layer's color to white. At 0 the stars keep the layer's color, 1 is the measured color, and a higher setting strengthens it. With Hue, each star keeps its brightness. With Hue and brightness, a red or blue star loses some light and looks darker than a white one. The catalog lists stars to magnitude 15; a fainter star takes the typical color of the listed stars. Catalog color needs the picture's plate solve and the Gaia photometry catalog: install the catalog in Settings, under Catalogs and models, then click Run tools. Each new amount works out the colors from the whole image, which takes a moment.",
+                )),
         )
     }
 

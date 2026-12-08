@@ -12,6 +12,15 @@
   **Settings → Exports & integrations → Alerts** and set **Minutes before
   dusk**. This needs Director. See
   [Tonight's plan](../ALERTS.md#tonights-plan).
+- **Catalog color** in PSF Studio gives stars taken from one channel, such
+  as H-alpha, the colors the Gaia catalog measured for them. Select the
+  stars layer, set its color to white, and raise **Catalog color**: red
+  stars turn orange and hot stars blue, as they are in an RGB picture. Stars
+  fainter than the catalog lists take the typical color of the field.
+  **Changes** chooses whether each star keeps its brightness (**Hue**) or a
+  red or blue star turns darker (**Hue and brightness**). Catalog color
+  needs the Gaia photometry catalog and a plate solve, which **Run tools**
+  makes.
 - **Stars from another program in PSF Studio.** When you removed stars
   with StarXTerminator, StarNet or another program, open the starless stack
   together with its stars file, named like `M42_Ha_stars.fits`. PSF Studio

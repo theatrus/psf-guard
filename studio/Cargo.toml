@@ -23,7 +23,7 @@ wgpu = "31"
 bytemuck = { version = "1", features = ["derive"] }
 # The compositor the canvas and an export draw with: Seiza's, on the CPU and
 # on the GPU.
-seiza-compose = "0.8.0"
+seiza-compose = "0.9.0"
 
 [profile.release]
 debug = 1

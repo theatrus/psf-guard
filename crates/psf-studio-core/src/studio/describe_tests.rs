@@ -30,6 +30,36 @@ fn an_edit_is_named_by_what_it_changed() {
         format!("{}: opacity 100% → 50%", name(0))
     );
 
+    // A Catalog color is kept with the document and left out at zero.
+    let mut after = before.clone();
+    after.layer_mut(ids[0]).unwrap().star_catalog_color = 1.25;
+    assert_eq!(
+        describe_edit(&before, &after),
+        format!("{}: catalog color 0.00 → 1.25", name(0))
+    );
+    let kept = Document::from_json(&after.to_json()).unwrap();
+    assert_eq!(kept.layers()[0].star_catalog_color, 1.25);
+    assert!(!before.to_json().contains("star_catalog_color"));
+
+    // What it changes is kept too, and left out while it is the hue alone.
+    let mut darker = after.clone();
+    darker.layer_mut(ids[0]).unwrap().star_catalog_change =
+        crate::studio::StarCatalogChange::HueAndBrightness;
+    assert_eq!(
+        describe_edit(&after, &darker),
+        format!(
+            "{}: catalog color changes hue → hue and brightness",
+            name(0)
+        )
+    );
+    let json = darker.to_json();
+    assert!(json.contains("\"star_catalog_change\": \"hue_and_brightness\""));
+    assert_eq!(
+        Document::from_json(&json).unwrap().layers()[0].star_catalog_change,
+        crate::studio::StarCatalogChange::HueAndBrightness
+    );
+    assert!(!after.to_json().contains("star_catalog_change"));
+
     let mut after = before.clone();
     after.layer_mut(ids[1]).unwrap().visible = false;
     assert_eq!(describe_edit(&before, &after), format!("Hid {}", name(1)));

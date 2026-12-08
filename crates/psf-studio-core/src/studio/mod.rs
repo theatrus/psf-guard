@@ -92,9 +92,9 @@ pub use document::{
     can_be_own, is_generated_name, layer_files_folder, pixel_math_expressions, pixel_math_is_split,
     pixel_math_rescales, shown_name, stored_file_name, BlendMode, CropRecord, Document, LayerFile,
     LayerRecord, LayerSource, MaskRecord, MaskShape, PaletteUse, PixelMathTemplate, SharedMask,
-    Stage, StageKind, StepKind, StepRecord, TemplateExpressions, DOCUMENT_VERSION,
-    EDITED_LAYER_NAME, MAX_GROUP_DEPTH, PIXEL_MATH_CHANNELS, PIXEL_MATH_RGB, PIXEL_MATH_TEMPLATES,
-    UNTITLED_PICTURE,
+    Stage, StageKind, StarCatalogChange, StepKind, StepRecord, TemplateExpressions,
+    DOCUMENT_VERSION, EDITED_LAYER_NAME, MAX_GROUP_DEPTH, PIXEL_MATH_CHANNELS, PIXEL_MATH_RGB,
+    PIXEL_MATH_TEMPLATES, STAR_CATALOG_COLOR_MOST, UNTITLED_PICTURE,
 };
 pub use edit::{apply_edits, EditCommand, EDITOR_ONLY};
 pub use error::StudioError;
