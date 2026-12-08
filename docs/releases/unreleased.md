@@ -21,6 +21,14 @@
   red or blue star turns darker (**Hue and brightness**). Catalog color
   needs the Gaia photometry catalog and a plate solve, which **Run tools**
   makes.
+- **Stars from another program in PSF Studio.** When you removed stars
+  with StarXTerminator, StarNet or another program, open the starless stack
+  together with its stars file, named like `M42_Ha_stars.fits`. PSF Studio
+  lists the stars under **Stars and lines** and draws them on their own
+  layer, and Star stretch, Star reduction and the tools work on them as on
+  the stars of Studio's own star removal. **Add stars from a file…** in
+  **Inputs** adds stars to a picture already open. See
+  [Use stars removed in another program](../../studio/README.md#use-stars-removed-in-another-program).
 - **Saving storage settings on Windows.** Saving **Settings → Storage &
   backups → Folders & limits** or **Settings → Exports & integrations →
   PixInsight** no longer fails now and then with "Access is denied". The
