@@ -65,6 +65,62 @@ pub struct Request {
     /// [`NO_FILTER`] is the lights without one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub leave_out: Vec<String>,
+    /// The OBJECT headers of the targets that are the panels of one
+    /// mosaic. Each filter's lights of every panel are stacked onto one
+    /// canvas. Empty stacks `target` alone. For a mosaic, `target` is the
+    /// picture's name, or `None` for [`mosaic_name`] of the panels.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub panels: Vec<String>,
+}
+
+/// A name for the mosaic of `panels`: what the panels' names begin with,
+/// without a last word that counts panels, so `M31 Panel 1` and `M31 Panel
+/// 2` make `M31`. Panels with nothing in common make `Mosaic`.
+pub fn mosaic_name(panels: &[String]) -> String {
+    let mut names = panels.iter().map(|panel| panel.trim());
+    let Some(first) = names.next() else {
+        return "Mosaic".to_string();
+    };
+    let mut shared = first.chars().count();
+    for name in names {
+        shared = first
+            .chars()
+            .zip(name.chars())
+            .take(shared)
+            .take_while(|(left, right)| left.to_lowercase().eq(right.to_lowercase()))
+            .count();
+    }
+    let separators = |letter: char| letter.is_whitespace() || "-_.,#".contains(letter);
+    let mut name: String = first.chars().take(shared).collect();
+    // What is shared ends with a word: `M42` and `M43` share no word, and
+    // `M31 p1` and `M31 p2` share `M31`.
+    let mid_word = !name.ends_with(separators)
+        && panels.iter().any(|panel| {
+            panel
+                .trim()
+                .chars()
+                .nth(shared)
+                .is_some_and(|next| !separators(next))
+        });
+    if mid_word {
+        name.truncate(name.rfind(separators).unwrap_or(0));
+    }
+    name.truncate(name.trim_end_matches(separators).len());
+    // `M31 Panel 1` and `M31 Panel 2` share `M31 Panel`.
+    let lowered = name.to_lowercase();
+    for word in ["panel", "pane", "p"] {
+        if let Some(before) = lowered.strip_suffix(word)
+            && before.ends_with(separators)
+        {
+            name.truncate(before.trim_end_matches(separators).len());
+            break;
+        }
+    }
+    if name.is_empty() {
+        "Mosaic".to_string()
+    } else {
+        name
+    }
 }
 
 /// What lights without a FILTER header are called in
@@ -72,6 +128,22 @@ pub struct Request {
 pub const NO_FILTER: &str = "No filter";
 
 impl Request {
+    /// Whether the request stacks several targets as the panels of one
+    /// mosaic.
+    pub fn is_mosaic(&self) -> bool {
+        !self.panels.is_empty()
+    }
+
+    /// The panel `target` is, counted from 1 in the order the request
+    /// lists its panels: the number the stack tells a mosaic's panels
+    /// apart by. `None` for a target that is no panel of the request.
+    pub fn panel_number(&self, target: &str) -> Option<i32> {
+        self.panels
+            .iter()
+            .position(|panel| same_name(panel.trim(), target.trim()))
+            .map(|at| at as i32 + 1)
+    }
+
     /// Whether the request leaves `channel` out of the picture.
     pub fn leaves_out(&self, channel: &ChannelSummary) -> bool {
         let label = channel.filter.as_deref().unwrap_or(NO_FILTER);
@@ -158,6 +230,38 @@ pub struct TargetSummary {
 }
 
 impl TargetSummary {
+    /// The lights of a mosaic's `panels` as one target named `name`: each
+    /// filter with the lights of every panel.
+    pub fn of_panels(name: String, panels: &[&TargetSummary]) -> Self {
+        let mut channels: Vec<ChannelSummary> = Vec::new();
+        for channel in panels.iter().flat_map(|panel| &panel.channels) {
+            let same = |known: &ChannelSummary| match (&known.filter, &channel.filter) {
+                (Some(left), Some(right)) => same_name(left, right),
+                (None, None) => true,
+                _ => false,
+            };
+            match channels.iter_mut().find(|known| same(known)) {
+                Some(known) => {
+                    known.frames += channel.frames;
+                    known.exposure_seconds += channel.exposure_seconds;
+                    known.one_shot_color |= channel.one_shot_color;
+                    known.matched = match (known.matched, channel.matched) {
+                        (Some(left), Some(right)) => Some(MatchedLights {
+                            bias: left.bias + right.bias,
+                            dark: left.dark + right.dark,
+                            dark_flat: left.dark_flat + right.dark_flat,
+                            flat: left.flat + right.flat,
+                        }),
+                        _ => None,
+                    };
+                }
+                None => channels.push(channel.clone()),
+            }
+        }
+        channels.sort_by_key(|channel| channel.filter.as_deref().map(str::to_lowercase));
+        Self { name, channels }
+    }
+
     pub fn frames(&self) -> usize {
         self.channels.iter().map(|channel| channel.frames).sum()
     }
@@ -369,6 +473,27 @@ impl Scan {
     /// inputs have.
     pub fn target_of(&self, request: &Request) -> Result<TargetSummary, String> {
         let targets = self.targets();
+        if request.is_mosaic() {
+            let mut panels = Vec::new();
+            for wanted in &request.panels {
+                let panel = targets
+                    .iter()
+                    .find(|target| same_name(&target.name, wanted.trim()))
+                    .ok_or_else(|| format!("No light frames of the panel {wanted} were found"))?;
+                panels.push(panel);
+            }
+            if panels.len() < 2 {
+                return Err(
+                    "A mosaic needs at least two panels: choose another target as a panel, or stack this one as a picture of one target"
+                        .to_string(),
+                );
+            }
+            let name = match &request.target {
+                Some(name) if !name.trim().is_empty() => name.trim().to_string(),
+                _ => mosaic_name(&request.panels),
+            };
+            return Ok(TargetSummary::of_panels(name, &panels));
+        }
         match &request.target {
             Some(wanted) => targets
                 .into_iter()
@@ -549,6 +674,63 @@ pub struct RunOptions {
     pub fresh: bool,
 }
 
+/// What a run reports while it works.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Progress {
+    /// Work before the filters are stacked, as a sentence: the frame
+    /// headers are read and the calibration frames are sorted.
+    Reading(String),
+    /// The filters the run stacks, in the order it stacks them. A run
+    /// reports them once, when the frames are sorted.
+    Filters(Vec<FilterPlan>),
+    /// Work on a filter's stack.
+    Filter {
+        /// The FILTER header, or [`NO_FILTER`].
+        filter: String,
+        /// What is being done, such as `stacking frame 59 of 120`.
+        doing: String,
+    },
+    /// The work on a filter's stack ended.
+    Ended {
+        filter: String,
+        result: FilterResult,
+    },
+}
+
+impl Progress {
+    /// The report as one sentence for a progress line. The filters a run
+    /// stacks and a filter's result are no sentence.
+    pub fn sentence(&self) -> Option<String> {
+        match self {
+            Self::Reading(sentence) => Some(sentence.clone()),
+            Self::Filter { filter, doing } => Some(format!("{filter}: {doing}")),
+            Self::Filters(_) | Self::Ended { .. } => None,
+        }
+    }
+}
+
+/// A filter a run stacks, with its lights in the inputs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FilterPlan {
+    /// The FILTER header, or [`NO_FILTER`].
+    pub filter: String,
+    pub frames: usize,
+    pub exposure_seconds: f64,
+}
+
+/// How the work on a filter's stack ended.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FilterResult {
+    /// The run built the stack from `accepted` of the filter's `frames`
+    /// lights.
+    Built { accepted: usize, frames: usize },
+    /// The stack was already built from the same frames and calibration,
+    /// and the run left it as it is.
+    UpToDate { accepted: usize, frames: usize },
+    /// The stack could not be built, with the reason.
+    Failed(String),
+}
+
 /// One filter's stack after a run.
 #[derive(Debug, Clone, Serialize)]
 pub struct ChannelStack {
@@ -722,7 +904,9 @@ impl Workspace {
 
     /// Read the request's inputs again and build each filter's stack that is
     /// missing or whose frames, calibration or settings changed. `progress`
-    /// hears a sentence about what is being done.
+    /// hears what is being done: [`Progress::sentence`] is a sentence for a
+    /// progress line, and the other reports say which filters are stacked
+    /// and how each one ended.
     ///
     /// A filter that fails is reported in the outcome and the others are
     /// still stacked; the run fails when no filter has a stack. A stop ends
@@ -732,7 +916,7 @@ impl Workspace {
         request: &Request,
         options: RunOptions,
         stop: &Stop,
-        progress: &mut (dyn FnMut(String) + Send),
+        progress: &mut (dyn FnMut(Progress) + Send),
     ) -> Result<Outcome, String> {
         // A folder on a disk that is not connected would otherwise take
         // its lights out of the stacks.
@@ -760,19 +944,31 @@ impl Workspace {
         psf_studio_core::tools::write_json_atomic(&self.request_path(), request)?;
 
         let scan = scan(&request.inputs, stop, &mut |done, total| {
-            progress(format!("Reading frame headers: {done} of {total}"));
+            progress(Progress::Reading(format!(
+                "Reading frame headers: {done} of {total}"
+            )));
         });
         if stop.requested() {
             return Err(STOPPED.to_string());
         }
         let target = scan.target_of(request)?;
+        // A mosaic's lights are those of every panel.
         let lights: Vec<&FrameMeta> = scan
             .lights
             .iter()
-            .filter(|light| same_name(&target_name(light), &target.name))
+            .filter(|light| {
+                let name = target_name(light);
+                if request.is_mosaic() {
+                    request.panel_number(&name).is_some()
+                } else {
+                    same_name(&name, &target.name)
+                }
+            })
             .collect();
 
-        progress("Sorting the calibration frames".to_string());
+        progress(Progress::Reading(
+            "Sorting the calibration frames".to_string(),
+        ));
         let mut index = rusqlite::Connection::open(self.index_path())
             .map_err(|error| format!("Opening the workspace's index: {error}"))?;
         let _ = index.busy_timeout(Duration::from_secs(30));
@@ -804,6 +1000,24 @@ impl Workspace {
                 display_target(&target.name)
             ));
         }
+        let label = |channel: &ChannelSummary| {
+            channel
+                .filter
+                .clone()
+                .unwrap_or_else(|| NO_FILTER.to_string())
+        };
+        progress(Progress::Filters(
+            target
+                .channels
+                .iter()
+                .filter(|channel| !request.leaves_out(channel))
+                .map(|channel| FilterPlan {
+                    filter: label(channel),
+                    frames: channel.frames,
+                    exposure_seconds: channel.exposure_seconds,
+                })
+                .collect(),
+        ));
         for channel in &target.channels {
             if stop.requested() {
                 return Err(STOPPED.to_string());
@@ -830,23 +1044,39 @@ impl Workspace {
                 request,
                 options,
                 library: &library,
-                label: channel
-                    .filter
-                    .clone()
-                    .unwrap_or_else(|| NO_FILTER.to_string()),
                 filter: channel.filter.clone(),
                 name,
                 ids: &ids,
                 stop,
             };
-            match build.run(&frames, progress) {
-                Ok(Some(stack)) => outcome.channels.push(stack),
+            let filter = label(channel);
+            let built = build.run(&frames, &mut |doing| {
+                progress(Progress::Filter {
+                    filter: filter.clone(),
+                    doing,
+                })
+            });
+            let result = match built {
+                Ok(Some(stack)) => {
+                    let (accepted, frames) = (stack.accepted, stack.frames);
+                    let result = if stack.built {
+                        FilterResult::Built { accepted, frames }
+                    } else {
+                        FilterResult::UpToDate { accepted, frames }
+                    };
+                    outcome.channels.push(stack);
+                    result
+                }
                 Ok(None) => return Err(STOPPED.to_string()),
-                Err(error) => outcome.failed.push(FailedChannel {
-                    filter: channel.filter.clone(),
-                    error,
-                }),
-            }
+                Err(error) => {
+                    outcome.failed.push(FailedChannel {
+                        filter: channel.filter.clone(),
+                        error: error.clone(),
+                    });
+                    FilterResult::Failed(error)
+                }
+            };
+            progress(Progress::Ended { filter, result });
         }
         outcome.removed = self.remove_other_stacks(&kept);
         outcome.finished_at = std::time::SystemTime::now()
@@ -1000,8 +1230,6 @@ struct ChannelBuild<'a> {
     request: &'a Request,
     options: RunOptions,
     library: &'a str,
-    /// The filter's name in a progress sentence.
-    label: String,
     filter: Option<String>,
     /// The stack's file name without its extension.
     name: String,
@@ -1035,16 +1263,41 @@ impl ChannelBuild<'_> {
         lights: &[&FrameMeta],
         progress: &mut (dyn FnMut(String) + Send),
     ) -> Result<Option<ChannelStack>, String> {
-        let label = &self.label;
         let work = self.workspace.work();
         let previous = self.workspace.record(&self.name);
         let method = self.options.method;
         let order = snr::StackFrameOrder::Capture;
+        // A mosaic's frames carry their panel's number, which the stack
+        // tells the panels apart by.
+        let mosaic = self.request.is_mosaic();
+        if mosaic {
+            let absent: Vec<&str> = self
+                .request
+                .panels
+                .iter()
+                .filter(|panel| {
+                    !lights
+                        .iter()
+                        .any(|light| same_name(&target_name(light), panel.trim()))
+                })
+                .map(String::as_str)
+                .collect();
+            if !absent.is_empty() {
+                return Err(format!(
+                    "{} {} no light frames of this filter. A mosaic's stack needs frames of every panel: leave the filter out, or add the panel's frames",
+                    absent.join(", "),
+                    if absent.len() == 1 { "has" } else { "have" }
+                ));
+            }
+        }
         let mut frames: Vec<PreparedFrame> = lights
             .iter()
             .map(|light| PreparedFrame {
                 image_id: self.ids[&light.path],
-                target_id: TARGET_ID,
+                target_id: self
+                    .request
+                    .panel_number(&target_name(light))
+                    .unwrap_or(TARGET_ID),
                 acquired_date: light.timestamp,
                 quality_score: None,
                 source_fingerprint: source_fingerprint(&light.path),
@@ -1068,7 +1321,7 @@ impl ChannelBuild<'_> {
         // The stack keeps its reference frame from one run to the next, so
         // new frames extend it. A first build, or one whose reference is
         // gone or changed, takes Seiza's choice.
-        let kept_reference = previous.as_ref().and_then(|record| {
+        let kept_reference = previous.as_ref().filter(|_| !mosaic).and_then(|record| {
             let reference = record.lights.first()?;
             frames.iter().position(|frame| {
                 frame.path == reference.path && frame.source_fingerprint == reference.fingerprint
@@ -1084,12 +1337,13 @@ impl ChannelBuild<'_> {
         });
         let chosen = match kept_reference {
             Some(chosen) => Some(chosen),
+            // A mosaic has no one reference frame, and its frames stay in
+            // the order they were taken.
+            None if mosaic => None,
             None if frames.len() >= 2 => {
                 let Some(scores) =
                     reference::scores(&frames, &work, &pool, self.stop, |done, count| {
-                        progress(format!(
-                            "{label}: choosing a reference frame, {done} of {count}"
-                        ));
+                        progress(format!("choosing a reference frame, {done} of {count}"));
                     })
                 else {
                     return Ok(None);
@@ -1111,7 +1365,10 @@ impl ChannelBuild<'_> {
         if let Some(chosen) = chosen {
             reference::reorder(&mut frames, chosen, order);
         }
-        let rotation_note = turned_frames_note(&frames, &rotator);
+        // A mosaic's canvas takes frames at any angle.
+        let rotation_note = (!mosaic)
+            .then(|| turned_frames_note(&frames, &rotator))
+            .flatten();
 
         let built_lights: Vec<BuiltLight> = frames
             .iter()
@@ -1134,11 +1391,27 @@ impl ChannelBuild<'_> {
         {
             return Ok(Some(self.stack_of(record.clone(), frames.len(), false)));
         }
+        // Each panel of a mosaic is registered to the panel's best frame,
+        // which the scores choose.
+        if mosaic {
+            let Some(scores) =
+                reference::scores(&frames, &work, &pool, self.stop, |done, count| {
+                    progress(format!(
+                        "choosing each panel's reference frame, {done} of {count}"
+                    ));
+                })
+            else {
+                return Ok(None);
+            };
+            for (frame, score) in frames.iter_mut().zip(&scores) {
+                frame.quality_score = score.map(|score| f64::from(score.score));
+            }
+        }
 
         let group = PreparedGroup {
             index: 0,
-            mosaic: false,
-            mosaic_panels: Vec::new(),
+            mosaic,
+            mosaic_panels: (1..=self.request.panels.len() as i32).collect(),
             calibration: self.request.calibration,
             flat_star_masking: crate::calibration::flat_star_masking_enabled(),
             overscan: crate::calibration::overscan::geometry_for_path(&frames[0].path),
@@ -1150,19 +1423,18 @@ impl ChannelBuild<'_> {
             .iter()
             .map(|frame| frame.path.clone())
             .collect();
-        progress(format!("{label}: matching calibration frames"));
+        progress("matching calibration frames".to_string());
         let watch = {
             // The callback is shared with Seiza's threads; the sentence
             // waits here for this thread to pass it on.
             let said = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
-            let label = label.clone();
             let report = said.clone();
             (
                 crate::calibration::MasterBuildWatch {
                     report: Some(std::sync::Arc::new(move |progress| {
                         let progress: crate::calibration::MasterBuildProgress = progress;
                         *report.lock().expect("master progress") = Some(format!(
-                            "{label}: building the master {}, {:.0}%",
+                            "building the master {}, {:.0}%",
                             kind_label(progress.kind),
                             progress.fraction * 100.0
                         ));
@@ -1277,7 +1549,6 @@ impl ChannelBuild<'_> {
             &requested,
         );
         let mut events = Reporter {
-            label: label.clone(),
             progress,
             total: group.frames.len(),
             paths: group
@@ -1298,7 +1569,9 @@ impl ChannelBuild<'_> {
         if let Some(note) = &rotation_note {
             events.note(note);
         }
-        if let Some(reason) = decision.fresh_reason() {
+        // A mosaic plans its canvas again from its frames on every build,
+        // so it keeps no checkpoint to say why it started again.
+        if let Some(reason) = decision.fresh_reason().filter(|_| !mosaic) {
             resume::discard_unusable(
                 &decision,
                 order,
@@ -1333,12 +1606,17 @@ impl ChannelBuild<'_> {
             mosaic_scratch: work.join("mosaic"),
         };
         let policy = crate::concurrency::WorkerPolicy::default();
+        // A mosaic that cannot be planned from its frames fails before any
+        // frame is stacked.
+        if mosaic {
+            crate::stacking::mosaic::panel_references(&group, method.bayer_drizzle)?;
+        }
         let integrated = integrate::integrate_channel(
             integrate::ChannelWork {
                 job_id: &self.name,
                 group: &group,
                 plan: &plan,
-                checkpoint: decision.state(),
+                checkpoint: (!mosaic).then(|| decision.state()).flatten(),
                 accepted_only: false,
                 scoring,
                 method,
@@ -1350,7 +1628,11 @@ impl ChannelBuild<'_> {
                     filter_name: filter_key.clone(),
                     exposure_group_key: None,
                 },
-                orientation: integrate::Orientation::Reference { anchor: None },
+                orientation: if mosaic {
+                    integrate::Orientation::MosaicCanvas
+                } else {
+                    integrate::Orientation::Reference { anchor: None }
+                },
                 outputs,
                 pool: &pool,
                 threads: execution::ThreadBudget::from_total(budget.workers),
@@ -1441,7 +1723,6 @@ fn kind_label(kind: CalibrationKind) -> &'static str {
 /// What a stack's build reports, turned into progress sentences and the
 /// totals of the finished stack.
 struct Reporter<'a> {
-    label: String,
     progress: &'a mut (dyn FnMut(String) + Send),
     total: usize,
     paths: HashMap<i32, PathBuf>,
@@ -1507,10 +1788,7 @@ impl ChannelEvents for Reporter<'_> {
         let done = self.decisions.len();
         if self.said.elapsed() >= PROGRESS_INTERVAL || done == self.total {
             self.said = Instant::now();
-            (self.progress)(format!(
-                "{}: stacking frame {done} of {}",
-                self.label, self.total
-            ));
+            (self.progress)(format!("stacking frame {done} of {}", self.total));
         }
     }
 
@@ -1523,7 +1801,7 @@ impl ChannelEvents for Reporter<'_> {
             return;
         }
         self.said = Instant::now();
-        (self.progress)(format!("{}: {phase}", self.label));
+        (self.progress)(phase);
     }
 
     fn integrated_fractions(&mut self, _: Vec<f32>) {}
@@ -1552,6 +1830,87 @@ impl ChannelEvents for Reporter<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A mosaic is named for what its panels' names share, and stacks
+    /// each filter's lights of every panel as one target.
+    #[test]
+    fn a_mosaic_is_one_target_made_of_its_panels() {
+        let names =
+            |names: &[&str]| -> Vec<String> { names.iter().map(|name| name.to_string()).collect() };
+        for (panels, name) in [
+            (
+                names(&[
+                    "Heart and Soul Nebula Panel 1",
+                    "Heart and Soul Nebula Panel 2",
+                ]),
+                "Heart and Soul Nebula",
+            ),
+            (names(&["M31 p1", "M31 p2", "M31 p3"]), "M31"),
+            (names(&["Veil-Panel_1", "veil-panel_2"]), "Veil"),
+            (names(&["Sh2-240 p2", "Sh2-240 p7"]), "Sh2-240"),
+            // A name that only ends in the letter is not cut.
+            (names(&["Deep 1", "Deep 2"]), "Deep"),
+            (names(&["M42", "NGC 1977"]), "Mosaic"),
+            (names(&["M42", "M43"]), "Mosaic"),
+            (names(&["IC 1805 Panel 10", "IC 1805 Panel 11"]), "IC 1805"),
+            (names(&["Rosette", "Rosette East"]), "Rosette"),
+            (names(&[]), "Mosaic"),
+        ] {
+            assert_eq!(mosaic_name(&panels), name, "{panels:?}");
+        }
+
+        let channel = |filter: Option<&str>, frames: usize| ChannelSummary {
+            filter: filter.map(str::to_string),
+            frames,
+            exposure_seconds: 60.0 * frames as f64,
+            one_shot_color: false,
+            matched: Some(MatchedLights {
+                bias: frames,
+                dark: frames,
+                dark_flat: 0,
+                flat: frames - 1,
+            }),
+        };
+        let one = TargetSummary {
+            name: "M31 Panel 1".to_string(),
+            channels: vec![channel(Some("Ha"), 4), channel(Some("O3"), 2)],
+        };
+        let two = TargetSummary {
+            name: "M31 Panel 2".to_string(),
+            channels: vec![channel(Some("ha"), 3)],
+        };
+        let mosaic = TargetSummary::of_panels("M31".to_string(), &[&one, &two]);
+        assert_eq!(mosaic.name, "M31");
+        assert_eq!(
+            mosaic
+                .channels
+                .iter()
+                .map(|channel| (
+                    channel.filter.as_deref(),
+                    channel.frames,
+                    channel.exposure_seconds,
+                    channel.matched.map(|matched| matched.flat)
+                ))
+                .collect::<Vec<_>>(),
+            [
+                (Some("Ha"), 7, 420.0, Some(5)),
+                (Some("O3"), 2, 120.0, Some(1))
+            ]
+        );
+
+        let request = Request {
+            panels: names(&["M31 Panel 1", " m31 panel 2 "]),
+            ..Request::default()
+        };
+        assert!(request.is_mosaic());
+        assert_eq!(request.panel_number("M31 PANEL 2"), Some(2));
+        assert_eq!(request.panel_number("M31"), None);
+        assert!(!Request::default().is_mosaic());
+        // A request written before mosaics has no panels.
+        let old: Request =
+            serde_json::from_str(r#"{"inputs":["/frames"],"target":"M42"}"#).unwrap();
+        assert!(old.panels.is_empty());
+    }
     use crate::test_support::{noise, write_frame_with};
 
     /// A synthetic star field, the same for every frame.
@@ -1875,6 +2234,115 @@ mod tests {
         assert_eq!(planes, Some(3));
     }
 
+    /// Four targets that are the panels of one field are stacked onto one
+    /// canvas, which is larger than any panel.
+    #[test]
+    fn a_workspace_stacks_the_panels_of_a_mosaic_onto_one_canvas() {
+        let _settings = crate::test_support::POLICY_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let folder = tempfile::tempdir().unwrap();
+        let lights = folder.path().join("lights");
+        std::fs::create_dir_all(&lights).unwrap();
+        // One star field of 1160 by 850 pixels, and four panels of 600 by
+        // 440 that overlap by 50 and 40 pixels.
+        let (width, height) = (600_usize, 440_usize);
+        let mut seed = 93_u64;
+        let mut random = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (seed >> 32) as u32
+        };
+        let stars: Vec<(i32, i32, f64)> = (0..1700)
+            .map(|_| {
+                (
+                    (random() % 1160) as i32,
+                    (random() % 850) as i32,
+                    800.0 + f64::from(random() % 5000),
+                )
+            })
+            .collect();
+        for panel in 0..4_usize {
+            for repeat in 0..2_usize {
+                let (left, top) = ((panel % 2) * 550 + repeat, (panel / 2) * 400 + repeat);
+                let mut image = vec![0.0_f64; width * height];
+                for &(sx, sy, amplitude) in &stars {
+                    for dy in -5_i32..=5 {
+                        for dx in -5_i32..=5 {
+                            let (x, y) = (sx + dx - left as i32, sy + dy - top as i32);
+                            if x >= 0 && y >= 0 && x < width as i32 && y < height as i32 {
+                                image[y as usize * width + x as usize] +=
+                                    amplitude * (-f64::from(dx * dx + dy * dy) / 4.5).exp();
+                            }
+                        }
+                    }
+                }
+                let object = format!("OBJECT  = 'Field Panel {}'", panel + 1);
+                write_frame_with(
+                    &lights.join(format!("panel-{panel}-{repeat}.fits")),
+                    "LIGHT",
+                    (width, height),
+                    &format!("2026-09-09T04:{:02}:00", panel * 2 + repeat),
+                    &[object.as_str()],
+                    |x, y| {
+                        900.0
+                            + image[y * width + x]
+                            + 8.0 * noise(x, y, (panel * 2 + repeat) as u64)
+                    },
+                );
+            }
+        }
+
+        let workspace = Workspace::at(folder.path().join("picture.stacking"));
+        let panels: Vec<String> = (1..=4)
+            .map(|panel| format!("Field Panel {panel}"))
+            .collect();
+        let request = Request {
+            inputs: vec![lights.clone()],
+            panels: panels.clone(),
+            ..Request::default()
+        };
+        let scan = scan(&request.inputs, &Stop::new(), &mut |_, _| {});
+        assert_eq!(scan.targets().len(), 4);
+        let target = scan.target_of(&request).unwrap();
+        assert_eq!((target.name.as_str(), target.frames()), ("Field", 8));
+        // One panel is no mosaic, and a panel the folders lack is reported.
+        let one = Request {
+            panels: panels[..1].to_vec(),
+            ..request.clone()
+        };
+        assert!(scan.target_of(&one).unwrap_err().contains("at least two"));
+        let absent = Request {
+            panels: vec![panels[0].clone(), "Field Panel 9".to_string()],
+            ..request.clone()
+        };
+        assert!(scan
+            .target_of(&absent)
+            .unwrap_err()
+            .contains("Field Panel 9"));
+
+        let run = || workspace.run(&request, RunOptions::default(), &Stop::new(), &mut |_| {});
+        let first = run().unwrap();
+        assert_eq!(first.target, "Field");
+        assert!(first.failed.is_empty(), "{:?}", first.failed);
+        let stack = &first.channels[0];
+        assert_eq!(
+            (stack.frames, stack.accepted, stack.built),
+            (8, 8, true),
+            "{stack:#?}"
+        );
+        assert_eq!(stack.path, workspace.stacks().join("Field_Ha.fits"));
+        let canvas = crate::image_io::open_linear_frame(&stack.path).unwrap();
+        assert!(
+            canvas.image.width > 1000 && canvas.image.height > 750,
+            "the canvas is {} by {}",
+            canvas.image.width,
+            canvas.image.height
+        );
+        // A second run finds the stack built from the same frames.
+        let second = run().unwrap();
+        assert!(!second.channels[0].built, "{:#?}", second.channels[0]);
+    }
+
     #[test]
     fn a_workspace_stacks_each_filter_and_a_later_run_adds_only_what_is_new() {
         // Matching reads the process-wide calibration settings, which other
@@ -1913,10 +2381,13 @@ mod tests {
             ..Request::default()
         };
         let mut said = Vec::new();
-        let run = |said: &mut Vec<String>| {
-            workspace.run(&request, RunOptions::default(), &Stop::new(), &mut |line| {
-                said.push(line)
-            })
+        let run = |said: &mut Vec<Progress>| {
+            workspace.run(
+                &request,
+                RunOptions::default(),
+                &Stop::new(),
+                &mut |report| said.push(report),
+            )
         };
         let first = run(&mut said).unwrap();
         assert_eq!(first.target, "M42");
@@ -1962,7 +2433,42 @@ mod tests {
                 channel.path.display()
             );
         }
-        assert!(said.iter().any(|line| line.starts_with("Ha: ")), "{said:?}");
+        // The run reports the filters it stacks before it stacks them,
+        // the work on each, and how each ended.
+        let planned = said.iter().position(|report| {
+            matches!(report, Progress::Filters(filters)
+                if filters.iter().map(|filter| (filter.filter.as_str(), filter.frames)).collect::<Vec<_>>()
+                    == [("Ha", 4), ("O3", 3)])
+        });
+        let worked = said
+            .iter()
+            .position(|report| matches!(report, Progress::Filter { filter, .. } if filter == "Ha"));
+        let ended = |filter: &str, result: FilterResult| {
+            said.iter().position(|report| {
+                *report
+                    == Progress::Ended {
+                        filter: filter.to_string(),
+                        result: result.clone(),
+                    }
+            })
+        };
+        let ha_ended = ended(
+            "Ha",
+            FilterResult::Built {
+                accepted: 4,
+                frames: 4,
+            },
+        );
+        assert!(
+            planned.is_some() && planned < worked && worked < ha_ended,
+            "{said:?}"
+        );
+        assert!(
+            said.iter()
+                .filter_map(Progress::sentence)
+                .any(|line| line.starts_with("Ha: stacking frame ")),
+            "{said:?}"
+        );
         assert_eq!(workspace.request().as_ref(), Some(&request));
 
         // The run records what it stacked and the files it read, so a
@@ -1975,8 +2481,19 @@ mod tests {
         // Nothing changed: nothing is built.
         let written = |path: &Path| std::fs::metadata(path).unwrap().modified().unwrap();
         let before = (written(&ha.path), written(&o3.path));
+        said.clear();
         let second = run(&mut said).unwrap();
         assert!(!second.changed(), "{second:#?}");
+        assert!(
+            said.contains(&Progress::Ended {
+                filter: "O3".to_string(),
+                result: FilterResult::UpToDate {
+                    accepted: 3,
+                    frames: 3
+                },
+            }),
+            "{said:?}"
+        );
         assert_eq!(second.channels[0].accepted, 4);
         assert_eq!(before, (written(&ha.path), written(&o3.path)));
 

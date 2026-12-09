@@ -4363,13 +4363,16 @@ they ran after each input's stretch. A group of one input in the picture
 is not drawn as a group. **Inputs follow their channel cards**, a setting
 of PSF Guard's color previews that Studio only keeps, is no row.
 
-**Add input from a file…** in the Inputs section adds a stack file to a
-picture opened from files (`Studio::add_input_file`): the document gets a
+**Add input from a file…** in the Inputs section adds stack files to a
+picture opened from files (`Studio::add_input_files`). One file that needs
+no choice is added at once (`Studio::add_input_file`): the document gets a
 Channel stack step and a stretch for the file's channel, and the picture
 is prepared again from its files with the new one last, so the reference
-stack stays the same. A one-shot-color stack, a channel the picture
-already has, and a picture whose stacks come from a server are refused
-with the reason.
+stack stays the same. Any other file goes on Setup's list of stack files
+(see “One way to add an input” under
+[Pictures from light frames](#pictures-from-light-frames-2026-12-08)). A
+one-shot-color stack as a new stack, and a picture whose stacks come from
+a server, are refused with the reason.
 
 **Stars from another program.** A stack's stars removed elsewhere, such
 as by StarXTerminator or StarNet, become the stack's stars input
@@ -4391,10 +4394,10 @@ things follow from that:
 
 The stars become a track (`star_tracks`) as a star removal's would, so
 steps on stars run on them; their store key is the file's
-(`channel_keys` lists them as taken from "the stars file"). **Add stars
-from a file…** adds one to a picture opened from files; `add_input_file`
-refuses stars of a channel the picture has no input for, or has stars
-for already.
+(`channel_keys` lists them as taken from "the stars file"). **Add input
+from a file…** adds one to a picture opened from files;
+`take_file_channels` refuses stars of a channel the picture has no input
+for, or has stars for already.
 
 A tool or a deconvolution runs on stars as on a stack. Preparing a store
 keeps the stars a star removal took out of each channel as a track of
@@ -6624,8 +6627,109 @@ cannot take frames out of the stacks. The first update after an import
 stacks every frame. A build that predates the entry kind reads it as a kind it
 does not know and ignores the entries.
 
+### One way to add an input (2026-12-08)
+
+The Inputs section had grown a button for each kind of file: **Add input
+from a file…**, **Add stars from a file…** and **Add comet stack from a
+file…**. A person had to know what a file was before adding it, and could
+not change it afterwards. There is now one button, and what a file holds
+is a property of the file that is set where the picture's files are
+listed.
+
+- `open::Holds` is what a stack file holds for its channel: a stack, the
+  stars of one, or a stack made on a comet. It maps to
+  `prepare::FileMarks`. A file named for its stars, and a stack whose
+  headers record its comet, show what they hold (`Holds::shown_by`), and a
+  choice does not change that.
+- The start page's list and Setup's **Stack files** list draw the same
+  rows (`Studio::stack_file_row`) and are checked by the same function
+  (`new_picture::problems`): one stack, one stars file and one comet stack
+  for each channel, and stars and a comet stack need their channel's
+  stack.
+- Setup's list (`new_picture::PictureFiles`) starts from the picture's
+  sources folder (`saved_picture_files`). Edits are pending until
+  **Prepare the picture again** (`Studio::apply_picture_files`), which
+  gives the document an input for each new channel
+  (`Studio::take_file_channels`) and prepares the picture from the whole
+  list under its own name, so the picture and its edits stay. The list is
+  read again when the run writes the sources folder.
+- A file the picture already has keeps its channel and its split, and
+  cannot be removed: the document's inputs and layers refer to them.
+  A file that holds stars or a comet stack in the picture keeps that for
+  the same reason. A plain stack can be marked later, which is the case a
+  person asked for.
+- A picture stacked from light frames takes added files too. A run that
+  updates its stacks prepares the picture from the new stacks and the
+  files a person added, with their marks and channels
+  (`stacking::stack_and_prepare_once`).
+
+The control socket's `add_input_file` keeps its `stars` and `comet`
+switches; `picture_files` reads and edits Setup's list, and
+`studio_picture_files` is its MCP tool.
+
+### A page for the run (2026-12-08)
+
+**Stack and open** used to leave the start page up while the run worked,
+with only the top bar's line to show for it. A run of several hundred
+frames takes minutes, so the run now has a page of its own.
+
+- `psf_stacking::workspace::Workspace::run` reports `Progress` values, not
+  sentences: `Reading` before the filters are stacked, `Filters` once with
+  the filters the run stacks and their lights, `Filter` for the work on one
+  filter's stack, and `Ended` with a `FilterResult` (built, up to date, or
+  failed with the reason). `Progress::sentence` is the top bar's line, so
+  the line reads as it did.
+- Studio keeps what the run reported in `stacking::RunSteps`, which the
+  run's thread writes and the window reads. `Studio::stacking_run_page`
+  draws it in place of the start page: the three steps, a row for each
+  filter, **Stop**, and the time since the run started.
+- The page shows only for a run started on the start page
+  (`StackingRun::from_start`). It stays while the picture opens, and stays
+  with the reason when the run does not finish, with **Back to the
+  choices** and **Stack again**. A run a person stopped shows the choices
+  again. **Update stacks** in Setup draws the same table inside Setup
+  while its run works.
+- The control socket's `state` has `stacking_run` with the same rows.
+
+The list of MCP edits (`mcp_feed`) was drawn only over the canvas, and
+listed only document edits and a few actions. A person watching an
+assistant stack a picture saw nothing of what it asked for. The list now
+shows the requests that stack light frames, update stacks, change the
+folders and change a picture's stack files (`mcp_feed::action_words`, by
+method and parameters, so a request that only reads is not listed). It is
+drawn over Setup, the start page and the run's page too, at the bottom
+right corner because those pages have their own buttons at the top right.
+A picture that is prepared again keeps its list; the list is emptied when
+another picture opens.
+
+### Mosaics (2026-12-08)
+
+A request can list `panels`: the `OBJECT` headers of the targets that are
+the panels of one mosaic. `target` is then the picture's name, or absent
+for `mosaic_name`, which is what the panels' names share without a last
+word that counts panels. The scan still lists each panel as a target;
+`Scan::target_of` joins the chosen panels into one summary, each filter
+with the lights of every panel.
+
+A filter's build gives each frame its panel's number as `target_id`,
+which is how the shared pipeline tells a mosaic's panels apart, and sets
+`PreparedGroup::mosaic` and `Orientation::MosaicCanvas`. The rest is the
+server's path: `mosaic::panel_references` chooses each panel's best frame
+by the reference scores, `mosaic::plan` plans one canvas from them, and
+the stack keeps no checkpoint. A filter that a panel has no lights of
+fails with the panel's name. A stack whose lights are the ones its record
+lists is still left as it is, before any frame is scored.
+
+The start page offers **Picture of**: **One target** or **Mosaic**, when
+the scan found more than one target. A mosaic starts with the targets that
+have `panel` in their names. Heart and Soul Nebula, four panels with 1,339
+lights of six filters from the Askar 107PHQ, made an 11,371 by 7,766 pixel
+canvas.
+
 ### Not built
 
+- Removing a file from an open picture, or changing the channel of a file
+  the picture already has.
 - Changing a picture's target, filters or calibration after it is
   stacked. Setup shows the filters left out and the calibration, and
   changes only the folders.
@@ -6636,14 +6740,16 @@ does not know and ignores the entries.
   filter.
 - Grading or excluding single frames. A frame is left out by moving its
   file out of the folders or into a folder named for rejects.
-- Mosaics, comet stacks and north-up stacks. PSF Guard builds these from
-  catalog data a workspace does not have.
+- Comet stacks and north-up stacks. PSF Guard builds these from catalog
+  data a workspace does not have.
+- Extending a mosaic's stack with new frames. A mosaic is stacked again
+  from every frame, as on the server.
 - A choice of stacking method, or of GPU use. A run uses the defaults.
 - A live preview of the stack while it builds, and stacking on remote
   workers.
 - Orientation groups from a WCS in the headers. Only rotator angles are
   read.
-- Several targets in one picture.
+- Several targets in one picture, other than as the panels of a mosaic.
 
 ## Protected background regions (2026-11-27)
 

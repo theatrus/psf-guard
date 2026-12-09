@@ -1028,7 +1028,35 @@ pub fn stack_identity(job: &str, group: u64, revision: &str) -> String {
 /// server answered keeps everything the server said.
 pub fn write_solve(folder: &Path, identity: &str, solution: &impl Serialize) -> anyhow::Result<()> {
     let record = serde_json::json!({ "stack": identity, "solution": solution });
-    write_atomically(&folder.join(SOLVE_FILE), serde_json::to_string(&record)?)
+    write_atomically(&folder.join(SOLVE_FILE), serde_json::to_string(&record)?)?;
+    // The stack is solved now, so an earlier try's reason no longer holds.
+    let _ = std::fs::remove_file(folder.join(SOLVE_FAILURE_FILE));
+    Ok(())
+}
+
+/// The file in a sources folder that records why the first stack could not
+/// be plate solved.
+pub const SOLVE_FAILURE_FILE: &str = "reference-solve-failed.json";
+
+/// Records that the stack `identity` names could not be plate solved, and
+/// `why`, so color calibration can give the reason it was skipped.
+pub fn write_solve_failure(folder: &Path, identity: &str, why: &str) -> anyhow::Result<()> {
+    let record = serde_json::json!({ "stack": identity, "why": why });
+    write_atomically(
+        &folder.join(SOLVE_FAILURE_FILE),
+        serde_json::to_string(&record)?,
+    )
+}
+
+/// Why the stack `identity` names could not be plate solved, when the last
+/// try to solve this build of it failed.
+pub fn read_solve_failure(folder: &Path, identity: &str) -> Option<String> {
+    let text = std::fs::read_to_string(folder.join(SOLVE_FAILURE_FILE)).ok()?;
+    let record: serde_json::Value = serde_json::from_str(&text).ok()?;
+    if record["stack"].as_str() != Some(identity) {
+        return None;
+    }
+    record["why"].as_str().map(str::to_string)
 }
 
 /// The plate solve the sources folder keeps for the stack `identity`
@@ -1322,7 +1350,10 @@ pub fn calibrate_colors(
         return skipped("the first stack records no sky layout".into());
     };
     let Some(solve) = read_solve::<KeptSolve>(sources_folder, &first.identity) else {
-        return skipped("the sources have no plate solve of the first stack".into());
+        return skipped(match read_solve_failure(sources_folder, &first.identity) {
+            Some(why) => format!("the first stack was not plate solved: {why}"),
+            None => "the sources have no plate solve of the first stack".into(),
+        });
     };
     // A mosaic's grid is its canvas, which a reference frame's solve does
     // not cover: it is calibrated with a solve of the stack itself.
@@ -2005,11 +2036,36 @@ mod tests {
             &nowhere,
         ));
         assert!(said.contains("no plate solve"), "{said}");
+        // When a try to solve this build of the stack failed, the reason
+        // is given. A reason kept for another build is not.
+        let other = stack_identity(&"b".repeat(64), 0, "r1");
+        write_solve_failure(folder.path(), &other, "no stars were found").unwrap();
+        assert_eq!(read_solve_failure(folder.path(), &identity), None);
+        write_solve_failure(
+            folder.path(),
+            &identity,
+            "the star catalog is not installed",
+        )
+        .unwrap();
+        let said = why(calibrate_colors(
+            &mut prepared,
+            &first(layout("file")),
+            folder.path(),
+            &document,
+            &nowhere,
+            &nowhere,
+        ));
+        assert_eq!(
+            said,
+            "the first stack was not plate solved: the star catalog is not installed"
+        );
 
         // A mosaic's stack is its canvas, which a solve of the reference
         // frame does not cover. A solve of the stack itself is used: the
         // next thing missing is the catalog.
         write_solve(folder.path(), &identity, &kept()).unwrap();
+        // A solve replaces the reason an earlier try failed.
+        assert_eq!(read_solve_failure(folder.path(), &identity), None);
         let said = why(calibrate_colors(
             &mut prepared,
             &first(layout(MOSAIC_CANVAS)),

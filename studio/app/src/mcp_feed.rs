@@ -60,18 +60,71 @@ impl McpFeed {
     }
 }
 
+/// Where the list is drawn in the area it is over.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum FeedCorner {
+    /// Over the canvas: the top right corner.
+    Top,
+    /// Over Picture setup, the start page and the page of a stacking run,
+    /// whose own buttons are at the top right: the bottom right corner.
+    Bottom,
+}
+
 /// What the list shows for a request that acts on the picture without
 /// editing the document, or `None` for a request that only reads or moves
 /// the view. `undone` and `redone` are the edit Undo or Redo acted on.
-fn action_words(method: &str, undone: Option<&str>, redone: Option<&str>) -> Option<String> {
+fn action_words(
+    method: &str,
+    params: &serde_json::Value,
+    undone: Option<&str>,
+    redone: Option<&str>,
+) -> Option<String> {
+    let has = |name: &str| !params[name].is_null();
+    let on = |name: &str| params[name] == serde_json::json!(true);
     Some(match method {
+        // A picture from light frames, and its stacks.
+        "scan_frames"
+            if ["inputs", "target", "panels", "leave_out", "calibration"]
+                .into_iter()
+                .any(has) =>
+        {
+            "Chose light frames for a new picture".to_string()
+        }
+        "stack_frames" | "stack_chosen_frames" => {
+            "Started stacking light frames into a picture".to_string()
+        }
+        "stacking_run" if on("again") => "Started stacking the same folders again".to_string(),
+        "update_stacks" if on("fresh") => "Started stacking every frame again".to_string(),
+        "update_stacks" => "Started an update of the stacks".to_string(),
+        "stacking" if has("add") || has("remove") => {
+            "Changed the folders the picture is stacked from".to_string()
+        }
+        // A picture's stack files.
+        "stack_files" if ["add", "set", "remove", "clear"].into_iter().any(has) => {
+            "Changed the stack files for a new picture".to_string()
+        }
+        "picture_files" if on("apply") => {
+            "Started preparing the picture again from its stack files".to_string()
+        }
+        "picture_files" if on("discard") => {
+            "Discarded the changes to the picture's stack files".to_string()
+        }
+        "picture_files" if has("set") => {
+            "Changed what a stack file of the picture holds".to_string()
+        }
+        "picture_files" if has("add") => {
+            "Added stack files to the list in Picture setup".to_string()
+        }
+        "add_input_file" if on("stars") => "Added stars from a file".to_string(),
+        "add_input_file" if on("comet") => "Added a comet stack from a file".to_string(),
+        "add_input_file" => "Added an input from a file".to_string(),
         "undo" => format!("Undo: {}", undone?),
         "redo" => format!("Redo: {}", redone?),
         "take_snapshot" => "Took a snapshot".to_string(),
         "restore_snapshot" => "Went back to a snapshot".to_string(),
         "delete_snapshot" => "Deleted a snapshot".to_string(),
         "run_tools" => "Started a run of the tools".to_string(),
-        "stop_run" => "Stopped the run of the tools".to_string(),
+        "stop_run" => "Stopped the run".to_string(),
         "export" => "Exported the picture".to_string(),
         "save_picture_to_server" => "Saved the picture to the server".to_string(),
         _ => return None,
@@ -86,6 +139,7 @@ impl Studio {
     pub(super) fn note_mcp_request(
         &mut self,
         method: &str,
+        params: &serde_json::Value,
         done: bool,
         before: (usize, usize, u64),
     ) {
@@ -95,7 +149,12 @@ impl Studio {
         let action = match method {
             "undo" | "redo" if !changed => None,
             _ if !done => None,
-            _ => action_words(method, self.history.last_undone(), self.history.last_done()),
+            _ => action_words(
+                method,
+                params,
+                self.history.last_undone(),
+                self.history.last_done(),
+            ),
         };
         let words = action.or_else(|| {
             (changed && !matches!(method, "undo" | "redo"))
@@ -107,9 +166,13 @@ impl Studio {
         }
     }
 
-    /// The list of edits made through the MCP server, over the canvas's
-    /// top right corner, while it is shown.
-    pub(super) fn mcp_feed_panel(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// The list of edits made through the MCP server, in `corner` of the
+    /// area it is drawn over, while it is shown.
+    pub(super) fn mcp_feed_panel(
+        &self,
+        corner: FeedCorner,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         if !self.mcp_feed.shown() {
             return None;
         }
@@ -134,7 +197,10 @@ impl Studio {
             div()
                 .id("mcp-feed")
                 .absolute()
-                .top(px(10.0))
+                .map(|panel| match corner {
+                    FeedCorner::Top => panel.top(px(10.0)),
+                    FeedCorner::Bottom => panel.bottom(px(10.0)),
+                })
                 .right(px(10.0))
                 .w(px(300.0))
                 .max_h(px(220.0))
@@ -177,7 +243,7 @@ impl Studio {
                 )
                 .children(rows)
                 .children(Self::help(
-                    "A program connected to PSF Studio made these edits, the latest first. History marks each of them MCP, and Undo takes them back like your own.",
+                    "A program connected to PSF Studio did these, the latest first. History marks each edit of the picture MCP, and Undo takes it back like your own.",
                 ))
                 .into_any_element(),
         )
@@ -187,6 +253,8 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const NONE: serde_json::Value = serde_json::Value::Null;
 
     #[test]
     fn an_edit_shows_the_list_and_hide_lasts_until_the_next_edit() {
@@ -225,16 +293,80 @@ mod tests {
     #[test]
     fn requests_that_act_without_editing_are_worded_and_reads_are_not() {
         assert_eq!(
-            action_words("undo", Some("Layer Red: opacity 1 to 0.5"), None).as_deref(),
+            action_words("undo", &NONE, Some("Layer Red: opacity 1 to 0.5"), None).as_deref(),
             Some("Undo: Layer Red: opacity 1 to 0.5")
         );
-        assert_eq!(action_words("undo", None, None), None);
+        assert_eq!(action_words("undo", &NONE, None, None), None);
         assert_eq!(
-            action_words("run_tools", None, None).as_deref(),
+            action_words("run_tools", &NONE, None, None).as_deref(),
             Some("Started a run of the tools")
         );
         for read in ["state", "busy", "capture", "sample", "select", "set_view"] {
-            assert_eq!(action_words(read, None, None), None, "{read}");
+            assert_eq!(action_words(read, &NONE, None, None), None, "{read}");
         }
+    }
+
+    /// The requests that stack light frames and change a picture's stack
+    /// files are listed. The same methods with nothing to change only
+    /// read, and are not.
+    #[test]
+    fn stacking_and_stack_file_requests_are_worded_and_their_reads_are_not() {
+        use serde_json::json;
+        let words =
+            |method: &str, params: serde_json::Value| action_words(method, &params, None, None);
+        for (method, params, expected) in [
+            (
+                "scan_frames",
+                json!({ "inputs": ["/frames"] }),
+                "Chose light frames for a new picture",
+            ),
+            (
+                "stack_chosen_frames",
+                json!({}),
+                "Started stacking light frames into a picture",
+            ),
+            (
+                "update_stacks",
+                json!({ "fresh": true }),
+                "Started stacking every frame again",
+            ),
+            (
+                "update_stacks",
+                json!({}),
+                "Started an update of the stacks",
+            ),
+            (
+                "stacking",
+                json!({ "remove": ["/frames"] }),
+                "Changed the folders the picture is stacked from",
+            ),
+            (
+                "picture_files",
+                json!({ "set": { "file": "/a.fits", "holds": "stars" }, "apply": true }),
+                "Started preparing the picture again from its stack files",
+            ),
+            (
+                "picture_files",
+                json!({ "add": ["/a.fits"] }),
+                "Added stack files to the list in Picture setup",
+            ),
+            (
+                "add_input_file",
+                json!({ "path": "/a.fits", "stars": true }),
+                "Added stars from a file",
+            ),
+        ] {
+            assert_eq!(words(method, params).as_deref(), Some(expected), "{method}");
+        }
+        for read in [
+            "scan_frames",
+            "stacking",
+            "stacking_run",
+            "picture_files",
+            "stack_files",
+        ] {
+            assert_eq!(words(read, json!({})), None, "{read}");
+        }
+        assert_eq!(words("stacking", json!({ "check": true })), None);
     }
 }

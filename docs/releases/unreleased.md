@@ -25,9 +25,33 @@
   filter in its name can now be opened: choose its channel in the list.
   See
   [Start a picture from stack files](../../studio/README.md#start-a-picture-from-stack-files).
+- PSF Studio stacks a mosaic from light frames. When the folders have
+  several targets, choose **Mosaic** beside **Picture of** and click the
+  targets that are its panels. Studio stacks each filter's lights of every
+  panel onto one canvas. See
+  [Stack a mosaic](../../studio/README.md#stack-a-mosaic).
+- PSF Studio's start page warns when the star catalog, the blind index or
+  Gaia photometry is not installed, and opens Settings to install them. A
+  picture whose first stack could not be plate solved shows the reason
+  with **Colors not calibrated**.
+- While PSF Studio stacks light frames into a new picture, a page shows the
+  run's steps and a row for each filter with what the run is doing to its
+  stack. When a run does not finish, the page shows the reason, and you can
+  go back to your choices or stack again.
+- The list of an assistant's edits in PSF Studio also shows when the
+  assistant stacks light frames, updates a picture's stacks or changes its
+  stack files. The list stays in view over Setup, the start page and the
+  page of a stacking run.
+- PSF Studio has one button for adding files to an open picture: **Add
+  input from a file…**. The picture's files are listed under **Stack
+  files** in Setup, where you choose what each one holds: a stack, the
+  stars of a stack, or a stack made on a comet. You can change that for a
+  stack after you added it. This replaces **Add stars from a file…**. See
+  [Add stack files to an open picture](../../studio/README.md#add-stack-files-to-an-open-picture).
 - PSF Studio opens a comet picture from files. Open each channel's stack
-  made on the stars with its stack made on the comet, or add a comet stack
-  from PixInsight's CometAlignment with **Add comet stack from a file…**.
+  made on the stars with its stack made on the comet. For a comet stack
+  from PixInsight's CometAlignment, choose **A comet stack** in the file's
+  row.
   PSF Studio finds the nucleus of a comet stack whose headers do not record
   the comet.
 - PSF Studio subtracts continuum from line stacks opened from files, such

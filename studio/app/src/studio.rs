@@ -2185,6 +2185,8 @@ pub struct Studio {
     /// and what the scan of them found.
     stacking: stacking::Stacking,
     new_picture: new_picture::StackFiles,
+    /// Setup's list of the open picture's stack files.
+    picture_files: new_picture::PictureFiles,
 }
 
 impl Studio {
@@ -2726,6 +2728,7 @@ impl Studio {
             start: start::Start::new(example),
             stacking: stacking::Stacking::default(),
             new_picture: new_picture::StackFiles::default(),
+            picture_files: new_picture::PictureFiles::default(),
         };
         // The row selected when Studio last ran, while the document has it.
         if let Some(row) = remembered_row.filter(|row| start::row_in(&studio.document, row)) {

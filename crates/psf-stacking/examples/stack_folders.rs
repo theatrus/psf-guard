@@ -56,8 +56,10 @@ fn main() -> Result<(), String> {
     );
     let started = std::time::Instant::now();
     let outcome =
-        Workspace::at(workspace).run(&request, RunOptions::default(), &stop, &mut |line| {
-            println!("[{:7.1}s] {line}", started.elapsed().as_secs_f64())
+        Workspace::at(workspace).run(&request, RunOptions::default(), &stop, &mut |report| {
+            if let Some(line) = report.sentence() {
+                println!("[{:7.1}s] {line}", started.elapsed().as_secs_f64())
+            }
         })?;
     println!(
         "{}",

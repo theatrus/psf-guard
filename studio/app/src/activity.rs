@@ -600,11 +600,7 @@ impl Studio {
                         .child(if busy.is_empty() {
                             "Opening the picture…".to_string()
                         } else {
-                            format!(
-                                "Opening the picture: {}. The canvas shows each result when it \
-                                 is ready.",
-                                busy.join(", ")
-                            )
+                            format!("Opening the picture: {}", busy.join(", "))
                         }),
                 )
                 .into_any_element(),

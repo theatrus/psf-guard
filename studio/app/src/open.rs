@@ -419,6 +419,21 @@ impl Holds {
             None
         }
     }
+
+    /// What `file` holds: what it shows itself, or what `marks` lists it
+    /// as, or a stack.
+    pub(super) fn of(file: &std::path::Path, marks: &FileMarks) -> Self {
+        Self::shown_by(file).unwrap_or_else(|| {
+            let listed = |files: &[PathBuf]| files.iter().any(|listed| listed == file);
+            if listed(&marks.stars) {
+                Self::Stars
+            } else if listed(&marks.comets) {
+                Self::Comet
+            } else {
+                Self::Stack
+            }
+        })
+    }
 }
 
 /// What a person chose about the stack files of a picture, where the

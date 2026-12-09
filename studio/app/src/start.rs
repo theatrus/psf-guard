@@ -10,7 +10,7 @@
 //! its settings folder, and opens it again when it starts with nothing else
 //! to open.
 
-use super::panes::{BACKGROUND, CONTROL, PANE, QUIET, SELECTED};
+use super::panes::{BACKGROUND, CONTROL, PANE, QUIET, SELECTED, WARNING};
 use super::{Options, Studio};
 use crate::studio_model::{Document, Row};
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, SharedString};
@@ -295,6 +295,9 @@ pub struct Start {
     remembered: Option<LastPicture>,
     /// The store shown when the page was last looked at.
     seen: Option<PathBuf>,
+    /// The catalogs a new picture needs that are not installed, as last
+    /// looked for.
+    missing_catalogs: Vec<&'static str>,
 }
 
 impl Start {
@@ -358,6 +361,9 @@ impl Studio {
                 .is_none_or(|listed| listed.elapsed() >= LIST_AGAIN)
         {
             self.list_recent();
+            // The page warns when the catalogs a new picture needs are
+            // not installed.
+            self.start.missing_catalogs = self.catalogs_missing();
         }
         // The picture open, and the row selected in it, are remembered for
         // the next launch. The example is not a picture.
@@ -409,6 +415,11 @@ impl Studio {
 
     /// The start page, over the tree, the canvas and the inspector.
     pub(super) fn start_page(&self, cx: &mut Context<Self>) -> AnyElement {
+        // A stacking run started here shows its own page until its picture
+        // opens.
+        if let Some(page) = self.stacking_run_page(cx) {
+            return page;
+        }
         let now = SystemTime::now();
         let open_now = self.store_path().map(Path::to_path_buf);
         let rows: Vec<AnyElement> = self
@@ -471,6 +482,7 @@ impl Studio {
                 .rounded_md()
                 .bg(rgb(PANE))
         };
+        let missing = &self.start.missing_catalogs;
         div()
             .id("start")
             .absolute()
@@ -518,12 +530,36 @@ impl Studio {
                                 ))
                             }),
                     )
+                    .children((!missing.is_empty()).then(|| {
+                        block()
+                            .border_1()
+                            .border_color(rgb(WARNING))
+                            .child(
+                                div()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .child(SharedString::from(format!(
+                                        "Not installed: {}",
+                                        missing.join(", ")
+                                    ))),
+                            )
+                            .child(Self::note(
+                                "Without them, a new picture is not plate solved and its colors are not calibrated.",
+                            ))
+                            .child(div().flex().child(
+                                button("Install in Settings…", "start-install").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.show_settings(true);
+                                        cx.notify();
+                                    }),
+                                ),
+                            ))
+                    }))
                     .child(
                         block()
                             .child(Self::heading("Recent pictures"))
                             .when(rows.is_empty(), |block| {
                                 block.child(Self::note(
-                                    "No pictures yet. A picture you start below is kept here, and Studio opens the last one again when it starts.",
+                                    "No pictures yet.",
                                 ))
                             })
                             .children(rows),
@@ -552,7 +588,7 @@ impl Studio {
                                 ),
                             )
                             .child(Self::note(
-                                "A workspace file (.psfstudio) contains a whole picture: its edits, its history, the files its layers show and its channel stacks. Studio opens it as a new picture and prepares it from the stacks, with no PSF Guard server. Export workspace, under Final picture, writes one.",
+                                "Opens a whole picture from a .psfstudio file: edits, history and stacks.",
                             )),
                     )
                     .child(
@@ -570,7 +606,7 @@ impl Studio {
                                 ),
                             )
                             .child(Self::note(
-                                "Connect to a PSF Guard server and choose a target. Studio downloads the target's channel stacks and opens them as a picture; pictures saved on the server open with their edits. The PSF Guard button in the top bar opens the same panel.",
+                                "Opens a target's stacks, or a picture saved on the server.",
                             )),
                     )
                     .child(
@@ -587,7 +623,7 @@ impl Studio {
                                 ),
                             )
                             .child(Self::note(
-                                "Color calibration reads Gaia's photometry, a picture made from stack files is plate solved with the star catalog, and the Seiza noise model and the Seiza sharpen model each need their model and ONNX Runtime. Settings shows which are on this computer and installs the ones that are missing. The Settings button in the top bar opens the same page.",
+                                "Install the star catalogs and the Seiza models that color calibration, plate solving, noise reduction and sharpening need.",
                             )),
                     ),
             )

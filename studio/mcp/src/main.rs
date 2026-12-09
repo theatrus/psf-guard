@@ -449,13 +449,18 @@ fn tools() -> Value {
         },
         {
             "name": "studio_scan_frames",
-            "description": "Reads the headers of the frames in `inputs`, a list of folders and FITS or XISF files with a target's light frames and its calibration frames, and shows them under New picture from light frames on the start page, replacing the folders chosen there. Folders are read with the folders inside them. Answers with what the scan has found so far: `scanning` is true until every header is read and the calibration frames are matched; then `found` lists each target (the lights' OBJECT header) with its filters, frame counts and exposure time, and under `matched` how many of a filter's lights have matching bias frames, darks, dark flats and flats; the light and calibration frames in each input; the calibration frames counted by kind; and the files left out. `target`, `leave_out` (the filters not to stack) and `calibration` (auto, on or off) set the choices the start page shows, and `request` is what Stack and open would stack. With no `inputs` it answers for the scan last started. Nothing is stacked: pass the request to studio_stack_frames.",
-            "inputSchema": object(json!({ "instance": instance, "inputs": { "type": "array", "items": { "type": "string" } }, "target": { "type": "string" }, "leave_out": { "type": "array", "items": { "type": "string" } }, "calibration": { "type": "string", "enum": ["auto", "on", "off"] } }), &[]),
+            "description": "Reads the headers of the frames in `inputs`, a list of folders and FITS or XISF files with a target's light frames and its calibration frames, and shows them under New picture from light frames on the start page, replacing the folders chosen there. Folders are read with the folders inside them. Answers with what the scan has found so far: `scanning` is true until every header is read and the calibration frames are matched; then `found` lists each target (the lights' OBJECT header) with its filters, frame counts and exposure time, and under `matched` how many of a filter's lights have matching bias frames, darks, dark flats and flats; the light and calibration frames in each input; the calibration frames counted by kind; and the files left out. `target`, `panels` (the targets to stack as the panels of one mosaic, in place of `target`), `leave_out` (the filters not to stack) and `calibration` (auto, on or off) set the choices the start page shows, and `request` is what Stack and open would stack. With no `inputs` it answers for the scan last started. Nothing is stacked: pass the request to studio_stack_frames.",
+            "inputSchema": object(json!({ "instance": instance, "inputs": { "type": "array", "items": { "type": "string" } }, "target": { "type": "string" }, "panels": { "type": "array", "items": { "type": "string" } }, "leave_out": { "type": "array", "items": { "type": "string" } }, "calibration": { "type": "string", "enum": ["auto", "on", "off"] } }), &[]),
         },
         {
             "name": "studio_stack_frames",
-            "description": "Stacks light frames into a picture, as Stack and open does on the start page. `inputs` is a list of folders and frame files with one target's lights and its bias frames, darks, dark flats and flats. Studio sorts the frames by their headers, matches the calibration frames to the lights, builds the masters, stacks each filter, and opens the stacks as a picture. `target` is the OBJECT header of the lights to stack, needed when the inputs have more than one target. `leave_out` lists the target's filters that are not stacked, by their FILTER header, with `No filter` for lights without one. `calibration` is `auto` (apply every master that can be built, except a flat with no bias or dark master; the default), `on` (apply every master that can be built, and fail a filter whose calibration cannot be built) or `off` (stack the lights as they are). The run takes minutes for a few hundred frames: follow it with studio_wait_idle or studio_state. The same inputs, target and filters are the same picture, so stacking them again updates its stacks and keeps its edits.",
-            "inputSchema": object(json!({ "instance": instance, "inputs": { "type": "array", "items": { "type": "string" } }, "target": { "type": "string" }, "leave_out": { "type": "array", "items": { "type": "string" } }, "calibration": { "type": "string", "enum": ["auto", "on", "off"] } }), &["inputs"]),
+            "description": "Stacks light frames into a picture, as Stack and open does on the start page. `inputs` is a list of folders and frame files with one target's lights and its bias frames, darks, dark flats and flats. Studio sorts the frames by their headers, matches the calibration frames to the lights, builds the masters, stacks each filter, and opens the stacks as a picture. `target` is the OBJECT header of the lights to stack, needed when the inputs have more than one target. `panels` lists the OBJECT headers of the targets that are the panels of one mosaic: each filter's lights of every panel are stacked onto one canvas, so neighboring panels must overlap; with `panels`, `target` is the picture's name and can be left out. `leave_out` lists the target's filters that are not stacked, by their FILTER header, with `No filter` for lights without one. `calibration` is `auto` (apply every master that can be built, except a flat with no bias or dark master; the default), `on` (apply every master that can be built, and fail a filter whose calibration cannot be built) or `off` (stack the lights as they are). The run takes minutes for a few hundred frames: follow it with studio_wait_idle or studio_state, whose `stacking_run` lists each filter with what the run is doing to its stack, and `error` when the run did not finish. The same inputs, target and filters are the same picture, so stacking them again updates its stacks and keeps its edits.",
+            "inputSchema": object(json!({ "instance": instance, "inputs": { "type": "array", "items": { "type": "string" } }, "target": { "type": "string" }, "panels": { "type": "array", "items": { "type": "string" } }, "leave_out": { "type": "array", "items": { "type": "string" } }, "calibration": { "type": "string", "enum": ["auto", "on", "off"] } }), &["inputs"]),
+        },
+        {
+            "name": "studio_picture_files",
+            "description": "Reads the stack files of the open picture as Picture setup lists them under Stack files: each file with its channels, whether the picture already has it (`in_the_picture`), what it holds (`holds`: stack, stars or comet) and whether that can change, with `changed` true when the list has changes the picture does not have yet, and `problems`, the reasons the picture cannot be prepared from the list as it stands. `add` puts FITS or XISF stack files on the list. `set` changes one listed file: `file`, with `holds`, and for a file the picture does not have yet `channel` (luminance, red, green, blue, ha, oiii or sii). `discard` true reads the list from the picture again. `apply` true prepares the picture again from the list, as Prepare the picture again does: call studio_wait_idle afterwards. A picture from a PSF Guard server has no stack files here.",
+            "inputSchema": object(json!({ "instance": instance, "add": { "type": "array", "items": { "type": "string" } }, "set": { "type": "object", "properties": { "file": { "type": "string" }, "holds": { "type": "string", "enum": ["stack", "stars", "comet"] }, "channel": { "type": "string" } }, "required": ["file"] }, "discard": { "type": "boolean" }, "apply": { "type": "boolean" } }), &[]),
         },
         {
             "name": "studio_stacking",
@@ -854,6 +859,7 @@ impl Server {
                 json!({
                     "inputs": arguments["inputs"],
                     "target": arguments["target"],
+                    "panels": arguments["panels"],
                     "leave_out": arguments["leave_out"],
                     "calibration": arguments["calibration"],
                 }),
@@ -864,6 +870,13 @@ impl Server {
                     params.remove("instance");
                 }
                 forward(self.instance(arguments)?, "stack_frames", params)
+            }
+            "studio_picture_files" => {
+                let mut params = arguments.clone();
+                if let Some(params) = params.as_object_mut() {
+                    params.remove("instance");
+                }
+                forward(self.instance(arguments)?, "picture_files", params)
             }
             "studio_stacking" => {
                 let instance = self.instance(arguments)?;
