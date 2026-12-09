@@ -62,3 +62,5 @@
   saturated and leaves them out of the continuum fit. The stars appear
   under **Masks** as **Saturated stars of R**, for example, where you can
   paint stars in or out.
+- **Simplified cards.** Images, Sequence and mosaic cards can show more of the image. A simplified card hides its score, chips, overlays and status line, draws a thinner border, and shows its grade as a dot before the filter. By default only cards narrower than 240 pixels are simplified. Images and Sequence each choose small cards, small and medium cards (narrower than 400 pixels), all cards or none: use **Simplify** in the View panel or **Simplify cards in Images** and **Simplify cards in Sequence** in Settings › Review. See [Simplified cards](../SCREENING.md#simplified-cards).
+- **Steadier scrolling in Images and Sequence.** Cards not yet drawn now hold almost exactly the room they will take, so rows move by a few pixels at most as they scroll into view, instead of tens.

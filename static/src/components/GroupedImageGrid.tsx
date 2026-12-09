@@ -47,12 +47,13 @@ import {
   findGridNavigationIndex,
   type GridNavigationDirection,
 } from '../utils/gridNavigation';
-import { thumbnailCardHeightEstimate, thumbnailGridColumns } from '../utils/thumbnailSizing';
+import { thumbnailGridColumns } from '../utils/thumbnailSizing';
 import { useScopedQuality } from '../hooks/useSequenceAnalysis';
 import { useGridGroups } from '../hooks/useGridGroups';
 import { mosaicLabel, useProjectMosaic } from '../hooks/useProjectMosaic';
-import { useDisplayPreferences } from '../hooks/useDisplayPreferences';
+import { DEFAULT_SIMPLIFY_CARDS, useDisplayPreferences } from '../hooks/useDisplayPreferences';
 import SecondaryScoreToggle from './SecondaryScoreToggle';
+import SimplifyCardsChoice from './SimplifyCardsChoice';
 import { useCalibrationMarks } from '../hooks/useCalibrationMarks';
 import { useNavigateNow } from '../hooks/useNavigateNow';
 import { chipFocus } from '../utils/calibrationFocus';
@@ -128,7 +129,12 @@ export default function GroupedImageGrid({ useLazyImages = false }: GroupedImage
 
   // Initialize grading system with undo/redo
   const grading = useGrading(dbId!);
-  const { advanceOnGrade, showCalibrationChip, timeMarks: marksChoice = 'nights-hours' } = useDisplayPreferences();
+  const {
+    advanceOnGrade,
+    showCalibrationChip,
+    timeMarks: marksChoice = 'nights-hours',
+    gridSimplifyCards: simplifyCards = DEFAULT_SIMPLIFY_CARDS,
+  } = useDisplayPreferences();
   const [lastSelectedImageId, setLastSelectedImageId] = useState<number | null>(null);
   const [organizationScope, setOrganizationScope] = useState<OrganizationScope | null>(null);
   // The selected lights whose flat side is being chosen.
@@ -1010,6 +1016,7 @@ export default function GroupedImageGrid({ useLazyImages = false }: GroupedImage
                 <span className="toolbar-caption">Chips</span>
                 <SecondaryScoreToggle />
               </div>
+              <SimplifyCardsChoice id="grid-simplify-cards" view="grid" />
               {dbId && projectId != null && <ProjectExposureGrouping
                 key={`${dbId}:${projectId}`}
                 dbId={dbId}
@@ -1228,7 +1235,6 @@ export default function GroupedImageGrid({ useLazyImages = false }: GroupedImage
                     className="filter-images"
                     style={{
                       gridTemplateColumns: thumbnailGridColumns(imageSize),
-                      ['--card-height-estimate' as string]: `${thumbnailCardHeightEstimate(imageSize)}px`,
                     }}
                   >
                     {group.images.map((image, index) => {
@@ -1241,7 +1247,7 @@ export default function GroupedImageGrid({ useLazyImages = false }: GroupedImage
                           data-image-id={image.id}
                           data-scroll-anchor={`image:${image.id}`}
                           data-time-break={slot['data-time-break']}
-                          className={`image-card-wrapper ${slot.className} ${
+                          className={`image-card-wrapper card-slot ${slot.className} ${
                             selectedImages.has(image.id) ? 'multi-selected' : ''
                           } ${
                             image.id === activeImageId ? 'current-selection' : ''
@@ -1260,6 +1266,7 @@ export default function GroupedImageGrid({ useLazyImages = false }: GroupedImage
                             qualityPresentation="compact"
                             showTarget={severalTargets}
                             isNew={newImageIds.has(image.id)}
+                            simplify={simplifyCards}
                             isSelected={
                               selectedImages.has(image.id) ||
                               image.id === activeImageId

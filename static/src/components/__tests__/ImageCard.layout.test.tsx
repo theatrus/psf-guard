@@ -100,3 +100,32 @@ describe('ImageCard preview shape', () => {
     expect(preview({ width: 500, height: 6000 }).style.aspectRatio).toBe('0.6 / 1');
   });
 });
+
+describe('ImageCard simplified', () => {
+  // The stylesheet decides by the width of the card's slot (`.card-slot` in
+  // App.css); the card carries the class for the cards its view chose. The
+  // browser test in image-grid.spec.ts checks the widths.
+  it('carries the class for the cards its view chose, and none when off', () => {
+    const cardClass = (simplify?: 'off' | 'small' | 'medium' | 'all') =>
+      card({ simplify }).container.querySelector('.image-card')!.className;
+    expect(cardClass()).not.toMatch(/simplify-/);
+    expect(cardClass('off')).not.toMatch(/simplify-/);
+    expect(cardClass('off')).not.toMatch(/\s{2}/);
+    expect(cardClass('small')).toMatch(/\bsimplify-small\b/);
+    expect(cardClass('medium')).toMatch(/\bsimplify-medium\b/);
+    expect(cardClass('all')).toMatch(/\bsimplify-all\b/);
+  });
+
+  it('puts a grade dot before the filter, for when the status line is hidden', () => {
+    const { container } = card({ simplify: 'small' });
+    const dot = container.querySelector('.image-filter .grade-dot')!;
+    expect(dot).toHaveClass('status-rejected');
+    expect(dot).toHaveAttribute('aria-label', 'Rejected');
+  });
+
+  it('holds the room of its frame\'s shape while off screen', () => {
+    const { container } = card({ image: { ...image, frame_size: { width: 4096, height: 3072 } } });
+    expect(container.querySelector<HTMLElement>('.image-card')!.style.getPropertyValue('--card-preview-ratio'))
+      .toBe(String(4096 / 3072));
+  });
+});

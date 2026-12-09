@@ -119,3 +119,67 @@ test('the toolbar keeps its shape: one height for every control, and a long choi
   expect(chosen.height).toBe(plain.height);
   expect(new Set(chosen.controls)).toEqual(new Set([30]));
 });
+
+test('Simplify cards chooses which cards show only their preview, facts and grade dot', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const card = page.locator('.image-card').first();
+  const borderWidth = () => card.evaluate((node) => getComputedStyle(node).borderTopWidth);
+  const simplified = async (yes: boolean) => {
+    if (yes) await expect(card.locator('.image-status')).toBeHidden();
+    else await expect(card.locator('.image-status')).toBeVisible();
+    await expect(card.locator('.image-facts')).toBeVisible();
+    if (yes) await expect(card.locator('.grade-dot')).toBeVisible();
+    else await expect(card.locator('.grade-dot')).toBeHidden();
+    expect(await borderWidth()).toBe(yes ? '1px' : '2px');
+    // The room a card holds off screen is the room it takes when drawn, so
+    // rows do not shift as they scroll into view.
+    // The layout height: the current card is drawn scaled up a little.
+    const { held, drawn } = await card.evaluate((node: HTMLElement) => ({
+      held: parseFloat(getComputedStyle(node).containIntrinsicHeight.split(' ').pop()!),
+      drawn: node.offsetHeight,
+    }));
+    expect(Math.abs(held - drawn)).toBeLessThanOrEqual(4);
+  };
+  const open = async (view: 'grid' | 'sequence', size: number) => {
+    await page.goto(`/#/${view}?db=${encodeURIComponent(dbId)}&project=1&size=${size}`);
+    await expect(page.locator('.image-card').first()).toBeVisible({ timeout: 15_000 });
+  };
+  const choose = async (label: string) => {
+    const view = page.getByRole('button', { name: /^View/ });
+    if (await view.getAttribute('aria-expanded') !== 'true') await view.click();
+    await page.getByLabel('Simplify', { exact: true }).selectOption({ label });
+  };
+
+  // By default only a small card is simplified.
+  await open('grid', 300);
+  expect(await card.evaluate((node) => node.getBoundingClientRect().width)).toBeGreaterThan(240);
+  await simplified(false);
+  await open('grid', 150);
+  expect(await card.evaluate((node) => node.getBoundingClientRect().width)).toBeLessThanOrEqual(240);
+  await simplified(true);
+  // The dot shows the card's grade.
+  await expect(card.locator('.grade-dot')).toHaveAttribute('aria-label', /^(Accepted|Rejected|Pending)$/);
+
+  // Off keeps everything on a small card in Images, and Sequence keeps its
+  // own choice.
+  await choose('Off');
+  await simplified(false);
+  await open('sequence', 150);
+  await simplified(true);
+  await open('grid', 150);
+  await simplified(false);
+
+  // All cards simplifies a card at any size.
+  await choose('All cards');
+  await simplified(true);
+  await open('grid', 600);
+  await simplified(true);
+
+  // Small and medium cards reaches a card narrower than 400px.
+  await open('grid', 300);
+  await choose('Small and medium cards');
+  expect(await card.evaluate((node) => node.getBoundingClientRect().width)).toBeLessThanOrEqual(400);
+  await simplified(true);
+  await open('grid', 600);
+  await simplified(false);
+});
