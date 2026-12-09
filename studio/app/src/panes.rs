@@ -2284,10 +2284,21 @@ impl Render for Studio {
                                                         .children(self.pane_labels(cx))
                                                         .children(self.loupe_panel())
                                                         .children(self.canvas_progress())
-                                                        .children(self.mcp_feed_panel(cx)),
+                                                        .children(self.mcp_feed_panel(
+                                                            super::mcp_feed::FeedCorner::Top,
+                                                            cx,
+                                                        )),
                                                 )
+                                                // Setup covers the canvas, so
+                                                // the list of MCP edits is drawn
+                                                // over Setup too.
                                                 .when(self.setup_open, |area| {
-                                                    area.child(self.setup_view(cx))
+                                                    area.child(self.setup_view(cx)).children(
+                                                        self.mcp_feed_panel(
+                                                            super::mcp_feed::FeedCorner::Bottom,
+                                                            cx,
+                                                        ),
+                                                    )
                                                 }),
                                         ),
                                     ),
@@ -2296,7 +2307,15 @@ impl Render for Studio {
                     .when(!self.panels_hidden, |page| {
                         page.child(self.panel_edge(cx)).child(self.inspector(cx))
                     })
-                    .when(self.start_shown(), |area| area.child(self.start_page(cx)))
+                    // The start page and the page of a stacking run cover
+                    // the canvas, so the list of MCP edits is drawn over
+                    // them too.
+                    .when(self.start_shown(), |area| {
+                        area.child(self.start_page(cx)).children(
+                            self.mcp_feed_panel(super::mcp_feed::FeedCorner::Bottom, cx)
+                                .filter(|_| !self.settings_shown()),
+                        )
+                    })
                     // Settings covers the start page too.
                     .when(self.settings_shown(), |area| {
                         area.child(self.settings_page(cx))

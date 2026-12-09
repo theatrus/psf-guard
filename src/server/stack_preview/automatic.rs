@@ -1510,6 +1510,7 @@ mod tests {
         }
     }
 
+    use super::super::scoring_from_overrides;
     use super::POLICY_LOCK;
 
     fn enabled(arrival: u32, grade: u32) -> std::sync::MutexGuard<'static, ()> {
@@ -2153,7 +2154,7 @@ mod tests {
             },
         ] {
             assert_eq!(
-                StackScoringSettings::from_overrides(&scoring_overrides(&defaults)),
+                scoring_from_overrides(&scoring_overrides(&defaults)),
                 defaults
             );
         }

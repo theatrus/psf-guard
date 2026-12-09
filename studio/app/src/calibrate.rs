@@ -75,7 +75,8 @@ pub(super) fn solve_first_file(
     solving: &dyn Fn(),
 ) -> Result<Option<String>, String> {
     use psf_studio_core::calibration::{
-        read_solve, solve_stack_file, write_solve, FirstStack, KeptSolve, PointingHint,
+        read_solve, solve_stack_file, write_solve, write_solve_failure, FirstStack, KeptSolve,
+        PointingHint,
     };
     // The solve places Gaia's stars for color calibration and for a star
     // layer's Catalog color, and a background extraction's reference image
@@ -100,7 +101,13 @@ pub(super) fn solve_first_file(
     }
     let catalogs = super::settings::solve_folder();
     solving();
-    let solved = solve_stack_file(file, PointingHint::default(), catalogs.as_deref())?;
+    let solved = solve_stack_file(file, PointingHint::default(), catalogs.as_deref()).inspect_err(
+        |why| {
+            // Kept so the picture's problems say why its colors are not
+            // calibrated, after the run's line has moved on.
+            let _ = write_solve_failure(folder, &first.identity, why);
+        },
+    )?;
     let said = format!(
         "Plate solved the first stack: {} stars, {:.2} arcsec RMS",
         solved.matched_stars, solved.rms_arcsec

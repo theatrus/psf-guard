@@ -13,7 +13,7 @@
 //! was left.
 
 use super::Studio;
-use gpui::{Context, PathPromptOptions};
+use psf_studio_core::color::StackColorRole;
 use psf_studio_core::osc::{OscMode, OscSplit};
 use psf_studio_core::prepare::{
     default_split_of_file, is_comet_stack_file, is_starless_file_name, is_stars_file_name,
@@ -44,7 +44,7 @@ pub(super) fn pictures_folder() -> PathBuf {
 }
 
 /// A name for a picture's files: letters, digits, dashes and underscores.
-fn file_name(text: &str) -> String {
+pub(super) fn file_name(text: &str) -> String {
     text.chars()
         .map(|character| {
             if character.is_ascii_alphanumeric() || character == '-' || character == '_' {
@@ -149,15 +149,36 @@ impl Studio {
     ) -> bool {
         let folder = pictures_folder();
         let name = file_name(name);
+        self.open_target_at(
+            link,
+            token,
+            self.servers.stacks_from_wbpp,
+            folder.join(format!("{name}.pgtiles")),
+            folder.join(format!("{name}.json")),
+        )
+    }
+
+    /// Opens a target's channel stacks as the picture at `store` and
+    /// `document`: see [`Self::open_target_named`]. `wbpp` chooses the
+    /// stacks WBPP made or the stacks PSF Guard made, and `None` keeps the
+    /// maker the picture was opened from before.
+    pub(super) fn open_target_at(
+        &mut self,
+        link: &TargetLink,
+        token: Option<String>,
+        wbpp: Option<bool>,
+        store: std::path::PathBuf,
+        document: std::path::PathBuf,
+    ) -> bool {
         let open = super::target_open::TargetOpen {
             address: link.server.clone(),
             database: link.database.clone(),
             project: link.project,
             target: link.target,
             token,
-            wbpp: self.servers.stacks_from_wbpp,
-            store: folder.join(format!("{name}.pgtiles")),
-            document: folder.join(format!("{name}.json")),
+            wbpp,
+            store,
+            document,
             host: self.tool_host(),
         };
         let opens = Some((open.store.clone(), open.document.clone()));
@@ -170,25 +191,27 @@ impl Studio {
     /// or its name. A file is one channel's stack, or a one-shot-color
     /// stack, which is split into channels the way its filter suggests.
     /// Returns whether the run that prepares them started.
-    pub(super) fn open_files(&mut self, files: Vec<PathBuf>) -> bool {
-        self.open_files_as(files, &BTreeMap::new(), &FileMarks::default())
-    }
-
-    /// [`Self::open_files`], with the one-shot-color stacks among `files`
-    /// that `modes` lists split in the mode it gives, the files among them
-    /// that `marks` lists as stars taken as the stars of their channel's
-    /// stack, as a file named for its stars is ([`is_stars_file_name`]),
-    /// and those it lists as comets taken as stacks made on a comet, as a
-    /// file whose headers record its comet is ([`is_comet_stack_file`]).
+    ///
+    /// The one-shot-color stacks among `files` that `modes` lists are split
+    /// in the mode it gives. The files among them that `marks` lists as
+    /// stars are taken as the stars of their channel's stack, as a file
+    /// named for its stars is ([`is_stars_file_name`]), and those it lists
+    /// as comets are taken as stacks made on a comet, as a file whose
+    /// headers record its comet is ([`is_comet_stack_file`]).
+    ///
+    /// A file in `roles` is the stack of the channel it gives there,
+    /// whatever its FILTER header and its name suggest.
     ///
     /// The same files are the same picture, and a one-shot-color stack in
     /// another mode than its filter suggests is another picture: its inputs
-    /// differ, so it has a document and a store of its own.
+    /// differ, so it has a document and a store of its own. So is a file
+    /// opened as another channel than its header and name give.
     pub(super) fn open_files_as(
         &mut self,
         mut files: Vec<PathBuf>,
         modes: &BTreeMap<PathBuf, OscMode>,
         marks: &FileMarks,
+        roles: &BTreeMap<PathBuf, StackColorRole>,
     ) -> bool {
         if files.is_empty() {
             return false;
@@ -218,6 +241,12 @@ impl Studio {
                 if marks.comets.contains(file) && !is_comet_stack_file(file) {
                     hash.update(b"comet\0");
                 }
+                if let Some(role) = role_of_file(file, roles)
+                    && psf_studio_core::prepare::channel_of_file(file).ok() != Some(role)
+                {
+                    hash.update(role.input_name().as_bytes());
+                    hash.update([0]);
+                }
             }
             hash.finalize()
                 .iter()
@@ -230,7 +259,7 @@ impl Studio {
             |stem| stem.to_string_lossy().into_owned(),
         );
         let name = format!("{stem}-{identity}");
-        self.prepare_files_here(&name, files, splits, marks.clone())
+        self.prepare_files_here(&name, files, splits, marks.clone(), roles.clone())
     }
 
     /// Opens the open picture's stack files with the one-shot-color stack
@@ -254,14 +283,16 @@ impl Studio {
             .collect();
         modes.insert(file.to_path_buf(), mode);
         let marks = psf_studio_core::prepare::picture_marks(&folder);
-        self.open_files_as(files, &modes, &marks)
+        let roles = psf_studio_core::prepare::picture_roles(&folder);
+        self.open_files_as(files, &modes, &marks, &roles)
     }
 
     /// Prepares the picture `name` from stack files in this program, on a
     /// thread of its own, and opens it when it is ready. `splits` gives,
-    /// for each file that is a one-shot-color stack, how it is split, and
+    /// for each file that is a one-shot-color stack, how it is split,
     /// `marks` the files that hold the stars of a stack or are stacks made
-    /// on a comet ([`prepare_files`]).
+    /// on a comet, and `roles` the channel of the files a person chose one
+    /// for ([`prepare_files`]).
     /// Returns whether the job started.
     pub(super) fn prepare_files_here(
         &mut self,
@@ -269,6 +300,7 @@ impl Studio {
         files: Vec<PathBuf>,
         splits: Vec<Option<OscSplit>>,
         marks: FileMarks,
+        roles: BTreeMap<PathBuf, StackColorRole>,
     ) -> bool {
         let folder = pictures_folder();
         let name = file_name(name);
@@ -277,30 +309,15 @@ impl Studio {
         let opens = Some((store.clone(), document.clone()));
         let host = self.tool_host();
         self.start_job(opens, move |run| {
-            prepare_files(&host, &files, &splits, &marks, &store, &document, run)
+            let choices = FileChoices {
+                splits: &splits,
+                marks: &marks,
+                roles: &roles,
+                title: None,
+            };
+            prepare_files(&host, &files, &choices, &store, &document, run)
                 .map_err(|error| format!("{error:#}"))
         })
-    }
-
-    /// Asks which stack files to open, then opens them.
-    pub(super) fn pick_files(&mut self, cx: &mut Context<Self>) {
-        let picked = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: Some("Open".into()),
-        });
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(files))) = picked.await else {
-                return;
-            };
-            let _ = this.update(cx, |this, cx| {
-                // When a run is under way the top bar says it did not start.
-                this.open_files(files);
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     /// Opens the links the system handed this program, one at a time.
@@ -372,30 +389,140 @@ pub(super) fn wants_calibration(picture: &crate::studio_model::Document) -> bool
     rgb && on
 }
 
+/// What a stack file holds for its channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Holds {
+    /// The channel's stack.
+    Stack,
+    /// The stars of the channel's stack, removed in another program.
+    Stars,
+    /// The channel's stack made on a comet.
+    Comet,
+}
+
+impl Holds {
+    pub(super) const ALL: [Self; 3] = [Self::Stack, Self::Stars, Self::Comet];
+
+    /// The choice's label.
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Stack => "A stack",
+            Self::Stars => "Stars only",
+            Self::Comet => "A comet stack",
+        }
+    }
+
+    /// What the picture does with a file that holds this, for a file that
+    /// is not the channel's stack.
+    pub(super) fn help(self) -> Option<&'static str> {
+        match self {
+            Self::Stack => None,
+            Self::Stars => Some(
+                "The stars of this channel's stack, removed in another program. The picture uses them as that input's stars.",
+            ),
+            Self::Comet => Some(
+                "This channel's stack made on the comet. Studio places it by the stack of the same frames made on the stars.",
+            ),
+        }
+    }
+
+    /// What `file` itself shows it holds, when it does: a file named for
+    /// its stars ([`is_stars_file_name`]), or a stack whose headers record
+    /// its comet ([`is_comet_stack_file`]). A person's choice does not
+    /// change these.
+    pub(super) fn shown_by(file: &std::path::Path) -> Option<Self> {
+        if is_stars_file_name(file) {
+            Some(Self::Stars)
+        } else if is_comet_stack_file(file) {
+            Some(Self::Comet)
+        } else {
+            None
+        }
+    }
+
+    /// What `file` holds: what it shows itself, or what `marks` lists it
+    /// as, or a stack.
+    pub(super) fn of(file: &std::path::Path, marks: &FileMarks) -> Self {
+        Self::shown_by(file).unwrap_or_else(|| {
+            let listed = |files: &[PathBuf]| files.iter().any(|listed| listed == file);
+            if listed(&marks.stars) {
+                Self::Stars
+            } else if listed(&marks.comets) {
+                Self::Comet
+            } else {
+                Self::Stack
+            }
+        })
+    }
+}
+
+/// What a person chose about the stack files of a picture, where the
+/// files do not say it themselves.
+#[derive(Clone, Copy)]
+pub(super) struct FileChoices<'a> {
+    /// For each file, how it is split when it is a one-shot-color stack.
+    pub splits: &'a [Option<OscSplit>],
+    /// The files that hold the stars of a stack, besides those named for
+    /// their stars ([`is_stars_file_name`]), and the stacks made on a
+    /// comet, besides those whose headers record their comet
+    /// ([`is_comet_stack_file`]).
+    pub marks: &'a FileMarks,
+    /// The channel of the files a person chose one for.
+    pub roles: &'a BTreeMap<PathBuf, StackColorRole>,
+    /// A new picture's title. Without one, the picture is titled after the
+    /// first file's OBJECT header, or its name.
+    pub title: Option<&'a str>,
+}
+
+/// The channel `roles` gives for `file`, listed under the path as given or
+/// under its whole path.
+pub(super) fn role_of_file(
+    file: &std::path::Path,
+    roles: &BTreeMap<PathBuf, StackColorRole>,
+) -> Option<StackColorRole> {
+    roles.get(file).copied().or_else(|| {
+        let whole = std::fs::canonicalize(file).ok()?;
+        roles
+            .iter()
+            .find(|(listed, _)| {
+                **listed == whole || std::fs::canonicalize(listed).is_ok_and(|path| path == whole)
+            })
+            .map(|(_, role)| *role)
+    })
+}
+
 /// Prepares a picture from stack files: its store at `store`, and its
 /// document at `document`, which is kept when it is there already. Each
-/// file's channel comes from its FILTER header or its name; a
-/// one-shot-color stack, a file `splits` has a split for, gives the
-/// channels of its mode, each written as a stack file in the store's
-/// sources folder. A file `marks` lists as stars, or one named for its
-/// stars ([`is_stars_file_name`]), holds the stars of its channel's stack:
-/// they are that input's stars from the start, as a star removal's are
-/// after it. A file `marks` lists as a comet, or one whose headers record
-/// its comet ([`is_comet_stack_file`]), is its channel's stack made on the
-/// comet: the stacks made on the comet are the picture's second set, placed
-/// by the stacks of their channels made on the stars, and a new picture
+/// file's channel is the one `choices` gives for it, or comes from its
+/// FILTER header or its name; a one-shot-color stack, a file `choices` has
+/// a split for, gives the channels of its mode, each written as a stack
+/// file in the store's sources folder. A file the marks of `choices` list
+/// as stars, or one named for its stars ([`is_stars_file_name`]), holds
+/// the stars of its channel's stack: they are that input's stars from the
+/// start, as a star removal's are after it. A file the marks list as a
+/// comet, or one whose headers record its comet
+/// ([`is_comet_stack_file`]), is its channel's stack made on the comet:
+/// the stacks made on the comet are the picture's second set, placed by
+/// the stacks of their channels made on the stars, and a new picture
 /// starts from the comet recipe. The document's tools run on `host`. `run`
-/// shows what is being done, and stops the work when a person asks. The files are listed
-/// in the sources folder, so Run tools can prepare the picture again.
-fn prepare_files(
+/// shows what is being done, and stops the work when a person asks. The
+/// files are listed in the sources folder, so Run tools can prepare the
+/// picture again.
+pub(super) fn prepare_files(
     host: &psf_studio_core::tools::host::LocalHost,
     files: &[PathBuf],
-    splits: &[Option<OscSplit>],
-    marks: &FileMarks,
+    choices: &FileChoices<'_>,
     store: &std::path::Path,
     document: &std::path::Path,
     run: &std::sync::Arc<Mutex<super::tools::Run>>,
 ) -> anyhow::Result<()> {
+    let FileChoices {
+        splits,
+        marks,
+        roles,
+        title,
+    } = *choices;
     use psf_studio_core::prepare::{
         channel_of_file, osc_stack_files, picture_document, picture_title, write_atomically,
         write_file_sources, StackFile,
@@ -431,11 +558,14 @@ fn prepare_files(
                 osc_stack_files(file, split, &folder)?
             }
             None => {
-                let role = channel_of_file(file).map_err(|error| {
-                    error.context(
-                        "Rename the file to end in its filter, such as M42_Ha.fits, or set its FILTER header",
-                    )
-                })?;
+                let role = match role_of_file(file, roles) {
+                    Some(role) => role,
+                    None => channel_of_file(file).map_err(|error| {
+                        error.context(
+                            "Choose the file's channel on the start page, rename the file to end in its filter, such as M42_Ha.fits, or set its FILTER header",
+                        )
+                    })?,
+                };
                 vec![StackFile::new(role, file)?]
             }
         };
@@ -525,7 +655,7 @@ fn prepare_files(
         .as_ref()
         .map_or(&first.path, |origin| &origin.file);
     let header = seiza_image_io::read_header(named)?;
-    let title = picture_title(&header.cards, named);
+    let title = title.map_or_else(|| picture_title(&header.cards, named), str::to_string);
     let roles: Vec<_> = stacks
         .iter()
         .filter(|stack| !stack.stars)
@@ -596,6 +726,21 @@ mod tests {
     use super::*;
     use crate::studio_model::InputName;
 
+    /// The choices of files opened as their headers and names give them.
+    fn choices(splits: &[Option<OscSplit>]) -> FileChoices<'_> {
+        static NO_ROLES: BTreeMap<PathBuf, StackColorRole> = BTreeMap::new();
+        static NO_MARKS: FileMarks = FileMarks {
+            stars: Vec::new(),
+            comets: Vec::new(),
+        };
+        FileChoices {
+            splits,
+            marks: &NO_MARKS,
+            roles: &NO_ROLES,
+            title: None,
+        }
+    }
+
     #[test]
     fn opening_a_stack_again_keeps_the_document_in_a_path_with_spaces_and_unicode() {
         use seiza_fits::{write_f32_image, F32ImageData, HeaderValue, WriteHeaderCard};
@@ -639,37 +784,42 @@ mod tests {
         // A computer with no tools prepares a picture that has none.
         let host = psf_studio_core::tools::host::LocalHost::with_rc_astro(None);
         let run = super::super::tools::Run::for_test();
-        prepare_files(
-            &host,
-            &files,
-            &[None],
-            &FileMarks::default(),
-            &store,
-            &document,
-            &run,
-        )
-        .unwrap();
+        prepare_files(&host, &files, &choices(&[None]), &store, &document, &run).unwrap();
         let saved = std::fs::read_to_string(&document).unwrap();
         let mut picture = crate::studio_model::Document::from_json(&saved).unwrap();
         assert_eq!(picture.name, "M 42");
         picture.name = "Edited M 42".into();
         std::fs::write(&document, picture.to_json()).unwrap();
 
-        prepare_files(
-            &host,
-            &files,
-            &[None],
-            &FileMarks::default(),
-            &store,
-            &document,
-            &run,
-        )
-        .unwrap();
+        prepare_files(&host, &files, &choices(&[None]), &store, &document, &run).unwrap();
         assert_eq!(
             std::fs::read_to_string(document).unwrap(),
             picture.to_json()
         );
         assert!(crate::store_tiles::open_store(&store).is_ok());
+
+        // The file opened as a channel a person chose is that channel,
+        // whatever its FILTER header gives, and the picture keeps the
+        // choice for the next time it is prepared.
+        let (store, document) = (workspace.join("red.pgtiles"), workspace.join("red.json"));
+        let roles = BTreeMap::from([(files[0].clone(), StackColorRole::Red)]);
+        let chosen = FileChoices {
+            roles: &roles,
+            ..choices(&[None])
+        };
+        prepare_files(&host, &files, &chosen, &store, &document, &run).unwrap();
+        let picture =
+            crate::studio_model::Document::from_json(&std::fs::read_to_string(&document).unwrap())
+                .unwrap();
+        assert_eq!(picture.channels(), ["red"]);
+        let sources = psf_studio_core::tools::host::sources_folder(&store);
+        assert_eq!(
+            role_of_file(
+                &files[0],
+                &psf_studio_core::prepare::picture_roles(&sources)
+            ),
+            Some(StackColorRole::Red)
+        );
     }
 
     /// Writes a 192 by 128 stack of `filter` to `path`: a field of stars,
@@ -753,7 +903,11 @@ mod tests {
         let host = psf_studio_core::tools::host::LocalHost::with_rc_astro(None);
         let run = super::super::tools::Run::for_test();
         let splits = vec![None; files.len()];
-        prepare_files(&host, &files, &splits, &marks, &store, &document, &run).unwrap();
+        let chosen = FileChoices {
+            marks: &marks,
+            ..choices(&splits)
+        };
+        prepare_files(&host, &files, &chosen, &store, &document, &run).unwrap();
 
         let picture =
             crate::studio_model::Document::from_json(&std::fs::read_to_string(&document).unwrap())
@@ -788,8 +942,10 @@ mod tests {
         let error = prepare_files(
             &host,
             &[file("G.fits"), file("R comet.fits"), file("G comet.fits")],
-            &[None, None, None],
-            &marks,
+            &FileChoices {
+                marks: &marks,
+                ..choices(&[None, None, None])
+            },
             &alone,
             &workspace.join("alone.json"),
             &run,
@@ -871,16 +1027,7 @@ mod tests {
         let host = psf_studio_core::tools::host::LocalHost::with_rc_astro(None);
         let run = super::super::tools::Run::for_test();
         let files = [path.clone()];
-        prepare_files(
-            &host,
-            &files,
-            &[split],
-            &FileMarks::default(),
-            &store,
-            &document,
-            &run,
-        )
-        .unwrap();
+        prepare_files(&host, &files, &choices(&[split]), &store, &document, &run).unwrap();
 
         let picture =
             crate::studio_model::Document::from_json(&std::fs::read_to_string(&document).unwrap())

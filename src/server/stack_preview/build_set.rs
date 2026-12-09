@@ -416,7 +416,7 @@ fn preparing_job(
         cache_version: STACK_PREVIEW_CACHE_VERSION,
         stacking_version: SEIZA_STACKING_OUTPUT_VERSION.into(),
         order: request.order,
-        scoring: StackScoringSettings::from_overrides(&request.scoring),
+        scoring: scoring_from_overrides(&request.scoring),
         method: None,
         groups: Vec::new(),
         error: None,
@@ -1138,7 +1138,7 @@ pub(super) fn prepare_whole(
     comets: Comets<'_>,
 ) -> Result<(PreparedJob, Vec<GroupIdentity>), AppError> {
     let flat_star_masking = crate::calibration::flat_star_masking_enabled();
-    let scoring = StackScoringSettings::from_overrides(&request.scoring);
+    let scoring = scoring_from_overrides(&request.scoring);
     let requested = request.image_ids.iter().copied().collect::<HashSet<_>>();
     let (project_images, framing_by_image, mapped_sources, exposure_groups, mosaic, target_comets) = {
         let conn = ctx.db();
@@ -1858,7 +1858,7 @@ pub(super) fn quality_results(
             .push(image);
     }
     let mut config = SequenceAnalyzerConfig::default();
-    scoring.apply_to(&mut config);
+    apply_scoring(scoring, &mut config);
     let session_gap = config.session_gap_minutes;
     let analyzer = SequenceAnalyzer::new(config);
     let mut output = Vec::new();

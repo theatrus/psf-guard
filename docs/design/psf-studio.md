@@ -65,7 +65,7 @@ change. Raise a conflict; do not work around one.
 - **No live editing.** Every change is **Apply processing**, a queued job, and
   a PNG.
 - **GPU use.** Seiza runs debayering, detection, resampling and rejection on
-  the GPU through wgpu (`src/server/stack_preview/gpu.rs`). There is no
+  the GPU through wgpu (`crates/psf-stacking/src/stacking/gpu.rs`). There is no
   display-side GPU rendering.
 - **MCP.** `src/server/mcp/` has stack tools but cannot return image content.
 - **Cache janitor and budgets.** `stack_preview/janitor.rs` and
@@ -4363,13 +4363,16 @@ they ran after each input's stretch. A group of one input in the picture
 is not drawn as a group. **Inputs follow their channel cards**, a setting
 of PSF Guard's color previews that Studio only keeps, is no row.
 
-**Add input from a file…** in the Inputs section adds a stack file to a
-picture opened from files (`Studio::add_input_file`): the document gets a
+**Add input from a file…** in the Inputs section adds stack files to a
+picture opened from files (`Studio::add_input_files`). One file that needs
+no choice is added at once (`Studio::add_input_file`): the document gets a
 Channel stack step and a stretch for the file's channel, and the picture
 is prepared again from its files with the new one last, so the reference
-stack stays the same. A one-shot-color stack, a channel the picture
-already has, and a picture whose stacks come from a server are refused
-with the reason.
+stack stays the same. Any other file goes on Setup's list of stack files
+(see “One way to add an input” under
+[Pictures from light frames](#pictures-from-light-frames-2026-12-08)). A
+one-shot-color stack as a new stack, and a picture whose stacks come from
+a server, are refused with the reason.
 
 **Stars from another program.** A stack's stars removed elsewhere, such
 as by StarXTerminator or StarNet, become the stack's stars input
@@ -4391,10 +4394,10 @@ things follow from that:
 
 The stars become a track (`star_tracks`) as a star removal's would, so
 steps on stars run on them; their store key is the file's
-(`channel_keys` lists them as taken from "the stars file"). **Add stars
-from a file…** adds one to a picture opened from files; `add_input_file`
-refuses stars of a channel the picture has no input for, or has stars
-for already.
+(`channel_keys` lists them as taken from "the stars file"). **Add input
+from a file…** adds one to a picture opened from files;
+`take_file_channels` refuses stars of a channel the picture has no input
+for, or has stars for already.
 
 A tool or a deconvolution runs on stars as on a stack. Preparing a store
 keeps the stars a star removal took out of each channel as a track of
@@ -6153,16 +6156,19 @@ opening.
     was last written, twelve at the most. Each row has the picture's name,
     when it was last changed, and whether its inputs came from stack files
     or from a PSF Guard server. A click opens the picture.
-  - **New picture from stack files**: **Choose stack files…** asks for the
-    files, one stacked FITS or XISF file per filter.
+  - **New picture from stack files**: **Add stack files…** asks for the
+    files, one stacked FITS or XISF file per filter, and lists them with
+    the choices [The start page builds a picture's inputs](#the-start-page-builds-a-pictures-inputs-2026-12-08)
+    describes.
   - **Open from a PSF Guard server**: **Choose a server and target…**
     opens the server panel, as the **PSF Guard** button does.
 
   The control server's `start` method and `studio_start` read the page,
   show or hide it, and open a listed picture; `state` has `start_shown`.
-- **Choose stack files…** on the start page asks for stack files and opens
-  them. Each file's channel comes from its `FILTER` header with PSF
-  Guard's filter classifier, or from the file's name. Studio prepares
+- **Add stack files…** on the start page asks for stack files, and **Open
+  picture** opens the ones on the list. Each file's channel comes from its
+  `FILTER` header with PSF Guard's filter classifier, or from the file's
+  name, unless a person chose another in the list. Studio prepares
   the files itself with `psf_studio_core::prepare`, the code `psf-guard`
   runs: registration, the document's tools and deconvolutions on this
   computer, background extraction, continuum subtraction and the layered
@@ -6436,6 +6442,366 @@ Order: the layout first, since every later piece adds controls. Then 1 to
 3, for the recipes that need nothing new (narrowband, RGB, LRGB, HaLRGB,
 narrowband into RGB). Then 4, for RGB stars, and the layered stretch. Then
 5.
+
+## Pictures from light frames (2026-12-08)
+
+Studio opened finished stacks only: a server's, or files made in another
+program. A person with light frames and no PSF Guard catalog had to stack
+them elsewhere first. Studio now stacks a target's lights itself when the
+picture is set up, with the calibration matching, master builds and channel
+integration PSF Guard uses.
+[Stack light frames into a picture](../../studio/README.md#stack-light-frames-into-a-picture)
+is the guide.
+
+### Decision: one shared crate, and an index nobody sees
+
+Three ways were weighed on 2026-12-08:
+
+- Call Seiza's stacker from Studio directly. Small, but Studio would then
+  match calibration frames, group flats and judge masters by its own rules,
+  and a stack made in Studio would differ from PSF Guard's stack of the same
+  frames.
+- Run a PSF Guard server inside Studio. It would bring the catalog, grading
+  and the job line, none of which a Studio picture needs, and PSF Studio
+  ships without a PSF Guard program; see
+  [Studio runs the flow; PSF Guard shares the steps](#studio-runs-the-flow-psf-guard-shares-the-steps-2026-11-25).
+- Move PSF Guard's calibration and stacking code into a crate both programs
+  build, and give each stacking picture a small index of its frames in PSF
+  Guard's calibration schema. This was chosen.
+
+`crates/psf-stacking` contains the moved code unchanged: the calibration
+catalog, matching and master provenance (`calibration`), channel
+integration with its checkpoints, reference choice and final pass
+(`stacking`), frame headers, and the Target Scheduler access those modules
+read. PSF Guard re-exports the modules at their old paths. The server keeps
+what belongs to a catalog: the job line, grading, previews, color builds
+and remote workers.
+
+`psf_stacking::workspace` is the part written for Studio. It has no
+catalog, no grades and no job line. `Workspace::run` takes a `Request` (the
+chosen folders, the target and the calibration mode) and reports progress
+as sentences.
+
+The server's channel build (`mono_build::run_group`) and the workspace's
+(`ChannelBuild::run`) take the same steps before
+`integrate::integrate_channel`, and those steps are written once, in
+`psf_stacking::stacking::channel` and `reference`:
+
+| Step | Function | The rule it keeps in one place |
+|---|---|---|
+| Choose the reference frame | `reference::choose_oriented` | When the frames' orientations differ by more than registration accepts, the reference comes from the largest group it can align. The server passes each frame's plate solve; a workspace passes its rotator angle. |
+| Resolve the masters | `channel::calibrate` | A plan that cannot be built stacks the group without calibration and explains why, unless calibration was required. A stopped build is not a failed plan. The checkpoint key is the selection and the masters applied. |
+| Find the checkpoint | `channel::resume_checkpoint` | Which checkpoint a group has, what it must agree with to be extended, and that one the build cannot extend is removed before the build starts. A mosaic extends none. |
+
+Each caller keeps what differs: where the frames and the catalog come
+from, who hears the progress (a job's card, or a run's sentences), which
+way the stack is published, and, on the server, the comet's track and the
+worker on another machine that may integrate the channel.
+
+### What a stacking workspace keeps
+
+A picture stacked from lights has a folder beside its tile store, named
+`NAME.stacking`:
+
+| Path | Contents |
+|---|---|
+| `workspace.json` | The request: the folders, the target, the filters left out, the calibration mode. Setup's **Add folders…** and **Remove** rewrite it. |
+| `index.sqlite` | The calibration frames of the folders, in PSF Guard's calibration schema, and the lights' ids. |
+| `masters/` | The masters built from the calibration frames. |
+| `stacks/` | One FITS stack for each filter, named `Target_Filter.fits`. |
+| `work/` | Checkpoints, reference scores and a record of how each stack was built. |
+| `outcome.json` | What the last run did, the request it ran with, when it ended, and the frame files the folders had (`InputsSeen`: a count and a digest of paths, sizes and times). Setup shows it as a table with a row for each filter, and `studio_stacking` returns it whole. |
+| `failure.json` | Why and when a run did not finish. The next run that finishes removes it. |
+
+The index is rebuilt from the folders on every run: new calibration frames
+are imported and frames that are gone are forgotten. Nothing in it is a
+person's decision, so deleting the folder loses only time. The picture's
+name is made from the target and a digest of the folders, so choosing the
+same folders and target again opens the same picture.
+
+The frames are read where they are. Studio writes nothing into the chosen
+folders.
+
+### How a run decides what to build
+
+Each run reads every header again, then for each filter:
+
+1. Sorts the lights by capture time. The reference frame of the last build
+   stays the reference while its file is unchanged. Otherwise Seiza's score
+   chooses one, among the frames at the rotator angle most frames share
+   when the headers record angles more than Seiza's rotation limit apart.
+   PSF Guard applies the same rule from plate solves, which a workspace
+   does not have.
+2. Leaves the stack as it is when its lights, the method and the folders'
+   calibration frames are the ones it was built from.
+3. Resolves the calibration plan, building any master it lacks. In the
+   automatic mode, lights with no usable set are stacked without
+   calibration.
+4. Leaves the stack as it is when the plan's masters are the ones it was
+   built with. A calibration frame added for another filter ends here.
+5. Resumes the stack's checkpoint when the frames already stacked are the
+   first frames of the new list and the plan's masters are unchanged, so
+   later frames are added without stacking the earlier frames again. Any
+   other change stacks every frame again, and the stack's notes give the
+   reason. A later night with its own flats adds a calibration session,
+   which changes the plan, so its filter is stacked again; PSF Guard's
+   checkpoints behave the same way.
+
+A filter that no longer has lights loses its stack. A filter that fails
+leaves the other filters' stacks in place; Setup shows the error.
+
+Studio then prepares the stacks as it prepares stack files, with the same
+channel naming, so every later step of the picture is the same for both.
+
+### Checked on real frames (2026-12-08)
+
+- Askar 107PHQ, North American: 44 lights in two filters, no usable
+  calibration set in the folder. Every frame stacked, uncalibrated.
+- Ultracat, Caldwell 33: 35 Ha lights against a rig folder of 3,108
+  calibration frames. Master bias, dark and flat were built, and every
+  frame stacked.
+- Sh2 140 from nine nights, in the app: 45 Ha and 19 OIII lights with 20
+  masters made by PSF Guard. Every frame stacked, each night with its own
+  masters. Adding the ninth night and clicking **Update stacks** built OIII
+  again and left Ha as it was.
+- C925, Medusa Nebula: 45 OIII lights over nine nights at three rotator
+  angles, with masters for each night. One frame stacked. Seiza found no
+  registration for the others, including frames of the reference's own
+  night; without darks it registered the frames on their hot pixels. The
+  reference rule for rotator angles came from this set. Registration of
+  faint, long-focal-length frames is Seiza's to improve.
+
+### The start page builds a picture's inputs (2026-12-08)
+
+Both **New picture** blocks first opened a file picker and started work
+when it closed. A person could not see what Studio had read from the
+files, correct it, or change a choice without picking the files again.
+Each block is now a list that a person adds to and edits, with a button
+that starts the work.
+
+**Stack files.** **Add stack files…** adds files to a list. Each row shows
+what Studio read from the file and has the choices the file does not
+settle:
+
+| Choice | Where it comes from | What changing it does |
+|---|---|---|
+| **Channel** | The `FILTER` header, or the file's name. | Opens the file as another channel. Required when neither gives one; before, such a file could only be renamed. |
+| **Split into** | A three-plane file's filter. | Splits a one-shot-color stack another way (`OscMode`). |
+| **Holds** | `stars` in the file's name. | Opens the file as the stars of its channel's stack. |
+
+`new_picture::problems` lists why the list cannot make a picture: a file
+without a channel, two stacks of one channel, stars with no stack of their
+channel, an unreadable file. **Open picture** is disabled while it lists
+any. A chosen channel is passed to `prepare_files` in `FileChoices::roles`
+and is part of the picture's name, as a chosen split is. The picture's
+sources folder records each file's channel, and
+`psf_studio_core::prepare::picture_roles` reads it back, so adding an
+input later or choosing another split prepares the file as the same
+channel.
+
+**Light frames.** **Add folders…** and **Add frame files…** add to a list
+of inputs, and each change reads the headers again. The block then shows:
+
+- under each input, the light frames and calibration frames found in it
+  (`Scan::frames_in`), so a folder that gave nothing is easy to spot;
+- the targets, when there is more than one, as buttons;
+- a table of the chosen target's filters with, for bias, darks and flats,
+  how many of the filter's lights have matching frames
+  (`Scan::match_calibration`). The scan's calibration frames are put in an
+  SQLite index in memory and each light is matched with
+  `LibrarySnapshot::select`, the selection a run starts from. No master is
+  built, so a count can be higher than what a run applies when a master
+  cannot be built from the matched frames;
+- **Stack** and **Leave out** for each filter (`Request::leave_out`). A
+  filter left out has no stack, and a stack an earlier run built for it is
+  removed. The filters left out are part of the picture's name: a picture
+  without a filter has other inputs than the picture with it;
+- **Calibration**: `CalibrationMode` as **Automatic**, **Every master** and
+  **Off**, with a sentence on what the chosen mode does.
+
+The control socket has the same choices: `stack_files` and
+`open_stack_files` for the list of stack files, and `target`, `leave_out`
+and `calibration` on `scan_frames` with `stack_chosen_frames`.
+
+### Setup keeps the record, and the folders can change (2026-12-08)
+
+Three things a person asked for after trying the flow:
+
+- **The record is remembered.** `outcome.json` and `failure.json` stay in
+  the stacking folder, so Setup shows how the stacks were built, and a
+  run that failed, whenever the picture is open.
+- **Setup tells when the folders changed.** While Setup is open, a thread
+  lists the folders' frame files and compares their count and digest with
+  the last run's (`workspace::inputs_seen`). It reads no header, so it is
+  quick on a file server. Setup shows the result in a sentence
+  (`stacking::folders_line`) and highlights **Update stacks** when a run
+  would change the stacks. The look is repeated after each run, after the
+  folders are edited, and on **Check the folders again**. **Stack
+  everything again** runs with `RunOptions::fresh`, which removes the
+  `work/` folder first.
+- **The folders can be edited.** Setup adds and removes inputs in
+  `workspace.json`. The picture keeps its name, which was made from its
+  first folders. Stacking those first folders again from the start page
+  therefore opens this picture and puts them back as its folders.
+
+**The workspace file.** An exported `.psfstudio` file brings the JSON
+records at the top of the stacking folder as `stacking/<name>.json`
+entries of kind `stacking-record`
+(`psf_studio_core::workspace::stacking_folder`). It brings nothing from
+the folders inside: no index, master, checkpoint or second copy of a
+stack, and never a light frame. An import puts the records beside the new
+picture's store. Setup there shows the record and reports the folders as
+not on this computer until they are changed. A run refuses to start while
+any folder of its request is absent, so a disk that is not connected
+cannot take frames out of the stacks. The first update after an import
+stacks every frame. A build that predates the entry kind reads it as a kind it
+does not know and ignores the entries.
+
+### One way to add an input (2026-12-08)
+
+The Inputs section had grown a button for each kind of file: **Add input
+from a file…**, **Add stars from a file…** and **Add comet stack from a
+file…**. A person had to know what a file was before adding it, and could
+not change it afterwards. There is now one button, and what a file holds
+is a property of the file that is set where the picture's files are
+listed.
+
+- `open::Holds` is what a stack file holds for its channel: a stack, the
+  stars of one, or a stack made on a comet. It maps to
+  `prepare::FileMarks`. A file named for its stars, and a stack whose
+  headers record its comet, show what they hold (`Holds::shown_by`), and a
+  choice does not change that.
+- The start page's list and Setup's **Stack files** list draw the same
+  rows (`Studio::stack_file_row`) and are checked by the same function
+  (`new_picture::problems`): one stack, one stars file and one comet stack
+  for each channel, and stars and a comet stack need their channel's
+  stack.
+- Setup's list (`new_picture::PictureFiles`) starts from the picture's
+  sources folder (`saved_picture_files`). Edits are pending until
+  **Prepare the picture again** (`Studio::apply_picture_files`), which
+  gives the document an input for each new channel
+  (`Studio::take_file_channels`) and prepares the picture from the whole
+  list under its own name, so the picture and its edits stay. The list is
+  read again when the run writes the sources folder.
+- A file the picture already has keeps its channel and its split, and
+  cannot be removed: the document's inputs and layers refer to them.
+  A file that holds stars or a comet stack in the picture keeps that for
+  the same reason. A plain stack can be marked later, which is the case a
+  person asked for.
+- A picture stacked from light frames takes added files too. A run that
+  updates its stacks prepares the picture from the new stacks and the
+  files a person added, with their marks and channels
+  (`stacking::stack_and_prepare_once`).
+
+The control socket's `add_input_file` keeps its `stars` and `comet`
+switches; `picture_files` reads and edits Setup's list, and
+`studio_picture_files` is its MCP tool.
+
+### A page for the run (2026-12-08)
+
+**Stack and open** used to leave the start page up while the run worked,
+with only the top bar's line to show for it. A run of several hundred
+frames takes minutes, so the run now has a page of its own.
+
+- `psf_stacking::workspace::Workspace::run` reports `Progress` values, not
+  sentences: `Reading` before the filters are stacked, `Filters` once with
+  the filters the run stacks and their lights, `Filter` for the work on one
+  filter's stack, and `Ended` with a `FilterResult` (built, up to date, or
+  failed with the reason). `Progress::sentence` is the top bar's line, so
+  the line reads as it did.
+- Studio keeps what the run reported in `stacking::RunSteps`, which the
+  run's thread writes and the window reads. `Studio::stacking_run_page`
+  draws it in place of the start page: the three steps, a row for each
+  filter, **Stop**, and the time since the run started.
+- The page shows only for a run started on the start page
+  (`StackingRun::from_start`). It stays while the picture opens, and stays
+  with the reason when the run does not finish, with **Back to the
+  choices** and **Stack again**. A run a person stopped shows the choices
+  again. **Update stacks** in Setup draws the same table inside Setup
+  while its run works.
+- The control socket's `state` has `stacking_run` with the same rows.
+
+The list of MCP edits (`mcp_feed`) was drawn only over the canvas, and
+listed only document edits and a few actions. A person watching an
+assistant stack a picture saw nothing of what it asked for. The list now
+shows the requests that stack light frames, update stacks, change the
+folders and change a picture's stack files (`mcp_feed::action_words`, by
+method and parameters, so a request that only reads is not listed). It is
+drawn over Setup, the start page and the run's page too, at the bottom
+right corner because those pages have their own buttons at the top right.
+A picture that is prepared again keeps its list; the list is emptied when
+another picture opens.
+
+### A server picture's stacks in Setup (2026-12-08)
+
+A picture opened from the list of recent pictures is shown as it is; only
+opening its target from the server panel asks the server for newer
+stacks. Setup therefore has a block for a picture with a server link and a
+`sources.json` the server sent (`server_stacks.rs`). It reads the kept
+records, asks the server for the project's color stacks on a thread, and
+`target_open::server_stacks` compares the two: the stacks that opening the
+target again would give the picture, from the maker it was opened from. A
+kept stack is paired with the listed stack of the same job and group, or
+else with the stack in the same place among its channel's stacks, and is
+**Up to date**, **Built again** or **No longer listed**; a listed stack
+with no pair is **New**. A stack built again with another reference frame
+or size sets the reframed warning.
+
+**Update stacks** and the **Opened from** maker buttons run
+`open_target` on the open picture's own store and document, with the
+maker given, so the download, the share with other pictures and the
+preparation are the ones the server panel uses. The server is asked when
+Setup opens, after each run, and on **Check the server again**; the
+control socket's `server_stacks` asks while Setup is closed.
+
+### Mosaics (2026-12-08)
+
+A request can list `panels`: the `OBJECT` headers of the targets that are
+the panels of one mosaic. `target` is then the picture's name, or absent
+for `mosaic_name`, which is what the panels' names share without a last
+word that counts panels. The scan still lists each panel as a target;
+`Scan::target_of` joins the chosen panels into one summary, each filter
+with the lights of every panel.
+
+A filter's build gives each frame its panel's number as `target_id`,
+which is how the shared pipeline tells a mosaic's panels apart, and sets
+`PreparedGroup::mosaic` and `Orientation::MosaicCanvas`. The rest is the
+server's path: `mosaic::panel_references` chooses each panel's best frame
+by the reference scores, `mosaic::plan` plans one canvas from them, and
+the stack keeps no checkpoint. A filter that a panel has no lights of
+fails with the panel's name. A stack whose lights are the ones its record
+lists is still left as it is, before any frame is scored.
+
+The start page offers **Picture of**: **One target** or **Mosaic**, when
+the scan found more than one target. A mosaic starts with the targets that
+have `panel` in their names. Heart and Soul Nebula, four panels with 1,339
+lights of six filters from the Askar 107PHQ, made an 11,371 by 7,766 pixel
+canvas.
+
+### Not built
+
+- Removing a file from an open picture, or changing the channel of a file
+  the picture already has.
+- Changing a picture's target, filters or calibration after it is
+  stacked. Setup shows the filters left out and the calibration, and
+  changes only the folders.
+- A history of runs. Setup keeps the last run that finished and the last
+  one that did not.
+- A way to choose a file's channel when adding an input to an open
+  picture. That file still needs a `FILTER` header or a name with its
+  filter.
+- Grading or excluding single frames. A frame is left out by moving its
+  file out of the folders or into a folder named for rejects.
+- Comet stacks and north-up stacks. PSF Guard builds these from catalog
+  data a workspace does not have.
+- Extending a mosaic's stack with new frames. A mosaic is stacked again
+  from every frame, as on the server.
+- A choice of stacking method, or of GPU use. A run uses the defaults.
+- A live preview of the stack while it builds, and stacking on remote
+  workers.
+- Orientation groups from a WCS in the headers. Only rotator angles are
+  read.
+- Several targets in one picture, other than as the panels of a mosaic.
 
 ## Protected background regions (2026-11-27)
 
@@ -6754,6 +7120,8 @@ Built since 2026-11-27, with where each is described:
   app can load the Seiza noise and sharpen models.
 - Who made each edit: History marks the MCP server's edits, and a list over
   the canvas shows them as they arrive.
+- Pictures stacked from light frames in Studio (2026-12-08); see
+  [Pictures from light frames](#pictures-from-light-frames-2026-12-08).
 
 Open, checked on 2026-12-06:
 

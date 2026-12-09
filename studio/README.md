@@ -173,7 +173,7 @@ result, kept in `update-notice.json` in Studio's settings folder.
 
 ## Open a picture
 
-Open a picture in any of five ways:
+Open a picture in any of six ways:
 
 - In PSF Guard, open a project's stacks and click **Open *target* in PSF
   Studio** over the color stacks. A mosaic project also lists its mosaic
@@ -185,14 +185,27 @@ Open a picture in any of five ways:
   shows a **Stacks** column. **Stacks PSF Guard made** is selected; choose
   **Stacks WBPP made** to open the picture from WBPP's masters instead. A
   channel that only one of the two has a stack for opens from that stack.
-  A picture you open again reads the stacks it was first opened from.
-- In PSF-Studio, click **Open** and choose one stack file per channel, FITS
-  or XISF. PSF-Studio reads each file's channel from its `FILTER` header or
-  its name. A color camera's stack is one file with three planes; see
-  [Open a color camera's stack](#open-a-color-cameras-stack).
+  A picture you open again reads the stacks it was first opened from. To
+  change that later, see
+  [Update a picture's stacks from the server](#update-a-pictures-stacks-from-the-server).
+- In PSF Studio, click **Open**, then **Add stack files…**, and add one
+  stack file per channel, FITS or XISF; see
+  [Start a picture from stack files](#start-a-picture-from-stack-files).
+- In PSF Studio, click **Open**, then **Add folders…** under **New picture
+  from light frames**, and add the folders with a target's light frames
+  and calibration frames. PSF Studio stacks them; see
+  [Stack light frames into a picture](#stack-light-frames-into-a-picture).
 - In PSF-Studio, click **Open**, then **Import workspace…**, and choose a
   workspace file; see [Move a picture to another computer](#move-a-picture-to-another-computer).
 - From a terminal, run `psf-guard studio`; see `psf-guard studio --help`.
+
+When the star catalog, the blind index or Gaia photometry is not
+installed, the page shows **Not installed** with their names above the
+list of pictures. Without them, a new picture is not plate solved and its
+colors are not calibrated. Click **Install in Settings…** to install them.
+A picture opened without them shows the reason under its problems, and is
+solved and calibrated the next time its tools run after the catalogs are
+installed.
 
 PSF Studio prepares pictures and runs the processing tools itself; it
 needs no PSF Guard program on the computer. RC-Astro's BlurXTerminator,
@@ -201,11 +214,328 @@ command-line program, which Studio looks for in the `PSF_GUARD_RC_ASTRO`
 environment variable, on your PATH and in RC-Astro's own install folders.
 The Tools controls say why a tool cannot run, such as a missing license.
 
+## Start a picture from stack files
+
+1. Click **Open**.
+2. Under **New picture from stack files**, click **Add stack files…** and
+   choose one stacked FITS or XISF file for each filter. You can add more
+   files later; a file already on the list is not added twice.
+3. Check the row Studio shows for each file:
+   - **Channel** is the channel Studio read from the file's `FILTER`
+     header, or from its name, such as `M42_Ha.fits`. Click another
+     channel to change it. When neither the header nor the name gives a
+     channel, no channel is selected and you must choose one.
+   - **Split into** replaces **Channel** for a color camera's stack, a file
+     with three planes. It shows how the stack is split into channels; see
+     [Open a color camera's stack](#open-a-color-cameras-stack).
+   - **Holds** is what the file is for its channel:
+     - **A stack**: the channel's stack.
+     - **Stars only**: the stars of the channel's stack, which you removed
+       in another program; see
+       [Use stars removed in another program](#use-stars-removed-in-another-program).
+     - **A comet stack**: the channel's stack made on a comet; see
+       [Open a comet from files](#open-a-comet-from-files).
+
+     A file whose name has `stars` in it is **Stars only**, and a stack
+     whose headers record its comet is **A comet stack**. Studio shows
+     that as text, and you cannot change it.
+   - **Remove** takes the file off the list. The file itself is not
+     changed.
+4. Click **Open picture**.
+
+**Open picture** is disabled while the list cannot make a picture. Studio
+shows the reason above the button: a file needs a channel, two files are
+stacks of the same channel, a file of stars or a comet stack has no stack
+of its channel on the list, or a file could not be read.
+
+The same files with the same choices are the same picture. Opening them
+again opens that picture with its edits. A file opened as another channel,
+or a color stack split another way, makes another picture.
+
+## Add stack files to an open picture
+
+You can add stack files to a picture you opened from files or stacked from
+light frames, and choose afterwards what each file holds.
+
+1. At the foot of **Inputs** in the tree, click **Add input from a
+   file…** and choose one or more FITS or XISF stack files.
+2. When you add one file that needs no choice, Studio adds it at once and
+   prepares the picture again. That is:
+   - a stack of a channel the picture does not have, which becomes a new
+     input;
+   - a file whose name has `stars` in it, which becomes the stars of its
+     channel's input;
+   - a stack whose headers record its comet, which becomes its channel's
+     comet stack.
+3. Any other file goes on the **Stack files** list in **Setup**, and
+   Setup opens. This covers several files at once, a file whose channel
+   Studio cannot read, and a second file of a channel the picture already
+   has.
+4. In the file's row, choose its **Channel** if none is selected, and
+   choose what it **Holds**: **A stack**, **Stars only** or **A comet
+   stack**.
+5. Click **Prepare the picture again**. Studio runs the picture's tools on
+   the new files and keeps your layers and steps. Nothing changes until
+   you click it, and **Discard changes** puts the list back as the picture
+   has it.
+
+**Stack files** lists every file of the picture, so you can also change
+what a stack already in the picture holds. For example, when you added a
+file as the H-alpha stack and it holds only that stack's stars, add the
+stack the stars were taken from, set the first file's row to **Stars
+only**, and click **Prepare the picture again**.
+
+**Prepare the picture again** is disabled while the list cannot make a
+picture, and Studio shows the reason above it, as on the start page.
+
+Three things stay as they are on this list:
+
+- The channel and the split of a file the picture already has.
+- What a file holds, when it already holds stars or a comet stack in the
+  picture, or when its name or headers show it.
+- The stacks Studio made from the picture's light frames. **Update
+  stacks** keeps the files you added beside them.
+
+A file the picture already has cannot be removed here. A picture whose
+stacks come from a PSF Guard server has no **Stack files** list: add the
+stack to the target's build in PSF Guard instead.
+
+## Stack light frames into a picture
+
+PSF Studio can stack a target's light frames itself. You need no master
+stacks and no PSF Guard server. Studio matches calibration frames and
+stacks with the code PSF Guard uses, so a stack made here is built the way
+PSF Guard builds one.
+
+Before you start, put the target's light frames and their calibration
+frames in folders on this computer. Calibration frames are bias frames,
+darks, dark flats and flats, or masters of them. Every frame is a FITS or
+an XISF file. Calibration frames are optional: lights with none that match
+are stacked without calibration.
+
+1. Click **Open**.
+2. Under **New picture from light frames**, click **Add folders…** and
+   choose the lights' folder and the calibration frames' folder. Studio
+   also reads the folders inside the folders you choose. **Add frame
+   files…** adds single frames. Each time you add or remove a folder,
+   Studio reads the frames' headers again.
+3. Check the list of folders. Under each folder, Studio shows how many
+   light frames and calibration frames it found there. **Remove** takes a
+   folder off the list.
+4. When the frames are of more than one target, choose what the picture
+   is of beside **Picture of**:
+   - **One target**: click the target to stack beside **Target**. The
+     target with the most frames is selected first.
+   - **Mosaic**: click each panel beside **Panels**; see
+     [Stack a mosaic](#stack-a-mosaic).
+5. Check the table of the target's filters:
+   - **Lights** and **Exposure** are the filter's frame count and total
+     exposure time.
+   - **Bias**, **Darks** and **Flats** show how many of the filter's lights
+     have calibration frames that match them: **All**, **None**, or a
+     count such as **30 of 45**. Add the folder with the missing
+     calibration frames to raise a count.
+   - **Stack** and **Leave out** choose whether the picture gets a stack
+     of that filter.
+6. Choose the **Calibration**:
+   - **Automatic** applies every master Studio can build from the matching
+     frames. A flat with no bias or dark master is applied only when Studio
+     can measure the lights' pedestal to subtract first; without one, the
+     flat would brighten the vignetted edges, so Studio leaves it out.
+   - **Every master** also applies a flat that **Automatic** leaves out.
+     A filter whose calibration cannot be built is not stacked.
+   - **Off** stacks the lights as they are.
+7. Click **Stack and open**. The line beside the button shows how many
+   frames and filters the run stacks.
+
+The same folders, target and filters are the same picture. When you have
+stacked them before, the line beside **Stack and open** tells you so, and
+the run updates that picture's stacks and keeps its edits. Leaving a
+filter out makes another picture.
+
+While the run works, a page named for the target, such as **Stacking
+M42**, takes the place of the start page. It shows the run's three steps:
+
+1. **Read the frames**: Studio reads the frame headers and sorts the
+   calibration frames. When this step ends, it shows how many light frames
+   of how many filters the run stacks.
+2. **Stack each filter**: a table with a row for each filter, its lights
+   and its exposure time. **Progress** shows **Waiting** until the run
+   starts on the filter, then what the run is doing: it chooses a
+   reference frame, matches the calibration frames, builds the masters and
+   stacks the frames. When the filter's stack ends, **Progress** shows how
+   many frames are in the stack, or why the filter was not stacked.
+3. **Prepare the picture**: Studio aligns the stacks with one another and
+   prepares them for the canvas. The picture opens when this step ends.
+
+The top bar shows the same progress in one line, with the time since the
+run started. Click **Stop**, on the page or in the top bar, to stop the
+run. The start page shows your choices again. The stacks that were
+finished stay, so the next run does not build them again.
+
+When a run does not finish, the page stays and shows the reason under
+**The picture was not made**. Click **Back to the choices** to change the
+folders or the filters, or **Stack again** to run the same choices again.
+
+When you update the stacks of an open picture, **Setup** shows the same
+table under **The run under way**; see
+[Add new frames to a picture's stacks](#add-new-frames-to-a-pictures-stacks).
+
+How Studio sorts the frames:
+
+- Studio reads `IMAGETYP` to tell a light from a bias frame, a dark, a dark
+  flat or a flat. A frame with no `IMAGETYP` is a light.
+- `OBJECT` is a light's target. A picture is made from one target, or
+  from several targets that are the panels of one mosaic.
+- `FILTER` is a light's filter. Studio makes one stack for each filter.
+  Lights with no `FILTER` are stacked together as luminance. A color
+  camera's lights make one color stack, which opens as
+  [Open a color camera's stack](#open-a-color-cameras-stack) describes.
+
+How Studio builds the stacks:
+
+- Each light is calibrated with the calibration frames that match its
+  camera settings, exposure time and filter, chosen the way PSF Guard's
+  [calibration library](../docs/CALIBRATION_LIBRARY.md) chooses them. Lights
+  from several nights can each use their own night's flats.
+- Studio chooses a reference frame, registers the other frames to it,
+  and integrates them with transient rejection.
+- Seiza can align a frame only when it is turned less than 10° from the
+  reference frame, or half a turn from it after a meridian flip. When the
+  lights' headers record rotator angles (`ROTATANG` or `ROTATOR`) more than
+  10° apart, Studio takes the reference frame from the angle most frames
+  share. The stack leaves out the frames taken at the other angles, and
+  Setup shows how many.
+- The stacks open as a picture the same way stack files do.
+
+Studio leaves out:
+
+- frames in a folder whose name contains `reject`, such as `LIGHT_REJECT`.
+  To stack them too, add that folder as well;
+- files that are already stacks. Open those with **Add stack files…**;
+- files whose header cannot be read.
+
+Studio does not grade frames. To leave a frame out of a stack, move the
+file out of the folders, or into a folder named for rejects, and update
+the stacks.
+
+Studio reads the frames where they are and never changes them. The
+masters, the stacks and an index of the frames are kept beside the picture
+in Studio's pictures folder, in a folder named `NAME.stacking`.
+
+### Stack a mosaic
+
+A mosaic is one picture made from several overlapping panels. Each panel
+is a target of its own: its lights have their own `OBJECT` header, such as
+`M31 Panel 1` and `M31 Panel 2`. Studio tells the panels apart by that
+header, so the panels' frames can be in one folder or in several.
+
+1. Add the folders with every panel's lights, and the calibration frames,
+   as [Stack light frames into a picture](#stack-light-frames-into-a-picture)
+   describes.
+2. Beside **Picture of**, click **Mosaic**. Studio selects the targets
+   with `panel` in their names, or every target when none has.
+3. Beside **Panels**, click a target to add it to the mosaic or to take it
+   out. A mosaic needs at least two panels.
+4. Check the table of filters. Each row counts the lights of every chosen
+   panel.
+5. Click **Stack and open**.
+
+Studio stacks each filter's lights of every panel onto one canvas, the way
+PSF Guard stacks a mosaic project. Each panel's frames are registered to
+the panel's best frame, and the panels are joined where their stars
+overlap, so neighboring panels must overlap. The picture is named for what
+the panels' names share: `M31 Panel 1` and `M31 Panel 2` make `M31`.
+
+A filter needs lights of every panel. A filter that one panel lacks is not
+stacked, and the run's page shows which panel has no frames: leave the
+filter out, or add the panel's frames. A mosaic's stack is built again
+from every frame when its frames change, because the canvas is planned
+from all of them.
+
+### Add new frames to a picture's stacks
+
+A picture stacked from light frames remembers its folders and how its
+last run went. After a new night:
+
+1. Copy the new frames into the folders the picture reads.
+2. Open the picture and click **Setup**. Under **Light frames**, Setup
+   lists the folders and looks at them for changes. A line under the
+   folders shows the result:
+   - the folders have the frame files the last run read, so the stacks
+     are up to date;
+   - the folders have more or fewer frame files than the last run read,
+     or files in them changed. **Update stacks** is then highlighted;
+   - a folder is not on this computer. Studio stacks nothing until every
+     folder is there: connect the disk it is on, or
+     [change the folders](#change-the-folders-a-picture-is-stacked-from).
+3. Click **Update stacks**.
+
+Setup looks at the folders when you open it, after each run, and when you
+click **Check the folders again**. It compares the files' names, sizes and
+times with those the last run read, and reads no frame.
+
+Studio reads the folders again and builds only what changed:
+
+- New lights captured after the frames already in a stack are added to
+  that stack when they use the masters the stack already uses. The earlier
+  frames are not stacked again.
+- A stack is built again from every frame when frames were removed or
+  changed, when a new light was captured before frames already in the
+  stack, or when the masters its lights use changed. A new night with its
+  own flats adds a set of masters, so its filter's stack is built again.
+- A stack with nothing new is left as it is.
+- A stack keeps its reference frame while that frame is still in the
+  folders, so new frames are aligned with the frames already stacked.
+
+Studio then prepares the picture again. Your layers, steps and masks are
+kept.
+
+To build every stack from every frame, click **Stack everything again**.
+Studio keeps the masters whose calibration frames did not change.
+
+### Read how the stacks were built
+
+Setup keeps the record of the picture's last run, and shows it each time
+you open the picture:
+
+- a table with a row for each filter's stack: the frames stacked, the
+  exposure time, the kinds of calibration master applied, and the number
+  of frames left out;
+- under a row, the reasons frames were left out, calibration warnings and
+  notes about the last build;
+- under the table, which stacks the last run built and how long ago it
+  ran;
+- the filters you left out and a calibration other than **Automatic**,
+  under the folders;
+- a run that did not finish, with the reason. The table then still shows
+  the run before it.
+
+### Change the folders a picture is stacked from
+
+Use this when you moved the frames, when a new night is in another folder,
+or after you imported the picture's workspace on another computer.
+
+1. Open the picture and click **Setup**.
+2. Under **Light frames**, click **Add folders…** or **Add frame files…**
+   to add an input. Click **Remove** beside a folder to take it off the
+   list. A picture keeps at least one folder, so add the new folder before
+   you remove the last old one.
+3. Click **Update stacks**. Nothing is stacked until you do.
+
+Studio changes no file in a folder you remove. The lights that were in it
+leave the stacks at the next update.
+
+Adding the same folders on the start page, with the same target and
+filters as when you first stacked the picture, opens the same picture and
+updates its stacks in the same way.
+
 ## Open a color camera's stack
 
-Click **Open** and choose the stack file of a one-shot-color camera: a FITS
-or XISF file with three planes. PSF Studio splits it into channel stacks
-and opens them as the picture's inputs:
+Click **Open**, then **Add stack files…**, and add the stack file of a
+one-shot-color camera: a FITS or XISF file with three planes. PSF Studio
+splits it into channel stacks and opens them as the picture's inputs.
+**Split into**, in the file's row, shows the mode Studio chose:
 
 - **Red, green and blue**, when the stack's `FILTER` header is a broadband
   filter's or it has none. The recipes are **RGB** and **RGB with RGB
@@ -219,7 +549,9 @@ and opens them as the picture's inputs:
 - **SII and OIII**, when the name is a filter's that passes those two
   lines, such as `C2` or `SII-OIII`.
 
-To choose another mode, open **Setup**. **One-shot-color stacks** lists the
+To choose another mode before the picture opens, click it beside **Split
+into**. To choose another mode for an open picture, open **Setup**.
+**One-shot-color stacks** lists the
 stack with its filter and three modes. Click a mode. PSF Studio opens the
 same files as another picture with that mode's inputs, and keeps the
 picture you were in as it was.
@@ -246,8 +578,10 @@ picture. Star stretch, Star reduction and the tools work on them.
    its name, such as `M42_Ha_stars.fits`. PSF Studio reads its channel from
    its `FILTER` header or its name, as it reads a stack's.
 2. Name the starless stack with `starless`, such as `M42_Ha_starless.fits`.
-3. Click **Open** and choose the starless stack, its stars and the other
-   channels' stacks together.
+3. Click **Open**, then **Add stack files…**, and add the starless stack,
+   its stars and the other channels' stacks. The stars' row shows **Stars
+   only** beside **Holds**. For a stars file whose name does not contain
+   `stars`, click **Stars only** in its row.
 
 The stars must fit the starless stack:
 
@@ -263,12 +597,13 @@ no stars file. A starless stack opened without its stars, next to other
 stacks, cannot be registered; PSF Studio says so and the picture does not
 open.
 
-To add stars to a picture opened from files, click **Add stars from a
-file…** at the foot of **Inputs** and choose the file. The picture needs
-an input of the stars' channel and no stars for it yet, so use it for a
-picture of one starless stack, or for a stars file whose name does not
-contain `stars`. **Add input from a file…** adds a file whose name
-contains `stars` as stars too.
+To add stars to a picture that is already open, click **Add input from a
+file…** at the foot of **Inputs** and choose the file. A file whose name
+contains `stars` is added as the stars of its channel's input at once. For
+any other stars file, set its row to **Stars only** under **Stack files**
+in Setup; see
+[Add stack files to an open picture](#add-stack-files-to-an-open-picture).
+The picture needs an input of the stars' channel and no stars for it yet.
 
 ## Subtract continuum from a line
 
@@ -340,15 +675,18 @@ Before you start, build the comet target's stacks in PSF Guard. See
 
 ### Open a comet from files
 
-1. Click **Open** and choose each channel's stack made on the stars and its
-   stack made on the comet together. PSF Studio reads each file's channel
-   from its `FILTER` header or its name.
+1. Click **Open**, then **Add stack files…**, and add each channel's
+   stack made on the stars and its stack made on the comet. PSF Studio
+   reads each file's channel from its `FILTER` header or its name.
 2. PSF Studio takes a stack as made on the comet when its headers say where
    the comet is, as stacks from PSF Guard and Seiza's `stack --comet` do.
+   The file's row shows **A comet stack** beside **Holds**.
 3. A stack from another program, such as PixInsight's CometAlignment, has
-   no such headers. Open the picture with the stacks made on the stars,
-   then click **Add comet stack from a file…** at the foot of **Inputs**
-   and choose the comet stack. Repeat for each channel.
+   no such headers. Click **A comet stack** in its row. To add one to a
+   picture that is already open, click **Add input from a file…** at the
+   foot of **Inputs**, then set the file's row to **A comet stack** under
+   **Stack files** in Setup; see
+   [Add stack files to an open picture](#add-stack-files-to-an-open-picture).
 4. When the comet stacks are ready, open **Setup** and choose **Comet over
    its stars** under **Recipe**. PSF Studio replaces the picture's layers
    with the comet's layers, masks the stars around the comet and sets the
@@ -434,6 +772,10 @@ Setup does not draw anything, so it is not a row of the picture. Click
 **Setup** to show the recipe, where each input goes and the picture's
 parts over the canvas. Select any row of the tree to show the canvas
 again.
+
+For a picture stacked from light frames, Setup also lists the folders the
+picture reads and has **Update stacks**; see
+[Add new frames to a picture's stacks](#add-new-frames-to-a-pictures-stacks).
 
 ## Extract the background
 
@@ -771,8 +1113,22 @@ can.
 When an assistant edits the picture through the
 [MCP server](#drive-studio-from-an-assistant), a list of its edits opens
 over the top right corner of the canvas, the latest first. The list also
-shows when the assistant used Undo or Redo, took or went back to a
-snapshot, started or stopped a run of the tools, or exported the picture.
+shows when the assistant:
+
+- used Undo or Redo, or took or went back to a snapshot;
+- started a run of the tools, or stopped a run;
+- exported the picture;
+- chose light frames or stack files for a new picture, or started
+  stacking them;
+- updated the picture's stacks, or changed the folders the picture is
+  stacked from;
+- added a stack file to the picture, changed what a file holds, or
+  prepared the picture again.
+
+While **Setup**, the start page or the page of a stacking run covers the
+canvas, the list is at the bottom right corner of that page. The list
+stays when the picture is prepared again, and starts empty when another
+picture opens.
 
 - Click **Hide** to close the list. The next edit from the assistant opens
   it again.
@@ -802,6 +1158,16 @@ needs no PSF Guard server.
   the picture's tools again; a tool this computer does not have is left to
   run later.
 
+A picture you stacked from light frames also brings its stacking record:
+the folders it reads, your choices, and the record of its last run that
+Setup shows. The workspace holds no light frame, no calibration frame and
+no master, only the stacks. On the other computer, Setup shows how the
+stacks were built. To update the stacks there, copy the frames to that
+computer and
+[change the folders the picture is stacked from](#change-the-folders-a-picture-is-stacked-from).
+The first update there stacks every frame, because the masters and the
+stacks' checkpoints stay on the computer that made them.
+
 Studio refuses a workspace file that was changed or damaged and imports
 nothing from it. An imported picture's file layers show the copies the
 workspace brought and follow no file. A picture that was linked to a PSF
@@ -809,6 +1175,39 @@ Guard server keeps its link and can be saved back to that server.
 
 The format is described in
 [The workspace file](../docs/design/psf-studio.md#the-workspace-file-2026-11-29).
+
+## Update a picture's stacks from the server
+
+Opening a target from the **PSF Guard** panel downloads the stacks the
+server built again. A picture you open from the list of recent pictures
+opens as it is, without asking the server. Picture setup shows how such a
+picture's stacks stand, and updates them.
+
+1. Open the picture and click **Setup**. Under **Stacks from the PSF Guard
+   server**, Setup lists each stack with who made it (PSF Guard or WBPP),
+   its frames and its exposure. Studio asks the server for the target's
+   stacks now, and **On the server** shows the result for each stack:
+   - **Up to date**: the picture has the server's current stack.
+   - **Built again**: the server has a newer stack of this channel.
+   - **New**: the server has a stack the picture does not have.
+   - **No longer listed**: the server no longer has this stack.
+2. When the line under the table reports newer stacks, **Update stacks** is
+   highlighted. Click it. Studio downloads only the stacks that changed and
+   prepares the picture from them. Your layers, steps and masks are kept.
+
+Setup asks the server when you open it, after each run, and when you click
+**Check the server again**. When Studio is not connected to the server or
+is signed out of it, the line explains that: click **PSF Guard**, connect,
+then click **Check the server again**.
+
+A warning appears when a stack built again is registered to another frame
+or has another size. Masks, heals and the crop are in the old stacks'
+pixels, so check them after the update.
+
+When the target has stacks PSF Guard made and stacks WBPP made, **Opened
+from** shows which the picture uses. Click the other to download its
+stacks and prepare the picture from them. WBPP's stacks can have another
+size than PSF Guard's, so check masks, heals and the crop afterwards.
 
 ## Open a newer version from the server
 
@@ -1050,7 +1449,20 @@ Background extraction step its reference image, or removes it. `studio_open_in_e
 external editor and adds its layer; it opens no app unless `launch` is
 true, so a test can write the file itself. `studio_editor_settings` reads
 and sets the editor's file format and app. `studio_export_workspace` and
-`studio_import_workspace` write and open a workspace file. A window it opens runs `psf-studio`
+`studio_import_workspace` write and open a workspace file.
+`studio_scan_frames` reads the headers of folders of frames and lists the
+targets found, `studio_stack_frames` stacks one target's lights, or the
+panels of a mosaic, into a picture, and `studio_stacking` reads how the open picture was stacked,
+whether its folders changed, changes its folders, or updates its stacks.
+`studio_server_stacks` reads how the open picture's stacks from a PSF Guard
+server stand against the server's list, updates them, or opens the picture
+from the other maker's stacks.
+`studio_picture_files` reads the open picture's stack files, adds files,
+sets what a file holds, and prepares the picture again; see
+[Add stack files to an open picture](#add-stack-files-to-an-open-picture).
+For light frames, see
+[Stack light frames into a picture](#stack-light-frames-into-a-picture).
+A window it opens runs `psf-studio`
 from beside the server, or `PSF_STUDIO_BIN`. It closes only windows it
 opened. `PSF_STUDIO_CONTROL_DIR` moves the sockets for both programs.
 

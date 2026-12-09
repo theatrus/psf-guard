@@ -1,0 +1,2564 @@
+//! A stacking workspace: light frames and calibration frames from folders a
+//! person chose, stacked into one stack per filter, with no catalog for the
+//! person to manage.
+//!
+//! PSF Studio starts a picture from one. The frames are sorted by their
+//! headers, the calibration frames are matched to the lights and built into
+//! masters, and each filter's lights are integrated, all by the code PSF
+//! Guard's server stacks with: [`crate::calibration`] and
+//! [`crate::stacking::integrate`]. Nothing is graded, and no frame is moved
+//! or changed.
+//!
+//! A workspace is a folder:
+//!
+//! - `workspace.json`: what the person chose, a [`Request`];
+//! - `index.sqlite`: the frames found there, in PSF Guard's calibration
+//!   schema, with a table that gives each light a number that stays the same
+//!   from one run to the next;
+//! - `masters/`: the calibration masters built for the lights;
+//! - `stacks/`: one stack per filter, named for the target and the filter;
+//! - `work/`: each stack's checkpoint and a record of what it was built
+//!   from, so a later run adds new frames to a stack instead of stacking
+//!   every frame again.
+//!
+//! [`Workspace::run`] is both the first build and every later one: it reads
+//! the folders again and builds only the stacks whose frames or calibration
+//! changed.
+
+use crate::calibration::{AppliedCalibration, CalibrationKind, CalibrationMode};
+use crate::concurrency::Stop;
+use crate::frame_headers::FrameMeta;
+use crate::stacking::integrate::{self, ChannelEvents, RestoredFrames};
+use crate::stacking::{
+    channel, execution, reference, snr, source_fingerprint, FinalPassProgress, PreparedFrame,
+    PreparedGroup, StackFrameDecision, StackGpu, StackMethod, StackScoringSettings,
+    StackSkyOrientation,
+};
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// The name the checkpoints are filed under, where the server has a
+/// database's slug.
+const INDEX_NAME: &str = "workspace";
+/// A workspace stacks one target.
+const TARGET_ID: i32 = 1;
+/// How often the progress line moves while frames are stacked.
+const PROGRESS_INTERVAL: Duration = Duration::from_secs(1);
+
+/// What a person chose to stack: `workspace.json`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Request {
+    /// Folders and files with the target's lights and the calibration
+    /// frames. Folders are read with the folders inside them.
+    pub inputs: Vec<PathBuf>,
+    /// The OBJECT header of the lights to stack. `None` stacks the only
+    /// target the inputs have.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    #[serde(default)]
+    pub calibration: CalibrationMode,
+    /// Filters of the target that are not stacked, by their FILTER header.
+    /// [`NO_FILTER`] is the lights without one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub leave_out: Vec<String>,
+    /// The OBJECT headers of the targets that are the panels of one
+    /// mosaic. Each filter's lights of every panel are stacked onto one
+    /// canvas. Empty stacks `target` alone. For a mosaic, `target` is the
+    /// picture's name, or `None` for [`mosaic_name`] of the panels.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub panels: Vec<String>,
+}
+
+/// A name for the mosaic of `panels`: what the panels' names begin with,
+/// without a last word that counts panels, so `M31 Panel 1` and `M31 Panel
+/// 2` make `M31`. Panels with nothing in common make `Mosaic`.
+pub fn mosaic_name(panels: &[String]) -> String {
+    let mut names = panels.iter().map(|panel| panel.trim());
+    let Some(first) = names.next() else {
+        return "Mosaic".to_string();
+    };
+    let mut shared = first.chars().count();
+    for name in names {
+        shared = first
+            .chars()
+            .zip(name.chars())
+            .take(shared)
+            .take_while(|(left, right)| left.to_lowercase().eq(right.to_lowercase()))
+            .count();
+    }
+    let separators = |letter: char| letter.is_whitespace() || "-_.,#".contains(letter);
+    let mut name: String = first.chars().take(shared).collect();
+    // What is shared ends with a word: `M42` and `M43` share no word, and
+    // `M31 p1` and `M31 p2` share `M31`.
+    let mid_word = !name.ends_with(separators)
+        && panels.iter().any(|panel| {
+            panel
+                .trim()
+                .chars()
+                .nth(shared)
+                .is_some_and(|next| !separators(next))
+        });
+    if mid_word {
+        name.truncate(name.rfind(separators).unwrap_or(0));
+    }
+    name.truncate(name.trim_end_matches(separators).len());
+    // `M31 Panel 1` and `M31 Panel 2` share `M31 Panel`.
+    let lowered = name.to_lowercase();
+    for word in ["panel", "pane", "p"] {
+        if let Some(before) = lowered.strip_suffix(word)
+            && before.ends_with(separators)
+        {
+            name.truncate(before.trim_end_matches(separators).len());
+            break;
+        }
+    }
+    if name.is_empty() {
+        "Mosaic".to_string()
+    } else {
+        name
+    }
+}
+
+/// What lights without a FILTER header are called in
+/// [`Request::leave_out`] and in a run's progress.
+pub const NO_FILTER: &str = "No filter";
+
+impl Request {
+    /// Whether the request stacks several targets as the panels of one
+    /// mosaic.
+    pub fn is_mosaic(&self) -> bool {
+        !self.panels.is_empty()
+    }
+
+    /// The panel `target` is, counted from 1 in the order the request
+    /// lists its panels: the number the stack tells a mosaic's panels
+    /// apart by. `None` for a target that is no panel of the request.
+    pub fn panel_number(&self, target: &str) -> Option<i32> {
+        self.panels
+            .iter()
+            .position(|panel| same_name(panel.trim(), target.trim()))
+            .map(|at| at as i32 + 1)
+    }
+
+    /// Whether the request leaves `channel` out of the picture.
+    pub fn leaves_out(&self, channel: &ChannelSummary) -> bool {
+        let label = channel.filter.as_deref().unwrap_or(NO_FILTER);
+        self.leave_out
+            .iter()
+            .any(|left_out| same_name(left_out.trim(), label))
+    }
+}
+
+/// The frames found in a request's inputs, sorted by their headers.
+#[derive(Debug, Default)]
+pub struct Scan {
+    pub lights: Vec<FrameMeta>,
+    pub calibration: Vec<FrameMeta>,
+    /// Frame files whose header could not be read.
+    pub unreadable: Vec<PathBuf>,
+    /// Frame files that are neither a light nor a calibration frame, such
+    /// as a stack.
+    pub other: usize,
+    /// Frame files in folders named for rejects, which are not read: a
+    /// person, N.I.N.A. or PSF Guard set those frames aside.
+    pub set_aside: usize,
+    /// For each frame file, which of the inputs it was found in, by the
+    /// input's place in the list. A file in two inputs counts for the
+    /// first.
+    found_in: HashMap<PathBuf, usize>,
+    /// The frame files the inputs had when they were read.
+    pub seen: InputsSeen,
+}
+
+/// The frame files of a request's inputs at one moment: how many, and a
+/// digest of their paths, sizes and times. Two that are equal had the same
+/// files, so a run would read what the earlier one read.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InputsSeen {
+    /// Frame files, without those in folders named for rejects.
+    pub files: usize,
+    pub digest: String,
+    /// The inputs that are not on this computer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<PathBuf>,
+}
+
+/// The frame files `inputs` have now. No header is read.
+pub fn inputs_seen(inputs: &[PathBuf], stop: &Stop) -> InputsSeen {
+    let (files, _) = frame_files(inputs, stop);
+    let files: Vec<PathBuf> = files.into_iter().map(|(file, _)| file).collect();
+    seen_of(inputs, &files)
+}
+
+fn seen_of(inputs: &[PathBuf], files: &[PathBuf]) -> InputsSeen {
+    let mut digest = Sha256::new();
+    for file in files {
+        let (size, changed) = std::fs::metadata(file)
+            .map(|metadata| {
+                let changed = metadata
+                    .modified()
+                    .ok()
+                    .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(0, |since| since.as_nanos());
+                (metadata.len(), changed)
+            })
+            .unwrap_or_default();
+        digest.update(file.as_os_str().as_encoded_bytes());
+        digest.update(format!("|{size}|{changed}\n").as_bytes());
+    }
+    InputsSeen {
+        files: files.len(),
+        digest: hex(&digest.finalize()),
+        missing: inputs
+            .iter()
+            .filter(|input| !input.exists())
+            .cloned()
+            .collect(),
+    }
+}
+
+/// One target's lights in a scan.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TargetSummary {
+    /// The OBJECT header, or an empty name for lights without one.
+    pub name: String,
+    pub channels: Vec<ChannelSummary>,
+}
+
+impl TargetSummary {
+    /// The lights of a mosaic's `panels` as one target named `name`: each
+    /// filter with the lights of every panel.
+    pub fn of_panels(name: String, panels: &[&TargetSummary]) -> Self {
+        let mut channels: Vec<ChannelSummary> = Vec::new();
+        for channel in panels.iter().flat_map(|panel| &panel.channels) {
+            let same = |known: &ChannelSummary| match (&known.filter, &channel.filter) {
+                (Some(left), Some(right)) => same_name(left, right),
+                (None, None) => true,
+                _ => false,
+            };
+            match channels.iter_mut().find(|known| same(known)) {
+                Some(known) => {
+                    known.frames += channel.frames;
+                    known.exposure_seconds += channel.exposure_seconds;
+                    known.one_shot_color |= channel.one_shot_color;
+                    known.matched = match (known.matched, channel.matched) {
+                        (Some(left), Some(right)) => Some(MatchedLights {
+                            bias: left.bias + right.bias,
+                            dark: left.dark + right.dark,
+                            dark_flat: left.dark_flat + right.dark_flat,
+                            flat: left.flat + right.flat,
+                        }),
+                        _ => None,
+                    };
+                }
+                None => channels.push(channel.clone()),
+            }
+        }
+        channels.sort_by_key(|channel| channel.filter.as_deref().map(str::to_lowercase));
+        Self { name, channels }
+    }
+
+    pub fn frames(&self) -> usize {
+        self.channels.iter().map(|channel| channel.frames).sum()
+    }
+
+    pub fn exposure_seconds(&self) -> f64 {
+        self.channels
+            .iter()
+            .map(|channel| channel.exposure_seconds)
+            .sum()
+    }
+}
+
+/// One filter's lights of a target.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ChannelSummary {
+    /// The FILTER header, or `None` for lights without one.
+    pub filter: Option<String>,
+    pub frames: usize,
+    pub exposure_seconds: f64,
+    /// Whether the lights are from a one-shot-color camera.
+    pub one_shot_color: bool,
+    /// The lights the scan's calibration frames match, from
+    /// [`Scan::match_calibration`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matched: Option<MatchedLights>,
+}
+
+/// How many of a filter's lights have calibration frames of each kind that
+/// match them by their headers. A run calibrates with these frames unless
+/// a master cannot be built from them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct MatchedLights {
+    pub bias: usize,
+    pub dark: usize,
+    pub dark_flat: usize,
+    pub flat: usize,
+}
+
+/// How many calibration frames of each kind a scan found.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct CalibrationCounts {
+    pub bias: usize,
+    pub dark: usize,
+    pub dark_flat: usize,
+    pub flat: usize,
+}
+
+impl CalibrationCounts {
+    pub fn total(&self) -> usize {
+        self.bias + self.dark + self.dark_flat + self.flat
+    }
+}
+
+/// A light's target as the scan groups it: its OBJECT header, trimmed.
+fn target_name(light: &FrameMeta) -> String {
+    light
+        .object
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// A light's filter as the scan groups it: its FILTER header, trimmed.
+fn filter_name(light: &FrameMeta) -> Option<String> {
+    light
+        .filter
+        .as_deref()
+        .map(str::trim)
+        .filter(|filter| !filter.is_empty())
+        .map(str::to_string)
+}
+
+/// Two names are one target, or one filter, whatever their letters' case.
+fn same_name(left: &str, right: &str) -> bool {
+    left.to_lowercase() == right.to_lowercase()
+}
+
+impl Scan {
+    /// The targets among the lights, the one with the most frames first.
+    pub fn targets(&self) -> Vec<TargetSummary> {
+        let mut targets: Vec<TargetSummary> = Vec::new();
+        for light in &self.lights {
+            let name = target_name(light);
+            let filter = filter_name(light);
+            let target = match targets
+                .iter()
+                .position(|target| same_name(&target.name, &name))
+            {
+                Some(at) => &mut targets[at],
+                None => {
+                    targets.push(TargetSummary {
+                        name,
+                        channels: Vec::new(),
+                    });
+                    targets.last_mut().expect("just pushed")
+                }
+            };
+            let same_filter = |channel: &ChannelSummary| match (&channel.filter, &filter) {
+                (Some(left), Some(right)) => same_name(left, right),
+                (None, None) => true,
+                _ => false,
+            };
+            let channel = match target.channels.iter().position(same_filter) {
+                Some(at) => &mut target.channels[at],
+                None => {
+                    target.channels.push(ChannelSummary {
+                        filter,
+                        frames: 0,
+                        exposure_seconds: 0.0,
+                        one_shot_color: false,
+                        matched: None,
+                    });
+                    target.channels.last_mut().expect("just pushed")
+                }
+            };
+            channel.frames += 1;
+            channel.exposure_seconds += light.exposure_s.unwrap_or(0.0);
+            channel.one_shot_color |= light.bayer_pattern.is_some();
+        }
+        for target in &mut targets {
+            target
+                .channels
+                .sort_by_key(|channel| channel.filter.as_deref().map(str::to_lowercase));
+        }
+        targets.sort_by(|left, right| {
+            right
+                .frames()
+                .cmp(&left.frames())
+                .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
+        });
+        targets
+    }
+
+    pub fn calibration_counts(&self) -> CalibrationCounts {
+        let mut counts = CalibrationCounts::default();
+        for frame in &self.calibration {
+            match crate::calibration::kind_from_meta(frame) {
+                Some(CalibrationKind::Bias) => counts.bias += 1,
+                Some(CalibrationKind::Dark) => counts.dark += 1,
+                Some(CalibrationKind::DarkFlat) => counts.dark_flat += 1,
+                Some(CalibrationKind::Flat) => counts.flat += 1,
+                None => {}
+            }
+        }
+        counts
+    }
+
+    /// Counts, for each filter of `targets`, the lights that the scan's
+    /// calibration frames match ([`ChannelSummary::matched`]). The frames
+    /// are matched as a run matches them, in an index that is not kept, and
+    /// no master is built.
+    pub fn match_calibration(&self, targets: &mut [TargetSummary]) -> anyhow::Result<()> {
+        let mut index = rusqlite::Connection::open_in_memory()?;
+        crate::calibration::ensure_schema(&index)?;
+        {
+            let transaction = index.transaction()?;
+            crate::calibration::import_calibration_frames(&transaction, &self.calibration, None)?;
+            transaction.commit()?;
+        }
+        let library = crate::calibration::LibrarySnapshot::load(&index)?;
+        for target in targets.iter_mut() {
+            for channel in &mut target.channels {
+                channel.matched = Some(MatchedLights::default());
+            }
+        }
+        for light in &self.lights {
+            let (name, filter) = (target_name(light), filter_name(light));
+            let Some(channel) = targets
+                .iter_mut()
+                .find(|target| same_name(&target.name, &name))
+                .and_then(|target| {
+                    target
+                        .channels
+                        .iter_mut()
+                        .find(|channel| match (&channel.filter, &filter) {
+                            (Some(left), Some(right)) => same_name(left, right),
+                            (None, None) => true,
+                            _ => false,
+                        })
+                })
+            else {
+                continue;
+            };
+            let selected = library.select(light);
+            let matched = channel.matched.get_or_insert_with(Default::default);
+            matched.bias += usize::from(!selected.bias.is_empty());
+            matched.dark += usize::from(!selected.dark.is_empty());
+            matched.dark_flat += usize::from(!selected.dark_flat.is_empty());
+            matched.flat += usize::from(!selected.flat.is_empty());
+        }
+        Ok(())
+    }
+
+    /// How many lights and how many calibration frames were found in the
+    /// input at place `input` in the list the scan read. A folder reached
+    /// through a link counts for the input the link is in.
+    pub fn frames_in(&self, input: usize) -> (usize, usize) {
+        let within = |frames: &[FrameMeta]| {
+            frames
+                .iter()
+                .filter(|frame| self.found_in.get(&frame.path) == Some(&input))
+                .count()
+        };
+        (within(&self.lights), within(&self.calibration))
+    }
+
+    /// The target a request stacks: the one it names, or the only one the
+    /// inputs have.
+    pub fn target_of(&self, request: &Request) -> Result<TargetSummary, String> {
+        let targets = self.targets();
+        if request.is_mosaic() {
+            let mut panels: Vec<&TargetSummary> = Vec::new();
+            for wanted in &request.panels {
+                // Each panel has a number of its own in the stack.
+                if panels
+                    .iter()
+                    .any(|panel| same_name(&panel.name, wanted.trim()))
+                {
+                    return Err(format!("The panel {wanted} is listed twice"));
+                }
+                let panel = targets
+                    .iter()
+                    .find(|target| same_name(&target.name, wanted.trim()))
+                    .ok_or_else(|| format!("No light frames of the panel {wanted} were found"))?;
+                panels.push(panel);
+            }
+            if panels.len() < 2 {
+                return Err(
+                    "A mosaic needs at least two panels: choose another target as a panel, or stack this one as a picture of one target"
+                        .to_string(),
+                );
+            }
+            let name = match &request.target {
+                Some(name) if !name.trim().is_empty() => name.trim().to_string(),
+                _ => mosaic_name(&request.panels),
+            };
+            return Ok(TargetSummary::of_panels(name, &panels));
+        }
+        match &request.target {
+            Some(wanted) => targets
+                .into_iter()
+                .find(|target| same_name(&target.name, wanted.trim()))
+                .ok_or_else(|| format!("No light frames of {wanted} were found")),
+            None if targets.len() == 1 => Ok(targets.into_iter().next().expect("one target")),
+            None if targets.is_empty() => Err("No light frames were found".to_string()),
+            None => Err(format!(
+                "The frames are of {} targets ({}): choose one",
+                targets.len(),
+                targets
+                    .iter()
+                    .map(|target| display_target(&target.name))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
+        }
+    }
+}
+
+/// A target's name for a sentence.
+pub fn display_target(name: &str) -> &str {
+    if name.is_empty() {
+        "no target name"
+    } else {
+        name
+    }
+}
+
+/// Whether a folder's name says its frames were set aside: it has `reject`
+/// in it, in any case, as `LIGHT_REJECT` and `RejectLight` do, or it is PSF
+/// Guard's trash folder.
+fn holds_rejects(name: &str) -> bool {
+    name.to_ascii_lowercase().contains("reject") || name == crate::hosted::TRASH_DIR
+}
+
+/// How many frame files are in `folder` and the folders inside it.
+fn count_frames(folder: &Path, stop: &Stop) -> usize {
+    let mut count = 0;
+    let mut folders = vec![folder.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        if stop.requested() {
+            break;
+        }
+        for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if crate::image_io::is_image_path(&path) {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+/// The frame files in `inputs`, each once, in name order, and how many
+/// frame files were set aside. A folder gives the frames in it and in the
+/// folders inside it. A folder inside it whose name starts with a dot is
+/// not read, nor is one named for rejects ([`holds_rejects`]), whose frames
+/// are counted as set aside. A folder named for rejects that is itself an
+/// input is read, with every folder inside it.
+fn frame_files(inputs: &[PathBuf], stop: &Stop) -> (Vec<(PathBuf, usize)>, usize) {
+    // Each file with the place of the input it was found in.
+    let mut files: Vec<(PathBuf, usize)> = Vec::new();
+    let mut set_aside = 0;
+    // Each folder to read, the place of its input, and whether a person
+    // chose its rejects.
+    let mut folders: Vec<(PathBuf, usize, bool)> = Vec::new();
+    for (place, input) in inputs.iter().enumerate() {
+        if input.is_dir() {
+            let chosen_rejects = input
+                .file_name()
+                .is_some_and(|name| holds_rejects(&name.to_string_lossy()));
+            folders.push((input.clone(), place, chosen_rejects));
+        } else if crate::image_io::is_image_path(input) {
+            files.push((input.clone(), place));
+        }
+    }
+    while let Some((folder, place, chosen_rejects)) = folders.pop() {
+        if stop.requested() {
+            break;
+        }
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') {
+                continue;
+            }
+            if path.is_dir() {
+                if holds_rejects(&name) && !chosen_rejects {
+                    set_aside += count_frames(&path, stop);
+                } else {
+                    folders.push((path, place, chosen_rejects));
+                }
+            } else if crate::image_io::is_image_path(&path) {
+                files.push((path, place));
+            }
+        }
+    }
+    let mut files: Vec<(PathBuf, usize)> = files
+        .into_iter()
+        .map(|(file, place)| (std::fs::canonicalize(&file).unwrap_or(file), place))
+        .collect();
+    files.sort();
+    files.dedup_by(|later, first| later.0 == first.0);
+    (files, set_aside)
+}
+
+/// Read the header of every frame in `inputs` and sort the frames into
+/// lights and calibration frames. `progress` hears how many headers are
+/// read, of how many. A stop leaves the scan short; the caller checks
+/// `stop`.
+pub fn scan(inputs: &[PathBuf], stop: &Stop, progress: &mut dyn FnMut(usize, usize)) -> Scan {
+    let (found, set_aside) = frame_files(inputs, stop);
+    let files: Vec<PathBuf> = found.iter().map(|(file, _)| file.clone()).collect();
+    let mut scan = Scan {
+        set_aside,
+        seen: seen_of(inputs, &files),
+        found_in: found.into_iter().collect(),
+        ..Scan::default()
+    };
+    let workers = crate::concurrency::plan_workers(
+        None,
+        &crate::concurrency::WorkerPolicy::default(),
+        crate::concurrency::Priority::Interactive,
+        None,
+    )
+    .workers;
+    let pool = crate::concurrency::ComputePool::take("workspace-scan", workers).ok();
+    progress(0, files.len());
+    let mut done = 0;
+    for chunk in files.chunks(workers.max(1) * 8) {
+        if stop.requested() {
+            break;
+        }
+        let read = || {
+            chunk
+                .par_iter()
+                .map(|file| crate::frame_headers::read_frame_meta(file))
+                .collect::<Vec<_>>()
+        };
+        let metas = match &pool {
+            Some(pool) => pool.install(read),
+            None => chunk
+                .iter()
+                .map(|file| crate::frame_headers::read_frame_meta(file))
+                .collect(),
+        };
+        for meta in metas {
+            if !meta.readable {
+                scan.unreadable.push(meta.path);
+            } else if crate::calibration::kind_from_meta(&meta).is_some() {
+                scan.calibration.push(meta);
+            } else if meta.is_light() {
+                scan.lights.push(meta);
+            } else {
+                scan.other += 1;
+            }
+        }
+        done += chunk.len();
+        progress(done, files.len());
+    }
+    scan
+}
+
+/// How a run stacks.
+#[derive(Clone, Copy, Default)]
+pub struct RunOptions {
+    pub method: StackMethod,
+    pub gpu: StackGpu,
+    /// Stack every frame again: the stacks' checkpoints and the records
+    /// of what they were built from are forgotten first. The masters are
+    /// kept, and built again only when their frames changed.
+    pub fresh: bool,
+}
+
+/// What a run reports while it works.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Progress {
+    /// Work before the filters are stacked, as a sentence: the frame
+    /// headers are read and the calibration frames are sorted.
+    Reading(String),
+    /// The filters the run stacks, in the order it stacks them. A run
+    /// reports them once, when the frames are sorted.
+    Filters(Vec<FilterPlan>),
+    /// Work on a filter's stack.
+    Filter {
+        /// The FILTER header, or [`NO_FILTER`].
+        filter: String,
+        /// What is being done, such as `stacking frame 59 of 120`.
+        doing: String,
+    },
+    /// The work on a filter's stack ended.
+    Ended {
+        filter: String,
+        result: FilterResult,
+    },
+}
+
+impl Progress {
+    /// The report as one sentence for a progress line. The filters a run
+    /// stacks and a filter's result are no sentence.
+    pub fn sentence(&self) -> Option<String> {
+        match self {
+            Self::Reading(sentence) => Some(sentence.clone()),
+            Self::Filter { filter, doing } => Some(format!("{filter}: {doing}")),
+            Self::Filters(_) | Self::Ended { .. } => None,
+        }
+    }
+}
+
+/// A filter a run stacks, with its lights in the inputs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FilterPlan {
+    /// The FILTER header, or [`NO_FILTER`].
+    pub filter: String,
+    pub frames: usize,
+    pub exposure_seconds: f64,
+}
+
+/// How the work on a filter's stack ended.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FilterResult {
+    /// The run built the stack from `accepted` of the filter's `frames`
+    /// lights.
+    Built { accepted: usize, frames: usize },
+    /// The stack was already built from the same frames and calibration,
+    /// and the run left it as it is.
+    UpToDate { accepted: usize, frames: usize },
+    /// The stack could not be built, with the reason.
+    Failed(String),
+}
+
+/// One filter's stack after a run.
+#[derive(Debug, Clone, Serialize)]
+pub struct ChannelStack {
+    pub filter: Option<String>,
+    /// The stack, a FITS file in the workspace's `stacks` folder.
+    pub path: PathBuf,
+    /// Lights of the filter in the inputs.
+    pub frames: usize,
+    /// Lights in the stack.
+    pub accepted: usize,
+    /// Lights the stack left out, each with the reason.
+    pub rejected: Vec<RejectedFrame>,
+    /// The exposure time of the lights in the stack.
+    pub exposure_seconds: f64,
+    pub calibration: AppliedCalibration,
+    /// Whether this run built the stack. False when the stack was already
+    /// built from the same frames and calibration.
+    pub built: bool,
+    /// Sentences about how the stack was built.
+    pub notes: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RejectedFrame {
+    pub path: PathBuf,
+    pub reason: String,
+}
+
+/// A filter whose stack could not be built.
+#[derive(Debug, Clone, Serialize)]
+pub struct FailedChannel {
+    pub filter: Option<String>,
+    pub error: String,
+}
+
+/// What a run left in the workspace.
+#[derive(Debug, Clone, Serialize)]
+pub struct Outcome {
+    /// What the run stacked: the folders, the target and the choices.
+    pub request: Request,
+    /// When the run ended, in seconds since 1970.
+    pub finished_at: i64,
+    /// The frame files the folders had when the run read them.
+    pub inputs: InputsSeen,
+    pub target: String,
+    pub channels: Vec<ChannelStack>,
+    pub failed: Vec<FailedChannel>,
+    pub calibration_frames: CalibrationCounts,
+    /// Frame files whose header could not be read.
+    pub unreadable: usize,
+    /// Frame files in folders named for rejects, which were not read.
+    pub set_aside: usize,
+    /// The stacks an earlier run built that this run removed, by file
+    /// name: those of a filter that is left out now, or whose lights are
+    /// no longer in the folders.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed: Vec<String>,
+}
+
+impl Outcome {
+    /// The stacks, in the order of `channels`.
+    pub fn stack_files(&self) -> Vec<PathBuf> {
+        self.channels
+            .iter()
+            .map(|channel| channel.path.clone())
+            .collect()
+    }
+
+    /// Whether this run built or removed any stack, so that a picture
+    /// made from the stacks needs preparing again.
+    pub fn changed(&self) -> bool {
+        self.channels.iter().any(|channel| channel.built) || !self.removed.is_empty()
+    }
+}
+
+/// What a filter's stack was built from, kept in `work/` beside its
+/// checkpoint. A run whose frames, calibration and settings match it leaves
+/// the stack as it is.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct BuiltRecord {
+    stacking_version: String,
+    method: String,
+    calibration_mode: CalibrationMode,
+    /// The calibration frames of the workspace when the stack was built:
+    /// a digest of their paths and fingerprints.
+    calibration_library: String,
+    /// The applied calibration's fingerprint: which frames were chosen for
+    /// the lights, and which masters they made.
+    calibration_fingerprint: String,
+    /// The lights in the order they were stacked, the reference first.
+    lights: Vec<BuiltLight>,
+    accepted: usize,
+    rejected: Vec<RejectedFrame>,
+    exposure_seconds: f64,
+    calibration: AppliedCalibration,
+    notes: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct BuiltLight {
+    path: PathBuf,
+    fingerprint: String,
+}
+
+/// A stacking workspace's folder.
+#[derive(Debug, Clone)]
+pub struct Workspace {
+    root: PathBuf,
+}
+
+impl Workspace {
+    pub fn at(root: impl Into<PathBuf>) -> Self {
+        Self { root: root.into() }
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    fn request_path(&self) -> PathBuf {
+        self.root.join("workspace.json")
+    }
+
+    fn index_path(&self) -> PathBuf {
+        self.root.join("index.sqlite")
+    }
+
+    fn masters(&self) -> PathBuf {
+        self.root.join("masters")
+    }
+
+    /// Where the stacks are written.
+    pub fn stacks(&self) -> PathBuf {
+        self.root.join("stacks")
+    }
+
+    fn work(&self) -> PathBuf {
+        self.root.join("work")
+    }
+
+    /// The request the workspace stacks: the one it was last run with, or
+    /// the one saved since ([`Self::save_request`]).
+    pub fn request(&self) -> Option<Request> {
+        let text = std::fs::read(self.request_path()).ok()?;
+        serde_json::from_slice(&text).ok()
+    }
+
+    /// Saves the request the next run stacks, as when a person changes the
+    /// folders. Nothing is stacked.
+    pub fn save_request(&self, request: &Request) -> Result<(), String> {
+        std::fs::create_dir_all(&self.root)
+            .map_err(|error| format!("Creating {}: {error}", self.root.display()))?;
+        psf_studio_core::tools::write_json_atomic(&self.request_path(), request)
+    }
+
+    /// Forgets what the stacks were built from, and their checkpoints, so
+    /// the next run stacks every frame again. The stacks and the masters
+    /// stay until that run replaces them.
+    fn forget_builds(&self) {
+        let _ = std::fs::remove_dir_all(self.work());
+    }
+
+    fn record_path(&self, key: &str) -> PathBuf {
+        self.work().join(format!("{key}.built.json"))
+    }
+
+    fn record(&self, key: &str) -> Option<BuiltRecord> {
+        let text = std::fs::read(self.record_path(key)).ok()?;
+        serde_json::from_slice(&text).ok()
+    }
+
+    /// Read the request's inputs again and build each filter's stack that is
+    /// missing or whose frames, calibration or settings changed. `progress`
+    /// hears what is being done: [`Progress::sentence`] is a sentence for a
+    /// progress line, and the other reports say which filters are stacked
+    /// and how each one ended.
+    ///
+    /// A filter that fails is reported in the outcome and the others are
+    /// still stacked; the run fails when no filter has a stack. A stop ends
+    /// the run with an error, and the stacks built before it stay.
+    pub fn run(
+        &self,
+        request: &Request,
+        options: RunOptions,
+        stop: &Stop,
+        progress: &mut (dyn FnMut(Progress) + Send),
+    ) -> Result<Outcome, String> {
+        // A folder on a disk that is not connected would otherwise take
+        // its lights out of the stacks.
+        let missing: Vec<String> = request
+            .inputs
+            .iter()
+            .filter(|input| !input.exists())
+            .map(|input| input.display().to_string())
+            .collect();
+        if !missing.is_empty() {
+            return Err(format!(
+                "Nothing was stacked: {} {} not on this computer. Connect the disk the frames \
+                 are on, or change the folders, then stack again",
+                missing.join(", "),
+                if missing.len() == 1 { "is" } else { "are" }
+            ));
+        }
+        if options.fresh {
+            self.forget_builds();
+        }
+        for folder in [self.masters(), self.stacks(), self.work()] {
+            std::fs::create_dir_all(&folder)
+                .map_err(|error| format!("Creating {}: {error}", folder.display()))?;
+        }
+        psf_studio_core::tools::write_json_atomic(&self.request_path(), request)?;
+
+        let scan = scan(&request.inputs, stop, &mut |done, total| {
+            progress(Progress::Reading(format!(
+                "Reading frame headers: {done} of {total}"
+            )));
+        });
+        if stop.requested() {
+            return Err(STOPPED.to_string());
+        }
+        let target = scan.target_of(request)?;
+        // A mosaic's lights are those of every panel.
+        let lights: Vec<&FrameMeta> = scan
+            .lights
+            .iter()
+            .filter(|light| {
+                let name = target_name(light);
+                if request.is_mosaic() {
+                    request.panel_number(&name).is_some()
+                } else {
+                    same_name(&name, &target.name)
+                }
+            })
+            .collect();
+
+        progress(Progress::Reading(
+            "Sorting the calibration frames".to_string(),
+        ));
+        let mut index = rusqlite::Connection::open(self.index_path())
+            .map_err(|error| format!("Opening the workspace's index: {error}"))?;
+        let _ = index.busy_timeout(Duration::from_secs(30));
+        let library =
+            sync_index(&mut index, &scan).map_err(|error| format!("Indexing frames: {error:#}"))?;
+        let ids = light_ids(&mut index, &lights)
+            .map_err(|error| format!("Indexing light frames: {error:#}"))?;
+
+        let mut outcome = Outcome {
+            request: request.clone(),
+            finished_at: 0,
+            inputs: scan.seen.clone(),
+            target: target.name.clone(),
+            channels: Vec::new(),
+            failed: Vec::new(),
+            calibration_frames: scan.calibration_counts(),
+            unreadable: scan.unreadable.len(),
+            set_aside: scan.set_aside,
+            removed: Vec::new(),
+        };
+        let mut kept = HashSet::new();
+        if target
+            .channels
+            .iter()
+            .all(|channel| request.leaves_out(channel))
+        {
+            return Err(format!(
+                "Every filter of {} is left out: choose at least one to stack",
+                display_target(&target.name)
+            ));
+        }
+        let label = |channel: &ChannelSummary| {
+            channel
+                .filter
+                .clone()
+                .unwrap_or_else(|| NO_FILTER.to_string())
+        };
+        progress(Progress::Filters(
+            target
+                .channels
+                .iter()
+                .filter(|channel| !request.leaves_out(channel))
+                .map(|channel| FilterPlan {
+                    filter: label(channel),
+                    frames: channel.frames,
+                    exposure_seconds: channel.exposure_seconds,
+                })
+                .collect(),
+        ));
+        for channel in &target.channels {
+            if stop.requested() {
+                return Err(STOPPED.to_string());
+            }
+            // A filter left out has no stack: one built by an earlier run
+            // is removed with the stacks of filters that are gone.
+            if request.leaves_out(channel) {
+                continue;
+            }
+            let frames: Vec<&FrameMeta> = lights
+                .iter()
+                .copied()
+                .filter(|light| match (&filter_name(light), &channel.filter) {
+                    (Some(left), Some(right)) => same_name(left, right),
+                    (None, None) => true,
+                    _ => false,
+                })
+                .collect();
+            let name = stack_name(&target.name, channel);
+            kept.insert(name.clone());
+            let build = ChannelBuild {
+                workspace: self,
+                index: self.index_path(),
+                request,
+                options,
+                library: &library,
+                filter: channel.filter.clone(),
+                name,
+                ids: &ids,
+                stop,
+            };
+            let filter = label(channel);
+            let built = build.run(&frames, &mut |doing| {
+                progress(Progress::Filter {
+                    filter: filter.clone(),
+                    doing,
+                })
+            });
+            let result = match built {
+                Ok(Some(stack)) => {
+                    let (accepted, frames) = (stack.accepted, stack.frames);
+                    let result = if stack.built {
+                        FilterResult::Built { accepted, frames }
+                    } else {
+                        FilterResult::UpToDate { accepted, frames }
+                    };
+                    outcome.channels.push(stack);
+                    result
+                }
+                Ok(None) => return Err(STOPPED.to_string()),
+                Err(error) => {
+                    outcome.failed.push(FailedChannel {
+                        filter: channel.filter.clone(),
+                        error: error.clone(),
+                    });
+                    FilterResult::Failed(error)
+                }
+            };
+            progress(Progress::Ended { filter, result });
+        }
+        outcome.removed = self.remove_other_stacks(&kept);
+        outcome.finished_at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs() as i64);
+        if outcome.channels.is_empty() {
+            return Err(match outcome.failed.as_slice() {
+                [] => "No light frames were found".to_string(),
+                failed => failed
+                    .iter()
+                    .map(|channel| {
+                        format!(
+                            "{}: {}",
+                            channel.filter.as_deref().unwrap_or("No filter"),
+                            channel.error
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            });
+        }
+        Ok(outcome)
+    }
+
+    /// Remove the stacks, records and checkpoints of filters the inputs no
+    /// longer have. Only files this module wrote are removed.
+    fn remove_other_stacks(&self, kept: &HashSet<String>) -> Vec<String> {
+        let mut removed = Vec::new();
+        let Ok(entries) = std::fs::read_dir(self.work()) else {
+            return removed;
+        };
+        for entry in entries.flatten() {
+            let file = entry.file_name().to_string_lossy().into_owned();
+            let Some(name) = file.strip_suffix(".built.json") else {
+                continue;
+            };
+            if kept.contains(name) {
+                continue;
+            }
+            let _ = std::fs::remove_file(entry.path());
+            let stack = format!("{name}.fits");
+            if std::fs::remove_file(self.stacks().join(&stack)).is_ok() {
+                removed.push(stack);
+            }
+            let _ = std::fs::remove_file(self.work().join(format!("{name}.clipped.fits")));
+        }
+        removed.sort();
+        removed
+    }
+}
+
+/// The error a stopped run ends with.
+pub const STOPPED: &str = "Stopped";
+
+/// A stack's file name without its extension: the target and the filter, so
+/// PSF Studio reads the channel from the name when the FILTER header does
+/// not give it. Lights without a filter are luminance, or one-shot color.
+fn stack_name(target: &str, channel: &ChannelSummary) -> String {
+    let target = if target.is_empty() { "stack" } else { target };
+    let filter = match &channel.filter {
+        Some(filter) => filter.as_str(),
+        None if channel.one_shot_color => "OSC",
+        None => "L",
+    };
+    crate::hosted::sanitize_component(&format!("{target}_{filter}"))
+}
+
+/// Bring the index up to date with the calibration frames of a scan: new
+/// and changed frames are recorded, and the records of frames no longer in
+/// the inputs are forgotten with the masters built from them. Returns a
+/// digest of the calibration frames, which changes when any of them does.
+fn sync_index(index: &mut rusqlite::Connection, scan: &Scan) -> anyhow::Result<String> {
+    crate::calibration::ensure_schema(index)?;
+    index.execute_batch(
+        "CREATE TABLE IF NOT EXISTS workspace_light (
+             id   INTEGER PRIMARY KEY AUTOINCREMENT,
+             path TEXT NOT NULL UNIQUE
+         );",
+    )?;
+    {
+        let transaction = index.transaction()?;
+        crate::calibration::import_calibration_frames(&transaction, &scan.calibration, None)?;
+        transaction.commit()?;
+    }
+    let present: HashSet<String> = scan
+        .calibration
+        .iter()
+        .map(|frame| frame.path.to_string_lossy().into_owned())
+        .collect();
+    let recorded: Vec<(String, String, String)> = {
+        let mut statement = index.prepare(
+            "SELECT frame_uuid, source_path, source_fingerprint
+             FROM psf_guard_calibration_frame ORDER BY source_path",
+        )?;
+        statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<Result<_, _>>()?
+    };
+    let gone: Vec<String> = recorded
+        .iter()
+        .filter(|(_, path, _)| !present.contains(path))
+        .map(|(uuid, _, _)| uuid.clone())
+        .collect();
+    crate::calibration::forget_frames(index, &gone)?;
+    let mut digest = Sha256::new();
+    for (_, path, fingerprint) in recorded
+        .iter()
+        .filter(|(_, path, _)| present.contains(path))
+    {
+        digest.update(path.as_bytes());
+        digest.update([0]);
+        digest.update(fingerprint.as_bytes());
+        digest.update([0]);
+    }
+    Ok(hex(&digest.finalize()))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Each light's number in the index. A light keeps its number from run to
+/// run, which is how a checkpoint recognizes the frames it already holds.
+fn light_ids(
+    index: &mut rusqlite::Connection,
+    lights: &[&FrameMeta],
+) -> anyhow::Result<HashMap<PathBuf, i32>> {
+    let transaction = index.transaction()?;
+    let mut ids = HashMap::with_capacity(lights.len());
+    {
+        let mut insert =
+            transaction.prepare("INSERT OR IGNORE INTO workspace_light (path) VALUES (?1)")?;
+        let mut select = transaction.prepare("SELECT id FROM workspace_light WHERE path = ?1")?;
+        for light in lights {
+            let path = light.path.to_string_lossy();
+            insert.execute([path.as_ref()])?;
+            let id: i32 = select.query_row([path.as_ref()], |row| row.get(0))?;
+            ids.insert(light.path.clone(), id);
+        }
+    }
+    transaction.commit()?;
+    Ok(ids)
+}
+
+/// One filter's build.
+struct ChannelBuild<'a> {
+    workspace: &'a Workspace,
+    /// The index's file. The calibration plan reads it on a connection of
+    /// its own, on the thread that builds the masters.
+    index: PathBuf,
+    request: &'a Request,
+    options: RunOptions,
+    library: &'a str,
+    filter: Option<String>,
+    /// The stack's file name without its extension.
+    name: String,
+    ids: &'a HashMap<PathBuf, i32>,
+    stop: &'a Stop,
+}
+
+impl ChannelBuild<'_> {
+    fn stack_path(&self) -> PathBuf {
+        self.workspace.stacks().join(format!("{}.fits", self.name))
+    }
+
+    fn stack_of(&self, record: BuiltRecord, frames: usize, built: bool) -> ChannelStack {
+        ChannelStack {
+            filter: self.filter.clone(),
+            path: self.stack_path(),
+            frames,
+            accepted: record.accepted,
+            rejected: record.rejected,
+            exposure_seconds: record.exposure_seconds,
+            calibration: record.calibration,
+            built,
+            notes: record.notes,
+        }
+    }
+
+    /// Build the filter's stack, or leave it when it is already built from
+    /// these frames. `None` when the run was stopped.
+    fn run(
+        &self,
+        lights: &[&FrameMeta],
+        progress: &mut (dyn FnMut(String) + Send),
+    ) -> Result<Option<ChannelStack>, String> {
+        let work = self.workspace.work();
+        let previous = self.workspace.record(&self.name);
+        let method = self.options.method;
+        let order = snr::StackFrameOrder::Capture;
+        // A mosaic's frames carry their panel's number, which the stack
+        // tells the panels apart by.
+        let mosaic = self.request.is_mosaic();
+        if mosaic {
+            let absent: Vec<&str> = self
+                .request
+                .panels
+                .iter()
+                .filter(|panel| {
+                    !lights
+                        .iter()
+                        .any(|light| same_name(&target_name(light), panel.trim()))
+                })
+                .map(String::as_str)
+                .collect();
+            if !absent.is_empty() {
+                return Err(format!(
+                    "{} {} no light frames of this filter. A mosaic's stack needs frames of every panel: leave the filter out, or add the panel's frames",
+                    absent.join(", "),
+                    if absent.len() == 1 { "has" } else { "have" }
+                ));
+            }
+        }
+        let mut frames: Vec<PreparedFrame> = lights
+            .iter()
+            .map(|light| PreparedFrame {
+                image_id: self.ids[&light.path],
+                target_id: self
+                    .request
+                    .panel_number(&target_name(light))
+                    .unwrap_or(TARGET_ID),
+                acquired_date: light.timestamp,
+                quality_score: None,
+                source_fingerprint: source_fingerprint(&light.path),
+                path: light.path.clone(),
+                expected_target: None,
+                exposure_seconds: light.exposure_s.unwrap_or(0.0),
+                read_fingerprint: None,
+            })
+            .collect();
+        frames.sort_by_key(|frame| (frame.acquired_date.unwrap_or(0), frame.image_id));
+
+        let budget = crate::concurrency::plan_workers(
+            None,
+            &crate::concurrency::WorkerPolicy::default(),
+            crate::concurrency::Priority::Interactive,
+            crate::concurrency::probe_frame_pixels(&frames[0].path),
+        );
+        let pool = crate::concurrency::ComputePool::take("workspace-stack", budget.workers)
+            .map_err(|error| error.to_string())?;
+
+        // The stack keeps its reference frame from one run to the next, so
+        // new frames extend it. A first build, or one whose reference is
+        // gone or changed, takes Seiza's choice.
+        let kept_reference = previous.as_ref().filter(|_| !mosaic).and_then(|record| {
+            let reference = record.lights.first()?;
+            frames.iter().position(|frame| {
+                frame.path == reference.path && frame.source_fingerprint == reference.fingerprint
+            })
+        });
+        // Nights taken at another rotator angle cannot be aligned with the
+        // reference, so the reference comes from the angle most frames share.
+        // A mosaic's canvas takes frames at any angle, so their angles
+        // are not read.
+        let rotator: HashMap<PathBuf, reference::Orientation> = if mosaic {
+            HashMap::new()
+        } else {
+            pool.install(|| {
+                frames
+                    .par_iter()
+                    .filter_map(|frame| {
+                        Some((frame.path.clone(), rotator_orientation(&frame.path)?))
+                    })
+                    .collect()
+            })
+        };
+        let chosen = match kept_reference {
+            Some(chosen) => Some(chosen),
+            // A mosaic has no one reference frame, and its frames stay in
+            // the order they were taken.
+            None if mosaic => None,
+            None if frames.len() >= 2 => {
+                let Some(scores) =
+                    reference::scores(&frames, &work, &pool, self.stop, |done, count| {
+                        progress(format!("choosing a reference frame, {done} of {count}"));
+                    })
+                else {
+                    return Ok(None);
+                };
+                let orientations: Vec<_> = frames
+                    .iter()
+                    .map(|frame| rotator.get(&frame.path).copied())
+                    .collect();
+                reference::choose_oriented(
+                    &scores,
+                    &orientations,
+                    method.reference_rotation_margin_degrees,
+                )
+                .index
+            }
+            None => None,
+        };
+        if let Some(chosen) = chosen {
+            reference::reorder(&mut frames, chosen, order);
+        }
+        let rotation_note = turned_frames_note(&frames, &rotator);
+
+        let built_lights: Vec<BuiltLight> = frames
+            .iter()
+            .map(|frame| BuiltLight {
+                path: frame.path.clone(),
+                fingerprint: frame.source_fingerprint.clone(),
+            })
+            .collect();
+        let stacking_version = crate::hosted::SEIZA_STACKING_OUTPUT_VERSION.to_string();
+        let same_request = |record: &BuiltRecord| {
+            record.stacking_version == stacking_version
+                && record.method == method.fingerprint()
+                && record.calibration_mode == self.request.calibration
+                && record.lights == built_lights
+                && self.stack_path().is_file()
+        };
+        if let Some(record) = previous.as_ref()
+            && same_request(record)
+            && record.calibration_library == self.library
+        {
+            return Ok(Some(self.stack_of(record.clone(), frames.len(), false)));
+        }
+        // Each panel of a mosaic is registered to the panel's best frame,
+        // which the scores choose.
+        if mosaic {
+            let Some(scores) =
+                reference::scores(&frames, &work, &pool, self.stop, |done, count| {
+                    progress(format!(
+                        "choosing each panel's reference frame, {done} of {count}"
+                    ));
+                })
+            else {
+                return Ok(None);
+            };
+            for (frame, score) in frames.iter_mut().zip(&scores) {
+                frame.quality_score = score.map(|score| f64::from(score.score));
+            }
+        }
+
+        let group = PreparedGroup {
+            index: 0,
+            mosaic,
+            mosaic_panels: (1..=self.request.panels.len() as i32).collect(),
+            calibration: self.request.calibration,
+            flat_star_masking: crate::calibration::flat_star_masking_enabled(),
+            overscan: crate::calibration::overscan::geometry_for_path(&frames[0].path),
+            frames,
+            comet: None,
+        };
+        progress("matching calibration frames".to_string());
+        let watch = {
+            // The callback is shared with Seiza's threads; the sentence
+            // waits here for this thread to pass it on.
+            let said = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
+            let report = said.clone();
+            (
+                crate::calibration::MasterBuildWatch {
+                    report: Some(std::sync::Arc::new(move |progress| {
+                        let progress: crate::calibration::MasterBuildProgress = progress;
+                        *report.lock().expect("master progress") = Some(format!(
+                            "building the master {}, {:.0}%",
+                            kind_label(progress.kind),
+                            progress.fraction * 100.0
+                        ));
+                    })),
+                    stop: Some(self.stop.clone()),
+                    ..Default::default()
+                },
+                said,
+            )
+        };
+        let (watch, said) = watch;
+        let masters = self.workspace.masters();
+        let index = rusqlite::Connection::open(&self.index)
+            .map_err(|error| format!("Opening the workspace's index: {error}"))?;
+        let _ = index.busy_timeout(Duration::from_secs(30));
+        let planned = &group;
+        let calibrated = std::thread::scope(|scope| {
+            let planning = scope.spawn(|| {
+                pool.install(move || {
+                    channel::calibrate(
+                        channel::MasterSource {
+                            catalog: &index,
+                            masters_root: &masters,
+                            directory_tree: None,
+                        },
+                        planned,
+                        watch,
+                        self.stop,
+                    )
+                })
+            });
+            while !planning.is_finished() {
+                if let Some(sentence) = said.lock().expect("master progress").take() {
+                    progress(sentence);
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            planning.join()
+        })
+        .map_err(|_| "Matching calibration frames stopped unexpectedly".to_string())?;
+        let Some(channel::ChannelCalibration {
+            plan,
+            applied,
+            fingerprint: calibration_fingerprint,
+        }) = calibrated?
+        else {
+            return Ok(None);
+        };
+        // The calibration frames changed, but not the ones these lights
+        // use: the stack stands.
+        if let Some(record) = previous.as_ref()
+            && same_request(record)
+            && record.calibration_fingerprint == calibration_fingerprint
+        {
+            let record = BuiltRecord {
+                calibration_library: self.library.to_string(),
+                ..record.clone()
+            };
+            psf_studio_core::tools::write_json_atomic(
+                &self.workspace.record_path(&self.name),
+                &record,
+            )?;
+            return Ok(Some(self.stack_of(record, group.frames.len(), false)));
+        }
+
+        let filter_key = self.name.clone();
+        let scoring = StackScoringSettings::default();
+        let identity = integrate::CheckpointIdentity {
+            target_id: TARGET_ID,
+            filter_name: filter_key,
+            exposure_group_key: None,
+        };
+        let place = channel::CheckpointPlace {
+            stack_root: &work,
+            database_id: INDEX_NAME,
+            identity: &identity,
+        };
+        let resumed = channel::resume_checkpoint(
+            place,
+            &group,
+            channel::ChannelSettings {
+                accepted_only: false,
+                scoring,
+                method,
+                order,
+            },
+            &calibration_fingerprint,
+        );
+        let mut events = Reporter {
+            progress,
+            total: group.frames.len(),
+            paths: group
+                .frames
+                .iter()
+                .map(|frame| (frame.image_id, frame.path.clone()))
+                .collect(),
+            decisions: BTreeMap::new(),
+            exposures: group
+                .frames
+                .iter()
+                .map(|frame| (frame.image_id, frame.exposure_seconds))
+                .collect(),
+            notes: Vec::new(),
+            frame_time: None,
+            said: Instant::now() - PROGRESS_INTERVAL,
+        };
+        if let Some(note) = &rotation_note {
+            events.note(note);
+        }
+        if let Some(reason) = resumed.restacked {
+            events
+                .notes
+                .push(format!("Every frame was stacked again: {reason}"));
+        }
+        let outputs = integrate::ChannelOutputs {
+            fits: self.stack_path(),
+            clipped: work.join(format!("{}.clipped.fits", self.name)),
+            checkpoint_context: place.context_path(),
+            checkpoint_manifest: place.manifest_path(),
+            scratch: work.join("scratch"),
+            mosaic_scratch: work.join("mosaic"),
+        };
+        let policy = crate::concurrency::WorkerPolicy::default();
+        // A mosaic that cannot be planned from its frames fails before any
+        // frame is stacked.
+        if mosaic {
+            crate::stacking::mosaic::panel_references(&group, method.bayer_drizzle)?;
+        }
+        let integrated = integrate::integrate_channel(
+            integrate::ChannelWork {
+                job_id: &self.name,
+                group: &group,
+                plan: &plan,
+                checkpoint: resumed.checkpoint,
+                accepted_only: false,
+                scoring,
+                method,
+                gpu: self.options.gpu,
+                order,
+                calibration_fingerprint: &calibration_fingerprint,
+                identity: identity.clone(),
+                orientation: if mosaic {
+                    integrate::Orientation::MosaicCanvas
+                } else {
+                    integrate::Orientation::Reference { anchor: None }
+                },
+                outputs,
+                pool: &pool,
+                threads: execution::ThreadBudget::from_total(budget.workers),
+                available_memory: crate::concurrency::available_memory_bytes(),
+                worker_policy: &policy,
+                cancel: self.stop,
+            },
+            &mut events,
+        );
+        let _ = std::fs::remove_dir_all(work.join("scratch"));
+        match integrated? {
+            integrate::ChannelOutcome::Built(_) => {}
+            integrate::ChannelOutcome::Cancelled => return Ok(None),
+        }
+        let (accepted, exposure_seconds, rejected) = events.totals();
+        let record = BuiltRecord {
+            stacking_version,
+            method: method.fingerprint(),
+            calibration_mode: self.request.calibration,
+            calibration_library: self.library.to_string(),
+            calibration_fingerprint,
+            lights: built_lights,
+            accepted,
+            rejected,
+            exposure_seconds,
+            calibration: applied,
+            notes: events.notes,
+        };
+        psf_studio_core::tools::write_json_atomic(
+            &self.workspace.record_path(&self.name),
+            &record,
+        )?;
+        Ok(Some(self.stack_of(record, group.frames.len(), true)))
+    }
+}
+
+/// The rotator angle a frame's header records, as an orientation the
+/// reference choice can group frames by. A workspace has no plate solves, so
+/// this is the only orientation it knows before the frames are aligned.
+fn rotator_orientation(path: &Path) -> Option<reference::Orientation> {
+    let header = seiza_image_io::read_header(path).ok()?;
+    ["ROTATANG", "ROTATOR"]
+        .iter()
+        .find_map(|wanted| {
+            header
+                .cards
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case(wanted))
+                .and_then(|(_, value)| value.as_f64())
+                .filter(|angle| angle.is_finite())
+        })
+        .map(|angle| (angle, false))
+}
+
+/// A sentence for the stack's notes when the headers show frames turned too
+/// far from the reference frame, which is first in `frames`, to align with
+/// it.
+fn turned_frames_note(
+    frames: &[PreparedFrame],
+    rotator: &HashMap<PathBuf, reference::Orientation>,
+) -> Option<String> {
+    let limit = seiza_stacking::FrameAcceptanceCriteria::default().maximum_rotation_degrees;
+    let (reference, _) = *rotator.get(&frames.first()?.path)?;
+    let turned = frames
+        .iter()
+        .filter_map(|frame| rotator.get(&frame.path))
+        .filter(|(angle, _)| crate::hosted::wrap_half_turn(angle - reference).abs() > limit)
+        .count();
+    (turned > 0).then(|| {
+        format!(
+            "{turned} of {} frames were taken with the rotator more than {limit:.0}\u{b0} from \
+             the reference frame's angle. Frames turned that far cannot be aligned with the \
+             reference frame, so the stack leaves them out",
+            frames.len()
+        )
+    })
+}
+
+fn kind_label(kind: CalibrationKind) -> &'static str {
+    match kind {
+        CalibrationKind::Bias => "bias",
+        CalibrationKind::Dark => "dark",
+        CalibrationKind::DarkFlat => "dark flat",
+        CalibrationKind::Flat => "flat",
+    }
+}
+
+/// What a stack's build reports, turned into progress sentences and the
+/// totals of the finished stack.
+struct Reporter<'a> {
+    progress: &'a mut (dyn FnMut(String) + Send),
+    total: usize,
+    paths: HashMap<i32, PathBuf>,
+    exposures: HashMap<i32, f64>,
+    /// Each frame's latest decision, by its number.
+    decisions: BTreeMap<i32, StackFrameDecision>,
+    notes: Vec<String>,
+    /// How long a frame takes, from the batches so far.
+    frame_time: Option<Duration>,
+    said: Instant,
+}
+
+impl Reporter<'_> {
+    fn note(&mut self, note: &str) {
+        if !self.notes.iter().any(|existing| existing == note) {
+            self.notes.push(note.to_string());
+        }
+    }
+
+    /// Frames in the stack, their exposure time, and the frames left out.
+    fn totals(&self) -> (usize, f64, Vec<RejectedFrame>) {
+        let mut accepted = 0;
+        let mut exposure = 0.0;
+        let mut rejected = Vec::new();
+        for (id, decision) in &self.decisions {
+            if decision.disposition == "rejected" {
+                rejected.push(RejectedFrame {
+                    path: self.paths.get(id).cloned().unwrap_or_default(),
+                    reason: decision.reason.clone().unwrap_or_default(),
+                });
+            } else {
+                accepted += 1;
+                exposure += self.exposures.get(id).copied().unwrap_or(0.0);
+            }
+        }
+        (accepted, exposure, rejected)
+    }
+}
+
+impl ChannelEvents for Reporter<'_> {
+    fn calibration_note(&mut self, note: String) {
+        self.note(&note);
+    }
+
+    fn resume_note(&mut self, note: &str) {
+        self.note(note);
+    }
+
+    fn checkpoint_unusable(&mut self, why: &str) {
+        self.note(&format!("Every frame was stacked again: {why}"));
+    }
+
+    fn frames_restored(&mut self, restored: RestoredFrames) {
+        self.decisions = restored
+            .frames
+            .into_iter()
+            .map(|decision| (decision.image_id, decision))
+            .collect();
+    }
+
+    fn frame(&mut self, decision: StackFrameDecision, _exposure_seconds: f64) {
+        self.decisions.insert(decision.image_id, decision);
+        let done = self.decisions.len();
+        if self.said.elapsed() >= PROGRESS_INTERVAL || done == self.total {
+            self.said = Instant::now();
+            (self.progress)(format!("stacking frame {done} of {}", self.total));
+        }
+    }
+
+    fn snr(&mut self, _: snr::ProgressiveSnr) {}
+
+    fn phase(&mut self, phase: String, final_pass: Option<FinalPassProgress>) {
+        // The final pass reports every frame; one sentence a second is
+        // enough.
+        if final_pass.is_some() && self.said.elapsed() < PROGRESS_INTERVAL {
+            return;
+        }
+        self.said = Instant::now();
+        (self.progress)(phase);
+    }
+
+    fn integrated_fractions(&mut self, _: Vec<f32>) {}
+
+    fn sky_orientation(&mut self, _: StackSkyOrientation) {}
+
+    fn live(&mut self, _: &seiza_stacking::LiveStacker, _: u32, _: bool) {}
+
+    /// Frames for the next batch: about a progress interval's worth, so
+    /// the sentence keeps moving and a stop is noticed soon.
+    fn batch_frames(&self) -> usize {
+        self.frame_time.map_or(1, |frame| {
+            (PROGRESS_INTERVAL.as_secs_f64() / frame.as_secs_f64().max(0.001))
+                .floor()
+                .max(1.0) as usize
+        })
+    }
+
+    fn observe_batch(&mut self, elapsed: Duration, frames: usize) {
+        if frames > 0 {
+            self.frame_time = Some(elapsed / frames as u32);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A mosaic is named for what its panels' names share, and stacks
+    /// each filter's lights of every panel as one target.
+    #[test]
+    fn a_mosaic_is_one_target_made_of_its_panels() {
+        let names =
+            |names: &[&str]| -> Vec<String> { names.iter().map(|name| name.to_string()).collect() };
+        for (panels, name) in [
+            (
+                names(&[
+                    "Heart and Soul Nebula Panel 1",
+                    "Heart and Soul Nebula Panel 2",
+                ]),
+                "Heart and Soul Nebula",
+            ),
+            (names(&["M31 p1", "M31 p2", "M31 p3"]), "M31"),
+            (names(&["Veil-Panel_1", "veil-panel_2"]), "Veil"),
+            (names(&["Sh2-240 p2", "Sh2-240 p7"]), "Sh2-240"),
+            // A name that only ends in the letter is not cut.
+            (names(&["Deep 1", "Deep 2"]), "Deep"),
+            (names(&["M42", "NGC 1977"]), "Mosaic"),
+            (names(&["M42", "M43"]), "Mosaic"),
+            (names(&["IC 1805 Panel 10", "IC 1805 Panel 11"]), "IC 1805"),
+            (names(&["Rosette", "Rosette East"]), "Rosette"),
+            (names(&[]), "Mosaic"),
+        ] {
+            assert_eq!(mosaic_name(&panels), name, "{panels:?}");
+        }
+
+        let channel = |filter: Option<&str>, frames: usize| ChannelSummary {
+            filter: filter.map(str::to_string),
+            frames,
+            exposure_seconds: 60.0 * frames as f64,
+            one_shot_color: false,
+            matched: Some(MatchedLights {
+                bias: frames,
+                dark: frames,
+                dark_flat: 0,
+                flat: frames - 1,
+            }),
+        };
+        let one = TargetSummary {
+            name: "M31 Panel 1".to_string(),
+            channels: vec![channel(Some("Ha"), 4), channel(Some("O3"), 2)],
+        };
+        let two = TargetSummary {
+            name: "M31 Panel 2".to_string(),
+            channels: vec![channel(Some("ha"), 3)],
+        };
+        let mosaic = TargetSummary::of_panels("M31".to_string(), &[&one, &two]);
+        assert_eq!(mosaic.name, "M31");
+        assert_eq!(
+            mosaic
+                .channels
+                .iter()
+                .map(|channel| (
+                    channel.filter.as_deref(),
+                    channel.frames,
+                    channel.exposure_seconds,
+                    channel.matched.map(|matched| matched.flat)
+                ))
+                .collect::<Vec<_>>(),
+            [
+                (Some("Ha"), 7, 420.0, Some(5)),
+                (Some("O3"), 2, 120.0, Some(1))
+            ]
+        );
+
+        let request = Request {
+            panels: names(&["M31 Panel 1", " m31 panel 2 "]),
+            ..Request::default()
+        };
+        assert!(request.is_mosaic());
+        assert_eq!(request.panel_number("M31 PANEL 2"), Some(2));
+        assert_eq!(request.panel_number("M31"), None);
+        assert!(!Request::default().is_mosaic());
+        // A request written before mosaics has no panels.
+        let old: Request =
+            serde_json::from_str(r#"{"inputs":["/frames"],"target":"M42"}"#).unwrap();
+        assert!(old.panels.is_empty());
+    }
+    use crate::test_support::{noise, write_frame_with};
+
+    /// A synthetic star field, the same for every frame.
+    fn stars() -> Vec<(f64, f64, f64)> {
+        let mut seed = 93_u64;
+        let mut random = || {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) as u32
+        };
+        (0..500)
+            .map(|_| {
+                (
+                    f64::from(random() % 640) - 20.0,
+                    f64::from(random() % 480) - 20.0,
+                    2_000.0 + f64::from(random() % 20_000),
+                )
+            })
+            .collect()
+    }
+
+    const SIZE: (usize, usize) = (600, 440);
+
+    /// A light of the star field, moved `shift` pixels, with the camera's
+    /// 500 ADU offset and 200 ADU of dark signal under it.
+    fn light(path: &Path, object: &str, minute: usize, shift: (f64, f64), seed: u64) {
+        light_with(path, object, minute, shift, seed, &[]);
+    }
+
+    /// [`light`] with more header cards.
+    fn light_with(
+        path: &Path,
+        object: &str,
+        minute: usize,
+        shift: (f64, f64),
+        seed: u64,
+        extra: &[&str],
+    ) {
+        let stars = stars();
+        let mut image = vec![0.0_f64; SIZE.0 * SIZE.1];
+        for &(sx, sy, amplitude) in &stars {
+            let (cx, cy) = (sx + shift.0, sy + shift.1);
+            for dy in -5_i32..=5 {
+                for dx in -5_i32..=5 {
+                    let (x, y) = (cx.round() as i32 + dx, cy.round() as i32 + dy);
+                    if x >= 0 && y >= 0 && (x as usize) < SIZE.0 && (y as usize) < SIZE.1 {
+                        let (rx, ry) = (f64::from(x) - cx, f64::from(y) - cy);
+                        image[y as usize * SIZE.0 + x as usize] +=
+                            amplitude * (-(rx * rx + ry * ry) / 4.5).exp();
+                    }
+                }
+            }
+        }
+        let object = format!("OBJECT  = '{object}'");
+        let mut cards = vec![object.as_str()];
+        cards.extend_from_slice(extra);
+        write_frame_with(
+            path,
+            "LIGHT",
+            SIZE,
+            &format!("2026-09-09T04:{minute:02}:00"),
+            &cards,
+            |x, y| 900.0 + image[y * SIZE.0 + x] + 8.0 * noise(x, y, seed),
+        );
+    }
+
+    /// Change a frame's FILTER card from Ha to O3, which is as long.
+    fn make_oiii(path: &Path) {
+        let mut bytes = std::fs::read(path).unwrap();
+        let card = b"FILTER  = 'Ha'";
+        let at = bytes
+            .windows(card.len())
+            .position(|window| window == card)
+            .unwrap();
+        bytes[at..at + card.len()].copy_from_slice(b"FILTER  = 'O3'");
+        std::fs::write(path, bytes).unwrap();
+    }
+
+    fn calibration(folder: &Path) {
+        std::fs::create_dir_all(folder).unwrap();
+        for index in 0..3_u64 {
+            write_frame_with(
+                &folder.join(format!("bias-{index}.fits")),
+                "BIAS",
+                SIZE,
+                &format!("2026-09-08T12:0{index}:00"),
+                &[],
+                |x, y| 500.0 + 4.0 * noise(x, y, 100 + index),
+            );
+            write_frame_with(
+                &folder.join(format!("dark-{index}.fits")),
+                "DARK",
+                SIZE,
+                &format!("2026-09-08T13:0{index}:00"),
+                &[],
+                |x, y| 700.0 + 4.0 * noise(x, y, 200 + index),
+            );
+            write_frame_with(
+                &folder.join(format!("flat-{index}.fits")),
+                "FLAT",
+                SIZE,
+                &format!("2026-09-08T14:0{index}:00"),
+                &[],
+                |x, y| 30_000.0 + 20.0 * noise(x, y, 300 + index),
+            );
+        }
+    }
+
+    #[test]
+    fn frames_at_another_rotator_angle_do_not_supply_the_reference() {
+        let folder = tempfile::tempdir().unwrap();
+        // Two frames at 81°, three near 140°, and one with no rotator.
+        let angles = [
+            Some(81.25),
+            Some(140.6),
+            Some(81.25),
+            Some(140.5),
+            None,
+            Some(140.9),
+        ];
+        let frames: Vec<PreparedFrame> = angles
+            .iter()
+            .enumerate()
+            .map(|(index, angle)| {
+                let path = folder.path().join(format!("light-{index}.fits"));
+                let card = angle.map(|angle| format!("ROTATANG= {angle:20.2}"));
+                let extra: Vec<&str> = card.iter().map(String::as_str).collect();
+                write_frame_with(
+                    &path,
+                    "LIGHT",
+                    (16, 12),
+                    "2026-09-09T04:00:00",
+                    &extra,
+                    |_, _| 900.0,
+                );
+                PreparedFrame {
+                    image_id: index as i32,
+                    target_id: TARGET_ID,
+                    acquired_date: None,
+                    quality_score: None,
+                    source_fingerprint: String::new(),
+                    path,
+                    expected_target: None,
+                    exposure_seconds: 300.0,
+                    read_fingerprint: None,
+                }
+            })
+            .collect();
+        let rotator: HashMap<PathBuf, reference::Orientation> = frames
+            .iter()
+            .filter_map(|frame| Some((frame.path.clone(), rotator_orientation(&frame.path)?)))
+            .collect();
+        assert_eq!(rotator.len(), 5);
+        assert_eq!(rotator[&frames[0].path], (81.25, false));
+
+        let orientations: Vec<_> = frames
+            .iter()
+            .map(|frame| rotator.get(&frame.path).copied())
+            .collect();
+        let (candidates, kept) = reference::orientation_candidates(&orientations, 1.0).unwrap();
+        assert_eq!(candidates, [false, true, false, true, false, true]);
+        assert_eq!(kept, 3);
+
+        // With an 81° frame first, the three frames near 140° are turned too
+        // far. With a 140° frame first, the two at 81° are.
+        let note = turned_frames_note(&frames, &rotator).unwrap();
+        assert!(note.starts_with("3 of 6 frames"), "{note}");
+        let mut reordered = frames.clone();
+        reordered.swap(0, 1);
+        let note = turned_frames_note(&reordered, &rotator).unwrap();
+        assert!(note.starts_with("2 of 6 frames"), "{note}");
+        // Frames at one angle need no note, nor does a reference with no
+        // rotator angle.
+        assert_eq!(turned_frames_note(&reordered[..1], &rotator), None);
+        reordered.swap(0, 4);
+        assert_eq!(turned_frames_note(&reordered, &rotator), None);
+    }
+
+    #[test]
+    fn frames_are_sorted_by_their_headers_into_targets_filters_and_calibration() {
+        let folder = tempfile::tempdir().unwrap();
+        let nested = folder.path().join("night one");
+        std::fs::create_dir_all(&nested).unwrap();
+        light(&nested.join("m42-ha-0.fits"), "M42", 0, (0.0, 0.0), 1);
+        light(&nested.join("m42-ha-1.fits"), "m42 ", 1, (1.0, 0.0), 2);
+        light(&nested.join("m42-o3-0.fits"), "M42", 2, (0.0, 1.0), 3);
+        make_oiii(&nested.join("m42-o3-0.fits"));
+        light(&folder.path().join("m43-0.fits"), "M43", 3, (0.0, 0.0), 4);
+        calibration(&folder.path().join("calibration"));
+        std::fs::write(folder.path().join("broken.fits"), b"not a frame").unwrap();
+        std::fs::write(folder.path().join("notes.txt"), b"not a frame").unwrap();
+        std::fs::create_dir_all(folder.path().join(".hidden")).unwrap();
+        light(
+            &folder.path().join(".hidden/m44.fits"),
+            "M44",
+            4,
+            (0.0, 0.0),
+            5,
+        );
+        // Frames set aside as rejects are not stacked.
+        let rejects = nested.join("LIGHT_REJECT").join("rejected");
+        std::fs::create_dir_all(&rejects).unwrap();
+        light(&rejects.join("m42-ha-9.fits"), "M42", 9, (0.0, 0.0), 6);
+
+        let inputs = [folder.path().to_path_buf()];
+        let scan = scan(&inputs, &Stop::new(), &mut |_, _| {});
+        let targets = scan.targets();
+        assert_eq!(
+            targets
+                .iter()
+                .map(|target| (target.name.as_str(), target.frames()))
+                .collect::<Vec<_>>(),
+            [("M42", 3), ("M43", 1)]
+        );
+        assert_eq!(
+            targets[0]
+                .channels
+                .iter()
+                .map(|channel| (channel.filter.as_deref(), channel.frames))
+                .collect::<Vec<_>>(),
+            [(Some("Ha"), 2), (Some("O3"), 1)]
+        );
+        assert_eq!(targets[0].channels[0].exposure_seconds, 600.0);
+        assert_eq!(
+            scan.calibration_counts(),
+            CalibrationCounts {
+                bias: 3,
+                dark: 3,
+                dark_flat: 0,
+                flat: 3
+            }
+        );
+        assert_eq!(scan.unreadable.len(), 1);
+        assert_eq!(scan.set_aside, 1);
+        assert_eq!(scan.frames_in(0), (4, 9));
+        // Each frame counts for the input it was found in, and for the
+        // first when two inputs have it.
+        let apart = [
+            nested.clone(),
+            folder.path().join("calibration"),
+            folder.path().to_path_buf(),
+        ];
+        let apart = super::scan(&apart, &Stop::new(), &mut |_, _| {});
+        assert_eq!(
+            [apart.frames_in(0), apart.frames_in(1), apart.frames_in(2)],
+            [(3, 0), (0, 9), (1, 0)]
+        );
+        // Which lights the calibration frames match is known before a run.
+        // The flats are Ha, so no O3 light has one.
+        let mut matched = scan.targets();
+        {
+            let _settings = crate::test_support::POLICY_LOCK
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            scan.match_calibration(&mut matched).unwrap();
+        }
+        assert_eq!(
+            matched[0]
+                .channels
+                .iter()
+                .map(|channel| channel.matched.unwrap())
+                .map(|matched| (matched.bias, matched.dark, matched.flat))
+                .collect::<Vec<_>>(),
+            [(2, 2, 2), (1, 1, 0)]
+        );
+        // A folder of rejects a person chose is read.
+        let chosen = super::scan(&[nested.join("LIGHT_REJECT")], &Stop::new(), &mut |_, _| {});
+        assert_eq!((chosen.lights.len(), chosen.set_aside), (1, 0));
+
+        // Two targets: the request says which.
+        let unnamed = scan.target_of(&Request::default()).unwrap_err();
+        assert!(unnamed.contains("M42, M43"), "{unnamed}");
+        let named = Request {
+            target: Some("m43".into()),
+            ..Request::default()
+        };
+        assert_eq!(scan.target_of(&named).unwrap().name, "M43");
+    }
+
+    #[test]
+    fn a_color_cameras_lights_make_one_color_stack() {
+        // Matching reads the process-wide calibration settings, which other
+        // tests change for a moment.
+        let _settings = crate::test_support::POLICY_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let folder = tempfile::tempdir().unwrap();
+        let lights = folder.path().join("lights");
+        std::fs::create_dir_all(&lights).unwrap();
+        for index in 0..4 {
+            light_with(
+                &lights.join(format!("osc-{index}.fits")),
+                "M31",
+                index,
+                (index as f64 * 2.0, index as f64),
+                40 + index as u64,
+                &["BAYERPAT= 'RGGB'"],
+            );
+        }
+        let workspace = Workspace::at(folder.path().join("picture.stacking"));
+        let request = Request {
+            inputs: vec![lights],
+            ..Request::default()
+        };
+        let outcome = workspace
+            .run(&request, RunOptions::default(), &Stop::new(), &mut |_| {})
+            .unwrap();
+        assert!(outcome.failed.is_empty(), "{:?}", outcome.failed);
+        assert_eq!(outcome.channels.len(), 1, "{outcome:#?}");
+        let stack = &outcome.channels[0];
+        assert_eq!((stack.frames, stack.accepted), (4, 4), "{stack:#?}");
+        // The stack has a plane for each color, which Studio splits into
+        // channels when it opens the picture.
+        let header = seiza_image_io::read_header(&stack.path).unwrap();
+        let planes = header
+            .cards
+            .iter()
+            .find(|(name, _)| name == "NAXIS3")
+            .and_then(|(_, value)| value.as_i64());
+        assert_eq!(planes, Some(3));
+    }
+
+    /// Four targets that are the panels of one field are stacked onto one
+    /// canvas, which is larger than any panel.
+    #[test]
+    fn a_workspace_stacks_the_panels_of_a_mosaic_onto_one_canvas() {
+        let _settings = crate::test_support::POLICY_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let folder = tempfile::tempdir().unwrap();
+        let lights = folder.path().join("lights");
+        std::fs::create_dir_all(&lights).unwrap();
+        // One star field of 1160 by 850 pixels, and four panels of 600 by
+        // 440 that overlap by 50 and 40 pixels.
+        let (width, height) = (600_usize, 440_usize);
+        let mut seed = 93_u64;
+        let mut random = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (seed >> 32) as u32
+        };
+        let stars: Vec<(i32, i32, f64)> = (0..1700)
+            .map(|_| {
+                (
+                    (random() % 1160) as i32,
+                    (random() % 850) as i32,
+                    800.0 + f64::from(random() % 5000),
+                )
+            })
+            .collect();
+        for panel in 0..4_usize {
+            for repeat in 0..2_usize {
+                let (left, top) = ((panel % 2) * 550 + repeat, (panel / 2) * 400 + repeat);
+                let mut image = vec![0.0_f64; width * height];
+                for &(sx, sy, amplitude) in &stars {
+                    for dy in -5_i32..=5 {
+                        for dx in -5_i32..=5 {
+                            let (x, y) = (sx + dx - left as i32, sy + dy - top as i32);
+                            if x >= 0 && y >= 0 && x < width as i32 && y < height as i32 {
+                                image[y as usize * width + x as usize] +=
+                                    amplitude * (-f64::from(dx * dx + dy * dy) / 4.5).exp();
+                            }
+                        }
+                    }
+                }
+                let object = format!("OBJECT  = 'Field Panel {}'", panel + 1);
+                write_frame_with(
+                    &lights.join(format!("panel-{panel}-{repeat}.fits")),
+                    "LIGHT",
+                    (width, height),
+                    &format!("2026-09-09T04:{:02}:00", panel * 2 + repeat),
+                    &[object.as_str()],
+                    |x, y| {
+                        900.0
+                            + image[y * width + x]
+                            + 8.0 * noise(x, y, (panel * 2 + repeat) as u64)
+                    },
+                );
+            }
+        }
+
+        let workspace = Workspace::at(folder.path().join("picture.stacking"));
+        let panels: Vec<String> = (1..=4)
+            .map(|panel| format!("Field Panel {panel}"))
+            .collect();
+        let request = Request {
+            inputs: vec![lights.clone()],
+            panels: panels.clone(),
+            ..Request::default()
+        };
+        let scan = scan(&request.inputs, &Stop::new(), &mut |_, _| {});
+        assert_eq!(scan.targets().len(), 4);
+        let target = scan.target_of(&request).unwrap();
+        assert_eq!((target.name.as_str(), target.frames()), ("Field", 8));
+        // One panel is no mosaic, and a panel the folders lack is reported.
+        let one = Request {
+            panels: panels[..1].to_vec(),
+            ..request.clone()
+        };
+        assert!(scan.target_of(&one).unwrap_err().contains("at least two"));
+        let absent = Request {
+            panels: vec![panels[0].clone(), "Field Panel 9".to_string()],
+            ..request.clone()
+        };
+        assert!(scan
+            .target_of(&absent)
+            .unwrap_err()
+            .contains("Field Panel 9"));
+        let twice = Request {
+            panels: vec![panels[0].clone(), panels[0].to_lowercase()],
+            ..request.clone()
+        };
+        assert!(scan.target_of(&twice).unwrap_err().contains("listed twice"));
+
+        let run = || workspace.run(&request, RunOptions::default(), &Stop::new(), &mut |_| {});
+        let first = run().unwrap();
+        assert_eq!(first.target, "Field");
+        assert!(first.failed.is_empty(), "{:?}", first.failed);
+        let stack = &first.channels[0];
+        assert_eq!(
+            (stack.frames, stack.accepted, stack.built),
+            (8, 8, true),
+            "{stack:#?}"
+        );
+        assert_eq!(stack.path, workspace.stacks().join("Field_Ha.fits"));
+        let canvas = crate::image_io::open_linear_frame(&stack.path).unwrap();
+        assert!(
+            canvas.image.width > 1000 && canvas.image.height > 750,
+            "the canvas is {} by {}",
+            canvas.image.width,
+            canvas.image.height
+        );
+        // A second run finds the stack built from the same frames.
+        let second = run().unwrap();
+        assert!(!second.channels[0].built, "{:#?}", second.channels[0]);
+    }
+
+    #[test]
+    fn a_workspace_stacks_each_filter_and_a_later_run_adds_only_what_is_new() {
+        // Matching reads the process-wide calibration settings, which other
+        // tests change for a moment.
+        let _settings = crate::test_support::POLICY_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let folder = tempfile::tempdir().unwrap();
+        let lights = folder.path().join("lights");
+        std::fs::create_dir_all(&lights).unwrap();
+        for index in 0..4 {
+            light(
+                &lights.join(format!("ha-{index}.fits")),
+                "M42",
+                index,
+                (index as f64 * 1.5, index as f64),
+                10 + index as u64,
+            );
+        }
+        for index in 0..3 {
+            let path = lights.join(format!("o3-{index}.fits"));
+            light(
+                &path,
+                "M42",
+                10 + index,
+                (index as f64, index as f64 * 2.0),
+                20 + index as u64,
+            );
+            make_oiii(&path);
+        }
+        calibration(&folder.path().join("calibration"));
+
+        let workspace = Workspace::at(folder.path().join("picture.stacking"));
+        let request = Request {
+            inputs: vec![lights.clone(), folder.path().join("calibration")],
+            ..Request::default()
+        };
+        let mut said = Vec::new();
+        let run = |said: &mut Vec<Progress>| {
+            workspace.run(
+                &request,
+                RunOptions::default(),
+                &Stop::new(),
+                &mut |report| said.push(report),
+            )
+        };
+        let first = run(&mut said).unwrap();
+        assert_eq!(first.target, "M42");
+        assert!(first.failed.is_empty(), "{:?}", first.failed);
+        assert_eq!(
+            first
+                .channels
+                .iter()
+                .map(|channel| (
+                    channel.filter.as_deref(),
+                    channel.frames,
+                    channel.accepted,
+                    channel.built
+                ))
+                .collect::<Vec<_>>(),
+            [(Some("Ha"), 4, 4, true), (Some("O3"), 3, 3, true)],
+            "{first:#?}"
+        );
+        let ha = &first.channels[0];
+        assert_eq!(ha.path, workspace.stacks().join("M42_Ha.fits"));
+        assert_eq!(ha.exposure_seconds, 1200.0);
+        // The darks, the bias frames and the flats were matched and built
+        // into masters. The flats are Ha, so the O3 lights have none.
+        assert!(ha.calibration.dark_master.is_some(), "{:?}", ha.calibration);
+        assert!(ha.calibration.flat_master.is_some(), "{:?}", ha.calibration);
+        let o3 = &first.channels[1];
+        assert!(o3.calibration.dark_master.is_some(), "{:?}", o3.calibration);
+        assert!(o3.calibration.flat_master.is_none(), "{:?}", o3.calibration);
+        // PSF Studio reads each stack's channel from the file.
+        for (channel, role) in first.channels.iter().zip([
+            psf_studio_core::color::StackColorRole::Ha,
+            psf_studio_core::color::StackColorRole::Oiii,
+        ]) {
+            assert_eq!(
+                psf_studio_core::prepare::channel_of_file(&channel.path).unwrap(),
+                role
+            );
+            let stack = crate::image_io::open_linear_frame(&channel.path).unwrap();
+            assert_eq!(
+                (stack.image.width, stack.image.height),
+                SIZE,
+                "{}",
+                channel.path.display()
+            );
+        }
+        // The run reports the filters it stacks before it stacks them,
+        // the work on each, and how each ended.
+        let planned = said.iter().position(|report| {
+            matches!(report, Progress::Filters(filters)
+                if filters.iter().map(|filter| (filter.filter.as_str(), filter.frames)).collect::<Vec<_>>()
+                    == [("Ha", 4), ("O3", 3)])
+        });
+        let worked = said
+            .iter()
+            .position(|report| matches!(report, Progress::Filter { filter, .. } if filter == "Ha"));
+        let ended = |filter: &str, result: FilterResult| {
+            said.iter().position(|report| {
+                *report
+                    == Progress::Ended {
+                        filter: filter.to_string(),
+                        result: result.clone(),
+                    }
+            })
+        };
+        let ha_ended = ended(
+            "Ha",
+            FilterResult::Built {
+                accepted: 4,
+                frames: 4,
+            },
+        );
+        assert!(
+            planned.is_some() && planned < worked && worked < ha_ended,
+            "{said:?}"
+        );
+        assert!(
+            said.iter()
+                .filter_map(Progress::sentence)
+                .any(|line| line.starts_with("Ha: stacking frame ")),
+            "{said:?}"
+        );
+        assert_eq!(workspace.request().as_ref(), Some(&request));
+
+        // The run records what it stacked and the files it read, so a
+        // later look at the folders can tell whether they changed.
+        assert_eq!(first.request, request);
+        assert!(first.finished_at > 0);
+        assert_eq!(first.inputs.files, 16);
+        assert_eq!(inputs_seen(&request.inputs, &Stop::new()), first.inputs);
+
+        // Nothing changed: nothing is built.
+        let written = |path: &Path| std::fs::metadata(path).unwrap().modified().unwrap();
+        let before = (written(&ha.path), written(&o3.path));
+        said.clear();
+        let second = run(&mut said).unwrap();
+        assert!(!second.changed(), "{second:#?}");
+        assert!(
+            said.contains(&Progress::Ended {
+                filter: "O3".to_string(),
+                result: FilterResult::UpToDate {
+                    accepted: 3,
+                    frames: 3
+                },
+            }),
+            "{said:?}"
+        );
+        assert_eq!(second.channels[0].accepted, 4);
+        assert_eq!(before, (written(&ha.path), written(&o3.path)));
+
+        // Asked to stack everything again, a run builds every stack.
+        let fresh = RunOptions {
+            fresh: true,
+            ..RunOptions::default()
+        };
+        let again = workspace
+            .run(&request, fresh, &Stop::new(), &mut |_| {})
+            .unwrap();
+        assert!(
+            again.channels.iter().all(|channel| channel.built),
+            "{again:#?}"
+        );
+        assert_eq!(again.channels[0].accepted, 4);
+        let before = (written(&ha.path), written(&o3.path));
+
+        // A new Ha light: the folders are seen to have changed, the Ha
+        // stack takes the light in, from its checkpoint, and the O3 stack
+        // is left as it is.
+        light(&lights.join("ha-4.fits"), "M42", 30, (2.0, 3.0), 40);
+        let now = inputs_seen(&request.inputs, &Stop::new());
+        assert_ne!(now, first.inputs);
+        assert_eq!(now.files, 17);
+        let third = run(&mut said).unwrap();
+        assert_eq!(
+            third
+                .channels
+                .iter()
+                .map(|channel| (channel.accepted, channel.built))
+                .collect::<Vec<_>>(),
+            [(5, true), (3, false)],
+            "{third:#?}"
+        );
+        assert!(
+            !third.channels[0]
+                .notes
+                .iter()
+                .any(|note| note.contains("stacked again")),
+            "{:?}",
+            third.channels[0].notes
+        );
+        assert_eq!(before.1, written(&o3.path));
+
+        // A filter the request leaves out has no stack, and a request that
+        // leaves every filter out stacks nothing.
+        let without_o3 = Request {
+            leave_out: vec!["o3".into()],
+            ..request.clone()
+        };
+        let left = workspace
+            .run(
+                &without_o3,
+                RunOptions::default(),
+                &Stop::new(),
+                &mut |_| {},
+            )
+            .unwrap();
+        assert_eq!(left.channels.len(), 1, "{left:#?}");
+        assert!(!o3.path.exists());
+        // The run built nothing and removed a stack, so a picture made
+        // from the stacks is prepared again.
+        assert!(!left.channels[0].built);
+        assert_eq!(left.removed, ["M42_O3.fits"]);
+        assert!(left.changed());
+        let without_any = Request {
+            leave_out: vec!["Ha".into(), "O3".into()],
+            ..request.clone()
+        };
+        let refused = workspace
+            .run(
+                &without_any,
+                RunOptions::default(),
+                &Stop::new(),
+                &mut |_| {},
+            )
+            .unwrap_err();
+        assert!(refused.contains("left out"), "{refused}");
+
+        // A folder that is not on this computer stops the run before it
+        // changes a stack, and the request a person saves is the one the
+        // workspace has.
+        let elsewhere = Request {
+            inputs: vec![lights.clone(), folder.path().join("another computer")],
+            ..request.clone()
+        };
+        let missing = workspace
+            .run(&elsewhere, RunOptions::default(), &Stop::new(), &mut |_| {})
+            .unwrap_err();
+        assert!(missing.contains("not on this computer"), "{missing}");
+        assert_eq!(
+            inputs_seen(&elsewhere.inputs, &Stop::new()).missing,
+            elsewhere.inputs[1..]
+        );
+        assert!(ha.path.exists());
+        workspace.save_request(&request).unwrap();
+        assert_eq!(workspace.request().as_ref(), Some(&request));
+
+        // The O3 lights are gone: so is their stack.
+        for index in 0..3 {
+            std::fs::remove_file(lights.join(format!("o3-{index}.fits"))).unwrap();
+        }
+        let fourth = run(&mut said).unwrap();
+        assert_eq!(fourth.channels.len(), 1);
+        assert!(!o3.path.exists());
+        assert!(!fourth.changed());
+    }
+}

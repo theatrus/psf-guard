@@ -172,6 +172,8 @@ impl Studio {
             self.readout().hash(&mut mark);
         }
         self.status_line().hash(&mut mark);
+        self.stacking_mark().hash(&mut mark);
+        self.server_stacks_mark().hash(&mut mark);
         mark.finish()
     }
 
@@ -599,11 +601,7 @@ impl Studio {
                         .child(if busy.is_empty() {
                             "Opening the picture…".to_string()
                         } else {
-                            format!(
-                                "Opening the picture: {}. The canvas shows each result when it \
-                                 is ready.",
-                                busy.join(", ")
-                            )
+                            format!("Opening the picture: {}", busy.join(", "))
                         }),
                 )
                 .into_any_element(),

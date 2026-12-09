@@ -211,20 +211,7 @@ pub fn overlaps(left: &Path, right: &Path) -> bool {
     left.starts_with(&right) || right.starts_with(&left)
 }
 
-pub fn normalized(path: &Path) -> PathBuf {
-    let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    let mut clean = PathBuf::new();
-    for component in absolute.components() {
-        match component {
-            std::path::Component::CurDir => {}
-            std::path::Component::ParentDir => {
-                clean.pop();
-            }
-            other => clean.push(other),
-        }
-    }
-    clean
-}
+pub use psf_stacking::hosted::normalized;
 
 /// Whether `path` is one of the protected folders or holds one.
 fn holds_protected(path: &Path, protected: &[PathBuf]) -> bool {

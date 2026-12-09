@@ -12,7 +12,7 @@ This crate follows the planner of the Target Scheduler plugin
 under the **Mozilla Public License 2.0**, like Target Scheduler, file by file:
 see [`LICENSE`](./LICENSE) and the notice at the top of each file. MPL-2.0 is a
 file-level licence. The rest of PSF Guard stays Apache-2.0 and is unaffected,
-as for the vendored schema in `src/ts_schema`.
+as for the vendored schema in `crates/psf-stacking/src/ts_schema`.
 
 ## Fidelity
 

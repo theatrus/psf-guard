@@ -1916,32 +1916,10 @@ impl Studio {
                     Self::button("Add input from a file…", "inputs-add-file", false)
                         .tooltip(super::top_bar::tip(
                             "Add input from a file",
-                            "Adds a stack file to the picture as a new input. Its channel is read from the file's FILTER header or its name, such as M42_Ha.fits. The picture is prepared again with it, and keeps its layers and steps. A file with the word stars in its name, such as M42_Ha_stars.fits, is added as the stars of its input.",
+                            "Adds a stack of a new channel as an input. Any other file goes to Stack files in Picture setup, where you choose what it holds: a stack, stars only, or a comet stack.",
                         ))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.pick_input_file(AddedFile::Stack, cx);
-                            cx.stop_propagation();
-                        })),
-                )
-                .child(
-                    Self::button("Add stars from a file…", "inputs-add-stars-file", false)
-                        .tooltip(super::top_bar::tip(
-                            "Add stars from a file",
-                            "Adds stars you removed in another program, such as StarXTerminator or StarNet, as the stars of one of the picture's inputs. The file must be the size of that input's stack. Its channel is read from the FILTER header or the name, such as M42_Ha_stars.fits. The stars are listed under Stars and lines and get a layer, and Star stretch and Star reduction work on them as on stars a star removal took out.",
-                        ))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.pick_input_file(AddedFile::Stars, cx);
-                            cx.stop_propagation();
-                        })),
-                )
-                .child(
-                    Self::button("Add comet stack from a file…", "inputs-add-comet-file", false)
-                        .tooltip(super::top_bar::tip(
-                            "Add comet stack from a file",
-                            "Adds a stack made on a comet, such as one from PixInsight's CometAlignment, to the picture. The picture must have the stack of the same channel made on the stars from the same frames: the comet stack is placed by it. Its channel is read from the FILTER header or the name, such as C2025_R_comet.fits. When the file's headers do not say where the comet is, its nucleus is found in its pixels, and the comets of different channels are lined up on it. The stacks made on the comet are listed as R comet, G comet and so on. When they are ready, choose Comet over its stars under Recipe in Setup to make the comet's layers.",
-                        ))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.pick_input_file(AddedFile::Comet, cx);
+                            this.pick_picture_files(cx);
                             cx.stop_propagation();
                         })),
                 ),
@@ -2153,35 +2131,117 @@ impl Studio {
             .children(self.menu_picks(&step_menu, steps))
     }
 
-    /// Asks for a stack file, then adds it to the picture as `kind`
-    /// ([`Self::add_input_file`]).
-    fn pick_input_file(&mut self, kind: AddedFile, cx: &mut Context<Self>) {
-        let picked = cx.prompt_for_paths(gpui::PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(
-                match kind {
-                    AddedFile::Stack => "Add input",
-                    AddedFile::Stars => "Add stars",
-                    AddedFile::Comet => "Add comet stack",
+    /// Gives the open picture what a stack file of `channels` needs before
+    /// the picture is prepared with it. A stack is a new input with a
+    /// stretch. Stars need the input they are the stars of, and a stack
+    /// made on a comet the input of its channel made on the stars; the run
+    /// that prepares the picture gives each an input. Returns why the file
+    /// cannot be added, when it cannot.
+    pub(super) fn take_file_channels(
+        &mut self,
+        channels: &[String],
+        holds: super::open::Holds,
+    ) -> Result<(), String> {
+        let known = self.document.channels();
+        if holds == super::open::Holds::Stars {
+            for channel in channels {
+                let label = self.document.input_label(channel);
+                if !known.contains(channel) {
+                    return Err(format!("Not added: these are the stars of {label}, and the picture has no {label} input. Add the {label} stack first."));
                 }
-                .into(),
-            ),
-        });
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(files))) = picked.await else {
-                return;
+                if known.contains(&crate::studio_model::stars_channel(channel)) {
+                    return Err(format!(
+                        "Not added: the picture already has stars of {label}"
+                    ));
+                }
+            }
+        } else if holds == super::open::Holds::Comet {
+            // The stacks made on the comet are the second set, which the
+            // run gives inputs; each is placed by its channel's first.
+            for channel in channels {
+                let label = self.document.input_label(channel);
+                if !known.contains(channel) {
+                    return Err(format!("Not added: this is the stack of {label} made on the comet, and is placed by the {label} stack made on the stars from the same frames. Add that stack first."));
+                }
+                let second = crate::studio_model::numbered(channel, 2);
+                if known.contains(&second) {
+                    return Err(format!(
+                        "Not added: the picture already has a second {label} stack, {}",
+                        self.document.input_label(&second)
+                    ));
+                }
+            }
+        } else {
+            let Some(channel) = channels.first() else {
+                return Ok(());
             };
-            let _ = this.update(cx, |this, cx| {
-                if let Some(file) = files.into_iter().next() {
-                    this.add_input_file(file, kind);
-                    this.refresh_canvas();
+            if known.contains(channel) {
+                return Err(format!(
+                    "Not added: the picture already has a {} input",
+                    self.document.input_label(channel)
+                ));
+            }
+            let source = StepRecord::new(StepKind::Operation {
+                operation: crate::studio_model::flow_operations::CHANNEL_STACK.to_string(),
+                accepts: crate::image_steps::Accepts::Linear,
+                settings: serde_json::json!({}),
+            })
+            .for_band(channel);
+            if let Err(why) = self
+                .document
+                .insert_step(StageKind::Sources, usize::MAX, source)
+            {
+                return Err(format!("Not added: {why}"));
+            }
+            self.add_input_stretch(channel);
+            self.selected = Row::Input(channel.clone());
+        }
+        Ok(())
+    }
+
+    /// Adds stack files to the open picture. One file that needs no choice
+    /// is added at once ([`Self::add_input_file`]): a stack of a channel
+    /// the picture does not have, a file named for its stars, or a stack
+    /// whose headers record its comet. Any other file goes on Setup's list
+    /// of stack files, where a person chooses its channel and what it
+    /// holds, and Setup opens.
+    pub(super) fn add_input_files(&mut self, files: Vec<std::path::PathBuf>) {
+        use psf_studio_core::prepare::{channel_of_file, picture_files};
+        let Some(store) = self.store_path().map(std::path::Path::to_path_buf) else {
+            self.say("Not added: no picture is open");
+            return;
+        };
+        let folder = psf_studio_core::tools::host::sources_folder(&store);
+        if picture_files(&folder).is_none() {
+            self.say("Not added: this picture's stacks come from a PSF Guard server. Add the stack to the target's build in PSF Guard, then open the target again.");
+            return;
+        }
+        if let [file] = files.as_slice() {
+            let kind = match super::open::Holds::shown_by(file) {
+                Some(super::open::Holds::Stars) => Some(AddedFile::Stars),
+                Some(super::open::Holds::Comet) => Some(AddedFile::Comet),
+                _ => {
+                    let known = self.document.channels();
+                    channel_of_file(file)
+                        .ok()
+                        .and_then(|role| psf_studio_core::color::role_name(role).ok())
+                        .is_some_and(|channel| !known.contains(&channel))
+                        .then_some(AddedFile::Stack)
                 }
-                cx.notify();
-            });
-        })
-        .detach();
+            };
+            if let Some(kind) = kind {
+                self.add_input_file(file.clone(), kind);
+                return;
+            }
+        }
+        let count = files.len();
+        self.add_picture_files(files);
+        self.open_setup();
+        self.say(if count == 1 {
+            "Added to Stack files in Picture setup. Choose what the file holds there, then click Prepare the picture again."
+        } else {
+            "Added to Stack files in Picture setup. Choose what each file holds there, then click Prepare the picture again."
+        });
     }
 
     /// Adds the stack `file` to the open picture as a new input: its
@@ -2272,67 +2332,16 @@ impl Studio {
             self.say("Not added: the file's filter is not one a picture takes");
             return false;
         };
-        let known = self.document.channels();
-        if stars {
-            for channel in &channels {
-                let label = self.document.input_label(channel);
-                if !known.contains(channel) {
-                    self.say(&format!(
-                        "Not added: these are the stars of {label}, and the picture has no {label} input. Add the {label} stack first."
-                    ));
-                    return false;
-                }
-                if known.contains(&crate::studio_model::stars_channel(channel)) {
-                    self.say(&format!(
-                        "Not added: the picture already has stars of {label}"
-                    ));
-                    return false;
-                }
-            }
+        let holds = if stars {
+            super::open::Holds::Stars
         } else if comet {
-            // The stacks made on the comet are the second set, which the
-            // run gives inputs; each is placed by its channel's first.
-            for channel in &channels {
-                let label = self.document.input_label(channel);
-                if !known.contains(channel) {
-                    self.say(&format!(
-                        "Not added: this is the stack of {label} made on the comet, and is placed by the {label} stack made on the stars from the same frames. Add that stack first."
-                    ));
-                    return false;
-                }
-                let second = crate::studio_model::numbered(channel, 2);
-                if known.contains(&second) {
-                    self.say(&format!(
-                        "Not added: the picture already has a second {label} stack, {}",
-                        self.document.input_label(&second)
-                    ));
-                    return false;
-                }
-            }
+            super::open::Holds::Comet
         } else {
-            let channel = &channels[0];
-            if known.contains(channel) {
-                self.say(&format!(
-                    "Not added: the picture already has a {} input",
-                    self.document.input_label(channel)
-                ));
-                return false;
-            }
-            let source = StepRecord::new(StepKind::Operation {
-                operation: crate::studio_model::flow_operations::CHANNEL_STACK.to_string(),
-                accepts: crate::image_steps::Accepts::Linear,
-                settings: serde_json::json!({}),
-            })
-            .for_band(channel);
-            if let Err(why) = self
-                .document
-                .insert_step(StageKind::Sources, usize::MAX, source)
-            {
-                self.say(&format!("Not added: {why}"));
-                return false;
-            }
-            self.add_input_stretch(channel);
-            self.selected = Row::Input(channel.clone());
+            super::open::Holds::Stack
+        };
+        if let Err(why) = self.take_file_channels(&channels, holds) {
+            self.say(&why);
+            return false;
         }
         // The run reads the document from its file.
         if let Err(why) = self.save_document_now() {
@@ -2355,7 +2364,9 @@ impl Studio {
             .file_stem()
             .map(|stem| stem.to_string_lossy().into_owned())
             .unwrap_or_default();
-        self.prepare_files_here(&name, files, splits, marked)
+        // A file opened as a channel a person chose stays that channel.
+        let roles = psf_studio_core::prepare::picture_roles(&folder);
+        self.prepare_files_here(&name, files, splits, marked, roles)
     }
 
     /// Gives the input `channel` the adjustment `name` after its last

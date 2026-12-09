@@ -409,6 +409,192 @@ pub(super) fn opens_as_it_is(
         && document.is_file()
 }
 
+/// How one of a picture's stacks stands against the server's list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum StackState {
+    /// The server has not answered yet, or could not be asked.
+    Unknown,
+    /// The picture has the server's current build of the stack.
+    Current,
+    /// The server has built the stack again since the picture got it.
+    BuiltAgain,
+    /// The server no longer lists the stack.
+    Gone,
+    /// The server lists a stack the picture does not have.
+    New,
+}
+
+/// One stack in Setup's list of a server picture's stacks.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct StackLine {
+    pub filter: String,
+    /// WBPP made the stack; PSF Guard read it in.
+    pub wbpp: bool,
+    pub frames: u64,
+    pub exposure_seconds: Option<f64>,
+    pub state: StackState,
+}
+
+impl StackLine {
+    fn of(stack: &ListedStack, state: StackState) -> Self {
+        Self {
+            filter: stack.filter.clone(),
+            wbpp: made_by_wbpp(&stack.record),
+            frames: stack.record["accepted_frames"].as_u64().unwrap_or(0),
+            exposure_seconds: stack.record["total_exposure_seconds"]
+                .as_f64()
+                .filter(|seconds| seconds.is_finite() && *seconds > 0.0),
+            state,
+        }
+    }
+}
+
+/// A server picture's stacks compared with the server's list now.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct ServerStacks {
+    /// Whether the picture is opened from the stacks WBPP made.
+    pub wbpp: bool,
+    /// Whether the target has stacks PSF Guard made and stacks WBPP made,
+    /// so the picture can be opened from either.
+    pub two_makers: bool,
+    /// The picture's stacks in its order, then the stacks only the server
+    /// has.
+    pub lines: Vec<StackLine>,
+    /// A stack built again is registered to another frame or has another
+    /// size, so masks, heals and the crop may fall in the wrong place.
+    pub reframed: bool,
+    /// The picture is prepared from the server's current stacks: an
+    /// update would download nothing and prepare nothing.
+    pub current: bool,
+}
+
+/// The stacks a sources folder lists, as the server sent them.
+fn kept_listed(folder: &Path) -> Vec<ListedStack> {
+    std::fs::read_to_string(folder.join(SOURCES_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Vec<Value>>(&text).ok())
+        .map(|records| {
+            records
+                .iter()
+                .filter_map(|record| ListedStack::read(record).ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The stacks the picture at `store` was opened from, before the server
+/// has been asked how they stand. Empty for a picture no server sent.
+pub(super) fn kept_stack_lines(store: &Path) -> Vec<StackLine> {
+    kept_listed(&store.with_extension("sources"))
+        .iter()
+        .map(|stack| StackLine::of(stack, StackState::Unknown))
+        .collect()
+}
+
+/// Whether the picture at `store` is opened from the stacks WBPP made.
+pub(super) fn opened_from_wbpp(store: &Path) -> bool {
+    kept_from_wbpp(&store.with_extension("sources"))
+}
+
+/// Whether two builds of a stack differ in the frame they are registered
+/// to or in their size. A frame or a size that either build does not
+/// record is taken as the same.
+fn reframed(old: &Value, new: &Value) -> bool {
+    let differs = |old: &Value, new: &Value| match (old.as_i64(), new.as_i64()) {
+        (Some(old), Some(new)) => old != new,
+        _ => false,
+    };
+    differs(&old["reference_image_id"], &new["reference_image_id"])
+        || ["output_width", "output_height"]
+            .iter()
+            .any(|side| differs(&old["sky_orientation"][side], &new["sky_orientation"][side]))
+}
+
+/// Compares the stacks the picture at `store` was opened from with the
+/// stacks `catalog`, the project's list of color stacks, has for `target`
+/// now: the stacks opening the picture again would give it, from the
+/// maker it was opened from.
+pub(super) fn server_stacks(
+    catalog: &Value,
+    target: i32,
+    store: &Path,
+    document: &Path,
+) -> Result<ServerStacks, String> {
+    let folder = store.with_extension("sources");
+    let wbpp = kept_from_wbpp(&folder);
+    let (_, mut now) = stacks_of_target(catalog, target, wbpp, &kept_stacks(&folder))?;
+    let (comets, _) = comet_stacks_of_target(catalog, target, &now)?;
+    now.extend(comets);
+    let kept = kept_listed(&folder);
+
+    // Each kept stack's build on the server now: the same job and group,
+    // or else the stack that has its place among its channel's stacks.
+    let place = |stacks: &[ListedStack], at: usize| {
+        stacks[..at]
+            .iter()
+            .filter(|before| before.role == stacks[at].role)
+            .count()
+    };
+    let mut taken = vec![false; now.len()];
+    let mut pairs: Vec<Option<usize>> = kept
+        .iter()
+        .map(|old| {
+            let at = now
+                .iter()
+                .position(|new| new.job == old.job && new.group == old.group)?;
+            taken[at] = true;
+            Some(at)
+        })
+        .collect();
+    for (at, old) in kept.iter().enumerate() {
+        if pairs[at].is_some() {
+            continue;
+        }
+        pairs[at] = (0..now.len()).find(|&new| {
+            !taken[new] && now[new].role == old.role && place(&now, new) == place(&kept, at)
+        });
+        if let Some(new) = pairs[at] {
+            taken[new] = true;
+        }
+    }
+
+    let mut lines = Vec::new();
+    let mut any_reframed = false;
+    for (old, pair) in kept.iter().zip(&pairs) {
+        let state = match pair {
+            Some(new) if now[*new].identity() == old.identity() => StackState::Current,
+            Some(new) => {
+                any_reframed |= reframed(&old.record, &now[*new].record);
+                StackState::BuiltAgain
+            }
+            None => StackState::Gone,
+        };
+        lines.push(StackLine::of(old, state));
+    }
+    lines.extend(
+        now.iter()
+            .zip(&taken)
+            .filter(|(_, taken)| !**taken)
+            .map(|(new, _)| StackLine::of(new, StackState::New)),
+    );
+
+    let candidates = catalog["targets"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|listed| listed["target_id"].as_i64() == Some(i64::from(target)))
+        .and_then(|listed| listed["source_candidates"].as_array())
+        .cloned()
+        .unwrap_or_default();
+    Ok(ServerStacks {
+        wbpp,
+        two_makers: candidates.iter().any(made_by_wbpp) && !candidates.iter().all(made_by_wbpp),
+        current: opens_as_it_is(&prepared_identities(&folder, store), &now, store, document),
+        reframed: any_reframed,
+        lines,
+    })
+}
+
 /// What opening a target needs to know.
 pub(super) struct TargetOpen {
     pub address: String,
@@ -806,6 +992,113 @@ mod tests {
         assert_eq!(name, "Heart and Soul mosaic");
         assert_eq!(stacks.len(), 2);
         assert_eq!(stacks[0].reference_image, None);
+    }
+
+    /// Setup compares a picture's stacks with the server's list: a stack
+    /// built again, a stack the server added, and a stack it dropped.
+    #[test]
+    fn a_pictures_stacks_are_compared_with_the_servers_list() {
+        let pictures = tempfile::tempdir().unwrap();
+        let store = pictures.path().join("M27.pgtiles");
+        let document = pictures.path().join("M27.json");
+        let folder = store.with_extension("sources");
+        std::fs::create_dir_all(&folder).unwrap();
+        let keep = |catalog: &Value| {
+            let (_, stacks) = stacks_of_target(catalog, 7, false, &[]).unwrap();
+            let records: Vec<&Value> = stacks.iter().map(|stack| &stack.record).collect();
+            std::fs::write(
+                folder.join(SOURCES_FILE),
+                serde_json::to_string(&records).unwrap(),
+            )
+            .unwrap();
+            keep_prepared_identities(&folder, &stacks).unwrap();
+        };
+        // No server sent this picture any stack.
+        assert!(kept_stack_lines(&store).is_empty());
+        keep(&catalog());
+        for file in [
+            store.clone(),
+            store.with_extension("prepared.json"),
+            document.clone(),
+        ] {
+            std::fs::write(file, "").unwrap();
+        }
+        let states = |stacks: &ServerStacks| -> Vec<(String, StackState)> {
+            stacks
+                .lines
+                .iter()
+                .map(|line| (line.filter.clone(), line.state))
+                .collect()
+        };
+        let line = |filter: &str, state| (filter.to_string(), state);
+        assert_eq!(
+            states(&ServerStacks {
+                wbpp: false,
+                two_makers: false,
+                lines: kept_stack_lines(&store),
+                reframed: false,
+                current: false,
+            }),
+            [
+                line("R", StackState::Unknown),
+                line("HA", StackState::Unknown)
+            ]
+        );
+
+        // The server lists the same builds.
+        let same = server_stacks(&catalog(), 7, &store, &document).unwrap();
+        assert!(same.current && !same.reframed && !same.two_makers && !same.wbpp);
+        assert_eq!(
+            states(&same),
+            [
+                line("R", StackState::Current),
+                line("HA", StackState::Current)
+            ]
+        );
+        assert_eq!(same.lines[0].frames, 12);
+
+        // Red built again as another job at the same size, H-alpha dropped,
+        // and an OIII stack added.
+        let changed = json!({ "targets": [
+            { "target_id": 7, "target_name": "M 27", "source_candidates": [
+                listed("red", "R", 'c', "r2"),
+                listed("oiii", "OIII", 'd', "o1"),
+            ] },
+        ] });
+        let now = server_stacks(&changed, 7, &store, &document).unwrap();
+        assert!(!now.current && !now.reframed);
+        assert_eq!(
+            states(&now),
+            [
+                line("R", StackState::BuiltAgain),
+                line("HA", StackState::Gone),
+                line("OIII", StackState::New),
+            ]
+        );
+
+        // The same job built again, registered to another frame.
+        let mut again = catalog();
+        again["targets"][1]["source_candidates"][0]["artifact_revision"] = json!("r2");
+        again["targets"][1]["source_candidates"][0]["reference_image_id"] = json!(42);
+        let now = server_stacks(&again, 7, &store, &document).unwrap();
+        assert!(now.reframed && !now.current);
+        assert_eq!(now.lines[0].state, StackState::BuiltAgain);
+        assert_eq!(now.lines[1].state, StackState::Current);
+
+        // A target with both makers' stacks can be opened from either.
+        let mut both = catalog();
+        let mut wbpp = listed("red", "R", 'w', "w1");
+        wbpp["wbpp"] = json!(true);
+        both["targets"][1]["source_candidates"]
+            .as_array_mut()
+            .unwrap()
+            .push(wbpp);
+        let now = server_stacks(&both, 7, &store, &document).unwrap();
+        assert!(now.two_makers && now.current && !now.wbpp);
+        assert!(!opened_from_wbpp(&store));
+
+        // A target the server no longer has stacks of.
+        assert!(server_stacks(&catalog(), 9, &store, &document).is_err());
     }
 
     /// A target with a stack PSF Guard made and a stack WBPP made for each

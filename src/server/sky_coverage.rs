@@ -251,50 +251,7 @@ fn load_lights(conn: &Connection) -> rusqlite::Result<Vec<LightRow>> {
     rows.collect()
 }
 
-/// Where in the UTC day this catalog's nights are split, in seconds after
-/// 00:00 UTC: the middle of the longest stretch of the day in which nothing
-/// was ever captured. A site west of Greenwich captures in the small hours
-/// UTC and is quiet around 18:00 UTC; a site far east captures around noon
-/// UTC and is quiet around 03:00. The catalog does not record its site, and
-/// this needs none. A catalog that captured in every hour, or none, splits
-/// at noon UTC.
-pub fn night_boundary(captures: impl IntoIterator<Item = i64>) -> i64 {
-    let mut busy = [false; 24];
-    let mut any = false;
-    for at in captures {
-        busy[(at.rem_euclid(86_400) / 3_600) as usize] = true;
-        any = true;
-    }
-    if !any || busy.iter().all(|hour| *hour) {
-        return 12 * 3_600;
-    }
-    // The longest circular run of quiet hours, earliest start winning ties.
-    let mut best: Option<(usize, usize)> = None;
-    for start in 0..24 {
-        if busy[start] || !busy[(start + 23) % 24] {
-            continue;
-        }
-        let mut length = 0;
-        while length < 24 && !busy[(start + length) % 24] {
-            length += 1;
-        }
-        if best.is_none_or(|(_, longest)| length > longest) {
-            best = Some((start, length));
-        }
-    }
-    let (start, length) = best.unwrap_or((12, 0));
-    ((start * 3_600 + length * 1_800) % 86_400) as i64
-}
-
-/// [`night_boundary`] over every light the catalog records.
-pub fn catalog_night_boundary(conn: &rusqlite::Connection) -> rusqlite::Result<i64> {
-    let mut statement =
-        conn.prepare("SELECT acquireddate FROM acquiredimage WHERE acquireddate IS NOT NULL")?;
-    let times = statement
-        .query_map([], |row| row.get::<_, i64>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(night_boundary(times))
-}
+pub use psf_stacking::hosted::{catalog_night_boundary, night_boundary};
 
 /// [`catalog_night_boundary`], kept until the catalog next changes, so the
 /// stats the Library and Images read for every catalog do not scan each

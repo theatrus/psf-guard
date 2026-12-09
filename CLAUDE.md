@@ -198,13 +198,13 @@ catalog unless the task grants that access.
 | Path | Purpose |
 |---|---|
 | `src/cli_main.rs`, `src/commands/` | CLI commands and batch workflows |
-| `src/db.rs`, `src/db_registry.rs` | Target Scheduler access and multi-database registry |
+| `crates/psf-stacking/src/db.rs`, `src/db_registry.rs` | Target Scheduler access and multi-database registry |
 | `src/server/` | Axum API, jobs, caches, import, sync, previews, and remote intake |
 | `src/sequence_analysis.rs` | Sequence scoring and issue classification |
 | `src/spatial_analysis.rs`, `src/photometry.rs` | Cloud, obstruction, glow, and transparency evidence |
 | `src/astrometry.rs`, `src/acquisition_context.rs` | Solving, target context, and pointing evidence |
 | `src/satellites.rs` | Cached satellite prediction and trail alignment |
-| `src/calibration.rs` | Calibration catalog, matching, and master provenance |
+| `crates/psf-stacking/` | Calibration and stacking, shared by PSF Guard and PSF Studio: the calibration catalog, matching and master provenance (`calibration`), channel integration (`stacking`), frame headers, and the Target Scheduler access they read; PSF Guard re-exports its modules at their old paths |
 | `crates/psf-studio-core/` | What PSF Guard and PSF Studio share: the Studio document model, image steps, frame reading (`image_io`), tile stores, and the downloads that install catalogs, the noise model and ONNX Runtime; PSF Guard re-exports its modules at their old paths |
 | `crates/psf-studio-scene/` | A Studio document and its tile store as a Seiza picture: the scene PSF Studio draws and exports. Both workspaces build it; it must depend on no window toolkit (`scripts/check-studio-scene-deps.sh`) |
 | `static/src/` | React application |

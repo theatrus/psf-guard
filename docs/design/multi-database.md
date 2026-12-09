@@ -47,7 +47,7 @@ Detailed mapping from exploration:
 
 - **Startup**: `src/cli_main.rs:217-305` and `src/tauri_main.rs:41-110` build a single `AppState` from one DB path + N image dirs.
 - **State**: `src/server/state.rs:23-39` — `AppState` holds `database_path: String`, `image_dirs: Vec<String>`, a single `Arc<Mutex<Connection>>`, a single `FileCheckCache`, a single `DirectoryTree`, a single refresh mutex, and a single `RefreshProgress`.
-- **DB layer**: `src/db.rs:43-52` — `Database<'a>` wraps a borrowed `&Connection`. No pool; one Mutex.
+- **DB layer**: `crates/psf-stacking/src/db.rs` — `Database<'a>` wraps a borrowed `&Connection`. No pool; one Mutex.
 - **Cache**: `FileCheckCache` keys on `project_id: i32` and `target_id: i32` only — these IDs are DB-local, so two DBs with overlapping IDs would collide.
 - **API**: `src/server/mod.rs:154-194` — routes like `/api/projects`, `/api/images?project_id=X`, `/api/images/{id}/grade` have no DB qualifier.
 - **Frontend**: `static/src/hooks/useUrlState.ts:70-93` — URL state is `?project=5&target=3`. No DB dimension.
@@ -440,7 +440,7 @@ For reviewers tracking the diff:
 - `src/server/state.rs:41-50` — `FileCheckCache` (moves into `DatabaseContext`)
 - `src/server/mod.rs:154-194` — Route table (nested under `/api/db/{db_id}`)
 - `src/server/handlers.rs` — All handlers (signatures change to take `DbContext`)
-- `src/db.rs:43-52` — `Database<'a>` (unchanged; one instance per `DatabaseContext`)
+- `crates/psf-stacking/src/db.rs` — `Database<'a>` (unchanged; one instance per `DatabaseContext`)
 - `src/tauri_main.rs:8-21` — `TauriConfig` (v2 schema)
 - `src/tauri_main.rs:335-360` — config load/save (migration)
 - `src/cli_main.rs:217-305` — Server command (wraps single DB into a map)
