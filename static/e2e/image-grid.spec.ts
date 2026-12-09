@@ -133,9 +133,10 @@ test('Simplify cards chooses which cards show only their preview, facts and grad
     expect(await borderWidth()).toBe(yes ? '1px' : '2px');
     // The room a card holds off screen is the room it takes when drawn, so
     // rows do not shift as they scroll into view.
-    const { held, drawn } = await card.evaluate((node) => ({
+    // The layout height: the current card is drawn scaled up a little.
+    const { held, drawn } = await card.evaluate((node: HTMLElement) => ({
       held: parseFloat(getComputedStyle(node).containIntrinsicHeight.split(' ').pop()!),
-      drawn: node.getBoundingClientRect().height,
+      drawn: node.offsetHeight,
     }));
     expect(Math.abs(held - drawn)).toBeLessThanOrEqual(4);
   };

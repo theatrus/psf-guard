@@ -546,6 +546,10 @@ export default function SequenceView() {
   // Frames captured since the last visit from the Library.
   const newImageIds = useNewFrameIds(dbId, images);
   const restoredScrollRef = useRef(false);
+  // Opened on the way back from the detail, with a place to put back.
+  const [returnedFromDetail] = useState(
+    () => sequenceReturnPositionFromState(location.state) !== null,
+  );
 
   useEffect(() => {
     if (selectionAnchorIdRef.current === null && activeImageId !== null) {
@@ -1284,6 +1288,7 @@ export default function SequenceView() {
                 imageSize={imageSize}
                 nightBoundarySeconds={nightBoundarySeconds}
                 stripRef={sequenceStripRef}
+                keepPlaceOnReturn={returnedFromDetail}
                 onSelect={selectImage}
                 onOpen={openImage}
               />
@@ -1705,6 +1710,7 @@ const SequenceStrip = memo(function SequenceStrip({
   imageSize,
   nightBoundarySeconds,
   stripRef,
+  keepPlaceOnReturn,
   onSelect,
   onOpen,
 }: {
@@ -1729,13 +1735,22 @@ const SequenceStrip = memo(function SequenceStrip({
   /** Where the catalog's nights split, for the night marks between cards. */
   nightBoundarySeconds: number;
   stripRef: RefObject<HTMLDivElement | null>;
+  /** Sequence opened on the way back from the detail and puts the card
+   *  that was opened back where it was. The strip leaves the page there,
+   *  even with the current card out of sight, until the cursor or the size
+   *  changes. */
+  keepPlaceOnReturn: boolean;
   onSelect: (id: number, event: React.MouseEvent) => void;
   /** Open a light, on its calibration account with a finding chosen. */
   onOpen: (id: number, calibrationFocus?: string) => void;
 }) {
+  const keptPlaceRef = useRef(keepPlaceOnReturn ? { currentImageId, imageSize } : null);
   useEffect(() => {
     const strip = stripRef.current;
     if (currentImageId === null || !strip) return;
+    const kept = keptPlaceRef.current;
+    if (kept?.currentImageId === currentImageId && kept.imageSize === imageSize) return;
+    keptPlaceRef.current = null;
     return revealCardUntilStill(strip);
   }, [currentImageId, imageSize, stripRef]);
 
