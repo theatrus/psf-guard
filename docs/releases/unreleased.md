@@ -6,6 +6,15 @@
 
 ## Changes
 
+- A stack no longer takes a light with no stars as its reference frame.
+  When some of a target's lights were taken through cloud or behind an
+  obstruction, PSF Guard and PSF Studio could build the stack on one of
+  them, and then nearly every other light failed registration. The
+  reference frame now comes from the lights with the most stars. PSF Guard
+  builds each stack and color preview again once after this update, because the reference
+  frame may change; a stack whose reference frame stays the same comes out
+  the same. See
+  [Stacking method](../STACKING_PREVIEWS.md#stacking-method).
 - PSF Studio turns a picture by 90° without cropping it. Click **Turn 90°
   left** or **Turn 90° right** in the top bar; click twice for 180°.
   Exports show the turned picture, and Undo turns it back. See

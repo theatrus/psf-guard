@@ -2,10 +2,12 @@
 //!
 //! The reference fixes the stack's grid and, under local background
 //! normalization, the background every frame is matched to. Seiza scores each
-//! frame from its own stars and sky noise; among frames close to the best it
-//! takes the flattest sky. The scores are cached by source fingerprint, so a
-//! rebuild reads only frames it has not scored, and the same frames always
-//! choose the same reference, which an additive rebuild needs.
+//! frame from its own stars and sky noise, and ranks the group
+//! (`seiza_stacking::rank_references`): a reference holds the group's
+//! stars, and among such frames close to the best score the flattest sky
+//! wins. The scores are cached by source fingerprint, so a rebuild reads
+//! only frames it has not scored, and the same frames always choose the same
+//! reference, which an additive rebuild needs.
 
 use super::{snr, PreparedFrame, SEIZA_STACKING_OUTPUT_VERSION};
 use rayon::prelude::*;
@@ -13,17 +15,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
-/// Seiza's rule: frames scoring within this share of the best are close
-/// enough that the flattest sky wins among them. Seiza keeps the constant
-/// private; its README states the 70%.
-const CANDIDATE_SHARE: f32 = 0.7;
-
-/// The part of a Seiza score the choice reads.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Score {
-    pub score: f32,
-    pub background_variation: f32,
-}
+/// Seiza's measurements of one frame. The whole score is kept: Seiza's
+/// ranking reads the star count beside the score and the sky.
+pub use seiza_stacking::ReferenceScore as Score;
 
 #[derive(Serialize, Deserialize)]
 struct CachedScore {
@@ -73,16 +67,9 @@ fn score_frame(path: &Path) -> Result<Option<Score>, ()> {
         );
     })?;
     // One frame Seiza cannot handle must not take the whole job with it.
-    std::panic::catch_unwind(|| seiza_stacking::reference_score(&frame))
-        .map_err(|_| {
-            tracing::warn!("Reference scoring panicked on {}", path.display());
-        })
-        .map(|score| {
-            score.map(|score| Score {
-                score: score.score,
-                background_variation: score.background_variation,
-            })
-        })
+    std::panic::catch_unwind(|| seiza_stacking::reference_score(&frame)).map_err(|_| {
+        tracing::warn!("Reference scoring panicked on {}", path.display());
+    })
 }
 
 /// Remove cached scores another Seiza version wrote; nothing reads them.
@@ -173,7 +160,7 @@ pub fn choose_among(scores: &[Option<Score>], candidates: &[bool]) -> Option<usi
     let narrowed = scores
         .iter()
         .zip(candidates)
-        .map(|(score, &candidate)| score.filter(|_| candidate))
+        .map(|(score, &candidate)| score.clone().filter(|_| candidate))
         .collect::<Vec<_>>();
     choose(&narrowed).or_else(|| choose(scores))
 }
@@ -214,24 +201,38 @@ pub fn choose_oriented(
     }
 }
 
-/// The index of the chosen frame, or `None` when no frame scored.
+/// The index of the frame Seiza ranks first, or `None` when no frame
+/// scored.
 pub fn choose(scores: &[Option<Score>]) -> Option<usize> {
-    let top = scores
+    seiza_stacking::rank_references(scores).first().copied()
+}
+
+/// A quality for each frame that follows Seiza's ranking of the frames of
+/// its mosaic panel (the frames with its `target_id`): 1 for the frame
+/// Seiza ranks first, falling towards 0 down the ranking, and `None` for a
+/// frame with no score. A mosaic registers each panel to its
+/// highest-quality frame ([`super::mosaic::panel_references`]), so this
+/// gives each panel the reference Seiza would choose for it.
+pub fn panel_qualities(frames: &[PreparedFrame], scores: &[Option<Score>]) -> Vec<Option<f64>> {
+    let mut qualities = vec![None; frames.len()];
+    let mut panels = frames
         .iter()
-        .flatten()
-        .map(|score| score.score)
-        .fold(f32::NEG_INFINITY, f32::max);
-    scores
-        .iter()
-        .enumerate()
-        .filter_map(|(index, score)| score.map(|score| (index, score)))
-        .filter(|(_, score)| score.score >= CANDIDATE_SHARE * top)
-        .min_by(|left, right| {
-            left.1
-                .background_variation
-                .total_cmp(&right.1.background_variation)
-        })
-        .map(|(index, _)| index)
+        .map(|frame| frame.target_id)
+        .collect::<Vec<_>>();
+    panels.sort_unstable();
+    panels.dedup();
+    for panel in panels {
+        let of_panel = frames
+            .iter()
+            .zip(scores)
+            .map(|(frame, score)| score.clone().filter(|_| frame.target_id == panel))
+            .collect::<Vec<_>>();
+        let ranking = seiza_stacking::rank_references(&of_panel);
+        for (place, &index) in ranking.iter().enumerate() {
+            qualities[index] = Some((ranking.len() - place) as f64 / ranking.len() as f64);
+        }
+    }
+    qualities
 }
 
 /// Move `chosen` to the front and put the rest back in the order the build
@@ -290,8 +291,8 @@ pub fn scores(
         for (&index, measured) in chunk.iter().zip(measured) {
             // Only Seiza's own answer is kept; a failed read is retried next
             // time.
-            if let Ok(score) = measured {
-                write_cached(stack_root, &frames[index].source_fingerprint, score);
+            if let Ok(score) = &measured {
+                write_cached(stack_root, &frames[index].source_fingerprint, score.clone());
             }
             scores[index] = Some(measured.ok().flatten());
         }
@@ -306,10 +307,37 @@ mod tests {
     use super::*;
 
     fn score(score: f32, background_variation: f32) -> Option<Score> {
+        starred(100, score, background_variation)
+    }
+
+    fn starred(stars: usize, score: f32, background_variation: f32) -> Option<Score> {
         Some(Score {
-            score,
+            stars,
+            median_star_area: 20.0,
+            background: 400.0,
             background_variation,
+            score,
+            psf_area: 15.0,
+            eccentricity: None,
         })
+    }
+
+    #[test]
+    fn a_frame_that_lost_its_stars_is_not_the_reference() {
+        // Two frames taken before the target cleared a roof: a flat sky, a
+        // score like the clear frames', and a few tens of cosmic-ray hits
+        // where the clear frames have their stars.
+        let scores = [
+            starred(40, 41.0, 1.5),
+            starred(27, 46.0, 1.5),
+            starred(190, 51.2, 4.4),
+            starred(183, 54.4, 4.5),
+        ];
+        assert_eq!(choose(&scores), Some(2));
+        // The same holds inside the orientation group the reference comes
+        // from.
+        let turned = [solved(0.1), solved(0.2), solved(0.3), solved(40.0)];
+        assert_eq!(choose_oriented(&scores, &turned, 2.0).index, Some(2));
     }
 
     fn solved(degrees: f64) -> Option<Orientation> {
@@ -432,6 +460,34 @@ mod tests {
     }
 
     #[test]
+    fn each_mosaic_panel_takes_the_reference_seiza_ranks_first() {
+        let panel = |target_id: i32, image_id: i32| PreparedFrame {
+            target_id,
+            ..frame(image_id, 0, 0.0)
+        };
+        // Panel 1 has a frame that lost its stars and scores highest;
+        // panel 2 has one frame, and one that could not be scored.
+        let frames = [
+            panel(1, 1),
+            panel(1, 2),
+            panel(2, 3),
+            panel(1, 4),
+            panel(2, 5),
+        ];
+        let scores = [
+            starred(4, 98.0, 1.0),
+            starred(180, 50.0, 4.0),
+            starred(90, 40.0, 4.0),
+            starred(170, 52.0, 3.0),
+            None,
+        ];
+        assert_eq!(
+            panel_qualities(&frames, &scores),
+            [Some(1.0 / 3.0), Some(2.0 / 3.0), Some(1.0), Some(1.0), None]
+        );
+    }
+
+    #[test]
     fn the_chosen_frame_leads_and_the_rest_keep_the_build_order() {
         // Best-graded first, then capture order: how the job plans a group.
         let planned = || {
@@ -469,6 +525,17 @@ mod tests {
         std::fs::write(
             cache_path(cache.path(), "a"),
             serde_json::to_vec(&stale).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(read_cached(cache.path(), "a"), None);
+        // A record from before the star count was kept is measured again.
+        let without_stars = serde_json::json!({
+            "stacking_version": SEIZA_STACKING_OUTPUT_VERSION,
+            "score": { "score": 3.0, "background_variation": 1.0 },
+        });
+        std::fs::write(
+            cache_path(cache.path(), "a"),
+            serde_json::to_vec(&without_stars).unwrap(),
         )
         .unwrap();
         assert_eq!(read_cached(cache.path(), "a"), None);

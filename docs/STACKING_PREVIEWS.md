@@ -186,8 +186,13 @@ chosen. Any single choice can also be changed on its own.
   background normalization, the background every frame is matched to. Chosen
   by Seiza scores every frame on a half-resolution luminance by its brightest
   unsaturated stars against its sky noise, which poor seeing, trailing, haze
-  and twilight all lower. Among frames within 70% of the best it takes the
-  flattest sky. Scoring reads each frame once more before stacking. The card
+  and twilight all lower. A reference needs stars to register the other
+  frames to, so Seiza considers first the frames with at least half as many
+  stars as the group's best-starred frames. A frame taken through cloud or
+  behind an obstruction has few stars or none and is not chosen while a
+  frame with stars is there. Among the frames considered, of those within
+  70% of the best score it takes the flattest sky. Scoring reads each frame
+  once more before stacking. The card
   shows `Choosing a reference` while it runs. Scores are cached by source
   fingerprint, so a rebuild reads only new frames, and the same frames always
   choose the same reference. Best graded uses PSF Guard's quality grade, as
