@@ -2,6 +2,10 @@ import { expect, test, type Page } from '@playwright/test';
 import { openSettings, registerFixtureDb, resetDatabases, selectSettingsSection, waitForCacheReady } from './helpers';
 
 async function expectCompactHeader(page: Page) {
+  const credit = page.getByRole('link', { name: 'Powered by Seiza' });
+  await expect(credit).toBeInViewport();
+  await expect(credit).toHaveAttribute('href', 'https://seiza.fyi/');
+  await expect(credit.getByRole('img')).toHaveJSProperty('naturalWidth', 584);
   const actions = page.getByRole('group', { name: 'Settings actions' });
   await expect(actions.getByRole('button', { name: 'Close settings' })).toBeInViewport();
   await expect(page.locator('.tauri-settings .modal-footer')).toHaveCount(0);

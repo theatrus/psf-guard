@@ -429,7 +429,7 @@ impl Studio {
         let check = &self.update_check;
         let on = check.kept.check;
         let state = if check.off_for_this_start {
-            "PSF_STUDIO_UPDATE_NOTICE=off is set, so Studio does not check for new versions while it runs.".to_string()
+            "PSF_STUDIO_UPDATE_NOTICE=off turns off update checks for this session.".to_string()
         } else if !on {
             "Studio does not check for new versions.".to_string()
         } else if check.reading.is_some() {
@@ -447,9 +447,9 @@ impl Studio {
             match (when, check.failed.is_some()) {
                 (Some(when), false) => format!("Last checked {when}. {found}"),
                 (Some(when), true) => format!(
-                    "The last check could not reach the release notice; Studio tries again within an hour. Last checked {when}. {found}"
+                    "Studio could not fetch the release notice. It will try again within an hour. Last checked {when}. {found}"
                 ),
-                (None, true) => "The check could not reach the release notice; Studio tries again within an hour.".to_string(),
+                (None, true) => "Studio could not fetch the release notice. It will try again within an hour.".to_string(),
                 (None, false) => "Not checked yet.".to_string(),
             }
         };
@@ -472,7 +472,7 @@ impl Studio {
                 div()
                     .text_xs()
                     .text_color(rgb(QUIET))
-                    .child("Once a day, Studio reads PSF Guard's release notice from updates.psf-guard.com and GitHub. The request carries Studio's version number and nothing about you or your pictures. Studio downloads and installs nothing by itself."),
+                    .child("Studio checks updates.psf-guard.com and GitHub once a day. It sends only the app version. You choose when to download and install an update."),
             )
     }
 }

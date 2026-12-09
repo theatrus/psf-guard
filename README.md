@@ -11,6 +11,8 @@ Import folders of FITS or XISF files, review image quality, plan captures,
 and build calibrated stacks. Use the desktop app on Windows, macOS, or
 Linux, or run PSF Guard on a server or NAS and open it in a browser.
 
+<a href="https://seiza.fyi/"><img src="static/src/assets/powered-by-seiza.png" width="146" height="48" alt="Powered by Seiza"></a>
+
 PSF Guard catalogs images in place. You can use files from any capture
 software; N.I.N.A. and Target Scheduler are optional. If you use N.I.N.A.,
 the **PSF Guard Sync** plugin can upload captures and exchange Target

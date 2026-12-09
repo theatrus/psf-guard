@@ -3,6 +3,8 @@
 The root [README](../README.md) gives the product tour and installation path.
 Use this index for detailed behavior and engineering records.
 
+<a href="https://seiza.fyi/"><img src="../static/src/assets/powered-by-seiza.png" width="146" height="48" alt="Powered by Seiza"></a>
+
 ## Catalog and review workflows
 
 - [Settings navigation and scope](SETTINGS.md)
