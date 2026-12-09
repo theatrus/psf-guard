@@ -706,6 +706,13 @@ test('Sequence keeps flagged image thumbnails at full opacity', async ({ page })
 });
 
 test('Sequence shows long score reasons in a popover without resizing the card', async ({ page }) => {
+  // The reason button is on the full card; small cards are simplified.
+  await page.addInitScript(() => {
+    window.localStorage.setItem(
+      'psf-guard.display-preferences',
+      JSON.stringify({ sequenceSimplifyCards: 'off' })
+    );
+  });
   const reason = 'Star count and background are outside the normal range for matching capture settings across all available sessions.';
   await page.route(`**/api/db/${dbId}/analysis/sequence*`, async (route) => {
     const response = await route.fetch();

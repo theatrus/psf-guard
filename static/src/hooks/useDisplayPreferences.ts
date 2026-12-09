@@ -54,6 +54,32 @@ export const TIME_MARKS_LABELS: Record<TimeMarksChoice, string> = {
   off: 'Off',
 };
 
+/** Which cards in a view show only their preview and one line of facts.
+ *  Images and Sequence each keep their own choice. A card's width, not the size setting, decides whether it is
+ *  small (narrower than 240px) or medium (narrower than 400px): the
+ *  container queries on `.card-slot` in App.css. */
+export type SimplifyCardsChoice = 'off' | 'small' | 'medium' | 'all';
+export const SIMPLIFY_CARDS_CHOICES: readonly SimplifyCardsChoice[] = ['off', 'small', 'medium', 'all'];
+export const SIMPLIFY_CARDS_LABELS: Record<SimplifyCardsChoice, string> = {
+  off: 'Off',
+  small: 'Small cards',
+  medium: 'Small and medium cards',
+  all: 'All cards',
+};
+export const DEFAULT_SIMPLIFY_CARDS: SimplifyCardsChoice = 'small';
+/** The preference that holds each view's choice. */
+export const SIMPLIFY_CARDS_KEY = {
+  grid: 'gridSimplifyCards',
+  sequence: 'sequenceSimplifyCards',
+} as const;
+
+/** A stored or chosen value as a choice, or the default. */
+export function simplifyCardsChoice(value: unknown): SimplifyCardsChoice {
+  return SIMPLIFY_CARDS_CHOICES.includes(value as SimplifyCardsChoice)
+    ? value as SimplifyCardsChoice
+    : DEFAULT_SIMPLIFY_CARDS;
+}
+
 export interface DisplayPreferences {
   /** Show the smaller "night <score>" chip — the per-session basis shown
    * when the main badge is the all-sessions score. */
@@ -64,6 +90,13 @@ export interface DisplayPreferences {
   /** Mark lights the calibration library serves poorly, or that are worth
    * a look, with a chip from the background calibration health results. */
   showCalibrationChip: boolean;
+  /** Which cards in Images hide their score, chips, overlays and status
+   *  line and draw a thinner border, so the preview fills more of the
+   *  card. Small cards unless the person chooses otherwise; a caller that
+   *  leaves it out keeps the default. */
+  gridSimplifyCards?: SimplifyCardsChoice;
+  /** The same choice for Sequence and a mosaic's sequence. */
+  sequenceSimplifyCards?: SimplifyCardsChoice;
   /** Move to the next image after accept/reject/pending. Holding Shift
    * while grading does the opposite of this setting for that one grade. */
   advanceOnGrade: boolean;
@@ -118,6 +151,8 @@ const DEFAULTS: Required<DisplayPreferences> = {
   showNightChip: true,
   showAllChip: true,
   showCalibrationChip: true,
+  gridSimplifyCards: DEFAULT_SIMPLIFY_CARDS,
+  sequenceSimplifyCards: DEFAULT_SIMPLIFY_CARDS,
   advanceOnGrade: true,
   projectPickerGrouping: 'activity',
   libraryDensity: 'compact',
@@ -190,6 +225,8 @@ export function sanitizeDisplayPreferences(parsed: StoredPreferences): Required<
     showNightChip: flag(parsed.showNightChip, legacy ?? DEFAULTS.showNightChip),
     showAllChip: flag(parsed.showAllChip, legacy ?? DEFAULTS.showAllChip),
     showCalibrationChip: flag(parsed.showCalibrationChip, DEFAULTS.showCalibrationChip),
+    gridSimplifyCards: simplifyCardsChoice(parsed.gridSimplifyCards),
+    sequenceSimplifyCards: simplifyCardsChoice(parsed.sequenceSimplifyCards),
     advanceOnGrade: flag(parsed.advanceOnGrade, DEFAULTS.advanceOnGrade),
     projectPickerGrouping: oneOf(parsed.projectPickerGrouping, ['activity', 'database'], DEFAULTS.projectPickerGrouping),
     libraryDensity: oneOf(parsed.libraryDensity, ['compact', 'detailed'], DEFAULTS.libraryDensity),

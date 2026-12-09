@@ -35,7 +35,7 @@ import { timeMarks, timeSlotAttributes } from '../utils/timeBreaks';
 import TimeBreakMark from './TimeBreakMark';
 import TimeMarksChoice from './TimeMarksChoice';
 import NightSplitChoice from './NightSplitChoice';
-import { useDisplayPreferences } from '../hooks/useDisplayPreferences';
+import { DEFAULT_SIMPLIFY_CARDS, useDisplayPreferences } from '../hooks/useDisplayPreferences';
 import SequenceCutoffControl from './SequenceCutoffControl';
 import {
   cutoffMetricOf,
@@ -79,6 +79,7 @@ import {
 import { thumbnailGridColumns } from '../utils/thumbnailSizing';
 import { formatCategory } from '../utils/issueCategory';
 import SecondaryScoreToggle from './SecondaryScoreToggle';
+import SimplifyCardsChoice from './SimplifyCardsChoice';
 import { useCalibrationMarks } from '../hooks/useCalibrationMarks';
 import { useNavigateNow } from '../hooks/useNavigateNow';
 import {
@@ -545,6 +546,10 @@ export default function SequenceView() {
   // Frames captured since the last visit from the Library.
   const newImageIds = useNewFrameIds(dbId, images);
   const restoredScrollRef = useRef(false);
+  // Opened on the way back from the detail, with a place to put back.
+  const [returnedFromDetail] = useState(
+    () => sequenceReturnPositionFromState(location.state) !== null,
+  );
 
   useEffect(() => {
     if (selectionAnchorIdRef.current === null && activeImageId !== null) {
@@ -1079,6 +1084,7 @@ export default function SequenceView() {
               <span className="toolbar-caption">Chips</span>
               <SecondaryScoreToggle />
             </div>
+            <SimplifyCardsChoice id="sequence-simplify-cards" view="sequence" />
           </>
         )}
         tools={(
@@ -1282,6 +1288,7 @@ export default function SequenceView() {
                 imageSize={imageSize}
                 nightBoundarySeconds={nightBoundarySeconds}
                 stripRef={sequenceStripRef}
+                keepPlaceOnReturn={returnedFromDetail}
                 onSelect={selectImage}
                 onOpen={openImage}
               />
@@ -1703,6 +1710,7 @@ const SequenceStrip = memo(function SequenceStrip({
   imageSize,
   nightBoundarySeconds,
   stripRef,
+  keepPlaceOnReturn,
   onSelect,
   onOpen,
 }: {
@@ -1727,17 +1735,29 @@ const SequenceStrip = memo(function SequenceStrip({
   /** Where the catalog's nights split, for the night marks between cards. */
   nightBoundarySeconds: number;
   stripRef: RefObject<HTMLDivElement | null>;
+  /** Sequence opened on the way back from the detail and puts the card
+   *  that was opened back where it was. The strip leaves the page there,
+   *  even with the current card out of sight, until the cursor or the size
+   *  changes. */
+  keepPlaceOnReturn: boolean;
   onSelect: (id: number, event: React.MouseEvent) => void;
   /** Open a light, on its calibration account with a finding chosen. */
   onOpen: (id: number, calibrationFocus?: string) => void;
 }) {
+  const keptPlaceRef = useRef(keepPlaceOnReturn ? { currentImageId, imageSize } : null);
   useEffect(() => {
     const strip = stripRef.current;
     if (currentImageId === null || !strip) return;
+    const kept = keptPlaceRef.current;
+    if (kept?.currentImageId === currentImageId && kept.imageSize === imageSize) return;
+    keptPlaceRef.current = null;
     return revealCardUntilStill(strip);
   }, [currentImageId, imageSize, stripRef]);
 
-  const { timeMarks: marksChoice = 'nights-hours' } = useDisplayPreferences();
+  const {
+    timeMarks: marksChoice = 'nights-hours',
+    sequenceSimplifyCards: simplifyCards = DEFAULT_SIMPLIFY_CARDS,
+  } = useDisplayPreferences();
   const marks = useMemo(
     () => marksChoice === 'off' ? null : timeMarks(
       images.map((quality) => imageMap.get(quality.image_id) ?? { acquired_date: null }),
@@ -1773,7 +1793,11 @@ const SequenceStrip = memo(function SequenceStrip({
         const belowThreshold = pastCutoffIds.has(quality.image_id);
         const slot = timeSlotAttributes(marks, index);
         return (
-          <div key={quality.image_id} className={slot.className} data-time-break={slot['data-time-break']}>
+          <div
+            key={quality.image_id}
+            className={`card-slot ${slot.className}`}
+            data-time-break={slot['data-time-break']}
+          >
             <TimeBreakMark marks={marks} index={index} />
             <ImageCard
               dbId={dbId}
@@ -1785,6 +1809,7 @@ const SequenceStrip = memo(function SequenceStrip({
               onCalibrationClick={(mark) => onOpen(quality.image_id, mark.codes[0])}
               isSelected={selectedImages.has(quality.image_id)}
               isNew={newImageIds.has(quality.image_id)}
+              simplify={simplifyCards}
               onClick={(event) => onSelect(quality.image_id, event)}
               onDoubleClick={() => onOpen(quality.image_id)}
               lazyPreview

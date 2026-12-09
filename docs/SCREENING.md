@@ -593,6 +593,30 @@ Under a Date grouping each group is one night, so only the hours are marked.
 Review, draws nights and hours, nights only, or no marks; the choice is kept
 with the other review preferences and changes both views.
 
+### Simplified cards
+
+At small thumbnail sizes the score, chips and overlays can cover much of a
+preview. A simplified card shows only its preview and one line of facts:
+filter, time, HFR and stars, with a dot before the filter for the grade
+(green for accepted, red for rejected, a ring for pending). It hides the
+score, the score and calibration chips, the category label, the copy mark and
+the reason button. It also hides the status, reason and signal lines, and
+draws a thinner border. Open the image to see the rest.
+
+Images and Sequence each have their own choice of which cards are
+simplified: **Simplify** in the view's View panel, or **Simplify cards in
+Images** and **Simplify cards in Sequence** in Settings › Review.
+
+- **Small cards** (the default): cards narrower than 240 pixels.
+- **Small and medium cards**: cards narrower than 400 pixels.
+- **All cards**: every card, at any size.
+- **Off**: no card.
+
+The width counts, not the size setting: in a narrow window, cards stretch to
+fill each row, so cards at the same size setting may be wider than the limit.
+A mosaic's sequence follows the Sequence choice. The choices are kept with
+the other review preferences.
+
 ### Order and new frames
 
 Images and Sequence show frames in capture order. **View › Sort › Newest

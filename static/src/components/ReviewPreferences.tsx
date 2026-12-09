@@ -2,6 +2,10 @@ import type { ReactNode } from 'react';
 import { useAccess } from '../auth/access';
 import {
   setDisplayPreferences,
+  SIMPLIFY_CARDS_CHOICES,
+  SIMPLIFY_CARDS_KEY,
+  SIMPLIFY_CARDS_LABELS,
+  simplifyCardsChoice,
   TIME_MARKS_CHOICES,
   TIME_MARKS_LABELS,
   useDisplayPreferences,
@@ -9,6 +13,7 @@ import {
 } from '../hooks/useDisplayPreferences';
 import { CalibrationIcon, LayersIcon, MoonIcon } from './ScoreChipIcons';
 import ScoringDefaultsSettings from './ScoringDefaultsSettings';
+import { SIMPLIFY_CARDS_HELP } from './SimplifyCardsChoice';
 import StarDetectionSettings from './StarDetectionSettings';
 
 /**
@@ -93,6 +98,30 @@ export default function ReviewPreferences({ analysis }: { analysis?: ReactNode }
         <h3>Display</h3>
         <fieldset className="settings-group">
           <legend>Images and Sequence</legend>
+          {([
+            ['grid', 'Simplify cards in Images'],
+            ['sequence', 'Simplify cards in Sequence'],
+          ] as const).map(([view, label]) => (
+            <label className="review-preference" key={view}>
+              <span>
+                {label}
+                {view === 'grid' && (
+                  <small>
+                    {SIMPLIFY_CARDS_HELP} Each view's View panel changes its choice too.
+                  </small>
+                )}
+              </span>
+              <select
+                value={simplifyCardsChoice(preferences[SIMPLIFY_CARDS_KEY[view]])}
+                aria-label={label}
+                onChange={(event) => set({ [SIMPLIFY_CARDS_KEY[view]]: simplifyCardsChoice(event.target.value) })}
+              >
+                {SIMPLIFY_CARDS_CHOICES.map((choice) => (
+                  <option key={choice} value={choice}>{SIMPLIFY_CARDS_LABELS[choice]}</option>
+                ))}
+              </select>
+            </label>
+          ))}
           <label className="review-preference">
             <span>
               Night and hour marks
