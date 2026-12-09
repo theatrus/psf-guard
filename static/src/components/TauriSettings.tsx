@@ -73,6 +73,7 @@ import ApiTokenManagement from './ApiTokenManagement';
 import AgentConnect from './AgentConnect';
 import { useMcpUrl } from '../utils/agentSetup';
 import './TauriSettings.css';
+import seizaBadge from '../assets/powered-by-seiza.png';
 import PathField from './PathField';
 import StudioHomeSettings from './StudioHomeSettings';
 import { describeUnsaved, UnsavedScopeContext, useUnsavedLabels } from '../hooks/useUnsavedChanges';
@@ -1357,7 +1358,12 @@ export default function TauriSettings({
         {/* Inside the panel, so the dialog's clicks do not close Settings. */}
         {removing && <DatabaseRemoveDialog database={removing} onClose={() => setRemoving(null)} onRemoved={() => void handleRemoved(removing)} />}
         <div className="modal-header">
-          <h2>PSF Guard Settings</h2>
+          <div className="settings-title">
+            <h2>PSF Guard Settings</h2>
+            <a href="https://seiza.fyi/" target="_blank" rel="noreferrer">
+              <img src={seizaBadge} width="146" height="48" alt="Powered by Seiza" />
+            </a>
+          </div>
           <div className="settings-header-actions" role="group" aria-label="Settings actions">
             {isTauri && <OpenLogsButton onError={setStatusMessage} />}
             <button type="button" className="cancel-button" aria-label="Close settings"

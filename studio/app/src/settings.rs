@@ -121,23 +121,23 @@ impl Item {
     pub fn used_for(self) -> &'static str {
         match self {
             Item::GaiaPhotometry => {
-                "Star colors from Gaia DR3. Color calibration measures the picture's stars against them."
+                "Color calibration compares your stars with colors measured by Gaia DR3."
             }
             Item::GaiaSpectra => {
-                "Star spectra from Gaia DR3. When Color calibration uses filter and sensor curves, stars to magnitude 13 are predicted from their own spectra rather than as black bodies. Optional."
+                "Optional Gaia DR3 spectra for stars down to magnitude 13. With filter and sensor curves, Studio can predict star colors from measured spectra. Without spectra, it uses a black-body model."
             }
             Item::StarCatalog => {
-                "Star positions. Studio plate solves a picture made from stack files with them, which color calibration needs."
+                "Studio uses these star positions to plate solve your stacks. Color calibration needs that solution."
             }
             Item::BlindIndex => {
-                "Lets Studio plate solve a stack file whose header does not record where it points."
+                "Use the blind index to plate solve stacks with no sky position in the header."
             }
-            Item::NoiseModel => "The model the Seiza noise model tool runs to reduce noise.",
+            Item::NoiseModel => "Reduces noise in a channel stack.",
             Item::SharpenModel => {
-                "The model the Seiza sharpen model tool runs to sharpen stars and detail."
+                "Sharpens stars and fine detail in a channel stack."
             }
             Item::OnnxRuntime => {
-                "The library that runs the Seiza noise model and the Seiza sharpen model."
+                "Runs the Seiza noise and sharpen models."
             }
         }
     }
@@ -1377,6 +1377,26 @@ impl Studio {
         Ok(json!({ "started": true, "label": offer.label, "note": offer.note }))
     }
 
+    fn seiza_badge() -> impl IntoElement {
+        static BADGE: std::sync::OnceLock<Arc<gpui::Image>> = std::sync::OnceLock::new();
+        let badge = BADGE.get_or_init(|| {
+            Arc::new(gpui::Image::from_bytes(
+                gpui::ImageFormat::Png,
+                include_bytes!("../../../static/src/assets/powered-by-seiza.png").to_vec(),
+            ))
+        });
+        div()
+            .id("powered-by-seiza")
+            .role(gpui::Role::Link)
+            .aria_label("Powered by Seiza")
+            .tab_index(0)
+            .cursor_pointer()
+            .rounded_md()
+            .focus_visible(|style| style.border_1().border_color(rgb(SELECTED)))
+            .child(gpui::img(badge.clone()).w(px(146.0)).h(px(48.0)))
+            .on_click(|_, _, cx| cx.open_url("https://seiza.fyi/"))
+    }
+
     /// The top bar's Settings button and the start page's lead to this.
     pub(super) fn settings_page(&self, cx: &mut Context<Self>) -> AnyElement {
         let block = || {
@@ -1402,7 +1422,7 @@ impl Studio {
             .map(|server| {
                 if server.local {
                     format!(
-                        "{} is on this computer. Studio reads its files where they are and keeps no copy.",
+                        "{} is on this computer. Studio reads its files in place.",
                         server.address
                     )
                 } else if server.files.files.is_empty() {
@@ -1423,10 +1443,10 @@ impl Studio {
                 .map(|(address, why)| format!("{address}: {why}")),
         );
         if self.settings.asking.is_some() {
-            servers.push("Asking the connected servers what they have…".to_string());
+            servers.push("Checking which files the connected servers have…".to_string());
         } else if servers.is_empty() {
             servers.push(
-                "No PSF Guard server is connected. A connected server that has these files can supply them: connect one with the PSF Guard button in the top bar."
+                "No PSF Guard server is connected. Click PSF Guard in the top bar to connect one. Studio can use files from that server."
                     .to_string(),
             );
         }
@@ -1489,7 +1509,7 @@ impl Studio {
                                     .child("Catalogs and models"),
                             )
                             .child(Self::note(
-                                "Color calibration, plate solving, the Seiza noise model and the Seiza sharpen model read these files on this computer. Studio downloads nothing until you click Install or Download.",
+                                "Studio uses local catalogs to solve images and calibrate color. The Seiza models sharpen detail and reduce noise. Click Install or Download to get missing files.",
                             ))
                             .children(rows),
                     )
@@ -1498,7 +1518,16 @@ impl Studio {
                     .child(self.editor_settings_block(cx))
                     .child(
                         block()
-                            .child(Self::heading("About PSF Studio"))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(Self::heading("About PSF Studio"))
+                                    .child(Self::seiza_badge()),
+                            )
+                            .child(Self::note("Created by Yann Ramin (@theatrus)."))
+                            .child(Self::note("Open source under the Apache License 2.0 or the MIT License."))
                             .child(Self::note(build_words()))
                             .child(self.update_check_field(cx)),
                     )
@@ -1516,7 +1545,7 @@ impl Studio {
                                 own_noise_config().folder.display()
                             )))
                             .child(Self::note(
-                                "Studio calibrates a picture's colors when it prepares the picture's store. After installing a catalog, click Run tools in the Tools controls of an input to calibrate the open picture.",
+                                "Studio calibrates color when it prepares a picture. To use a new catalog in the open picture, select an input. Under Tools, click Run tools.",
                             )),
                     ),
             )

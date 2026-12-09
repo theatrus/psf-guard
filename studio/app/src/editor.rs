@@ -387,14 +387,12 @@ impl Studio {
             )
             .child(Self::field("File format", formats))
             .child(Self::note(
-                "Open in external editor writes the picture in this format. A 16-bit TIFF opens in almost any editor, such as Photoshop or Affinity Photo, but clips values brighter than white. A 32-bit TIFF keeps every value, for an HDR picture. XISF is PixInsight's own format, and FITS opens in most astronomy programs; both hold 32-bit floats. Save the file in the same format so its layer can show the edit.",
+                "16-bit TIFF opens in most editors, including Photoshop and Affinity Photo. It clips values above white. Choose 32-bit TIFF to keep HDR highlights. XISF and FITS also keep 32-bit floats. XISF is native to PixInsight. Most astronomy apps read FITS. Save in the same format to update the layer.",
             ))
             .child(Self::field("Open with", apps))
-            .child(Self::note(if cfg!(target_os = "macos") {
-                "The app that opens the file, such as PixInsight or Adobe Photoshop. With none chosen, the file opens in the app macOS uses for its format."
-            } else {
-                "The program that opens the file, such as PixInsight or Photoshop. With none chosen, the file opens in the program the system uses for its format."
-            }))
+            .child(Self::note(
+                "Choose an editor or use your system’s default app for this file type.",
+            ))
     }
 }
 
