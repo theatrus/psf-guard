@@ -21,8 +21,8 @@ use gpui::{div, prelude::*, px, rgb, AnyElement, Context, PathPromptOptions, Sha
 use psf_stacking::calibration::CalibrationMode;
 use psf_stacking::concurrency::Stop;
 use psf_stacking::workspace::{
-    display_target, CalibrationCounts, ChannelSummary, Request, RunOptions, TargetSummary,
-    Workspace, NO_FILTER,
+    display_target, CalibrationCounts, ChannelSummary, InputsSeen, Request, RunOptions,
+    TargetSummary, Workspace, NO_FILTER,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -31,9 +31,22 @@ use std::sync::{Arc, Mutex};
 /// The file in a stacking workspace that records how its last run went.
 const OUTCOME_FILE: &str = "outcome.json";
 
+/// The file in a stacking workspace that records a run that did not
+/// finish: why, and when. A run that finishes removes it.
+const FAILURE_FILE: &str = "failure.json";
+
+/// A look at the folders of the picture whose store is `store`, on a
+/// thread of its own, for whether their frame files changed since the
+/// picture's last run. No header is read.
+struct FolderCheck {
+    store: PathBuf,
+    seen: Arc<Mutex<Option<InputsSeen>>>,
+    stop: Stop,
+}
+
 /// The stacking workspace of the picture whose store is `store`.
 pub(super) fn workspace_folder(store: &Path) -> PathBuf {
-    store.with_extension("stacking")
+    psf_studio_core::workspace::stacking_folder(store)
 }
 
 /// Whether the picture whose store is `store` was stacked by Studio.
@@ -94,6 +107,11 @@ pub struct Stacking {
     /// A run was started since `outcome` was read: it is read again when
     /// the run ends.
     outcome_stale: bool,
+    /// The run that did not finish, when the open picture's last one did
+    /// not, read with `outcome`.
+    failure: Option<serde_json::Value>,
+    /// The look at the open picture's folders that Setup shows.
+    check: Option<FolderCheck>,
 }
 
 /// A total exposure in hours and minutes, or minutes and seconds.
@@ -271,6 +289,38 @@ pub(super) fn picture_name(request: &Request) -> String {
 fn stack_and_prepare(
     host: &psf_studio_core::tools::host::LocalHost,
     request: &Request,
+    options: RunOptions,
+    root: &Path,
+    store: &Path,
+    document: &Path,
+    run: &Arc<Mutex<super::tools::Run>>,
+) -> Result<(), String> {
+    let done = stack_and_prepare_once(host, request, options, root, store, document, run);
+    // Setup shows a run that did not finish until one does. A run a
+    // person stopped is not a failure.
+    let failure = root.join(FAILURE_FILE);
+    match &done {
+        Err(error) if error != psf_stacking::workspace::STOPPED && root.is_dir() => {
+            let finished_at = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| since.as_secs() as i64);
+            let _ = psf_studio_core::tools::write_json_atomic(
+                &failure,
+                &serde_json::json!({ "error": error, "finished_at": finished_at }),
+            );
+        }
+        Err(_) => {}
+        Ok(()) => {
+            let _ = std::fs::remove_file(&failure);
+        }
+    }
+    done
+}
+
+fn stack_and_prepare_once(
+    host: &psf_studio_core::tools::host::LocalHost,
+    request: &Request,
+    options: RunOptions,
     root: &Path,
     store: &Path,
     document: &Path,
@@ -289,7 +339,7 @@ fn stack_and_prepare(
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
         });
-        let outcome = Workspace::at(root).run(request, RunOptions::default(), &stop, &mut |line| {
+        let outcome = Workspace::at(root).run(request, options, &stop, &mut |line| {
             super::tools::set_line(run, &line)
         });
         ended.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -342,7 +392,12 @@ impl Studio {
     /// A value that changes when the start page's stacking block does, or
     /// when Setup has read how the picture's stacks were built.
     pub(super) fn stacking_mark(&self) -> (usize, usize, bool, usize) {
-        let outcome = self.stacking.outcome_reads + self.stacking.choices;
+        let checked = self
+            .stacking
+            .check
+            .as_ref()
+            .is_some_and(|check| check.seen.lock().expect("folder check").is_some());
+        let outcome = self.stacking.outcome_reads + self.stacking.choices + usize::from(checked);
         match &self.stacking.scan {
             Some((scan, _)) => {
                 let scan = scan.lock().expect("frame scan");
@@ -418,41 +473,18 @@ impl Studio {
         self.stacking.choices += 1;
     }
 
+    /// Leaves `filters` out of the picture and stacks every other filter.
+    /// A name the chosen target does not have changes nothing, so the
+    /// names can be given before the frames are read.
+    pub(super) fn leave_filters_out(&mut self, filters: Vec<String>) {
+        self.stacking.leave_out = filters;
+        self.stacking.choices += 1;
+    }
+
     /// Chooses how the lights are calibrated.
     pub(super) fn choose_frames_calibration(&mut self, mode: CalibrationMode) {
         self.stacking.calibration = mode;
         self.stacking.choices += 1;
-    }
-
-    /// The filters of the target the start page would stack, each with
-    /// whether it is left out.
-    pub(super) fn frames_filters(&self) -> Vec<(String, bool)> {
-        let Some((scan, _)) = self.stacking.scan.as_ref() else {
-            return Vec::new();
-        };
-        let scan = scan.lock().expect("frame scan");
-        let Some(found) = scan.found.as_ref() else {
-            return Vec::new();
-        };
-        let Some((request, at)) = request_of(
-            &self.stacking.inputs,
-            found,
-            self.stacking.target.as_deref(),
-            &self.stacking.leave_out,
-            self.stacking.calibration,
-        ) else {
-            return Vec::new();
-        };
-        found.targets[at]
-            .channels
-            .iter()
-            .map(|channel| {
-                (
-                    filter_label(channel).to_string(),
-                    request.leaves_out(channel),
-                )
-            })
-            .collect()
     }
 
     /// The request the start page's choices make, once the scan has found
@@ -529,13 +561,14 @@ impl Studio {
         let name = super::open::file_name(&picture_name(&request));
         let store = folder.join(format!("{name}.pgtiles"));
         let document = folder.join(format!("{name}.json"));
-        self.start_stacking(request, store, document)
+        self.start_stacking(request, RunOptions::default(), store, document)
     }
 
     /// Reads the open picture's folders again, adds the new frames to its
-    /// stacks and prepares the picture again. Returns whether the run
-    /// started; a picture that was not stacked here starts none.
-    pub(super) fn update_stacks(&mut self) -> bool {
+    /// stacks and prepares the picture again. With `fresh`, every frame is
+    /// stacked again. Returns whether the run started; a picture that was
+    /// not stacked here starts none.
+    pub(super) fn update_stacks(&mut self, fresh: bool) -> bool {
         let (Some(store), Some(document)) = (
             self.store_path().map(Path::to_path_buf),
             self.document_path().map(Path::to_path_buf),
@@ -554,17 +587,99 @@ impl Studio {
             ));
             return false;
         }
-        self.start_stacking(request, store, document)
+        let options = RunOptions {
+            fresh,
+            ..RunOptions::default()
+        };
+        self.start_stacking(request, options, store, document)
     }
 
-    fn start_stacking(&mut self, request: Request, store: PathBuf, document: PathBuf) -> bool {
+    fn start_stacking(
+        &mut self,
+        request: Request,
+        options: RunOptions,
+        store: PathBuf,
+        document: PathBuf,
+    ) -> bool {
         let root = workspace_folder(&store);
         let host = self.tool_host();
         let opens = Some((store.clone(), document.clone()));
         self.stacking.outcome_stale = true;
         self.start_job(opens, move |run| {
-            stack_and_prepare(&host, &request, &root, &store, &document, run)
+            stack_and_prepare(&host, &request, options, &root, &store, &document, run)
         })
+    }
+
+    /// Changes the folders the open picture is stacked from: adds `add`
+    /// and takes `remove` off. Nothing is stacked until a person asks.
+    /// Returns why the folders were not changed, when they were not.
+    pub(super) fn change_stacking_folders(
+        &mut self,
+        add: Vec<PathBuf>,
+        remove: &[PathBuf],
+    ) -> Result<(), String> {
+        let Some(store) = self.store_path().map(Path::to_path_buf) else {
+            return Err("Not changed: no picture is open".to_string());
+        };
+        let workspace = Workspace::at(workspace_folder(&store));
+        let Some(mut request) = workspace.request() else {
+            return Err(
+                "Not changed: this picture was not stacked from light frames in Studio".to_string(),
+            );
+        };
+        if self.is_running() {
+            return Err("Not changed: wait for the run under way to end".to_string());
+        }
+        request.inputs.retain(|input| !remove.contains(input));
+        for input in add {
+            if !request.inputs.contains(&input) {
+                request.inputs.push(input);
+            }
+        }
+        if request.inputs.is_empty() {
+            return Err(
+                "Not changed: a picture is stacked from at least one folder. Add the new folder first, then remove this one."
+                    .to_string(),
+            );
+        }
+        workspace
+            .save_request(&request)
+            .map_err(|error| format!("Not changed: {error}"))?;
+        // The folders are looked at again.
+        self.check_stacking_folders();
+        Ok(())
+    }
+
+    /// Asks which folders, or which frame files, to add to those the open
+    /// picture is stacked from.
+    pub(super) fn pick_stacking_folders(&mut self, folders: bool, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: !folders,
+            directories: folders,
+            multiple: true,
+            prompt: Some("Add".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(chosen))) = picked.await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if let Err(why) = this.change_stacking_folders(chosen, &[]) {
+                    this.say(&why);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Looks at the open picture's folders again for frame files added,
+    /// removed or changed since its last run.
+    pub(super) fn check_stacking_folders(&mut self) {
+        if let Some(check) = self.stacking.check.take() {
+            check.stop.request();
+        }
+        self.stacking.choices += 1;
     }
 
     /// The folders the open picture was stacked from, when Studio stacked
@@ -583,10 +698,56 @@ impl Studio {
         }
         if std::mem::take(&mut self.stacking.outcome_stale) {
             self.stacking.outcome = None;
+            self.check_stacking_folders();
         }
-        if self.setup_open {
-            self.read_stacking_outcome();
+        if !self.setup_open {
+            return;
         }
+        self.read_stacking_outcome();
+        self.look_at_stacking_folders();
+    }
+
+    /// Starts a look at the open picture's folders, on a thread of its
+    /// own, unless one was started: one look for each picture, and another
+    /// after each run and each change of the folders.
+    fn look_at_stacking_folders(&mut self) {
+        let Some(store) = self.store_path().map(Path::to_path_buf) else {
+            return;
+        };
+        if self
+            .stacking
+            .check
+            .as_ref()
+            .is_some_and(|check| check.store == store)
+        {
+            return;
+        }
+        if let Some(check) = self.stacking.check.take() {
+            check.stop.request();
+        }
+        let Some(request) = Workspace::at(workspace_folder(&store)).request() else {
+            return;
+        };
+        let (seen, stop) = (Arc::new(Mutex::new(None)), Stop::new());
+        self.stacking.check = Some(FolderCheck {
+            store,
+            seen: seen.clone(),
+            stop: stop.clone(),
+        });
+        std::thread::spawn(move || {
+            let now = psf_stacking::workspace::inputs_seen(&request.inputs, &stop);
+            if !stop.requested() {
+                *seen.lock().expect("folder check") = Some(now);
+            }
+        });
+    }
+
+    /// What the look at the open picture's folders found, once it has
+    /// ended.
+    fn stacking_folders_seen(&self) -> Option<InputsSeen> {
+        let check = self.stacking.check.as_ref()?;
+        (Some(check.store.as_path()) == self.store_path())
+            .then(|| check.seen.lock().expect("folder check").clone())?
     }
 
     /// How the last run of the open picture's stacking went, as its
@@ -604,9 +765,13 @@ impl Studio {
         {
             return;
         }
-        let outcome = std::fs::read(workspace_folder(&store).join(OUTCOME_FILE))
-            .ok()
-            .and_then(|text| serde_json::from_slice(&text).ok());
+        let read = |file: &str| {
+            std::fs::read(workspace_folder(&store).join(file))
+                .ok()
+                .and_then(|text| serde_json::from_slice(&text).ok())
+        };
+        let outcome = read(OUTCOME_FILE);
+        self.stacking.failure = read(FAILURE_FILE);
         self.stacking.outcome = Some((store, outcome));
         self.stacking.outcome_reads += 1;
     }
@@ -650,11 +815,26 @@ impl Studio {
             return serde_json::Value::Null;
         };
         self.read_stacking_outcome();
+        if !self.is_running() {
+            self.look_at_stacking_folders();
+        }
+        let outcome = self
+            .stacking
+            .outcome
+            .as_ref()
+            .and_then(|(_, outcome)| outcome.clone());
+        let seen = self.stacking_folders_seen();
+        let (folders, wants_run) = folders_line(&request, outcome.as_ref(), seen.as_ref());
         serde_json::json!({
             "inputs": request.inputs,
             "target": request.target,
             "calibration": request.calibration,
-            "last_run": self.stacking.outcome.as_ref().and_then(|(_, outcome)| outcome.clone()),
+            "leave_out": request.leave_out,
+            "folders": folders,
+            "folders_changed": wants_run,
+            "folders_now": seen,
+            "last_run": outcome,
+            "last_failure": self.stacking.failure,
         })
     }
 
@@ -959,12 +1139,10 @@ impl Studio {
             )
         };
         let stack = Self::button("Stack and open", "start-stack", false);
+        rows.push(Self::note(SharedString::from(summary)).into_any_element());
         rows.push(
             div()
                 .flex()
-                .items_center()
-                .gap_3()
-                .pt_1()
                 .child(if ready {
                     stack
                         .flex_none()
@@ -978,7 +1156,6 @@ impl Studio {
                     // Disabled until a filter is stacked.
                     stack.flex_none().cursor_default().opacity(0.45)
                 })
-                .child(Self::note(SharedString::from(summary)))
                 .into_any_element(),
         );
         rows.extend(Self::scan_notes(&found));
@@ -1033,25 +1210,62 @@ impl Studio {
         let folders: Vec<AnyElement> = request
             .inputs
             .iter()
-            .map(|input| {
-                Self::note(SharedString::from(input.display().to_string())).into_any_element()
+            .enumerate()
+            .map(|(index, input)| {
+                let path = input.clone();
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .child(SharedString::from(input.display().to_string())),
+                    )
+                    .child(div().flex_none().text_xs().child(Self::act(
+                        "Remove",
+                        ("setup-stacking-remove", index),
+                        false,
+                        cx,
+                        move |this| {
+                            if let Err(why) = this
+                                .change_stacking_folders(Vec::new(), std::slice::from_ref(&path))
+                            {
+                                this.say(&why);
+                            }
+                        },
+                    )))
+                    .into_any_element()
             })
             .collect();
-        let rows = self
+        let outcome = self
             .stacking
             .outcome
             .as_ref()
-            .and_then(|(_, outcome)| outcome.as_ref())
-            .map(outcome_rows)
-            .unwrap_or_default();
+            .and_then(|(_, outcome)| outcome.as_ref());
+        let rows = outcome.map(outcome_rows).unwrap_or_default();
         let table = (!rows.is_empty()).then(|| Self::stacks_table(&rows));
-        let last_run = self
-            .stacking
-            .outcome
-            .as_ref()
-            .and_then(|(_, outcome)| outcome.as_ref())
-            .and_then(last_run_line)
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs() as i64);
+        let last_run = outcome
+            .and_then(|outcome| last_run_line(outcome, now))
             .map(|line| Self::note(SharedString::from(line)));
+        let failure = self
+            .stacking
+            .failure
+            .as_ref()
+            .and_then(|failure| failure_line(failure, now))
+            .map(|line| div().child(SharedString::from(line)));
+        let seen = self.stacking_folders_seen();
+        let (folders_line, wants_run) = folders_line(&request, outcome, seen.as_ref());
+        let add = |label: &'static str, id: &'static str, folders: bool| {
+            Self::button(label, id, false).on_click(cx.listener(move |this, _, _, cx| {
+                this.pick_stacking_folders(folders, cx);
+                cx.notify();
+            }))
+        };
         Some(
             div()
                 .flex()
@@ -1059,20 +1273,53 @@ impl Studio {
                 .gap_1()
                 .child(Self::heading("Light frames: the folders this picture is stacked from"))
                 .children(folders)
+                .child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .py_1()
+                        .text_xs()
+                        .child(add("Add folders…", "setup-stacking-add", true))
+                        .child(add("Add frame files…", "setup-stacking-add-files", false))
+                        .child(Self::act(
+                            "Check the folders again",
+                            "setup-stacking-check",
+                            false,
+                            cx,
+                            |this| this.check_stacking_folders(),
+                        )),
+                )
                 .children(request_line(&request).map(|line| Self::note(SharedString::from(line))))
+                .child(div().child(SharedString::from(folders_line)))
+                .children(failure)
                 .children(table)
                 .children(last_run)
-                .child(div().flex().pt_1().child(Self::act(
-                    "Update stacks",
-                    "setup-update-stacks",
-                    false,
-                    cx,
-                    |this| {
-                        this.update_stacks();
-                    },
-                )))
+                .child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .pt_1()
+                        .child(Self::act(
+                            "Update stacks",
+                            "setup-update-stacks",
+                            wants_run,
+                            cx,
+                            |this| {
+                                this.update_stacks(false);
+                            },
+                        ))
+                        .child(Self::act(
+                            "Stack everything again",
+                            "setup-restack",
+                            false,
+                            cx,
+                            |this| {
+                                this.update_stacks(true);
+                            },
+                        )),
+                )
                 .child(Self::note(
-                    "Update stacks reads the folders again. New light frames are added to the stack of their filter, a stack whose frames or calibration frames changed is built again, and the picture is prepared again with its edits kept. A stack with nothing new is left as it is.",
+                    "Update stacks reads the folders again. New light frames are added to the stack of their filter, a stack whose frames or calibration frames changed is built again, and the picture is prepared again with its edits kept. A stack with nothing new is left as it is. Stack everything again builds every stack from every frame, and keeps the masters whose calibration frames did not change.",
                 ))
                 .into_any_element(),
         )
@@ -1293,19 +1540,115 @@ pub(super) fn outcome_rows(outcome: &serde_json::Value) -> Vec<StackRow> {
     rows
 }
 
-/// What the last run did to the stacks: which it built, or that it left
-/// every stack as it was.
-pub(super) fn last_run_line(outcome: &serde_json::Value) -> Option<String> {
+/// Whether the folders of a picture's `request` changed since its last
+/// run, as a sentence for Setup, and whether the stacks need a run to
+/// catch up. `outcome` is the last run's record, and `seen` the frame
+/// files the folders have now, once they have been looked at.
+pub(super) fn folders_line(
+    request: &Request,
+    outcome: Option<&serde_json::Value>,
+    seen: Option<&InputsSeen>,
+) -> (String, bool) {
+    if let Some(missing) = seen.and_then(|seen| seen.missing.first()) {
+        return (
+            format!(
+                "{} is not on this computer, so the stacks cannot be updated. Connect the disk it is on, or add the folder where its frames are now and remove this one.",
+                missing.display()
+            ),
+            false,
+        );
+    }
+    let Some(outcome) = outcome else {
+        return (
+            "These folders have not been stacked yet. Click Update stacks to stack them."
+                .to_string(),
+            true,
+        );
+    };
+    // A record written before runs kept their request has none.
+    let ran_with = &outcome["request"];
+    if !ran_with.is_null() && serde_json::to_value(request).ok().as_ref() != Some(ran_with) {
+        return (
+            "The folders or the choices changed since the last run. Click Update stacks to stack from them as they are now."
+                .to_string(),
+            true,
+        );
+    }
+    let Some(seen) = seen else {
+        return ("Looking at the folders for new frames…".to_string(), false);
+    };
+    let (Some(then), Some(digest)) = (
+        outcome["inputs"]["files"].as_u64(),
+        outcome["inputs"]["digest"].as_str(),
+    ) else {
+        return (
+            format!(
+                "The folders have {}.",
+                count(seen.files, "frame file", "frame files")
+            ),
+            false,
+        );
+    };
+    if digest == seen.digest {
+        return (
+            format!(
+                "The folders have the {} the last run read: the stacks are up to date.",
+                count(seen.files, "frame file", "frame files")
+            ),
+            false,
+        );
+    }
+    let now = seen.files as u64;
+    (
+        if now == then {
+            "Frame files in the folders changed since the last run. Click Update stacks to stack them."
+                .to_string()
+        } else {
+            format!(
+                "The folders have {} now, and the last run read {then}. Click Update stacks to stack from the folders as they are now.",
+                count(seen.files, "frame file", "frame files")
+            )
+        },
+        true,
+    )
+}
+
+/// A run that did not finish, as a sentence for Setup.
+pub(super) fn failure_line(failure: &serde_json::Value, now: i64) -> Option<String> {
+    let error = failure["error"].as_str()?;
+    let when = failure["finished_at"]
+        .as_i64()
+        .filter(|at| *at > 0)
+        .map(|at| format!(", {}", super::server_panel::ago(at, now)))
+        .unwrap_or_default();
+    Some(format!(
+        "The last run did not finish{when}: {error}. The table shows the run before it."
+    ))
+}
+
+/// What the last run did to the stacks, and when: which stacks it built,
+/// or that it left every stack as it was.
+pub(super) fn last_run_line(outcome: &serde_json::Value, now: i64) -> Option<String> {
     let channels = outcome["channels"].as_array()?;
     if channels.is_empty() {
         return None;
     }
+    let when = outcome["finished_at"]
+        .as_i64()
+        .filter(|at| *at > 0)
+        .map(|at| format!(" Last run {}.", super::server_panel::ago(at, now)))
+        .unwrap_or_default();
+    let what = last_run_words(channels);
+    Some(format!("{what}{when}"))
+}
+
+fn last_run_words(channels: &[serde_json::Value]) -> String {
     let built: Vec<&str> = channels
         .iter()
         .filter(|channel| channel["built"].as_bool().unwrap_or(false))
         .map(|channel| channel["filter"].as_str().unwrap_or("No filter"))
         .collect();
-    Some(if built.is_empty() {
+    if built.is_empty() {
         "The last run left every stack as it was: no frames were added, removed or changed."
             .to_string()
     } else if built.len() == channels.len() {
@@ -1315,7 +1658,7 @@ pub(super) fn last_run_line(outcome: &serde_json::Value) -> Option<String> {
             "The last run built {} and left the other stacks as they were.",
             built.join(", ")
         )
-    })
+    }
 }
 
 /// A calibration warning cut down to what happened. The plan's warning
@@ -1579,17 +1922,102 @@ mod tests {
             ]})
         };
         assert_eq!(
-            last_run_line(&run([true, true])).unwrap(),
+            last_run_line(&run([true, true]), 0).unwrap(),
             "The last run built every stack."
         );
         assert_eq!(
-            last_run_line(&run([false, true])).unwrap(),
+            last_run_line(&run([false, true]), 0).unwrap(),
             "The last run built OIII and left the other stacks as they were."
         );
-        assert!(last_run_line(&run([false, false]))
+        assert!(last_run_line(&run([false, false]), 0)
             .unwrap()
             .starts_with("The last run left every stack as it was"));
-        assert_eq!(last_run_line(&serde_json::json!({ "channels": [] })), None);
+        assert_eq!(
+            last_run_line(&serde_json::json!({ "channels": [] }), 0),
+            None
+        );
+        // A run that recorded when it ended says how long ago that was.
+        let mut timed = run([true, true]);
+        timed["finished_at"] = 1_000.into();
+        assert_eq!(
+            last_run_line(&timed, 1_000 + 7_200).unwrap(),
+            "The last run built every stack. Last run 2 hours ago."
+        );
+        assert_eq!(
+            failure_line(
+                &serde_json::json!({ "error": "No light frames were found", "finished_at": 1_000 }),
+                1_060
+            )
+            .unwrap(),
+            "The last run did not finish, 1 minute ago: No light frames were found. The table shows the run before it."
+        );
+    }
+
+    #[test]
+    fn setup_tells_whether_the_folders_changed_since_the_last_run() {
+        let request = Request {
+            inputs: vec![PathBuf::from("/frames")],
+            target: Some("M42".into()),
+            ..Request::default()
+        };
+        let seen = |files: usize, digest: &str| InputsSeen {
+            files,
+            digest: digest.to_string(),
+            missing: Vec::new(),
+        };
+        let outcome = serde_json::json!({
+            "request": request,
+            "inputs": seen(84, "abc"),
+            "channels": [],
+        });
+        // Until the folders have been looked at, nothing is claimed.
+        let (line, wants) = folders_line(&request, Some(&outcome), None);
+        assert!(
+            line.starts_with("Looking at the folders") && !wants,
+            "{line}"
+        );
+        let (line, wants) = folders_line(&request, Some(&outcome), Some(&seen(84, "abc")));
+        assert!(
+            line.contains("the 84 frame files the last run read") && !wants,
+            "{line}"
+        );
+        // New frames, and frames written again.
+        let (line, wants) = folders_line(&request, Some(&outcome), Some(&seen(87, "def")));
+        assert!(
+            line.contains("87 frame files now") && line.contains("read 84") && wants,
+            "{line}"
+        );
+        let (line, wants) = folders_line(&request, Some(&outcome), Some(&seen(84, "def")));
+        assert!(
+            line.starts_with("Frame files in the folders changed") && wants,
+            "{line}"
+        );
+        // The folders were changed in Setup since the run.
+        let moved = Request {
+            inputs: vec![PathBuf::from("/frames"), PathBuf::from("/more")],
+            ..request.clone()
+        };
+        let (line, wants) = folders_line(&moved, Some(&outcome), Some(&seen(84, "abc")));
+        assert!(
+            line.starts_with("The folders or the choices changed") && wants,
+            "{line}"
+        );
+        // A folder of another computer, as after a workspace is imported.
+        let elsewhere = InputsSeen {
+            missing: vec![PathBuf::from("/frames")],
+            ..seen(0, "")
+        };
+        let (line, wants) = folders_line(&request, Some(&outcome), Some(&elsewhere));
+        assert!(
+            line.starts_with("/frames is not on this computer") && !wants,
+            "{line}"
+        );
+        // Folders that were never stacked here.
+        let (line, wants) = folders_line(&request, None, Some(&seen(84, "abc")));
+        assert!(
+            line.contains("have not been stacked yet") && wants,
+            "{line}"
+        );
     }
 
     #[test]

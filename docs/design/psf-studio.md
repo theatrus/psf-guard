@@ -6472,12 +6472,13 @@ A picture stacked from lights has a folder beside its tile store, named
 
 | Path | Contents |
 |---|---|
-| `workspace.json` | The request: the folders, the target, the calibration mode. |
+| `workspace.json` | The request: the folders, the target, the filters left out, the calibration mode. Setup's **Add folders…** and **Remove** rewrite it. |
 | `index.sqlite` | The calibration frames of the folders, in PSF Guard's calibration schema, and the lights' ids. |
 | `masters/` | The masters built from the calibration frames. |
 | `stacks/` | One FITS stack for each filter, named `Target_Filter.fits`. |
 | `work/` | Checkpoints, reference scores and a record of how each stack was built. |
-| `outcome.json` | What the last run did. Setup shows it as a table with a row for each filter, and `studio_stacking` returns it whole. |
+| `outcome.json` | What the last run did, the request it ran with, when it ended, and the frame files the folders had (`InputsSeen`: a count and a digest of paths, sizes and times). Setup shows it as a table with a row for each filter, and `studio_stacking` returns it whole. |
+| `failure.json` | Why and when a run did not finish. The next run that finishes removes it. |
 
 The index is rebuilt from the folders on every run: new calibration frames
 are imported and frames that are gone are forgotten. Nothing in it is a
@@ -6589,10 +6590,47 @@ The control socket has the same choices: `stack_files` and
 `open_stack_files` for the list of stack files, and `target`, `leave_out`
 and `calibration` on `scan_frames` with `stack_chosen_frames`.
 
+### Setup keeps the record, and the folders can change (2026-12-08)
+
+Three things a person asked for after trying the flow:
+
+- **The record is remembered.** `outcome.json` and `failure.json` stay in
+  the stacking folder, so Setup shows how the stacks were built, and a
+  run that failed, whenever the picture is open.
+- **Setup tells when the folders changed.** While Setup is open, a thread
+  lists the folders' frame files and compares their count and digest with
+  the last run's (`workspace::inputs_seen`). It reads no header, so it is
+  quick on a file server. Setup shows the result in a sentence
+  (`stacking::folders_line`) and highlights **Update stacks** when a run
+  would change the stacks. The look is repeated after each run, after the
+  folders are edited, and on **Check the folders again**. **Stack
+  everything again** runs with `RunOptions::fresh`, which removes the
+  `work/` folder first.
+- **The folders can be edited.** Setup adds and removes inputs in
+  `workspace.json`. The picture keeps its name, which was made from its
+  first folders. Stacking those first folders again from the start page
+  therefore opens this picture and puts them back as its folders.
+
+**The workspace file.** An exported `.psfstudio` file brings the JSON
+records at the top of the stacking folder as `stacking/<name>.json`
+entries of kind `stacking-record`
+(`psf_studio_core::workspace::stacking_folder`). It brings nothing from
+the folders inside: no index, master, checkpoint or second copy of a
+stack, and never a light frame. An import puts the records beside the new
+picture's store. Setup there shows the record and reports the folders as
+not on this computer until they are changed. A run refuses to start while
+any folder of its request is absent, so a disk that is not connected
+cannot take frames out of the stacks. The first update after an import
+stacks every frame. A build that predates the entry kind reads it as a kind it
+does not know and ignores the entries.
+
 ### Not built
 
-- Changing a picture's choices after it is stacked. Setup shows the
-  filters left out and the calibration, and does not change them.
+- Changing a picture's target, filters or calibration after it is
+  stacked. Setup shows the filters left out and the calibration, and
+  changes only the folders.
+- A history of runs. Setup keeps the last run that finished and the last
+  one that did not.
 - A way to choose a file's channel when adding an input to an open
   picture. That file still needs a `FILTER` header or a name with its
   filter.

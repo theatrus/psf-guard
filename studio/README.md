@@ -331,16 +331,25 @@ in Studio's pictures folder, in a folder named `NAME.stacking`.
 
 ### Add new frames to a picture's stacks
 
-A picture stacked from light frames remembers its folders. After a new
-night:
+A picture stacked from light frames remembers its folders and how its
+last run went. After a new night:
 
 1. Copy the new frames into the folders the picture reads.
-2. Open the picture and click **Setup**. Setup lists the folders and shows
-   a table with a row for each filter's stack: the frames stacked, the
-   exposure time, the kinds of calibration master applied, and the number
-   of frames left out. Under a row, Setup lists the reasons frames were
-   left out, calibration warnings and notes about the last build.
+2. Open the picture and click **Setup**. Under **Light frames**, Setup
+   lists the folders and looks at them for changes. A line under the
+   folders shows the result:
+   - the folders have the frame files the last run read, so the stacks
+     are up to date;
+   - the folders have more or fewer frame files than the last run read,
+     or files in them changed. **Update stacks** is then highlighted;
+   - a folder is not on this computer. Studio stacks nothing until every
+     folder is there: connect the disk it is on, or
+     [change the folders](#change-the-folders-a-picture-is-stacked-from).
 3. Click **Update stacks**.
+
+Setup looks at the folders when you open it, after each run, and when you
+click **Check the folders again**. It compares the files' names, sizes and
+times with those the last run read, and reads no frame.
 
 Studio reads the folders again and builds only what changed:
 
@@ -352,18 +361,50 @@ Studio reads the folders again and builds only what changed:
   stack, or when the masters its lights use changed. A new night with its
   own flats adds a set of masters, so its filter's stack is built again.
 - A stack with nothing new is left as it is.
-
-Under the table, Setup shows which stacks the last run built.
 - A stack keeps its reference frame while that frame is still in the
   folders, so new frames are aligned with the frames already stacked.
 
 Studio then prepares the picture again. Your layers, steps and masks are
 kept.
 
+To build every stack from every frame, click **Stack everything again**.
+Studio keeps the masters whose calibration frames did not change.
+
+### Read how the stacks were built
+
+Setup keeps the record of the picture's last run, and shows it each time
+you open the picture:
+
+- a table with a row for each filter's stack: the frames stacked, the
+  exposure time, the kinds of calibration master applied, and the number
+  of frames left out;
+- under a row, the reasons frames were left out, calibration warnings and
+  notes about the last build;
+- under the table, which stacks the last run built and how long ago it
+  ran;
+- the filters you left out and a calibration other than **Automatic**,
+  under the folders;
+- a run that did not finish, with the reason. The table then still shows
+  the run before it.
+
+### Change the folders a picture is stacked from
+
+Use this when you moved the frames, when a new night is in another folder,
+or after you imported the picture's workspace on another computer.
+
+1. Open the picture and click **Setup**.
+2. Under **Light frames**, click **Add folders…** or **Add frame files…**
+   to add an input. Click **Remove** beside a folder to take it off the
+   list. A picture keeps at least one folder, so add the new folder before
+   you remove the last old one.
+3. Click **Update stacks**. Nothing is stacked until you do.
+
+Studio changes no file in a folder you remove. The lights that were in it
+leave the stacks at the next update.
+
 Adding the same folders on the start page, with the same target and
-filters, opens the same picture and updates its stacks in the same way.
-Setup shows the filters you left out and a calibration other than
-**Automatic** under the folders.
+filters as when you first stacked the picture, opens the same picture and
+updates its stacks in the same way.
 
 ## Open a color camera's stack
 
@@ -871,6 +912,16 @@ needs no PSF Guard server.
   the picture's tools again; a tool this computer does not have is left to
   run later.
 
+A picture you stacked from light frames also brings its stacking record:
+the folders it reads, your choices, and the record of its last run that
+Setup shows. The workspace holds no light frame, no calibration frame and
+no master, only the stacks. On the other computer, Setup shows how the
+stacks were built. To update the stacks there, copy the frames to that
+computer and
+[change the folders the picture is stacked from](#change-the-folders-a-picture-is-stacked-from).
+The first update there stacks every frame, because the masters and the
+stacks' checkpoints stay on the computer that made them.
+
 Studio refuses a workspace file that was changed or damaged and imports
 nothing from it. An imported picture's file layers show the copies the
 workspace brought and follow no file. A picture that was linked to a PSF
@@ -1121,8 +1172,9 @@ and sets the editor's file format and app. `studio_export_workspace` and
 `studio_import_workspace` write and open a workspace file.
 `studio_scan_frames` reads the headers of folders of frames and lists the
 targets found, `studio_stack_frames` stacks one target's lights into a
-picture, and `studio_stacking` reads how the open picture was stacked or
-updates its stacks; see
+picture, and `studio_stacking` reads how the open picture was stacked,
+whether its folders changed, changes its folders, or updates its stacks;
+see
 [Stack light frames into a picture](#stack-light-frames-into-a-picture).
 A window it opens runs `psf-studio`
 from beside the server, or `PSF_STUDIO_BIN`. It closes only windows it

@@ -11,8 +11,12 @@
   frames by their headers and shows each filter's lights and how many of
   them have matching bias frames, darks and flats. You choose the target,
   the filters to stack and the calibration, and Studio stacks each filter
-  and opens the stacks as a picture. **Update stacks**, in Setup, adds new
-  frames to the picture's stacks and keeps your edits. See
+  and opens the stacks as a picture. Setup keeps the record of how each
+  stack was built, tells you when the folders have new or changed frames,
+  and lets you add and remove folders. **Update stacks** adds new frames
+  to the picture's stacks and keeps your edits, and **Stack everything
+  again** builds every stack from every frame. An exported workspace file
+  brings the stacks, the folders and the record, and no light frames. See
   [Stack light frames into a picture](../../studio/README.md#stack-light-frames-into-a-picture).
 - PSF Studio's start page lists the stack files you add before it opens
   them. Each file's row shows the channel Studio read from the file, and

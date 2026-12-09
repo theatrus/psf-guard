@@ -1438,14 +1438,7 @@ impl Studio {
                 }
                 if !params["leave_out"].is_null() {
                     match serde_json::from_value::<Vec<String>>(params["leave_out"].clone()) {
-                        Ok(filters) => {
-                            for (filter, _) in self.frames_filters() {
-                                let out = filters
-                                    .iter()
-                                    .any(|left_out| left_out.eq_ignore_ascii_case(&filter));
-                                self.leave_filter_out(&filter, out);
-                            }
-                        }
+                        Ok(filters) => self.leave_filters_out(filters),
                         Err(_) => {
                             return Some(Err("`leave_out` is a list of filters".to_string()));
                         }
@@ -1494,7 +1487,9 @@ impl Studio {
             // Reads the open picture's folders again and adds the new
             // frames to its stacks, as Update stacks does in Setup.
             "update_stacks" => {
-                if self.update_stacks() {
+                // `fresh` true stacks every frame again, as Stack
+                // everything again does.
+                if self.update_stacks(params["fresh"] == true) {
                     Ok(json!({ "started": true, "running": self.is_running() }))
                 } else {
                     Err(self.run_status().to_string())
@@ -1502,7 +1497,23 @@ impl Studio {
             }
             // The folders the open picture is stacked from and how its
             // last run went; null for a picture that was not stacked here.
-            "stacking" => Ok(self.control_stacking()),
+            // `add` and `remove` change the folders, as Setup's buttons
+            // do, and `check` true looks at the folders again.
+            "stacking" => {
+                let paths = |value: &Value| {
+                    serde_json::from_value::<Vec<PathBuf>>(value.clone()).unwrap_or_default()
+                };
+                let (add, remove) = (paths(&params["add"]), paths(&params["remove"]));
+                if (!add.is_empty() || !remove.is_empty())
+                    && let Err(why) = self.change_stacking_folders(add, &remove)
+                {
+                    return Some(Err(why));
+                }
+                if params["check"] == true {
+                    self.check_stacking_folders();
+                }
+                Ok(self.control_stacking())
+            }
             // Opens the open picture's stack files with one of its
             // one-shot-color stacks split in another mode, as Setup does.
             "open_in_osc_mode" => match (

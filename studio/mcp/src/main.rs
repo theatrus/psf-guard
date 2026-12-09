@@ -459,8 +459,8 @@ fn tools() -> Value {
         },
         {
             "name": "studio_stacking",
-            "description": "Reads how the open picture was stacked from light frames: the folders it reads (`inputs`), its target, and under `last_run` each filter's stack with the number of frames stacked, the frames left out and why, the stack's notes, and the calibration masters applied. Answers null for a picture that was not stacked in Studio. With `update` true it reads the folders again, adds new frames to the stacks they belong to, builds again a stack whose frames or calibration frames changed, and prepares the picture again with its edits kept, as Update stacks does in Picture setup.",
-            "inputSchema": object(json!({ "instance": instance, "update": { "type": "boolean" } }), &[]),
+            "description": "Reads how the open picture was stacked from light frames: the folders it reads (`inputs`), its target, and under `last_run` each filter's stack with the number of frames stacked, the frames left out and why, the stack's notes, and the calibration masters applied. Answers null for a picture that was not stacked in Studio. `folders` is Setup's sentence on whether the folders changed since the last run, `folders_changed` whether the stacks need a run to catch up, `folders_now` the frame files the folders have now (null while Studio is still looking: ask again; `check` true looks again), and `last_failure` a run that did not finish. `add_inputs` and `remove_inputs` change the folders the picture is stacked from, as Add folders and Remove do in Picture setup; nothing is stacked until an update. With `update` true it reads the folders again, adds new frames to the stacks they belong to, builds again a stack whose frames or calibration frames changed, and prepares the picture again with its edits kept, as Update stacks does in Picture setup. With `fresh` true it stacks every frame again, as Stack everything again does.",
+            "inputSchema": object(json!({ "instance": instance, "update": { "type": "boolean" }, "fresh": { "type": "boolean" }, "check": { "type": "boolean" }, "add_inputs": { "type": "array", "items": { "type": "string" } }, "remove_inputs": { "type": "array", "items": { "type": "string" } } }), &[]),
         },
         {
             "name": "studio_loupe",
@@ -865,15 +865,28 @@ impl Server {
                 }
                 forward(self.instance(arguments)?, "stack_frames", params)
             }
-            "studio_stacking" => forward(
-                self.instance(arguments)?,
-                if arguments["update"].as_bool() == Some(true) {
-                    "update_stacks"
+            "studio_stacking" => {
+                let instance = self.instance(arguments)?;
+                let changes = json!({
+                    "add": arguments["add_inputs"],
+                    "remove": arguments["remove_inputs"],
+                    "check": arguments["check"],
+                });
+                let wants = |name: &str| arguments[name].as_bool() == Some(true);
+                if wants("update") || wants("fresh") {
+                    // The folders are changed first, then stacked.
+                    if !arguments["add_inputs"].is_null() || !arguments["remove_inputs"].is_null() {
+                        forward(instance, "stacking", changes)?;
+                    }
+                    forward(
+                        instance,
+                        "update_stacks",
+                        json!({ "fresh": wants("fresh") }),
+                    )
                 } else {
-                    "stacking"
-                },
-                json!({}),
-            ),
+                    forward(instance, "stacking", changes)
+                }
+            }
             "studio_loupe" => forward(self.instance(arguments)?, "loupe", arguments.clone()),
             "studio_highlights" => forward(self.instance(arguments)?, "highlights", json!({})),
             "studio_highlight" => {

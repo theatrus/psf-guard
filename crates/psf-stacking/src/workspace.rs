@@ -98,6 +98,55 @@ pub struct Scan {
     /// input's place in the list. A file in two inputs counts for the
     /// first.
     found_in: HashMap<PathBuf, usize>,
+    /// The frame files the inputs had when they were read.
+    pub seen: InputsSeen,
+}
+
+/// The frame files of a request's inputs at one moment: how many, and a
+/// digest of their paths, sizes and times. Two that are equal had the same
+/// files, so a run would read what the earlier one read.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InputsSeen {
+    /// Frame files, without those in folders named for rejects.
+    pub files: usize,
+    pub digest: String,
+    /// The inputs that are not on this computer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<PathBuf>,
+}
+
+/// The frame files `inputs` have now. No header is read.
+pub fn inputs_seen(inputs: &[PathBuf], stop: &Stop) -> InputsSeen {
+    let (files, _) = frame_files(inputs, stop);
+    let files: Vec<PathBuf> = files.into_iter().map(|(file, _)| file).collect();
+    seen_of(inputs, &files)
+}
+
+fn seen_of(inputs: &[PathBuf], files: &[PathBuf]) -> InputsSeen {
+    let mut digest = Sha256::new();
+    for file in files {
+        let (size, changed) = std::fs::metadata(file)
+            .map(|metadata| {
+                let changed = metadata
+                    .modified()
+                    .ok()
+                    .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(0, |since| since.as_nanos());
+                (metadata.len(), changed)
+            })
+            .unwrap_or_default();
+        digest.update(file.as_os_str().as_encoded_bytes());
+        digest.update(format!("|{size}|{changed}\n").as_bytes());
+    }
+    InputsSeen {
+        files: files.len(),
+        digest: hex(&digest.finalize()),
+        missing: inputs
+            .iter()
+            .filter(|input| !input.exists())
+            .cloned()
+            .collect(),
+    }
 }
 
 /// One target's lights in a scan.
@@ -441,6 +490,7 @@ pub fn scan(inputs: &[PathBuf], stop: &Stop, progress: &mut dyn FnMut(usize, usi
     let files: Vec<PathBuf> = found.iter().map(|(file, _)| file.clone()).collect();
     let mut scan = Scan {
         set_aside,
+        seen: seen_of(inputs, &files),
         found_in: found.into_iter().collect(),
         ..Scan::default()
     };
@@ -493,6 +543,10 @@ pub fn scan(inputs: &[PathBuf], stop: &Stop, progress: &mut dyn FnMut(usize, usi
 pub struct RunOptions {
     pub method: StackMethod,
     pub gpu: StackGpu,
+    /// Stack every frame again: the stacks' checkpoints and the records
+    /// of what they were built from are forgotten first. The masters are
+    /// kept, and built again only when their frames changed.
+    pub fresh: bool,
 }
 
 /// One filter's stack after a run.
@@ -533,6 +587,12 @@ pub struct FailedChannel {
 /// What a run left in the workspace.
 #[derive(Debug, Clone, Serialize)]
 pub struct Outcome {
+    /// What the run stacked: the folders, the target and the choices.
+    pub request: Request,
+    /// When the run ended, in seconds since 1970.
+    pub finished_at: i64,
+    /// The frame files the folders had when the run read them.
+    pub inputs: InputsSeen,
     pub target: String,
     pub channels: Vec<ChannelStack>,
     pub failed: Vec<FailedChannel>,
@@ -541,6 +601,11 @@ pub struct Outcome {
     pub unreadable: usize,
     /// Frame files in folders named for rejects, which were not read.
     pub set_aside: usize,
+    /// The stacks an earlier run built that this run removed, by file
+    /// name: those of a filter that is left out now, or whose lights are
+    /// no longer in the folders.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed: Vec<String>,
 }
 
 impl Outcome {
@@ -552,9 +617,10 @@ impl Outcome {
             .collect()
     }
 
-    /// Whether this run built any stack.
+    /// Whether this run built or removed any stack, so that a picture
+    /// made from the stacks needs preparing again.
     pub fn changed(&self) -> bool {
-        self.channels.iter().any(|channel| channel.built)
+        self.channels.iter().any(|channel| channel.built) || !self.removed.is_empty()
     }
 }
 
@@ -623,10 +689,26 @@ impl Workspace {
         self.root.join("work")
     }
 
-    /// The request the workspace was last run with, when it has run.
+    /// The request the workspace stacks: the one it was last run with, or
+    /// the one saved since ([`Self::save_request`]).
     pub fn request(&self) -> Option<Request> {
         let text = std::fs::read(self.request_path()).ok()?;
         serde_json::from_slice(&text).ok()
+    }
+
+    /// Saves the request the next run stacks, as when a person changes the
+    /// folders. Nothing is stacked.
+    pub fn save_request(&self, request: &Request) -> Result<(), String> {
+        std::fs::create_dir_all(&self.root)
+            .map_err(|error| format!("Creating {}: {error}", self.root.display()))?;
+        psf_studio_core::tools::write_json_atomic(&self.request_path(), request)
+    }
+
+    /// Forgets what the stacks were built from, and their checkpoints, so
+    /// the next run stacks every frame again. The stacks and the masters
+    /// stay until that run replaces them.
+    fn forget_builds(&self) {
+        let _ = std::fs::remove_dir_all(self.work());
     }
 
     fn record_path(&self, key: &str) -> PathBuf {
@@ -652,6 +734,25 @@ impl Workspace {
         stop: &Stop,
         progress: &mut (dyn FnMut(String) + Send),
     ) -> Result<Outcome, String> {
+        // A folder on a disk that is not connected would otherwise take
+        // its lights out of the stacks.
+        let missing: Vec<String> = request
+            .inputs
+            .iter()
+            .filter(|input| !input.exists())
+            .map(|input| input.display().to_string())
+            .collect();
+        if !missing.is_empty() {
+            return Err(format!(
+                "Nothing was stacked: {} {} not on this computer. Connect the disk the frames \
+                 are on, or change the folders, then stack again",
+                missing.join(", "),
+                if missing.len() == 1 { "is" } else { "are" }
+            ));
+        }
+        if options.fresh {
+            self.forget_builds();
+        }
         for folder in [self.masters(), self.stacks(), self.work()] {
             std::fs::create_dir_all(&folder)
                 .map_err(|error| format!("Creating {}: {error}", folder.display()))?;
@@ -681,12 +782,16 @@ impl Workspace {
             .map_err(|error| format!("Indexing light frames: {error:#}"))?;
 
         let mut outcome = Outcome {
+            request: request.clone(),
+            finished_at: 0,
+            inputs: scan.seen.clone(),
             target: target.name.clone(),
             channels: Vec::new(),
             failed: Vec::new(),
             calibration_frames: scan.calibration_counts(),
             unreadable: scan.unreadable.len(),
             set_aside: scan.set_aside,
+            removed: Vec::new(),
         };
         let mut kept = HashSet::new();
         if target
@@ -743,7 +848,10 @@ impl Workspace {
                 }),
             }
         }
-        self.remove_other_stacks(&kept);
+        outcome.removed = self.remove_other_stacks(&kept);
+        outcome.finished_at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs() as i64);
         if outcome.channels.is_empty() {
             return Err(match outcome.failed.as_slice() {
                 [] => "No light frames were found".to_string(),
@@ -765,9 +873,10 @@ impl Workspace {
 
     /// Remove the stacks, records and checkpoints of filters the inputs no
     /// longer have. Only files this module wrote are removed.
-    fn remove_other_stacks(&self, kept: &HashSet<String>) {
+    fn remove_other_stacks(&self, kept: &HashSet<String>) -> Vec<String> {
+        let mut removed = Vec::new();
         let Ok(entries) = std::fs::read_dir(self.work()) else {
-            return;
+            return removed;
         };
         for entry in entries.flatten() {
             let file = entry.file_name().to_string_lossy().into_owned();
@@ -778,9 +887,14 @@ impl Workspace {
                 continue;
             }
             let _ = std::fs::remove_file(entry.path());
-            let _ = std::fs::remove_file(self.stacks().join(format!("{name}.fits")));
+            let stack = format!("{name}.fits");
+            if std::fs::remove_file(self.stacks().join(&stack)).is_ok() {
+                removed.push(stack);
+            }
             let _ = std::fs::remove_file(self.work().join(format!("{name}.clipped.fits")));
         }
+        removed.sort();
+        removed
     }
 }
 
@@ -1851,6 +1965,13 @@ mod tests {
         assert!(said.iter().any(|line| line.starts_with("Ha: ")), "{said:?}");
         assert_eq!(workspace.request().as_ref(), Some(&request));
 
+        // The run records what it stacked and the files it read, so a
+        // later look at the folders can tell whether they changed.
+        assert_eq!(first.request, request);
+        assert!(first.finished_at > 0);
+        assert_eq!(first.inputs.files, 16);
+        assert_eq!(inputs_seen(&request.inputs, &Stop::new()), first.inputs);
+
         // Nothing changed: nothing is built.
         let written = |path: &Path| std::fs::metadata(path).unwrap().modified().unwrap();
         let before = (written(&ha.path), written(&o3.path));
@@ -1859,9 +1980,28 @@ mod tests {
         assert_eq!(second.channels[0].accepted, 4);
         assert_eq!(before, (written(&ha.path), written(&o3.path)));
 
-        // A new Ha light: the Ha stack takes it in, from its checkpoint,
-        // and the O3 stack is left as it is.
+        // Asked to stack everything again, a run builds every stack.
+        let fresh = RunOptions {
+            fresh: true,
+            ..RunOptions::default()
+        };
+        let again = workspace
+            .run(&request, fresh, &Stop::new(), &mut |_| {})
+            .unwrap();
+        assert!(
+            again.channels.iter().all(|channel| channel.built),
+            "{again:#?}"
+        );
+        assert_eq!(again.channels[0].accepted, 4);
+        let before = (written(&ha.path), written(&o3.path));
+
+        // A new Ha light: the folders are seen to have changed, the Ha
+        // stack takes the light in, from its checkpoint, and the O3 stack
+        // is left as it is.
         light(&lights.join("ha-4.fits"), "M42", 30, (2.0, 3.0), 40);
+        let now = inputs_seen(&request.inputs, &Stop::new());
+        assert_ne!(now, first.inputs);
+        assert_eq!(now.files, 17);
         let third = run(&mut said).unwrap();
         assert_eq!(
             third
@@ -1898,6 +2038,11 @@ mod tests {
             .unwrap();
         assert_eq!(left.channels.len(), 1, "{left:#?}");
         assert!(!o3.path.exists());
+        // The run built nothing and removed a stack, so a picture made
+        // from the stacks is prepared again.
+        assert!(!left.channels[0].built);
+        assert_eq!(left.removed, ["M42_O3.fits"]);
+        assert!(left.changed());
         let without_any = Request {
             leave_out: vec!["Ha".into(), "O3".into()],
             ..request.clone()
@@ -1911,6 +2056,25 @@ mod tests {
             )
             .unwrap_err();
         assert!(refused.contains("left out"), "{refused}");
+
+        // A folder that is not on this computer stops the run before it
+        // changes a stack, and the request a person saves is the one the
+        // workspace has.
+        let elsewhere = Request {
+            inputs: vec![lights.clone(), folder.path().join("another computer")],
+            ..request.clone()
+        };
+        let missing = workspace
+            .run(&elsewhere, RunOptions::default(), &Stop::new(), &mut |_| {})
+            .unwrap_err();
+        assert!(missing.contains("not on this computer"), "{missing}");
+        assert_eq!(
+            inputs_seen(&elsewhere.inputs, &Stop::new()).missing,
+            elsewhere.inputs[1..]
+        );
+        assert!(ha.path.exists());
+        workspace.save_request(&request).unwrap();
+        assert_eq!(workspace.request().as_ref(), Some(&request));
 
         // The O3 lights are gone: so is their stack.
         for index in 0..3 {
