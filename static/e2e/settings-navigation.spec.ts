@@ -80,6 +80,9 @@ test('phone uses a compact grouped chooser for every settings destination', asyn
   await page.goto('/');
   await openSettings(page);
   await expectCompactHeader(page);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expectCompactHeader(page);
+  await page.setViewportSize({ width: 390, height: 844 });
   const chooser = page.getByLabel('Settings section', { exact: true });
   await expect(chooser).toBeVisible();
   await expect(page.getByRole('tablist', { name: 'Settings sections' })).toBeHidden();
