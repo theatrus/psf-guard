@@ -13,6 +13,10 @@
 //! - [`concurrency`]: worker budgets, compute pools and stopping.
 //! - [`hosted`]: the folder names and small rules the calibration library
 //!   shares with PSF Guard's server.
+//! - [`stacking`]: one channel's integration: the reference frame, the
+//!   checkpoint a later build extends, and the live and final passes.
+//! - [`workspace`]: folders of frames stacked into one stack per filter
+//!   with no catalog to manage, which is how PSF Studio stacks.
 //!
 //! PSF Guard re-exports each module at the path it had before the crate
 //! existed.
@@ -31,5 +35,6 @@ pub mod stacking;
 pub mod test_support;
 pub mod ts_schema;
 pub mod utils;
+pub mod workspace;
 
 pub use psf_studio_core::image_io;

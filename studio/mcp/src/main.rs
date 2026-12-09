@@ -448,6 +448,21 @@ fn tools() -> Value {
             "inputSchema": object(json!({ "instance": instance, "show": { "type": "boolean" }, "open": { "type": "string" } }), &[]),
         },
         {
+            "name": "studio_scan_frames",
+            "description": "Reads the headers of the frames in `inputs`, a list of folders and FITS or XISF files with a target's light frames and its calibration frames, as Choose folders of frames does on the start page. Folders are read with the folders inside them. Answers with what the scan has found so far: `scanning` is true until every header is read; then `found` lists each target (the lights' OBJECT header) with its filters, frame counts and exposure time, the calibration frames counted by kind, and the files left out. With no `inputs` it answers for the scan last started. Nothing is stacked: pass the same `inputs` and a target to studio_stack_frames.",
+            "inputSchema": object(json!({ "instance": instance, "inputs": { "type": "array", "items": { "type": "string" } } }), &[]),
+        },
+        {
+            "name": "studio_stack_frames",
+            "description": "Stacks light frames into a picture, as Stack and open does on the start page. `inputs` is a list of folders and frame files with one target's lights and its bias frames, darks, dark flats and flats. Studio sorts the frames by their headers, matches the calibration frames to the lights, builds the masters, stacks each filter, and opens the stacks as a picture. `target` is the OBJECT header of the lights to stack, needed when the inputs have more than one target. `calibration` is `auto` (calibrate with what matches, the default), `on` (fail when a light has no matching calibration) or `off`. The run takes minutes for a few hundred frames: follow it with studio_wait_idle or studio_state. The same inputs and target are the same picture, so stacking them again updates its stacks and keeps its edits.",
+            "inputSchema": object(json!({ "instance": instance, "inputs": { "type": "array", "items": { "type": "string" } }, "target": { "type": "string" }, "calibration": { "type": "string", "enum": ["auto", "on", "off"] } }), &["inputs"]),
+        },
+        {
+            "name": "studio_stacking",
+            "description": "Reads how the open picture was stacked from light frames: the folders it reads (`inputs`), its target, and under `last_run` each filter's stack with the number of frames stacked, the frames left out and why, the stack's notes, and the calibration masters applied. Answers null for a picture that was not stacked in Studio. With `update` true it reads the folders again, adds new frames to the stacks they belong to, builds again a stack whose frames or calibration frames changed, and prepares the picture again with its edits kept, as Update stacks does in Picture setup.",
+            "inputSchema": object(json!({ "instance": instance, "update": { "type": "boolean" } }), &[]),
+        },
+        {
             "name": "studio_loupe",
             "description": "Turns the pixel loupe on, as the Loupe toggle does, and reads the picture's own pixels around document pixel `x`, `y` in pane `pane` (0, the first, unless given). `studio_state` then lists the reading under `loupe`: the pixel's red, green and blue in the working space, the pane's peak, and how many of the pixels read are clipped to white and to black. `on` false turns the loupe off.",
             "inputSchema": object(json!({ "instance": instance, "on": { "type": "boolean" }, "x": { "type": "integer" }, "y": { "type": "integer" }, "pane": { "type": "integer" } }), &[]),
@@ -832,6 +847,27 @@ impl Server {
                 self.instance(arguments)?,
                 "start",
                 json!({ "show": arguments["show"], "open": arguments["open"] }),
+            ),
+            "studio_scan_frames" => forward(
+                self.instance(arguments)?,
+                "scan_frames",
+                json!({ "inputs": arguments["inputs"] }),
+            ),
+            "studio_stack_frames" => {
+                let mut params = arguments.clone();
+                if let Some(params) = params.as_object_mut() {
+                    params.remove("instance");
+                }
+                forward(self.instance(arguments)?, "stack_frames", params)
+            }
+            "studio_stacking" => forward(
+                self.instance(arguments)?,
+                if arguments["update"].as_bool() == Some(true) {
+                    "update_stacks"
+                } else {
+                    "stacking"
+                },
+                json!({}),
             ),
             "studio_loupe" => forward(self.instance(arguments)?, "loupe", arguments.clone()),
             "studio_highlights" => forward(self.instance(arguments)?, "highlights", json!({})),

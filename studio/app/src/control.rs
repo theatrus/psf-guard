@@ -1313,6 +1313,53 @@ impl Studio {
                 }
                 _ => Err("`files` (a list of stack files) is needed".to_string()),
             },
+            // Reads the headers of the frames in `inputs` (folders and
+            // files), as Choose folders of frames does on the start page,
+            // and answers with what the scan has found so far. With no
+            // `inputs`, answers for the scan last started.
+            "scan_frames" => {
+                match serde_json::from_value::<Vec<PathBuf>>(params["inputs"].clone()) {
+                    Ok(inputs) if !inputs.is_empty() => self.scan_frames(inputs),
+                    _ if params["inputs"].is_null() => {}
+                    _ => {
+                        return Some(Err(
+                            "`inputs` is a list of folders and frame files".to_string()
+                        ));
+                    }
+                }
+                Ok(self.control_frames_found())
+            }
+            // Stacks the frames in `inputs` and opens the stacks as a
+            // picture. `target` is the OBJECT header of the lights to
+            // stack, needed when the inputs have more than one target;
+            // `calibration` is auto, on or off.
+            "stack_frames" => {
+                match serde_json::from_value::<psf_stacking::workspace::Request>(params.clone()) {
+                    Ok(request) if !request.inputs.is_empty() => {
+                        if self.stack_frames(request) {
+                            Ok(json!({ "started": true, "running": self.is_running() }))
+                        } else {
+                            Err(self.run_status().to_string())
+                        }
+                    }
+                    Ok(_) => Err("`inputs` (a list of folders and frame files) is needed".to_string()),
+                    Err(error) => Err(format!(
+                        "`inputs` is a list of folders and frame files, `target` a name, and `calibration` auto, on or off: {error}"
+                    )),
+                }
+            }
+            // Reads the open picture's folders again and adds the new
+            // frames to its stacks, as Update stacks does in Setup.
+            "update_stacks" => {
+                if self.update_stacks() {
+                    Ok(json!({ "started": true, "running": self.is_running() }))
+                } else {
+                    Err(self.run_status().to_string())
+                }
+            }
+            // The folders the open picture is stacked from and how its
+            // last run went; null for a picture that was not stacked here.
+            "stacking" => Ok(self.control_stacking()),
             // Opens the open picture's stack files with one of its
             // one-shot-color stacks split in another mode, as Setup does.
             "open_in_osc_mode" => match (

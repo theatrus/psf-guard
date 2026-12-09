@@ -6423,6 +6423,130 @@ Order: the layout first, since every later piece adds controls. Then 1 to
 narrowband into RGB). Then 4, for RGB stars, and the layered stretch. Then
 5.
 
+## Pictures from light frames (2026-12-08)
+
+Studio opened finished stacks only: a server's, or files made in another
+program. A person with light frames and no PSF Guard catalog had to stack
+them elsewhere first. Studio now stacks a target's lights itself when the
+picture is set up, with the calibration matching, master builds and channel
+integration PSF Guard uses.
+[Stack light frames into a picture](../../studio/README.md#stack-light-frames-into-a-picture)
+is the guide.
+
+### Decision: one shared crate, and an index nobody sees
+
+Three ways were weighed on 2026-12-08:
+
+- Call Seiza's stacker from Studio directly. Small, but Studio would then
+  match calibration frames, group flats and judge masters by its own rules,
+  and a stack made in Studio would differ from PSF Guard's stack of the same
+  frames.
+- Run a PSF Guard server inside Studio. It would bring the catalog, grading
+  and the job line, none of which a Studio picture needs, and PSF Studio
+  ships without a PSF Guard program; see
+  [Studio runs the flow; PSF Guard shares the steps](#studio-runs-the-flow-psf-guard-shares-the-steps-2026-11-25).
+- Move PSF Guard's calibration and stacking code into a crate both programs
+  build, and give each stacking picture a small index of its frames in PSF
+  Guard's calibration schema. This was chosen.
+
+`crates/psf-stacking` contains the moved code unchanged: the calibration
+catalog, matching and master provenance (`calibration`), channel
+integration with its checkpoints, reference choice and final pass
+(`stacking`), frame headers, and the Target Scheduler access those modules
+read. PSF Guard re-exports the modules at their old paths. The server keeps
+what belongs to a catalog: the job line, grading, previews, color builds
+and remote workers.
+
+`psf_stacking::workspace` is the part written for Studio. It has no
+catalog, no grades and no job line. `Workspace::run` takes a `Request` (the
+chosen folders, the target and the calibration mode) and reports progress
+as sentences.
+
+### What a stacking workspace keeps
+
+A picture stacked from lights has a folder beside its tile store, named
+`NAME.stacking`:
+
+| Path | Contents |
+|---|---|
+| `workspace.json` | The request: the folders, the target, the calibration mode. |
+| `index.sqlite` | The calibration frames of the folders, in PSF Guard's calibration schema, and the lights' ids. |
+| `masters/` | The masters built from the calibration frames. |
+| `stacks/` | One FITS stack for each filter, named `Target_Filter.fits`. |
+| `work/` | Checkpoints, reference scores and a record of how each stack was built. |
+| `outcome.json` | What the last run did. Setup shows it as a table with a row for each filter, and `studio_stacking` returns it whole. |
+
+The index is rebuilt from the folders on every run: new calibration frames
+are imported and frames that are gone are forgotten. Nothing in it is a
+person's decision, so deleting the folder loses only time. The picture's
+name is made from the target and a digest of the folders, so choosing the
+same folders and target again opens the same picture.
+
+The frames are read where they are. Studio writes nothing into the chosen
+folders.
+
+### How a run decides what to build
+
+Each run reads every header again, then for each filter:
+
+1. Sorts the lights by capture time. The reference frame of the last build
+   stays the reference while its file is unchanged. Otherwise Seiza's score
+   chooses one, among the frames at the rotator angle most frames share
+   when the headers record angles more than Seiza's rotation limit apart.
+   PSF Guard applies the same rule from plate solves, which a workspace
+   does not have.
+2. Leaves the stack as it is when its lights, the method and the folders'
+   calibration frames are the ones it was built from.
+3. Resolves the calibration plan, building any master it lacks. In the
+   automatic mode, lights with no usable set are stacked without
+   calibration.
+4. Leaves the stack as it is when the plan's masters are the ones it was
+   built with. A calibration frame added for another filter ends here.
+5. Resumes the stack's checkpoint when the frames already stacked are the
+   first frames of the new list and the plan's masters are unchanged, so
+   later frames are added without stacking the earlier frames again. Any
+   other change stacks every frame again, and the stack's notes give the
+   reason. A later night with its own flats adds a calibration session,
+   which changes the plan, so its filter is stacked again; PSF Guard's
+   checkpoints behave the same way.
+
+A filter that no longer has lights loses its stack. A filter that fails
+leaves the other filters' stacks in place; Setup shows the error.
+
+Studio then prepares the stacks as it prepares stack files, with the same
+channel naming, so every later step of the picture is the same for both.
+
+### Checked on real frames (2026-12-08)
+
+- Askar 107PHQ, North American: 44 lights in two filters, no usable
+  calibration set in the folder. Every frame stacked, uncalibrated.
+- Ultracat, Caldwell 33: 35 Ha lights against a rig folder of 3,108
+  calibration frames. Master bias, dark and flat were built, and every
+  frame stacked.
+- Sh2 140 from nine nights, in the app: 45 Ha and 19 OIII lights with 20
+  masters made by PSF Guard. Every frame stacked, each night with its own
+  masters. Adding the ninth night and clicking **Update stacks** built OIII
+  again and left Ha as it was.
+- C925, Medusa Nebula: 45 OIII lights over nine nights at three rotator
+  angles, with masters for each night. One frame stacked. Seiza found no
+  registration for the others, including frames of the reference's own
+  night; without darks it registered the frames on their hot pixels. The
+  reference rule for rotator angles came from this set. Registration of
+  faint, long-focal-length frames is Seiza's to improve.
+
+### Not built
+
+- Grading or excluding single frames. A frame is left out by moving its
+  file out of the folders or into a folder named for rejects.
+- Mosaics, comet stacks and north-up stacks. PSF Guard builds these from
+  catalog data a workspace does not have.
+- A choice of stacking method, or of GPU use. A run uses the defaults.
+- A live preview of the stack while it builds, and stacking on remote
+  workers.
+- Orientation groups from a WCS in the headers. Only rotator angles are
+  read.
+- Several targets in one picture.
+
 ## Protected background regions (2026-11-27)
 
 A Background extraction step keeps regions out of the sky it measures, so a
@@ -6740,6 +6864,8 @@ Built since 2026-11-27, with where each is described:
   app can load the Seiza noise and sharpen models.
 - Who made each edit: History marks the MCP server's edits, and a list over
   the canvas shows them as they arrive.
+- Pictures stacked from light frames in Studio (2026-12-08); see
+  [Pictures from light frames](#pictures-from-light-frames-2026-12-08).
 
 Open, checked on 2026-12-06:
 

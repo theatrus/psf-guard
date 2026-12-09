@@ -2178,6 +2178,9 @@ pub struct Studio {
     late: late_tools::Late,
     /// The start page, and the picture remembered for the next launch.
     start: start::Start,
+    /// A picture from light frames: the folders chosen on the start page
+    /// and what the scan of them found.
+    stacking: stacking::Stacking,
 }
 
 impl Studio {
@@ -2486,6 +2489,7 @@ impl Studio {
             let updated = this.update(cx, |this, cx| {
                 this.follow_tools();
                 this.follow_stack_facts();
+                this.follow_stacking();
                 this.follow_links();
                 // The scenes first: they say which sampling is wanted, and
                 // the picture's samples are taken in only for that one.
@@ -2716,6 +2720,7 @@ impl Studio {
             focus: cx.focus_handle(),
             late: late_tools::Late::default(),
             start: start::Start::new(example),
+            stacking: stacking::Stacking::default(),
         };
         // The row selected when Studio last ran, while the document has it.
         if let Some(row) = remembered_row.filter(|row| start::row_in(&studio.document, row)) {
@@ -3707,6 +3712,8 @@ mod shortcuts;
 mod sliders;
 #[path = "snapshots.rs"]
 mod snapshots;
+#[path = "stacking.rs"]
+mod stacking;
 #[path = "start.rs"]
 mod start;
 #[path = "target_open.rs"]

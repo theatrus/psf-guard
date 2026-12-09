@@ -172,6 +172,7 @@ impl Studio {
             self.readout().hash(&mut mark);
         }
         self.status_line().hash(&mut mark);
+        self.stacking_mark().hash(&mut mark);
         mark.finish()
     }
 

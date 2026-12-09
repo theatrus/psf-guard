@@ -41,7 +41,7 @@ pub(super) fn pictures_folder() -> PathBuf {
 }
 
 /// A name for a picture's files: letters, digits, dashes and underscores.
-fn file_name(text: &str) -> String {
+pub(super) fn file_name(text: &str) -> String {
     text.chars()
         .map(|character| {
             if character.is_ascii_alphanumeric() || character == '-' || character == '_' {
@@ -373,11 +373,27 @@ pub(super) fn wants_calibration(picture: &crate::studio_model::Document) -> bool
 /// it. The document's tools run on `host`. `run` shows what is
 /// being done, and stops the work when a person asks. The files are listed
 /// in the sources folder, so Run tools can prepare the picture again.
-fn prepare_files(
+pub(super) fn prepare_files(
     host: &psf_studio_core::tools::host::LocalHost,
     files: &[PathBuf],
     splits: &[Option<OscSplit>],
     stars: &[PathBuf],
+    store: &std::path::Path,
+    document: &std::path::Path,
+    run: &std::sync::Arc<Mutex<super::tools::Run>>,
+) -> anyhow::Result<()> {
+    prepare_files_titled(host, files, splits, stars, None, store, document, run)
+}
+
+/// [`prepare_files`] for a new picture titled `title`, rather than after
+/// the first file's OBJECT header or its name.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn prepare_files_titled(
+    host: &psf_studio_core::tools::host::LocalHost,
+    files: &[PathBuf],
+    splits: &[Option<OscSplit>],
+    stars: &[PathBuf],
+    title: Option<&str>,
     store: &std::path::Path,
     document: &std::path::Path,
     run: &std::sync::Arc<Mutex<super::tools::Run>>,
@@ -477,7 +493,7 @@ fn prepare_files(
         .as_ref()
         .map_or(&first.path, |origin| &origin.file);
     let header = seiza_image_io::read_header(named)?;
-    let title = picture_title(&header.cards, named);
+    let title = title.map_or_else(|| picture_title(&header.cards, named), str::to_string);
     let roles: Vec<_> = stacks
         .iter()
         .filter(|stack| !stack.stars)

@@ -173,7 +173,7 @@ result, kept in `update-notice.json` in Studio's settings folder.
 
 ## Open a picture
 
-Open a picture in any of five ways:
+Open a picture in any of six ways:
 
 - In PSF Guard, open a project's stacks and click **Open *target* in PSF
   Studio** over the color stacks. A mosaic project also lists its mosaic
@@ -190,6 +190,10 @@ Open a picture in any of five ways:
   or XISF. PSF-Studio reads each file's channel from its `FILTER` header or
   its name. A color camera's stack is one file with three planes; see
   [Open a color camera's stack](#open-a-color-cameras-stack).
+- In PSF Studio, click **Open**, then **Choose folders of frames…**, and
+  choose the folders with a target's light frames and calibration frames.
+  PSF Studio stacks them; see
+  [Stack light frames into a picture](#stack-light-frames-into-a-picture).
 - In PSF-Studio, click **Open**, then **Import workspace…**, and choose a
   workspace file; see [Move a picture to another computer](#move-a-picture-to-another-computer).
 - From a terminal, run `psf-guard studio`; see `psf-guard studio --help`.
@@ -200,6 +204,108 @@ NoiseXTerminator and StarXTerminator run through RC-Astro's `rc-astro`
 command-line program, which Studio looks for in the `PSF_GUARD_RC_ASTRO`
 environment variable, on your PATH and in RC-Astro's own install folders.
 The Tools controls say why a tool cannot run, such as a missing license.
+
+## Stack light frames into a picture
+
+PSF Studio can stack a target's light frames itself. You need no master
+stacks and no PSF Guard server. Studio matches calibration frames and
+stacks with the code PSF Guard uses, so a stack made here is built the way
+PSF Guard builds one.
+
+Before you start, put the target's light frames and their calibration
+frames in folders on this computer. Calibration frames are bias frames,
+darks, dark flats and flats, or masters of them. Every frame is a FITS or
+an XISF file. Calibration frames are optional: lights with none that match
+are stacked without calibration.
+
+1. Click **Open**.
+2. Under **New picture from light frames**, click **Choose folders of
+   frames…**. Choose the lights' folder and the calibration frames' folder
+   together. Studio also reads the folders inside the folders you choose.
+3. Wait while Studio reads the frames' headers. Studio then lists each
+   target it found, with each filter's frame count and exposure time, and
+   counts the calibration frames by kind.
+4. Click **Stack and open** beside the target.
+
+The top bar shows the progress: the calibration masters being built, then
+each filter's frames as they are stacked. Click **Stop** to stop the run.
+The stacks that were finished stay, so the next run does not build them
+again.
+
+How Studio sorts the frames:
+
+- Studio reads `IMAGETYP` to tell a light from a bias frame, a dark, a dark
+  flat or a flat. A frame with no `IMAGETYP` is a light.
+- `OBJECT` is a light's target. A picture is made from one target.
+- `FILTER` is a light's filter. Studio makes one stack for each filter.
+  Lights with no `FILTER` are stacked together as luminance. A color
+  camera's lights make one color stack, which opens as
+  [Open a color camera's stack](#open-a-color-cameras-stack) describes.
+
+How Studio builds the stacks:
+
+- Each light is calibrated with the calibration frames that match its
+  camera settings, exposure time and filter, chosen the way PSF Guard's
+  [calibration library](../docs/CALIBRATION_LIBRARY.md) chooses them. Lights
+  from several nights can each use their own night's flats.
+- Studio chooses a reference frame, registers the other frames to it,
+  and integrates them with transient rejection.
+- Seiza can align a frame only when it is turned less than 10° from the
+  reference frame, or half a turn from it after a meridian flip. When the
+  lights' headers record rotator angles (`ROTATANG` or `ROTATOR`) more than
+  10° apart, Studio takes the reference frame from the angle most frames
+  share. The stack leaves out the frames taken at the other angles, and
+  Setup shows how many.
+- The stacks open as a picture the same way stack files do.
+
+Studio leaves out:
+
+- frames in a folder whose name contains `reject`, such as `LIGHT_REJECT`.
+  To stack them too, choose that folder as well;
+- files that are already stacks. Open those with **Choose stack files…**;
+- files whose header cannot be read.
+
+Studio does not grade frames. To leave a frame out of a stack, move the
+file out of the folders, or into a folder named for rejects, and update
+the stacks.
+
+Studio reads the frames where they are and never changes them. The
+masters, the stacks and an index of the frames are kept beside the picture
+in Studio's pictures folder, in a folder named `NAME.stacking`.
+
+### Add new frames to a picture's stacks
+
+A picture stacked from light frames remembers its folders. After a new
+night:
+
+1. Copy the new frames into the folders the picture reads.
+2. Open the picture and click **Setup**. Setup lists the folders and shows
+   a table with a row for each filter's stack: the frames stacked, the
+   exposure time, the kinds of calibration master applied, and the number
+   of frames left out. Under a row, Setup lists the reasons frames were
+   left out, calibration warnings and notes about the last build.
+3. Click **Update stacks**.
+
+Studio reads the folders again and builds only what changed:
+
+- New lights captured after the frames already in a stack are added to
+  that stack when they use the masters the stack already uses. The earlier
+  frames are not stacked again.
+- A stack is built again from every frame when frames were removed or
+  changed, when a new light was captured before frames already in the
+  stack, or when the masters its lights use changed. A new night with its
+  own flats adds a set of masters, so its filter's stack is built again.
+- A stack with nothing new is left as it is.
+
+Under the table, Setup shows which stacks the last run built.
+- A stack keeps its reference frame while that frame is still in the
+  folders, so new frames are aligned with the frames already stacked.
+
+Studio then prepares the picture again. Your layers, steps and masks are
+kept.
+
+Choosing the same folders and target on the start page opens the same
+picture and updates its stacks in the same way.
 
 ## Open a color camera's stack
 
@@ -359,6 +465,10 @@ Setup does not draw anything, so it is not a row of the picture. Click
 **Setup** to show the recipe, where each input goes and the picture's
 parts over the canvas. Select any row of the tree to show the canvas
 again.
+
+For a picture stacked from light frames, Setup also lists the folders the
+picture reads and has **Update stacks**; see
+[Add new frames to a picture's stacks](#add-new-frames-to-a-pictures-stacks).
 
 ## Extract the background
 
@@ -945,7 +1055,13 @@ Background extraction step its reference image, or removes it. `studio_open_in_e
 external editor and adds its layer; it opens no app unless `launch` is
 true, so a test can write the file itself. `studio_editor_settings` reads
 and sets the editor's file format and app. `studio_export_workspace` and
-`studio_import_workspace` write and open a workspace file. A window it opens runs `psf-studio`
+`studio_import_workspace` write and open a workspace file.
+`studio_scan_frames` reads the headers of folders of frames and lists the
+targets found, `studio_stack_frames` stacks one target's lights into a
+picture, and `studio_stacking` reads how the open picture was stacked or
+updates its stacks; see
+[Stack light frames into a picture](#stack-light-frames-into-a-picture).
+A window it opens runs `psf-studio`
 from beside the server, or `PSF_STUDIO_BIN`. It closes only windows it
 opened. `PSF_STUDIO_CONTROL_DIR` moves the sockets for both programs.
 

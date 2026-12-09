@@ -150,6 +150,8 @@ pub enum Origin {
     Server(String),
     /// Stack files on this computer.
     Files,
+    /// Light frames Studio stacked.
+    LightFrames,
     /// A workspace file that was imported.
     Workspace,
     /// Not recorded beside the picture.
@@ -238,6 +240,9 @@ fn origin_of(store: &Path, document: &Path) -> Origin {
     if let Some(link) = super::server_documents::ServerLink::load(document) {
         return Origin::Server(link.server);
     }
+    if super::stacking::is_stacked_here(store) {
+        return Origin::LightFrames;
+    }
     let sources = store.with_extension("sources");
     if sources
         .join(psf_studio_core::workspace::IMPORTED_FILE)
@@ -271,6 +276,7 @@ pub fn recent_line(picture: &RecentPicture, now: SystemTime) -> String {
         }
         Origin::Server(address) => format!("{changed} · from the PSF Guard server {address}"),
         Origin::Files => format!("{changed} · from stack files"),
+        Origin::LightFrames => format!("{changed} · from light frames stacked in Studio"),
         Origin::Workspace => format!("{changed} · from a workspace file"),
         Origin::Unknown => changed,
     }
@@ -538,6 +544,11 @@ impl Studio {
                             .child(Self::note(
                                 "Choose one stacked FITS or XISF file for each filter, all at once. Studio reads each file's filter from its FILTER header, or from its name (such as M42_Ha.fits), registers the files to the first one and opens them as a new picture. The files are read where they are and are not changed.",
                             )),
+                    )
+                    .child(
+                        block()
+                            .child(Self::heading("New picture from light frames"))
+                            .children(self.stacking_block(cx)),
                     )
                     .child(
                         block()
