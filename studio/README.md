@@ -399,7 +399,11 @@ How Studio builds the stacks:
   [calibration library](../docs/CALIBRATION_LIBRARY.md) chooses them. Lights
   from several nights can each use their own night's flats.
 - Studio chooses a reference frame, registers the other frames to it,
-  and integrates them with transient rejection.
+  and integrates them with transient rejection. The reference frame comes
+  from the frames with the most stars: a light taken through cloud or
+  behind an obstruction is not chosen while a light with stars is there.
+  A light with no stars cannot be registered, and the stack leaves it
+  out.
 - Seiza can align a frame only when it is turned less than 10° from the
   reference frame, or half a turn from it after a meridian flip. When the
   lights' headers record rotator angles (`ROTATANG` or `ROTATOR`) more than

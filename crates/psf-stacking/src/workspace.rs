@@ -1403,7 +1403,7 @@ impl ChannelBuild<'_> {
             return Ok(Some(self.stack_of(record.clone(), frames.len(), false)));
         }
         // Each panel of a mosaic is registered to the panel's best frame,
-        // which the scores choose.
+        // which Seiza's ranking of the panel's frames chooses.
         if mosaic {
             let Some(scores) =
                 reference::scores(&frames, &work, &pool, self.stop, |done, count| {
@@ -1414,8 +1414,9 @@ impl ChannelBuild<'_> {
             else {
                 return Ok(None);
             };
-            for (frame, score) in frames.iter_mut().zip(&scores) {
-                frame.quality_score = score.map(|score| f64::from(score.score));
+            let qualities = reference::panel_qualities(&frames, &scores);
+            for (frame, quality) in frames.iter_mut().zip(qualities) {
+                frame.quality_score = quality;
             }
         }
 

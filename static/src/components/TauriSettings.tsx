@@ -1359,7 +1359,7 @@ export default function TauriSettings({
         {removing && <DatabaseRemoveDialog database={removing} onClose={() => setRemoving(null)} onRemoved={() => void handleRemoved(removing)} />}
         <div className="modal-header">
           <div className="settings-title">
-            <h2>PSF Guard Settings</h2>
+            <h2><span className="settings-title-app">PSF Guard </span>Settings</h2>
             <a href="https://seiza.fyi/" target="_blank" rel="noreferrer">
               <img src={seizaBadge} width="146" height="48" alt="Powered by Seiza" />
             </a>

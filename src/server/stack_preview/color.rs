@@ -8151,11 +8151,13 @@ mod tests {
         // registration kept Lanczos-3's full kernel where it clamps (output
         // 0.68.0, theatrus/seiza#540), and when a clipped core began to take
         // the color of the light around it (color composition output 0.5.0,
-        // theatrus/seiza#546, and this cache's version 18); each recomposes
-        // every color build.
+        // theatrus/seiza#546, and this cache's version 18), and when a
+        // stack's reference began to come from the frames that hold the
+        // group's stars (output 0.75.0, theatrus/seiza#566); each
+        // recomposes every color build.
         assert_eq!(
             id,
-            "fb268b836bc75dab4f3726dec7962e96c3e5b2eb3f30392e4e8d942b65aac92a"
+            "03f195edd24d49ee780df2b49d9c06c5a99768a67831c97b7811822480c7db62"
         );
     }
 

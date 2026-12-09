@@ -56,19 +56,19 @@ globset = "0.4"
 semver = "1"
 url = "2"
 byteorder = "1.5"
-seiza = "0.66.0"
+seiza = "0.67.0"
 seiza-download = "0.13.0"
 # The learned noise model. It links nothing native: ONNX Runtime is found and
 # opened at run time, and only after a person asked PSF Guard to download it.
-seiza-model = "0.17.0"
+seiza-model = "0.18.0"
 seiza-imgproc = { version = "0.3.2", features = ["parallel"] }
 seiza-fits = "=0.14.0"
 seiza-image-io = "0.19.0"
-seiza-satellites = { version = "0.27.6", features = ["serde"] }
-seiza-stacking = "0.74.0"
+seiza-satellites = { version = "0.27.7", features = ["serde"] }
+seiza-stacking = "0.75.0"
 # Color composition: palettes, LRGB, color calibration, star layers and the
 # compositor PSF Studio draws with.
-seiza-compose = { version = "0.10.0", default-features = false }
+seiza-compose = { version = "0.11.0", default-features = false }
 seiza-stretch = "0.8.0"
 # The Studio document model, image steps and frame reading, shared with
 # PSF Studio.

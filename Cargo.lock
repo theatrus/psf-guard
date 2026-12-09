@@ -5668,9 +5668,9 @@ dependencies = [
 
 [[package]]
 name = "seiza"
-version = "0.66.0"
+version = "0.67.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b4fdcaf014c9e0ee872689ef6c92ca949522cad2f383cb2ecaa754e3295499c6"
+checksum = "f54c7eab308b851b97736fc0f31a5db7104d2c606067a395c4fb1bb6647305ce"
 dependencies = [
  "directories",
  "image",
@@ -5722,9 +5722,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-compose"
-version = "0.10.0"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "608d0951d6b0319a50a045c92861fc1c0569a523bb8ba685b6193e761a982dee"
+checksum = "67d93929fce809efd384d0e8437f6eab66a30eb1cb94e4b428aba65e8c5c9595"
 dependencies = [
  "bytemuck",
  "half",
@@ -5828,9 +5828,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-model"
-version = "0.17.0"
+version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2d8fe409144ed540fe5fbd9a9c2e2da1c879cb82cbb7f0db3005d729bb50ecf5"
+checksum = "1b7cc8a839e2c6b38a87007e1fbaa6e5d06cd70db09b1e960f3753bc50764af3"
 dependencies = [
  "directories",
  "half",
@@ -5848,9 +5848,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-satellites"
-version = "0.27.6"
+version = "0.27.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d353eea492b22f78386a45a3790d219bc398ced2e91b65b435fe49f2b3efa6bf"
+checksum = "61d7b6cf343b54f2d41797afcdcbb0721b8b80fa0265fbf1dc2066b6f2a181b3"
 dependencies = [
  "directories",
  "fs2",
@@ -5866,9 +5866,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-stacking"
-version = "0.74.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "40752d8cdaf987477969c5f23e1c07f1ea9f13808beecdd44345ba2c5bbbe615"
+checksum = "409054c5a30a8dfc299421986f3a93967c2707ddd00044899343d39c875e6948"
 dependencies = [
  "bytemuck",
  "fs2",
