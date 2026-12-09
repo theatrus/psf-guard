@@ -8,7 +8,7 @@
 %global rustflags_debuginfo 0
 
 Name:           psf-guard
-Version:        0.15.4
+Version:        0.15.5
 Release:        1%{?dist}
 Summary:        Astronomical image analysis and quality assessment tool for N.I.N.A.
 
@@ -105,6 +105,9 @@ install -Dpm0600 packaging/rpm/systemd/psf-guard-worker.conf \
 %config(noreplace) %attr(0600,root,root) %{_sysconfdir}/%{name}/worker.conf
 
 %changelog
+* Wed Dec 09 2026 Yann Ramin <github@theatr.us> - 0.15.5-1
+- PSF Studio stacks light frames and mosaics, opens comets and line stacks from files with continuum subtraction, and turns a picture by 90°; simplified cards in PSF Guard; stacks no longer use a light with no stars as the reference frame
+
 * Tue Dec 08 2026 Yann Ramin <github@theatr.us> - 0.15.4-1
 - Catalog color and stars from another program in PSF Studio, tonight's plan alerts, and a fix for saving storage settings on Windows
 
