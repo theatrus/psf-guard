@@ -1,5 +1,45 @@
 [
   {
+    "version": "0.15.5",
+    "deprecations": [],
+    "upgradeNotes": [
+      {
+        "title": "Stacks are built again once",
+        "body": "After the update, PSF Guard builds each stack and color preview again once, in the background, because a stack's reference frame may change. A stack whose reference frame stays the same comes out the same."
+      }
+    ],
+    "highlights": [
+      {
+        "title": "PSF Studio stacks light frames",
+        "body": "On the start page, add the folders with a target's lights and calibration frames. Studio sorts the frames by their headers, and you choose the target, the filters and the calibration. Studio stacks each filter and opens the stacks as a picture. Update stacks adds new frames later and keeps your edits."
+      },
+      {
+        "title": "Mosaics stacked in Studio",
+        "body": "When the folders have several targets, choose Mosaic beside Picture of and click the targets that are its panels. Studio stacks each filter's lights of every panel onto one canvas."
+      },
+      {
+        "title": "Comets and continuum subtraction from files",
+        "body": "Open a comet from each channel's stack made on the stars and its stack made on the comet, including CometAlignment stacks. Studio subtracts continuum from line stacks opened from files, such as WBPP masters, and shows the saturated stars it leaves out of the fit as a mask you can paint."
+      },
+      {
+        "title": "Add input from a file",
+        "body": "Add input from a file… replaces Add stars from a file…. Under Stack files in Setup, choose what each file holds: a stack, the stars of a stack, or a stack made on a comet."
+      },
+      {
+        "title": "Turn a picture by 90°",
+        "body": "Click Turn 90° left or Turn 90° right in Studio's top bar; click twice for 180°. Studio does not crop the picture, and Undo turns it back."
+      },
+      {
+        "title": "Simplified cards",
+        "body": "Small Images, Sequence and mosaic cards hide their score, chips, overlays and status line so more of the image shows. Choose which cards are simplified with Simplify in the View panel or in Settings › Review."
+      },
+      {
+        "title": "Reference frames need stars",
+        "body": "A stack no longer uses a light taken through cloud or behind an obstruction as its reference frame, which made nearly every other light fail registration. The reference frame now comes from the lights with the most stars."
+      }
+    ]
+  },
+  {
     "version": "0.15.4",
     "deprecations": [],
     "upgradeNotes": [],
