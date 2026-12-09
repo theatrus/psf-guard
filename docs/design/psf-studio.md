@@ -6816,6 +6816,9 @@ canvas.
 - Orientation groups from a WCS in the headers. Only rotator angles are
   read.
 - Several targets in one picture, other than as the panels of a mosaic.
+- A background fitted to each panel of a mosaic before the panels are
+  joined. The background is extracted from the whole mosaic; see
+  [What stays different from common practice](#what-stays-different-from-common-practice).
 
 ## Protected background regions (2026-11-27)
 
@@ -7103,6 +7106,312 @@ Gaps to fix, roughly in the order they got in the way:
   picture; it is now left out, and the pane lists it, until the canvas
   draws such masks on steps.
 
+## Masked stretch, star removal after a stretch, and measured starting values (2026-12-09, proposed)
+
+Nothing in this section is built. It records what was decided on
+2026-12-09 and what each part needs from Seiza and from Studio.
+
+### Decided
+
+- **Seiza gets a masked stretch, and Studio offers it** as a kind of
+  Stretch step.
+- **A star removal runs before or after its input's stretch.** The person
+  chooses. Neither is the only correct order.
+- **The Star stretch stays.** It is one way to stretch the stars
+  differently from the rest of the picture. The choices in this section
+  are added beside it and replace none of the ones a stars input has now.
+- **A new step may start from values Studio measures on the picture,**
+  where a rule of processing practice gives the value.
+- **Studio does not blink or grade single frames.** PSF Guard does that.
+  The entry “Grading or excluding single frames” under
+  [Pictures from light frames](#pictures-from-light-frames-2026-12-08)
+  stays not built for that reason.
+- **Studio downloads a stack's rejection map from PSF Guard.** See
+  [Rejection maps from PSF Guard](#rejection-maps-from-psf-guard).
+- **A mosaic stays one canvas per filter.** See
+  [What stays different](#what-stays-different-from-common-practice).
+
+### Masked stretch
+
+A masked stretch brightens an image in many small passes. Each pass
+applies a midtones curve through a mask made from the image as the pass
+found it, so a sample that is already bright moves less than a dark one:
+
+```text
+mtf(m, x) = (m − 1) x / ((2m − 1) x − m)
+x ← x · x + (1 − x) · mtf(m, x)        one pass, on one channel
+```
+
+The faint parts rise about as far as an ordinary stretch takes them. The
+bright parts never reach white, so a galaxy's core and the bright stars
+keep their color and their structure. The result has less contrast than
+an ordinary stretch, and a bright star is drawn as a small core in a wide
+halo. It is rarely the only stretch of a picture; see
+[Where a masked stretch is used](#where-a-masked-stretch-is-used).
+
+#### In Seiza
+
+- A new `seiza_stretch::StretchModel` kind, `masked`, with three
+  settings: `target_background` (where the sky's median lands, 0.125 to
+  start with), `passes` (100 to start with) and `shadows_clip` (how far
+  below the sky's median black sits, in MADs, as the automatic midtones
+  stretch has it).
+- Seiza resolves the stretch from samples of the whole image, as it
+  resolves every other kind. It finds the one midtones value `m` that
+  puts the sky's median on `target_background` after `passes` passes, by
+  bisection on the curve.
+- On one channel the mask is the channel, so the whole stretch is one
+  curve of the sample's value. The resolved form is three numbers
+  (`black`, `midtone`, `passes`) and stays `Copy` in `ResolvedCurve`. A
+  lookup table is filled by running the passes on each entry.
+
+Because the stretch is a curve, Studio draws it live from the stretch
+table like a generalized hyperbolic stretch. It can be an input's first
+Stretch step, a later one, or an Output stretch. It does not need the
+maps a layered stretch reads.
+
+#### On color
+
+Keeping a bright area's color is the main reason to use the stretch on
+color. Two ways to draw it:
+
+1. **Seiza's color strategies as they are.** **Luminance** runs the
+   curve on the luminance and scales the pixel by one factor, which
+   holds the color. **Each channel** masks a channel with itself.
+   **Linked** uses one curve for the three.
+2. **The pixel's own passes.** Each pass masks red, green and blue with
+   the luminance of the pixel as the pass found it. It costs `passes` steps for each pixel on the GPU, or a table
+   indexed by a channel's value and the pixel's luminance.
+
+Start with the first, on red, green and blue calibrated together, which
+already follow their shared luminance under a layered stretch. Build the
+second only if a comparison on a real galaxy shows a difference a person
+can see.
+
+#### Where a masked stretch is used
+
+| Use | What the person does | What Studio does |
+|---|---|---|
+| The color of an LRGB picture | Stretches red, green and blue with a masked stretch at the starting background. The luminance sets the brightness, so the odd star profile and the low contrast of the color do not show. | The **LRGB** and **LRGB with emission lines** recipes start the color inputs' Stretch steps as Masked. |
+| A bright core | Stretches the picture as usual, then draws the core alone with a masked stretch. | A Stretch step takes a mask and a second curve; see [A second curve under a mask](#a-second-curve-under-a-mask). |
+| A wide field of small stars | Stretches the whole frame with a masked stretch. Stars stay small and keep their color. | Offers Masked as the first stretch when the stars are small and crowded; see [Starting values measured from the picture](#starting-values-measured-from-the-picture). |
+
+After a masked stretch the picture usually needs contrast. Studio adds
+no contrast step automatically: the person adds a Curves or a generalized
+hyperbolic step, or raises the Sky floor.
+
+#### A second curve under a mask
+
+A core needs two stretches of the same linear input, joined through a
+soft mask: the ordinary stretch outside the core and the masked stretch
+inside it. A Stretch step today is one curve for the whole input.
+
+- A Stretch step gains an optional **second curve** and a mask. The
+  step draws `(1 − w) · first(x) + w · second(x)`, where `w` is the
+  mask's value at the pixel. Both curves read the same linear sample, so
+  the canvas draws the step from two rows of the stretch table and the
+  mask.
+- The mask is one of the masks a step can already take: a range mask of
+  the input, a gradient mask or a painted mask. A core mask needs a
+  wide, smooth edge, or a ring shows where the curves meet.
+- **Match at the edge.** The two curves must draw the same brightness
+  where the mask fades out. Done by hand, this is trial and error: the
+  masked stretch's background is raised until the edge disappears, often
+  to two or three times its starting value. Studio solves it instead:
+  with **Match at the edge** on, the second curve's `target_background`
+  is the value that makes the two curves agree on the median of the
+  samples near the mask's outer edge (to start with, where the mask is
+  between 0.05 and 0.25). The setting holds a number the person can
+  change.
+
+Open: whether this is a second curve in one Stretch step, as written, or
+a second stretch chain of the input that a layer shows through a mask.
+The first keeps one input and one layer. The second fits
+[Inputs made from inputs](#inputs-made-from-inputs) but doubles
+everything after the stretch.
+
+### Star removal before or after the stretch
+
+Today a star removal is a linear step on an input or on a color group.
+Its stars are an input of their own, `<input>@stars`, blended back with
+Screen. The stars follow their input's stretch, or take a copy of it
+with **Stretch on their own**, or take the Star stretch. All three stay.
+
+The Star removal step gains **Runs**: **Before the stretch**, which is
+what it does now, or **After the stretch**.
+
+#### After the stretch
+
+The tool reads the input as its Stretch steps drew it. This is the
+simpler path for a person: the stars and the starless picture start at
+the same brightness, so they go back together without matching.
+
+- **The stars are taken out by unscreening**, so that Screen puts them
+  back exactly: `stars = 1 − (1 − original) / (1 − starless)`. A tool
+  that returns only the starless image gets its stars from this formula.
+  A tool that returns its own star image is asked for the unscreened one
+  where it has the choice.
+- **The stretch before the tool keeps the sky bright and clips
+  nothing.** What is clipped to black before the stars are taken out
+  cannot be brought back in the starless picture. The input's first
+  Stretch step therefore starts with a higher background and a black
+  point further below the sky than usual, and the input's Sky floor and
+  any later Stretch step are applied after the Star removal step. The
+  person adds contrast there.
+- **The stars are already stretched.** They take no stretch from their
+  input.
+  The Star stretch still applies to them, as a midtones curve on display
+  values, to make them smaller before they are screened back.
+- By [the rule for where a step goes](#the-rule), a tool on display
+  values is a display step. This is the first tool that is a display
+  step on an input; until now those sit on a layer, a group or the
+  picture.
+- A star removal that runs after the stretch runs again when a stretch
+  before it changes. The toolbar's comparison with the prepared record
+  includes those stretches for such an input.
+
+#### Before the stretch
+
+Nothing changes in what runs. One check is added: stars stretched much
+less than the starless picture show a dark ring around each bright
+star, because the star's halo stays in the starless picture at the
+picture's brightness. The stars input's inspector shows a note when the
+stars' curve and the input's curve differ by more than a set amount at
+the brightness of a bright star's halo.
+
+#### What a stars input can do, after this
+
+| Choice | The stars are stretched |
+|---|---|
+| **Follow the input's stretch** | As the input is, from the input's analysis |
+| **Stretch on their own** | By their own copy of the input's Stretch steps |
+| **Star stretch** | By Seiza's star stretch, a midtones curve at the amount set |
+| Star removal **After the stretch** | Already, as the picture was when they were taken out; the Star stretch can still dim them |
+
+### Starting values measured from the picture
+
+Every step takes its starting values from
+`crates/psf-studio-core/src/studio/step_defaults.rs`, and each value is
+either Seiza's default or one fixed number; see
+[One source of starting values for every step](#one-source-of-starting-values-for-every-step-2026-11-29).
+A fixed number cannot follow the picture. A person who processes by
+hand does not start from one: they look at how deep the stack is, how
+bright the object is and how much of the frame it fills, and choose.
+
+- The module gains `measured_settings(operation, evidence)`. `evidence`
+  holds measurements Studio already makes or can make from the whole
+  image: the sky's level and noise, the samples of each band, the
+  quiet patches a Background extraction found, the detected stars and
+  their sizes, and the catalog object's size on the frame.
+- A measured value is written into the step when the step is made, like
+  any starting value. The document then holds a number. Studio does not
+  measure again later or change a step a person has seen.
+- Without the evidence, such as before the whole-image sample is done,
+  the step starts from the fixed value as now.
+- A document from before keeps every value it has.
+- Measurements come from the whole image. Patches spread across the
+  image can miss a small bright object, which is why Studio resolves a
+  stretch again from an even sample of the whole image.
+- PSF Guard's web editor reads fixed starting values from
+  `static/src/generated/stepDefaults.json`. A measured value has to
+  come from the server for the picture at hand.
+
+Each row is a rule of processing practice and the value it gives. No
+threshold is chosen yet; see
+[Try each value on real stacks](#try-each-value-on-real-stacks).
+
+| Rule | Starting value | Measured from |
+|---|---|---|
+| Show what the noise supports and no more. Signal that is fainter than a chosen level is treated as background: leveled, darkened and smoothed more. | **Sky floor**, and the strength of the first noise reduction, start from that level. | The sky's noise after the stretch |
+| The image's median is not the sky when nebulosity fills the frame. | The sky level a stretch anchors on is the level of the quiet patches. Seiza's stretches read the image's median today, so they need a sky level they can be given. | The quiet patches of the Background extraction |
+| A faint object needs a lighter background to stretch against than a bright one. | The layered stretch's `target_background` starts between about 0.15 for a bright object and 0.25 for a faint one, in place of Seiza's 0.15 for every picture. | The brightness of the object against the sky |
+| A stretch that separates large structure from detail should be sized to the object's features. | The layered stretch's `scale_separation` starts small for an object of small features and large for one that fills the frame. | The catalog object's size, or the size of the bright structure |
+| A wide range is handled by one stretch and then a compression of the core alone, which is quicker than many careful curve steps. | A Multiscale HDR layer on lightness, through a core mask, with **Scale** sized to the bright structure. Large scales keep the core brighter than what surrounds it. | The share of the object above a set brightness after the stretch |
+| In an LRGB picture, luminance brighter than about 0.8 takes little color, however saturated the color is. | The luminance's stretch and core compression start so that the object, apart from its stars, stays at or below 0.8. An overlay marks what is above it, as the clipping overlay marks what is at white. | The samples of the luminance after its stretch |
+| The color of an LRGB picture needs every color present, and need not look right in brightness. Its sky is not black, and it is not sharpened hard. | Color inputs start as Masked, with no sharpening and with the sky above black. | The recipe |
+| Narrowband channels are aligned by subtracting each channel's own sky level before any stretch. Stretching a channel to line up its histogram changes the color. | Each line's sky is brought to one level before the lines are combined, and the lines are stretched each on its own. | Each line's sky level |
+| A star removal after a stretch needs the sky kept. | See [After the stretch](#after-the-stretch). | The step's **Runs** setting |
+| Each contrast step brings up noise. | A recipe that adds a contrast step adds a light noise reduction after it. | The recipe |
+| A wide field with small, crowded stars stretches well with a masked stretch. | Masked is offered as the first stretch. | The stars' sizes and how many there are |
+| A background model can take a large object for sky. | Background extraction starts as **Surface** when the object fills most of the frame. | The catalog object's size on the frame |
+
+#### Try each value on real stacks
+
+A rule gives a direction. The number comes from pictures. Before a row
+ships, its value is tried on the stacks this record already uses: the
+Cat's Eye, Sh2-157, M 27 and the Heart and Soul mosaic, and on one
+galaxy with a bright core and faint arms. A row whose measured value is
+worse than the fixed one on any of them stays fixed.
+
+### Checks that report a number
+
+Each of these is a measurement Studio can show beside the step and
+return through the MCP server, so a person or an assistant reads a
+number in place of judging by eye.
+
+- **A Stretch step:** the share of samples at black and at white, for
+  each channel. A black point inside the sky's noise is marked.
+- **A star removal:** the largest difference between the original and
+  the stars screened back onto the starless picture, before either is
+  changed.
+- **The stars and the picture stretched apart:** the note described
+  under [Before the stretch](#before-the-stretch).
+- **Luminance for color:** the share of the object above 0.8.
+- **A second curve under a mask:** the difference between the two
+  curves at the mask's edge.
+
+### Rejection maps from PSF Guard
+
+A rejection map shows where a stack threw samples away, and a coverage
+map shows how many frames reached each pixel. Both explain a noisy
+patch or a dark hole in a stack. Seiza writes both into its stack
+report (`PostStackReport::rejection_map` and `support_map`).
+
+- Studio downloads the two maps with a server picture's stacks and
+  lists them under the input, as it lists an input's stars.
+- A pane can show a map, with the view stretch.
+- For a stack Studio built itself, the maps come from the same run.
+- To check first: whether PSF Guard keeps the maps beside each stack it
+  builds, or only the counts. If it keeps only the counts, the server
+  has to store the maps before Studio can ask for them.
+
+### What stays different from common practice
+
+- **Mosaic panels are not corrected one at a time.** A common order is
+  to remove each panel's gradient, and to correct its star shapes,
+  before the panels are joined. Studio and PSF Guard stack every panel's
+  frames onto one canvas for each filter and extract the background
+  from the whole mosaic. That stays for now. Seiza can correct
+  illumination in detector coordinates before the join, and its design
+  record measures how far panels disagree on their overlaps. A
+  background fitted to each panel is the step to add if seams remain.
+- **No frame review in Studio.** A frame is graded in PSF Guard, or
+  left out of a workspace by moving its file.
+
+### Order to build these
+
+1. Seiza's masked stretch on one channel, tried on a real stack.
+2. The Masked kind of Stretch step in Studio and on the web, and the
+   LRGB recipes' color inputs starting as Masked.
+3. The second curve under a mask, with **Match at the edge**.
+4. Star removal **After the stretch**, with the unscreened stars.
+5. Measured starting values, one row at a time, each tried on real
+   stacks.
+6. The checks, then the rejection maps.
+
+### Questions still open
+
+- Which form the masked stretch takes on color; see
+  [On color](#on-color).
+- Whether a second curve belongs in the Stretch step or in a second
+  stretch chain of the input.
+- Whether Seiza's star removal model and each outside tool can return
+  unscreened stars, or Studio always computes them.
+- How Seiza's stretches are given a sky level in place of the image's
+  median: a setting on each model, or a region as a Background
+  extraction has.
+- Whether PSF Guard keeps rejection maps.
+
 ## Status and gaps (2026-12-06)
 
 Every item of the 2026-11-27 list is built. This list replaces it as the
@@ -7169,6 +7478,11 @@ Open, carried from earlier notes and not checked again:
   the reference file; fetching one was set aside on 2026-11-29.
 
 Decided not to do: a build of PSF Studio for Intel Macs (2026-12-06).
+
+Proposed on 2026-12-09, with nothing built: a masked stretch, star removal
+after a stretch, starting values measured from the picture, and rejection
+maps from PSF Guard. See
+[Masked stretch, star removal after a stretch, and measured starting values](#masked-stretch-star-removal-after-a-stretch-and-measured-starting-values-2026-12-09-proposed).
 
 ## Suggested order of work
 

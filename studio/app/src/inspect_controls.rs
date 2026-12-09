@@ -830,7 +830,7 @@ impl Studio {
                 ))
             })
             .children(Self::help(
-                "Changes the large-scale brightness of the bright areas of the picture, such as a nebula's or a galaxy's core, and keeps the fine detail in them. Amount sets how far the brightness moves; at 0 the step changes nothing. Starts at is the brightness where the step begins: darker areas stay as they are. Scale is the size, in pixels of the picture, above which structure counts as large-scale; smaller structure is detail and is kept. Detail strengthens the detail where the brightness moved; at 0 the detail keeps the contrast it had. Into headroom chooses where the change goes: at 0 the bright areas are compressed beneath white, as PixInsight's HDRMultiscaleTransform compresses them; at 1 they rise above white into the HDR headroom; between, some of each. The eyedropper sets Starts at from a click on the picture.",
+                "Changes the large-scale brightness of the bright areas of the picture, such as a nebula's or a galaxy's core, and keeps the fine detail in them. Amount sets how far the brightness moves; at 0 the step changes nothing. Starts at is the brightness where the step begins: darker areas stay as they are. Scale is the size, in pixels of the picture, above which structure counts as large-scale; smaller structure is detail and is kept. Detail strengthens the detail where the brightness moved; at 0 the detail keeps the contrast it had. Into headroom chooses where the change goes: at 0 the bright areas are compressed beneath white; at 1 they rise above white into the HDR headroom; between, some of each. The eyedropper sets Starts at from a click on the picture.",
             ))
     }
 
