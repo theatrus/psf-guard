@@ -38,6 +38,20 @@
   flex-shrink: 0;
 }
 
+.tauri-settings .settings-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 1rem;
+  row-gap: 0.25rem;
+}
+
+.tauri-settings .settings-title img {
+  display: block;
+  width: 7.6rem;
+  height: auto;
+}
+
 .tauri-settings .modal-header h2 {
   margin: 0;
   color: var(--color-primary);

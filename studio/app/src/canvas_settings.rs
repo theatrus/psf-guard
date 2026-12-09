@@ -240,7 +240,7 @@ impl Studio {
             )
             .child(Self::field("PNG and JPEG color space", choices))
             .child(Self::note(
-                "A PNG or a JPEG is written in this color space, with its color profile, so other programs show its colors as Studio does. Display P3 holds more saturated colors than sRGB and is what most wide-gamut displays show. Rec. 2020 holds every color the picture has; few displays show all of it. Choose sRGB for a program or a website that ignores color profiles. A color outside the space keeps its brightness and hue and loses saturation. A TIFF, FITS or XISF keeps Studio's working space, and an AVIF is Rec. 2020.",
+                "Studio embeds the color profile in PNG and JPEG files. Choose sRGB for apps or sites that ignore profiles. Display P3 keeps richer colors on most wide-gamut screens. Rec. 2020 keeps the full range, though few screens show it all. Colors outside the chosen range lose saturation but keep their brightness and hue. TIFF, FITS and XISF keep Studio’s working space. AVIF uses Rec. 2020.",
             ))
     }
 
@@ -280,7 +280,7 @@ impl Studio {
             ))
             .child(Self::note(state))
             .child(Self::note(
-                "16-bit samples keep about three significant digits, which is finer than a display shows; the histogram is smoothed to hide the steps a steep stretch leaves between them. 32-bit samples take twice the graphics memory and show every sample as the picture has it. Exports always use the picture's full precision.",
+                "16-bit samples keep about three significant digits. A steep stretch can leave gaps in the histogram, so Studio smooths it at this setting. Choose 32-bit to see each sample at full precision. It uses twice the GPU memory. Exports always use full precision.",
             ))
     }
 }
