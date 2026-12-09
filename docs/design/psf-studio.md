@@ -6153,16 +6153,19 @@ opening.
     was last written, twelve at the most. Each row has the picture's name,
     when it was last changed, and whether its inputs came from stack files
     or from a PSF Guard server. A click opens the picture.
-  - **New picture from stack files**: **Choose stack files…** asks for the
-    files, one stacked FITS or XISF file per filter.
+  - **New picture from stack files**: **Add stack files…** asks for the
+    files, one stacked FITS or XISF file per filter, and lists them with
+    the choices [The start page builds a picture's inputs](#the-start-page-builds-a-pictures-inputs-2026-12-08)
+    describes.
   - **Open from a PSF Guard server**: **Choose a server and target…**
     opens the server panel, as the **PSF Guard** button does.
 
   The control server's `start` method and `studio_start` read the page,
   show or hide it, and open a listed picture; `state` has `start_shown`.
-- **Choose stack files…** on the start page asks for stack files and opens
-  them. Each file's channel comes from its `FILTER` header with PSF
-  Guard's filter classifier, or from the file's name. Studio prepares
+- **Add stack files…** on the start page asks for stack files, and **Open
+  picture** opens the ones on the list. Each file's channel comes from its
+  `FILTER` header with PSF Guard's filter classifier, or from the file's
+  name, unless a person chose another in the list. Studio prepares
   the files itself with `psf_studio_core::prepare`, the code `psf-guard`
   runs: registration, the document's tools and deconvolutions on this
   computer, background extraction, continuum subtraction and the layered
@@ -6534,8 +6537,65 @@ channel naming, so every later step of the picture is the same for both.
   reference rule for rotator angles came from this set. Registration of
   faint, long-focal-length frames is Seiza's to improve.
 
+### The start page builds a picture's inputs (2026-12-08)
+
+Both **New picture** blocks first opened a file picker and started work
+when it closed. A person could not see what Studio had read from the
+files, correct it, or change a choice without picking the files again.
+Each block is now a list that a person adds to and edits, with a button
+that starts the work.
+
+**Stack files.** **Add stack files…** adds files to a list. Each row shows
+what Studio read from the file and has the choices the file does not
+settle:
+
+| Choice | Where it comes from | What changing it does |
+|---|---|---|
+| **Channel** | The `FILTER` header, or the file's name. | Opens the file as another channel. Required when neither gives one; before, such a file could only be renamed. |
+| **Split into** | A three-plane file's filter. | Splits a one-shot-color stack another way (`OscMode`). |
+| **Holds** | `stars` in the file's name. | Opens the file as the stars of its channel's stack. |
+
+`new_picture::problems` lists why the list cannot make a picture: a file
+without a channel, two stacks of one channel, stars with no stack of their
+channel, an unreadable file. **Open picture** is disabled while it lists
+any. A chosen channel is passed to `prepare_files` in `FileChoices::roles`
+and is part of the picture's name, as a chosen split is. The picture's
+sources folder records each file's channel, and
+`psf_studio_core::prepare::picture_roles` reads it back, so adding an
+input later or choosing another split prepares the file as the same
+channel.
+
+**Light frames.** **Add folders…** and **Add frame files…** add to a list
+of inputs, and each change reads the headers again. The block then shows:
+
+- under each input, the light frames and calibration frames found in it
+  (`Scan::frames_in`), so a folder that gave nothing is easy to spot;
+- the targets, when there is more than one, as buttons;
+- a table of the chosen target's filters with, for bias, darks and flats,
+  how many of the filter's lights have matching frames
+  (`Scan::match_calibration`). The scan's calibration frames are put in an
+  SQLite index in memory and each light is matched with
+  `LibrarySnapshot::select`, the selection a run starts from. No master is
+  built, so a count can be higher than what a run applies when a master
+  cannot be built from the matched frames;
+- **Stack** and **Leave out** for each filter (`Request::leave_out`). A
+  filter left out has no stack, and a stack an earlier run built for it is
+  removed. The filters left out are part of the picture's name: a picture
+  without a filter has other inputs than the picture with it;
+- **Calibration**: `CalibrationMode` as **Automatic**, **Every master** and
+  **Off**, with a sentence on what the chosen mode does.
+
+The control socket has the same choices: `stack_files` and
+`open_stack_files` for the list of stack files, and `target`, `leave_out`
+and `calibration` on `scan_frames` with `stack_chosen_frames`.
+
 ### Not built
 
+- Changing a picture's choices after it is stacked. Setup shows the
+  filters left out and the calibration, and does not change them.
+- A way to choose a file's channel when adding an input to an open
+  picture. That file still needs a `FILTER` header or a name with its
+  filter.
 - Grading or excluding single frames. A frame is left out by moving its
   file out of the folders or into a folder named for rejects.
 - Mosaics, comet stacks and north-up stacks. PSF Guard builds these from

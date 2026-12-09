@@ -15,12 +15,14 @@
 //! stacks they belong to, and prepares the picture again with its edits
 //! kept.
 
-use super::panes::{CONTROL, QUIET};
+use super::panes::{CONTROL, QUIET, TEXT};
 use super::Studio;
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, PathPromptOptions, SharedString};
+use psf_stacking::calibration::CalibrationMode;
 use psf_stacking::concurrency::Stop;
 use psf_stacking::workspace::{
-    display_target, CalibrationCounts, Request, RunOptions, TargetSummary, Workspace,
+    display_target, CalibrationCounts, ChannelSummary, Request, RunOptions, TargetSummary,
+    Workspace, NO_FILTER,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -42,7 +44,14 @@ pub(super) fn is_stacked_here(store: &Path) -> bool {
 /// What the scan of the chosen folders found.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Found {
+    /// The targets, each filter with the lights the calibration frames
+    /// match.
     pub targets: Vec<TargetSummary>,
+    /// The light frames and the calibration frames in each chosen folder
+    /// or file, in the order they were chosen.
+    pub inputs: Vec<(usize, usize)>,
+    /// Why the calibration frames could not be matched to the lights.
+    pub unmatched: Option<String>,
     pub calibration: CalibrationCounts,
     /// Frame files whose header could not be read.
     pub unreadable: usize,
@@ -65,6 +74,17 @@ pub struct Stacking {
     /// The folders and files a person chose.
     inputs: Vec<PathBuf>,
     scan: Option<(Arc<Mutex<Scanning>>, Stop)>,
+    /// The target a person chose among those the scan found. Without one,
+    /// the target with the most frames is stacked.
+    target: Option<String>,
+    /// The chosen target's filters a person left out
+    /// ([`Request::leave_out`]).
+    leave_out: Vec<String>,
+    /// How the lights are calibrated.
+    calibration: CalibrationMode,
+    /// How many times a person changed a choice above, so the window is
+    /// drawn again when the control socket changes one.
+    choices: usize,
     /// How the last run of each picture's workspace went, read from its
     /// folder for Setup.
     outcome: Option<(PathBuf, Option<serde_json::Value>)>,
@@ -97,28 +117,89 @@ fn count(number: usize, one: &str, many: &str) -> String {
     }
 }
 
-/// A target's lights, one filter after another: `Ha 40 frames, 3 h 20 min`.
-pub(super) fn channels_line(target: &TargetSummary) -> String {
-    target
+/// What a filter's lights are called in a table and in
+/// [`Request::leave_out`]: the FILTER header, or [`NO_FILTER`].
+pub(super) fn filter_label(channel: &ChannelSummary) -> &str {
+    channel.filter.as_deref().unwrap_or(NO_FILTER)
+}
+
+/// How many of a filter's `frames` lights have matching calibration frames
+/// of one kind, for a table cell.
+pub(super) fn matched_words(matched: Option<usize>, frames: usize) -> String {
+    match matched {
+        None => "Not known".to_string(),
+        Some(0) => "None".to_string(),
+        Some(all) if all >= frames => "All".to_string(),
+        Some(some) => format!("{some} of {frames}"),
+    }
+}
+
+/// What a calibration mode does, in a sentence for the start page.
+pub(super) fn calibration_help(mode: CalibrationMode) -> &'static str {
+    match mode {
+        CalibrationMode::Auto => "Automatic: Studio applies every master it can build from the matching frames. It leaves a flat out when there is no bias or dark master to apply with it, because a flat applied alone damages the stack.",
+        CalibrationMode::On => "Every master: Studio applies every master it can build, including a flat with no bias or dark master. A filter whose calibration cannot be built is not stacked.",
+        CalibrationMode::Off => "Off: Studio stacks the lights as they are and applies no calibration frames.",
+    }
+}
+
+/// What a picture's request chose besides its folders, for Setup: the
+/// filters left out and a calibration other than automatic. `None` when
+/// it chose neither.
+pub(super) fn request_line(request: &Request) -> Option<String> {
+    let mut chosen = Vec::new();
+    if !request.leave_out.is_empty() {
+        chosen.push(format!(
+            "Filters left out of this picture: {}.",
+            request.leave_out.join(", ")
+        ));
+    }
+    match request.calibration {
+        CalibrationMode::Auto => {}
+        CalibrationMode::On => chosen.push("Calibration: every master.".to_string()),
+        CalibrationMode::Off => chosen.push("Calibration: off.".to_string()),
+    }
+    (!chosen.is_empty()).then(|| chosen.join(" "))
+}
+
+/// The request the start page's choices make for the scan's `found`
+/// frames: `target`, or the target with the most frames, without the
+/// filters in `leave_out` that the target has. `None` when the scan found
+/// no lights.
+pub(super) fn request_of(
+    inputs: &[PathBuf],
+    found: &Found,
+    target: Option<&str>,
+    leave_out: &[String],
+    calibration: CalibrationMode,
+) -> Option<(Request, usize)> {
+    let at = target
+        .and_then(|wanted| {
+            found
+                .targets
+                .iter()
+                .position(|target| target.name.eq_ignore_ascii_case(wanted))
+        })
+        .unwrap_or(0);
+    let chosen = found.targets.get(at)?;
+    let mut request = Request {
+        inputs: inputs.to_vec(),
+        target: Some(chosen.name.clone()),
+        calibration,
+        leave_out: Vec::new(),
+    };
+    request.leave_out = chosen
         .channels
         .iter()
-        .map(|channel| {
-            format!(
-                "{} {}, {}",
-                channel
-                    .filter
-                    .as_deref()
-                    .unwrap_or(if channel.one_shot_color {
-                        "One-shot color"
-                    } else {
-                        "No filter"
-                    }),
-                count(channel.frames, "frame", "frames"),
-                exposure_words(channel.exposure_seconds)
-            )
+        .map(filter_label)
+        .filter(|label| {
+            leave_out
+                .iter()
+                .any(|left_out| left_out.eq_ignore_ascii_case(label))
         })
-        .collect::<Vec<_>>()
-        .join(" · ")
+        .map(str::to_string)
+        .collect();
+    Some((request, at))
 }
 
 /// The calibration frames a scan found, as a sentence.
@@ -144,7 +225,8 @@ pub(super) fn calibration_line(counts: &CalibrationCounts) -> String {
 }
 
 /// The name of the picture stacked from `request`: the target, and a few
-/// characters that tell this choice of folders from another.
+/// characters that tell this choice of folders, and of filters left out,
+/// from another.
 pub(super) fn picture_name(request: &Request) -> String {
     use sha2::{Digest, Sha256};
     let mut inputs: Vec<PathBuf> = request
@@ -160,6 +242,18 @@ pub(super) fn picture_name(request: &Request) -> String {
     }
     let target = request.target.as_deref().map(str::trim).unwrap_or_default();
     hash.update(target.to_lowercase().as_bytes());
+    // A picture without one of the target's filters has other inputs.
+    let mut left_out: Vec<String> = request
+        .leave_out
+        .iter()
+        .map(|filter| filter.trim().to_lowercase())
+        .collect();
+    left_out.sort();
+    left_out.dedup();
+    for filter in &left_out {
+        hash.update([0]);
+        hash.update(filter.as_bytes());
+    }
     let identity: String = hash
         .finalize()
         .iter()
@@ -218,32 +312,37 @@ fn stack_and_prepare(
     // is named for the target. Lights with no OBJECT header leave the
     // picture the title a stack file gives it.
     let title = (!outcome.target.is_empty()).then_some(outcome.target.as_str());
-    super::open::prepare_files_titled(host, &files, &splits, &[], title, store, document, run)
-        .map_err(|error| {
-            let failed = outcome
-                .failed
-                .iter()
-                .map(|channel| {
-                    format!(
-                        "{}: {}",
-                        channel.filter.as_deref().unwrap_or("No filter"),
-                        channel.error
-                    )
-                })
-                .collect::<Vec<_>>();
-            if failed.is_empty() {
-                format!("{error:#}")
-            } else {
-                format!("{error:#}. Not stacked: {}", failed.join("; "))
-            }
-        })
+    let choices = super::open::FileChoices {
+        splits: &splits,
+        stars: &[],
+        roles: &BTreeMap::new(),
+        title,
+    };
+    super::open::prepare_files(host, &files, &choices, store, document, run).map_err(|error| {
+        let failed = outcome
+            .failed
+            .iter()
+            .map(|channel| {
+                format!(
+                    "{}: {}",
+                    channel.filter.as_deref().unwrap_or("No filter"),
+                    channel.error
+                )
+            })
+            .collect::<Vec<_>>();
+        if failed.is_empty() {
+            format!("{error:#}")
+        } else {
+            format!("{error:#}. Not stacked: {}", failed.join("; "))
+        }
+    })
 }
 
 impl Studio {
     /// A value that changes when the start page's stacking block does, or
     /// when Setup has read how the picture's stacks were built.
     pub(super) fn stacking_mark(&self) -> (usize, usize, bool, usize) {
-        let outcome = self.stacking.outcome_reads;
+        let outcome = self.stacking.outcome_reads + self.stacking.choices;
         match &self.stacking.scan {
             Some((scan, _)) => {
                 let scan = scan.lock().expect("frame scan");
@@ -253,33 +352,136 @@ impl Studio {
         }
     }
 
-    /// Asks which folders hold the frames, then reads their headers.
-    pub(super) fn pick_frames(&mut self, cx: &mut Context<Self>) {
+    /// Asks which folders, or which frame files, to add to the chosen
+    /// ones, then reads the headers of them all.
+    pub(super) fn pick_frames(&mut self, folders: bool, cx: &mut Context<Self>) {
         let picked = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
+            files: !folders,
+            directories: folders,
             multiple: true,
-            prompt: Some("Choose".into()),
+            prompt: Some("Add".into()),
         });
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(folders))) = picked.await else {
+            let Ok(Ok(Some(chosen))) = picked.await else {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
-                this.scan_frames(folders);
+                this.add_frame_inputs(chosen);
                 cx.notify();
             });
         })
         .detach();
     }
 
-    /// Reads the headers of the frames in `inputs` on a thread of its own.
-    /// The start page shows what is found. A scan under way is stopped.
+    /// Adds folders and frame files to the chosen ones and reads the
+    /// headers again. An input that is already chosen is not added twice.
+    pub(super) fn add_frame_inputs(&mut self, chosen: Vec<PathBuf>) {
+        let mut inputs = self.stacking.inputs.clone();
+        for input in chosen {
+            if !inputs.contains(&input) {
+                inputs.push(input);
+            }
+        }
+        self.scan_frames(inputs);
+    }
+
+    /// Takes a folder or file off the chosen ones and reads the headers of
+    /// the others again.
+    pub(super) fn remove_frame_input(&mut self, input: &Path) {
+        let inputs = self
+            .stacking
+            .inputs
+            .iter()
+            .filter(|chosen| chosen.as_path() != input)
+            .cloned()
+            .collect();
+        self.scan_frames(inputs);
+    }
+
+    /// Chooses the target to stack among those the scan found. The filters
+    /// left out were another target's, and are forgotten.
+    pub(super) fn choose_frames_target(&mut self, target: &str) {
+        self.stacking.target = Some(target.to_string());
+        self.stacking.leave_out.clear();
+        self.stacking.choices += 1;
+    }
+
+    /// Leaves the filter `label` of the chosen target out of the picture,
+    /// or puts it back.
+    pub(super) fn leave_filter_out(&mut self, label: &str, out: bool) {
+        self.stacking
+            .leave_out
+            .retain(|left_out| !left_out.eq_ignore_ascii_case(label));
+        if out {
+            self.stacking.leave_out.push(label.to_string());
+        }
+        self.stacking.choices += 1;
+    }
+
+    /// Chooses how the lights are calibrated.
+    pub(super) fn choose_frames_calibration(&mut self, mode: CalibrationMode) {
+        self.stacking.calibration = mode;
+        self.stacking.choices += 1;
+    }
+
+    /// The filters of the target the start page would stack, each with
+    /// whether it is left out.
+    pub(super) fn frames_filters(&self) -> Vec<(String, bool)> {
+        let Some((scan, _)) = self.stacking.scan.as_ref() else {
+            return Vec::new();
+        };
+        let scan = scan.lock().expect("frame scan");
+        let Some(found) = scan.found.as_ref() else {
+            return Vec::new();
+        };
+        let Some((request, at)) = request_of(
+            &self.stacking.inputs,
+            found,
+            self.stacking.target.as_deref(),
+            &self.stacking.leave_out,
+            self.stacking.calibration,
+        ) else {
+            return Vec::new();
+        };
+        found.targets[at]
+            .channels
+            .iter()
+            .map(|channel| {
+                (
+                    filter_label(channel).to_string(),
+                    request.leaves_out(channel),
+                )
+            })
+            .collect()
+    }
+
+    /// The request the start page's choices make, once the scan has found
+    /// lights.
+    pub(super) fn frames_request(&self) -> Option<Request> {
+        let (scan, _) = self.stacking.scan.as_ref()?;
+        let scan = scan.lock().expect("frame scan");
+        request_of(
+            &self.stacking.inputs,
+            scan.found.as_ref()?,
+            self.stacking.target.as_deref(),
+            &self.stacking.leave_out,
+            self.stacking.calibration,
+        )
+        .map(|(request, _)| request)
+    }
+
+    /// Reads the headers of the frames in `inputs` on a thread of its own,
+    /// and matches the calibration frames to the lights. The start page
+    /// shows what is found. A scan under way is stopped.
     pub(super) fn scan_frames(&mut self, inputs: Vec<PathBuf>) {
         if let Some((_, stop)) = self.stacking.scan.take() {
             stop.request();
         }
         self.stacking.inputs = inputs.clone();
+        self.stacking.choices += 1;
+        if inputs.is_empty() {
+            return;
+        }
         let scanning = Arc::new(Mutex::new(Scanning {
             read: (0, 0),
             found: None,
@@ -293,8 +495,20 @@ impl Studio {
             if stop.requested() {
                 return;
             }
+            let mut targets = scan.targets();
+            let unmatched = scan
+                .match_calibration(&mut targets)
+                .err()
+                .map(|error| format!("{error:#}"));
+            if stop.requested() {
+                return;
+            }
             scanning.lock().expect("frame scan").found = Some(Found {
-                targets: scan.targets(),
+                targets,
+                inputs: (0..inputs.len())
+                    .map(|input| scan.frames_in(input))
+                    .collect(),
+                unmatched,
                 calibration: scan.calibration_counts(),
                 unreadable: scan.unreadable.len(),
                 other: scan.other,
@@ -409,8 +623,17 @@ impl Studio {
             "scanning": scan.found.is_none(),
             "headers_read": scan.read.0,
             "frame_files": scan.read.1,
+            "request": scan.found.as_ref().and_then(|found| request_of(
+                &self.stacking.inputs,
+                found,
+                self.stacking.target.as_deref(),
+                &self.stacking.leave_out,
+                self.stacking.calibration,
+            )).map(|(request, _)| request),
             "found": scan.found.as_ref().map(|found| serde_json::json!({
                 "targets": found.targets,
+                "frames_in_inputs": found.inputs,
+                "unmatched": found.unmatched,
                 "calibration": found.calibration,
                 "unreadable": found.unreadable,
                 "other": found.other,
@@ -435,120 +658,336 @@ impl Studio {
         })
     }
 
-    /// The start page's block for a picture from light frames: the button
-    /// that chooses the folders, and what the scan of them found, with a
-    /// button for each target.
+    /// The start page's block for a picture from light frames: the buttons
+    /// that add folders and files, the chosen folders with the frames in
+    /// each, and, once their headers are read, the choices a person makes
+    /// before stacking: the target, the filters, and how the lights are
+    /// calibrated.
     pub(super) fn stacking_block(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut rows: Vec<AnyElement> = Vec::new();
         rows.push(
             div()
                 .flex()
-                .child(Self::act(
-                    "Choose folders of frames…",
-                    "start-frames",
-                    false,
-                    cx,
-                    |_| {},
-                ))
-                .on_mouse_down(
-                    gpui::MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        this.pick_frames(cx);
-                        cx.notify();
-                    }),
+                .gap_2()
+                .child(
+                    Self::button("Add folders…", "start-frames", false).on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.pick_frames(true, cx);
+                            cx.notify();
+                        },
+                    )),
+                )
+                .child(
+                    Self::button("Add frame files…", "start-frame-files", false).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.pick_frames(false, cx);
+                            cx.notify();
+                        }),
+                    ),
                 )
                 .into_any_element(),
         );
         rows.push(
             Self::note(
-                "Choose the folders with one target's light frames and its bias frames, darks and flats, as FITS or XISF files. Studio sorts the frames by their headers, calibrates the lights with the calibration frames that match them, stacks each filter and opens the stacks as a new picture. The frames are read where they are and are not changed.",
+                "Add the folders with one target's light frames and its bias frames, darks and flats, as FITS or XISF files. Studio sorts the frames by their headers and shows what it found. You choose the target, the filters and the calibration, and Studio stacks each filter and opens the stacks as a new picture. The frames are read where they are and are not changed.",
             )
             .into_any_element(),
         );
-        let Some((scan, _)) = &self.stacking.scan else {
+        if self.stacking.inputs.is_empty() {
             return rows;
-        };
-        let (read, found) = {
-            let scan = scan.lock().expect("frame scan");
-            (scan.read, scan.found.clone())
-        };
-        let folders = self
-            .stacking
-            .inputs
-            .iter()
-            .map(|input| input.display().to_string())
-            .collect::<Vec<_>>()
-            .join(", ");
-        rows.push(Self::note(SharedString::from(format!("Chosen: {folders}"))).into_any_element());
-        let Some(found) = found else {
-            rows.push(
-                div()
-                    .child(SharedString::from(format!(
-                        "Reading frame headers: {} of {}",
-                        read.0, read.1
-                    )))
-                    .into_any_element(),
-            );
-            return rows;
-        };
-        if found.targets.is_empty() {
-            rows.push(
-                div()
-                    .child("No light frames were found in these folders.")
-                    .into_any_element(),
-            );
         }
-        for (index, target) in found.targets.iter().enumerate() {
-            let request = Request {
-                inputs: self.stacking.inputs.clone(),
-                target: Some(target.name.clone()),
-                ..Request::default()
-            };
+        let (read, found) = match &self.stacking.scan {
+            Some((scan, _)) => {
+                let scan = scan.lock().expect("frame scan");
+                (scan.read, scan.found.clone())
+            }
+            None => ((0, 0), None),
+        };
+        for (index, input) in self.stacking.inputs.iter().enumerate() {
+            let frames = found
+                .as_ref()
+                .and_then(|found| found.inputs.get(index))
+                .map(|(lights, calibration)| {
+                    format!(
+                        "{} · {}",
+                        count(*lights, "light frame", "light frames"),
+                        count(*calibration, "calibration frame", "calibration frames")
+                    )
+                });
+            let path = input.clone();
             rows.push(
                 div()
                     .flex()
                     .items_center()
                     .justify_between()
                     .gap_3()
-                    .py_2()
+                    .py_1()
                     .border_b_1()
                     .border_color(rgb(CONTROL))
                     .child(
                         div()
                             .flex()
                             .flex_col()
-                            .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(
-                                SharedString::from(format!(
-                                    "{}: {}, {}",
-                                    capitalized(display_target(&target.name)),
-                                    count(target.frames(), "light frame", "light frames"),
-                                    exposure_words(target.exposure_seconds())
-                                )),
-                            ))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(QUIET))
-                                    .child(SharedString::from(channels_line(target))),
-                            ),
+                            .min_w_0()
+                            .child(SharedString::from(input.display().to_string()))
+                            .children(frames.map(|frames| Self::note(SharedString::from(frames)))),
                     )
-                    .child(Self::act(
-                        "Stack and open",
-                        ("start-stack", index),
+                    .child(div().flex_none().text_xs().child(Self::act(
+                        "Remove",
+                        ("start-frames-remove", index),
                         false,
                         cx,
-                        move |this| {
-                            // When a run is under way the top bar says this
-                            // one did not start.
-                            this.stack_frames(request.clone());
-                        },
-                    ))
+                        move |this| this.remove_frame_input(&path),
+                    )))
                     .into_any_element(),
             );
         }
-        rows.push(
-            Self::note(SharedString::from(calibration_line(&found.calibration))).into_any_element(),
+        let Some(found) = found else {
+            rows.push(
+                div()
+                    .child(SharedString::from(if read.1 > 0 && read.0 >= read.1 {
+                        "Matching the calibration frames to the lights".to_string()
+                    } else {
+                        format!("Reading frame headers: {} of {}", read.0, read.1)
+                    }))
+                    .into_any_element(),
+            );
+            return rows;
+        };
+        let chosen = request_of(
+            &self.stacking.inputs,
+            &found,
+            self.stacking.target.as_deref(),
+            &self.stacking.leave_out,
+            self.stacking.calibration,
         );
+        let Some((request, at)) = chosen else {
+            rows.push(
+                div()
+                    .child("No light frames were found in these folders.")
+                    .into_any_element(),
+            );
+            rows.extend(Self::scan_notes(&found));
+            return rows;
+        };
+        let target = &found.targets[at];
+        let choice = |label: &'static str, controls: gpui::Div| {
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .pt_1()
+                .child(
+                    div()
+                        .w(px(80.0))
+                        .flex_none()
+                        .text_xs()
+                        .text_color(rgb(QUIET))
+                        .child(label),
+                )
+                .child(controls.flex().flex_wrap().gap_1().text_xs())
+        };
+        if found.targets.len() > 1 {
+            let buttons = found.targets.iter().enumerate().map(|(index, other)| {
+                let name = other.name.clone();
+                Self::act(
+                    SharedString::from(format!(
+                        "{} · {}",
+                        capitalized(display_target(&other.name)),
+                        count(other.frames(), "frame", "frames")
+                    )),
+                    ("start-target", index),
+                    index == at,
+                    cx,
+                    move |this| this.choose_frames_target(&name),
+                )
+            });
+            rows.push(choice("Target", div().children(buttons)).into_any_element());
+        }
+        rows.push(
+            div()
+                .pt_1()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .child(SharedString::from(format!(
+                    "{}: {}, {}",
+                    capitalized(display_target(&target.name)),
+                    count(target.frames(), "light frame", "light frames"),
+                    exposure_words(target.exposure_seconds())
+                )))
+                .into_any_element(),
+        );
+
+        // A row for each filter: its lights, the lights each kind of
+        // calibration frame matches, and whether it is stacked.
+        let cell = |text: SharedString, width: f32| div().w(px(width)).flex_none().child(text);
+        let header = div()
+            .flex()
+            .gap_3()
+            .pb_1()
+            .text_color(rgb(QUIET))
+            .border_b_1()
+            .border_color(rgb(CONTROL))
+            .children(
+                FILTER_COLUMNS
+                    .into_iter()
+                    .zip(FILTER_COLUMN_WIDTHS)
+                    .map(|(name, width)| cell(name.into(), width)),
+            );
+        let mut stacked = (0, 0, 0.0);
+        let filters = target.channels.iter().enumerate().map(|(index, channel)| {
+            let label = filter_label(channel).to_string();
+            let out = request.leaves_out(channel);
+            if !out {
+                stacked.0 += 1;
+                stacked.1 += channel.frames;
+                stacked.2 += channel.exposure_seconds;
+            }
+            let matched = |kind: fn(&psf_stacking::workspace::MatchedLights) -> usize| {
+                matched_words(channel.matched.as_ref().map(kind), channel.frames)
+            };
+            let cells = [
+                if channel.filter.is_none() && channel.one_shot_color {
+                    "One-shot color".to_string()
+                } else {
+                    label.clone()
+                },
+                channel.frames.to_string(),
+                exposure_words(channel.exposure_seconds),
+                matched(|matched| matched.bias),
+                matched(|matched| matched.dark),
+                matched(|matched| matched.flat),
+            ];
+            let buttons = [("Stack", false), ("Leave out", true)]
+                .into_iter()
+                .enumerate()
+                .map(|(side, (words, leaves))| {
+                    let label = label.clone();
+                    Self::act(
+                        words,
+                        ("start-filter", index * 2 + side),
+                        out == leaves,
+                        cx,
+                        move |this| this.leave_filter_out(&label, leaves),
+                    )
+                })
+                .collect::<Vec<_>>();
+            let mut line = div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .py_1()
+                .border_b_1()
+                .border_color(rgb(CONTROL));
+            if out {
+                line = line.text_color(rgb(QUIET));
+            }
+            line.children(
+                cells
+                    .into_iter()
+                    .zip(FILTER_COLUMN_WIDTHS)
+                    .map(|(text, width)| cell(text.into(), width)),
+            )
+            // The buttons keep their own color in a row that is left out.
+            .child(
+                div()
+                    .flex()
+                    .gap_1()
+                    .text_xs()
+                    .text_color(rgb(TEXT))
+                    .children(buttons),
+            )
+        });
+        let filters: Vec<_> = filters.collect();
+        rows.push(
+            div()
+                .flex()
+                .flex_col()
+                .child(header)
+                .children(filters)
+                .into_any_element(),
+        );
+        rows.push(
+            Self::note(match &found.unmatched {
+                Some(why) => SharedString::from(format!(
+                    "The calibration frames could not be matched to the lights before stacking: {why}"
+                )),
+                None => SharedString::from(format!(
+                    "Bias, Darks and Flats show how many of a filter's lights have matching calibration frames. {}",
+                    calibration_line(&found.calibration)
+                )),
+            })
+            .into_any_element(),
+        );
+
+        let modes = [
+            ("Automatic", CalibrationMode::Auto),
+            ("Every master", CalibrationMode::On),
+            ("Off", CalibrationMode::Off),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, (words, mode))| {
+            Self::act(
+                words,
+                ("start-calibration", index),
+                self.stacking.calibration == mode,
+                cx,
+                move |this| this.choose_frames_calibration(mode),
+            )
+        });
+        rows.push(choice("Calibration", div().children(modes)).into_any_element());
+        rows.push(Self::note(calibration_help(self.stacking.calibration)).into_any_element());
+
+        let ready = stacked.0 > 0;
+        let name = super::open::file_name(&picture_name(&request));
+        let exists = super::open::pictures_folder()
+            .join(format!("{name}.pgtiles"))
+            .is_file();
+        let summary = if !ready {
+            "Every filter is left out. Choose at least one filter to stack.".to_string()
+        } else {
+            format!(
+                "Stacks {} of {}, {}.{}",
+                count(stacked.1, "light frame", "light frames"),
+                count(stacked.0, "filter", "filters"),
+                exposure_words(stacked.2),
+                if exists {
+                    " You stacked these folders before: Studio updates that picture's stacks and keeps its edits."
+                } else {
+                    ""
+                }
+            )
+        };
+        let stack = Self::button("Stack and open", "start-stack", false);
+        rows.push(
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .pt_1()
+                .child(if ready {
+                    stack
+                        .flex_none()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            // When a run is under way the top bar gives the
+                            // reason this one did not start.
+                            this.stack_frames(request.clone());
+                            cx.notify();
+                        }))
+                } else {
+                    // Disabled until a filter is stacked.
+                    stack.flex_none().cursor_default().opacity(0.45)
+                })
+                .child(Self::note(SharedString::from(summary)))
+                .into_any_element(),
+        );
+        rows.extend(Self::scan_notes(&found));
+        rows
+    }
+
+    /// Notes on the frame files a scan left out.
+    fn scan_notes(found: &Found) -> Vec<AnyElement> {
+        let mut rows: Vec<AnyElement> = Vec::new();
         if found.unreadable > 0 {
             rows.push(
                 Self::note(SharedString::from(format!(
@@ -562,7 +1001,7 @@ impl Studio {
         if found.set_aside > 0 {
             rows.push(
                 Self::note(SharedString::from(format!(
-                    "{} in folders named for rejects, such as LIGHT_REJECT, {} left out. To stack them, choose that folder too.",
+                    "{} in folders named for rejects, such as LIGHT_REJECT, {} left out. To stack them, add that folder too.",
                     count(found.set_aside, "frame", "frames"),
                     if found.set_aside == 1 { "is" } else { "are" }
                 )))
@@ -620,6 +1059,7 @@ impl Studio {
                 .gap_1()
                 .child(Self::heading("Light frames: the folders this picture is stacked from"))
                 .children(folders)
+                .children(request_line(&request).map(|line| Self::note(SharedString::from(line))))
                 .children(table)
                 .children(last_run)
                 .child(div().flex().pt_1().child(Self::act(
@@ -641,6 +1081,11 @@ impl Studio {
 
 /// The widths of the columns of Setup's table of stacks.
 const STACK_COLUMN_WIDTHS: [f32; 5] = [90.0, 130.0, 110.0, 260.0, 90.0];
+
+/// The start page's table of a target's filters, before the buttons that
+/// stack a filter or leave it out.
+const FILTER_COLUMNS: [&str; 6] = ["Filter", "Lights", "Exposure", "Bias", "Darks", "Flats"];
+const FILTER_COLUMN_WIDTHS: [f32; 6] = [100.0, 50.0, 90.0, 65.0, 65.0, 65.0];
 
 impl Studio {
     /// Setup's table of a picture's stacks: a row for each filter, and
@@ -935,7 +1380,6 @@ fn left_out_reasons(rejected: &serde_json::Value) -> Vec<(usize, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use psf_stacking::workspace::ChannelSummary;
 
     #[test]
     fn the_same_folders_and_target_are_the_same_picture() {
@@ -971,29 +1415,94 @@ mod tests {
         assert!(picture_name(&request(&["/frames"], None)).starts_with("stack-"));
     }
 
-    #[test]
-    fn a_target_is_described_one_filter_after_another() {
-        let target = TargetSummary {
-            name: "M42".into(),
-            channels: vec![
-                ChannelSummary {
-                    filter: Some("Ha".into()),
-                    frames: 40,
-                    exposure_seconds: 12_000.0,
-                    one_shot_color: false,
+    fn found() -> Found {
+        let channel = |filter: Option<&str>, frames, flat| ChannelSummary {
+            filter: filter.map(str::to_string),
+            frames,
+            exposure_seconds: frames as f64 * 300.0,
+            one_shot_color: false,
+            matched: Some(psf_stacking::workspace::MatchedLights {
+                bias: frames,
+                dark: 0,
+                dark_flat: 0,
+                flat,
+            }),
+        };
+        Found {
+            targets: vec![
+                TargetSummary {
+                    name: "M42".into(),
+                    channels: vec![channel(Some("Ha"), 40, 30), channel(None, 2, 0)],
                 },
-                ChannelSummary {
-                    filter: None,
-                    frames: 1,
-                    exposure_seconds: 90.0,
-                    one_shot_color: true,
+                TargetSummary {
+                    name: "M43".into(),
+                    channels: vec![channel(Some("Ha"), 3, 3)],
                 },
             ],
-        };
+            inputs: vec![(45, 0)],
+            unmatched: None,
+            calibration: CalibrationCounts::default(),
+            unreadable: 0,
+            other: 0,
+            set_aside: 0,
+        }
+    }
+
+    #[test]
+    fn the_choices_on_the_start_page_make_the_request() {
+        let found = found();
+        let inputs = [PathBuf::from("/frames")];
+        // With nothing chosen, the target with the most frames is stacked.
+        let (request, at) = request_of(&inputs, &found, None, &[], CalibrationMode::Auto).unwrap();
+        assert_eq!((request.target.as_deref(), at), (Some("M42"), 0));
+        assert!(request.leave_out.is_empty());
+
+        // A filter left out is one of the chosen target's, under the name
+        // the request knows it by. Another target's is not carried over.
+        let left_out = ["ha".to_string(), "no filter".to_string(), "SII".to_string()];
+        let (request, _) = request_of(
+            &inputs,
+            &found,
+            Some("m42"),
+            &left_out,
+            CalibrationMode::Off,
+        )
+        .unwrap();
+        assert_eq!(request.leave_out, ["Ha", NO_FILTER]);
+        assert_eq!(request.calibration, CalibrationMode::Off);
+        assert!(found.targets[0]
+            .channels
+            .iter()
+            .all(|channel| request.leaves_out(channel)));
+        let (other, at) =
+            request_of(&inputs, &found, Some("M43"), &[], CalibrationMode::Auto).unwrap();
+        assert_eq!((other.target.as_deref(), at), (Some("M43"), 1));
+
+        // A picture without one of the filters is another picture.
+        let whole = request_of(&inputs, &found, Some("M42"), &[], CalibrationMode::Auto)
+            .unwrap()
+            .0;
+        assert_ne!(picture_name(&whole), picture_name(&request));
+
+        assert_eq!(request_line(&whole), None);
         assert_eq!(
-            channels_line(&target),
-            "Ha 40 frames, 3 h 20 min · One-shot color 1 frame, 1 min 30 s"
+            request_line(&request).as_deref(),
+            Some("Filters left out of this picture: Ha, No filter. Calibration: off.")
         );
+
+        let none = Found {
+            targets: Vec::new(),
+            ..found
+        };
+        assert!(request_of(&inputs, &none, None, &[], CalibrationMode::Auto).is_none());
+    }
+
+    #[test]
+    fn matched_calibration_is_counted_against_a_filters_lights() {
+        assert_eq!(matched_words(Some(40), 40), "All");
+        assert_eq!(matched_words(Some(30), 40), "30 of 40");
+        assert_eq!(matched_words(Some(0), 40), "None");
+        assert_eq!(matched_words(None, 40), "Not known");
     }
 
     #[test]

@@ -2289,7 +2289,9 @@ impl Studio {
             .file_stem()
             .map(|stem| stem.to_string_lossy().into_owned())
             .unwrap_or_default();
-        self.prepare_files_here(&name, files, splits, marked)
+        // A file opened as a channel a person chose stays that channel.
+        let roles = psf_studio_core::prepare::picture_roles(&folder);
+        self.prepare_files_here(&name, files, splits, marked, roles)
     }
 
     /// Gives the input `channel` the adjustment `name` after its last

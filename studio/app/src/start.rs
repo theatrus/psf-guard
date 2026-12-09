@@ -531,19 +531,7 @@ impl Studio {
                     .child(
                         block()
                             .child(Self::heading("New picture from stack files"))
-                            .child(
-                                div().flex().child(
-                                    button("Choose stack files…", "start-files").on_click(
-                                        cx.listener(|this, _, _, cx| {
-                                            this.pick_files(cx);
-                                            cx.notify();
-                                        }),
-                                    ),
-                                ),
-                            )
-                            .child(Self::note(
-                                "Choose one stacked FITS or XISF file for each filter, all at once. Studio reads each file's filter from its FILTER header, or from its name (such as M42_Ha.fits), registers the files to the first one and opens them as a new picture. The files are read where they are and are not changed.",
-                            )),
+                            .children(self.stack_files_block(cx)),
                     )
                     .child(
                         block()

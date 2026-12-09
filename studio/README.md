@@ -186,13 +186,12 @@ Open a picture in any of six ways:
   **Stacks WBPP made** to open the picture from WBPP's masters instead. A
   channel that only one of the two has a stack for opens from that stack.
   A picture you open again reads the stacks it was first opened from.
-- In PSF-Studio, click **Open** and choose one stack file per channel, FITS
-  or XISF. PSF-Studio reads each file's channel from its `FILTER` header or
-  its name. A color camera's stack is one file with three planes; see
-  [Open a color camera's stack](#open-a-color-cameras-stack).
-- In PSF Studio, click **Open**, then **Choose folders of frames…**, and
-  choose the folders with a target's light frames and calibration frames.
-  PSF Studio stacks them; see
+- In PSF Studio, click **Open**, then **Add stack files…**, and add one
+  stack file per channel, FITS or XISF; see
+  [Start a picture from stack files](#start-a-picture-from-stack-files).
+- In PSF Studio, click **Open**, then **Add folders…** under **New picture
+  from light frames**, and add the folders with a target's light frames
+  and calibration frames. PSF Studio stacks them; see
   [Stack light frames into a picture](#stack-light-frames-into-a-picture).
 - In PSF-Studio, click **Open**, then **Import workspace…**, and choose a
   workspace file; see [Move a picture to another computer](#move-a-picture-to-another-computer).
@@ -204,6 +203,37 @@ NoiseXTerminator and StarXTerminator run through RC-Astro's `rc-astro`
 command-line program, which Studio looks for in the `PSF_GUARD_RC_ASTRO`
 environment variable, on your PATH and in RC-Astro's own install folders.
 The Tools controls say why a tool cannot run, such as a missing license.
+
+## Start a picture from stack files
+
+1. Click **Open**.
+2. Under **New picture from stack files**, click **Add stack files…** and
+   choose one stacked FITS or XISF file for each filter. You can add more
+   files later; a file already on the list is not added twice.
+3. Check the row Studio shows for each file:
+   - **Channel** is the channel Studio read from the file's `FILTER`
+     header, or from its name, such as `M42_Ha.fits`. Click another
+     channel to change it. When neither the header nor the name gives a
+     channel, no channel is selected and you must choose one.
+   - **Split into** replaces **Channel** for a color camera's stack, a file
+     with three planes. It shows how the stack is split into channels; see
+     [Open a color camera's stack](#open-a-color-cameras-stack).
+   - **Holds** is **A stack**, or **Stars only** for a file with the stars
+     of a stack that you removed in another program; see
+     [Use stars removed in another program](#use-stars-removed-in-another-program).
+     A file whose name has `stars` in it starts as **Stars only**.
+   - **Remove** takes the file off the list. The file itself is not
+     changed.
+4. Click **Open picture**.
+
+**Open picture** is disabled while the list cannot make a picture. Studio
+shows the reason above the button: a file needs a channel, two files are
+stacks of the same channel, a file of stars has no stack of its channel on
+the list, or a file could not be read.
+
+The same files with the same choices are the same picture. Opening them
+again opens that picture with its edits. A file opened as another channel,
+or a color stack split another way, makes another picture.
 
 ## Stack light frames into a picture
 
@@ -219,13 +249,39 @@ an XISF file. Calibration frames are optional: lights with none that match
 are stacked without calibration.
 
 1. Click **Open**.
-2. Under **New picture from light frames**, click **Choose folders of
-   frames…**. Choose the lights' folder and the calibration frames' folder
-   together. Studio also reads the folders inside the folders you choose.
-3. Wait while Studio reads the frames' headers. Studio then lists each
-   target it found, with each filter's frame count and exposure time, and
-   counts the calibration frames by kind.
-4. Click **Stack and open** beside the target.
+2. Under **New picture from light frames**, click **Add folders…** and
+   choose the lights' folder and the calibration frames' folder. Studio
+   also reads the folders inside the folders you choose. **Add frame
+   files…** adds single frames. Each time you add or remove a folder,
+   Studio reads the frames' headers again.
+3. Check the list of folders. Under each folder, Studio shows how many
+   light frames and calibration frames it found there. **Remove** takes a
+   folder off the list.
+4. When the frames are of more than one target, click the target to stack
+   beside **Target**. The target with the most frames is selected first.
+5. Check the table of the target's filters:
+   - **Lights** and **Exposure** are the filter's frame count and total
+     exposure time.
+   - **Bias**, **Darks** and **Flats** show how many of the filter's lights
+     have calibration frames that match them: **All**, **None**, or a
+     count such as **30 of 45**. Add the folder with the missing
+     calibration frames to raise a count.
+   - **Stack** and **Leave out** choose whether the picture gets a stack
+     of that filter.
+6. Choose the **Calibration**:
+   - **Automatic** applies every master Studio can build from the matching
+     frames. It leaves a flat out when there is no bias or dark master to
+     apply with it.
+   - **Every master** also applies a flat that has no bias or dark master.
+     A filter whose calibration cannot be built is not stacked.
+   - **Off** stacks the lights as they are.
+7. Click **Stack and open**. The line beside the button shows how many
+   frames and filters the run stacks.
+
+The same folders, target and filters are the same picture. When you have
+stacked them before, the line beside **Stack and open** tells you so, and
+the run updates that picture's stacks and keeps its edits. Leaving a
+filter out makes another picture.
 
 The top bar shows the progress: the calibration masters being built, then
 each filter's frames as they are stacked. Click **Stop** to stop the run.
@@ -261,8 +317,8 @@ How Studio builds the stacks:
 Studio leaves out:
 
 - frames in a folder whose name contains `reject`, such as `LIGHT_REJECT`.
-  To stack them too, choose that folder as well;
-- files that are already stacks. Open those with **Choose stack files…**;
+  To stack them too, add that folder as well;
+- files that are already stacks. Open those with **Add stack files…**;
 - files whose header cannot be read.
 
 Studio does not grade frames. To leave a frame out of a stack, move the
@@ -304,14 +360,17 @@ Under the table, Setup shows which stacks the last run built.
 Studio then prepares the picture again. Your layers, steps and masks are
 kept.
 
-Choosing the same folders and target on the start page opens the same
-picture and updates its stacks in the same way.
+Adding the same folders on the start page, with the same target and
+filters, opens the same picture and updates its stacks in the same way.
+Setup shows the filters you left out and a calibration other than
+**Automatic** under the folders.
 
 ## Open a color camera's stack
 
-Click **Open** and choose the stack file of a one-shot-color camera: a FITS
-or XISF file with three planes. PSF Studio splits it into channel stacks
-and opens them as the picture's inputs:
+Click **Open**, then **Add stack files…**, and add the stack file of a
+one-shot-color camera: a FITS or XISF file with three planes. PSF Studio
+splits it into channel stacks and opens them as the picture's inputs.
+**Split into**, in the file's row, shows the mode Studio chose:
 
 - **Red, green and blue**, when the stack's `FILTER` header is a broadband
   filter's or it has none. The recipes are **RGB** and **RGB with RGB
@@ -325,7 +384,9 @@ and opens them as the picture's inputs:
 - **SII and OIII**, when the name is a filter's that passes those two
   lines, such as `C2` or `SII-OIII`.
 
-To choose another mode, open **Setup**. **One-shot-color stacks** lists the
+To choose another mode before the picture opens, click it beside **Split
+into**. To choose another mode for an open picture, open **Setup**.
+**One-shot-color stacks** lists the
 stack with its filter and three modes. Click a mode. PSF Studio opens the
 same files as another picture with that mode's inputs, and keeps the
 picture you were in as it was.
@@ -352,8 +413,10 @@ picture. Star stretch, Star reduction and the tools work on them.
    its name, such as `M42_Ha_stars.fits`. PSF Studio reads its channel from
    its `FILTER` header or its name, as it reads a stack's.
 2. Name the starless stack with `starless`, such as `M42_Ha_starless.fits`.
-3. Click **Open** and choose the starless stack, its stars and the other
-   channels' stacks together.
+3. Click **Open**, then **Add stack files…**, and add the starless stack,
+   its stars and the other channels' stacks. The stars' row shows **Stars
+   only** beside **Holds**. For a stars file whose name does not contain
+   `stars`, click **Stars only** in its row.
 
 The stars must fit the starless stack:
 

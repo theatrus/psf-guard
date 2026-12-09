@@ -1303,8 +1303,38 @@ impl Studio {
                     // stack, besides those named for their stars.
                     let stars: Vec<PathBuf> =
                         serde_json::from_value(params["stars"].clone()).unwrap_or_default();
+                    // `channels` gives, by file, the channel of a stack
+                    // whose FILTER header and name do not give it:
+                    // luminance, red, green, blue, ha, oiii or sii.
+                    let roles = match &params["channels"] {
+                        Value::Null => Ok(Default::default()),
+                        channels => serde_json::from_value::<
+                            std::collections::BTreeMap<PathBuf, String>,
+                        >(channels.clone())
+                        .map_err(|error| error.to_string())
+                        .and_then(|channels| {
+                            channels
+                                .into_iter()
+                                .map(|(file, channel)| {
+                                    super::new_picture::role_named(&channel)
+                                        .map(|role| (file, role))
+                                        .ok_or(channel)
+                                })
+                                .collect::<Result<std::collections::BTreeMap<_, _>, _>>()
+                                .map_err(|channel| format!("{channel} is not a channel"))
+                        })
+                        .map_err(|error| {
+                            format!(
+                                "`channels` maps a file to luminance, red, green, blue, ha, oiii or sii: {error}"
+                            )
+                        }),
+                    };
+                    let roles = match roles {
+                        Ok(roles) => roles,
+                        Err(error) => return Some(Err(error)),
+                    };
                     match modes {
-                        Ok(modes) if self.open_files_as(files, &modes, &stars) => {
+                        Ok(modes) if self.open_files_as(files, &modes, &stars, &roles) => {
                             Ok(json!({ "started": true, "running": self.is_running() }))
                         }
                         Ok(_) => Err(self.run_status().to_string()),
@@ -1313,6 +1343,78 @@ impl Studio {
                 }
                 _ => Err("`files` (a list of stack files) is needed".to_string()),
             },
+            // The start page's list of stack files for a new picture.
+            // `add` puts files on the list, `remove` takes files off it,
+            // and `clear` empties it first. `set` changes one file:
+            // `file`, with `channel` (luminance, red, green, blue, ha,
+            // oiii or sii), `mode` (rgb, ha_oiii or sii_oiii, for a
+            // one-shot-color stack) or `stars` (true or false). Answers
+            // with the list and the reasons it cannot be opened yet.
+            "stack_files" => {
+                if params["clear"] == true {
+                    self.remove_stack_files(None);
+                }
+                let paths = |value: &Value| {
+                    serde_json::from_value::<Vec<PathBuf>>(value.clone()).unwrap_or_default()
+                };
+                for file in paths(&params["remove"]) {
+                    self.remove_stack_files(Some(&file));
+                }
+                self.add_stack_files(paths(&params["add"]));
+                let set = &params["set"];
+                if !set.is_null() {
+                    let Some(file) = set["file"].as_str().map(PathBuf::from) else {
+                        return Some(Err("`set` needs `file`, a file on the list".to_string()));
+                    };
+                    let role = match set["channel"].as_str() {
+                        Some(channel) => match super::new_picture::role_named(channel) {
+                            Some(role) => Some(role),
+                            None => {
+                                return Some(Err(format!(
+                                    "{channel} is not a channel: luminance, red, green, blue, ha, oiii or sii"
+                                )));
+                            }
+                        },
+                        None => None,
+                    };
+                    let mode = match &set["mode"] {
+                        Value::Null => None,
+                        mode => match serde_json::from_value(mode.clone()) {
+                            Ok(mode) => Some(mode),
+                            Err(_) => {
+                                return Some(Err(
+                                    "`mode` is rgb, ha_oiii or sii_oiii".to_string()
+                                ));
+                            }
+                        },
+                    };
+                    let stars = set["stars"].as_bool();
+                    let found = self.set_stack_file(&file, |chosen| {
+                        if role.is_some() {
+                            chosen.role = role;
+                        }
+                        if mode.is_some() {
+                            chosen.mode = mode;
+                        }
+                        if let Some(stars) = stars {
+                            chosen.stars = stars;
+                        }
+                    });
+                    if !found {
+                        return Some(Err(format!("{} is not on the list", file.display())));
+                    }
+                }
+                Ok(self.control_stack_files())
+            }
+            // Opens the stack files on the start page's list as a picture,
+            // as Open picture does.
+            "open_stack_files" => {
+                if self.open_chosen_stacks() {
+                    Ok(json!({ "started": true, "running": self.is_running() }))
+                } else {
+                    Err(self.run_status().to_string())
+                }
+            }
             // Reads the headers of the frames in `inputs` (folders and
             // files), as Choose folders of frames does on the start page,
             // and answers with what the scan has found so far. With no
@@ -1327,8 +1429,49 @@ impl Studio {
                         ));
                     }
                 }
+                // The choices the start page offers once the frames are
+                // read: `target`, a target the scan found; `leave_out`,
+                // the filters of it that are not stacked; `calibration`,
+                // auto, on or off.
+                if let Some(target) = params["target"].as_str() {
+                    self.choose_frames_target(target);
+                }
+                if !params["leave_out"].is_null() {
+                    match serde_json::from_value::<Vec<String>>(params["leave_out"].clone()) {
+                        Ok(filters) => {
+                            for (filter, _) in self.frames_filters() {
+                                let out = filters
+                                    .iter()
+                                    .any(|left_out| left_out.eq_ignore_ascii_case(&filter));
+                                self.leave_filter_out(&filter, out);
+                            }
+                        }
+                        Err(_) => {
+                            return Some(Err("`leave_out` is a list of filters".to_string()));
+                        }
+                    }
+                }
+                if !params["calibration"].is_null() {
+                    match serde_json::from_value(params["calibration"].clone()) {
+                        Ok(mode) => self.choose_frames_calibration(mode),
+                        Err(_) => {
+                            return Some(Err("`calibration` is auto, on or off".to_string()));
+                        }
+                    }
+                }
                 Ok(self.control_frames_found())
             }
+            // Stacks the frames the start page has chosen, with its
+            // choices, as Stack and open does.
+            "stack_chosen_frames" => match self.frames_request() {
+                Some(request) if self.stack_frames(request.clone()) => {
+                    Ok(json!({ "started": true, "running": self.is_running() }))
+                }
+                Some(_) => Err(self.run_status().to_string()),
+                None => Err(
+                    "No light frames are chosen: scan folders with scan_frames first".to_string(),
+                ),
+            },
             // Stacks the frames in `inputs` and opens the stacks as a
             // picture. `target` is the OBJECT header of the lights to
             // stack, needed when the inputs have more than one target;

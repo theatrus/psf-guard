@@ -61,6 +61,24 @@ pub struct Request {
     pub target: Option<String>,
     #[serde(default)]
     pub calibration: CalibrationMode,
+    /// Filters of the target that are not stacked, by their FILTER header.
+    /// [`NO_FILTER`] is the lights without one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub leave_out: Vec<String>,
+}
+
+/// What lights without a FILTER header are called in
+/// [`Request::leave_out`] and in a run's progress.
+pub const NO_FILTER: &str = "No filter";
+
+impl Request {
+    /// Whether the request leaves `channel` out of the picture.
+    pub fn leaves_out(&self, channel: &ChannelSummary) -> bool {
+        let label = channel.filter.as_deref().unwrap_or(NO_FILTER);
+        self.leave_out
+            .iter()
+            .any(|left_out| same_name(left_out.trim(), label))
+    }
 }
 
 /// The frames found in a request's inputs, sorted by their headers.
@@ -76,6 +94,10 @@ pub struct Scan {
     /// Frame files in folders named for rejects, which are not read: a
     /// person, N.I.N.A. or PSF Guard set those frames aside.
     pub set_aside: usize,
+    /// For each frame file, which of the inputs it was found in, by the
+    /// input's place in the list. A file in two inputs counts for the
+    /// first.
+    found_in: HashMap<PathBuf, usize>,
 }
 
 /// One target's lights in a scan.
@@ -108,6 +130,21 @@ pub struct ChannelSummary {
     pub exposure_seconds: f64,
     /// Whether the lights are from a one-shot-color camera.
     pub one_shot_color: bool,
+    /// The lights the scan's calibration frames match, from
+    /// [`Scan::match_calibration`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matched: Option<MatchedLights>,
+}
+
+/// How many of a filter's lights have calibration frames of each kind that
+/// match them by their headers. A run calibrates with these frames unless
+/// a master cannot be built from them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct MatchedLights {
+    pub bias: usize,
+    pub dark: usize,
+    pub dark_flat: usize,
+    pub flat: usize,
 }
 
 /// How many calibration frames of each kind a scan found.
@@ -183,6 +220,7 @@ impl Scan {
                         frames: 0,
                         exposure_seconds: 0.0,
                         one_shot_color: false,
+                        matched: None,
                     });
                     target.channels.last_mut().expect("just pushed")
                 }
@@ -217,6 +255,65 @@ impl Scan {
             }
         }
         counts
+    }
+
+    /// Counts, for each filter of `targets`, the lights that the scan's
+    /// calibration frames match ([`ChannelSummary::matched`]). The frames
+    /// are matched as a run matches them, in an index that is not kept, and
+    /// no master is built.
+    pub fn match_calibration(&self, targets: &mut [TargetSummary]) -> anyhow::Result<()> {
+        let mut index = rusqlite::Connection::open_in_memory()?;
+        crate::calibration::ensure_schema(&index)?;
+        {
+            let transaction = index.transaction()?;
+            crate::calibration::import_calibration_frames(&transaction, &self.calibration, None)?;
+            transaction.commit()?;
+        }
+        let library = crate::calibration::LibrarySnapshot::load(&index)?;
+        for target in targets.iter_mut() {
+            for channel in &mut target.channels {
+                channel.matched = Some(MatchedLights::default());
+            }
+        }
+        for light in &self.lights {
+            let (name, filter) = (target_name(light), filter_name(light));
+            let Some(channel) = targets
+                .iter_mut()
+                .find(|target| same_name(&target.name, &name))
+                .and_then(|target| {
+                    target
+                        .channels
+                        .iter_mut()
+                        .find(|channel| match (&channel.filter, &filter) {
+                            (Some(left), Some(right)) => same_name(left, right),
+                            (None, None) => true,
+                            _ => false,
+                        })
+                })
+            else {
+                continue;
+            };
+            let selected = library.select(light);
+            let matched = channel.matched.get_or_insert_with(Default::default);
+            matched.bias += usize::from(!selected.bias.is_empty());
+            matched.dark += usize::from(!selected.dark.is_empty());
+            matched.dark_flat += usize::from(!selected.dark_flat.is_empty());
+            matched.flat += usize::from(!selected.flat.is_empty());
+        }
+        Ok(())
+    }
+
+    /// How many lights and how many calibration frames were found in the
+    /// input at place `input` in the list the scan read. A folder reached
+    /// through a link counts for the input the link is in.
+    pub fn frames_in(&self, input: usize) -> (usize, usize) {
+        let within = |frames: &[FrameMeta]| {
+            frames
+                .iter()
+                .filter(|frame| self.found_in.get(&frame.path) == Some(&input))
+                .count()
+        };
+        (within(&self.lights), within(&self.calibration))
     }
 
     /// The target a request stacks: the one it names, or the only one the
@@ -285,22 +382,24 @@ fn count_frames(folder: &Path, stop: &Stop) -> usize {
 /// not read, nor is one named for rejects ([`holds_rejects`]), whose frames
 /// are counted as set aside. A folder named for rejects that is itself an
 /// input is read, with every folder inside it.
-fn frame_files(inputs: &[PathBuf], stop: &Stop) -> (Vec<PathBuf>, usize) {
-    let mut files = Vec::new();
+fn frame_files(inputs: &[PathBuf], stop: &Stop) -> (Vec<(PathBuf, usize)>, usize) {
+    // Each file with the place of the input it was found in.
+    let mut files: Vec<(PathBuf, usize)> = Vec::new();
     let mut set_aside = 0;
-    // Each folder to read, and whether a person chose its rejects.
-    let mut folders: Vec<(PathBuf, bool)> = Vec::new();
-    for input in inputs {
+    // Each folder to read, the place of its input, and whether a person
+    // chose its rejects.
+    let mut folders: Vec<(PathBuf, usize, bool)> = Vec::new();
+    for (place, input) in inputs.iter().enumerate() {
         if input.is_dir() {
             let chosen_rejects = input
                 .file_name()
                 .is_some_and(|name| holds_rejects(&name.to_string_lossy()));
-            folders.push((input.clone(), chosen_rejects));
+            folders.push((input.clone(), place, chosen_rejects));
         } else if crate::image_io::is_image_path(input) {
-            files.push(input.clone());
+            files.push((input.clone(), place));
         }
     }
-    while let Some((folder, chosen_rejects)) = folders.pop() {
+    while let Some((folder, place, chosen_rejects)) = folders.pop() {
         if stop.requested() {
             break;
         }
@@ -317,19 +416,19 @@ fn frame_files(inputs: &[PathBuf], stop: &Stop) -> (Vec<PathBuf>, usize) {
                 if holds_rejects(&name) && !chosen_rejects {
                     set_aside += count_frames(&path, stop);
                 } else {
-                    folders.push((path, chosen_rejects));
+                    folders.push((path, place, chosen_rejects));
                 }
             } else if crate::image_io::is_image_path(&path) {
-                files.push(path);
+                files.push((path, place));
             }
         }
     }
-    let mut files: Vec<PathBuf> = files
+    let mut files: Vec<(PathBuf, usize)> = files
         .into_iter()
-        .map(|file| std::fs::canonicalize(&file).unwrap_or(file))
+        .map(|(file, place)| (std::fs::canonicalize(&file).unwrap_or(file), place))
         .collect();
     files.sort();
-    files.dedup();
+    files.dedup_by(|later, first| later.0 == first.0);
     (files, set_aside)
 }
 
@@ -338,9 +437,11 @@ fn frame_files(inputs: &[PathBuf], stop: &Stop) -> (Vec<PathBuf>, usize) {
 /// read, of how many. A stop leaves the scan short; the caller checks
 /// `stop`.
 pub fn scan(inputs: &[PathBuf], stop: &Stop, progress: &mut dyn FnMut(usize, usize)) -> Scan {
-    let (files, set_aside) = frame_files(inputs, stop);
+    let (found, set_aside) = frame_files(inputs, stop);
+    let files: Vec<PathBuf> = found.iter().map(|(file, _)| file.clone()).collect();
     let mut scan = Scan {
         set_aside,
+        found_in: found.into_iter().collect(),
         ..Scan::default()
     };
     let workers = crate::concurrency::plan_workers(
@@ -588,9 +689,24 @@ impl Workspace {
             set_aside: scan.set_aside,
         };
         let mut kept = HashSet::new();
+        if target
+            .channels
+            .iter()
+            .all(|channel| request.leaves_out(channel))
+        {
+            return Err(format!(
+                "Every filter of {} is left out: choose at least one to stack",
+                display_target(&target.name)
+            ));
+        }
         for channel in &target.channels {
             if stop.requested() {
                 return Err(STOPPED.to_string());
+            }
+            // A filter left out has no stack: one built by an earlier run
+            // is removed with the stacks of filters that are gone.
+            if request.leaves_out(channel) {
+                continue;
             }
             let frames: Vec<&FrameMeta> = lights
                 .iter()
@@ -612,7 +728,7 @@ impl Workspace {
                 label: channel
                     .filter
                     .clone()
-                    .unwrap_or_else(|| "No filter".to_string()),
+                    .unwrap_or_else(|| NO_FILTER.to_string()),
                 filter: channel.filter.clone(),
                 name,
                 ids: &ids,
@@ -1557,6 +1673,37 @@ mod tests {
         );
         assert_eq!(scan.unreadable.len(), 1);
         assert_eq!(scan.set_aside, 1);
+        assert_eq!(scan.frames_in(0), (4, 9));
+        // Each frame counts for the input it was found in, and for the
+        // first when two inputs have it.
+        let apart = [
+            nested.clone(),
+            folder.path().join("calibration"),
+            folder.path().to_path_buf(),
+        ];
+        let apart = super::scan(&apart, &Stop::new(), &mut |_, _| {});
+        assert_eq!(
+            [apart.frames_in(0), apart.frames_in(1), apart.frames_in(2)],
+            [(3, 0), (0, 9), (1, 0)]
+        );
+        // Which lights the calibration frames match is known before a run.
+        // The flats are Ha, so no O3 light has one.
+        let mut matched = scan.targets();
+        {
+            let _settings = crate::test_support::POLICY_LOCK
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            scan.match_calibration(&mut matched).unwrap();
+        }
+        assert_eq!(
+            matched[0]
+                .channels
+                .iter()
+                .map(|channel| channel.matched.unwrap())
+                .map(|matched| (matched.bias, matched.dark, matched.flat))
+                .collect::<Vec<_>>(),
+            [(2, 2, 2), (1, 1, 0)]
+        );
         // A folder of rejects a person chose is read.
         let chosen = super::scan(&[nested.join("LIGHT_REJECT")], &Stop::new(), &mut |_, _| {});
         assert_eq!((chosen.lights.len(), chosen.set_aside), (1, 0));
@@ -1734,6 +1881,36 @@ mod tests {
             third.channels[0].notes
         );
         assert_eq!(before.1, written(&o3.path));
+
+        // A filter the request leaves out has no stack, and a request that
+        // leaves every filter out stacks nothing.
+        let without_o3 = Request {
+            leave_out: vec!["o3".into()],
+            ..request.clone()
+        };
+        let left = workspace
+            .run(
+                &without_o3,
+                RunOptions::default(),
+                &Stop::new(),
+                &mut |_| {},
+            )
+            .unwrap();
+        assert_eq!(left.channels.len(), 1, "{left:#?}");
+        assert!(!o3.path.exists());
+        let without_any = Request {
+            leave_out: vec!["Ha".into(), "O3".into()],
+            ..request.clone()
+        };
+        let refused = workspace
+            .run(
+                &without_any,
+                RunOptions::default(),
+                &Stop::new(),
+                &mut |_| {},
+            )
+            .unwrap_err();
+        assert!(refused.contains("left out"), "{refused}");
 
         // The O3 lights are gone: so is their stack.
         for index in 0..3 {

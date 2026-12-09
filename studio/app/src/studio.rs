@@ -2181,6 +2181,7 @@ pub struct Studio {
     /// A picture from light frames: the folders chosen on the start page
     /// and what the scan of them found.
     stacking: stacking::Stacking,
+    new_picture: new_picture::StackFiles,
 }
 
 impl Studio {
@@ -2721,6 +2722,7 @@ impl Studio {
             late: late_tools::Late::default(),
             start: start::Start::new(example),
             stacking: stacking::Stacking::default(),
+            new_picture: new_picture::StackFiles::default(),
         };
         // The row selected when Studio last ran, while the document has it.
         if let Some(row) = remembered_row.filter(|row| start::row_in(&studio.document, row)) {
@@ -3680,6 +3682,8 @@ mod mask_view;
 mod math_editor;
 #[path = "mcp_feed.rs"]
 mod mcp_feed;
+#[path = "new_picture.rs"]
+mod new_picture;
 #[path = "open.rs"]
 mod open;
 #[path = "panes.rs"]
