@@ -68,8 +68,9 @@ pub fn integrate(
 /// [`integrate`], then a drizzle of the admitted frames onto a grid
 /// `drizzle.scale` times the reference's, from the rejections it made: each
 /// frame is read and calibrated once more, but not debayered or resampled,
-/// and its pixels are dropped through its recorded mapping. A mosaic cannot
-/// be drizzled.
+/// and its pixels are dropped through its recorded mapping. In a mosaic
+/// whose panel backgrounds are matched, each pixel also takes the
+/// background correction and seam blending its registered sample took.
 ///
 /// With `scratch`, the integration keeps its scratch files there. Without
 /// it, or when they cannot be kept, Seiza keeps them in the system's
@@ -88,11 +89,6 @@ pub fn integrate_drizzled(
     cancel: &Stop,
     mut progress: impl FnMut(BatchStackPass, usize, usize),
 ) -> seiza_stacking::Result<(BatchStackResult, DrizzleResult)> {
-    if group.mosaic {
-        return Err(seiza_stacking::Error::Stack(
-            "A mosaic cannot be drizzled".into(),
-        ));
-    }
     let replay = Replay::new(group, ledger, method, plan, cosmetics);
     let options = replay.options(cancel, gpu)?;
     let mut run = |scratch_directory: Option<std::path::PathBuf>| {
@@ -730,6 +726,94 @@ mod tests {
         }
         group.frames[0].target_id = -1;
         assert!(replay_panels(&group, StackNormalization::LocalBackground, &admitted).is_err());
+    }
+
+    /// Two panels on a 96 by 48 canvas, overlapping in columns 36 to 59:
+    /// frames 0 and 2 on target 1, whose sky is 1000, and frames 3 and 4
+    /// on target 2, whose sky is 1030. Frame 1 is excluded.
+    #[test]
+    fn a_mosaic_drizzles_with_its_panel_backgrounds_matched() {
+        let (width, height) = (96, 48);
+        let directory = tempfile::tempdir().unwrap();
+        let (mut group, ledger) = fixture_with(directory.path(), |index| {
+            let (columns, sky) = if index < 3 {
+                (0..60, 1000.0)
+            } else {
+                (36..96, 1030.0)
+            };
+            let data = (0..width * height)
+                .map(|pixel| {
+                    if !columns.contains(&(pixel % width)) {
+                        return f32::NAN;
+                    }
+                    let noise = ((index as usize * 7919 + pixel * 104_729) % 1000) as f32;
+                    sky + noise / 1000.0 - 0.5
+                })
+                .collect();
+            LinearImage::new(width, height, 1, data).unwrap()
+        });
+        group.mosaic = true;
+        for (frame, target) in group.frames.iter_mut().zip([1, 1, 1, 2, 2]) {
+            frame.target_id = target;
+        }
+        let plan = crate::calibration::CalibrationPlan::without_calibration(group.frames.len());
+        let cosmetics = SessionCosmetics::none(plan.sessions.len());
+        let method = StackMethod {
+            weighting: StackWeighting::Equal,
+            ..StackMethod::default()
+        };
+        let integrated = integrate(
+            &group,
+            &ledger,
+            method,
+            crate::stacking::StackGpu::default(),
+            &plan,
+            &cosmetics,
+            None,
+            &Stop::new(),
+            |_, _, _| {},
+        )
+        .unwrap();
+        let (_, drizzled) = integrate_drizzled(
+            &group,
+            &ledger,
+            method,
+            crate::stacking::StackGpu::default(),
+            &plan,
+            &cosmetics,
+            &DrizzleOptions {
+                scale: 1,
+                drop_shrink: Some(1.0),
+            },
+            None,
+            &Stop::new(),
+            |_, _, _| {},
+        )
+        .unwrap();
+        let (stack, image) = (&integrated.snapshot.image, &drizzled.image);
+        let mean = |image: &LinearImage, columns: std::ops::Range<usize>| {
+            let values = (4..44)
+                .flat_map(|y| columns.clone().map(move |x| y * width + x))
+                .map(|at| f64::from(image.data[at]))
+                .collect::<Vec<_>>();
+            values.iter().sum::<f64>() / values.len() as f64
+        };
+        // The panels' skies were matched rather than stepping by 30.
+        let step = mean(stack, 70..92) - mean(stack, 4..30);
+        assert!(step.abs() < 3.0, "{step}");
+        // Each full drop lands on its own registered pixel, so the drizzle
+        // averages what the final pass averaged, matched alike.
+        for y in 4..44 {
+            for x in 4..92 {
+                let at = y * width + x;
+                assert!(
+                    (image.data[at] - stack.data[at]).abs() < 0.05,
+                    "({x}, {y}): {} vs {}",
+                    image.data[at],
+                    stack.data[at]
+                );
+            }
+        }
     }
 
     #[test]

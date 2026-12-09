@@ -234,8 +234,10 @@ cameras** are always shown.
   no drop. It helps when frames are dithered by several pixels and stars
   span only a few pixels. The stack's WCS is scaled to the finer grid.
   Choosing a scale sets the final pass to Reintegrate, and Draft turns the
-  drizzle off. A drizzle needs at least 3 admitted frames; a mosaic and a
-  north-up stack skip it for now. The card notes when a drizzle was skipped.
+  drizzle off. A drizzle needs at least 3 admitted frames; a north-up stack
+  skips it for now. In a mosaic, each drop keeps the panel background
+  matching and seam blending the final pass gave its registered pixel. The
+  card notes when a drizzle was skipped.
   Changing only the drizzle reuses the live pass's checkpoint.
 - **Drop size.** Each drop's side in source pixels, above 0 and at most 1.
   Smaller drops keep more resolution and need more frames, with more

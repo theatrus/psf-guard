@@ -10,9 +10,10 @@
   Stacking method**, **Drizzle** places each frame's pixels on a grid 1 to
   4 times finer than the reference frame's after the final pass, instead
   of resampling them, and **Drop size** sets each pixel's footprint. It
-  helps when frames are dithered by several pixels. Turning it on shows
-  stacks built without it as out of date, and their rebuild reuses each
-  stack's checkpoint. See
+  helps when frames are dithered by several pixels. Mosaics are drizzled
+  too, keeping their matched panel backgrounds and blended seams. Turning
+  it on shows stacks built without it as out of date, and their rebuild
+  reuses each stack's checkpoint. See
   [Stacking method](../STACKING_PREVIEWS.md#stacking-method).
 - PSF Studio offers PSF Guard's stacking choices for the pictures it
   stacks from light frames, with the same labels, help and defaults. On

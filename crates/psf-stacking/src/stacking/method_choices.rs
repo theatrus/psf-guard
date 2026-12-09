@@ -245,7 +245,7 @@ pub fn method_choices() -> ChoiceList {
             "drizzle",
             "Drizzle",
             Some(
-                "After the final pass, places each admitted frame's calibrated pixels on the output grid instead of resampling them, so nothing is interpolated. Helps when frames are dithered by several pixels and stars span only a few pixels. Needs Reintegrate and at least 3 admitted frames. A mosaic and a north-up stack are not drizzled yet."
+                "After the final pass, places each admitted frame's calibrated pixels on the output grid instead of resampling them, so nothing is interpolated. Helps when frames are dithered by several pixels and stars span only a few pixels. Needs Reintegrate and at least 3 admitted frames. A north-up stack is not drizzled yet."
                     .into(),
             ),
             scales,

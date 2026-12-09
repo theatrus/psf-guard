@@ -849,10 +849,6 @@ pub fn integrate_channel(
         // frame's calibrated pixels and its recorded registration.
         let drizzle = match method.drizzle {
             None => None,
-            Some(_) if group.mosaic => {
-                events.resume_note("Drizzle skipped: a mosaic cannot be drizzled yet");
-                None
-            }
             Some(_) if matches!(orientation, Orientation::NorthUp { .. }) => {
                 events.resume_note(
                     "Drizzle skipped: a stack on the north-up grid cannot be drizzled yet",
