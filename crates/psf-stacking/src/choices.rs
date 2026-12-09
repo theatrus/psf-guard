@@ -11,6 +11,11 @@
 //! takes. A choice is current when every one of its settings holds. Paths
 //! address the value's serde form, so a choice never needs code of its own
 //! in either app.
+//!
+//! A [`ChoiceSection`] collapses groups that a preset or a level stands
+//! for, so a long list fits a page. Both apps show a closed section's
+//! [`ChoiceList::summary`] and open it by itself while its choices are
+//! custom ([`ChoiceList::opens_by_itself`]).
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -96,10 +101,147 @@ pub struct ChoiceGroup {
     /// without a catalog, such as PSF Studio, does not have.
     #[serde(default)]
     pub needs_grades: bool,
+    /// The key of the [`ChoiceSection`] the group is collapsed under, if
+    /// any. Absent: the group always shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
+    /// The legend as a closed section's summary names the group, when
+    /// shorter than `legend`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short: Option<String>,
     pub control: Control,
 }
 
+/// Groups shown together and collapsed until opened. A closed section shows
+/// a one-line summary of its groups' current choices.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChoiceSection {
+    pub key: String,
+    pub legend: String,
+    /// The group whose options stand for the section's choices, such as
+    /// frame selection's levels for its limits. Absent: the presets. While
+    /// none of them holds, the section opens by itself, so a custom choice
+    /// is never out of sight.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follows: Option<String>,
+}
+
+/// Every choice of a settings value: its presets, sections and groups.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChoiceList {
+    pub presets: Vec<Preset>,
+    /// The path of the value the presets set, when they set part of a
+    /// larger one. Absent: the whole value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub presets_at: Option<String>,
+    pub sections: Vec<ChoiceSection>,
+    pub groups: Vec<ChoiceGroup>,
+}
+
+impl ChoiceList {
+    /// The part of `value` the presets set.
+    fn preset_part<'a>(&self, value: &'a Value) -> Option<&'a Value> {
+        match &self.presets_at {
+            Some(path) => get(value, path),
+            None => Some(value),
+        }
+    }
+
+    /// The preset `value` follows, if any.
+    pub fn preset_of(&self, value: &Value) -> Option<&Preset> {
+        let part = self.preset_part(value)?;
+        self.presets.iter().find(|preset| preset.is(part))
+    }
+
+    /// `value` with `preset` chosen.
+    pub fn apply_preset(&self, preset: &Preset, value: &Value) -> Value {
+        match &self.presets_at {
+            Some(path) => {
+                let mut next = value.clone();
+                let part = get(value, path).cloned().unwrap_or(Value::Null);
+                set(&mut next, path, preset.apply(&part));
+                next
+            }
+            None => preset.apply(value),
+        }
+    }
+
+    pub fn section(&self, key: &str) -> Option<&ChoiceSection> {
+        self.sections.iter().find(|section| section.key == key)
+    }
+
+    /// The groups collapsed under `section`, in order.
+    pub fn groups_in<'a>(&'a self, section: &'a str) -> impl Iterator<Item = &'a ChoiceGroup> {
+        self.groups
+            .iter()
+            .filter(move |group| group.section.as_deref() == Some(section))
+    }
+
+    /// Whether `section` opens by itself for `value`: while none of the
+    /// choices it follows holds.
+    pub fn opens_by_itself(&self, section: &ChoiceSection, value: &Value) -> bool {
+        match &section.follows {
+            None => !self.presets.is_empty() && self.preset_of(value).is_none(),
+            Some(key) => self
+                .groups
+                .iter()
+                .find(|group| &group.key == key)
+                .is_some_and(|group| match &group.control {
+                    Control::Options { options } => {
+                        !options.iter().any(|option| holds(value, &option.sets))
+                    }
+                    Control::Number { .. } => false,
+                }),
+        }
+    }
+
+    /// A closed section's summary: each group that applies, by its short
+    /// legend, with its current choice. Groups that need quality grades are
+    /// left out unless `with_grades`.
+    pub fn summary(&self, section: &str, value: &Value, with_grades: bool) -> String {
+        self.groups_in(section)
+            .filter(|group| (with_grades || !group.needs_grades) && group.applies(value))
+            .filter_map(|group| {
+                let chosen = group.chosen_label(value)?;
+                Some(format!(
+                    "{}: {chosen}",
+                    group.short.as_deref().unwrap_or(&group.legend)
+                ))
+            })
+            .collect::<Vec<_>>()
+            .join(" · ")
+    }
+}
+
+/// A number as a button or a summary shows it: no decimals for a whole one.
+pub fn number_label(value: f64, unit: &str) -> String {
+    if value.fract() == 0.0 {
+        format!("{value:.0}{unit}")
+    } else {
+        format!("{value}{unit}")
+    }
+}
+
 impl ChoiceGroup {
+    /// The label of the group's current choice in `value`.
+    pub fn chosen_label(&self, value: &Value) -> Option<String> {
+        match &self.control {
+            Control::Options { options } => options
+                .iter()
+                .find(|option| holds(value, &option.sets))
+                .map(|option| option.label.clone()),
+            Control::Number {
+                path,
+                unit,
+                default,
+                ..
+            } => Some(number_label(
+                get(value, path).and_then(Value::as_f64).unwrap_or(*default),
+                unit,
+            )),
+        }
+    }
+
     /// This group for a value held at `prefix` inside a larger one.
     pub fn under(mut self, prefix: &str) -> Self {
         self.applies_when = self.applies_when.map(|mut condition| {
@@ -289,5 +431,65 @@ mod tests {
         );
         assert!(preset.is(&literal!({ "a": 1, "b": 9 })));
         assert!(!preset.is(&literal!({ "a": 2, "b": 9 })));
+    }
+
+    #[test]
+    fn a_section_sums_up_its_groups_and_opens_for_a_custom_choice() {
+        let option = |label: &str, path: &str, value: i64| ChoiceOption {
+            label: label.into(),
+            help: String::new(),
+            sets: vec![Setting::new(path, value)],
+            recommended: false,
+        };
+        let group = |key: &str, legend: &str, short: Option<&str>, options| ChoiceGroup {
+            key: key.into(),
+            legend: legend.into(),
+            help: None,
+            applies_when: None,
+            needs_grades: false,
+            section: Some("details".into()),
+            short: short.map(String::from),
+            control: Control::Options { options },
+        };
+        let list = ChoiceList {
+            presets: vec![Preset {
+                label: "Usual".into(),
+                help: String::new(),
+                value: literal!({ "a": 1, "b": 1 }),
+                keeps: Vec::new(),
+            }],
+            presets_at: Some("inner".into()),
+            sections: vec![ChoiceSection {
+                key: "details".into(),
+                legend: "Details".into(),
+                follows: None,
+            }],
+            groups: vec![
+                group(
+                    "a",
+                    "First setting",
+                    Some("First"),
+                    vec![option("One", "inner.a", 1), option("Two", "inner.a", 2)],
+                ),
+                group("b", "Second", None, vec![option("One", "inner.b", 1)]),
+            ],
+        };
+        let section = &list.sections[0];
+        let usual = literal!({ "inner": { "a": 1, "b": 1 }, "other": 3 });
+        assert_eq!(
+            list.summary("details", &usual, false),
+            "First: One · Second: One"
+        );
+        assert!(!list.opens_by_itself(section, &usual));
+
+        let custom = literal!({ "inner": { "a": 2, "b": 1 } });
+        assert_eq!(list.preset_of(&custom), None);
+        assert!(list.opens_by_itself(section, &custom));
+        assert_eq!(
+            list.apply_preset(&list.presets[0], &custom),
+            literal!({ "inner": { "a": 1, "b": 1 } })
+        );
+        assert_eq!(number_label(1.0, "°"), "1°");
+        assert_eq!(number_label(2.5, "°"), "2.5°");
     }
 }

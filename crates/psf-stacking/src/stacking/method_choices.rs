@@ -1,22 +1,20 @@
 //! The stacking method's choices as PSF Guard's Stacking settings and PSF
-//! Studio show them: presets, then a group for each setting
-//! ([`crate::choices`]).
+//! Studio show them: presets, a group for each setting, and the section the
+//! single choices collapse under ([`crate::choices`]).
 
 use super::method::{
     DEFAULT_REFERENCE_ROTATION_MARGIN_DEGREES, MAX_REFERENCE_ROTATION_MARGIN_DEGREES,
 };
 use super::{StackFinalPass, StackMethod};
 use crate::choices::{
-    json, with_recommended, ChoiceGroup, ChoiceOption, Condition, Control, Preset, Setting,
+    json, with_recommended, ChoiceGroup, ChoiceList, ChoiceOption, ChoiceSection, Condition,
+    Control, Preset, Setting,
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-/// The presets and the groups of the stacking method.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct MethodChoices {
-    pub presets: Vec<Preset>,
-    pub groups: Vec<ChoiceGroup>,
-}
+/// The section the method's single choices collapse under. The presets
+/// stand for them: it opens by itself while no preset holds.
+pub const METHOD_DETAILS: &str = "method_details";
 
 /// The paths every preset keeps: whether frames are drizzled depends on the
 /// frames, not on how carefully they are stacked.
@@ -42,6 +40,8 @@ fn group(key: &str, legend: &str, help: Option<String>, options: Vec<ChoiceOptio
         help,
         applies_when: None,
         needs_grades: false,
+        section: None,
+        short: None,
         control: Control::Options {
             options: with_recommended(&json(&StackMethod::default()), options),
         },
@@ -56,9 +56,9 @@ fn draft() -> StackMethod {
     }
 }
 
-impl MethodChoices {
-    pub fn new() -> Self {
-        let presets = vec![
+/// The stacking method's presets, its details section and every group.
+pub fn method_choices() -> ChoiceList {
+    let presets = vec![
             Preset {
                 label: "Recommended".into(),
                 help: "Seiza's defaults, which match or beat WBPP on sharpness and signal-to-noise."
@@ -81,7 +81,7 @@ impl MethodChoices {
             },
         ];
 
-        let final_pass = group(
+    let final_pass = group(
             "final_pass",
             "Final pass",
             None,
@@ -98,7 +98,7 @@ impl MethodChoices {
                 ),
             ],
         );
-        let normalization = group(
+    let normalization = group(
             "normalization",
             "Normalization",
             None,
@@ -120,7 +120,7 @@ impl MethodChoices {
                 ),
             ],
         );
-        let weighting = group(
+    let weighting = group(
             "weighting",
             "Frame weights",
             None,
@@ -137,7 +137,7 @@ impl MethodChoices {
                 ),
             ],
         );
-        let reference = ChoiceGroup {
+    let reference = ChoiceGroup {
             needs_grades: true,
             ..group(
                 "reference",
@@ -157,7 +157,7 @@ impl MethodChoices {
                 ],
             )
         };
-        let margin = ChoiceGroup {
+    let margin = ChoiceGroup {
             key: "reference_rotation_margin_degrees".into(),
             legend: "Orientation group margin".into(),
             help: Some(format!(
@@ -169,6 +169,8 @@ impl MethodChoices {
                 equals: Some(json(&"auto")),
             }),
             needs_grades: false,
+            section: None,
+            short: Some("Margin".into()),
             control: Control::Number {
                 path: "reference_rotation_margin_degrees".into(),
                 minimum: 0.0,
@@ -179,7 +181,7 @@ impl MethodChoices {
                 steps: vec![0.0, 1.0, 2.0, 3.0, MAX_REFERENCE_ROTATION_MARGIN_DEGREES],
             },
         };
-        let registration = group(
+    let registration = group(
             "registration",
             "Registration",
             None,
@@ -201,30 +203,30 @@ impl MethodChoices {
                 ),
             ],
         );
-        let interpolation = group(
-            "interpolation",
-            "Resampling",
-            None,
-            vec![
-                option(
-                    "Lanczos-3",
-                    "Sharper stars, clamped against ringing at bright edges. Slower.",
-                    vec![set("interpolation", "lanczos3")],
-                ),
-                option(
-                    "Bilinear",
-                    "Faster and softer.",
-                    vec![set("interpolation", "bilinear")],
-                ),
-            ],
-        );
-        let max_scale = seiza_stacking::MAX_DRIZZLE_SCALE;
-        let mut scales = vec![option(
-            "Off",
-            "Each frame is resampled onto the reference frame's grid.",
-            vec![set("drizzle", serde_json::Value::Null)],
-        )];
-        scales.extend((1..=max_scale).map(|scale| {
+    let interpolation = group(
+        "interpolation",
+        "Resampling",
+        None,
+        vec![
+            option(
+                "Lanczos-3",
+                "Sharper stars, clamped against ringing at bright edges. Slower.",
+                vec![set("interpolation", "lanczos3")],
+            ),
+            option(
+                "Bilinear",
+                "Faster and softer.",
+                vec![set("interpolation", "bilinear")],
+            ),
+        ],
+    );
+    let max_scale = seiza_stacking::MAX_DRIZZLE_SCALE;
+    let mut scales = vec![option(
+        "Off",
+        "Each frame is resampled onto the reference frame's grid.",
+        vec![set("drizzle", serde_json::Value::Null)],
+    )];
+    scales.extend((1..=max_scale).map(|scale| {
             option(
                 &format!("{scale}×"),
                 if scale == 1 {
@@ -239,7 +241,7 @@ impl MethodChoices {
                 vec![set("drizzle.scale", scale), set("final_pass", "reintegrate")],
             )
         }));
-        let drizzle = group(
+    let drizzle = group(
             "drizzle",
             "Drizzle",
             Some(
@@ -248,23 +250,21 @@ impl MethodChoices {
             ),
             scales,
         );
-        let monochrome = seiza_stacking::MONOCHROME_DROP_SHRINK;
-        let bayer = seiza_stacking::BAYER_DROP_SHRINK;
-        let mut sizes = vec![option(
-            "Automatic",
-            format!(
-                "{monochrome} for monochrome frames and {bayer} for color frames, as WBPP uses."
-            ),
-            vec![set("drizzle.drop_shrink", serde_json::Value::Null)],
-        )];
-        sizes.extend([0.5_f32, 0.7, 0.9, 1.0].map(|size| {
-            option(
-                &format!("{size}"),
-                format!("Each drop is {size} of a source pixel across."),
-                vec![set("drizzle.drop_shrink", size)],
-            )
-        }));
-        let drop_size = ChoiceGroup {
+    let monochrome = seiza_stacking::MONOCHROME_DROP_SHRINK;
+    let bayer = seiza_stacking::BAYER_DROP_SHRINK;
+    let mut sizes = vec![option(
+        "Automatic",
+        format!("{monochrome} for monochrome frames and {bayer} for color frames, as WBPP uses."),
+        vec![set("drizzle.drop_shrink", serde_json::Value::Null)],
+    )];
+    sizes.extend([0.5_f32, 0.7, 0.9, 1.0].map(|size| {
+        option(
+            &format!("{size}"),
+            format!("Each drop is {size} of a source pixel across."),
+            vec![set("drizzle.drop_shrink", size)],
+        )
+    }));
+    let drop_size = ChoiceGroup {
             applies_when: Some(Condition {
                 path: "drizzle".into(),
                 equals: None,
@@ -279,7 +279,7 @@ impl MethodChoices {
                 sizes,
             )
         };
-        let color = group(
+    let color = group(
             "bayer_drizzle",
             "Color cameras",
             None,
@@ -296,33 +296,31 @@ impl MethodChoices {
                 ),
             ],
         );
-        Self {
-            presets,
-            groups: vec![
-                final_pass,
-                normalization,
-                weighting,
-                reference,
-                margin,
-                registration,
-                interpolation,
-                drizzle,
-                drop_size,
-                color,
-            ],
-        }
-    }
-
-    /// The preset `method` follows, if any.
-    pub fn preset_of(&self, method: &StackMethod) -> Option<&Preset> {
-        let current = json(method);
-        self.presets.iter().find(|preset| preset.is(&current))
-    }
-}
-
-impl Default for MethodChoices {
-    fn default() -> Self {
-        Self::new()
+    let details = [
+        final_pass,
+        normalization,
+        weighting,
+        reference,
+        margin,
+        registration,
+        interpolation,
+    ]
+    .map(|group| ChoiceGroup {
+        section: Some(METHOD_DETAILS.into()),
+        ..group
+    });
+    ChoiceList {
+        presets,
+        presets_at: None,
+        sections: vec![ChoiceSection {
+            key: METHOD_DETAILS.into(),
+            legend: "Method details".into(),
+            follows: None,
+        }],
+        groups: details
+            .into_iter()
+            .chain([drizzle, drop_size, color])
+            .collect(),
     }
 }
 
@@ -341,7 +339,7 @@ mod tests {
 
     #[test]
     fn every_option_makes_a_valid_method_and_holds_in_it() {
-        let choices = MethodChoices::new();
+        let choices = method_choices();
         for start in [StackMethod::default(), StackMethod::classic(), draft()] {
             for group in &choices.groups {
                 for option in options(group) {
@@ -355,7 +353,7 @@ mod tests {
 
     #[test]
     fn each_group_recommends_the_default() {
-        for group in &MethodChoices::new().groups {
+        for group in &method_choices().groups {
             let recommended = options(group)
                 .iter()
                 .filter(|option| option.recommended)
@@ -368,7 +366,7 @@ mod tests {
 
     #[test]
     fn presets_keep_the_drizzle_and_draft_turns_it_off() {
-        let choices = MethodChoices::new();
+        let choices = method_choices();
         let drizzled = StackMethod {
             drizzle: Some(StackDrizzle {
                 scale: 2,
@@ -379,7 +377,7 @@ mod tests {
         };
         assert_eq!(
             choices
-                .preset_of(&drizzled)
+                .preset_of(&json(&drizzled))
                 .map(|preset| preset.label.as_str()),
             Some("Recommended")
         );
@@ -400,7 +398,7 @@ mod tests {
         assert_eq!(as_draft.drizzle, None);
         assert!(as_draft.bayer_drizzle);
         for method in [StackMethod::default(), draft(), StackMethod::classic()] {
-            assert!(choices.preset_of(&method).is_some());
+            assert!(choices.preset_of(&json(&method)).is_some());
         }
     }
 
@@ -410,21 +408,21 @@ mod tests {
     fn the_web_tests_read_the_choices_the_server_sends() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../static/src/__fixtures__/stack-method-choices.json");
-        let expected = serde_json::to_string_pretty(&MethodChoices::new()).unwrap() + "\n";
+        let expected = serde_json::to_string_pretty(&method_choices()).unwrap() + "\n";
         if std::env::var_os("UPDATE_CHOICES").is_some() {
             std::fs::write(&path, &expected).unwrap();
         }
         let copy = std::fs::read_to_string(&path).unwrap_or_default();
         assert!(
             copy == expected,
-            "{} differs from MethodChoices::new(): run UPDATE_CHOICES=1 cargo test -p psf-stacking the_web_tests",
+            "{} differs from method_choices(): run UPDATE_CHOICES=1 cargo test -p psf-stacking the_web_tests",
             path.display()
         );
     }
 
     #[test]
     fn a_drizzle_scale_turns_the_final_pass_on() {
-        let choices = MethodChoices::new();
+        let choices = method_choices();
         let drizzle = choices
             .groups
             .iter()
@@ -444,5 +442,36 @@ mod tests {
             .unwrap();
         assert!(!drop_size.applies(&json(&StackMethod::default())));
         assert!(drop_size.applies(&json(&next)));
+    }
+
+    #[test]
+    fn method_details_sum_up_the_single_choices_and_open_for_a_custom_method() {
+        let choices = method_choices();
+        let section = choices.section(METHOD_DETAILS).unwrap();
+        let recommended = json(&StackMethod::default());
+        assert_eq!(
+            choices.summary(METHOD_DETAILS, &recommended, true),
+            "Final pass: Reintegrate · Normalization: Local background · Frame weights: By noise · \
+             Reference frame: Chosen by Seiza · Margin: 1° · Registration: Quadratic · \
+             Resampling: Lanczos-3"
+        );
+        assert!(!choices
+            .summary(METHOD_DETAILS, &recommended, false)
+            .contains("Reference frame"));
+        assert!(!choices.opens_by_itself(section, &recommended));
+        let custom = json(&StackMethod {
+            reference_rotation_margin_degrees: 2.5,
+            ..StackMethod::default()
+        });
+        assert!(choices.opens_by_itself(section, &custom));
+        assert!(choices
+            .summary(METHOD_DETAILS, &custom, true)
+            .contains("Margin: 2.5°"));
+        // The drizzle and the color camera choice stay out of the section.
+        for key in ["drizzle", "drop_shrink", "bayer_drizzle"] {
+            assert!(choices
+                .groups_in(METHOD_DETAILS)
+                .all(|group| group.key != key));
+        }
     }
 }

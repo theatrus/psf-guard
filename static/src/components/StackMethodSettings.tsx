@@ -1,11 +1,59 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../api/client';
-import type { ChoiceControl, ChoiceGroup, StackMethod } from '../api/types';
-import { applies, applyPreset, applySettings, getPath, holds, isPreset, setPath } from '../utils/choices';
+import type { ChoiceControl, ChoiceGroup, ChoiceList, ChoiceSection, StackMethod } from '../api/types';
+import {
+  applies,
+  applyPreset,
+  applySettings,
+  getPath,
+  holds,
+  isPreset,
+  opensByItself,
+  sectionSummary,
+  setPath,
+} from '../utils/choices';
 import { STACK_METHOD_QUERY_KEY, methodName } from '../utils/stackMethod';
 
 type NumberControl = Extract<ChoiceControl, { kind: 'number' }>;
+
+/** The sections a person opened or closed in this browser, by key. */
+const SECTIONS_KEY = 'psf-guard.stack-method.sections';
+
+function storedSections(): Record<string, boolean> {
+  try {
+    const value: unknown = JSON.parse(window.localStorage.getItem(SECTIONS_KEY) ?? '{}');
+    return typeof value === 'object' && value !== null ? (value as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function storeSections(sections: Record<string, boolean>) {
+  try {
+    window.localStorage.setItem(SECTIONS_KEY, JSON.stringify(sections));
+  } catch {
+    // Private windows and blocked storage keep the sections for this page only.
+  }
+}
+
+/**
+ * Which sections are open: as a person last left them in this browser, or,
+ * until then, open while their choices are custom. A closed section still
+ * shows its choices in its summary.
+ */
+function useSections() {
+  const [stored, setStored] = useState(storedSections);
+  const update = (next: Record<string, boolean>) => {
+    setStored(next);
+    storeSections(next);
+  };
+  return {
+    isOpen: (list: ChoiceList, section: ChoiceSection, method: StackMethod) =>
+      stored[section.key] ?? opensByItself(list, section, method),
+    toggle: (key: string, open: boolean) => update({ ...stored, [key]: open }),
+  };
+}
 
 /** A group of choices, one of which the method has. */
 function OptionsGroup({
@@ -114,6 +162,7 @@ export default function StackMethodSettings() {
     mutationFn: apiClient.updateStackMethod,
     onSuccess: (updated) => queryClient.setQueryData(STACK_METHOD_QUERY_KEY, updated),
   });
+  const sections = useSections();
 
   if (settings.isLoading) return null;
   if (settings.isError || !settings.data) {
@@ -126,9 +175,46 @@ export default function StackMethodSettings() {
   }
 
   const current = settings.data;
+  const list = current.choices;
   const method = current.method;
   const choose = (next: StackMethod) => save.mutate(next);
   const name = methodName(method, current);
+  const group = (choice: ChoiceGroup) =>
+    choice.control.kind === 'number' ? (
+      <NumberGroup key={choice.key} group={choice} method={method} onChange={choose} />
+    ) : (
+      <OptionsGroup key={choice.key} group={choice} method={method} onChange={choose} />
+    );
+  // Each section stands where its first group would, and holds its groups.
+  const shown = list.groups.flatMap((choice) => {
+    if (!choice.section) return [group(choice)];
+    const section = list.sections.find((candidate) => candidate.key === choice.section);
+    if (!section) return [group(choice)];
+    const groups = list.groups.filter((candidate) => candidate.section === section.key);
+    if (groups[0] !== choice) return [];
+    const open = sections.isOpen(list, section, method);
+    return [
+      <details
+        key={section.key}
+        className="calibration-settings-group stack-method-section"
+        open={open}
+        onToggle={(event) => {
+          const now = event.currentTarget.open;
+          if (now !== open) sections.toggle(section.key, now);
+        }}
+      >
+        <summary>
+          {section.legend}
+          {!open && (
+            <span className="stack-method-section-summary">
+              {sectionSummary(list, section.key, method, true)}
+            </span>
+          )}
+        </summary>
+        <div className="stack-method-choices">{groups.map(group)}</div>
+      </details>,
+    ];
+  });
 
   return (
     <div className="stack-method-settings">
@@ -143,7 +229,7 @@ export default function StackMethodSettings() {
           Preset <span className="stack-method-current">Now: {name}</span>
         </legend>
         <div className="stack-method-preset-buttons">
-          {current.choices.presets.map((preset) => (
+          {list.presets.map((preset) => (
             <button
               key={preset.label}
               type="button"
@@ -157,13 +243,7 @@ export default function StackMethodSettings() {
         </div>
       </fieldset>
       <fieldset className="stack-method-choices" disabled={save.isPending}>
-        {current.choices.groups.map((group) =>
-          group.control.kind === 'number' ? (
-            <NumberGroup key={group.key} group={group} method={method} onChange={choose} />
-          ) : (
-            <OptionsGroup key={group.key} group={group} method={method} onChange={choose} />
-          )
-        )}
+        {shown}
       </fieldset>
       {save.isError && (
         <p className="error-text" role="alert">{(save.error as Error).message}</p>

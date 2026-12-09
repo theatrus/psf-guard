@@ -1,5 +1,5 @@
 import type { StackMethod, StackMethodSettings } from '../api/types';
-import { isPreset, sameJson } from './choices';
+import { presetOf, sameJson } from './choices';
 
 export const STACK_METHOD_QUERY_KEY = ['stack-method'] as const;
 
@@ -19,5 +19,5 @@ export function sameMethod(left: StackMethod, right: StackMethod): boolean {
 /** A short name for a method: a preset's, or "Custom". */
 export function methodName(method: StackMethod, settings: StackMethodSettings | undefined): string {
   if (!settings) return '';
-  return settings.choices.presets.find((preset) => isPreset(method, preset))?.label ?? 'Custom';
+  return presetOf(settings.choices, method)?.label ?? 'Custom';
 }

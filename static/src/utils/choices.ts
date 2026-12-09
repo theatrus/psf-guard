@@ -1,4 +1,4 @@
-import type { ChoiceGroup, ChoicePreset, ChoiceSetting } from '../api/types';
+import type { ChoiceGroup, ChoiceList, ChoicePreset, ChoiceSection, ChoiceSetting } from '../api/types';
 
 /**
  * Settings described once, in Rust (`crates/psf-stacking/src/choices.rs`),
@@ -68,6 +68,58 @@ export function applyPreset<T>(current: T, preset: ChoicePreset): T {
 /** Whether `current` is `preset`. */
 export function isPreset(current: Json, preset: ChoicePreset): boolean {
   return sameJson(applyPreset(current, preset), current);
+}
+
+/** A number as a summary shows it: no decimals for a whole one. */
+export function numberLabel(value: number, unit: string): string {
+  return `${value}${unit}`;
+}
+
+/** The label of `group`'s current choice in `value`. */
+export function chosenLabel(group: ChoiceGroup, value: Json): string | undefined {
+  const control = group.control;
+  if (control.kind === 'number') {
+    const held = getPath(value, control.path);
+    return numberLabel(typeof held === 'number' ? held : control.default, control.unit);
+  }
+  return control.options.find((option) => holds(value, option.sets))?.label;
+}
+
+/** The part of `value` the presets of `list` set. */
+function presetPart(list: ChoiceList, value: Json): Json {
+  return list.presets_at ? getPath(value, list.presets_at) : value;
+}
+
+/** The preset `value` follows, if any. */
+export function presetOf(list: ChoiceList, value: Json): ChoicePreset | undefined {
+  const part = presetPart(list, value);
+  return part === undefined ? undefined : list.presets.find((preset) => isPreset(part, preset));
+}
+
+/**
+ * Whether `section` opens by itself for `value`: while none of the choices
+ * it follows (the presets, or a group's options) holds.
+ */
+export function opensByItself(list: ChoiceList, section: ChoiceSection, value: Json): boolean {
+  if (!section.follows) return list.presets.length > 0 && presetOf(list, value) === undefined;
+  const followed = list.groups.find((group) => group.key === section.follows);
+  if (!followed || followed.control.kind !== 'options') return false;
+  return !followed.control.options.some((option) => holds(value, option.sets));
+}
+
+/**
+ * A closed section's summary: each group that applies, by its short legend,
+ * with its current choice. Groups that need quality grades are left out
+ * unless `withGrades`.
+ */
+export function sectionSummary(list: ChoiceList, key: string, value: Json, withGrades: boolean): string {
+  return list.groups
+    .filter((group) => group.section === key && (withGrades || !group.needs_grades) && applies(group, value))
+    .flatMap((group) => {
+      const chosen = chosenLabel(group, value);
+      return chosen === undefined ? [] : [`${group.short ?? group.legend}: ${chosen}`];
+    })
+    .join(' · ');
 }
 
 /** Whether `group` matters for `value`. */

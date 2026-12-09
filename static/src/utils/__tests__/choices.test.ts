@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import type { ChoicePreset, StackMethod } from '../../api/types';
+import type { ChoiceList, ChoicePreset, StackMethod } from '../../api/types';
 import choices from '../../__fixtures__/stack-method-choices.json';
-import { applies, applyPreset, applySettings, getPath, holds, isPreset, setPath } from '../choices';
+import {
+  applies,
+  applyPreset,
+  applySettings,
+  getPath,
+  holds,
+  isPreset,
+  opensByItself,
+  sectionSummary,
+  setPath,
+} from '../choices';
 
 // The same cases as crates/psf-stacking/src/choices.rs, so a choice reads
 // and applies alike in PSF Guard's page and in PSF Studio.
@@ -35,5 +45,20 @@ describe('choices', () => {
     expect(next).toEqual({ ...recommended, drizzle: { scale: 2 } });
     expect(applies(dropSize as never, draft)).toBe(false);
     expect(applies(dropSize as never, next)).toBe(true);
+  });
+
+  it('sums up and opens Method details as Rust does', () => {
+    const list = choices as unknown as ChoiceList;
+    const recommended = list.presets[0].value;
+    const section = list.sections.find((candidate) => candidate.key === 'method_details')!;
+    expect(sectionSummary(list, 'method_details', recommended, true)).toBe(
+      'Final pass: Reintegrate · Normalization: Local background · Frame weights: By noise · ' +
+        'Reference frame: Chosen by Seiza · Margin: 1° · Registration: Quadratic · Resampling: Lanczos-3'
+    );
+    expect(sectionSummary(list, 'method_details', recommended, false)).not.toContain('Reference frame');
+    expect(opensByItself(list, section, recommended)).toBe(false);
+    const custom = { ...recommended, reference_rotation_margin_degrees: 2.5 };
+    expect(opensByItself(list, section, custom)).toBe(true);
+    expect(sectionSummary(list, 'method_details', custom, true)).toContain('Margin: 2.5°');
   });
 });

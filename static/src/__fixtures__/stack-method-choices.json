@@ -54,11 +54,18 @@
       ]
     }
   ],
+  "sections": [
+    {
+      "key": "method_details",
+      "legend": "Method details"
+    }
+  ],
   "groups": [
     {
       "key": "final_pass",
       "legend": "Final pass",
       "needs_grades": false,
+      "section": "method_details",
       "control": {
         "kind": "options",
         "options": [
@@ -95,6 +102,7 @@
       "key": "normalization",
       "legend": "Normalization",
       "needs_grades": false,
+      "section": "method_details",
       "control": {
         "kind": "options",
         "options": [
@@ -138,6 +146,7 @@
       "key": "weighting",
       "legend": "Frame weights",
       "needs_grades": false,
+      "section": "method_details",
       "control": {
         "kind": "options",
         "options": [
@@ -170,6 +179,7 @@
       "key": "reference",
       "legend": "Reference frame",
       "needs_grades": true,
+      "section": "method_details",
       "control": {
         "kind": "options",
         "options": [
@@ -207,6 +217,8 @@
         "equals": "auto"
       },
       "needs_grades": false,
+      "section": "method_details",
+      "short": "Margin",
       "control": {
         "kind": "number",
         "path": "reference_rotation_margin_degrees",
@@ -228,6 +240,7 @@
       "key": "registration",
       "legend": "Registration",
       "needs_grades": false,
+      "section": "method_details",
       "control": {
         "kind": "options",
         "options": [
@@ -271,6 +284,7 @@
       "key": "interpolation",
       "legend": "Resampling",
       "needs_grades": false,
+      "section": "method_details",
       "control": {
         "kind": "options",
         "options": [

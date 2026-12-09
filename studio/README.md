@@ -511,7 +511,14 @@ change affects.
 The method's choices are the ones PSF Guard offers under **Settings →
 Processing → Stacking → Stacking method**, with the same labels, help and
 defaults; see [Stacking method](../docs/STACKING_PREVIEWS.md#stacking-method).
-Under each row, Studio shows what the current choice does.
+Under each row, Studio shows what the current choice does. Rest the
+pointer on a row's label to read what the choice is for.
+
+**Method details** and **Selection limits** are collapsed while a preset
+or a selection level holds. A line under each shows its current choices.
+Click **Show** to change them, and **Hide** to collapse them again. When
+the choices are custom, the section is open. Studio keeps each section as
+you last left it, on the start page and in Setup.
 
 - **Method** sets every choice below to a preset:
   - **Recommended**, Seiza's defaults, with a final pass that removes
@@ -524,7 +531,8 @@ Under each row, Studio shows what the current choice does.
   that **Draft** turns the drizzle off. Change any single choice after a
   preset, and **Method** shows that none is selected.
 - **Final pass**, **Normalization**, **Frame weights**, **Orientation group
-  margin**, **Registration** and **Resampling** are PSF Guard's choices.
+  margin**, **Registration** and **Resampling**, under **Method details**,
+  are PSF Guard's choices.
   Studio has no quality grades, so it always chooses the reference frame
   by Seiza's score of each light's stars.
 - **Drizzle** places each light's pixels on a grid 1 to 4 times finer
@@ -541,7 +549,7 @@ Under each row, Studio shows what the current choice does.
   measures each light's stars and compares it with the median light of the
   same filter, or of the same panel in a mosaic. **Lenient**, **Standard**
   and **Strict** leave out more lights in turn. While selection is on, you
-  can set each limit:
+  can set each limit under **Selection limits**:
   - **Fewest stars** leaves out a light with fewer stars than that share
     of the median light's: cloud over part of the frame.
   - **Star signal** leaves out a light whose stars stand out less from

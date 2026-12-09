@@ -22,6 +22,12 @@
   with the filter's other lights. Setup lists each light left out and why.
   In Setup, a change applies at the next **Update stacks**. See
   [Choose how a picture is stacked](../../studio/README.md#choose-how-a-picture-is-stacked).
+- The stacking choices take less room. In both apps, **Method details**
+  holds the single choices of the method, collapsed under a line that
+  shows them, while a preset holds. In PSF Studio, **Selection limits**
+  does the same for frame selection's limits while a level holds. A
+  section is open while its choices are custom, and each app keeps it
+  as you last left it.
 - A stack no longer takes a light with no stars as its reference frame.
   When some of a target's lights were taken through cloud or behind an
   obstruction, PSF Guard and PSF Studio could build the stack on one of

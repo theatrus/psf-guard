@@ -23,7 +23,7 @@ pub mod snr;
 pub use crate::hosted::SEIZA_STACKING_OUTPUT_VERSION;
 pub use gpu::StackGpu;
 pub use method::{StackDrizzle, StackFinalPass, StackMethod, StackReference, StackWeighting};
-pub use method_choices::MethodChoices;
+pub use method_choices::{method_choices, METHOD_DETAILS};
 
 use crate::concurrency::Stop;
 use serde::{Deserialize, Serialize};

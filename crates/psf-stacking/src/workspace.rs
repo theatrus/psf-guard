@@ -171,16 +171,15 @@ impl FrameSelection {
 
 impl StackingChoices {
     /// How a workspace's stacking is chosen, for PSF Studio: the method's
-    /// presets and groups, then frame selection's groups. Paths are into a
-    /// [`StackingChoices`]; the presets' are into its method.
-    pub fn choice_list() -> (
-        Vec<crate::choices::Preset>,
-        Vec<crate::choices::ChoiceGroup>,
-    ) {
+    /// presets, sections and groups, then frame selection's level and its
+    /// limits, which collapse under [`SELECTION_LIMITS`]. Paths are into a
+    /// [`StackingChoices`]; the presets set its method.
+    pub fn choice_list() -> crate::choices::ChoiceList {
         use crate::choices::{
-            json, with_recommended, ChoiceGroup, ChoiceOption, Condition, Control, Setting,
+            json, with_recommended, ChoiceGroup, ChoiceList, ChoiceOption, ChoiceSection,
+            Condition, Control, Setting,
         };
-        let method = crate::stacking::MethodChoices::new();
+        let method = crate::stacking::method_choices();
         let mut groups: Vec<ChoiceGroup> = method
             .groups
             .into_iter()
@@ -214,6 +213,8 @@ impl StackingChoices {
             )),
             applies_when: None,
             needs_grades: false,
+            section: None,
+            short: None,
             control: options(
                 FrameSelection::levels()
                     .into_iter()
@@ -233,6 +234,8 @@ impl StackingChoices {
             help: Some(help.into()),
             applies_when: selected.clone(),
             needs_grades: false,
+            section: Some(SELECTION_LIMITS.into()),
+            short: None,
             control: Control::Options {
                 options: values
                     .iter()
@@ -274,9 +277,24 @@ impl StackingChoices {
                 &sigmas,
             ),
         ]);
-        (method.presets, groups)
+        let mut sections = method.sections;
+        sections.push(ChoiceSection {
+            key: SELECTION_LIMITS.into(),
+            legend: "Selection limits".into(),
+            follows: Some("selection".into()),
+        });
+        ChoiceList {
+            presets: method.presets,
+            presets_at: Some("method".into()),
+            sections,
+            groups,
+        }
     }
 }
+
+/// The section frame selection's limits collapse under. The selection
+/// levels stand for them: it opens by itself while the limits are no level's.
+pub const SELECTION_LIMITS: &str = "selection_limits";
 
 /// A name for the mosaic of `panels`: what the panels' names begin with,
 /// without a last word that counts panels, so `M31 Panel 1` and `M31 Panel
@@ -2612,6 +2630,40 @@ mod tests {
         // A second run finds the stack built from the same frames.
         let second = run().unwrap();
         assert!(!second.channels[0].built, "{:#?}", second.channels[0]);
+    }
+
+    #[test]
+    fn selection_limits_sum_up_and_open_when_they_are_no_levels() {
+        let list = StackingChoices::choice_list();
+        let section = list.section(SELECTION_LIMITS).unwrap();
+        let lenient = StackingChoices {
+            selection: FrameSelection::levels()[1].1,
+            ..StackingChoices::default()
+        };
+        let value = crate::choices::json(&lenient);
+        assert_eq!(
+            list.summary(SELECTION_LIMITS, &value, false),
+            "Fewest stars: 30% · Star signal: 30% · Elongation: 4σ · Star size: 4σ"
+        );
+        assert!(!list.opens_by_itself(section, &value));
+        let mixed = StackingChoices {
+            selection: Some(FrameSelection {
+                elongation_sigma: 2.0,
+                ..lenient.selection.unwrap()
+            }),
+            ..lenient
+        };
+        assert!(list.opens_by_itself(section, &crate::choices::json(&mixed)));
+        // The method's presets set its part of the choices.
+        let draft = list.presets.iter().find(|p| p.label == "Draft").unwrap();
+        let next: StackingChoices =
+            serde_json::from_value(list.apply_preset(draft, &value)).unwrap();
+        assert_eq!(next.selection, lenient.selection);
+        assert_eq!(
+            list.preset_of(&crate::choices::json(&next))
+                .map(|preset| preset.label.as_str()),
+            Some("Draft")
+        );
     }
 
     #[test]

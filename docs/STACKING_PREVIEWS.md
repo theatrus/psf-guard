@@ -151,6 +151,13 @@ median star, and doubled Seiza's star-signal score over Classic. **Draft** is th
 the final pass. **Classic** is what PSF Guard did before the method could be
 chosen. Any single choice can also be changed on its own.
 
+The single choices from **Final pass** to **Resampling** are under
+**Method details**. While a preset holds, the section is collapsed and a
+line under its name shows the current choices. Click **Method details** to
+open it. When the method is custom, the section is open. The browser keeps
+the section as you last left it. **Drizzle**, **Drop size** and **Color
+cameras** are always shown.
+
 | Choice | Recommended | Others |
 |---|---|---|
 | Final pass | Reintegrate | Draft |

@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { openSettings, registerFixtureDb, resetDatabases, waitForCacheReady, selectSettingsSection } from './helpers';
 
-// Settings › Stacking › Stacking method: the orientation group margin saves
+// Settings › Stacking › Stacking method: Method details is collapsed under a
+// summary while a preset holds. The orientation group margin saves
 // when the field loses focus, refuses a value past the limit, and is off
 // while the best-graded frame is the reference. A drizzle saves its scale
 // and drop size, and Draft turns it off. Settings › Performance › GPU:
@@ -30,10 +31,16 @@ test('the orientation group margin saves on blur and follows the reference choic
   await page.goto('/');
   await openSettings(page);
   await selectSettingsSection(page, 'stacking');
+  // The single choices are collapsed while a preset holds, under a summary.
+  const details = page.locator('details.stack-method-section');
   const margin = page.getByRole('spinbutton', { name: /Degrees, 0 to 5/ });
+  await expect(details).toContainText('Margin: 1°');
+  await expect(margin).toBeHidden();
+  await details.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('stacking-method.png') });
+  await details.getByText('Method details').click();
   await expect(margin).toHaveValue('1');
   await margin.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: testInfo.outputPath('stacking-method.png') });
 
   await margin.fill('2.5');
   await margin.blur();
@@ -75,7 +82,8 @@ test('a drizzle saves its scale and drop size, and Draft turns it off', async ({
   await page.screenshot({ path: testInfo.outputPath('stacking-method-drizzle.png') });
 
   // Draft has no final pass, which a drizzle follows.
-  await page.getByRole('radio', { name: /^Draft/ }).click();
+  await page.getByRole('button', { name: 'Draft' }).click();
+  await expect(page.getByText('Now: Draft')).toBeVisible();
   await expect(dropSize).toBeDisabled();
   const draft = await (await request.get(METHOD_URL)).json();
   expect(draft.data.method.drizzle ?? null).toBeNull();

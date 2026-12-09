@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -146,5 +146,53 @@ describe('StackMethodSettings', () => {
     mockServer(classic);
     renderSettings();
     expect(await screen.findByRole('spinbutton', { name: /Degrees, 0 to 5/ })).toBeDisabled();
+  });
+
+  describe('Method details', () => {
+    beforeEach(() => window.localStorage.removeItem('psf-guard.stack-method.sections'));
+    afterEach(() => window.localStorage.removeItem('psf-guard.stack-method.sections'));
+
+    const details = async () => (await screen.findByText('Method details')).closest('details')!;
+
+    it('collapses the single choices under a summary of them while a preset holds', async () => {
+      mockServer(recommended);
+      renderSettings();
+      const section = await details();
+      expect(section.open).toBe(false);
+      expect(section).toHaveTextContent(
+        'Final pass: Reintegrate · Normalization: Local background · Frame weights: By noise · ' +
+          'Reference frame: Chosen by Seiza · Margin: 1° · Registration: Quadratic · Resampling: Lanczos-3'
+      );
+      // The drizzle stays in sight.
+      expect(screen.getByRole('radio', { name: /^Off/ }).closest('details')).toBeNull();
+
+      // Opened, it stays open in this browser.
+      section.open = true;
+      fireEvent(section, new Event('toggle'));
+      await waitFor(() =>
+        expect(JSON.parse(window.localStorage.getItem('psf-guard.stack-method.sections')!)).toEqual({
+          method_details: true,
+        })
+      );
+      expect(section).not.toHaveTextContent('Final pass: Reintegrate ·');
+    });
+
+    it('opens by itself for a custom method, and stays as a person leaves it', async () => {
+      mockServer({ ...recommended, interpolation: 'bilinear' });
+      const { unmount } = renderSettings();
+      const section = await details();
+      expect(section.open).toBe(true);
+
+      section.open = false;
+      fireEvent(section, new Event('toggle'));
+      await waitFor(() =>
+        expect(window.localStorage.getItem('psf-guard.stack-method.sections')).toBe('{"method_details":false}')
+      );
+      unmount();
+      renderSettings();
+      const again = await details();
+      expect(again.open).toBe(false);
+      expect(again).toHaveTextContent('Resampling: Bilinear');
+    });
   });
 });

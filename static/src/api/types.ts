@@ -1037,7 +1037,31 @@ export interface ChoiceGroup {
   /** The group matters only while `path` holds `equals`, or is set when `equals` is absent. */
   applies_when?: { path: string; equals?: unknown };
   needs_grades: boolean;
+  /** The key of the section the group is collapsed under; absent: always shown. */
+  section?: string;
+  /** The legend as a closed section's summary names the group. */
+  short?: string;
   control: ChoiceControl;
+}
+
+/** Groups shown together, collapsed until opened. */
+export interface ChoiceSection {
+  key: string;
+  legend: string;
+  /**
+   * The group whose options stand for the section's choices; absent: the
+   * presets. While none of them holds, the section opens by itself.
+   */
+  follows?: string;
+}
+
+/** Every choice of a settings value, written once in Rust for PSF Guard and PSF Studio. */
+export interface ChoiceList {
+  presets: ChoicePreset[];
+  /** The path the presets set, when they set part of a larger value. */
+  presets_at?: string;
+  sections: ChoiceSection[];
+  groups: ChoiceGroup[];
 }
 
 export interface ChoicePreset {
@@ -1055,8 +1079,8 @@ export interface StackMethodSettings {
   /** What PSF Guard did before the method could be chosen. */
   classic: StackMethod;
   max_reference_rotation_margin_degrees: number;
-  /** The presets and every choice, with labels and help. */
-  choices: { presets: ChoicePreset[]; groups: ChoiceGroup[] };
+  /** The presets, sections and every choice, with labels and help. */
+  choices: ChoiceList;
 }
 
 /**
