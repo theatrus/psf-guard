@@ -2006,6 +2006,9 @@ impl Studio {
         // one: an export, the editor's file, and a run asked for next.
         if opened != self.picture_id() {
             self.forget_picture_work();
+            // The list of MCP edits is of the picture before. A picture
+            // that is prepared again keeps its list.
+            self.mcp_feed.clear();
             // Highlights point at the picture before.
             self.highlights.clear();
             self.highlight_from = None;

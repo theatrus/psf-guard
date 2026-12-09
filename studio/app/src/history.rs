@@ -392,8 +392,6 @@ impl Studio {
         if let Ok(file) = std::fs::read(&path) {
             self.history.restore_file(&file);
         }
-        // The list over the canvas is of the picture that was open.
-        self.mcp_feed.clear();
         // The file holds what was just read.
         self.history_kept = self.history.changes();
     }

@@ -13,28 +13,19 @@ pub mod calibration_masters;
 pub mod color;
 pub mod color_calibration;
 mod color_memory;
-mod execution;
-mod final_integration;
-pub mod gpu;
-mod integrate;
 mod janitor;
 pub mod journal;
 mod line_work;
 mod live;
 pub use live::LiveStackPreview;
 pub(crate) mod canvas_astrometry;
-pub mod method;
 mod mono_build;
-mod mosaic;
 pub mod osc_bands;
 mod processing_queue;
 pub mod rc_astro;
 pub(crate) mod reapply;
-mod reference;
 pub(crate) mod remote_channel;
 mod render;
-mod resume;
-pub mod snr;
 pub mod stack_image;
 pub mod stretch;
 pub mod studio_render;
@@ -97,7 +88,7 @@ use crate::acquisition_context::FramingResolver;
 use crate::db::Database;
 use crate::models::AcquiredImage;
 use crate::sequence_analysis::{
-    extract_light_metrics, ImageQualityResult, SequenceAnalyzer, SequenceAnalyzerConfig, StarSource,
+    extract_light_metrics, ImageQualityResult, SequenceAnalyzer, SequenceAnalyzerConfig,
 };
 use crate::server::api::ApiResponse;
 use crate::server::database_context::DatabaseContext;
@@ -105,15 +96,31 @@ use crate::server::exposure_groups::{ExposureGroup, ProjectExposureGroups};
 use crate::server::extract::DbContext;
 use crate::server::handlers::AppError;
 use crate::server::state::AppState;
-pub use gpu::StackGpu;
-pub use method::{StackFinalPass, StackMethod, StackReference, StackWeighting};
+// A channel's integration, its checkpoint and the types they share live in
+// `psf-stacking`, which PSF Studio builds too.
+pub(crate) use psf_stacking::stacking::source_fingerprint;
+use psf_stacking::stacking::{
+    channel, execution, integrate, mosaic, orientation_source, reference, resume, temporary_tag,
+    write_clipped, PlacedCometSummary, PreparedComet, PreparedFrame, PreparedGroup,
+};
+pub use psf_stacking::stacking::{gpu, method, snr};
+#[cfg(test)]
+use psf_stacking::stacking::{
+    half_turn, half_turn_decision, impulse_filter_for, is_half_turn, rejected_decision,
+    OrientationVote, SessionCosmetics,
+};
+pub use psf_stacking::stacking::{
+    FinalPassProgress, StackFinalPass, StackFrameComet, StackFrameDecision, StackGpu, StackMethod,
+    StackReference, StackScoringSettings, StackSkyOrientation, StackWeighting,
+    SOURCE_ORIENTATION_NAME,
+};
 
 /// The Seiza release whose stacking output this build reproduces. Stack
 /// ids, checkpoints, reference scores and calibration masters key on it
 /// rather than on the crate version, so a Seiza upgrade that changes no
 /// output keeps every stack and master. Seiza moves it when its stacking
 /// output changes, and holds it there with a test.
-pub const SEIZA_STACKING_OUTPUT_VERSION: &str = seiza_stacking::OUTPUT_VERSION;
+pub use psf_stacking::hosted::SEIZA_STACKING_OUTPUT_VERSION;
 
 /// The Seiza release whose color composition this build reproduces:
 /// palettes, LRGB, color calibration, narrowband balance and star layers.
@@ -132,96 +139,12 @@ const JOB_ID_STRETCH_VERSION: &str = "0.3.0";
 /// change. This deliberately versions PSF Guard policy separately from Seiza.
 pub(super) const STACK_PREVIEW_CACHE_VERSION: u32 = 15;
 
-/// Which calibration sessions get the spatial impulse filter.
-///
-/// A dark master subtracts hot pixels with real measurements; a session
-/// without one has only the filter. Calibration switched off means the
-/// user asked for raw frames, so nothing is filtered.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct SessionCosmetics {
-    per_session: Vec<Option<seiza_stacking::ImpulseFilterOptions>>,
-    /// The filter for a frame whose session masters were refused and that
-    /// stacked raw: nothing subtracted its hot pixels either.
-    bypassed: Option<seiza_stacking::ImpulseFilterOptions>,
-}
-
-impl SessionCosmetics {
-    pub(super) fn for_plan(
-        plan: &crate::calibration::CalibrationPlan,
-        mode: crate::calibration::CalibrationMode,
-    ) -> Self {
-        Self {
-            per_session: plan
-                .sessions
-                .iter()
-                .map(|session| impulse_filter_for(mode, session.applied.dark_master.is_some()))
-                .collect(),
-            bypassed: impulse_filter_for(mode, false),
-        }
-    }
-
-    #[cfg(test)]
-    pub(super) fn none(sessions: usize) -> Self {
-        Self {
-            per_session: vec![None; sessions],
-            bypassed: None,
-        }
-    }
-
-    /// The filter for one frame: its session's, or the raw-frame filter
-    /// when its masters were bypassed.
-    pub(super) fn for_frame(
-        &self,
-        session: usize,
-        calibration_bypassed: bool,
-    ) -> Option<seiza_stacking::ImpulseFilterOptions> {
-        if calibration_bypassed {
-            return self.bypassed;
-        }
-        self.per_session.get(session).copied().flatten()
-    }
-
-    /// The one filter the live stacker can hold for the whole group: set
-    /// only when every session lacks a dark, as before sessions could differ.
-    pub(super) fn whole_group(&self) -> Option<seiza_stacking::ImpulseFilterOptions> {
-        if !self.per_session.is_empty() && self.per_session.iter().all(Option::is_some) {
-            self.per_session[0]
-        } else {
-            None
-        }
-    }
-
-    /// What the calibration card says about hot pixels, if anything.
-    pub(super) fn card_note(&self) -> Option<String> {
-        let filtered = self.per_session.iter().filter(|c| c.is_some()).count();
-        let sessions = self.per_session.len();
-        match filtered {
-            0 => None,
-            n if n == sessions => {
-                Some("Hot pixels suppressed in each light (no dark master to subtract them)".into())
-            }
-            n => Some(format!(
-                "Hot pixels suppressed in {n} of {sessions} calibration sessions, the ones \
-                 with no dark master to subtract them"
-            )),
-        }
-    }
-}
-
-fn impulse_filter_for(
-    mode: crate::calibration::CalibrationMode,
-    has_dark_master: bool,
-) -> Option<seiza_stacking::ImpulseFilterOptions> {
-    (!has_dark_master && mode != crate::calibration::CalibrationMode::Off)
-        .then(seiza_stacking::ImpulseFilterOptions::default)
-}
 const MAX_REQUEST_IMAGES: usize = 10_000;
 const MAX_REMEMBERED_JOBS: usize = 64;
 /// Queued builds are small until they run, so a project queued one channel
 /// at a time may go past [`MAX_REMEMBERED_JOBS`] up to this many.
 const MAX_QUEUED_JOBS: usize = 1024;
 const PREVIEW_MAX_DIMENSION: u32 = 2400;
-const STACK_BYTES_PER_OUTPUT_SAMPLE: u64 = 96;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StackPreviewRequest {
@@ -375,54 +298,6 @@ pub enum StackGroupState {
     Cancelled,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct StackFrameDecision {
-    pub image_id: i32,
-    pub disposition: String,
-    pub reason: Option<String>,
-    pub quality_score: Option<f64>,
-    pub matched_stars: Option<usize>,
-    pub registration_rms_pixels: Option<f64>,
-    pub registration_drift_pixels: Option<f64>,
-    #[serde(default)]
-    pub registered_mapping: Option<seiza_stacking::RegisteredFrameMapping>,
-    #[serde(default)]
-    pub normalization_mean_gain: Option<f32>,
-    #[serde(default)]
-    pub normalization_mean_offset: Option<f32>,
-    #[serde(default)]
-    pub source_fingerprint: Option<String>,
-    pub overlap_fraction: Option<f32>,
-    pub integrated_fraction: Option<f32>,
-    /// Per-channel noise Seiza measured on this frame after normalization.
-    /// Present only for an admitted frame of a noise-weighted stack.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub noise_sigma: Option<Vec<f32>>,
-    /// Per-channel weight this frame carried in the stack mean. Present only
-    /// for an admitted frame of a noise-weighted stack; the reference weighs
-    /// 1. The final rejection pass replays with exactly these weights.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub integration_weight: Option<Vec<f32>>,
-    /// How a stack made on a comet placed this admitted frame. Absent for a
-    /// stack made on the stars.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub comet: Option<StackFrameComet>,
-}
-
-/// How a stack made on a comet placed one frame, in the reference frame's
-/// pixels.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct StackFrameComet {
-    /// How far the frame was moved after its stars were registered: the
-    /// comet's motion between the reference's time and this frame's.
-    pub shift: (f64, f64),
-    /// Where the frame's nucleus was measured once moved, less where the
-    /// reference's was: how far the comet's track missed. Absent when
-    /// either nucleus could not be measured.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub nucleus_offset: Option<(f64, f64)>,
-}
-
 /// What a channel's stack made on a comet followed, and how well.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StackGroupComet {
@@ -457,55 +332,6 @@ pub struct StackGroupComet {
 pub struct StackInputImage {
     pub image_id: i32,
     pub grading_status: i32,
-}
-
-/// Convention recorded when a stack keeps the rotation of its reference frame.
-/// The stored mapping is the identity, so every consumer of `source_to_output`
-/// works the same way for an oriented and an unoriented stack.
-pub const SOURCE_ORIENTATION_NAME: &str = "source_frame";
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct StackSkyOrientation {
-    pub convention: String,
-    pub version: u32,
-    pub source: String,
-    pub output_width: usize,
-    pub output_height: usize,
-    pub source_to_output: seiza_stacking::AffineTransform,
-}
-
-impl StackSkyOrientation {
-    /// The mapping recorded when the integration is published in the reference
-    /// frame's own rotation. `decided_by` names the anchor that chose it.
-    fn source_frame(width: usize, height: usize, decided_by: &str) -> Self {
-        Self {
-            convention: SOURCE_ORIENTATION_NAME.into(),
-            version: seiza_stacking::SKY_ORIENTATION_VERSION,
-            source: decided_by.into(),
-            output_width: width,
-            output_height: height,
-            source_to_output: seiza_stacking::AffineTransform::IDENTITY,
-        }
-    }
-
-    /// The mapping recorded when the integration is turned half a turn out of
-    /// the reference frame's rotation.
-    fn source_frame_half_turn(width: usize, height: usize, decided_by: &str) -> Self {
-        Self {
-            source_to_output: half_turn_transform(width, height),
-            ..Self::source_frame(width, height, decided_by)
-        }
-    }
-
-    /// Whether this record still describes how the current code lays out a
-    /// stack. Artifacts written before stacks recorded a mapping fail here.
-    pub(crate) fn is_current(&self) -> bool {
-        self.version == seiza_stacking::SKY_ORIENTATION_VERSION
-            && matches!(
-                self.convention.as_str(),
-                seiza_stacking::SKY_ORIENTATION_NAME | SOURCE_ORIENTATION_NAME
-            )
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -654,70 +480,37 @@ pub struct StackPreviewJob {
     pub replaced_by: Vec<String>,
 }
 
-/// A concrete scoring-policy snapshot attached to every stack artifact.
-/// Unlike the request overrides, every penalty has a value and disabled
-/// absolute limits are explicit, making persisted artifacts comparable.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct StackScoringSettings {
-    pub penalty_satellite: f64,
-    pub penalty_pointing: f64,
-    pub penalty_temporal: f64,
-    pub penalty_hfr_rise: f64,
-    pub penalty_star_loss: f64,
-    pub hfr_reject_above: Option<f64>,
-    pub star_count_reject_below: Option<f64>,
-    /// Left out at its default, so settings recorded before it existed read
-    /// and compare the same.
-    #[serde(skip_serializing_if = "StarSource::is_default")]
-    pub star_source: StarSource,
-}
-
-impl Default for StackScoringSettings {
-    fn default() -> Self {
-        let config = SequenceAnalyzerConfig::default();
-        Self {
-            penalty_satellite: config.penalty_scales.satellite,
-            penalty_pointing: config.penalty_scales.pointing,
-            penalty_temporal: config.penalty_scales.temporal,
-            penalty_hfr_rise: config.penalty_scales.hfr_rise,
-            penalty_star_loss: config.penalty_scales.star_loss,
-            hfr_reject_above: config.hfr_reject_above,
-            star_count_reject_below: config.star_count_reject_below,
-            star_source: config.star_source,
-        }
+/// The scoring snapshot a request's overrides make.
+fn scoring_from_overrides(
+    overrides: &crate::server::api::ScoringOverrideQuery,
+) -> StackScoringSettings {
+    let mut config = SequenceAnalyzerConfig::default();
+    overrides.apply_to(&mut config);
+    // The analyzer's own normalization, so the snapshot recorded on the
+    // artifact is exactly what scored its frames.
+    let config = config.normalized();
+    StackScoringSettings {
+        penalty_satellite: config.penalty_scales.satellite,
+        penalty_pointing: config.penalty_scales.pointing,
+        penalty_temporal: config.penalty_scales.temporal,
+        penalty_hfr_rise: config.penalty_scales.hfr_rise,
+        penalty_star_loss: config.penalty_scales.star_loss,
+        hfr_reject_above: config.hfr_reject_above,
+        star_count_reject_below: config.star_count_reject_below,
+        star_source: config.star_source,
     }
 }
 
-impl StackScoringSettings {
-    fn from_overrides(overrides: &crate::server::api::ScoringOverrideQuery) -> Self {
-        let mut config = SequenceAnalyzerConfig::default();
-        overrides.apply_to(&mut config);
-        // The analyzer's own normalization, so the snapshot recorded on the
-        // artifact is exactly what scored its frames.
-        let config = config.normalized();
-        Self {
-            penalty_satellite: config.penalty_scales.satellite,
-            penalty_pointing: config.penalty_scales.pointing,
-            penalty_temporal: config.penalty_scales.temporal,
-            penalty_hfr_rise: config.penalty_scales.hfr_rise,
-            penalty_star_loss: config.penalty_scales.star_loss,
-            hfr_reject_above: config.hfr_reject_above,
-            star_count_reject_below: config.star_count_reject_below,
-            star_source: config.star_source,
-        }
-    }
-
-    fn apply_to(self, config: &mut SequenceAnalyzerConfig) {
-        config.penalty_scales.satellite = self.penalty_satellite;
-        config.penalty_scales.pointing = self.penalty_pointing;
-        config.penalty_scales.temporal = self.penalty_temporal;
-        config.penalty_scales.hfr_rise = self.penalty_hfr_rise;
-        config.penalty_scales.star_loss = self.penalty_star_loss;
-        config.hfr_reject_above = self.hfr_reject_above;
-        config.star_count_reject_below = self.star_count_reject_below;
-        config.star_source = self.star_source;
-    }
+/// Put a scoring snapshot in force on an analyzer's configuration.
+fn apply_scoring(scoring: &StackScoringSettings, config: &mut SequenceAnalyzerConfig) {
+    config.penalty_scales.satellite = scoring.penalty_satellite;
+    config.penalty_scales.pointing = scoring.penalty_pointing;
+    config.penalty_scales.temporal = scoring.penalty_temporal;
+    config.penalty_scales.hfr_rise = scoring.penalty_hfr_rise;
+    config.penalty_scales.star_loss = scoring.penalty_star_loss;
+    config.hfr_reject_above = scoring.hfr_reject_above;
+    config.star_count_reject_below = scoring.star_count_reject_below;
+    config.star_source = scoring.star_source;
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -814,29 +607,6 @@ pub enum StackActivityKind {
     Processing,
 }
 
-/// How far the final rejection pass has got: reading each admitted frame
-/// once, then integrating, two stages. A pass with no room for its scratch
-/// files reads each frame once per pass instead, three passes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FinalPassProgress {
-    /// 1-based.
-    pub pass: usize,
-    pub passes: usize,
-    /// Frames read in this pass, 1-based.
-    pub frame: usize,
-    pub frames: usize,
-}
-
-impl FinalPassProgress {
-    pub fn done(&self) -> usize {
-        (self.pass.saturating_sub(1)) * self.frames + self.frame
-    }
-
-    pub fn total(&self) -> usize {
-        self.passes * self.frames
-    }
-}
-
 /// Work done and to do in one channel, in frame reads: the live pass reads
 /// each eligible frame once, and a final pass reads each admitted frame once
 /// more and integrates it, weighed as a second read. Until the final pass starts its size is estimated from the
@@ -882,18 +652,6 @@ fn master_progress_label(progress: &crate::calibration::MasterBuildProgress) -> 
     let step = (progress.done + 1).min(progress.total);
     label.push_str(&format!(" · {what} {step}/{}", progress.total));
     label
-}
-
-/// Calibrate the lights pushed next with a session's masters, judged under
-/// its gate: the rig tolerances its masters were matched by. The gate goes
-/// first, so the masters are never weighed under another session's.
-/// Frames already admitted keep the gate they were admitted under.
-pub(crate) fn use_session(
-    stacker: &mut seiza_stacking::LiveStacker,
-    session: &crate::calibration::CalibrationSession,
-) -> seiza_stacking::Result<()> {
-    stacker.set_match_tolerances(session.match_tolerances)?;
-    stacker.set_calibration(session.masters.clone())
 }
 
 fn group_work(group: &StackGroupStatus, reintegrates: bool) -> (usize, usize) {
@@ -1852,131 +1610,14 @@ impl Default for StackPreviewManager {
     }
 }
 
-#[derive(Clone, Serialize, Deserialize)]
-struct PreparedFrame {
-    image_id: i32,
-    #[serde(default)]
-    target_id: i32,
-    acquired_date: Option<i64>,
-    quality_score: Option<f64>,
-    path: PathBuf,
-    source_fingerprint: String,
-    expected_target: Option<(f64, f64)>,
-    /// Exposure length from the catalog, for weighting the orientation vote
-    /// and totalling a group's integration time.
-    ///
-    /// Taken from the record rather than the opened frame: the stacking
-    /// pipeline opens frames on its own threads and reports back only the
-    /// disposition, and PSF Guard already knows this from the import.
-    exposure_seconds: f64,
-    /// The fingerprint of the copy a worker reads, when it is not this
-    /// server's file. The final pass checks that copy did not change;
-    /// `source_fingerprint` stays this server's, which the decisions and
-    /// the checkpoint record.
-    #[serde(skip)]
-    read_fingerprint: Option<String>,
-}
-
-impl PreparedFrame {
-    /// The fingerprint the file at `path` has while it is stacked.
-    fn fingerprint_while_read(&self) -> &str {
-        self.read_fingerprint
-            .as_deref()
-            .unwrap_or(&self.source_fingerprint)
-    }
-}
-
 /// Exposure length in seconds from an acquired-image record, or zero when the
 /// record does not say.
 ///
 /// N.I.N.A. and PSF Guard's own importer spell this differently, and a value
 /// can arrive as a number or as text, so take the first that reads as a finite
 /// positive number.
-/// A temporary file's tag, unique to this write: the process id and a
-/// counter. Two writers of one cache entry, such as a channel card and a
-/// color build in the quick lane, never write the same temporary file.
-fn temporary_tag() -> String {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    format!("{}-{next}", std::process::id())
-}
-
 fn exposure_seconds_from_metadata(metadata_json: &str) -> f64 {
     crate::server::exposure_groups::exposure_seconds_from_metadata(metadata_json).unwrap_or(0.0)
-}
-
-/// The decision recorded for a frame that did not reach the accumulator,
-/// whether the stack turned it away or it could not be read at all.
-fn rejected_decision(frame: &PreparedFrame, reason: String) -> StackFrameDecision {
-    StackFrameDecision {
-        image_id: frame.image_id,
-        disposition: "rejected".into(),
-        reason: Some(reason),
-        quality_score: frame.quality_score,
-        matched_stars: None,
-        registration_rms_pixels: None,
-        registration_drift_pixels: None,
-        registered_mapping: None,
-        normalization_mean_gain: None,
-        normalization_mean_offset: None,
-        source_fingerprint: Some(frame.source_fingerprint.clone()),
-        overlap_fraction: None,
-        integrated_fraction: None,
-        noise_sigma: None,
-        integration_weight: None,
-        comet: None,
-    }
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-struct PreparedGroup {
-    index: usize,
-    #[serde(default)]
-    mosaic: bool,
-    #[serde(default)]
-    mosaic_panels: Vec<i32>,
-    /// The mode this channel calibrates under: its request override, or the
-    /// request-wide mode.
-    calibration: crate::calibration::CalibrationMode,
-    /// Captured with the cache key, so a settings save cannot change a queued job.
-    flat_star_masking: bool,
-    /// The lights' overscan geometry, captured with the cache key: every
-    /// raw light is trimmed to its optical area and levelled as it is read.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    overscan: Option<seiza_stacking::Overscan>,
-    frames: Vec<PreparedFrame>,
-    /// The comet this channel stacks on, for a comet target's second stack
-    /// of the channel.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    comet: Option<PreparedComet>,
-}
-
-/// The comet a channel stacks on: its name, and once the reference is
-/// solved, its track across the reference, which a worker stacking the
-/// channel receives with the group.
-#[derive(Clone, Serialize, Deserialize)]
-struct PreparedComet {
-    name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    track: Option<seiza_stacking::CometTrack>,
-    /// Where the track puts the nucleus in the reference frame, in its
-    /// pixels.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    reference_nucleus: Option<(f64, f64)>,
-    /// The reference frame's mid-exposure, as a Julian date in UTC: the
-    /// moment the stack holds the comet.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    reference_julian_date: Option<f64>,
-    /// What the card shows of the placed track. Not sent to a worker.
-    #[serde(skip)]
-    placed: Option<PlacedCometSummary>,
-}
-
-#[derive(Clone)]
-struct PlacedCometSummary {
-    nucleus: (f64, f64),
-    pixels_per_hour: (f64, f64),
-    from_site: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1991,57 +1632,6 @@ struct PreparedJob {
     calibration_root: PathBuf,
     north_up: bool,
     order: snr::StackFrameOrder,
-}
-
-/// Weighs how much integrated exposure faces the same way as the reference
-/// frame against how much faces half a turn away.
-///
-/// A German equatorial mount turns the field 180 degrees across a meridian
-/// flip. Registration matches star triangles at any angle, so both halves of
-/// such a night stack cleanly, but the reference frame alone decides which way
-/// up the result comes out — and the reference is the best-scoring frame, which
-/// may sit on either side of the flip and may move between rebuilds. Following
-/// the exposure instead keeps the published stack facing the way most of the
-/// night was shot, and keeps it there when scores change.
-#[derive(Debug, Default)]
-struct OrientationVote {
-    upright: f64,
-    half_turned: f64,
-}
-
-impl OrientationVote {
-    /// Count one integrated frame at its registered rotation. Frames without a
-    /// usable exposure time count once each, so a session that records no
-    /// exposure still votes by frame.
-    fn add(&mut self, rotation_radians: f64, exposure_seconds: f64) {
-        let weight = if exposure_seconds > 0.0 {
-            exposure_seconds
-        } else {
-            1.0
-        };
-        if is_half_turn(rotation_radians) {
-            self.half_turned += weight;
-        } else {
-            self.upright += weight;
-        }
-    }
-
-    /// Whether most of the integrated exposure sits half a turn from the
-    /// reference frame. A tie keeps the reference frame's own rotation.
-    fn prefers_half_turn(&self) -> bool {
-        self.half_turned > self.upright
-    }
-}
-
-/// What decided which way up a stack was published. Recorded so a reader can
-/// tell an anchored choice from a guess.
-mod orientation_source {
-    /// The reference frame's own solved or embedded sky rotation.
-    pub const SKY_ANCHOR: &str = "sky_anchor";
-    /// The reference frame's side of the pier.
-    pub const PIER_SIDE: &str = "pier_side";
-    /// Which way most of the stack's own exposure faced.
-    pub const EXPOSURE_MAJORITY: &str = "exposure_majority";
 }
 
 /// Whether a solved frame already faces north-ish up.
@@ -2156,62 +1746,6 @@ fn anchored_north_up(
     let west = orientation.west_of_pier?;
     let west_is_north_up = pier_calibration.unwrap_or(true);
     Some((west == west_is_north_up, orientation_source::PIER_SIDE))
-}
-
-/// Whether the finished stack should be turned half a turn, and what decided
-/// it.
-///
-/// An anchored reference frame is absolute, so every channel of a target
-/// reaches the same answer on its own and the cards agree. The exposure
-/// majority is only relative to the stack's own reference frame: it keeps one
-/// stack self-consistent but cannot make two of them agree, so it is the last
-/// resort.
-fn half_turn_decision(
-    anchor: Option<(bool, &'static str)>,
-    vote: &OrientationVote,
-) -> (bool, &'static str) {
-    match anchor {
-        Some((north_up, source)) => (!north_up, source),
-        None => (
-            vote.prefers_half_turn(),
-            orientation_source::EXPOSURE_MAJORITY,
-        ),
-    }
-}
-
-/// Whether a registered rotation lies closer to half a turn than to none.
-/// Ordinary field rotation and guiding drift stay near zero; only a meridian
-/// flip lands a frame out here.
-fn is_half_turn(rotation_radians: f64) -> bool {
-    if !rotation_radians.is_finite() {
-        return false;
-    }
-    let wrapped = rotation_radians.rem_euclid(std::f64::consts::TAU);
-    let from_upright = wrapped.min(std::f64::consts::TAU - wrapped);
-    from_upright > std::f64::consts::FRAC_PI_2
-}
-
-/// Turn a row-major, channel-interleaved image half a turn about its centre.
-/// This is an exact reversal of the pixel order, so it costs no resampling and
-/// loses no accuracy.
-fn half_turn(mut image: seiza_stacking::LinearImage) -> seiza_stacking::LinearImage {
-    let channels = image.channels;
-    let mut turned = Vec::with_capacity(image.data.len());
-    for pixel in image.data.chunks_exact(channels).rev() {
-        turned.extend_from_slice(pixel);
-    }
-    image.data = turned;
-    image
-}
-
-/// The source-to-output mapping matching [`half_turn`]: pixel `(0, 0)` lands at
-/// the far corner and the grid keeps its size.
-fn half_turn_transform(width: usize, height: usize) -> seiza_stacking::AffineTransform {
-    seiza_stacking::AffineTransform {
-        matrix: [[-1.0, 0.0], [0.0, -1.0]],
-        translation_x: width.saturating_sub(1) as f64,
-        translation_y: height.saturating_sub(1) as f64,
-    }
 }
 
 /// A finished channel waiting for its card preview to be rendered again. The
@@ -3017,25 +2551,6 @@ fn excluded_decision_for(image_id: i32, reason: String) -> StackFrameDecision {
     }
 }
 
-pub(crate) fn source_fingerprint(path: &FsPath) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(path.to_string_lossy().as_bytes());
-    if let Ok(metadata) = path.metadata() {
-        hasher.update(metadata.len().to_le_bytes());
-        if let Ok(modified) = metadata.modified()
-            && let Ok(duration) = modified.duration_since(UNIX_EPOCH)
-        {
-            hasher.update(duration.as_secs().to_le_bytes());
-            hasher.update(duration.subsec_nanos().to_le_bytes());
-        }
-    }
-    let mut output = String::with_capacity(64);
-    for byte in hasher.finalize() {
-        write!(&mut output, "{byte:02x}").expect("writing to a String cannot fail");
-    }
-    output
-}
-
 fn save_png_atomic(image: &image::DynamicImage, destination: &FsPath) -> Result<(), String> {
     let temporary = destination.with_extension(format!("{}.tmp.png", std::process::id()));
     image.save(&temporary).map_err(|error| error.to_string())?;
@@ -3634,27 +3149,6 @@ fn clipped_path_beside(fits: &FsPath) -> PathBuf {
     fits.with_file_name(format!("{stem}-clipped.fits"))
 }
 
-/// Write `clipped` to `path` through a temporary file, or remove what is
-/// there when there is no map, so a stale one never outlives its stack.
-fn write_clipped(
-    path: &FsPath,
-    clipped: Option<&seiza_stacking::LinearImage>,
-) -> Result<(), String> {
-    let Some(clipped) = clipped else {
-        return match std::fs::remove_file(path) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(format!(
-                "Cannot remove the stale clipped map {}: {error}",
-                path.display()
-            )),
-            _ => Ok(()),
-        };
-    };
-    let temporary = path.with_extension(format!("{}.tmp.fits", std::process::id()));
-    seiza_stacking::write_processed_image_fits_f32(&temporary, clipped, &[], &[])
-        .map_err(|error| error.to_string())?;
-    std::fs::rename(&temporary, path).map_err(|error| error.to_string())
-}
-
 /// The clipped map [`write_clipped`] wrote at `path`, or `None` when there
 /// is none. One that cannot be read is logged and treated as absent: the
 /// stack still calibrates, only without rendering clipped cores neutral.
@@ -3663,24 +3157,6 @@ pub(crate) fn read_clipped(path: &FsPath) -> Option<seiza_stacking::LinearImage>
         tracing::warn!("Ignoring a clipped map: {error}");
         None
     })
-}
-
-/// The exposure the accumulator has taken so far. Turned-away frames carry no
-/// rotation and contribute none of their time.
-fn integrated_exposure(ledger: &[resume::ResumeFrame]) -> f64 {
-    ledger
-        .iter()
-        .filter(|frame| frame.rotation_radians.is_some())
-        .map(|frame| frame.exposure_seconds)
-        .sum()
-}
-
-fn accepted_exposures(ledger: &[resume::ResumeFrame]) -> Vec<f64> {
-    ledger
-        .iter()
-        .filter(|frame| frame.rotation_radians.is_some())
-        .map(|frame| frame.exposure_seconds)
-        .collect()
 }
 
 /// Publish the curve beside the stack, through a temporary name like every

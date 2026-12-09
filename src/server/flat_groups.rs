@@ -1289,8 +1289,8 @@ pub fn status_job(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::calibration::test_frames::write_frame;
-    use crate::calibration::tests::{RulesInForce, POLICY_LOCK};
+    use psf_stacking::test_support::write_frame;
+    use psf_stacking::test_support::{RulesInForce, POLICY_LOCK};
 
     /// A comparison of 15 spots lists the deepest 12 and counts all 15.
     #[test]

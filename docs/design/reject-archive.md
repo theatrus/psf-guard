@@ -298,7 +298,7 @@ Each phase ends in a green build (`cargo build && cargo test`) and a
 mergeable commit.
 
 ### Phase A1 — Schema bootstrap + read helpers
-- `src/db.rs`: add `ensure_psf_guard_archive_table(&Connection)` that issues
+- `crates/psf-stacking/src/db.rs`: add `ensure_psf_guard_archive_table(&Connection)` that issues
   the `CREATE TABLE IF NOT EXISTS` + index. Called at start of any command
   that uses it.
 - Read helper: `get_archive_record(guid_or_id) -> Option<ArchiveRecord>`.

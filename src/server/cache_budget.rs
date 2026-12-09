@@ -46,9 +46,6 @@ const RECENT: Duration = Duration::from_secs(15 * 60);
 const CHECKPOINT_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 /// How often the volume is read.
 const PASS_INTERVAL: Duration = Duration::from_secs(5 * 60);
-/// How often serving a preview moves its access time: well inside
-/// [`RECENT`], so a preview on someone's screen always reads as recent.
-const TOUCH_INTERVAL: Duration = Duration::from_secs(5 * 60);
 /// How often each database's PSF Studio folder is swept: see
 /// [`crate::server::stack_preview::studio_render::sweep`].
 const STUDIO_SWEEP_INTERVAL: Duration = Duration::from_secs(60 * 60);
@@ -203,23 +200,7 @@ pub fn note_served_soon(path: &Path) {
     tokio::task::spawn_blocking(move || note_served(&path));
 }
 
-/// Mark a cached preview as just used, so it is culled last.
-pub fn note_served(path: &Path) {
-    let now = SystemTime::now();
-    let stale = std::fs::metadata(path)
-        .and_then(|metadata| metadata.accessed())
-        .ok()
-        .and_then(|accessed| now.duration_since(accessed).ok())
-        .is_none_or(|age| age >= TOUCH_INTERVAL);
-    if !stale {
-        return;
-    }
-    // Only the access time moves: previews are identified by their content
-    // and the modification time feeds the ETag.
-    if let Ok(file) = std::fs::File::options().write(true).open(path) {
-        let _ = file.set_times(std::fs::FileTimes::new().set_accessed(now));
-    }
-}
+pub use psf_stacking::hosted::note_served;
 
 /// Read every cache volume every few minutes and cull when one is over,
 /// once startup has settled.
@@ -777,33 +758,6 @@ pub(crate) fn tree_bytes(path: &Path) -> u64 {
         .unwrap_or(0)
 }
 
-/// A volume's space as `df` reports it.
-#[derive(Debug, Clone, Copy)]
-struct Usage {
-    total: u64,
-    used: u64,
-    /// What an unprivileged writer may still use.
-    available: u64,
-}
-
-impl Usage {
-    fn percent(&self) -> f64 {
-        let usable = self.used + self.available;
-        if usable == 0 {
-            0.0
-        } else {
-            self.used as f64 * 100.0 / usable as f64
-        }
-    }
-
-    /// Bytes to free to bring use down to `percent`.
-    fn bytes_over(&self, percent: f64) -> u64 {
-        let usable = (self.used + self.available) as f64;
-        let allowed = usable * percent / 100.0;
-        (self.used as f64 - allowed).max(0.0) as u64
-    }
-}
-
 /// The limit already resolved for a volume shared with other managed storage.
 pub(crate) fn limit_on_path(budget: &CacheBudget, path: &Path) -> Option<u8> {
     device_of(path).and_then(|device| budget.volume_limits.lock().unwrap().get(&device).copied())
@@ -819,59 +773,8 @@ pub(crate) fn usage_for_path(path: &Path, limit: u8) -> Option<(f64, u64)> {
     })
 }
 
-/// Bytes free to this process on the volume holding `path`, when the
-/// platform says.
-pub(crate) fn available_bytes(path: &Path) -> Option<u64> {
-    volume_usage(path).map(|usage| usage.available)
-}
-
-#[cfg(unix)]
-fn volume_usage(path: &Path) -> Option<Usage> {
-    use std::os::unix::ffi::OsStrExt;
-    let c_path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
-    let mut stats: libc::statvfs = unsafe { std::mem::zeroed() };
-    // SAFETY: a valid NUL-terminated path and a zeroed statvfs to fill.
-    if unsafe { libc::statvfs(c_path.as_ptr(), &mut stats) } != 0 {
-        return None;
-    }
-    let block = stats.f_frsize as u64;
-    let total = stats.f_blocks as u64 * block;
-    let free = stats.f_bfree as u64 * block;
-    Some(Usage {
-        total,
-        used: total.saturating_sub(free),
-        available: stats.f_bavail as u64 * block,
-    })
-}
-
-#[cfg(windows)]
-fn volume_usage(path: &Path) -> Option<Usage> {
-    use std::os::windows::ffi::OsStrExt;
-    let path: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-    let (mut available, mut total, mut free) = (0u64, 0u64, 0u64);
-    // SAFETY: a NUL-terminated path and three writable counters.
-    if unsafe {
-        windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
-            path.as_ptr(),
-            &mut available,
-            &mut total,
-            &mut free,
-        )
-    } == 0
-    {
-        return None;
-    }
-    Some(Usage {
-        total,
-        available,
-        used: total.saturating_sub(free),
-    })
-}
-
-#[cfg(not(any(unix, windows)))]
-fn volume_usage(_path: &Path) -> Option<Usage> {
-    None
-}
+pub(crate) use psf_stacking::hosted::available_bytes;
+use psf_stacking::hosted::{volume_usage, Usage};
 
 #[cfg(unix)]
 pub(crate) fn device_of(path: &Path) -> Option<u64> {

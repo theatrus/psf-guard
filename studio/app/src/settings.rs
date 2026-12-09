@@ -944,6 +944,31 @@ impl Studio {
         }
     }
 
+    /// The catalogs a new picture is plate solved and color calibrated
+    /// with that are not on this computer, by name: the star catalog, the
+    /// blind index and Gaia photometry. Looks at the disk.
+    pub(super) fn catalogs_missing(&self) -> Vec<&'static str> {
+        let kept = if treats_servers_as_remote() {
+            Kept::default()
+        } else {
+            self.settings.kept.clone()
+        };
+        [Item::StarCatalog, Item::BlindIndex, Item::GaiaPhotometry]
+            .into_iter()
+            .filter(|item| {
+                item.catalog().is_some_and(|index| {
+                    let source = catalog_source(index, &GaiaSource::Standard, &kept);
+                    catalog_files(&source)
+                        .into_iter()
+                        .nth(index)
+                        .and_then(|catalog| catalog.path)
+                        .is_none()
+                })
+            })
+            .map(Item::name)
+            .collect()
+    }
+
     /// Reads from disk where each item is.
     fn read_settings(&mut self) {
         let kept = if treats_servers_as_remote() {

@@ -614,8 +614,8 @@ pub async fn get_flat_group_use(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::calibration::test_frames::write_frame;
-    use crate::calibration::tests::POLICY_LOCK;
+    use psf_stacking::test_support::write_frame;
+    use psf_stacking::test_support::POLICY_LOCK;
 
     #[test]
     fn each_group_counts_the_lights_that_take_its_flats_and_the_masters_built_from_it() {

@@ -6,6 +6,7 @@ on:
     - 'studio/**'
     - 'crates/psf-studio-core/**'
     - 'crates/psf-studio-scene/**'
+    - 'crates/psf-stacking/**'
     - '.github/workflows/studio.yml'
   push:
     branches: [main, master, 'release/**']
@@ -13,6 +14,7 @@ on:
     - 'studio/**'
     - 'crates/psf-studio-core/**'
     - 'crates/psf-studio-scene/**'
+    - 'crates/psf-stacking/**'
     - '.github/workflows/studio.yml'
   workflow_dispatch:
 

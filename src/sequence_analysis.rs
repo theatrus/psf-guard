@@ -312,16 +312,7 @@ pub fn field_rotation_from_cd(cd: [[f64; 2]; 2]) -> Option<(f64, bool)> {
     Some((degrees, det < 0.0))
 }
 
-/// Wrap a rotation difference into (-90, 90]: a half turn is the same
-/// framing, since a meridian flip turns the field by exactly that.
-pub(crate) fn wrap_half_turn(degrees: f64) -> f64 {
-    let wrapped = (degrees + 90.0).rem_euclid(180.0) - 90.0;
-    if wrapped <= -90.0 {
-        wrapped + 180.0
-    } else {
-        wrapped
-    }
-}
+pub(crate) use psf_stacking::hosted::wrap_half_turn;
 
 /// The rotation, modulo a half turn, that the fewest degrees separate the
 /// others from: the sample that minimizes the summed wrapped distance, so a
@@ -3645,39 +3636,7 @@ pub struct StarMeasure {
     pub hfr: Option<f64>,
 }
 
-/// Which measurement of a frame's stars and HFR scoring prefers: what the
-/// capture software (N.I.N.A.) recorded, or what PSF Guard's quality scan
-/// measured. The two use different detectors, so their values differ.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum StarSource {
-    /// PSF Guard's quality scan.
-    #[default]
-    Scan,
-    /// The capture software's recorded values.
-    Capture,
-}
-
-impl StarSource {
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-
-    fn other(self) -> Self {
-        match self {
-            Self::Scan => Self::Capture,
-            Self::Capture => Self::Scan,
-        }
-    }
-
-    /// How the source reads in a reject reason.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Scan => "PSF Guard",
-            Self::Capture => "N.I.N.A.",
-        }
-    }
-}
+pub use psf_stacking::stacking::StarSource;
 
 /// A frame's star count and HFR from each source that measured them, and
 /// which source each check used, for the UI to show both values and mark

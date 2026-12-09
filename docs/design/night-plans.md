@@ -138,7 +138,7 @@ Goals:
     (`issue_program_preview`). The rig's geometry adds the real windows.
 - `src/server/director/plan_progress.rs`: frames asked for, taken,
   accepted and rejected, per rig and objective, read from Target Scheduler.
-- `src/server/scheduler.rs` and `src/ts_schema` (vendored, schema version
+- `src/server/scheduler.rs` and `crates/psf-stacking/src/ts_schema` (vendored, schema version
   23) read and write Target Scheduler's tables, including
   `ruleweight`, `filtercadenceitem`, `overrideexposureorderitem` and
   `profilepreference`.
@@ -290,7 +290,7 @@ some of the above and the documentation it came from:
      emulation needs (§2.3), so `crates/ts-planner` follows the source
      closely, and N.I.N.A.'s rise-and-set fit for the Sun.
    - Both are MPL-2.0, so the crate is MPL-2.0 file by file, with the
-     licence beside it, the way `src/ts_schema` keeps the vendored schema.
+     licence beside it, the way `crates/psf-stacking/src/ts_schema` keeps the vendored schema.
      The rest of PSF Guard stays Apache-2.0.
    - Check its choices against Target Scheduler's own Scheduler Preview
      (§4.5.1).

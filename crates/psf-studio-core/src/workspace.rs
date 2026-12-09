@@ -7,6 +7,12 @@
 //! of what Studio works out from them: the tile store and the tools'
 //! results are made again where the workspace is imported.
 //!
+//! A picture Studio stacked from light frames also brings the record of
+//! its stacking: the folders it reads and how its last run went. It brings
+//! no light frame, calibration frame or master. Where the workspace is
+//! imported, Setup shows the record, and the stacks can be updated once
+//! the folders it lists are folders of that computer.
+//!
 //! The file is an uncompressed tar archive. Its entries are:
 //!
 //! | Entry | Kind | What it is |
@@ -20,6 +26,7 @@
 //! | `sources/<job>-<group>.fits` or `.xisf` | `stack` | One channel stack, in its own container. |
 //! | `sources/<job>-<group>-clipped.fits` | `clipping-map` | A stack's clipping map. |
 //! | `sources/<name>.json` | `source-record` | Another record of the sources folder, such as a plate solve. |
+//! | `stacking/<name>.json` | `stacking-record` | A record of the picture's stacking from light frames: the folders it reads, and how its last run went. |
 //! | `manifest.json` | | The manifest, last. |
 //!
 //! The manifest gives the format's name and version, the picture's name,
@@ -64,6 +71,14 @@ const SNAPSHOTS: &str = "snapshots.json";
 const SERVER_LINK: &str = "server.json";
 const FILES: &str = "files";
 const SOURCES: &str = "sources";
+const STACKING: &str = "stacking";
+
+/// The folder beside a picture's store where Studio keeps the picture's
+/// stacking from light frames: its records, which a workspace brings, and
+/// its index, masters, stacks and checkpoints, which it does not.
+pub fn stacking_folder(store: &Path) -> PathBuf {
+    store.with_extension(STACKING)
+}
 
 /// What an entry of a workspace is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,6 +102,8 @@ pub enum EntryKind {
     ClippingMap,
     /// Another record of the sources folder, such as a plate solve.
     SourceRecord,
+    /// A record of the picture's stacking from light frames.
+    StackingRecord,
     /// A kind a newer build writes and this one does not know. Its
     /// manifest is still read, so the version it gives can be reported.
     #[serde(other)]
@@ -343,6 +360,31 @@ pub fn picture_items(document: &Path, store: &Path) -> Result<(String, Vec<Item>
         items.push(Item {
             kind: EntryKind::SourceRecord,
             path: format!("{SOURCES}/{name}"),
+            content: Content::File(record),
+        });
+    }
+    // The records of a picture stacked from light frames: the JSON files
+    // at the top of its stacking folder. The folders inside it hold the
+    // index, the masters, the stacks and the checkpoints, which are made
+    // again from the frames.
+    let mut records: Vec<(String, PathBuf)> = std::fs::read_dir(stacking_folder(store))
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|path| {
+            path.is_file()
+                && path
+                    .extension()
+                    .is_some_and(|extension| extension == "json")
+        })
+        .filter_map(|path| Some((path.file_name()?.to_str()?.to_string(), path)))
+        .filter(|(name, _)| stays_inside(name))
+        .collect();
+    records.sort();
+    for (name, record) in records {
+        items.push(Item {
+            kind: EntryKind::StackingRecord,
+            path: format!("{STACKING}/{name}"),
             content: Content::File(record),
         });
     }
@@ -725,6 +767,7 @@ fn place(staging: &Path, pictures: &Path, manifest: Manifest) -> Result<Imported
             "history.gz",
             "snapshots.json",
             "server.json",
+            STACKING,
         ]
         .iter()
         .all(|extension| !pictures.join(format!("{name}.{extension}")).exists())
@@ -749,6 +792,7 @@ fn place(staging: &Path, pictures: &Path, manifest: Manifest) -> Result<Imported
     rename(staging.join(HISTORY), history_path(&document_path))?;
     rename(staging.join(SNAPSHOTS), snapshots_path(&document_path))?;
     rename(staging.join(SERVER_LINK), server_link_path(&document_path))?;
+    rename(staging.join(STACKING), stacking_folder(&store))?;
     // The picture came from a workspace: its stacks are in its own folder,
     // as a server's are, and no server sent them.
     write_atomically(
@@ -851,6 +895,57 @@ mod tests {
         let stacks = stacks_of_sources(&sources).unwrap();
         assert_eq!(stacks[0].path, sources.join("abc123-0.xisf"));
         assert_eq!(std::fs::read(&stacks[0].path).unwrap(), vec![9_u8; 3000]);
+    }
+
+    /// A picture stacked from light frames brings the records of its
+    /// stacking, and none of the frames, masters or stacks beside them.
+    #[test]
+    fn a_workspace_brings_the_record_of_a_pictures_stacking() {
+        let here = tempfile::tempdir().unwrap();
+        let (document, store) = picture(here.path());
+        let stacking = stacking_folder(&store);
+        for folder in ["masters", "stacks", "work"] {
+            std::fs::create_dir_all(stacking.join(folder)).unwrap();
+        }
+        std::fs::write(
+            stacking.join("workspace.json"),
+            b"{\"inputs\":[\"/frames\"]}",
+        )
+        .unwrap();
+        std::fs::write(stacking.join("outcome.json"), b"{\"target\":\"Iris\"}").unwrap();
+        std::fs::write(stacking.join("index.sqlite"), b"an index").unwrap();
+        std::fs::write(stacking.join("masters/dark.fits"), vec![1_u8; 4000]).unwrap();
+        std::fs::write(stacking.join("work/Iris_L.built.json"), b"{}").unwrap();
+
+        let workspace = here.path().join(format!("Iris.{EXTENSION}"));
+        let manifest = export_picture(&document, &store, &workspace, &Watch::none()).unwrap();
+        let brought: Vec<&str> = manifest
+            .entries
+            .iter()
+            .filter(|entry| entry.path.starts_with("stacking/"))
+            .map(|entry| entry.path.as_str())
+            .collect();
+        assert_eq!(
+            brought,
+            ["stacking/outcome.json", "stacking/workspace.json"]
+        );
+        assert!(manifest
+            .entries
+            .iter()
+            .filter(|entry| entry.path.starts_with("stacking/"))
+            .all(|entry| entry.kind == EntryKind::StackingRecord));
+
+        let there = tempfile::tempdir().unwrap();
+        let pictures = there.path().join("pictures");
+        let imported = import_picture(&workspace, &pictures, &Watch::none()).unwrap();
+        let stacking = stacking_folder(&imported.store);
+        assert_eq!(
+            std::fs::read(stacking.join("workspace.json")).unwrap(),
+            b"{\"inputs\":[\"/frames\"]}"
+        );
+        assert!(stacking.join("outcome.json").is_file());
+        assert!(!stacking.join("index.sqlite").exists());
+        assert!(!stacking.join("masters").exists());
     }
 
     #[test]

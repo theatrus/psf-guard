@@ -448,6 +448,31 @@ fn tools() -> Value {
             "inputSchema": object(json!({ "instance": instance, "show": { "type": "boolean" }, "open": { "type": "string" } }), &[]),
         },
         {
+            "name": "studio_scan_frames",
+            "description": "Reads the headers of the frames in `inputs`, a list of folders and FITS or XISF files with a target's light frames and its calibration frames, and shows them under New picture from light frames on the start page, replacing the folders chosen there. Folders are read with the folders inside them. Answers with what the scan has found so far: `scanning` is true until every header is read and the calibration frames are matched; then `found` lists each target (the lights' OBJECT header) with its filters, frame counts and exposure time, and under `matched` how many of a filter's lights have matching bias frames, darks, dark flats and flats; the light and calibration frames in each input; the calibration frames counted by kind; and the files left out. `target`, `panels` (the targets to stack as the panels of one mosaic, in place of `target`), `leave_out` (the filters not to stack) and `calibration` (auto, on or off) set the choices the start page shows, and `request` is what Stack and open would stack. With no `inputs` it answers for the scan last started. Nothing is stacked: pass the request to studio_stack_frames.",
+            "inputSchema": object(json!({ "instance": instance, "inputs": { "type": "array", "items": { "type": "string" } }, "target": { "type": "string" }, "panels": { "type": "array", "items": { "type": "string" } }, "leave_out": { "type": "array", "items": { "type": "string" } }, "calibration": { "type": "string", "enum": ["auto", "on", "off"] } }), &[]),
+        },
+        {
+            "name": "studio_stack_frames",
+            "description": "Stacks light frames into a picture, as Stack and open does on the start page. `inputs` is a list of folders and frame files with one target's lights and its bias frames, darks, dark flats and flats. Studio sorts the frames by their headers, matches the calibration frames to the lights, builds the masters, stacks each filter, and opens the stacks as a picture. `target` is the OBJECT header of the lights to stack, needed when the inputs have more than one target. `panels` lists the OBJECT headers of the targets that are the panels of one mosaic: each filter's lights of every panel are stacked onto one canvas, so neighboring panels must overlap; with `panels`, `target` is the picture's name and can be left out. `leave_out` lists the target's filters that are not stacked, by their FILTER header, with `No filter` for lights without one. `calibration` is `auto` (apply every master that can be built, except a flat with no bias or dark master; the default), `on` (apply every master that can be built, and fail a filter whose calibration cannot be built) or `off` (stack the lights as they are). The run takes minutes for a few hundred frames: follow it with studio_wait_idle or studio_state, whose `stacking_run` lists each filter with what the run is doing to its stack, and `error` when the run did not finish. The same inputs, target and filters are the same picture, so stacking them again updates its stacks and keeps its edits.",
+            "inputSchema": object(json!({ "instance": instance, "inputs": { "type": "array", "items": { "type": "string" } }, "target": { "type": "string" }, "panels": { "type": "array", "items": { "type": "string" } }, "leave_out": { "type": "array", "items": { "type": "string" } }, "calibration": { "type": "string", "enum": ["auto", "on", "off"] } }), &["inputs"]),
+        },
+        {
+            "name": "studio_picture_files",
+            "description": "Reads the stack files of the open picture as Picture setup lists them under Stack files: each file with its channels, whether the picture already has it (`in_the_picture`), what it holds (`holds`: stack, stars or comet) and whether that can change, with `changed` true when the list has changes the picture does not have yet, and `problems`, the reasons the picture cannot be prepared from the list as it stands. `add` puts FITS or XISF stack files on the list. `set` changes one listed file: `file`, with `holds`, and for a file the picture does not have yet `channel` (luminance, red, green, blue, ha, oiii or sii). `discard` true reads the list from the picture again. `apply` true prepares the picture again from the list, as Prepare the picture again does: call studio_wait_idle afterwards. A picture from a PSF Guard server has no stack files here.",
+            "inputSchema": object(json!({ "instance": instance, "add": { "type": "array", "items": { "type": "string" } }, "set": { "type": "object", "properties": { "file": { "type": "string" }, "holds": { "type": "string", "enum": ["stack", "stars", "comet"] }, "channel": { "type": "string" } }, "required": ["file"] }, "discard": { "type": "boolean" }, "apply": { "type": "boolean" } }), &[]),
+        },
+        {
+            "name": "studio_stacking",
+            "description": "Reads how the open picture was stacked from light frames: the folders it reads (`inputs`), its target, and under `last_run` each filter's stack with the number of frames stacked, the frames left out and why, the stack's notes, and the calibration masters applied. Answers null for a picture that was not stacked in Studio. `folders` is Setup's sentence on whether the folders changed since the last run, `folders_changed` whether the stacks need a run to catch up, `folders_now` the frame files the folders have now (null while Studio is still looking: ask again; `check` true looks again), and `last_failure` a run that did not finish. `add_inputs` and `remove_inputs` change the folders the picture is stacked from, as Add folders and Remove do in Picture setup; nothing is stacked until an update. With `update` true it reads the folders again, adds new frames to the stacks they belong to, builds again a stack whose frames or calibration frames changed, and prepares the picture again with its edits kept, as Update stacks does in Picture setup. With `fresh` true it stacks every frame again, as Stack everything again does.",
+            "inputSchema": object(json!({ "instance": instance, "update": { "type": "boolean" }, "fresh": { "type": "boolean" }, "check": { "type": "boolean" }, "add_inputs": { "type": "array", "items": { "type": "string" } }, "remove_inputs": { "type": "array", "items": { "type": "string" } } }), &[]),
+        },
+        {
+            "name": "studio_server_stacks",
+            "description": "Reads how the open picture's stacks from a PSF Guard server stand against the server's list now, as Picture setup shows: under `stacks` each stack's filter, whether WBPP made it, its frames and exposure, and `on_the_server` (Up to date, Built again, No longer listed, New, or empty until the server answers); `status` is Setup's sentence, `wants_update` whether an update has anything to do, `reframed` whether the stacks built again have another frame or size, and `both_makers` whether the target has stacks PSF Guard made and stacks WBPP made. Answers null for a picture no server sent. `asked` is false until the server has answered: read again. `check` true asks the server again. `update` true downloads the stacks the server built again and prepares the picture from them, keeping its edits. `wbpp` true or false opens the picture from the stacks WBPP made or the stacks PSF Guard made. An update is a run: call studio_wait_idle after it.",
+            "inputSchema": object(json!({ "instance": instance, "check": { "type": "boolean" }, "update": { "type": "boolean" }, "wbpp": { "type": "boolean" } }), &[]),
+        },
+        {
             "name": "studio_loupe",
             "description": "Turns the pixel loupe on, as the Loupe toggle does, and reads the picture's own pixels around document pixel `x`, `y` in pane `pane` (0, the first, unless given). `studio_state` then lists the reading under `loupe`: the pixel's red, green and blue in the working space, the pane's peak, and how many of the pixels read are clipped to white and to black. `on` false turns the loupe off.",
             "inputSchema": object(json!({ "instance": instance, "on": { "type": "boolean" }, "x": { "type": "integer" }, "y": { "type": "integer" }, "pane": { "type": "integer" } }), &[]),
@@ -832,6 +857,62 @@ impl Server {
                 self.instance(arguments)?,
                 "start",
                 json!({ "show": arguments["show"], "open": arguments["open"] }),
+            ),
+            "studio_scan_frames" => forward(
+                self.instance(arguments)?,
+                "scan_frames",
+                json!({
+                    "inputs": arguments["inputs"],
+                    "target": arguments["target"],
+                    "panels": arguments["panels"],
+                    "leave_out": arguments["leave_out"],
+                    "calibration": arguments["calibration"],
+                }),
+            ),
+            "studio_stack_frames" => {
+                let mut params = arguments.clone();
+                if let Some(params) = params.as_object_mut() {
+                    params.remove("instance");
+                }
+                forward(self.instance(arguments)?, "stack_frames", params)
+            }
+            "studio_picture_files" => {
+                let mut params = arguments.clone();
+                if let Some(params) = params.as_object_mut() {
+                    params.remove("instance");
+                }
+                forward(self.instance(arguments)?, "picture_files", params)
+            }
+            "studio_stacking" => {
+                let instance = self.instance(arguments)?;
+                let changes = json!({
+                    "add": arguments["add_inputs"],
+                    "remove": arguments["remove_inputs"],
+                    "check": arguments["check"],
+                });
+                let wants = |name: &str| arguments[name].as_bool() == Some(true);
+                if wants("update") || wants("fresh") {
+                    // The folders are changed first, then stacked.
+                    if !arguments["add_inputs"].is_null() || !arguments["remove_inputs"].is_null() {
+                        forward(instance, "stacking", changes)?;
+                    }
+                    forward(
+                        instance,
+                        "update_stacks",
+                        json!({ "fresh": wants("fresh") }),
+                    )
+                } else {
+                    forward(instance, "stacking", changes)
+                }
+            }
+            "studio_server_stacks" => forward(
+                self.instance(arguments)?,
+                "server_stacks",
+                json!({
+                    "check": arguments["check"],
+                    "update": arguments["update"],
+                    "wbpp": arguments["wbpp"],
+                }),
             ),
             "studio_loupe" => forward(self.instance(arguments)?, "loupe", arguments.clone()),
             "studio_highlights" => forward(self.instance(arguments)?, "highlights", json!({})),

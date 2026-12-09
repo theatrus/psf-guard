@@ -1,0 +1,1160 @@
+//! The start page's builder for a picture from stack files.
+//!
+//! A person adds stack files and sees, for each one, what Studio read from
+//! it: the channel its FILTER header or its name gives, or that it is a
+//! one-shot-color stack. Each row has the choices the file does not settle:
+//! the channel, how a one-shot-color stack is split, and whether the file
+//! holds a stack or the stars of one. **Open picture** prepares the picture
+//! from the list as it stands.
+
+use super::open::Holds;
+use super::panes::{CONTROL, QUIET};
+use super::Studio;
+use gpui::{div, prelude::*, rgb, AnyElement, Context, PathPromptOptions, SharedString};
+use psf_studio_core::color::StackColorRole;
+use psf_studio_core::osc::OscMode;
+use psf_studio_core::prepare::{channel_of_file, default_split_of_file, FileMarks};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// The channels a stack file can be, in the order their buttons are drawn.
+pub(super) const ROLES: [StackColorRole; 7] = [
+    StackColorRole::Luminance,
+    StackColorRole::Red,
+    StackColorRole::Green,
+    StackColorRole::Blue,
+    StackColorRole::Ha,
+    StackColorRole::Oiii,
+    StackColorRole::Sii,
+];
+
+/// The channel `name` is in a saved picture: `luminance`, `red`, `green`,
+/// `blue`, `ha`, `oiii` or `sii`.
+pub(super) fn role_named(name: &str) -> Option<StackColorRole> {
+    serde_json::from_value(serde_json::Value::String(name.trim().to_lowercase())).ok()
+}
+
+/// What Studio read from a stack file when it was added.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Read {
+    /// One channel's stack, with the channel its FILTER header or its name
+    /// gives. `None` when neither gives one.
+    Channel(Option<StackColorRole>),
+    /// A one-shot-color stack, with the split its filter suggests.
+    OneShotColor(OscMode),
+    /// A file that could not be read, with the reason.
+    Unreadable(String),
+}
+
+/// A stack file on the builder's list, with what a person chose for it.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct ChosenStack {
+    pub path: PathBuf,
+    pub read: Read,
+    /// The channel a person chose for one channel's stack.
+    pub role: Option<StackColorRole>,
+    /// The split a person chose for a one-shot-color stack.
+    pub mode: Option<OscMode>,
+    /// What the file holds for its channel.
+    pub holds: Holds,
+    /// Whether the file itself shows what it holds, by its name or its
+    /// headers ([`Holds::shown_by`]): a person's choice does not change
+    /// that.
+    pub shown: bool,
+    /// Whether the file is already one of the open picture's files, on
+    /// Setup's list: its channel and its split stay as they are, and it
+    /// stays on the list.
+    pub kept: bool,
+}
+
+impl ChosenStack {
+    /// Reads what the file at `path` is from its header and its name.
+    pub(super) fn read(path: PathBuf) -> Self {
+        let read = match psf_studio_core::osc::planes(&path) {
+            Ok(3) => match default_split_of_file(&path) {
+                Ok((split, _)) => Read::OneShotColor(split.mode),
+                Err(error) => Read::Unreadable(format!("{error:#}")),
+            },
+            Ok(_) => Read::Channel(channel_of_file(&path).ok()),
+            Err(error) => Read::Unreadable(format!("{error:#}")),
+        };
+        let shown = Holds::shown_by(&path);
+        Self {
+            holds: shown.unwrap_or(Holds::Stack),
+            shown: shown.is_some(),
+            kept: false,
+            path,
+            read,
+            role: None,
+            mode: None,
+        }
+    }
+
+    /// The file's name, for a person to read.
+    pub(super) fn name(&self) -> String {
+        self.path.file_name().map_or_else(
+            || self.path.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        )
+    }
+
+    /// The channels the file gives the picture: the chosen channel or the
+    /// one read from the file, or the channels of a one-shot-color stack's
+    /// split. Empty while a channel is still to be chosen.
+    pub(super) fn roles(&self) -> Vec<StackColorRole> {
+        match &self.read {
+            Read::Channel(read) => self.role.or(*read).into_iter().collect(),
+            Read::OneShotColor(suggested) => self.mode.unwrap_or(*suggested).roles().to_vec(),
+            Read::Unreadable(_) => Vec::new(),
+        }
+    }
+}
+
+/// The start page's list of stack files for a new picture.
+#[derive(Default)]
+pub struct StackFiles {
+    files: Vec<ChosenStack>,
+}
+
+/// One of the two lists of stack files a person edits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Listed {
+    /// The start page's list, for a new picture.
+    NewPicture,
+    /// Setup's list of the open picture's files.
+    OpenPicture,
+}
+
+/// Setup's list of the open picture's stack files: the files the picture
+/// was prepared from, as its sources folder lists them, and the files and
+/// choices a person added since. **Prepare the picture again** applies
+/// them.
+#[derive(Default)]
+pub struct PictureFiles {
+    /// The store of the picture the list was read for.
+    store: Option<PathBuf>,
+    /// When the picture's list of sources was written, as the list was
+    /// read. A run that prepares the picture writes it again.
+    read_at: Option<std::time::SystemTime>,
+    files: Vec<ChosenStack>,
+    /// Whether a person changed the list since it was read.
+    edited: bool,
+    /// Whether a run was started to prepare the picture from the list.
+    /// The list is read again when that run writes the picture's sources.
+    applying: bool,
+    /// How many times the list was read or changed, for redrawing.
+    changes: usize,
+}
+
+impl PictureFiles {
+    /// A number that differs when the list was read again or changed.
+    pub(super) fn mark(&self) -> usize {
+        self.changes
+    }
+}
+
+/// The open picture's stack files as its sources folder lists them, each
+/// with its channel, its split and what it holds. Empty for a picture from
+/// a server. `stacked` is the folder of the stacks Studio made from the
+/// picture's light frames.
+pub(super) fn saved_picture_files(folder: &Path, stacked: &Path) -> Vec<ChosenStack> {
+    use psf_studio_core::prepare::{osc_origins, picture_files, picture_marks, picture_roles};
+    let Some(files) = picture_files(folder) else {
+        return Vec::new();
+    };
+    let marks = picture_marks(folder);
+    let roles = picture_roles(folder);
+    let modes: BTreeMap<PathBuf, OscMode> = osc_origins(folder)
+        .into_iter()
+        .map(|origin| (origin.file, origin.split.mode))
+        .collect();
+    files
+        .into_iter()
+        .map(|path| {
+            let mut file = ChosenStack::read(path);
+            file.kept = true;
+            file.role = roles.get(&file.path).copied();
+            file.mode = modes.get(&file.path).copied();
+            file.holds = Holds::of(&file.path, &marks);
+            // Stars and a comet stack the picture already has stay what
+            // they are, and so does a stack Studio made from light frames.
+            file.shown = file.shown || file.holds != Holds::Stack || file.path.starts_with(stacked);
+            file
+        })
+        .collect()
+}
+
+/// A one-shot-color split, in a few words for a button.
+fn mode_words(mode: OscMode) -> &'static str {
+    match mode {
+        OscMode::Rgb => "Red, green, blue",
+        OscMode::HaOiii => "H-alpha and OIII",
+        OscMode::SiiOiii => "SII and OIII",
+    }
+}
+
+/// Why the picture cannot be opened from `files` as they stand, a sentence
+/// for each reason. Empty when it can.
+pub(super) fn problems(files: &[ChosenStack]) -> Vec<String> {
+    let mut problems = Vec::new();
+    for file in files {
+        match &file.read {
+            // A file the open picture has cannot be taken off its list.
+            Read::Unreadable(why) if file.kept => problems.push(format!(
+                "{} could not be read ({why}). Put the file back at {}.",
+                file.name(),
+                file.path.display()
+            )),
+            Read::Unreadable(why) => problems.push(format!(
+                "{} could not be read ({why}). Remove it from the list.",
+                file.name()
+            )),
+            Read::Channel(None) if file.role.is_none() => problems.push(format!(
+                "Choose the channel of {}: neither its FILTER header nor its name gives one.",
+                file.name()
+            )),
+            _ => {}
+        }
+    }
+    let of = |holds: Holds| {
+        files
+            .iter()
+            .filter(move |file| file.holds == holds)
+            .flat_map(|file| file.roles().into_iter().map(move |role| (role, file)))
+            .collect::<Vec<_>>()
+    };
+    for holds in Holds::ALL {
+        let listed = of(holds);
+        for (at, (role, file)) in listed.iter().enumerate() {
+            if let Some((_, first)) = listed[..at].iter().find(|(other, _)| other == role) {
+                let (first, file, role) = (first.name(), file.name(), role.label());
+                problems.push(match holds {
+                    Holds::Stars => format!(
+                        "{first} and {file} are both the stars of {role}. A stack takes one file of stars: remove one, or change its channel."
+                    ),
+                    Holds::Comet => format!(
+                        "{first} and {file} are both {role} stacks made on the comet. A picture takes one for each channel: remove one, or change its channel."
+                    ),
+                    Holds::Stack => format!(
+                        "{first} and {file} are both {role} stacks. A picture takes one stack for each channel: remove one, or change its channel."
+                    ),
+                });
+            }
+        }
+    }
+    let stacks = of(Holds::Stack);
+    for (role, file) in of(Holds::Stars) {
+        if !stacks.iter().any(|(stack, _)| *stack == role) {
+            problems.push(format!(
+                "{} holds the stars of {}, and no {} stack is on the list. Add the stack the stars were taken from.",
+                file.name(),
+                role.label(),
+                role.label()
+            ));
+        }
+    }
+    for (role, file) in of(Holds::Comet) {
+        if !stacks.iter().any(|(stack, _)| *stack == role) {
+            problems.push(format!(
+                "{} is a {} stack made on the comet, and no {} stack made on the stars is on the list. Add the stack of the same frames made on the stars: Studio places the comet stack by it.",
+                file.name(),
+                role.label(),
+                role.label()
+            ));
+        }
+    }
+    if !files.is_empty() && stacks.is_empty() && problems.is_empty() {
+        problems.push(
+            "Add at least one stack: every file on the list holds stars or a comet stack."
+                .to_string(),
+        );
+    }
+    problems
+}
+
+/// The picture's channels as the list stands, in the order of [`ROLES`].
+pub(super) fn channels_line(files: &[ChosenStack]) -> String {
+    let given: Vec<StackColorRole> = files
+        .iter()
+        .filter(|file| file.holds == Holds::Stack)
+        .flat_map(ChosenStack::roles)
+        .collect();
+    ROLES
+        .iter()
+        .filter(|role| given.contains(role))
+        .map(|role| role.label())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// What [`Studio::open_files_as`] is given for `files`: the files, the
+/// splits a person chose, the files that hold stars or a comet stack, and
+/// the channels a person chose.
+pub(super) type Choices = (
+    Vec<PathBuf>,
+    BTreeMap<PathBuf, OscMode>,
+    FileMarks,
+    BTreeMap<PathBuf, StackColorRole>,
+);
+
+pub(super) fn choices(files: &[ChosenStack]) -> Choices {
+    let mut modes = BTreeMap::new();
+    let mut roles = BTreeMap::new();
+    for file in files {
+        if let (Read::OneShotColor(_), Some(mode)) = (&file.read, file.mode) {
+            modes.insert(file.path.clone(), mode);
+        }
+        if let (Read::Channel(_), Some(role)) = (&file.read, file.role) {
+            roles.insert(file.path.clone(), role);
+        }
+    }
+    (
+        files.iter().map(|file| file.path.clone()).collect(),
+        modes,
+        marks_of(files.iter().map(|file| (&file.path, file.holds))),
+        roles,
+    )
+}
+
+/// The marks that list each file by what it holds.
+pub(super) fn marks_of<'a>(files: impl Iterator<Item = (&'a PathBuf, Holds)>) -> FileMarks {
+    let mut marks = FileMarks::default();
+    for (file, holds) in files {
+        match holds {
+            Holds::Stack => {}
+            Holds::Stars => marks.stars.push(file.clone()),
+            Holds::Comet => marks.comets.push(file.clone()),
+        }
+    }
+    marks
+}
+
+impl Studio {
+    /// Adds `files` to the start page's list of stack files, each read for
+    /// what it is. A file already on the list stays as it is.
+    pub(super) fn add_stack_files(&mut self, files: Vec<PathBuf>) {
+        for file in files {
+            if !self.new_picture.files.iter().any(|kept| kept.path == file) {
+                self.new_picture.files.push(ChosenStack::read(file));
+            }
+        }
+    }
+
+    /// Changes the stack file `path` on the start page's list. Returns
+    /// whether the file is on the list.
+    pub(super) fn set_stack_file(
+        &mut self,
+        path: &Path,
+        change: impl FnOnce(&mut ChosenStack),
+    ) -> bool {
+        self.set_listed_file(Listed::NewPicture, path, change)
+    }
+
+    fn listed_files(&mut self, list: Listed) -> &mut Vec<ChosenStack> {
+        match list {
+            Listed::NewPicture => &mut self.new_picture.files,
+            Listed::OpenPicture => &mut self.picture_files.files,
+        }
+    }
+
+    /// Changes the stack file `path` on `list`. Returns whether the file
+    /// is on the list.
+    pub(super) fn set_listed_file(
+        &mut self,
+        list: Listed,
+        path: &Path,
+        change: impl FnOnce(&mut ChosenStack),
+    ) -> bool {
+        let found = match self
+            .listed_files(list)
+            .iter_mut()
+            .find(|file| file.path == path)
+        {
+            Some(file) => {
+                change(file);
+                true
+            }
+            None => false,
+        };
+        if found && list == Listed::OpenPicture {
+            self.picture_files.edited = true;
+            self.picture_files.changes += 1;
+        }
+        found
+    }
+
+    /// Takes the stack file `path` off `list`, or every file a person can
+    /// take off with `None`. A file the open picture already has stays.
+    pub(super) fn remove_listed_files(&mut self, list: Listed, path: Option<&Path>) {
+        self.listed_files(list)
+            .retain(|file| file.kept || path.is_some_and(|path| file.path != path));
+        if list == Listed::OpenPicture {
+            self.picture_files.edited = true;
+            self.picture_files.changes += 1;
+        }
+    }
+
+    /// Takes the stack file `path` off the start page's list, or every
+    /// file with `None`.
+    pub(super) fn remove_stack_files(&mut self, path: Option<&Path>) {
+        self.remove_listed_files(Listed::NewPicture, path);
+    }
+
+    /// Opens the stack files on the list as a picture. Returns whether the
+    /// run that prepares it started; the status line gives the reason when
+    /// it did not.
+    pub(super) fn open_chosen_stacks(&mut self) -> bool {
+        if let Some(problem) = problems(&self.new_picture.files).into_iter().next() {
+            self.say(&format!("Not opened: {problem}"));
+            return false;
+        }
+        let (files, modes, marks, roles) = choices(&self.new_picture.files);
+        if files.is_empty() {
+            self.say("Not opened: add the stack files first");
+            return false;
+        }
+        self.open_files_as(files, &modes, &marks, &roles)
+    }
+
+    /// Reads Setup's list of the open picture's stack files again when
+    /// another picture is open, or when a run wrote the picture's sources
+    /// again. A list a person is changing stays as it is.
+    pub(super) fn follow_picture_files(&mut self) {
+        let Some(store) = self.store_path().map(Path::to_path_buf) else {
+            if self.picture_files.store.is_some() {
+                self.picture_files = PictureFiles {
+                    changes: self.picture_files.changes + 1,
+                    ..PictureFiles::default()
+                };
+            }
+            return;
+        };
+        let folder = psf_studio_core::tools::host::sources_folder(&store);
+        let written = std::fs::metadata(folder.join(psf_studio_core::prepare::SOURCES_FILE))
+            .and_then(|file| file.modified())
+            .ok();
+        // A run that ended without preparing the picture leaves the list
+        // with its changes, to be tried again or discarded.
+        if self.picture_files.applying && !self.is_running() && self.store_opening.is_none() {
+            self.picture_files.applying = self.picture_files.read_at != written;
+        }
+        let list = &self.picture_files;
+        if list.store.as_deref() == Some(store.as_path())
+            && (list.read_at == written || (list.edited && !list.applying))
+        {
+            return;
+        }
+        let stacked = psf_studio_core::workspace::stacking_folder(&store).join("stacks");
+        self.picture_files = PictureFiles {
+            files: saved_picture_files(&folder, &stacked),
+            store: Some(store),
+            read_at: written,
+            edited: false,
+            applying: false,
+            changes: self.picture_files.changes + 1,
+        };
+    }
+
+    /// Adds `files` to Setup's list of the open picture's stack files,
+    /// each read for what it is. Nothing is prepared until a person asks.
+    pub(super) fn add_picture_files(&mut self, files: Vec<PathBuf>) {
+        self.follow_picture_files();
+        // Stars and a comet stack of three channels are split as the
+        // picture's one-shot-color stack is.
+        let split = self
+            .picture_files
+            .files
+            .iter()
+            .find(|file| matches!(file.read, Read::OneShotColor(_)))
+            .and_then(|file| file.mode);
+        for file in files {
+            if self
+                .picture_files
+                .files
+                .iter()
+                .any(|kept| kept.path == file)
+            {
+                continue;
+            }
+            let mut file = ChosenStack::read(file);
+            if matches!(file.read, Read::OneShotColor(_)) {
+                file.mode = split.or(file.mode);
+            }
+            self.picture_files.files.push(file);
+        }
+        self.picture_files.edited = true;
+        self.picture_files.changes += 1;
+    }
+
+    /// Forgets the changes a person made to Setup's list of stack files:
+    /// the list is read from the picture again.
+    pub(super) fn discard_picture_file_changes(&mut self) {
+        self.picture_files = PictureFiles {
+            changes: self.picture_files.changes + 1,
+            ..PictureFiles::default()
+        };
+        self.follow_picture_files();
+    }
+
+    /// Prepares the open picture again from Setup's list of stack files:
+    /// with the files a person added and with what each file holds. The
+    /// picture keeps its layers and steps, and a new channel's stack
+    /// becomes a new input. Returns whether the run started; the status
+    /// line gives the reason when it did not.
+    pub(super) fn apply_picture_files(&mut self) -> bool {
+        use psf_studio_core::prepare::{picture_files, picture_marks};
+        let Some(store) = self.store_path().map(Path::to_path_buf) else {
+            self.say("Not prepared: no picture is open");
+            return false;
+        };
+        if self.picture_files.store.as_deref() != Some(store.as_path()) {
+            self.say("Not prepared: open Picture setup and choose what each file holds first");
+            return false;
+        }
+        if self.is_running() {
+            self.say("Not prepared: wait for the run under way to end");
+            return false;
+        }
+        let files = self.picture_files.files.clone();
+        if let Some(problem) = problems(&files).into_iter().next() {
+            self.say(&format!("Not prepared: {problem}"));
+            return false;
+        }
+        let folder = psf_studio_core::tools::host::sources_folder(&store);
+        let saved = picture_files(&folder).unwrap_or_default();
+        let saved_marks = picture_marks(&folder);
+        // The stacks first: stars and a comet stack need the input of
+        // their channel, which a stack on the same list may bring.
+        let mut ordered: Vec<&ChosenStack> = files.iter().collect();
+        ordered.sort_by_key(|file| file.holds != Holds::Stack);
+        for file in ordered {
+            // What the picture already has as this needs nothing new.
+            if saved.contains(&file.path) && Holds::of(&file.path, &saved_marks) == file.holds {
+                continue;
+            }
+            if file.holds == Holds::Stack && matches!(file.read, Read::OneShotColor(_)) {
+                self.say(&format!(
+                    "Not prepared: {} is a one-shot-color stack, which is several channels. Open it as a picture of its own.",
+                    file.name()
+                ));
+                return false;
+            }
+            let Ok(channels) = file
+                .roles()
+                .iter()
+                .map(|role| psf_studio_core::color::role_name(*role))
+                .collect::<Result<Vec<String>, _>>()
+            else {
+                self.say("Not prepared: a file's filter is not one a picture takes");
+                return false;
+            };
+            // A stack of a channel the picture has takes the place of the
+            // file that was that channel's stack: the input stays.
+            let known = self.document.channels();
+            let channels: Vec<String> = channels
+                .into_iter()
+                .filter(|channel| file.holds != Holds::Stack || !known.contains(channel))
+                .collect();
+            if let Err(why) = self.take_file_channels(&channels, file.holds) {
+                self.say(&why.replacen("Not added", "Not prepared", 1));
+                return false;
+            }
+        }
+        // The run reads the document from its file.
+        if let Err(why) = self.save_document_now() {
+            self.say(&format!("Not prepared: the picture was not saved: {why}"));
+            return false;
+        }
+        let (paths, modes, marks, roles) = choices(&files);
+        let splits = paths
+            .iter()
+            .map(|file| super::open::split_of_file(file, &modes))
+            .collect();
+        let name = store
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let started = self.prepare_files_here(&name, paths, splits, marks, roles);
+        self.picture_files.applying = started;
+        started
+    }
+
+    /// Asks which stack files to add to Setup's list for the open picture.
+    pub(super) fn pick_picture_files(&mut self, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Add input".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(files))) = picked.await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.add_input_files(files);
+                this.refresh_canvas();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Setup's list of the open picture's stack files, for the control
+    /// socket: each file with what it holds, whether a person changed the
+    /// list, and why the picture cannot be prepared from it as it stands.
+    pub(super) fn control_picture_files(&mut self) -> serde_json::Value {
+        self.follow_picture_files();
+        let list = &self.picture_files;
+        serde_json::json!({
+            "files": list.files.iter().map(|file| serde_json::json!({
+                "file": file.path,
+                "in_the_picture": file.kept,
+                "one_shot_color": matches!(file.read, Read::OneShotColor(_)),
+                "channels": file.roles().iter().map(|role| role.input_name()).collect::<Vec<_>>(),
+                "holds": file.holds,
+                "holds_can_change": !file.shown,
+            })).collect::<Vec<_>>(),
+            "changed": list.edited,
+            "problems": problems(&list.files),
+        })
+    }
+
+    /// Setup's block for the stack files of a picture from files: a row
+    /// for each file with what it holds, the button that adds files, and
+    /// the button that prepares the picture again from the list.
+    pub(super) fn setup_files_block(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let list = &self.picture_files;
+        if list.files.is_empty() || list.store.as_deref() != self.store_path() {
+            return None;
+        }
+        let rows: Vec<AnyElement> = list
+            .files
+            .iter()
+            .enumerate()
+            .map(|(index, file)| self.stack_file_row(Listed::OpenPicture, index, file, cx))
+            .collect();
+        let problems = problems(&list.files);
+        let ready = list.edited && problems.is_empty();
+        let prepare = Self::button("Prepare the picture again", "setup-files-apply", ready);
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(Self::heading("Stack files: what each file of this picture holds"))
+                .child(
+                    div().flex().py_1().text_xs().child(
+                        Self::button("Add input from a file…", "setup-files-add", false).on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.pick_picture_files(cx);
+                                cx.notify();
+                            }),
+                        ),
+                    ),
+                )
+                .child(Self::note(
+                    "Add a stacked file, then choose what it holds. Prepare the picture again applies the list.",
+                ))
+                .children(rows)
+                .children(
+                    problems
+                        .iter()
+                        .map(|problem| div().text_xs().child(SharedString::from(problem.clone()))),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .pt_1()
+                        .child(if ready {
+                            prepare.on_click(cx.listener(|this, _, _, cx| {
+                                this.apply_picture_files();
+                                cx.notify();
+                            }))
+                        } else {
+                            // Disabled until the list changed and has no
+                            // problems.
+                            prepare.cursor_default().opacity(0.45)
+                        })
+                        .children(list.edited.then(|| {
+                            Self::act(
+                                "Discard changes",
+                                "setup-files-discard",
+                                false,
+                                cx,
+                                |this| this.discard_picture_file_changes(),
+                            )
+                        })),
+                )
+                .children(list.edited.then(|| {
+                    Self::note(
+                        "Not applied yet. Prepare the picture again keeps your layers and steps.",
+                    )
+                }))
+                .into_any_element(),
+        )
+    }
+
+    /// Asks which stack files to add to the list.
+    pub(super) fn pick_files(&mut self, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Add".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(files))) = picked.await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.add_stack_files(files);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The list of stack files, for the control socket.
+    pub(super) fn control_stack_files(&self) -> serde_json::Value {
+        let files = &self.new_picture.files;
+        serde_json::json!({
+            "files": files.iter().map(|file| serde_json::json!({
+                "file": file.path,
+                "one_shot_color": matches!(file.read, Read::OneShotColor(_)),
+                "channels": file.roles().iter().map(|role| role.input_name()).collect::<Vec<_>>(),
+                "holds": file.holds,
+                "stars": file.holds == Holds::Stars,
+                "unreadable": match &file.read {
+                    Read::Unreadable(why) => Some(why.clone()),
+                    _ => None,
+                },
+            })).collect::<Vec<_>>(),
+            "problems": problems(files),
+        })
+    }
+
+    /// The row of one stack file on a list: its name and folder, and the
+    /// choices a person has for it.
+    fn stack_file_row(
+        &self,
+        list: Listed,
+        index: usize,
+        file: &ChosenStack,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        struct Ids {
+            remove: &'static str,
+            role: &'static str,
+            mode: &'static str,
+            holds: &'static str,
+        }
+        let ids = match list {
+            Listed::NewPicture => Ids {
+                remove: "start-file-remove",
+                role: "start-file-role",
+                mode: "start-file-mode",
+                holds: "start-file-holds",
+            },
+            Listed::OpenPicture => Ids {
+                remove: "setup-file-remove",
+                role: "setup-file-role",
+                mode: "setup-file-mode",
+                holds: "setup-file-holds",
+            },
+        };
+        let choice = |label: &'static str, controls: gpui::Div| {
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .w(gpui::px(70.0))
+                        .flex_none()
+                        .text_xs()
+                        .text_color(rgb(QUIET))
+                        .child(label),
+                )
+                .child(controls.flex().flex_wrap().gap_1().text_xs())
+        };
+        let path = file.path.clone();
+        let folder = file
+            .path
+            .parent()
+            .map(|folder| folder.display().to_string())
+            .unwrap_or_default();
+        let mut row = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .py_2()
+            .border_b_1()
+            .border_color(rgb(CONTROL))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .child(SharedString::from(file.name())),
+                            )
+                            .child(Self::note(SharedString::from(folder))),
+                    )
+                    .children((!file.kept).then(|| {
+                        div().flex_none().text_xs().child(Self::act(
+                            "Remove",
+                            (ids.remove, index),
+                            false,
+                            cx,
+                            {
+                                let path = path.clone();
+                                move |this| this.remove_listed_files(list, Some(&path))
+                            },
+                        ))
+                    })),
+            );
+        match &file.read {
+            Read::Unreadable(why) => {
+                row = row.child(Self::note(SharedString::from(format!(
+                    "This file could not be read: {why}"
+                ))));
+            }
+            // The channel and the split of a file the picture already
+            // has are the picture's.
+            Read::Channel(read) if file.kept => {
+                let label = file.role.or(*read).map_or("Not known", |role| role.label());
+                row = row.child(choice("Channel", div().child(label)));
+            }
+            Read::OneShotColor(suggested) if file.kept => {
+                let chosen = file.mode.unwrap_or(*suggested);
+                row = row.child(choice("Split into", div().child(mode_words(chosen))));
+            }
+            Read::Channel(read) => {
+                let chosen = file.role.or(*read);
+                let buttons = ROLES.iter().enumerate().map(|(at, role)| {
+                    let (path, role) = (path.clone(), *role);
+                    Self::act(
+                        role.label(),
+                        (ids.role, index * ROLES.len() + at),
+                        chosen == Some(role),
+                        cx,
+                        move |this| {
+                            this.set_listed_file(list, &path, |file| file.role = Some(role));
+                        },
+                    )
+                });
+                row = row.child(choice("Channel", div().children(buttons)));
+                if read.is_none() && file.role.is_none() {
+                    row = row.child(Self::note(
+                        "Neither the FILTER header nor the file's name gives a channel. Choose one.",
+                    ));
+                }
+            }
+            Read::OneShotColor(suggested) => {
+                let chosen = file.mode.unwrap_or(*suggested);
+                let buttons = OscMode::ALL.iter().enumerate().map(|(at, mode)| {
+                    let (path, mode) = (path.clone(), *mode);
+                    Self::act(
+                        mode_words(mode),
+                        (ids.mode, index * OscMode::ALL.len() + at),
+                        chosen == mode,
+                        cx,
+                        move |this| {
+                            this.set_listed_file(list, &path, |file| file.mode = Some(mode));
+                        },
+                    )
+                });
+                row = row
+                    .child(choice("Split into", div().children(buttons)))
+                    .child(Self::note(SharedString::from(format!(
+                        "A one-shot-color stack. {}",
+                        chosen.help()
+                    ))));
+            }
+        }
+        if !matches!(file.read, Read::Unreadable(_)) {
+            if file.shown {
+                // The file's name or its headers show what it holds.
+                row = row.child(choice("Holds", div().child(file.holds.label())));
+            } else {
+                let contents = Holds::ALL.into_iter().enumerate().map(|(at, holds)| {
+                    let path = path.clone();
+                    Self::act(
+                        holds.label(),
+                        (ids.holds, index * Holds::ALL.len() + at),
+                        file.holds == holds,
+                        cx,
+                        move |this| {
+                            this.set_listed_file(list, &path, |file| file.holds = holds);
+                        },
+                    )
+                });
+                row = row.child(choice("Holds", div().children(contents)));
+            }
+            if let Some(help) = file.holds.help() {
+                row = row.child(Self::note(help));
+            }
+        }
+        row.into_any_element()
+    }
+
+    /// The start page's block for a picture from stack files: the button
+    /// that adds files, a row of choices for each file on the list, and the
+    /// button that opens the picture.
+    pub(super) fn stack_files_block(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let files = &self.new_picture.files;
+        let mut rows: Vec<AnyElement> = Vec::new();
+        rows.push(
+            div()
+                .flex()
+                .gap_2()
+                .child(
+                    Self::button("Add stack files…", "start-files", false).on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.pick_files(cx);
+                            cx.notify();
+                        },
+                    )),
+                )
+                .when(files.len() > 1, |line| {
+                    line.child(Self::act(
+                        "Remove all",
+                        "start-files-clear",
+                        false,
+                        cx,
+                        |this| this.remove_stack_files(None),
+                    ))
+                })
+                .into_any_element(),
+        );
+        rows.push(
+            Self::note("Add one stacked FITS or XISF file for each filter.").into_any_element(),
+        );
+        if files.is_empty() {
+            return rows;
+        }
+        for (index, file) in files.iter().enumerate() {
+            rows.push(self.stack_file_row(Listed::NewPicture, index, file, cx));
+        }
+        let problems = problems(files);
+        let ready = problems.is_empty();
+        for problem in &problems {
+            rows.push(
+                div()
+                    .text_xs()
+                    .child(SharedString::from(problem.clone()))
+                    .into_any_element(),
+            );
+        }
+        let open = Self::button("Open picture", "start-files-open", false);
+        rows.push(
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .pt_1()
+                .child(if ready {
+                    open.on_click(cx.listener(|this, _, _, cx| {
+                        // When a run is under way the top bar gives the
+                        // reason this one did not start.
+                        this.open_chosen_stacks();
+                        cx.notify();
+                    }))
+                } else {
+                    // Disabled until the list has no problems.
+                    open.cursor_default().opacity(0.45)
+                })
+                .when(ready, |line| {
+                    line.child(Self::note(SharedString::from(format!(
+                        "Channels: {}. Files are registered to the first stack.",
+                        channels_line(files)
+                    ))))
+                })
+                .into_any_element(),
+        );
+        rows
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stack(name: &str, read: Read) -> ChosenStack {
+        ChosenStack {
+            path: PathBuf::from(format!("/stacks/{name}")),
+            read,
+            role: None,
+            mode: None,
+            holds: Holds::Stack,
+            shown: false,
+            kept: false,
+        }
+    }
+
+    #[test]
+    fn a_list_is_ready_when_every_file_has_a_channel_of_its_own() {
+        let ha = stack("M42_Ha.fits", Read::Channel(Some(StackColorRole::Ha)));
+        let oiii = stack("M42_OIII.fits", Read::Channel(Some(StackColorRole::Oiii)));
+        let files = [ha.clone(), oiii.clone()];
+        assert!(problems(&files).is_empty());
+        assert_eq!(channels_line(&files), "H-alpha, OIII");
+
+        // A file whose header and name give no channel needs one chosen.
+        let mut unknown = stack("integration.fits", Read::Channel(None));
+        let asked = problems(&[ha.clone(), unknown.clone()]);
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        assert!(asked[0].starts_with("Choose the channel of integration.fits"));
+        assert!(unknown.roles().is_empty());
+        unknown.role = Some(StackColorRole::Sii);
+        assert!(problems(&[ha.clone(), unknown.clone()]).is_empty());
+        let (files, modes, marks, roles) = choices(&[ha.clone(), unknown.clone()]);
+        assert_eq!(files.len(), 2);
+        assert!(modes.is_empty() && marks.stars.is_empty() && marks.comets.is_empty());
+        assert_eq!(roles.get(&unknown.path), Some(&StackColorRole::Sii));
+
+        // Two stacks of one channel: one of them has to change.
+        unknown.role = Some(StackColorRole::Ha);
+        let twice = problems(&[ha.clone(), unknown]);
+        assert!(twice[0].contains("both H-alpha stacks"), "{twice:?}");
+
+        // A one-shot-color stack gives the channels of its split, which
+        // can be a channel another file already gives.
+        let mut color = stack("M42_OSC.fits", Read::OneShotColor(OscMode::Rgb));
+        assert!(problems(&[ha.clone(), color.clone()]).is_empty());
+        color.mode = Some(OscMode::HaOiii);
+        assert!(!problems(&[ha, color.clone()]).is_empty());
+        assert_eq!(
+            choices(&[color.clone()]).1.get(&color.path),
+            Some(&OscMode::HaOiii)
+        );
+    }
+
+    /// Setup's list starts from the picture's sources folder: each file
+    /// with the channel and what it holds as the picture has them. What a
+    /// file already holds as stars or a comet stack stays, and so does a
+    /// stack Studio made from light frames; a plain stack can be marked.
+    #[test]
+    fn setups_list_starts_from_the_pictures_sources() {
+        use psf_studio_core::prepare::{PATHS_FILE, SOURCES_FILE};
+        let here = tempfile::tempdir().unwrap();
+        let sources = here.path().join("M42.sources");
+        std::fs::create_dir_all(&sources).unwrap();
+        let stacked = here.path().join("M42.stacking").join("stacks");
+        let file = |name: &str| here.path().join(name);
+        std::fs::write(
+            sources.join(SOURCES_FILE),
+            serde_json::json!([
+                { "role": "ha", "job_id": "a", "group_index": 0 },
+                { "role": "ha", "job_id": "b", "group_index": 0, "stars": true },
+                { "role": "red", "job_id": "c", "group_index": 0 },
+                { "role": "oiii", "job_id": "d", "group_index": 0 },
+            ])
+            .to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            sources.join(PATHS_FILE),
+            serde_json::json!({
+                "a": file("M42_Ha.fits"),
+                "b": file("removed.fits"),
+                "c": file("integration.fits"),
+                "d": stacked.join("M42_OIII.fits"),
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let list = saved_picture_files(&sources, &stacked);
+        let listed: Vec<_> = list
+            .iter()
+            .map(|file| (file.name(), file.role, file.holds, file.shown, file.kept))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                (
+                    "M42_Ha.fits".to_string(),
+                    Some(StackColorRole::Ha),
+                    Holds::Stack,
+                    false,
+                    true
+                ),
+                (
+                    "removed.fits".to_string(),
+                    Some(StackColorRole::Ha),
+                    Holds::Stars,
+                    true,
+                    true
+                ),
+                // A channel a person chose is the file's channel here too.
+                (
+                    "integration.fits".to_string(),
+                    Some(StackColorRole::Red),
+                    Holds::Stack,
+                    false,
+                    true
+                ),
+                (
+                    "M42_OIII.fits".to_string(),
+                    Some(StackColorRole::Oiii),
+                    Holds::Stack,
+                    true,
+                    true
+                ),
+            ]
+        );
+        // A picture from a server lists no files.
+        assert!(saved_picture_files(&here.path().join("none.sources"), &stacked).is_empty());
+    }
+
+    #[test]
+    fn stars_need_the_stack_they_were_taken_from() {
+        let ha = stack("M42_Ha.fits", Read::Channel(Some(StackColorRole::Ha)));
+        let mut stars = stack("M42_Ha_stars.fits", Read::Channel(Some(StackColorRole::Ha)));
+        stars.holds = Holds::Stars;
+        assert!(problems(&[ha.clone(), stars.clone()]).is_empty());
+        assert_eq!(
+            choices(&[ha.clone(), stars.clone()]).2.stars,
+            [stars.path.clone()]
+        );
+
+        // A stack made on the comet is placed by its channel's stack made
+        // on the stars, and a channel takes one of each.
+        let mut comet = stack("M42_Ha_comet.fits", Read::Channel(Some(StackColorRole::Ha)));
+        comet.holds = Holds::Comet;
+        assert!(problems(&[ha.clone(), comet.clone()]).is_empty());
+        assert_eq!(choices(&[ha, comet.clone()]).2.comets, [comet.path.clone()]);
+        let unplaced = problems(&[comet.clone()]);
+        assert!(
+            unplaced[0].contains("no H-alpha stack made on the stars is on the list"),
+            "{unplaced:?}"
+        );
+
+        let alone = problems(&[stars.clone()]);
+        assert!(
+            alone[0].contains("no H-alpha stack is on the list"),
+            "{alone:?}"
+        );
+
+        let unreadable = stack("broken.fits", Read::Unreadable("not a frame".into()));
+        let broken = problems(&[unreadable]);
+        assert!(broken[0].contains("could not be read"), "{broken:?}");
+    }
+
+    #[test]
+    fn a_channel_is_recognized_by_the_name_a_picture_saves() {
+        assert_eq!(role_named("ha"), Some(StackColorRole::Ha));
+        assert_eq!(role_named(" Luminance "), Some(StackColorRole::Luminance));
+        assert_eq!(role_named("violet"), None);
+    }
+}

@@ -2181,6 +2181,14 @@ pub struct Studio {
     late: late_tools::Late,
     /// The start page, and the picture remembered for the next launch.
     start: start::Start,
+    /// A picture from light frames: the folders chosen on the start page
+    /// and what the scan of them found.
+    stacking: stacking::Stacking,
+    /// How the open picture's stacks stand against its server's, for Setup.
+    server_stacks: server_stacks::ServerStacksState,
+    new_picture: new_picture::StackFiles,
+    /// Setup's list of the open picture's stack files.
+    picture_files: new_picture::PictureFiles,
 }
 
 impl Studio {
@@ -2489,6 +2497,8 @@ impl Studio {
             let updated = this.update(cx, |this, cx| {
                 this.follow_tools();
                 this.follow_stack_facts();
+                this.follow_stacking();
+                this.follow_server_stacks();
                 this.follow_links();
                 // The scenes first: they say which sampling is wanted, and
                 // the picture's samples are taken in only for that one.
@@ -2719,6 +2729,10 @@ impl Studio {
             focus: cx.focus_handle(),
             late: late_tools::Late::default(),
             start: start::Start::new(example),
+            stacking: stacking::Stacking::default(),
+            server_stacks: server_stacks::ServerStacksState::default(),
+            new_picture: new_picture::StackFiles::default(),
+            picture_files: new_picture::PictureFiles::default(),
         };
         // The row selected when Studio last ran, while the document has it.
         if let Some(row) = remembered_row.filter(|row| start::row_in(&studio.document, row)) {
@@ -3678,6 +3692,8 @@ mod mask_view;
 mod math_editor;
 #[path = "mcp_feed.rs"]
 mod mcp_feed;
+#[path = "new_picture.rs"]
+mod new_picture;
 #[path = "open.rs"]
 mod open;
 #[path = "panes.rs"]
@@ -3698,6 +3714,8 @@ mod second_window;
 mod server_documents;
 #[path = "server_panel.rs"]
 mod server_panel;
+#[path = "server_stacks.rs"]
+mod server_stacks;
 #[path = "servers.rs"]
 pub(crate) mod servers;
 #[path = "settings.rs"]
@@ -3710,6 +3728,8 @@ mod shortcuts;
 mod sliders;
 #[path = "snapshots.rs"]
 mod snapshots;
+#[path = "stacking.rs"]
+mod stacking;
 #[path = "start.rs"]
 mod start;
 #[path = "target_open.rs"]

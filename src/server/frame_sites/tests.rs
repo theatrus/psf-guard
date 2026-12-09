@@ -104,7 +104,7 @@ fn library(dir: &std::path::Path, count: usize) -> (String, Vec<std::path::PathB
                 .to_string()
         };
         let card = format!("DATE-LOC= '{}'", text(at - 7 * 3600));
-        crate::calibration::test_frames::write_frame_with(
+        psf_stacking::test_support::write_frame_with(
             &path,
             "FLAT",
             (16, 16),
@@ -135,7 +135,7 @@ fn library(dir: &std::path::Path, count: usize) -> (String, Vec<std::path::PathB
 /// far it got, and hands the rigs it placed to grading and flat measuring.
 #[test]
 fn a_volume_away_is_tried_again_and_its_frames_read_once_back() {
-    let _settings = crate::calibration::tests::POLICY_LOCK
+    let _settings = psf_stacking::test_support::POLICY_LOCK
         .lock()
         .unwrap_or_else(|p| p.into_inner());
     let temp = tempfile::tempdir().unwrap();
@@ -198,7 +198,7 @@ fn wait_until(what: &str, done: impl Fn() -> bool) {
 /// waits, and a later request starts another.
 #[test]
 fn the_runner_exits_when_idle_and_starts_again_on_request() {
-    let _settings = crate::calibration::tests::POLICY_LOCK
+    let _settings = psf_stacking::test_support::POLICY_LOCK
         .lock()
         .unwrap_or_else(|p| p.into_inner());
     let temp = tempfile::tempdir().unwrap();
@@ -258,7 +258,7 @@ fn a_failed_runner_reports_an_error() {
 /// again at Resume.
 #[test]
 fn a_pause_during_a_pass_runs_it_again_at_resume() {
-    let _settings = crate::calibration::tests::POLICY_LOCK
+    let _settings = psf_stacking::test_support::POLICY_LOCK
         .lock()
         .unwrap_or_else(|p| p.into_inner());
     let temp = tempfile::tempdir().unwrap();
@@ -278,7 +278,7 @@ fn a_pause_during_a_pass_runs_it_again_at_resume() {
 /// Frames marked away come due a week on, for the watch to queue.
 #[test]
 fn frames_marked_away_come_due_after_a_week() {
-    let _settings = crate::calibration::tests::POLICY_LOCK
+    let _settings = psf_stacking::test_support::POLICY_LOCK
         .lock()
         .unwrap_or_else(|p| p.into_inner());
     let temp = tempfile::tempdir().unwrap();

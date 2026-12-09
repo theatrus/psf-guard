@@ -2,32 +2,25 @@ pub mod accord_imaging;
 pub mod acquisition_context;
 pub mod astrobin;
 pub mod astrometry;
-pub mod astrometry_headers;
 pub mod auth_registry;
 pub mod backup;
-pub mod calibration;
 pub mod catalog_identity;
 pub mod catalog_journal;
 pub mod cli;
 pub mod color_steps;
-pub mod comet;
 pub mod commands;
-pub mod concurrency;
 pub mod config;
-pub mod db;
 pub mod db_registry;
 pub mod debug;
 pub mod desktop_log;
 #[cfg(any(feature = "tauri", test))]
 mod desktop_server;
-pub mod directory_tree;
 pub mod ephemeris;
 pub mod frame_derivatives;
 pub mod grading;
 pub mod hocus_focus_star_detection;
 pub mod image_analysis;
 pub mod imported_copies;
-pub mod models;
 pub mod nina_star_detection;
 pub mod photometry;
 pub mod pixinsight;
@@ -51,10 +44,8 @@ pub mod studio_sources;
 pub mod sync_client;
 pub mod template_repeats;
 pub mod ts_guids;
-pub mod ts_schema;
 pub mod ts_sync;
 pub mod user_preferences;
-pub mod utils;
 pub mod web_step_defaults;
 pub use psf_studio_core::verified_download;
 pub mod zero_point;
@@ -73,6 +64,12 @@ mod test_star_detection;
 
 // Re-export commonly used items
 pub use image_analysis::{FitsImage, ImageStatistics};
+// The calibration library, master builds and channel stacking, shared with
+// PSF Studio; see the crate.
+pub use psf_stacking::{
+    astrometry_headers, calibration, comet, concurrency, db, directory_tree, models, ts_schema,
+    utils,
+};
 // Shared with PSF Studio; see the crate.
 pub use psf_studio_core::{image_io, image_steps, studio, studio_frames};
 // The server and the Director native host use this same decision implementation.

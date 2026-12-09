@@ -2068,6 +2068,29 @@ pub fn picture_files(folder: &Path) -> Option<Vec<PathBuf>> {
     (!files.is_empty()).then_some(files)
 }
 
+/// The channel of each stack file a picture was opened from, as its
+/// sources folder lists it: what the file's FILTER header or name gave, or
+/// what a person chose for it. A one-shot-color stack has several channels
+/// and is not listed. Empty for a picture from a server.
+pub fn picture_roles(folder: &Path) -> BTreeMap<PathBuf, StackColorRole> {
+    let read = |name: &str| std::fs::read_to_string(folder.join(name)).ok();
+    let records: Vec<serde_json::Value> = read(SOURCES_FILE)
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    let paths: BTreeMap<String, PathBuf> = read(PATHS_FILE)
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    records
+        .iter()
+        .filter(|record| record["osc"].is_null())
+        .filter_map(|record| {
+            let file = paths.get(record["job_id"].as_str()?)?.clone();
+            let role = serde_json::from_value(record["role"].clone()).ok()?;
+            Some((file, role))
+        })
+        .collect()
+}
+
 /// The files a picture's sources folder marks ([`FileMarks`]), each once:
 /// the files of [`picture_files`] that hold stars rather than stacks, and
 /// those that are stacks made on a comet. Empty for a picture with none,
