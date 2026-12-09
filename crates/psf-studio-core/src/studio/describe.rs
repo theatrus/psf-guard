@@ -76,7 +76,15 @@ fn document_changes(before: &Document, after: &Document, changes: &mut Vec<Strin
         _ => {}
     }
     if before.crop != after.crop {
-        changes.push("Changed the crop".to_string());
+        changes.push(
+            match (after.crop.quarter_turns() - before.crop.quarter_turns()).rem_euclid(4) {
+                1 => "Turned the picture 90° right",
+                2 => "Turned the picture 180°",
+                3 => "Turned the picture 90° left",
+                _ => "Changed the crop",
+            }
+            .to_string(),
+        );
     }
     if before.recipe != after.recipe
         && let Some(recipe) = &after.recipe

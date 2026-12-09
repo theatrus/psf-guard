@@ -6309,6 +6309,20 @@ pass, and one resampling by Seiza for an export:
     every sample from one pixel, which Seiza copies: the record keeps its
     width and height both even or both odd so that the turned rectangle
     starts on a whole pixel. An upright crop is not resampled at all.
+  - **A picture is turned by 90° through the same record.** The top
+    bar's **Turn 90° left** and **Turn 90° right** (`turn_picture`, the
+    control socket's `crop` with `turn`) commit the quarter turns the Crop tool's own
+    buttons make, without the tool: `turned_record` starts a crop from the
+    document's, turns it, and records it. Nothing new is stored, so the
+    canvas, exports, masks and heals follow as they do for any turned
+    crop. A picture with nothing cut from it is turned from the whole
+    limit each time, so the row or column a quarter turn gives up to
+    start on a whole pixel comes back with the next turn, and a picture
+    turned back upright has the automatic crop again. The Final picture's **Auto** sets the whole
+    limit at the picture's quarter turn (`automatic_crop_as_turned`), and
+    is shown selected for that record, so a turned picture is not shown
+    as **Drawn** and **Auto** does not turn it back. History describes a
+    change of quarter turns as a turn (`CropRecord::quarter_turns`).
 - **What is stored in document pixels stays there.** Painted masks,
   heals, protected regions and file layers are in the uncropped, upright
   picture's pixels. They are composited upright with the picture and

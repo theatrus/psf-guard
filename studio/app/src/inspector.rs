@@ -2109,7 +2109,10 @@ impl Studio {
     /// frame committed with the Crop tool.
     fn crop_block(&self, cx: &mut Context<Self>) -> gpui::Div {
         let crop = self.document.crop;
-        let drawn = matches!(crop, CropRecord::Region { .. });
+        // A picture turned by quarter turns with nothing cut from it has
+        // the automatic crop, which the record keeps as a rectangle.
+        let automatic = crop == self.automatic_crop_as_turned();
+        let drawn = matches!(crop, CropRecord::Region { .. }) && !automatic;
         column()
             .child(Self::field(
                 "Crop",
@@ -2117,10 +2120,10 @@ impl Studio {
                     .child(Self::act(
                         "Auto",
                         "crop-auto",
-                        crop == CropRecord::Automatic,
+                        automatic,
                         cx,
                         |this| {
-                            this.document.crop = CropRecord::Automatic;
+                            this.document.crop = this.automatic_crop_as_turned();
                             this.refresh_canvas();
                             this.canvas.edit(|canvas| canvas.fit());
                         },
@@ -2152,7 +2155,7 @@ impl Studio {
                 |block, (width, height)| block.child(Self::note(format!("{width} × {height} pixels"))),
             )
             .children(Self::help(
-                "Auto crops to the largest rectangle every input covers, removing the empty edges left by registration. Drawn opens the Crop tool: set its frame, which you can rotate, and commit the crop.",
+                "Auto crops to the largest rectangle every input covers, removing the empty edges left by registration, and keeps a turn of 90° or 180°. Whole shows every pixel, upright. Drawn opens the Crop tool: set its frame, which you can rotate, and commit the crop.",
             ))
     }
 

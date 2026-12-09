@@ -367,6 +367,53 @@ pub(super) struct CropSession {
     drag: Option<CropDrag>,
 }
 
+/// The crop of a picture whose crop is `crop` after it is turned clockwise
+/// by `quarters` quarter turns, inside `limit`. `None` when the turn
+/// changes nothing.
+///
+/// A picture with nothing cut from it is turned from the whole limit each
+/// time, so the row or column that one quarter turn gives up comes back
+/// with the next, and a picture turned back upright has the automatic
+/// crop again. A picture set to show every pixel is turned as one with
+/// the automatic crop. A crop a person drew is turned as the Crop tool's
+/// own quarter turns turn it, and covers the same part of the picture.
+pub(super) fn turned_record(
+    crop: CropRecord,
+    limit: [f64; 4],
+    quarters: i32,
+) -> Option<CropRecord> {
+    let quarters = quarters.rem_euclid(4);
+    if quarters == 0 {
+        return None;
+    }
+    let from = crop.quarter_turns();
+    if crop == CropRecord::Whole || crop == automatic_turned(limit, from) {
+        return Some(automatic_turned(limit, from + quarters));
+    }
+    let mut session = CropSession::begin(crop, limit);
+    for _ in 0..quarters {
+        session.quarter_turn(true, None);
+    }
+    match session.commit() {
+        CropEnd::Cropped(record) => Some(record),
+        CropEnd::Unchanged => None,
+    }
+}
+
+/// The automatic crop of a picture turned clockwise by `quarters` quarter
+/// turns: the whole limit, turned. An upright picture's is
+/// [`CropRecord::Automatic`] itself.
+pub(super) fn automatic_turned(limit: [f64; 4], quarters: i32) -> CropRecord {
+    let mut session = CropSession::begin(CropRecord::Automatic, limit);
+    for _ in 0..quarters.rem_euclid(4) {
+        session.quarter_turn(true, None);
+    }
+    match session.commit() {
+        CropEnd::Cropped(record) => record,
+        CropEnd::Unchanged => CropRecord::Automatic,
+    }
+}
+
 impl CropSession {
     /// Starts setting the crop of a document whose crop is `before`,
     /// inside `limit`.
@@ -809,6 +856,43 @@ impl Studio {
             session.quarter_turn(clockwise, ratio);
         }
         self.show_crop();
+    }
+
+    /// Turns the picture by quarter turns without the Crop tool: 1 is 90°
+    /// right, -1 is 90° left and 2 is 180°. The turn is one edit, which
+    /// Undo takes back. The crop shows the part of the picture it showed
+    /// before, and no pixel is resampled. While a crop is being set, the
+    /// frame being set is turned instead, as the tool's own buttons turn
+    /// it, and nothing is written until the crop is committed.
+    pub(super) fn turn_picture(&mut self, quarters: i32) {
+        let quarters = quarters.rem_euclid(4);
+        if self.crop_session.is_some() {
+            match quarters {
+                3 => self.quarter_turn_crop(false),
+                _ => (0..quarters).for_each(|_| self.quarter_turn_crop(true)),
+            }
+            return;
+        }
+        let Some(record) = turned_record(self.document.crop, self.crop_limit(), quarters) else {
+            return;
+        };
+        self.document.crop = record;
+        self.refresh_canvas();
+        self.canvas.edit(|canvas| canvas.fit());
+        self.say(&format!(
+            "Turned the picture {}. Undo turns it back.",
+            match quarters {
+                1 => "90° right",
+                2 => "180°",
+                _ => "90° left",
+            }
+        ));
+    }
+
+    /// The automatic crop as the picture is turned now: what **Auto**
+    /// sets, so that it keeps a picture turned by quarter turns turned.
+    pub(super) fn automatic_crop_as_turned(&self) -> CropRecord {
+        automatic_turned(self.crop_limit(), self.document.crop.quarter_turns())
     }
 
     /// Return commits the crop being set and Escape cancels it. Escape
@@ -1255,9 +1339,17 @@ impl Studio {
         // and Whole do.
         match params["set"].as_str() {
             None => {}
-            Some("automatic") => self.document.crop = CropRecord::Automatic,
+            Some("automatic") => self.document.crop = self.automatic_crop_as_turned(),
             Some("whole") => self.document.crop = CropRecord::Whole,
             Some(other) => return Err(format!("`set` is automatic or whole, not `{other}`")),
+        }
+        // A turn of the picture needs no tool in hand.
+        match params["turn"].as_str() {
+            None => {}
+            Some("right") => self.turn_picture(1),
+            Some("half") => self.turn_picture(2),
+            Some("left") => self.turn_picture(-1),
+            Some(other) => return Err(format!("`turn` is left, right or half, not `{other}`")),
         }
         match params["tool"].as_bool() {
             Some(true) => self.tool = Tool::Crop,
@@ -1636,6 +1728,58 @@ mod tests {
         session.release();
         // With no button held a move changes nothing.
         assert!(!session.drag_to([0.0, 0.0], None));
+    }
+
+    /// The top bar's Turn buttons turn the picture by quarter turns: the
+    /// crop covers the same part of the picture, and a picture turned
+    /// back is as it was.
+    #[test]
+    fn a_picture_is_turned_by_quarter_turns_without_cropping_it() {
+        let covers = |record: CropRecord| CropFrame::of_record(record, LIMIT).bounds();
+        // 90° right: the automatic crop's width and height change places.
+        let right = turned_record(CropRecord::Automatic, LIMIT, 1).unwrap();
+        assert_eq!(right, region(100, -100, 400, 600, 90.0));
+        assert_eq!(covers(right), LIMIT);
+        // 180°, and 90° left, which is three quarter turns right.
+        let half = turned_record(CropRecord::Automatic, LIMIT, 2).unwrap();
+        assert_eq!(half, region(0, 0, 600, 400, 180.0));
+        let left = turned_record(CropRecord::Automatic, LIMIT, -1).unwrap();
+        assert_eq!(left, region(100, -100, 400, 600, -90.0));
+        assert_eq!(turned_record(CropRecord::Automatic, LIMIT, 3), Some(left));
+        assert_eq!(turned_record(right, LIMIT, 1), Some(half));
+        // Turned back, the picture has its automatic crop again.
+        assert_eq!(turned_record(right, LIMIT, -1), Some(CropRecord::Automatic));
+        assert_eq!(turned_record(half, LIMIT, 2), Some(CropRecord::Automatic));
+        // A whole turn changes nothing.
+        assert_eq!(turned_record(CropRecord::Automatic, LIMIT, 0), None);
+        assert_eq!(turned_record(right, LIMIT, 4), None);
+        // A picture that shows every pixel is turned as one with the
+        // automatic crop.
+        assert_eq!(turned_record(CropRecord::Whole, LIMIT, 1), Some(right));
+        // A crop a person drew keeps its part of the picture.
+        let drawn = region(100, 100, 300, 200, 0.0);
+        let turned = turned_record(drawn, LIMIT, 1).unwrap();
+        assert_eq!(turned, region(150, 50, 200, 300, 90.0));
+        assert_eq!(covers(turned), covers(drawn));
+        assert_eq!(turned_record(turned, LIMIT, -1), Some(drawn));
+        // Auto on a turned picture is the whole limit, still turned.
+        assert_eq!(automatic_turned(LIMIT, 0), CropRecord::Automatic);
+        assert_eq!(automatic_turned(LIMIT, turned.quarter_turns()), right);
+        assert_eq!(automatic_turned(LIMIT, half.quarter_turns()), half);
+        assert_eq!(left.quarter_turns(), 3);
+        assert_eq!(region(10, 10, 80, 60, 12.5).quarter_turns(), 0);
+        // A quarter turn starts on a whole pixel only when the width and
+        // the height are both even or both odd. A picture 600 by 401 gives
+        // up one column while it is on its side, and has it back at 180°
+        // and upright.
+        let odd = [0.0, 0.0, 600.0, 401.0];
+        let side = turned_record(CropRecord::Automatic, odd, 1).unwrap();
+        assert_eq!(side, region(100, -99, 401, 599, 90.0));
+        assert_eq!(
+            turned_record(side, odd, 1),
+            Some(region(0, 0, 600, 401, 180.0))
+        );
+        assert_eq!(turned_record(side, odd, -1), Some(CropRecord::Automatic));
     }
 
     #[test]

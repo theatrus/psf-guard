@@ -6,6 +6,10 @@
 
 ## Changes
 
+- PSF Studio turns a picture by 90° without cropping it. Click **Turn 90°
+  left** or **Turn 90° right** in the top bar; click twice for 180°.
+  Exports show the turned picture, and Undo turns it back. See
+  [Turn a picture by 90°](../../studio/README.md#turn-a-picture-by-90).
 - PSF Studio stacks light frames itself. On the start page, add the
   folders with a target's lights and calibration frames. Studio sorts the
   frames by their headers and shows each filter's lights and how many of
@@ -54,6 +58,7 @@
   stars of a stack, or a stack made on a comet. You can change that for a
   stack after you added it. This replaces **Add stars from a file…**. See
   [Add stack files to an open picture](../../studio/README.md#add-stack-files-to-an-open-picture).
+
 - PSF Studio opens a comet picture from files. Open each channel's stack
   made on the stars with its stack made on the comet. For a comet stack
   from PixInsight's CometAlignment, choose **A comet stack** in the file's

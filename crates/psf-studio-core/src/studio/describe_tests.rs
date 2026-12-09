@@ -101,3 +101,61 @@ fn an_edit_is_named_by_what_it_changed() {
     );
     assert_eq!(describe_edit(&before, &before), "Changed the document");
 }
+
+/// A crop changed by quarter turns is a turn of the picture; any other
+/// change of the crop is a crop.
+#[test]
+fn a_quarter_turn_is_named_as_a_turn() {
+    let region = |angle: f32| CropRecord::Region {
+        x: 100,
+        y: -100,
+        width: 400,
+        height: 600,
+        angle,
+    };
+    let base = document();
+    let with = |crop: CropRecord| {
+        let mut document = base.clone();
+        document.crop = crop;
+        document
+    };
+    let upright = with(CropRecord::Automatic);
+    assert_eq!(
+        describe_edit(&upright, &with(region(90.0))),
+        "Turned the picture 90° right"
+    );
+    assert_eq!(
+        describe_edit(&upright, &with(region(-90.0))),
+        "Turned the picture 90° left"
+    );
+    assert_eq!(
+        describe_edit(&with(region(90.0)), &with(region(-90.0))),
+        "Turned the picture 180°"
+    );
+    assert_eq!(
+        describe_edit(&with(region(180.0)), &upright),
+        "Turned the picture 180°"
+    );
+    // The same turn with another rectangle, and a turn by another angle.
+    assert_eq!(
+        describe_edit(
+            &with(region(90.0)),
+            &with(CropRecord::Region {
+                x: 0,
+                y: 0,
+                width: 300,
+                height: 500,
+                angle: 90.0
+            })
+        ),
+        "Changed the crop"
+    );
+    assert_eq!(
+        describe_edit(&upright, &with(region(12.5))),
+        "Changed the crop"
+    );
+    assert_eq!(
+        describe_edit(&upright, &with(CropRecord::Whole)),
+        "Changed the crop"
+    );
+}

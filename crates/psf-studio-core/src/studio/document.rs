@@ -1072,6 +1072,17 @@ fn is_no_angle(angle: &f32) -> bool {
 }
 
 impl CropRecord {
+    /// How many quarter turns clockwise the picture is turned by: 0 for an
+    /// upright picture, and for a crop rotated by any other angle.
+    pub fn quarter_turns(&self) -> i32 {
+        match *self {
+            CropRecord::Region { angle, .. } if angle % 90.0 == 0.0 => {
+                ((angle / 90.0) as i32).rem_euclid(4)
+            }
+            _ => 0,
+        }
+    }
+
     pub fn is_automatic(&self) -> bool {
         *self == CropRecord::Automatic
     }

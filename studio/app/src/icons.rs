@@ -197,6 +197,16 @@ pub(super) const FINAL_PICTURE: &str = icon!(
 pub(super) const PIN: &str =
     icon!(r#"<path d="M7.5 3h5l-.8 5 2.8 3h-9l2.8-3z"/><path d="M10 11v6"/>"#);
 
+/// A picture with an arrow turning over it to the left.
+pub(super) const TURN_LEFT: &str = icon!(
+    r#"<rect x="8.5" y="8.5" width="9" height="8" rx="1"/><path d="M11.5 4a6.5 6.5 0 0 0-6.5 6.5"/><path d="M2.5 8 5 10.5 7.5 8"/>"#
+);
+
+/// A picture with an arrow turning over it to the right.
+pub(super) const TURN_RIGHT: &str = icon!(
+    r#"<rect x="2.5" y="8.5" width="9" height="8" rx="1"/><path d="M8.5 4a6.5 6.5 0 0 1 6.5 6.5"/><path d="M12.5 8 15 10.5 17.5 8"/>"#
+);
+
 /// A sun with its rays: brighter than white.
 pub(super) const HDR: &str = icon!(
     r#"<circle cx="10" cy="10" r="3.2"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4"/>"#
@@ -241,6 +251,8 @@ mod tests {
             super::ZOOM_FILL,
             super::ZOOM_ACTUAL,
             super::SECOND_WINDOW,
+            super::TURN_LEFT,
+            super::TURN_RIGHT,
             super::HDR,
             super::FOLLOW_SELECTION,
             super::FINAL_PICTURE,

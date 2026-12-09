@@ -619,6 +619,32 @@ impl Studio {
                 ))
                 .into_any_element(),
         );
+        // The picture turned by quarter turns: an edit of the document,
+        // beside the zoom because a picture that opened on its side is
+        // put right while looking at it.
+        bar.push(
+            Self::segmented()
+                .flex_none()
+                .child(Self::icon_act(
+                    "turn-left",
+                    icons::TURN_LEFT,
+                    Look::Action,
+                    "Turn 90° left",
+                    "Turns the picture a quarter turn counter-clockwise without cropping it. Exports show the turned picture. Undo turns it back. Click twice for 180°.",
+                    cx,
+                    |this| this.turn_picture(-1),
+                ))
+                .child(Self::icon_act(
+                    "turn-right",
+                    icons::TURN_RIGHT,
+                    Look::Action,
+                    "Turn 90° right",
+                    "Turns the picture a quarter turn clockwise without cropping it. Exports show the turned picture. Undo turns it back. Click twice for 180°.",
+                    cx,
+                    |this| this.turn_picture(1),
+                ))
+                .into_any_element(),
+        );
         // A second canvas of the picture, for a second display.
         bar.push(
             icon_button(
