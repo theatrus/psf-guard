@@ -187,6 +187,18 @@
     line-height: 1.25;
   }
 
+  /* Beside the header buttons, the full title wraps onto two lines and
+     the badge onto a third. "Settings" alone fits on one; screen readers
+     still read "PSF Guard Settings". */
+  .tauri-settings .settings-title-app {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   .tauri-settings .settings-layout {
     display: flex;
     flex-direction: column;
