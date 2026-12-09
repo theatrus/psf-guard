@@ -8,6 +8,7 @@
 
 - Both apps link to Seiza from **Settings**. In Studio, **About PSF Studio**
   also lists the author and open-source licenses.
+  On phones, the PSF Guard Settings header leaves more room for the controls below.
 - PSF Studio turns a picture by 90° without cropping it. Click **Turn 90°
   left** or **Turn 90° right** in the top bar; click twice for 180°.
   Exports show the turned picture, and Undo turns it back. See
