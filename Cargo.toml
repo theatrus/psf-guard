@@ -56,19 +56,19 @@ globset = "0.4"
 semver = "1"
 url = "2"
 byteorder = "1.5"
-seiza = "0.66.0"
+seiza = "0.67.0"
 seiza-download = "0.13.0"
 # The learned noise model. It links nothing native: ONNX Runtime is found and
 # opened at run time, and only after a person asked PSF Guard to download it.
-seiza-model = "0.17.0"
+seiza-model = "0.18.0"
 seiza-imgproc = { version = "0.3.2", features = ["parallel"] }
 seiza-fits = "=0.14.0"
 seiza-image-io = "0.19.0"
-seiza-satellites = { version = "0.27.6", features = ["serde"] }
-seiza-stacking = "0.74.0"
+seiza-satellites = { version = "0.27.7", features = ["serde"] }
+seiza-stacking = "0.75.0"
 # Color composition: palettes, LRGB, color calibration, star layers and the
 # compositor PSF Studio draws with.
-seiza-compose = { version = "0.10.0", default-features = false }
+seiza-compose = { version = "0.11.0", default-features = false }
 seiza-stretch = "0.8.0"
 # The Studio document model, image steps and frame reading, shared with
 # PSF Studio.
@@ -171,29 +171,6 @@ tauri = [
     "dep:tauri-plugin-single-instance",
     "dep:tauri-plugin-updater",
 ]
-# Seiza at theatrus/seiza#566, which chooses a stack's reference among the
-# frames that hold the batch's stars. Every Seiza crate is taken from the same
-# commit so they agree on their types. Remove this once a Seiza release has
-# #566.
-[patch.crates-io]
-seiza = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-background = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-calibration = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-compose = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-core = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-deconvolution = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-download = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-fits = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-image-io = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-imgproc = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-model = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-satellites = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-stacking = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-stars = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-stats = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-stretch = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-xisf = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-
 [profile.release]
 # Enable maximum optimizations for performance
 opt-level = 3

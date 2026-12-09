@@ -29,7 +29,7 @@ avif = ["seiza-image-io/avif"]
 # solve for a star layer's Catalog color.
 psf-studio-core = { path = "../psf-studio-core", features = ["calibration"] }
 # Seiza's compositor, without its GPU unless the `gpu` feature asks for it.
-seiza-compose = { version = "0.10.0", default-features = false }
+seiza-compose = { version = "0.11.0", default-features = false }
 # The stretches a picture is drawn with are resolved and evaluated by Seiza.
 seiza-stretch = "0.8.0"
 # A tool's result is read and written as FITS by Seiza.

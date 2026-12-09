@@ -23,29 +23,7 @@ wgpu = "31"
 bytemuck = { version = "1", features = ["derive"] }
 # The compositor the canvas and an export draw with: Seiza's, on the CPU and
 # on the GPU.
-seiza-compose = "0.10.0"
-
-# Seiza at theatrus/seiza#566, which chooses a stack's reference among the
-# frames that hold the batch's stars. Every Seiza crate is taken from the same
-# commit so they agree on their types. Remove this once a Seiza release has
-# #566.
-[patch.crates-io]
-seiza = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-background = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-calibration = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-compose = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-core = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-deconvolution = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-download = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-fits = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-image-io = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-imgproc = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-model = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-stacking = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-stars = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-stats = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-stretch = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
-seiza-xisf = { git = "https://github.com/theatrus/seiza", rev = "f5abfb63d8c2ed11e8fa939c8618a35100e73c69" }
+seiza-compose = "0.11.0"
 
 [profile.release]
 debug = 1
