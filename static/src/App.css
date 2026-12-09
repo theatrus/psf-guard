@@ -1249,16 +1249,62 @@
 }
 
 /* A grid can hold thousands of cards. Off screen ones skip style, layout and
-   paint; each keeps its last height so the scrollbar holds still. */
+   paint, and hold the room the card will take: the preview's height from the
+   slot's width (`.card-slot`, below) and the frame's shape
+   (`--card-preview-ratio`, set by ImageCard), plus the border and the lines
+   under it. Once drawn, a card keeps its last height, so the scrollbar holds
+   still. The line heights are measured: a simplified card's single line is
+   exact, and the others are the usual card's. */
 .filter-images .image-card {
+  --card-border: 2px;
+  --card-info-height: var(--card-info-height-full);
   content-visibility: auto;
-  contain-intrinsic-height: auto var(--card-height-estimate, 300px);
+  contain-intrinsic-height: auto calc(
+    (100cqi - 2 * var(--card-border)) / var(--card-preview-ratio, 1.5)
+    + 2 * var(--card-border) + var(--card-info-height)
+  );
 }
 
-/* A simplified card shows its preview and one line of facts. It hides the
-   score, chips and overlays drawn on the preview, drops the status, reason
-   and signal lines (the border colour still shows the grade), and draws a
-   thinner border. Simplify cards (`simplifyCards`) chooses which cards:
+/* The lines under a preview, as measured in Chromium and WebKit (within a
+   pixel of each other): the facts and the status, with the target's name
+   above them when the grid shows several targets, and Sequence's score basis
+   under them. A simplified card has the facts line alone. Below 170px the
+   lines are set smaller (see `.image-info` below). */
+.filter-images .image-card {
+  --card-info-height-full: 55px;
+  --card-info-height-simplified: 24px;
+}
+
+.filter-images .image-card:has(> .image-info > .image-target) {
+  --card-info-height-full: 77px;
+  --card-info-height-simplified: 46px;
+}
+
+.sequence-strip .image-card {
+  --card-info-height-full: 73px;
+}
+
+@container card-slot (max-width: 170px) {
+  .filter-images .image-card {
+    --card-info-height-full: 53px;
+    --card-info-height-simplified: 23px;
+  }
+
+  .filter-images .image-card:has(> .image-info > .image-target) {
+    --card-info-height-full: 75px;
+    --card-info-height-simplified: 45px;
+  }
+
+  .sequence-strip .image-card {
+    --card-info-height-full: 72px;
+  }
+}
+
+/* A simplified card shows its preview and one line of facts, with a dot
+   before the filter for its grade. It hides the score, chips and overlays
+   drawn on the preview, and the status, reason and signal lines, and draws a
+   thinner border. Each view's Simplify cards choice
+   (`gridSimplifyCards`, `sequenceSimplifyCards`) picks which cards:
    `.simplify-small` below 240px wide, `.simplify-medium` below 400px, and
    `.simplify-all` at any width. The card's slot (the grid cell around it) is
    the container, so the query can reach the card's own border. */
@@ -1267,7 +1313,9 @@
 }
 
 .image-card.simplify-all {
-  border-width: 1px;
+  --card-border: 1px;
+  --card-info-height: var(--card-info-height-simplified);
+  border-width: var(--card-border);
   border-radius: 4px;
 }
 
@@ -1283,13 +1331,18 @@
 }
 
 .image-card.simplify-all .image-info {
-  gap: 0.15rem;
   padding-block: 0.25rem;
+}
+
+.image-card.simplify-all .grade-dot {
+  display: inline-block;
 }
 
 @container card-slot (max-width: 400px) {
   .image-card.simplify-medium {
-    border-width: 1px;
+    --card-border: 1px;
+    --card-info-height: var(--card-info-height-simplified);
+    border-width: var(--card-border);
     border-radius: 4px;
   }
 
@@ -1305,14 +1358,19 @@
   }
 
   .image-card.simplify-medium .image-info {
-    gap: 0.15rem;
     padding-block: 0.25rem;
+  }
+
+  .image-card.simplify-medium .grade-dot {
+    display: inline-block;
   }
 }
 
 @container card-slot (max-width: 240px) {
   .image-card.simplify-small {
-    border-width: 1px;
+    --card-border: 1px;
+    --card-info-height: var(--card-info-height-simplified);
+    border-width: var(--card-border);
     border-radius: 4px;
   }
 
@@ -1328,9 +1386,35 @@
   }
 
   .image-card.simplify-small .image-info {
-    gap: 0.15rem;
     padding-block: 0.25rem;
   }
+
+  .image-card.simplify-small .grade-dot {
+    display: inline-block;
+  }
+}
+
+/* The grade on a simplified card: filled green or red for accepted or
+   rejected, a ring for pending. Shown only on a simplified card. */
+.grade-dot {
+  display: none;
+  box-sizing: border-box;
+  width: 0.55em;
+  height: 0.55em;
+  margin-right: 0.3em;
+  border: 1px solid var(--color-text-muted);
+  border-radius: 50%;
+  vertical-align: 0.05em;
+}
+
+.grade-dot.status-accepted {
+  border-color: var(--color-success);
+  background: var(--color-success);
+}
+
+.grade-dot.status-rejected {
+  border-color: var(--color-error);
+  background: var(--color-error);
 }
 
 @container (max-width: 260px) {

@@ -37,7 +37,8 @@ describe('display preferences', () => {
     expect(result.current).toEqual({
       showNightChip: true,
       showAllChip: true, showCalibrationChip: true,
-      simplifyCards: 'small',
+      gridSimplifyCards: 'small',
+      sequenceSimplifyCards: 'small',
       advanceOnGrade: true,
       projectPickerGrouping: 'activity',
       libraryDensity: 'compact',
@@ -126,7 +127,8 @@ describe('display preferences', () => {
     ).toEqual({
       showNightChip: false,
       showAllChip: false, showCalibrationChip: true,
-      simplifyCards: 'small',
+      gridSimplifyCards: 'small',
+      sequenceSimplifyCards: 'small',
       advanceOnGrade: false,
       projectPickerGrouping: 'database',
       libraryDensity: 'compact',
@@ -175,23 +177,27 @@ describe('display preferences', () => {
     expect(result.current.projectPickerGrouping).toBe('activity');
   });
 
-  it('simplifies small cards until the person chooses other cards', () => {
+  it('simplifies small cards in each view until the person chooses other cards', () => {
     const { result } = renderHook(() => useDisplayPreferences());
-    expect(result.current.simplifyCards).toBe('small');
+    expect(result.current.gridSimplifyCards).toBe('small');
+    expect(result.current.sequenceSimplifyCards).toBe('small');
     for (const choice of ['off', 'medium', 'all'] as const) {
-      act(() => setDisplayPreferences({ ...getDisplayPreferences(), simplifyCards: choice }));
-      expect(result.current.simplifyCards).toBe(choice);
+      act(() => setDisplayPreferences({ ...getDisplayPreferences(), gridSimplifyCards: choice }));
+      expect(result.current.gridSimplifyCards).toBe(choice);
+      // Each view keeps its own choice.
+      expect(result.current.sequenceSimplifyCards).toBe('small');
       expect(
-        JSON.parse(window.localStorage.getItem('psf-guard.display-preferences')!).simplifyCards,
+        JSON.parse(window.localStorage.getItem('psf-guard.display-preferences')!).gridSimplifyCards,
       ).toBe(choice);
     }
-    // A stored value that is not a choice, such as the switch from before
-    // there was a choice, reads as the default.
+    act(() => setDisplayPreferences({ ...getDisplayPreferences(), sequenceSimplifyCards: 'off' }));
+    expect(result.current.sequenceSimplifyCards).toBe('off');
+    // A stored value that is not a choice reads as the default.
     act(() => setDisplayPreferences({
       ...getDisplayPreferences(),
-      simplifyCards: true as unknown as 'off',
+      gridSimplifyCards: true as unknown as 'off',
     }));
-    expect(result.current.simplifyCards).toBe('small');
+    expect(result.current.gridSimplifyCards).toBe('small');
   });
 
   it('honors the earlier single-switch stored form', () => {

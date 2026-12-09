@@ -597,13 +597,15 @@ with the other review preferences and changes both views.
 
 At small thumbnail sizes the score, chips and overlays can cover much of a
 preview. A simplified card shows only its preview and one line of facts:
-filter, time, HFR and stars. It hides the score, the score and calibration
-chips, the category label, the copy mark and the reason button. It also hides
-the status, reason and signal lines, and draws a thinner border. The border
-colour still shows the grade. Open the image to see the rest.
+filter, time, HFR and stars, with a dot before the filter for the grade
+(green for accepted, red for rejected, a ring for pending). It hides the
+score, the score and calibration chips, the category label, the copy mark and
+the reason button. It also hides the status, reason and signal lines, and
+draws a thinner border. Open the image to see the rest.
 
-**Simplify** in the View panel of Images or Sequence, or **Simplify cards** in
-Settings › Review, chooses which cards are simplified:
+Images and Sequence each have their own choice of which cards are
+simplified: **Simplify** in the view's View panel, or **Simplify cards in
+Images** and **Simplify cards in Sequence** in Settings › Review.
 
 - **Small cards** (the default): cards narrower than 240 pixels.
 - **Small and medium cards**: cards narrower than 400 pixels.
@@ -612,8 +614,8 @@ Settings › Review, chooses which cards are simplified:
 
 The width counts, not the size setting: in a narrow window, cards stretch to
 fill each row, so cards at the same size setting may be wider than the limit.
-Mosaic sequences follow the same choice. The choice is kept with the other
-review preferences and changes every view.
+A mosaic's sequence follows the Sequence choice. The choices are kept with
+the other review preferences.
 
 ### Order and new frames
 

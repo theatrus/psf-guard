@@ -5,7 +5,7 @@ import ImageCard from './ImageCard';
 import { imageDetailPath } from '../utils/imageDetailRoutes';
 import { mosaicLabel } from '../hooks/useProjectMosaic';
 import { useCalibrationMarks } from '../hooks/useCalibrationMarks';
-import { useDisplayPreferences } from '../hooks/useDisplayPreferences';
+import { DEFAULT_SIMPLIFY_CARDS, useDisplayPreferences } from '../hooks/useDisplayPreferences';
 import { useImageOrder, useLatestSearchParams } from '../hooks/useUrlState';
 import { useNewFrameIds } from '../hooks/useNewFrames';
 import { useNavigateNow } from '../hooks/useNavigateNow';
@@ -27,7 +27,10 @@ export default function MosaicSequence({ dbId, mosaic, images }: MosaicSequenceP
   const latestParams = useLatestSearchParams();
   const filterName = searchParams.get('filterName') || undefined;
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const { showCalibrationChip } = useDisplayPreferences();
+  const {
+    showCalibrationChip,
+    sequenceSimplifyCards: simplifyCards = DEFAULT_SIMPLIFY_CARDS,
+  } = useDisplayPreferences();
   const calibration = useCalibrationMarks(dbId, mosaic.project_id, showCalibrationChip);
   const { order } = useImageOrder();
   const newImageIds = useNewFrameIds(dbId, images);
@@ -108,6 +111,7 @@ export default function MosaicSequence({ dbId, mosaic, images }: MosaicSequenceP
                     navigateNow(imageDetailPath(image.id, latestParams(), 'sequence', mark.codes[0]))}
                   isSelected={image.id === selectedId}
                   isNew={newImageIds.has(image.id)}
+                  simplify={simplifyCards}
                   qualityPresentation="compact"
                   lazyPreview
                   onClick={() => setSelectedId(image.id)}

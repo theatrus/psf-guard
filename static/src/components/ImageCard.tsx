@@ -38,7 +38,7 @@ import { GradingStatus } from '../api/types';
 import { apiClient } from '../api/client';
 import PreviewImage from './PreviewImage';
 import { useColorPreview } from '../hooks/useColorPreview';
-import { DEFAULT_SIMPLIFY_CARDS, useDisplayPreferences } from '../hooks/useDisplayPreferences';
+import { useDisplayPreferences, type SimplifyCardsChoice } from '../hooks/useDisplayPreferences';
 import { ensurePreviewReady } from '../hooks/previewPoll';
 import {
   type BasisScores,
@@ -79,6 +79,10 @@ export interface ImageCardProps {
   /** Captured since the last visit from the Library (see isNewFrame): a
    *  small dot before the date. */
   isNew?: boolean;
+  /** Which cards of this view show only their preview and one line of
+   *  facts: the view's Simplify cards choice. The stylesheet measures the
+   *  card's slot (`.card-slot` in App.css). Off unless the view says. */
+  simplify?: SimplifyCardsChoice;
 }
 
 /** The preview's shape: the frame's own, so a square or 4:3 sensor fills
@@ -92,6 +96,15 @@ function previewShape(image: Image): CSSProperties | undefined {
   const shown = visible ?? size;
   const ratio = Math.min(2.5, Math.max(0.6, shown.width / shown.height));
   return visible ? { aspectRatio: String(ratio), overflow: 'hidden' } : { aspectRatio: String(ratio) };
+}
+
+/** The preview's shape for the room an off-screen card holds
+ *  (`--card-preview-ratio` in App.css): the same ratio previewShape draws. */
+function previewRatio(image: Image): CSSProperties | undefined {
+  const shape = previewShape(image);
+  return shape?.aspectRatio
+    ? { ['--card-preview-ratio' as string]: shape.aspectRatio }
+    : undefined;
 }
 
 /** The part of the frame a card draws when its rig hides overscan: the
@@ -137,14 +150,10 @@ export default function ImageCard({
   className = '',
   showTarget = true,
   isNew = false,
+  simplify = 'off',
 }: ImageCardProps) {
   const color = useColorPreview();
-  const {
-    showNightChip,
-    showAllChip,
-    showCalibrationChip,
-    simplifyCards = DEFAULT_SIMPLIFY_CARDS,
-  } = useDisplayPreferences();
+  const { showNightChip, showAllChip, showCalibrationChip } = useDisplayPreferences();
   const scoreChips = quality && basisScores && (showNightChip || showAllChip) ? basisScores : null;
   const calibrationChip = showCalibrationChip ? calibration : undefined;
   const shouldDeferPreview = lazyPreview && typeof IntersectionObserver !== 'undefined';
@@ -229,8 +238,9 @@ export default function ImageCard({
       ref={setCardRef}
       data-card-image-id={image.id}
       className={`image-card ${getStatusClass()} ${isSelected ? 'selected' : ''} ${
-        simplifyCards === 'off' ? '' : `simplify-${simplifyCards}`
+        simplify === 'off' ? '' : `simplify-${simplify}`
       } ${className}`.replace(/\s+/g, ' ').trim()}
+      style={previewRatio(image)}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
     >
@@ -332,7 +342,19 @@ export default function ImageCard({
         {/* One row of fixed columns, the same on every card, so nothing
             wraps and the values line up from card to card. */}
         <div className="image-facts">
-          <span className="image-filter" title={`Filter: ${image.filter_name || 'none'}`}>{image.filter_name || 'No filter'}</span>
+          <span className="image-filter" title={`Filter: ${image.filter_name || 'none'}`}>
+            {/* The grade on a simplified card, which hides the status
+                line. The stylesheet shows it only when the card is. */}
+            {simplify !== 'off' && (
+              <span
+                className={`grade-dot ${getStatusClass()}`}
+                role="img"
+                aria-label={getStatusText()}
+                title={getStatusText()}
+              />
+            )}
+            {image.filter_name || 'No filter'}
+          </span>
           <span className={`image-date${when?.otherYear ? ' is-other-year' : ''}`} title={formatDate(image.acquired_date)}>
             {isNew && (
               <span className="image-new-mark" title="New since your last visit from the Library">

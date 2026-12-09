@@ -1,10 +1,8 @@
 import { render, screen } from '@testing-library/react';
-import { act } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Image } from '../../api/types';
 import { GradingStatus } from '../../api/types';
 import ImageCard from '../ImageCard';
-import { getDisplayPreferences, setDisplayPreferences } from '../../hooks/useDisplayPreferences';
 
 const image = {
   id: 7,
@@ -104,25 +102,30 @@ describe('ImageCard preview shape', () => {
 });
 
 describe('ImageCard simplified', () => {
-  afterEach(() => setDisplayPreferences({ ...getDisplayPreferences(), simplifyCards: 'small' }));
-
   // The stylesheet decides by the width of the card's slot (`.card-slot` in
-  // App.css); the card carries the class for the cards the person chose.
-  // The browser test in image-grid.spec.ts checks the widths.
-  it('marks small cards for simplifying by default', () => {
-    const { container } = card();
-    expect(container.querySelector('.image-card')).toHaveClass('simplify-small');
+  // App.css); the card carries the class for the cards its view chose. The
+  // browser test in image-grid.spec.ts checks the widths.
+  it('carries the class for the cards its view chose, and none when off', () => {
+    const cardClass = (simplify?: 'off' | 'small' | 'medium' | 'all') =>
+      card({ simplify }).container.querySelector('.image-card')!.className;
+    expect(cardClass()).not.toMatch(/simplify-/);
+    expect(cardClass('off')).not.toMatch(/simplify-/);
+    expect(cardClass('off')).not.toMatch(/\s{2}/);
+    expect(cardClass('small')).toMatch(/\bsimplify-small\b/);
+    expect(cardClass('medium')).toMatch(/\bsimplify-medium\b/);
+    expect(cardClass('all')).toMatch(/\bsimplify-all\b/);
   });
 
-  it('carries the class for the cards chosen, and none when off', () => {
-    const { container } = card();
-    const cardClass = () => container.querySelector('.image-card')!.className;
-    act(() => setDisplayPreferences({ ...getDisplayPreferences(), simplifyCards: 'medium' }));
-    expect(cardClass()).toMatch(/\bsimplify-medium\b/);
-    act(() => setDisplayPreferences({ ...getDisplayPreferences(), simplifyCards: 'all' }));
-    expect(cardClass()).toMatch(/\bsimplify-all\b/);
-    act(() => setDisplayPreferences({ ...getDisplayPreferences(), simplifyCards: 'off' }));
-    expect(cardClass()).not.toMatch(/simplify-/);
-    expect(cardClass()).not.toMatch(/\s{2}/);
+  it('puts a grade dot before the filter, for when the status line is hidden', () => {
+    const { container } = card({ simplify: 'small' });
+    const dot = container.querySelector('.image-filter .grade-dot')!;
+    expect(dot).toHaveClass('status-rejected');
+    expect(dot).toHaveAttribute('aria-label', 'Rejected');
+  });
+
+  it('holds the room of its frame\'s shape while off screen', () => {
+    const { container } = card({ image: { ...image, frame_size: { width: 4096, height: 3072 } } });
+    expect(container.querySelector<HTMLElement>('.image-card')!.style.getPropertyValue('--card-preview-ratio'))
+      .toBe(String(4096 / 3072));
   });
 });

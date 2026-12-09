@@ -35,7 +35,7 @@ import { timeMarks, timeSlotAttributes } from '../utils/timeBreaks';
 import TimeBreakMark from './TimeBreakMark';
 import TimeMarksChoice from './TimeMarksChoice';
 import NightSplitChoice from './NightSplitChoice';
-import { useDisplayPreferences } from '../hooks/useDisplayPreferences';
+import { DEFAULT_SIMPLIFY_CARDS, useDisplayPreferences } from '../hooks/useDisplayPreferences';
 import SequenceCutoffControl from './SequenceCutoffControl';
 import {
   cutoffMetricOf,
@@ -1080,7 +1080,7 @@ export default function SequenceView() {
               <span className="toolbar-caption">Chips</span>
               <SecondaryScoreToggle />
             </div>
-            <SimplifyCardsChoice id="sequence-simplify-cards" />
+            <SimplifyCardsChoice id="sequence-simplify-cards" view="sequence" />
           </>
         )}
         tools={(
@@ -1739,7 +1739,10 @@ const SequenceStrip = memo(function SequenceStrip({
     return revealCardUntilStill(strip);
   }, [currentImageId, imageSize, stripRef]);
 
-  const { timeMarks: marksChoice = 'nights-hours' } = useDisplayPreferences();
+  const {
+    timeMarks: marksChoice = 'nights-hours',
+    sequenceSimplifyCards: simplifyCards = DEFAULT_SIMPLIFY_CARDS,
+  } = useDisplayPreferences();
   const marks = useMemo(
     () => marksChoice === 'off' ? null : timeMarks(
       images.map((quality) => imageMap.get(quality.image_id) ?? { acquired_date: null }),
@@ -1791,6 +1794,7 @@ const SequenceStrip = memo(function SequenceStrip({
               onCalibrationClick={(mark) => onOpen(quality.image_id, mark.codes[0])}
               isSelected={selectedImages.has(quality.image_id)}
               isNew={newImageIds.has(quality.image_id)}
+              simplify={simplifyCards}
               onClick={(event) => onSelect(quality.image_id, event)}
               onDoubleClick={() => onOpen(quality.image_id)}
               lazyPreview
