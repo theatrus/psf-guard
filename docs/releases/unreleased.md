@@ -6,6 +6,10 @@
 
 ## Changes
 
+- PSF Studio turns a picture by 90° without cropping it. Click **Turn 90°
+  left** or **Turn 90° right** in the top bar; click twice for 180°.
+  Exports show the turned picture, and Undo turns it back. See
+  [Turn a picture by 90°](../../studio/README.md#turn-a-picture-by-90).
 - PSF Studio opens a comet picture from files. Open each channel's stack
   made on the stars with its stack made on the comet, or add a comet stack
   from PixInsight's CometAlignment with **Add comet stack from a file…**.

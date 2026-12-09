@@ -528,6 +528,10 @@ again with the same settings does not start GraXpert.
 
 ## Crop and rotate a picture
 
+To turn the picture a quarter turn or upside down without cropping it,
+see [Turn a picture by 90°](#turn-a-picture-by-90). To crop it or rotate it
+by any other angle, use the Crop tool.
+
 The Crop tool shows the whole picture with a frame over it. The picture is
 cropped only when you commit the frame.
 
@@ -600,6 +604,31 @@ What a rotated crop limits:
 - The picture's preview on a PSF Guard server shows the largest upright
   part of the rotated crop, not rotated. The histogram and the stretches
   that Seiza resolves from the picture are measured from that same part.
+
+### Turn a picture by 90°
+
+A stack opens the way its frames were captured, so a picture can open on
+its side or upside down. To turn it, click **Turn 90° left** or **Turn 90°
+right** in the top bar, beside the zoom buttons. Click twice for 180°.
+
+Each click is one edit, which Undo takes back. The canvas and every export
+show the turned picture. The turn keeps the part of the picture the crop
+shows and resamples no pixel. Masks, heals and protected regions turn with
+the picture.
+
+A turn of 90° gives up one row or one column of pixels when the picture's
+width and height are not both even or both odd, so that each turned pixel
+is one pixel of the picture. A picture with the **Auto** crop has the row
+or column back when you turn it again, and is on **Auto** when it is
+upright. A picture set to **Whole** takes the **Auto** crop when you turn
+it.
+
+Under **Crop** in the Final picture's panel, **Auto** keeps the turn: on
+a turned picture it removes a crop you drew and leaves the picture turned.
+**Whole** shows every pixel of the picture, upright.
+
+While the Crop tool is in hand, the same buttons turn the frame being set,
+and the turn is written when you commit the crop.
 
 ## Add a layer from an image file
 
@@ -992,7 +1021,8 @@ canvas uses sRGB, as on Windows.
 `studio_crop` drives the Crop tool: it takes the tool in hand, sets the
 ratio, the guides, the angle and the frame, drags a handle, commits or
 cancels, and can send a drag of the pointer or a press of Return or Escape
-to the window.
+to the window. Its `turn` turns the picture 90° left, 90° right or 180°
+with no tool in hand.
 
 The server's tools open a window on a copy of a document (`studio_open`),
 read what it shows (`studio_state`, whose `tree` lists every row in the
