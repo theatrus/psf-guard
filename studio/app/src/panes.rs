@@ -463,7 +463,7 @@ impl Studio {
     pub(super) fn select(&mut self, row: Row) {
         // A stack's facts are read from the picture's sources folder when
         // its row is selected, so they are the folder's as it is now.
-        if matches!(row, Row::InputStack(_)) {
+        if matches!(row, Row::InputStack(_) | Row::Input(_)) {
             self.read_stack_facts();
         }
         // Pixel math being typed for another row is not applied: it ends
@@ -1299,6 +1299,14 @@ impl Studio {
             SliderId::BrushOpacity => {
                 // Down to 1%: at none, a stroke would paint nothing.
                 self.brush_opacity = position.clamp(0.01, 1.0);
+            }
+            SliderId::SaturationLevel => {
+                let range = self.slider_ranges.borrow().get(&slider).copied();
+                if let (Some(channel), Some(range)) = (self.selected.input(), range) {
+                    let channel = channel.to_string();
+                    let level = range.low + (range.high - range.low) * f64::from(position);
+                    self.set_saturation(&channel, Some(level));
+                }
             }
             SliderId::CropAngle => {
                 // From 45 degrees one way to 45 the other.

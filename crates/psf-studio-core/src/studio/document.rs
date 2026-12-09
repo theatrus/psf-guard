@@ -221,6 +221,25 @@ pub struct SharedMask {
     /// The group whose palette made the mask, when it was a group's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part: Option<Uuid>,
+    /// For the mask of the stars whose cores saturated in one input's
+    /// stack, which continuum subtraction leaves out: the input, and the
+    /// stars the last run measured. The touch-ups add stars and take them
+    /// away, and the run reads them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saturated_stars: Option<SaturatedStarsMask>,
+}
+
+/// The stars of one input's stack whose cores saturated, as a mask
+/// ([`SharedMask::saturated_stars`]). A run that subtracts continuum
+/// measures them again from the stack ([`crate::saturated_stars`]), so the
+/// stars here show what it measured; the mask's touch-ups are what a person
+/// changed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SaturatedStarsMask {
+    /// The input whose stack the stars are of, by PSF Guard's role name.
+    pub input: String,
+    /// A disc for each star, as an adding stroke.
+    pub stars: Vec<Stroke>,
 }
 
 impl SharedMask {
@@ -237,7 +256,34 @@ impl SharedMask {
             touch_ups: Vec::new(),
             slots: Vec::new(),
             part: None,
+            saturated_stars: None,
         }
+    }
+
+    /// The mask of the stars of `input`'s stack whose cores saturated:
+    /// none but `stars` and what a person paints over them.
+    pub fn of_saturated_stars(input: &str, stars: Vec<Stroke>) -> Self {
+        Self {
+            name: format!("Saturated stars of {}", super::channel_label(input)),
+            expression: Some("0".to_string()),
+            shape: MaskShape::Value,
+            smoothing: 0.0,
+            saturated_stars: Some(SaturatedStarsMask {
+                input: input.to_string(),
+                stars,
+            }),
+            ..Self::new(Vec::new())
+        }
+    }
+
+    /// The strokes painted into the mask, in order: the stars a run
+    /// measured as saturated, for a mask of saturated stars, then the
+    /// touch-ups.
+    pub fn strokes(&self) -> impl Iterator<Item = &Stroke> {
+        self.saturated_stars
+            .iter()
+            .flat_map(|of| of.stars.iter())
+            .chain(&self.touch_ups)
     }
 
     /// The most inputs a mask written as pixel math reads: as many as
@@ -1113,6 +1159,51 @@ impl Document {
         &self.masks
     }
 
+    /// What a person painted over the stars measured as saturated, by
+    /// input: the touch-ups of each mask of saturated stars
+    /// ([`SharedMask::saturated_stars`]). Continuum subtraction reads them
+    /// with the stars it measures.
+    pub fn saturated_star_touch_ups(&self) -> BTreeMap<String, Vec<Stroke>> {
+        self.masks
+            .iter()
+            .filter_map(|mask| {
+                let of = mask.saturated_stars.as_ref()?;
+                (!mask.touch_ups.is_empty()).then(|| (of.input.clone(), mask.touch_ups.clone()))
+            })
+            .collect()
+    }
+
+    /// Shows the stars a run measured as saturated, by input, each input's
+    /// as its mask of saturated stars: a new mask for an input with none,
+    /// unless the run found none in it, and new stars for one that has
+    /// one, which keeps its touch-ups. Returns whether anything changed.
+    pub fn show_saturated_stars(&mut self, measured: &BTreeMap<String, Vec<Stroke>>) -> bool {
+        let mut changed = false;
+        for (input, stars) in measured {
+            let known = self.masks.iter_mut().find(|mask| {
+                mask.saturated_stars
+                    .as_ref()
+                    .is_some_and(|of| &of.input == input)
+            });
+            match known {
+                Some(mask) => {
+                    let of = mask.saturated_stars.as_mut().expect("found by it");
+                    if &of.stars != stars {
+                        of.stars = stars.clone();
+                        changed = true;
+                    }
+                }
+                None if stars.is_empty() => {}
+                None => {
+                    self.masks
+                        .push(SharedMask::of_saturated_stars(input, stars.clone()));
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+
     /// One shared mask.
     pub fn mask(&self, id: Uuid) -> Option<&SharedMask> {
         self.masks.iter().find(|mask| mask.id == id)
@@ -1508,6 +1599,17 @@ impl Document {
                     None => false,
                 }
             });
+        }
+        // A mask of saturated stars is the set's under the name the set
+        // reads its stack by, and no set's when the stack is not in it.
+        for mask in &mut set.masks {
+            let Some(of) = mask.saturated_stars.as_mut() else {
+                continue;
+            };
+            match super::band_in_set(&of.input, number, own) {
+                Some(input) => of.input = input,
+                None => mask.saturated_stars = None,
+            }
         }
         set
     }

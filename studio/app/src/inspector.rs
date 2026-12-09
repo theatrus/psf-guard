@@ -1414,6 +1414,18 @@ impl Studio {
         let written = mask.expression.is_some();
         let reach = mask.reach;
         let touch_ups = mask.touch_ups.len();
+        // A mask of saturated stars is measured by each run, not computed
+        // from inputs.
+        let measured = mask
+            .saturated_stars
+            .as_ref()
+            .map(|of| (of.stars.len(), self.document.input_label(&of.input)));
+        let numbered = |at: usize, heading: &str| {
+            format!(
+                "{} · {heading}",
+                if measured.is_some() { at - 1 } else { at }
+            )
+        };
         let smoothing = mask.smoothing;
         let removes = self.brush_removes;
         let set_shape = move |this: &mut Self, shape| {
@@ -1448,7 +1460,18 @@ impl Studio {
             .children(Self::help(
                 "The Selected row and final picture layout shows the mask and the final picture side by side.",
             ))
+            .when_some(measured.clone(), |pane, (count, label)| {
+                pane.child(Self::heading("1 · Measured"))
+                    .child(Self::field(
+                        "Stars",
+                        div().text_xs().child(super::panes::counted(count, "star")),
+                    ))
+                    .children(Self::help(format!(
+                        "Each run measures the stars that saturated in the {label} stack and covers each with a disc. Continuum subtraction leaves out the stars under this mask when it fits how much of each stack lies under a line. Paint with Adds to leave out more stars, or with Removes to keep a star in the fit; the next run keeps your strokes."
+                    )))
+            })
             // 1. What the mask is computed from.
+            .when(measured.is_none(), |pane| pane
             .child(Self::heading("1 · Computed from"))
             .child(Self::field("Pixel math", self.mask_math_field(id, cx)))
             .child(Self::field("Inputs", wrap().children(inputs)))
@@ -1489,9 +1512,9 @@ impl Studio {
             ))
             .children(Self::help(
                 "Reach below 1 extends the mask into faint signal; above 1 limits it to strong signal. Smoothing blurs the mask so that noise in the inputs does not show as speckle in the layers behind it; at 0 the mask is not blurred.",
-            ))
+            )))
             // 3. Strokes painted over the computed mask.
-            .child(Self::heading("3 · Touch up by hand"))
+            .child(Self::heading(numbered(3, "Touch up by hand")))
             .child(Self::field(
                 "Painted",
                 div().text_xs().child(if touch_ups == 0 {
@@ -1524,7 +1547,7 @@ impl Studio {
                 "Choose the mask brush in the tool strip and paint on the picture. Adds sets the mask to white under a stroke, so layers behind the mask show there. Removes sets it to black. The strokes apply after Reach and Smoothing.",
             ))
             // 4. Which layers the mask limits.
-            .child(Self::heading("4 · Used by"))
+            .child(Self::heading(numbered(4, "Used by")))
             .child(div().text_xs().child(if users.is_empty() {
                 "No layer yet. Select a layer and choose this mask under Mask, Computed from inputs.".to_string()
             } else {

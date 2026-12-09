@@ -643,7 +643,7 @@ fn prepare_here(
 /// comet are masked where they hold pieces of the comet: along the paths
 /// its nucleus drew across the stacks made on the stars, and around the
 /// nucleus. A picture with no comet is left as it is.
-fn fit_comet(picture: &mut psf_studio_core::studio::Document, store: &Path) {
+pub(super) fn fit_comet(picture: &mut psf_studio_core::studio::Document, store: &Path) {
     if picture.comet_set.is_none() {
         return;
     }

@@ -3297,12 +3297,13 @@ fn scene_sampled_at(
             *slot = read_band!(input);
             found += usize::from(slot.is_some());
         }
-        // The touch-ups: strokes that add to the mask, and strokes that
-        // take away from it, each as a mask of its own.
+        // The touch-ups, and the stars measured as saturated for a mask of
+        // them: strokes that add to the mask, and strokes that take away
+        // from it, each as a mask of its own.
         let strokes = |mode: StrokeMode| -> Vec<MaskPart> {
             shared
-                .map_or(&[][..], |shared| shared.touch_ups.as_slice())
-                .iter()
+                .into_iter()
+                .flat_map(|shared| shared.strokes())
                 .filter(|stroke| stroke.mode == mode)
                 .flat_map(segments)
                 .map(|segment| {

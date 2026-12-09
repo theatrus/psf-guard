@@ -343,6 +343,7 @@ where
         ran
     };
     let programs = input_programs(&ran);
+    let touch_ups = document.saturated_star_touch_ups();
     // The store's key changes when any channel's stack is rebuilt, with the
     // Linear steps that ran and their settings, with continuum
     // subtraction (its settings, and which stacks had a clipping map), with
@@ -357,6 +358,7 @@ where
             (
                 &continuum.config,
                 continuum.clipping.keys().copied().collect::<Vec<_>>(),
+                &touch_ups,
             )
         }),
     )?;
@@ -459,6 +461,10 @@ where
             })
             .collect::<serde_json::Map<_, _>>(),
         "program": programs,
+        // The stars measured as saturated in each stack continuum
+        // subtraction read without a clipping map, by input, so PSF Studio
+        // can show them as a mask ([`read_saturated_stars`]).
+        "saturated_stars": registered.saturated,
     });
     let mut prepared_record = prepared_record;
     if continuum.is_none() {
@@ -625,9 +631,23 @@ where
             }
         }
     }
-    let continuum = emission
-        .clone()
-        .map(|config| ChannelContinuum { config, clipping });
+    // A stack without a clipping map, whose saturation level no person
+    // gave, saturates where its file says.
+    let emission = emission.map(|config| {
+        let (config, declared) = with_declared_saturation(&config, stacks);
+        for (role, level, from) in declared {
+            report(&format!(
+                "  {} saturates at {level} ({from}): the continuum fit leaves out stars near it",
+                role.label()
+            ));
+        }
+        config
+    });
+    let continuum = emission.clone().map(|config| ChannelContinuum {
+        config,
+        clipping,
+        touch_ups: document.saturated_star_touch_ups(),
+    });
     let program = LinearProgram {
         tools,
         sources: stacks
@@ -721,6 +741,13 @@ where
     for (role, tool) in &prepared.tools {
         report(&format!("  {role:?} tools: {tool}"));
     }
+    for (channel, stars) in &prepared.saturated {
+        report(&format!(
+            "  {}: {} saturated star(s) measured; the continuum fit leaves them out",
+            crate::studio::channel_label(channel),
+            stars.len()
+        ));
+    }
     for (role, words) in &prepared.continuum {
         report(&format!("  {} continuum: {words}", role.label()));
     }
@@ -734,6 +761,19 @@ where
                 registration.drift_pixels,
                 registration.matched_stars
             )),
+        }
+        if let Some(comet) = &placement.comet {
+            report(&format!(
+                "  {:?} comet placed by the stack made on the stars; nucleus at ({:.1}, {:.1}){}",
+                placement.role,
+                comet.nucleus.0,
+                comet.nucleus.1,
+                if comet.measured {
+                    ", found in the stack's pixels"
+                } else {
+                    ""
+                }
+            ));
         }
     }
     for (role, fit) in &prepared.backgrounds {
@@ -836,15 +876,25 @@ pub fn step_masks(document: &Document) -> BTreeMap<uuid::Uuid, crate::channels::
         .collect()
 }
 
+/// What continuum subtraction puts in a store's key: its settings, the
+/// stacks with a clipping map, and what a person painted over the stars
+/// measured as saturated in the others, by input.
+type ContinuumKey<'a> = (
+    &'a EmissionProcessing,
+    Vec<StackColorRole>,
+    &'a BTreeMap<String, Vec<crate::studio::Stroke>>,
+);
+
 /// The part of a store's key that is known before color calibration runs:
 /// each stack's key, the Linear steps that run with their settings, and
-/// continuum subtraction with the stacks that have a clipping map.
+/// continuum subtraction with the stacks that have a clipping map and what
+/// a person painted over the stars measured as saturated in the others.
 fn key_before_calibration(
     stacks: &[PrepareStack],
     stars: &[PrepareStack],
     comet_set: Option<u32>,
     programs: &serde_json::Map<String, serde_json::Value>,
-    continuum: Option<(&EmissionProcessing, Vec<StackColorRole>)>,
+    continuum: Option<ContinuumKey<'_>>,
 ) -> Result<String> {
     let mut key = stacks
         .iter()
@@ -866,14 +916,18 @@ fn key_before_calibration(
         short_digest(&serde_json::to_string(programs)?)
     );
     Ok(match continuum {
-        Some((config, clipping)) => format!(
-            "{key}|continuum:{}:{}",
+        // A stack without a clipping map has its saturated stars
+        // measured, and what a person painted over them counts.
+        Some((config, clipping, touch_ups)) => format!(
+            "{key}|continuum:{}:{}|{}:{}",
             serde_json::to_string(config).unwrap_or_default(),
             clipping
                 .iter()
                 .map(|role| role.label())
                 .collect::<Vec<_>>()
-                .join(",")
+                .join(","),
+            crate::saturated_stars::MEASUREMENT,
+            short_digest(&serde_json::to_string(touch_ups)?)
         ),
         None => key,
     })
@@ -1174,6 +1228,7 @@ pub fn planned_key(stacks: &[PrepareStack], document: &Document, tools: bool) ->
     };
     let (emission, input_stretches) =
         continuum_and_stretches(&document.for_stack_set(1, &first.own))?;
+    let emission = emission.map(|config| with_declared_saturation(&config, &first.stacks).0);
     let mut ran = document.clone();
     for set in &sets {
         let roles: Vec<StackColorRole> = set.stacks.iter().map(|stack| stack.role).collect();
@@ -1200,12 +1255,15 @@ pub fn planned_key(stacks: &[PrepareStack], document: &Document, tools: bool) ->
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
+    let touch_ups = document.saturated_star_touch_ups();
     let key = key_before_calibration(
         stacks,
         &stars,
         document.comet_set,
         &input_programs(&ran),
-        emission.as_ref().map(|config| (config, clipping)),
+        emission
+            .as_ref()
+            .map(|config| (config, clipping, &touch_ups)),
     )?;
     Ok(format!(
         "{key}{}|stretches:{}",
@@ -1257,6 +1315,25 @@ pub fn read_prepared_record(store: &Path) -> Option<serde_json::Value> {
     Some(record)
 }
 
+/// The stars the run that prepared the store at `store` measured as
+/// saturated, by input, as the strokes of each input's mask of saturated
+/// stars ([`crate::studio::Document::show_saturated_stars`]). Empty when
+/// the run measured none.
+pub fn read_saturated_stars(store: &Path) -> BTreeMap<String, Vec<crate::studio::Stroke>> {
+    read_prepared_record(store)
+        .and_then(|record| record.get("saturated_stars").cloned())
+        .and_then(|stars| {
+            serde_json::from_value::<BTreeMap<String, Vec<crate::saturated_stars::SaturatedStar>>>(
+                stars,
+            )
+            .ok()
+        })
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(input, stars)| (input, stars.iter().map(|star| star.stroke()).collect()))
+        .collect()
+}
+
 /// Whether `record`, as read from beside the store at `store`, is that
 /// store's record: its key is the store's, or it has none, as records had
 /// before they carried one.
@@ -1270,7 +1347,7 @@ pub fn record_is_of_store(record: &serde_json::Value, store: &Path) -> bool {
 }
 
 /// The first 16 bytes of the SHA-256 of `text`, in hex.
-fn short_digest(text: &str) -> String {
+pub(crate) fn short_digest(text: &str) -> String {
     use sha2::{Digest, Sha256};
     Sha256::digest(text.as_bytes())
         .iter()
@@ -1333,6 +1410,62 @@ pub fn clipping_map_usable(path: &Path) -> std::result::Result<bool, String> {
         ));
     }
     Ok(true)
+}
+
+/// Where the samples of the stack file at `path` saturate, as the file
+/// says, on the scale PSF Studio reads them on, with what the level came
+/// from: the file's SATURATE or SATLEVEL header, or else the top of the
+/// range its samples are declared to span, read by Seiza's
+/// [`seiza_stacking::saturation_level`] for an integer file and by
+/// [`crate::image_io::declared_full_scale`] for a file that declares its
+/// range, such as a WBPP master's 0 to 1. `None` for a float file that
+/// declares neither, as many stackers write: a person gives its level.
+pub fn stack_saturation_level(path: &Path) -> Option<(f64, &'static str)> {
+    use seiza_stacking::SaturationSource;
+    let header = seiza_image_io::read_header(path).ok()?;
+    match seiza_stacking::saturation_level(&header.cards) {
+        Some(level) => Some((
+            f64::from(level.level),
+            match level.source {
+                SaturationSource::Saturate | SaturationSource::Satlevel => {
+                    "the file's saturation header"
+                }
+                SaturationSource::Encoding => "the file's full scale",
+            },
+        )),
+        None => {
+            crate::image_io::declared_full_scale(path).map(|level| (level, "the file's full scale"))
+        }
+    }
+}
+
+/// `config` with a saturation level for each of `stacks` that has no usable
+/// clipping map and whose level no person gave: the level its file declares
+/// ([`stack_saturation_level`]). Continuum subtraction fits only inputs it
+/// knows the saturation of. With each level added and what it came from.
+///
+/// [`prepare_store`] and [`planned_key`] both fill the levels with this,
+/// so a store's key is the one planned for it.
+fn with_declared_saturation(
+    config: &EmissionProcessing,
+    stacks: &[&PrepareStack],
+) -> (EmissionProcessing, Vec<(StackColorRole, f64, &'static str)>) {
+    let mut config = config.clone();
+    let mut declared = Vec::new();
+    for stack in stacks {
+        let mapped = stack
+            .clipping
+            .as_deref()
+            .is_some_and(|path| clipping_map_usable(path) == Ok(true));
+        if mapped || config.saturation.contains_key(&stack.role) {
+            continue;
+        }
+        if let Some((level, from)) = stack_saturation_level(&stack.path) {
+            config.saturation.insert(stack.role, level);
+            declared.push((stack.role, level, from));
+        }
+    }
+    (config, declared)
 }
 
 /// A stack's clipping map: `Ok(None)` when there is none at `path`, and an
@@ -1544,6 +1677,10 @@ pub fn write_file_sources(
             if stack.stars {
                 record["stars"] = serde_json::Value::Bool(true);
             }
+            // Only a stack made on a comet says so.
+            if stack.comet {
+                record["comet"] = serde_json::Value::Bool(true);
+            }
             Ok(record)
         })
         .collect::<Result<Vec<_>>>()?;
@@ -1577,6 +1714,19 @@ pub struct StackFile {
     /// Whether the file holds the stars of its channel's stack alone
     /// ([`PrepareStack::stars`]).
     pub stars: bool,
+    /// Whether the file is its channel's stack made on a comet: the
+    /// picture's second set of stacks, placed by the channel's stack made
+    /// on the stars ([`Document::follow_comet`]).
+    pub comet: bool,
+}
+
+/// The stack files a person marked as other than a channel's stack, beyond
+/// what the files' names and headers say: stars removed in another program
+/// ([`StackFile::stars`]) and stacks made on a comet ([`StackFile::comet`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FileMarks {
+    pub stars: Vec<PathBuf>,
+    pub comets: Vec<PathBuf>,
 }
 
 /// The one-shot-color stack file a channel stack was split from, as a
@@ -1625,6 +1775,7 @@ impl StackFile {
             path,
             osc: None,
             stars: false,
+            comet: false,
         })
     }
 
@@ -1775,6 +1926,7 @@ pub fn osc_stack_files(path: &Path, split: &OscSplit, folder: &Path) -> Result<V
                     split: split.clone(),
                 }),
                 stars: false,
+                comet: false,
             })
         })
         .collect::<Result<_>>()?;
@@ -1827,6 +1979,12 @@ pub struct StackFacts {
     pub file: Option<PathBuf>,
     /// The one-shot-color stack the channel was split from, with how.
     pub osc: Option<OscOrigin>,
+    /// Whether the stack has a clipping map, which records where it
+    /// saturated pixel by pixel.
+    pub clipping_map: bool,
+    /// Where the stack saturates as its file says, with what that came
+    /// from ([`stack_saturation_level`]), when it does.
+    pub saturation: Option<(f64, &'static str)>,
 }
 
 /// What a picture's sources folder records about each input's stack, in
@@ -1844,7 +2002,31 @@ pub fn stack_facts(folder: &Path) -> Vec<StackFacts> {
         .iter()
         .filter_map(|record| {
             let text = |key: &str| record[key].as_str().map(str::to_string);
+            // The stack's own file and its clipping map, read in place or
+            // downloaded.
+            let listed = serde_json::from_value::<StackColorRole>(record["role"].clone())
+                .ok()
+                .zip(record["job_id"].as_str())
+                .map(|(role, job)| {
+                    listed_stack(
+                        folder,
+                        role,
+                        job,
+                        record["group_index"].as_u64().unwrap_or(0),
+                        record["artifact_revision"].as_str().unwrap_or_default(),
+                    )
+                });
+            let clipping_map = listed.as_ref().is_some_and(|stack| {
+                stack
+                    .clipping
+                    .as_deref()
+                    .is_some_and(|path| clipping_map_usable(path) == Ok(true))
+            });
             Some(StackFacts {
+                clipping_map,
+                saturation: listed
+                    .as_ref()
+                    .and_then(|stack| stack_saturation_level(&stack.path)),
                 channel: text("role")?,
                 label: text("label"),
                 filter: text("filter_name"),
@@ -1886,11 +2068,11 @@ pub fn picture_files(folder: &Path) -> Option<Vec<PathBuf>> {
     (!files.is_empty()).then_some(files)
 }
 
-/// The files of the stars a picture's sources folder lists as stars in a
-/// file of their own ([`PrepareStack::stars`]), each once: the files of
-/// [`picture_files`] that hold stars rather than stacks. Empty for a
-/// picture with none, and for a picture from a server.
-pub fn picture_stars_files(folder: &Path) -> Vec<PathBuf> {
+/// The files a picture's sources folder marks ([`FileMarks`]), each once:
+/// the files of [`picture_files`] that hold stars rather than stacks, and
+/// those that are stacks made on a comet. Empty for a picture with none,
+/// and for a picture from a server.
+pub fn picture_marks(folder: &Path) -> FileMarks {
     let read = |name: &str| std::fs::read_to_string(folder.join(name)).ok();
     let records: Vec<serde_json::Value> = read(SOURCES_FILE)
         .and_then(|text| serde_json::from_str(&text).ok())
@@ -1898,21 +2080,36 @@ pub fn picture_stars_files(folder: &Path) -> Vec<PathBuf> {
     let paths: BTreeMap<String, PathBuf> = read(PATHS_FILE)
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default();
-    let mut files: Vec<PathBuf> = Vec::new();
-    for record in records.iter().filter(|record| record["stars"] == true) {
-        let file = match serde_json::from_value::<OscOrigin>(record["osc"].clone()) {
-            Ok(origin) => Some(origin.file),
-            Err(_) => record["job_id"]
-                .as_str()
-                .and_then(|job| paths.get(job).cloned()),
-        };
-        if let Some(file) = file
-            && !files.contains(&file)
-        {
-            files.push(file);
+    let marked = |key: &str| {
+        let mut files: Vec<PathBuf> = Vec::new();
+        for record in records.iter().filter(|record| record[key] == true) {
+            let file = match serde_json::from_value::<OscOrigin>(record["osc"].clone()) {
+                Ok(origin) => Some(origin.file),
+                Err(_) => record["job_id"]
+                    .as_str()
+                    .and_then(|job| paths.get(job).cloned()),
+            };
+            if let Some(file) = file
+                && !files.contains(&file)
+            {
+                files.push(file);
+            }
         }
+        files
+    };
+    FileMarks {
+        stars: marked("stars"),
+        comets: marked("comet"),
     }
-    files
+}
+
+/// Whether the stack file at `path` was made on a comet by PSF Guard or
+/// Seiza: its headers record where the comet lies
+/// ([`crate::stacked_comet::STACKED_COMET_CARDS`]). A file that cannot be
+/// read is not.
+pub fn is_comet_stack_file(path: &Path) -> bool {
+    seiza_image_io::read_header(path)
+        .is_ok_and(|header| crate::stacked_comet::StackedComet::from_cards(&header.cards).is_some())
 }
 
 /// What a picture from stack files is called: what the first file shows,
@@ -2854,8 +3051,11 @@ mod tests {
             [false, true]
         );
         assert_eq!(
-            picture_stars_files(&sources),
-            std::slice::from_ref(&stars.path)
+            picture_marks(&sources),
+            FileMarks {
+                stars: vec![stars.path.clone()],
+                comets: Vec::new(),
+            }
         );
         assert_eq!(
             picture_files(&sources),
@@ -3092,6 +3292,410 @@ mod tests {
         let refused = clipping_map_usable(&map).unwrap_err();
         assert!(refused.contains("cut short"), "{refused}");
         assert_eq!(planned(Some(&map)), without);
+    }
+
+    /// A stack without a clipping map saturates where its file says: its
+    /// saturation header, else the top of its declared range. The level
+    /// joins the continuum subtraction's settings, and the planned key,
+    /// unless a person set one or the stack has a map. A float file that
+    /// declares neither gives none.
+    #[test]
+    fn a_stack_saturates_where_its_file_says() {
+        use seiza_fits::{HeaderValue, ImagePart, ImageSamples, WriteHeaderCard};
+        let folder = tempfile::tempdir().unwrap();
+        let path = |name: &str| folder.path().join(name);
+        let samples = vec![0.25_f32; 8 * 8];
+        let float_fits = |name: &str, cards: &[WriteHeaderCard]| {
+            seiza_fits::write_f32_image(
+                path(name),
+                8,
+                8,
+                seiza_fits::F32ImageData::Mono(&samples),
+                cards,
+            )
+            .unwrap();
+            path(name)
+        };
+        let plain = float_fits("plain.fits", &[]);
+        let declared = float_fits(
+            "declared.fits",
+            &[WriteHeaderCard::new(
+                "SATURATE",
+                HeaderValue::Float(50_000.0),
+            )],
+        );
+        let sixteen = path("sixteen.fits");
+        seiza_fits::write_images(
+            &sixteen,
+            &[ImagePart {
+                name: None,
+                width: 8,
+                height: 8,
+                samples: ImageSamples::U16 {
+                    samples: &[1000; 64],
+                    planes: 1,
+                },
+                headers: &[],
+            }],
+        )
+        .unwrap();
+        // A WBPP master: float samples declared to run from 0 to 1.
+        let master = path("master.xisf");
+        seiza_xisf::write_f32_image_with_options(
+            &master,
+            8,
+            8,
+            seiza_fits::F32ImageData::Mono(&samples),
+            &[],
+            &seiza_xisf::WriteOptions {
+                bounds: Some((0.0, 1.0)),
+                ..seiza_xisf::WriteOptions::default()
+            },
+        )
+        .unwrap();
+        // Seiza's writer declares the samples' own range unless told.
+        let observed = path("observed.xisf");
+        seiza_xisf::write_f32_image(
+            &observed,
+            8,
+            8,
+            seiza_fits::F32ImageData::Mono(&samples),
+            &[],
+        )
+        .unwrap();
+
+        assert_eq!(stack_saturation_level(&plain), None);
+        assert_eq!(stack_saturation_level(&observed), None);
+        assert_eq!(
+            stack_saturation_level(&declared),
+            Some((50_000.0, "the file's saturation header"))
+        );
+        assert_eq!(
+            stack_saturation_level(&sixteen),
+            Some((65535.0, "the file's full scale"))
+        );
+        assert_eq!(
+            stack_saturation_level(&master),
+            Some((65535.0, "the file's full scale"))
+        );
+
+        // Ha's level comes from its file; OIII's a person set; red has a
+        // clipping map; green's file says nothing.
+        let stack = |role: StackColorRole, file: &Path| StackFile::new(role, file).unwrap().stack();
+        let map = path("red-clipped.fits");
+        seiza_fits::write_f32_image(&map, 8, 8, seiza_fits::F32ImageData::Mono(&[0.0; 64]), &[])
+            .unwrap();
+        let ha = stack(StackColorRole::Ha, &master);
+        let oiii = stack(StackColorRole::Oiii, &sixteen);
+        let red = PrepareStack {
+            clipping: Some(map),
+            ..stack(StackColorRole::Red, &sixteen)
+        };
+        let green = stack(StackColorRole::Green, &plain);
+        let mut config = EmissionProcessing::default();
+        config.saturation.insert(StackColorRole::Oiii, 30_000.0);
+        let (filled, added) = with_declared_saturation(&config, &[&ha, &oiii, &red, &green]);
+        assert_eq!(
+            added,
+            [(StackColorRole::Ha, 65535.0, "the file's full scale")]
+        );
+        assert_eq!(
+            filled.saturation,
+            BTreeMap::from([
+                (StackColorRole::Ha, 65535.0),
+                (StackColorRole::Oiii, 30_000.0)
+            ])
+        );
+
+        // The level is part of the store's key.
+        let document = crate::studio::document_from_color_setup(
+            "Lines",
+            &serde_json::json!({ "emission": {} }),
+            &["ha", "red"],
+        )
+        .unwrap();
+        let key = |ha: &Path| {
+            planned_key(
+                &[
+                    stack(StackColorRole::Ha, ha),
+                    stack(StackColorRole::Red, &plain),
+                ],
+                &document,
+                false,
+            )
+            .unwrap()
+        };
+        assert_ne!(key(&declared), key(&plain));
+    }
+
+    /// A 512 x 384 stack of `filter`: a field of 60 stars, scaled by
+    /// `stars` and each by its color, from 1 - `tint` / 2 to 1 + `tint` / 2,
+    /// over a sky, with `nebula` of glow in a disc, clipped at `clip` when
+    /// given, and the SATURATE header `saturate` when given.
+    fn write_line_field(
+        folder: &Path,
+        file: &str,
+        filter: &str,
+        (stars, tint): (f32, f32),
+        nebula: f32,
+        (clip, saturate): (Option<f32>, Option<f64>),
+    ) -> PathBuf {
+        let (width, height) = (512, 384);
+        let mut state = 11_u32;
+        let mut noise = move || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 8) as f32 / (1 << 24) as f32 - 0.5
+        };
+        // The same field in every stack: its own sequence of positions.
+        let mut place = 5_u32;
+        let mut uniform = move || {
+            place = place.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (place >> 8) as f32 / (1 << 24) as f32
+        };
+        let field: Vec<(f32, f32, f32)> = (0..60)
+            .map(|_| {
+                let (x, y, peak) = (
+                    24.0 + 464.0 * uniform(),
+                    24.0 + 336.0 * uniform(),
+                    0.05 + 0.4 * uniform(),
+                );
+                (x, y, peak * (1.0 + tint * (uniform() - 0.5)))
+            })
+            .collect();
+        let pixels: Vec<f32> = (0..width * height)
+            .map(|at| {
+                let (x, y) = ((at % width) as f32, (at / width) as f32);
+                let star: f32 = field
+                    .iter()
+                    .map(|(cx, cy, peak)| {
+                        peak * (-((x - cx).powi(2) + (y - cy).powi(2)) / 4.5).exp()
+                    })
+                    .sum();
+                let glow = nebula * (-((x - 256.0).powi(2) + (y - 192.0).powi(2)) / 7200.0).exp();
+                let value = 0.02 + 0.0005 * noise() + stars * star + glow;
+                clip.map_or(value, |clip| value.min(clip))
+            })
+            .collect();
+        let path = folder.join(file);
+        seiza_xisf::write_f32_image(
+            &path,
+            width,
+            height,
+            seiza_fits::F32ImageData::Mono(&pixels),
+            &std::iter::once(WriteHeaderCard::new(
+                "FILTER",
+                HeaderValue::String(filter.into()),
+            ))
+            .chain(
+                saturate.map(|level| WriteHeaderCard::new("SATURATE", HeaderValue::Float(level))),
+            )
+            .collect::<Vec<_>>(),
+        )
+        .expect("the stack is written");
+        path
+    }
+
+    /// Stacks with a saturation level and no clipping map, as files from
+    /// another stacker are, have their continuum subtracted: the fit finds
+    /// the quarter of R's light that lies under Ha.
+    #[test]
+    fn a_line_with_saturation_levels_alone_has_its_continuum_subtracted() {
+        let folder = tempfile::tempdir().unwrap();
+        let ha = write_line_field(
+            folder.path(),
+            "Field_Ha.xisf",
+            "Ha",
+            (0.25, 0.2),
+            0.05,
+            (None, Some(10.0)),
+        );
+        let red = write_line_field(
+            folder.path(),
+            "Field_R.xisf",
+            "R",
+            (1.0, 0.0),
+            0.0,
+            (None, Some(10.0)),
+        );
+        let stacks: Vec<PrepareStack> = [&ha, &red]
+            .iter()
+            .map(|path| {
+                StackFile::new(channel_of_file(path).unwrap(), path)
+                    .unwrap()
+                    .stack()
+            })
+            .collect();
+        let document = crate::studio::document_from_color_setup(
+            "Field",
+            &serde_json::json!({ "emission": {} }),
+            &["ha", "red"],
+        )
+        .unwrap();
+        let output = folder.path().join("picture.pgtiles");
+        let lines = Mutex::new(Vec::new());
+        prepare_store(Prepare {
+            stacks: &stacks,
+            document: &document,
+            tools: None::<&NoTools>,
+            folder: &output.with_extension("sources"),
+            output: &output,
+            calibrate: &|_| Calibration::NotAsked,
+            report: &|line| lines.lock().unwrap().push(line.to_string()),
+            progress: &|_, _, _| {},
+            stopped: &|| false,
+        })
+        .unwrap();
+        let lines = lines.into_inner().unwrap();
+        let continuum = lines
+            .iter()
+            .find(|line| line.contains("continuum:"))
+            .unwrap_or_else(|| panic!("no continuum line in {lines:#?}"));
+        assert!(continuum.contains("subtracted"), "{continuum}");
+        let weight: f64 = continuum
+            .rsplit("weights ")
+            .next()
+            .and_then(|weights| weights.trim().parse().ok())
+            .unwrap_or_else(|| panic!("no weight in {continuum}"));
+        assert!((weight - 0.25).abs() < 0.03, "{continuum}");
+        assert!(
+            lines.iter().any(|line| line.contains("saturates at 10")),
+            "{lines:#?}"
+        );
+    }
+
+    /// Prepares a picture of Ha and R line fields, with continuum
+    /// subtraction on, and returns what the run reported.
+    fn prepare_line_fields(
+        folder: &Path,
+        red_clip: Option<f32>,
+        document: impl FnOnce(&mut Document),
+    ) -> (Vec<String>, PathBuf) {
+        let ha = write_line_field(
+            folder,
+            "Field_Ha.xisf",
+            "Ha",
+            (0.25, 0.2),
+            0.05,
+            (None, None),
+        );
+        let red = write_line_field(
+            folder,
+            "Field_R.xisf",
+            "R",
+            (1.0, 0.0),
+            0.0,
+            (red_clip, None),
+        );
+        let stacks: Vec<PrepareStack> = [&ha, &red]
+            .iter()
+            .map(|path| {
+                StackFile::new(channel_of_file(path).unwrap(), path)
+                    .unwrap()
+                    .stack()
+            })
+            .collect();
+        let mut picture = crate::studio::document_from_color_setup(
+            "Field",
+            &serde_json::json!({ "emission": {} }),
+            &["ha", "red"],
+        )
+        .unwrap();
+        document(&mut picture);
+        let output = folder.join("picture.pgtiles");
+        let lines = Mutex::new(Vec::new());
+        prepare_store(Prepare {
+            stacks: &stacks,
+            document: &picture,
+            tools: None::<&NoTools>,
+            folder: &output.with_extension("sources"),
+            output: &output,
+            calibrate: &|_| Calibration::NotAsked,
+            report: &|line| lines.lock().unwrap().push(line.to_string()),
+            progress: &|_, _, _| {},
+            stopped: &|| false,
+        })
+        .unwrap();
+        (lines.into_inner().unwrap(), output)
+    }
+
+    /// A stack with no clipping map and no saturation level has its
+    /// saturated stars measured from its pixels: the continuum fit leaves
+    /// them out, and the run records them for PSF Studio to show.
+    #[test]
+    fn saturated_stars_are_measured_where_nothing_says_where_a_stack_clipped() {
+        let folder = tempfile::tempdir().unwrap();
+        let (lines, output) = prepare_line_fields(folder.path(), Some(0.4), |_| {});
+        let continuum = lines
+            .iter()
+            .find(|line| line.contains("continuum:"))
+            .unwrap_or_else(|| panic!("no continuum line in {lines:#?}"));
+        assert!(continuum.contains("subtracted"), "{continuum}");
+        let weight: f64 = continuum
+            .rsplit("weights ")
+            .next()
+            .and_then(|weights| weights.trim().parse().ok())
+            .unwrap_or_else(|| panic!("no weight in {continuum}"));
+        assert!((weight - 0.25).abs() < 0.03, "{continuum}");
+        let measured = read_saturated_stars(&output);
+        let red = measured
+            .iter()
+            .find(|(input, _)| input.as_str() != "ha")
+            .map(|(_, stars)| stars.len())
+            .unwrap_or_else(|| panic!("no red stars in {measured:?}"));
+        assert!(red > 0, "{measured:?}");
+        assert!(
+            measured.get("ha").is_none_or(Vec::is_empty),
+            "Ha did not clip: {measured:?}"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("saturated star(s) measured")),
+            "{lines:#?}"
+        );
+    }
+
+    /// What a person paints over the measured stars is part of the store's
+    /// key, so painting runs continuum subtraction again.
+    #[test]
+    fn painting_over_saturated_stars_changes_the_planned_key() {
+        let folder = tempfile::tempdir().unwrap();
+        let ha = write_line_field(
+            folder.path(),
+            "Field_Ha.xisf",
+            "Ha",
+            (0.25, 0.2),
+            0.05,
+            (None, None),
+        );
+        let stacks = vec![StackFile::new(channel_of_file(&ha).unwrap(), &ha)
+            .unwrap()
+            .stack()];
+        let mut document = crate::studio::document_from_color_setup(
+            "Field",
+            &serde_json::json!({ "emission": {} }),
+            &["ha", "red"],
+        )
+        .unwrap();
+        let before = planned_key(&stacks, &document, false).unwrap();
+        let star = crate::saturated_stars::SaturatedStar {
+            x: 10.0,
+            y: 10.0,
+            radius: 12.0,
+        };
+        let mut measured = BTreeMap::new();
+        measured.insert("ha".to_string(), vec![star.stroke()]);
+        assert!(document.show_saturated_stars(&measured));
+        // The measured stars alone do not change it: the run measures them.
+        assert_eq!(planned_key(&stacks, &document, false).unwrap(), before);
+        let mask = document
+            .masks()
+            .iter()
+            .find(|mask| mask.saturated_stars.is_some())
+            .unwrap()
+            .id;
+        assert!(document.touch_up_mask(mask, star.stroke()));
+        assert_ne!(planned_key(&stacks, &document, false).unwrap(), before);
     }
 
     use crate::channels::{ChainResult, ChainRun, LinearProgram, LinearStep};
@@ -4720,6 +5324,7 @@ mod tests {
             label: "M42".to_string(),
             osc: None,
             stars: false,
+            comet: false,
         };
         let folder = tempfile::tempdir().unwrap();
         let sources = folder.path().join("sources");

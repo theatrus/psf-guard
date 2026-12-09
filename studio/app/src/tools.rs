@@ -294,10 +294,19 @@ impl Studio {
             })
             .collect::<serde_json::Map<_, _>>();
         chains.insert("format".to_string(), 2.into());
+        // What a person painted over the stars measured as saturated
+        // changes the continuum fit as its settings do. A picture without
+        // any touch-ups compares as it did before they counted.
+        let touch_ups = self.document.saturated_star_touch_ups();
         chains.insert(
             "continuum".to_string(),
             self.continuum_step()
-                .map_or(serde_json::Value::Null, |(_, settings)| settings),
+                .map_or(serde_json::Value::Null, |(_, mut settings)| {
+                    if !touch_ups.is_empty() {
+                        settings["saturated_star_touch_ups"] = serde_json::json!(touch_ups);
+                    }
+                    settings
+                }),
         );
         chains.insert(
             CALIBRATION_KEY.to_string(),
@@ -345,6 +354,41 @@ impl Studio {
             }
             _ => {}
         }
+    }
+
+    /// The saturation level set for the input `channel` in the continuum
+    /// subtraction's settings, if any.
+    pub(super) fn saturation_set(&self, channel: &str) -> Option<f64> {
+        let (_, settings) = self.continuum_step()?;
+        settings["saturation"][channel].as_f64()
+    }
+
+    /// Sets the saturation level of the input `channel` for continuum
+    /// subtraction, or with `None` takes it from the stack's file again.
+    /// A level of zero or less is no level: every star would be left out.
+    /// It takes effect when the store is prepared again.
+    pub(super) fn set_saturation(&mut self, channel: &str, level: Option<f64>) {
+        let level = level.filter(|level| level.is_finite() && *level > 0.0);
+        let Some((id, settings)) = self.continuum_step() else {
+            return;
+        };
+        let mut settings =
+            crate::studio_model::filled_settings(flow_operations::EMISSION, &settings);
+        if !settings["saturation"].is_object() {
+            settings["saturation"] = serde_json::json!({});
+        }
+        let levels = settings["saturation"]
+            .as_object_mut()
+            .expect("an object of levels");
+        match level {
+            Some(level) => {
+                levels.insert(channel.to_string(), level.into());
+            }
+            None => {
+                levels.remove(channel);
+            }
+        }
+        self.document.set_step_settings(id, settings);
     }
 
     /// Records which tools the store the canvas draws was prepared with:
@@ -2053,8 +2097,20 @@ impl Studio {
         // The inputs the store brings, such as the stars a run took out,
         // are Studio's change, not an edit for Undo to take back.
         self.studio_change(Self::take_in_new_inputs);
+        self.studio_change(Self::take_in_saturated_stars);
         self.tools_are_prepared(ran);
         self.refresh_canvas();
+    }
+
+    /// Shows the stars the run that prepared the store measured as
+    /// saturated, each input's as its mask of saturated stars under Masks,
+    /// where a person can paint stars in or out of it.
+    pub(super) fn take_in_saturated_stars(&mut self) {
+        let Some(store) = self.tools.store.clone() else {
+            return;
+        };
+        let measured = psf_studio_core::prepare::read_saturated_stars(&store);
+        self.document.show_saturated_stars(&measured);
     }
 
     /// Gives the document the inputs the store has that it lacks; see

@@ -26,10 +26,12 @@ pub(super) struct ReadStackFacts {
     facts: Vec<psf_studio_core::prepare::StackFacts>,
 }
 
-/// Whether the stacks' facts are to be read now: a Stack row is selected,
-/// and `read` holds none for the picture whose store is `store`.
+/// Whether the stacks' facts are to be read now: an input or its Stack row
+/// is selected, and `read` holds none for the picture whose store is
+/// `store`.
 fn stack_facts_due(selected: &Row, read: Option<&ReadStackFacts>, store: Option<&Path>) -> bool {
-    matches!(selected, Row::InputStack(_)) && read.is_none_or(|read| read.store.as_deref() != store)
+    matches!(selected, Row::InputStack(_) | Row::Input(_))
+        && read.is_none_or(|read| read.store.as_deref() != store)
 }
 
 fn id(text: String) -> SharedString {
@@ -501,12 +503,13 @@ mod stack_facts_tests {
         // A picture with no store has nothing to read twice.
         assert!(stack_facts_due(&stack, Some(&read), None));
         assert!(!stack_facts_due(&stack, Some(&read_for(None)), None));
-        // No other row needs the facts.
-        assert!(!stack_facts_due(&Row::Combined, None, Some(store)));
-        assert!(!stack_facts_due(
+        // An input's row shows where its stack saturates.
+        assert!(stack_facts_due(
             &Row::Input("ha".to_string()),
             None,
             Some(store)
         ));
+        // No other row needs the facts.
+        assert!(!stack_facts_due(&Row::Combined, None, Some(store)));
     }
 }
