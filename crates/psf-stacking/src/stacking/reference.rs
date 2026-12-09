@@ -178,6 +178,42 @@ pub fn choose_among(scores: &[Option<Score>], candidates: &[bool]) -> Option<usi
     choose(&narrowed).or_else(|| choose(scores))
 }
 
+/// A group's reference frame, chosen with what is known of each frame's
+/// orientation.
+pub struct Chosen {
+    /// The chosen frame's index, or `None` when no frame scored.
+    pub index: Option<usize>,
+    /// When the reference comes from the largest orientation group: how
+    /// many frames that group keeps, and how many frames have a known
+    /// orientation.
+    pub narrowed: Option<(usize, usize)>,
+}
+
+/// Seiza's choice of reference among `scores`. When the frames'
+/// orientations differ by more than registration accepts, the reference
+/// comes from the largest group of frames it can align; see
+/// [`orientation_candidates`].
+pub fn choose_oriented(
+    scores: &[Option<Score>],
+    orientations: &[Option<Orientation>],
+    margin_degrees: f64,
+) -> Chosen {
+    let Some((candidates, kept)) = orientation_candidates(orientations, margin_degrees) else {
+        return Chosen {
+            index: choose(scores),
+            narrowed: None,
+        };
+    };
+    let index = choose_among(scores, &candidates);
+    let oriented = orientations.iter().flatten().count();
+    Chosen {
+        index,
+        narrowed: index
+            .filter(|&index| candidates[index])
+            .map(|_| (kept, oriented)),
+    }
+}
+
 /// The index of the chosen frame, or `None` when no frame scored.
 pub fn choose(scores: &[Option<Score>]) -> Option<usize> {
     let top = scores
@@ -278,6 +314,30 @@ mod tests {
 
     fn solved(degrees: f64) -> Option<Orientation> {
         Some((degrees, false))
+    }
+
+    #[test]
+    fn a_reference_is_chosen_among_the_frames_it_can_align() {
+        let scores = [score(10.0, 1.0), score(9.5, 0.2), score(9.8, 0.5), None];
+        // Three frames at one angle and one 10° off: the best background
+        // among the three, and the note counts them.
+        let turned = [solved(10.0), solved(0.2), solved(0.4), solved(0.3)];
+        let chosen = choose_oriented(&scores, &turned, 2.0);
+        assert_eq!(chosen.index, Some(1));
+        assert_eq!(chosen.narrowed, Some((3, 4)));
+        // Orientations that agree, or that are not known, leave Seiza's
+        // choice among every frame.
+        let aligned = [solved(0.1), solved(0.2), solved(0.4), None];
+        let chosen = choose_oriented(&scores, &aligned, 2.0);
+        assert_eq!(chosen.index, choose(&scores));
+        assert_eq!(chosen.narrowed, None);
+        let chosen = choose_oriented(&scores, &[None, None, None, None], 2.0);
+        assert_eq!((chosen.index, chosen.narrowed), (choose(&scores), None));
+        // When no candidate scored, the choice falls back to every frame
+        // and is not described as narrowed.
+        let only_the_turned_scored = [score(10.0, 1.0), None, None, None];
+        let chosen = choose_oriented(&only_the_turned_scored, &turned, 2.0);
+        assert_eq!((chosen.index, chosen.narrowed), (Some(0), None));
     }
 
     #[test]

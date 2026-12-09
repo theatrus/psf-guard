@@ -145,31 +145,24 @@ pub(super) fn choose_references(
         else {
             return;
         };
-        let oriented = ctx.as_deref().and_then(|ctx| {
-            let orientations = group
-                .frames
-                .iter()
-                .map(|frame| solved_orientation(ctx, frame))
-                .collect::<Vec<_>>();
-            let solved = orientations.iter().flatten().count();
-            reference::orientation_candidates(&orientations, rotation_margin_degrees)
-                .map(|(candidates, kept)| (candidates, kept, solved))
-        });
-        let chosen = match &oriented {
-            Some((candidates, _, _)) => reference::choose_among(&scores, candidates),
-            None => reference::choose(&scores),
-        };
-        match chosen {
-            Some(chosen) => {
-                let image_id = group.frames[chosen].image_id;
-                let narrowed = oriented
-                    .filter(|(candidates, _, _)| candidates[chosen])
-                    .map(|(_, kept, solved)| {
-                        format!(
-                            "The reference comes from the largest orientation group, which keeps {kept} of {solved} plate-solved frames within the rotation limit"
-                        )
-                    });
-                reference::reorder(&mut group.frames, chosen, order);
+        let orientations = group
+            .frames
+            .iter()
+            .map(|frame| {
+                ctx.as_deref()
+                    .and_then(|ctx| solved_orientation(ctx, frame))
+            })
+            .collect::<Vec<_>>();
+        let chosen = reference::choose_oriented(&scores, &orientations, rotation_margin_degrees);
+        match chosen.index {
+            Some(index_chosen) => {
+                let image_id = group.frames[index_chosen].image_id;
+                let narrowed = chosen.narrowed.map(|(kept, solved)| {
+                    format!(
+                        "The reference comes from the largest orientation group, which keeps {kept} of {solved} plate-solved frames within the rotation limit"
+                    )
+                });
+                reference::reorder(&mut group.frames, index_chosen, order);
                 state.stack_previews.update(job_id, |job| {
                     job.groups[index].reference_image_id = Some(image_id);
                     if let Some(narrowed) = &narrowed {
@@ -469,17 +462,11 @@ pub(super) fn run_group(
     let directory_tree = ctx
         .get_directory_tree()
         .map_err(|error| format!("Indexing calibration folders: {error}"))?;
-    let light_paths = group
-        .frames
-        .iter()
-        .map(|frame| frame.path.clone())
-        .collect::<Vec<_>>();
     // Building a night of masters is minutes of work, so the stop flag reaches
     // between them too. The plan partitions a multi-night group into
     // sessions, each with its own masters; a single-night group gets one
     // session and stacks exactly as before.
-    let calibration_mode = group.calibration;
-    let flat_star_masking = group.flat_star_masking;
+    //
     // Each frame a master build reads moves the card, and a stop reaches
     // into the build instead of waiting for it.
     let watch = {
@@ -497,80 +484,37 @@ pub(super) fn run_group(
         }
     };
     let calibration_started = std::time::Instant::now();
-    let plan = pool.install(move || {
-        crate::calibration::resolve_or_build_master_plan_with_options(
-            &calibration_conn,
-            calibration_root,
-            &light_paths,
-            Some(&directory_tree),
-            Some(cancel.as_flag()),
-            crate::calibration::CalibrationPlanOptions {
-                mode: calibration_mode,
-                pinned: &[],
-                flat_star_masking,
+    // The rules for a plan that cannot be built, and for the checkpoint
+    // key, are the shared ones: PSF Studio's stacks follow them too.
+    let calibrated = {
+        let group = &group;
+        pool.install(move || {
+            channel::calibrate(
+                channel::MasterSource {
+                    catalog: &calibration_conn,
+                    masters_root: calibration_root,
+                    directory_tree: Some(&directory_tree),
+                },
+                group,
                 watch,
-            },
-        )
-    });
+                cancel,
+            )
+        })
+    };
     tracing::info!(
         job_id,
         group_index = group.index,
         elapsed_seconds = calibration_started.elapsed().as_secs_f64(),
         "Stack calibration plan finished"
     );
-    if cancel.requested() {
+    let Some(channel::ChannelCalibration {
+        plan,
+        applied: applied_calibration,
+        fingerprint: calibration_fingerprint,
+    }) = calibrated?
+    else {
         return Ok(GroupOutcome::Cancelled);
-    }
-    // `{:#}` keeps the whole anyhow chain: "building master flat: <why>".
-    // `to_string()` printed only the outermost context, which reported a
-    // failed master build with no cause at all.
-    //
-    // Auto mode's contract reaches here too: a plan that cannot be built —
-    // an unreadable cached master, a selection query refused — is a reason
-    // to stack raw and say why, never to abandon the group. The cancel
-    // check above already returned, so this cannot swallow a stop. Forced
-    // calibration keeps the hard error.
-    let plan = match plan {
-        Ok(plan) => plan,
-        Err(error) if group.calibration != crate::calibration::CalibrationMode::On => {
-            tracing::warn!("calibration plan failed; stacking raw: {error:#}");
-            let mut plan =
-                crate::calibration::CalibrationPlan::without_calibration(group.frames.len());
-            plan.applied.warning = Some(format!(
-                "Stacked without calibration: the calibration plan could not be built — \
-                 {error:#}"
-            ));
-            plan
-        }
-        Err(error) => {
-            tracing::warn!("Stack group calibration failed: {error:#}");
-            return Err(format!("{error:#}"));
-        }
     };
-    let mut applied_calibration = plan.applied.clone();
-    // A session without a dark master keeps its lights' hot pixels, and a
-    // handful of frames cannot reject them statistically, so the spatial
-    // impulse filter runs over that session's frames. The live stacker
-    // fixes its filter at construction, so the online pass filters only
-    // when no session has a dark; the final integration, which produces
-    // the stack, decides per session. Say so on the card; display only,
-    // after the identity is computed.
-    let session_cosmetics = SessionCosmetics::for_plan(&plan, group.calibration);
-    if let Some(note) = session_cosmetics.card_note() {
-        applied_calibration.warning = Some(match applied_calibration.warning.take() {
-            Some(previous) => format!("{previous}. {note}"),
-            None => note,
-        });
-    }
-    // The resume checkpoint key carries the applied-master signature too:
-    // the selection fingerprint is computed before any build, so after a
-    // transient build failure a later run with the same selection could
-    // otherwise resume an accumulator whose earlier frames integrated
-    // under different masters — one stack mixing two calibrations.
-    let calibration_fingerprint = format!(
-        "{}|{}",
-        applied_calibration.fingerprint, applied_calibration.masters_signature
-    );
     state.stack_previews.update(job_id, |job| {
         let status = &mut job.groups[group.index];
         status.calibration = applied_calibration;
@@ -589,45 +533,32 @@ pub(super) fn run_group(
             )
         })
         .ok_or_else(|| "Stack job disappeared while running".to_string())?;
-    let requested = group
-        .frames
-        .iter()
-        .map(|frame| {
-            (
-                frame.image_id,
-                frame.source_fingerprint.as_str(),
-                frame.exposure_seconds,
-            )
-        })
-        .collect::<Vec<_>>();
-    let decision = resume::load(
+    let identity = integrate::CheckpointIdentity {
+        target_id: group_target_id,
+        filter_name: group_filter_name.clone(),
+        exposure_group_key: group_exposure_key.clone(),
+    };
+    let place = channel::CheckpointPlace {
         stack_root,
         database_id,
-        group_target_id,
-        &group_filter_name,
-        group_exposure_key.as_deref(),
-        accepted_only,
-        scoring,
-        method,
-        SEIZA_STACKING_OUTPUT_VERSION,
+        identity: &identity,
+    };
+    let resumed = channel::resume_checkpoint(
+        place,
+        &group,
+        channel::ChannelSettings {
+            accepted_only,
+            scoring,
+            method,
+            order,
+        },
         &calibration_fingerprint,
-        order,
-        &requested,
     );
-    if let Some(reason) = decision.fresh_reason() {
+    if let Some(reason) = resumed.restacked {
         tracing::info!(
             target_id = group_target_id,
             filter = %group_filter_name,
             "Full restack: {reason}"
-        );
-        resume::discard_unusable(
-            &decision,
-            order,
-            stack_root,
-            database_id,
-            group_target_id,
-            &group_filter_name,
-            group_exposure_key.as_deref(),
         );
         state.stack_previews.update(job_id, |job| {
             add_note(
@@ -636,7 +567,7 @@ pub(super) fn run_group(
             );
         });
     }
-    let checkpoint = (!group.mosaic).then(|| decision.state()).flatten();
+    let checkpoint = resumed.checkpoint;
     // Which way the stack is published is settled before it is stacked: a
     // north-up stack needs its reference's plate solve, and a stack that
     // cannot get one fails before it spends its frames.
@@ -682,28 +613,11 @@ pub(super) fn run_group(
             }
         });
     }
-    let identity = integrate::CheckpointIdentity {
-        target_id: group_target_id,
-        filter_name: group_filter_name.clone(),
-        exposure_group_key: group_exposure_key.clone(),
-    };
     let outputs = integrate::ChannelOutputs {
         fits: fits_path(stack_root, job_id, group.index),
         clipped: clipped_path(stack_root, job_id, group.index),
-        checkpoint_context: resume::context_path(
-            stack_root,
-            database_id,
-            group_target_id,
-            &group_filter_name,
-            group_exposure_key.as_deref(),
-        ),
-        checkpoint_manifest: resume::manifest_path(
-            stack_root,
-            database_id,
-            group_target_id,
-            &group_filter_name,
-            group_exposure_key.as_deref(),
-        ),
+        checkpoint_context: place.context_path(),
+        checkpoint_manifest: place.manifest_path(),
         scratch: crate::server::storage::stack_scratch(stack_root),
         mosaic_scratch: stack_dir(stack_root, job_id),
     };

@@ -30,9 +30,9 @@ use crate::concurrency::Stop;
 use crate::frame_headers::FrameMeta;
 use crate::stacking::integrate::{self, ChannelEvents, RestoredFrames};
 use crate::stacking::{
-    execution, reference, resume, snr, source_fingerprint, FinalPassProgress, PreparedFrame,
-    PreparedGroup, SessionCosmetics, StackFrameDecision, StackGpu, StackMethod,
-    StackScoringSettings, StackSkyOrientation,
+    channel, execution, reference, snr, source_fingerprint, FinalPassProgress, PreparedFrame,
+    PreparedGroup, StackFrameDecision, StackGpu, StackMethod, StackScoringSettings,
+    StackSkyOrientation,
 };
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -1367,13 +1367,12 @@ impl ChannelBuild<'_> {
                     .iter()
                     .map(|frame| rotator.get(&frame.path).copied())
                     .collect();
-                match reference::orientation_candidates(
+                reference::choose_oriented(
+                    &scores,
                     &orientations,
                     method.reference_rotation_margin_degrees,
-                ) {
-                    Some((candidates, _)) => reference::choose_among(&scores, &candidates),
-                    None => reference::choose(&scores),
-                }
+                )
+                .index
             }
             None => None,
         };
@@ -1430,11 +1429,6 @@ impl ChannelBuild<'_> {
             frames,
             comet: None,
         };
-        let light_paths: Vec<PathBuf> = group
-            .frames
-            .iter()
-            .map(|frame| frame.path.clone())
-            .collect();
         progress("matching calibration frames".to_string());
         let watch = {
             // The callback is shared with Seiza's threads; the sentence
@@ -1462,21 +1456,19 @@ impl ChannelBuild<'_> {
         let index = rusqlite::Connection::open(&self.index)
             .map_err(|error| format!("Opening the workspace's index: {error}"))?;
         let _ = index.busy_timeout(Duration::from_secs(30));
-        let plan = std::thread::scope(|scope| {
+        let planned = &group;
+        let calibrated = std::thread::scope(|scope| {
             let planning = scope.spawn(|| {
                 pool.install(move || {
-                    crate::calibration::resolve_or_build_master_plan_with_options(
-                        &index,
-                        &masters,
-                        &light_paths,
-                        None,
-                        Some(self.stop.as_flag()),
-                        crate::calibration::CalibrationPlanOptions {
-                            mode: group.calibration,
-                            pinned: &[],
-                            flat_star_masking: group.flat_star_masking,
-                            watch,
+                    channel::calibrate(
+                        channel::MasterSource {
+                            catalog: &index,
+                            masters_root: &masters,
+                            directory_tree: None,
                         },
+                        planned,
+                        watch,
+                        self.stop,
                     )
                 })
             });
@@ -1489,33 +1481,14 @@ impl ChannelBuild<'_> {
             planning.join()
         })
         .map_err(|_| "Matching calibration frames stopped unexpectedly".to_string())?;
-        if self.stop.requested() {
+        let Some(channel::ChannelCalibration {
+            plan,
+            applied,
+            fingerprint: calibration_fingerprint,
+        }) = calibrated?
+        else {
             return Ok(None);
-        }
-        // As the server does: a plan that cannot be built is a reason to
-        // stack uncalibrated and say why, unless calibration was required.
-        let plan = match plan {
-            Ok(plan) => plan,
-            Err(error) if group.calibration != CalibrationMode::On => {
-                let mut plan =
-                    crate::calibration::CalibrationPlan::without_calibration(group.frames.len());
-                plan.applied.warning = Some(format!(
-                    "Stacked without calibration: the calibration plan could not be built — \
-                     {error:#}"
-                ));
-                plan
-            }
-            Err(error) => return Err(format!("{error:#}")),
         };
-        let mut applied = plan.applied.clone();
-        if let Some(note) = SessionCosmetics::for_plan(&plan, group.calibration).card_note() {
-            applied.warning = Some(match applied.warning.take() {
-                Some(previous) => format!("{previous}. {note}"),
-                None => note,
-            });
-        }
-        let calibration_fingerprint =
-            format!("{}|{}", applied.fingerprint, applied.masters_signature);
         // The calibration frames changed, but not the ones these lights
         // use: the stack stands.
         if let Some(record) = previous.as_ref()
@@ -1535,30 +1508,26 @@ impl ChannelBuild<'_> {
 
         let filter_key = self.name.clone();
         let scoring = StackScoringSettings::default();
-        let requested: Vec<(i32, &str, f64)> = group
-            .frames
-            .iter()
-            .map(|frame| {
-                (
-                    frame.image_id,
-                    frame.source_fingerprint.as_str(),
-                    frame.exposure_seconds,
-                )
-            })
-            .collect();
-        let decision = resume::load(
-            &work,
-            INDEX_NAME,
-            TARGET_ID,
-            &filter_key,
-            None,
-            false,
-            scoring,
-            method,
-            &stacking_version,
+        let identity = integrate::CheckpointIdentity {
+            target_id: TARGET_ID,
+            filter_name: filter_key,
+            exposure_group_key: None,
+        };
+        let place = channel::CheckpointPlace {
+            stack_root: &work,
+            database_id: INDEX_NAME,
+            identity: &identity,
+        };
+        let resumed = channel::resume_checkpoint(
+            place,
+            &group,
+            channel::ChannelSettings {
+                accepted_only: false,
+                scoring,
+                method,
+                order,
+            },
             &calibration_fingerprint,
-            order,
-            &requested,
         );
         let mut events = Reporter {
             progress,
@@ -1581,18 +1550,7 @@ impl ChannelBuild<'_> {
         if let Some(note) = &rotation_note {
             events.note(note);
         }
-        // A mosaic plans its canvas again from its frames on every build,
-        // so it keeps no checkpoint to say why it started again.
-        if let Some(reason) = decision.fresh_reason().filter(|_| !mosaic) {
-            resume::discard_unusable(
-                &decision,
-                order,
-                &work,
-                INDEX_NAME,
-                TARGET_ID,
-                &filter_key,
-                None,
-            );
+        if let Some(reason) = resumed.restacked {
             events
                 .notes
                 .push(format!("Every frame was stacked again: {reason}"));
@@ -1600,20 +1558,8 @@ impl ChannelBuild<'_> {
         let outputs = integrate::ChannelOutputs {
             fits: self.stack_path(),
             clipped: work.join(format!("{}.clipped.fits", self.name)),
-            checkpoint_context: resume::context_path(
-                &work,
-                INDEX_NAME,
-                TARGET_ID,
-                &filter_key,
-                None,
-            ),
-            checkpoint_manifest: resume::manifest_path(
-                &work,
-                INDEX_NAME,
-                TARGET_ID,
-                &filter_key,
-                None,
-            ),
+            checkpoint_context: place.context_path(),
+            checkpoint_manifest: place.manifest_path(),
             scratch: work.join("scratch"),
             mosaic_scratch: work.join("mosaic"),
         };
@@ -1628,18 +1574,14 @@ impl ChannelBuild<'_> {
                 job_id: &self.name,
                 group: &group,
                 plan: &plan,
-                checkpoint: (!mosaic).then(|| decision.state()).flatten(),
+                checkpoint: resumed.checkpoint,
                 accepted_only: false,
                 scoring,
                 method,
                 gpu: self.options.gpu,
                 order,
                 calibration_fingerprint: &calibration_fingerprint,
-                identity: integrate::CheckpointIdentity {
-                    target_id: TARGET_ID,
-                    filter_name: filter_key.clone(),
-                    exposure_group_key: None,
-                },
+                identity: identity.clone(),
                 orientation: if mosaic {
                     integrate::Orientation::MosaicCanvas
                 } else {

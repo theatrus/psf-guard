@@ -6468,6 +6468,22 @@ catalog, no grades and no job line. `Workspace::run` takes a `Request` (the
 chosen folders, the target and the calibration mode) and reports progress
 as sentences.
 
+The server's channel build (`mono_build::run_group`) and the workspace's
+(`ChannelBuild::run`) take the same steps before
+`integrate::integrate_channel`, and those steps are written once, in
+`psf_stacking::stacking::channel` and `reference`:
+
+| Step | Function | The rule it keeps in one place |
+|---|---|---|
+| Choose the reference frame | `reference::choose_oriented` | When the frames' orientations differ by more than registration accepts, the reference comes from the largest group it can align. The server passes each frame's plate solve; a workspace passes its rotator angle. |
+| Resolve the masters | `channel::calibrate` | A plan that cannot be built stacks the group without calibration and explains why, unless calibration was required. A stopped build is not a failed plan. The checkpoint key is the selection and the masters applied. |
+| Find the checkpoint | `channel::resume_checkpoint` | Which checkpoint a group has, what it must agree with to be extended, and that one the build cannot extend is removed before the build starts. A mosaic extends none. |
+
+Each caller keeps what differs: where the frames and the catalog come
+from, who hears the progress (a job's card, or a run's sentences), which
+way the stack is published, and, on the server, the comet's track and the
+worker on another machine that may integrate the channel.
+
 ### What a stacking workspace keeps
 
 A picture stacked from lights has a folder beside its tile store, named

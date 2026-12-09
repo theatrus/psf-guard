@@ -4,8 +4,11 @@
 //! their calibration plan and writes the channel's stack. It reads no
 //! catalog; whoever runs it hears what happens through
 //! [`integrate::ChannelEvents`]. PSF Guard's server, a worker on another
-//! machine and PSF Studio all stack with it.
+//! machine and PSF Studio all stack with it. [`channel`] has the steps
+//! the server and PSF Studio take before it: the group's calibration and
+//! the checkpoint its build extends.
 
+pub mod channel;
 pub mod execution;
 pub mod final_integration;
 pub mod gpu;

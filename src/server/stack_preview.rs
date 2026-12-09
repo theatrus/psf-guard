@@ -100,15 +100,14 @@ use crate::server::state::AppState;
 // `psf-stacking`, which PSF Studio builds too.
 pub(crate) use psf_stacking::stacking::source_fingerprint;
 use psf_stacking::stacking::{
-    execution, integrate, mosaic, orientation_source, reference, resume, temporary_tag,
+    channel, execution, integrate, mosaic, orientation_source, reference, resume, temporary_tag,
     write_clipped, PlacedCometSummary, PreparedComet, PreparedFrame, PreparedGroup,
-    SessionCosmetics,
 };
 pub use psf_stacking::stacking::{gpu, method, snr};
 #[cfg(test)]
 use psf_stacking::stacking::{
     half_turn, half_turn_decision, impulse_filter_for, is_half_turn, rejected_decision,
-    OrientationVote,
+    OrientationVote, SessionCosmetics,
 };
 pub use psf_stacking::stacking::{
     FinalPassProgress, StackFinalPass, StackFrameComet, StackFrameDecision, StackGpu, StackMethod,
