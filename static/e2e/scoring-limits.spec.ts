@@ -22,6 +22,16 @@ test.beforeEach(async ({ request }) => {
   await waitForCacheReady(request, dbId);
 });
 
+test.beforeEach(async ({ page }) => {
+  // The reason button is on the full card; small cards are simplified.
+  await page.addInitScript(() => {
+    window.localStorage.setItem(
+      'psf-guard.display-preferences',
+      JSON.stringify({ sequenceSimplifyCards: 'off' })
+    );
+  });
+});
+
 test('an HFR reject limit flags the soft frame, survives reload, and resets', async ({
   page,
 }) => {
