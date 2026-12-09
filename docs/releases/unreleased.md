@@ -30,6 +30,12 @@
   targets that are its panels. Studio stacks each filter's lights of every
   panel onto one canvas. See
   [Stack a mosaic](../../studio/README.md#stack-a-mosaic).
+- Picture setup in PSF Studio lists the stacks a picture got from a PSF
+  Guard server and shows whether the server has built them again since.
+  **Update stacks** downloads the changed stacks and keeps your edits, and
+  **Opened from** switches between the stacks PSF Guard made and the
+  stacks WBPP made. See
+  [Update a picture's stacks from the server](../../studio/README.md#update-a-pictures-stacks-from-the-server).
 - PSF Studio's start page warns when the star catalog, the blind index or
   Gaia photometry is not installed, and opens Settings to install them. A
   picture whose first stack could not be plate solved shows the reason

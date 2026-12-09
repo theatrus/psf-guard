@@ -173,6 +173,7 @@ impl Studio {
         }
         self.status_line().hash(&mut mark);
         self.stacking_mark().hash(&mut mark);
+        self.server_stacks_mark().hash(&mut mark);
         mark.finish()
     }
 

@@ -185,7 +185,9 @@ Open a picture in any of six ways:
   shows a **Stacks** column. **Stacks PSF Guard made** is selected; choose
   **Stacks WBPP made** to open the picture from WBPP's masters instead. A
   channel that only one of the two has a stack for opens from that stack.
-  A picture you open again reads the stacks it was first opened from.
+  A picture you open again reads the stacks it was first opened from. To
+  change that later, see
+  [Update a picture's stacks from the server](#update-a-pictures-stacks-from-the-server).
 - In PSF Studio, click **Open**, then **Add stack files…**, and add one
   stack file per channel, FITS or XISF; see
   [Start a picture from stack files](#start-a-picture-from-stack-files).
@@ -1145,6 +1147,39 @@ Guard server keeps its link and can be saved back to that server.
 The format is described in
 [The workspace file](../docs/design/psf-studio.md#the-workspace-file-2026-11-29).
 
+## Update a picture's stacks from the server
+
+Opening a target from the **PSF Guard** panel downloads the stacks the
+server built again. A picture you open from the list of recent pictures
+opens as it is, without asking the server. Picture setup shows how such a
+picture's stacks stand, and updates them.
+
+1. Open the picture and click **Setup**. Under **Stacks from the PSF Guard
+   server**, Setup lists each stack with who made it (PSF Guard or WBPP),
+   its frames and its exposure. Studio asks the server for the target's
+   stacks now, and **On the server** shows the result for each stack:
+   - **Up to date**: the picture has the server's current stack.
+   - **Built again**: the server has a newer stack of this channel.
+   - **New**: the server has a stack the picture does not have.
+   - **No longer listed**: the server no longer has this stack.
+2. When the line under the table reports newer stacks, **Update stacks** is
+   highlighted. Click it. Studio downloads only the stacks that changed and
+   prepares the picture from them. Your layers, steps and masks are kept.
+
+Setup asks the server when you open it, after each run, and when you click
+**Check the server again**. When Studio is not connected to the server or
+is signed out of it, the line explains that: click **PSF Guard**, connect,
+then click **Check the server again**.
+
+A warning appears when a stack built again is registered to another frame
+or has another size. Masks, heals and the crop are in the old stacks'
+pixels, so check them after the update.
+
+When the target has stacks PSF Guard made and stacks WBPP made, **Opened
+from** shows which the picture uses. Click the other to download its
+stacks and prepare the picture from them. WBPP's stacks can have another
+size than PSF Guard's, so check masks, heals and the crop afterwards.
+
 ## Open a newer version from the server
 
 A picture on a PSF Guard server can be changed while it is open in Studio:
@@ -1389,6 +1424,9 @@ and sets the editor's file format and app. `studio_export_workspace` and
 targets found, `studio_stack_frames` stacks one target's lights, or the
 panels of a mosaic, into a picture, and `studio_stacking` reads how the open picture was stacked,
 whether its folders changed, changes its folders, or updates its stacks.
+`studio_server_stacks` reads how the open picture's stacks from a PSF Guard
+server stand against the server's list, updates them, or opens the picture
+from the other maker's stacks.
 `studio_picture_files` reads the open picture's stack files, adds files,
 sets what a file holds, and prepares the picture again; see
 [Add stack files to an open picture](#add-stack-files-to-an-open-picture).

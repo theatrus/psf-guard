@@ -1612,6 +1612,23 @@ impl Studio {
                     Err(self.run_status().to_string())
                 }
             }
+            // How the open picture's stacks from a PSF Guard server stand
+            // against the server's list; null for a picture no server
+            // sent. `check` true asks the server again. `update` true
+            // downloads the stacks the server built again and prepares
+            // the picture from them, as Setup's Update stacks does, and
+            // `wbpp` with it opens the picture from the stacks WBPP made
+            // (true) or the stacks PSF Guard made (false).
+            "server_stacks" => {
+                if params["update"] == true || params["wbpp"].is_boolean() {
+                    if !self.update_server_stacks(params["wbpp"].as_bool()) {
+                        return Some(Err(self.run_status().to_string()));
+                    }
+                } else if params["check"] == true {
+                    self.check_server_stacks();
+                }
+                Ok(self.control_server_stacks())
+            }
             // The folders the open picture is stacked from and how its
             // last run went; null for a picture that was not stacked here.
             // `add` and `remove` change the folders, as Setup's buttons

@@ -149,15 +149,36 @@ impl Studio {
     ) -> bool {
         let folder = pictures_folder();
         let name = file_name(name);
+        self.open_target_at(
+            link,
+            token,
+            self.servers.stacks_from_wbpp,
+            folder.join(format!("{name}.pgtiles")),
+            folder.join(format!("{name}.json")),
+        )
+    }
+
+    /// Opens a target's channel stacks as the picture at `store` and
+    /// `document`: see [`Self::open_target_named`]. `wbpp` chooses the
+    /// stacks WBPP made or the stacks PSF Guard made, and `None` keeps the
+    /// maker the picture was opened from before.
+    pub(super) fn open_target_at(
+        &mut self,
+        link: &TargetLink,
+        token: Option<String>,
+        wbpp: Option<bool>,
+        store: std::path::PathBuf,
+        document: std::path::PathBuf,
+    ) -> bool {
         let open = super::target_open::TargetOpen {
             address: link.server.clone(),
             database: link.database.clone(),
             project: link.project,
             target: link.target,
             token,
-            wbpp: self.servers.stacks_from_wbpp,
-            store: folder.join(format!("{name}.pgtiles")),
-            document: folder.join(format!("{name}.json")),
+            wbpp,
+            store,
+            document,
             host: self.tool_host(),
         };
         let opens = Some((open.store.clone(), open.document.clone()));

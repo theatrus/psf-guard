@@ -2184,6 +2184,8 @@ pub struct Studio {
     /// A picture from light frames: the folders chosen on the start page
     /// and what the scan of them found.
     stacking: stacking::Stacking,
+    /// How the open picture's stacks stand against its server's, for Setup.
+    server_stacks: server_stacks::ServerStacksState,
     new_picture: new_picture::StackFiles,
     /// Setup's list of the open picture's stack files.
     picture_files: new_picture::PictureFiles,
@@ -2496,6 +2498,7 @@ impl Studio {
                 this.follow_tools();
                 this.follow_stack_facts();
                 this.follow_stacking();
+                this.follow_server_stacks();
                 this.follow_links();
                 // The scenes first: they say which sampling is wanted, and
                 // the picture's samples are taken in only for that one.
@@ -2727,6 +2730,7 @@ impl Studio {
             late: late_tools::Late::default(),
             start: start::Start::new(example),
             stacking: stacking::Stacking::default(),
+            server_stacks: server_stacks::ServerStacksState::default(),
             new_picture: new_picture::StackFiles::default(),
             picture_files: new_picture::PictureFiles::default(),
         };
@@ -3710,6 +3714,8 @@ mod second_window;
 mod server_documents;
 #[path = "server_panel.rs"]
 mod server_panel;
+#[path = "server_stacks.rs"]
+mod server_stacks;
 #[path = "servers.rs"]
 pub(crate) mod servers;
 #[path = "settings.rs"]

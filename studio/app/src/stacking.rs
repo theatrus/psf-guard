@@ -226,7 +226,7 @@ pub struct Stacking {
 }
 
 /// A total exposure in hours and minutes, or minutes and seconds.
-fn exposure_words(seconds: f64) -> String {
+pub(super) fn exposure_words(seconds: f64) -> String {
     let seconds = seconds.round() as u64;
     let (hours, minutes, rest) = (seconds / 3600, seconds % 3600 / 60, seconds % 60);
     if hours > 0 {

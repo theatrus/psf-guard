@@ -468,6 +468,11 @@ fn tools() -> Value {
             "inputSchema": object(json!({ "instance": instance, "update": { "type": "boolean" }, "fresh": { "type": "boolean" }, "check": { "type": "boolean" }, "add_inputs": { "type": "array", "items": { "type": "string" } }, "remove_inputs": { "type": "array", "items": { "type": "string" } } }), &[]),
         },
         {
+            "name": "studio_server_stacks",
+            "description": "Reads how the open picture's stacks from a PSF Guard server stand against the server's list now, as Picture setup shows: under `stacks` each stack's filter, whether WBPP made it, its frames and exposure, and `on_the_server` (Up to date, Built again, No longer listed, New, or empty until the server answers); `status` is Setup's sentence, `wants_update` whether an update has anything to do, `reframed` whether the stacks built again have another frame or size, and `both_makers` whether the target has stacks PSF Guard made and stacks WBPP made. Answers null for a picture no server sent. `asked` is false until the server has answered: read again. `check` true asks the server again. `update` true downloads the stacks the server built again and prepares the picture from them, keeping its edits. `wbpp` true or false opens the picture from the stacks WBPP made or the stacks PSF Guard made. An update is a run: call studio_wait_idle after it.",
+            "inputSchema": object(json!({ "instance": instance, "check": { "type": "boolean" }, "update": { "type": "boolean" }, "wbpp": { "type": "boolean" } }), &[]),
+        },
+        {
             "name": "studio_loupe",
             "description": "Turns the pixel loupe on, as the Loupe toggle does, and reads the picture's own pixels around document pixel `x`, `y` in pane `pane` (0, the first, unless given). `studio_state` then lists the reading under `loupe`: the pixel's red, green and blue in the working space, the pane's peak, and how many of the pixels read are clipped to white and to black. `on` false turns the loupe off.",
             "inputSchema": object(json!({ "instance": instance, "on": { "type": "boolean" }, "x": { "type": "integer" }, "y": { "type": "integer" }, "pane": { "type": "integer" } }), &[]),
@@ -900,6 +905,15 @@ impl Server {
                     forward(instance, "stacking", changes)
                 }
             }
+            "studio_server_stacks" => forward(
+                self.instance(arguments)?,
+                "server_stacks",
+                json!({
+                    "check": arguments["check"],
+                    "update": arguments["update"],
+                    "wbpp": arguments["wbpp"],
+                }),
+            ),
             "studio_loupe" => forward(self.instance(arguments)?, "loupe", arguments.clone()),
             "studio_highlights" => forward(self.instance(arguments)?, "highlights", json!({})),
             "studio_highlight" => {

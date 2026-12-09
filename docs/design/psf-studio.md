@@ -6702,6 +6702,28 @@ right corner because those pages have their own buttons at the top right.
 A picture that is prepared again keeps its list; the list is emptied when
 another picture opens.
 
+### A server picture's stacks in Setup (2026-12-08)
+
+A picture opened from the list of recent pictures is shown as it is; only
+opening its target from the server panel asks the server for newer
+stacks. Setup therefore has a block for a picture with a server link and a
+`sources.json` the server sent (`server_stacks.rs`). It reads the kept
+records, asks the server for the project's color stacks on a thread, and
+`target_open::server_stacks` compares the two: the stacks that opening the
+target again would give the picture, from the maker it was opened from. A
+kept stack is paired with the listed stack of the same job and group, or
+else with the stack in the same place among its channel's stacks, and is
+**Up to date**, **Built again** or **No longer listed**; a listed stack
+with no pair is **New**. A stack built again with another reference frame
+or size sets the reframed warning.
+
+**Update stacks** and the **Opened from** maker buttons run
+`open_target` on the open picture's own store and document, with the
+maker given, so the download, the share with other pictures and the
+preparation are the ones the server panel uses. The server is asked when
+Setup opens, after each run, and on **Check the server again**; the
+control socket's `server_stacks` asks while Setup is closed.
+
 ### Mosaics (2026-12-08)
 
 A request can list `panels`: the `OBJECT` headers of the targets that are

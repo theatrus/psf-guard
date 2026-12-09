@@ -382,6 +382,7 @@ impl Studio {
                 None => "Choosing a recipe replaces the layers that show inputs, and the parts; adjustment layers stay, and Undo puts the old layers back.".to_string(),
             }))
             .children(self.setup_stacking_block(cx))
+            .children(self.setup_server_stacks_block(cx))
             .children(self.setup_files_block(cx))
             .children(self.osc_block(cx))
             .child(Self::heading("Inputs: their tools, and where each goes"))

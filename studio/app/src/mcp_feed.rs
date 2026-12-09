@@ -99,6 +99,15 @@ fn action_words(
         "stacking" if has("add") || has("remove") => {
             "Changed the folders the picture is stacked from".to_string()
         }
+        "server_stacks" if params["wbpp"] == true => {
+            "Started opening the picture from the stacks WBPP made".to_string()
+        }
+        "server_stacks" if params["wbpp"] == false => {
+            "Started opening the picture from the stacks PSF Guard made".to_string()
+        }
+        "server_stacks" if on("update") => {
+            "Started an update of the stacks from the server".to_string()
+        }
         // A picture's stack files.
         "stack_files" if ["add", "set", "remove", "clear"].into_iter().any(has) => {
             "Changed the stack files for a new picture".to_string()
@@ -358,6 +367,15 @@ mod tests {
         ] {
             assert_eq!(words(method, params).as_deref(), Some(expected), "{method}");
         }
+        assert_eq!(
+            words("server_stacks", json!({ "update": true })).as_deref(),
+            Some("Started an update of the stacks from the server")
+        );
+        assert_eq!(
+            words("server_stacks", json!({ "wbpp": true })).as_deref(),
+            Some("Started opening the picture from the stacks WBPP made")
+        );
+        assert_eq!(words("server_stacks", json!({ "check": true })), None);
         for read in [
             "scan_frames",
             "stacking",
