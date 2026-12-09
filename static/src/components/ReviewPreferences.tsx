@@ -2,6 +2,9 @@ import type { ReactNode } from 'react';
 import { useAccess } from '../auth/access';
 import {
   setDisplayPreferences,
+  SIMPLIFY_CARDS_CHOICES,
+  SIMPLIFY_CARDS_LABELS,
+  simplifyCardsChoice,
   TIME_MARKS_CHOICES,
   TIME_MARKS_LABELS,
   useDisplayPreferences,
@@ -9,7 +12,7 @@ import {
 } from '../hooks/useDisplayPreferences';
 import { CalibrationIcon, LayersIcon, MoonIcon } from './ScoreChipIcons';
 import ScoringDefaultsSettings from './ScoringDefaultsSettings';
-import { SIMPLIFY_SMALL_CARDS_HELP } from './SmallCardsChoice';
+import { SIMPLIFY_CARDS_HELP } from './SimplifyCardsChoice';
 import StarDetectionSettings from './StarDetectionSettings';
 
 /**
@@ -95,17 +98,21 @@ export default function ReviewPreferences({ analysis }: { analysis?: ReactNode }
         <fieldset className="settings-group">
           <legend>Images and Sequence</legend>
           <label className="review-preference">
-            <input
-              type="checkbox"
-              checked={preferences.simplifySmallCards ?? true}
-              onChange={(event) => set({ simplifySmallCards: event.target.checked })}
-            />
             <span>
-              Simplify small cards
+              Simplify cards
               <small>
-                {SIMPLIFY_SMALL_CARDS_HELP} The View panel changes this too.
+                {SIMPLIFY_CARDS_HELP} The View panel changes this too.
               </small>
             </span>
+            <select
+              value={simplifyCardsChoice(preferences.simplifyCards)}
+              aria-label="Simplify cards"
+              onChange={(event) => set({ simplifyCards: simplifyCardsChoice(event.target.value) })}
+            >
+              {SIMPLIFY_CARDS_CHOICES.map((choice) => (
+                <option key={choice} value={choice}>{SIMPLIFY_CARDS_LABELS[choice]}</option>
+              ))}
+            </select>
           </label>
           <label className="review-preference">
             <span>

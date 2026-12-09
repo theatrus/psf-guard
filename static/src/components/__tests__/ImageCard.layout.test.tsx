@@ -103,21 +103,26 @@ describe('ImageCard preview shape', () => {
   });
 });
 
-describe('ImageCard on a small card', () => {
-  afterEach(() => setDisplayPreferences({ ...getDisplayPreferences(), simplifySmallCards: true }));
+describe('ImageCard simplified', () => {
+  afterEach(() => setDisplayPreferences({ ...getDisplayPreferences(), simplifyCards: 'small' }));
 
-  // The stylesheet hides the extras only when the card's slot is narrow
-  // (`.card-slot` in App.css); the card carries the class while the
-  // setting is on. The browser test in image-grid.spec.ts checks the width.
-  it('may be simplified while Simplify small cards is on, the default', () => {
+  // The stylesheet decides by the width of the card's slot (`.card-slot` in
+  // App.css); the card carries the class for the cards the person chose.
+  // The browser test in image-grid.spec.ts checks the widths.
+  it('marks small cards for simplifying by default', () => {
     const { container } = card();
-    expect(container.querySelector('.image-card')).toHaveClass('simplify-when-small');
+    expect(container.querySelector('.image-card')).toHaveClass('simplify-small');
   });
 
-  it('keeps every extra when Simplify small cards is off', () => {
+  it('carries the class for the cards chosen, and none when off', () => {
     const { container } = card();
-    act(() => setDisplayPreferences({ ...getDisplayPreferences(), simplifySmallCards: false }));
-    expect(container.querySelector('.image-card')).not.toHaveClass('simplify-when-small');
-    expect(container.querySelector('.image-card')!.className).not.toMatch(/\s{2}/);
+    const cardClass = () => container.querySelector('.image-card')!.className;
+    act(() => setDisplayPreferences({ ...getDisplayPreferences(), simplifyCards: 'medium' }));
+    expect(cardClass()).toMatch(/\bsimplify-medium\b/);
+    act(() => setDisplayPreferences({ ...getDisplayPreferences(), simplifyCards: 'all' }));
+    expect(cardClass()).toMatch(/\bsimplify-all\b/);
+    act(() => setDisplayPreferences({ ...getDisplayPreferences(), simplifyCards: 'off' }));
+    expect(cardClass()).not.toMatch(/simplify-/);
+    expect(cardClass()).not.toMatch(/\s{2}/);
   });
 });

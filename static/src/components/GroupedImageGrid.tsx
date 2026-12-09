@@ -53,7 +53,7 @@ import { useGridGroups } from '../hooks/useGridGroups';
 import { mosaicLabel, useProjectMosaic } from '../hooks/useProjectMosaic';
 import { useDisplayPreferences } from '../hooks/useDisplayPreferences';
 import SecondaryScoreToggle from './SecondaryScoreToggle';
-import SmallCardsChoice from './SmallCardsChoice';
+import SimplifyCardsChoice from './SimplifyCardsChoice';
 import { useCalibrationMarks } from '../hooks/useCalibrationMarks';
 import { useNavigateNow } from '../hooks/useNavigateNow';
 import { chipFocus } from '../utils/calibrationFocus';
@@ -1011,7 +1011,7 @@ export default function GroupedImageGrid({ useLazyImages = false }: GroupedImage
                 <span className="toolbar-caption">Chips</span>
                 <SecondaryScoreToggle />
               </div>
-              <SmallCardsChoice />
+              <SimplifyCardsChoice id="grid-simplify-cards" />
               {dbId && projectId != null && <ProjectExposureGrouping
                 key={`${dbId}:${projectId}`}
                 dbId={dbId}

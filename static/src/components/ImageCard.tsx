@@ -38,7 +38,7 @@ import { GradingStatus } from '../api/types';
 import { apiClient } from '../api/client';
 import PreviewImage from './PreviewImage';
 import { useColorPreview } from '../hooks/useColorPreview';
-import { useDisplayPreferences } from '../hooks/useDisplayPreferences';
+import { DEFAULT_SIMPLIFY_CARDS, useDisplayPreferences } from '../hooks/useDisplayPreferences';
 import { ensurePreviewReady } from '../hooks/previewPoll';
 import {
   type BasisScores,
@@ -143,7 +143,7 @@ export default function ImageCard({
     showNightChip,
     showAllChip,
     showCalibrationChip,
-    simplifySmallCards = true,
+    simplifyCards = DEFAULT_SIMPLIFY_CARDS,
   } = useDisplayPreferences();
   const scoreChips = quality && basisScores && (showNightChip || showAllChip) ? basisScores : null;
   const calibrationChip = showCalibrationChip ? calibration : undefined;
@@ -229,7 +229,7 @@ export default function ImageCard({
       ref={setCardRef}
       data-card-image-id={image.id}
       className={`image-card ${getStatusClass()} ${isSelected ? 'selected' : ''} ${
-        simplifySmallCards ? 'simplify-when-small' : ''
+        simplifyCards === 'off' ? '' : `simplify-${simplifyCards}`
       } ${className}`.replace(/\s+/g, ' ').trim()}
       onClick={onClick}
       onDoubleClick={onDoubleClick}

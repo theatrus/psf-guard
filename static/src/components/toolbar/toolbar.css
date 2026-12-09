@@ -448,24 +448,6 @@
   box-shadow: var(--state-focus-ring);
 }
 
-/* A View panel switch: a checkbox and its label on one line. */
-.toolbar-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  height: var(--toolbar-control-height, 30px);
-  font-size: 0.82rem;
-  color: var(--color-text-muted);
-  white-space: nowrap;
-  cursor: pointer;
-  user-select: none;
-}
-
-.toolbar-check input {
-  margin: 0;
-  cursor: pointer;
-}
-
 /* A slider with its value after it. */
 .toolbar-range {
   display: flex;

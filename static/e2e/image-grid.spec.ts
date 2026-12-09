@@ -120,30 +120,49 @@ test('the toolbar keeps its shape: one height for every control, and a long choi
   expect(new Set(chosen.controls)).toEqual(new Set([30]));
 });
 
-test('a small card shows its preview and facts, and Simplify small cards brings the rest back', async ({ page }) => {
+test('Simplify cards chooses which cards show only their preview and facts', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const card = page.locator('.image-card').first();
   const borderWidth = () => card.evaluate((node) => getComputedStyle(node).borderTopWidth);
+  const simplified = async (yes: boolean) => {
+    if (yes) await expect(card.locator('.image-status')).toBeHidden();
+    else await expect(card.locator('.image-status')).toBeVisible();
+    await expect(card.locator('.image-facts')).toBeVisible();
+    expect(await borderWidth()).toBe(yes ? '1px' : '2px');
+  };
+  const open = async (size: number) => {
+    await page.goto(`/#/grid?db=${encodeURIComponent(dbId)}&project=1&size=${size}`);
+    await expect(page.locator('.image-card')).toHaveCount(3, { timeout: 15_000 });
+  };
+  const choose = async (label: string) => {
+    const view = page.getByRole('button', { name: /^View/ });
+    if (await view.getAttribute('aria-expanded') !== 'true') await view.click();
+    await page.getByLabel('Simplify', { exact: true }).selectOption({ label });
+  };
 
-  // At the default size a card keeps its status line and its full border.
-  await page.goto(`/#/grid?db=${encodeURIComponent(dbId)}&project=1&size=300`);
-  await expect(page.locator('.image-card')).toHaveCount(3, { timeout: 15_000 });
-  await expect(card.locator('.image-status')).toBeVisible();
-  expect(await borderWidth()).toBe('2px');
-
-  // At the smallest size it drops the status line and thins its border.
-  await page.goto(`/#/grid?db=${encodeURIComponent(dbId)}&project=1&size=150`);
-  await expect(page.locator('.image-card')).toHaveCount(3, { timeout: 15_000 });
+  // By default only a small card is simplified.
+  await open(300);
+  expect(await card.evaluate((node) => node.getBoundingClientRect().width)).toBeGreaterThan(240);
+  await simplified(false);
+  await open(150);
   expect(await card.evaluate((node) => node.getBoundingClientRect().width)).toBeLessThanOrEqual(240);
-  await expect(card.locator('.image-status')).toBeHidden();
-  await expect(card.locator('.image-facts')).toBeVisible();
-  expect(await borderWidth()).toBe('1px');
+  await simplified(true);
 
-  // Turned off in the View panel, the small card shows everything again.
-  await page.getByRole('button', { name: /^View/ }).click();
-  const simplify = page.getByRole('checkbox', { name: 'Simplify' });
-  await expect(simplify).toBeChecked();
-  await simplify.uncheck();
-  await expect(card.locator('.image-status')).toBeVisible();
-  expect(await borderWidth()).toBe('2px');
+  // Off keeps everything on a small card.
+  await choose('Off');
+  await simplified(false);
+
+  // All cards simplifies a card at any size.
+  await choose('All cards');
+  await simplified(true);
+  await open(600);
+  await simplified(true);
+
+  // Small and medium cards reaches a card narrower than 400px.
+  await open(300);
+  await choose('Small and medium cards');
+  expect(await card.evaluate((node) => node.getBoundingClientRect().width)).toBeLessThanOrEqual(400);
+  await simplified(true);
+  await open(600);
+  await simplified(false);
 });

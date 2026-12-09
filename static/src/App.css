@@ -1255,39 +1255,79 @@
   contain-intrinsic-height: auto var(--card-height-estimate, 300px);
 }
 
-/* A small card shows its preview and one line of facts. Its slot (the grid
-   cell around the card) is the container, so the query can reach the card's
-   own border. With Simplify small cards on (`.simplify-when-small`), a card
-   narrower than 240px hides the score, chips and overlays drawn on the
-   preview, drops the status, reason and signal lines (the border colour still
-   shows the grade), and draws a thinner border. */
+/* A simplified card shows its preview and one line of facts. It hides the
+   score, chips and overlays drawn on the preview, drops the status, reason
+   and signal lines (the border colour still shows the grade), and draws a
+   thinner border. Simplify cards (`simplifyCards`) chooses which cards:
+   `.simplify-small` below 240px wide, `.simplify-medium` below 400px, and
+   `.simplify-all` at any width. The card's slot (the grid cell around it) is
+   the container, so the query can reach the card's own border. */
 .card-slot {
   container: card-slot / inline-size;
 }
 
-@container card-slot (max-width: 240px) {
-  .image-card.simplify-when-small {
+.image-card.simplify-all {
+  border-width: 1px;
+  border-radius: 4px;
+}
+
+.image-card.simplify-all .image-preview {
+  border-radius: 0;
+}
+
+.image-card.simplify-all :is(.quality-badge, .score-chip-stack, .category-label, .copy-mark,
+  .card-quality-reason-overlay),
+.image-card.simplify-all .image-info > :is(.image-status, .image-signals, .sequence-score-basis,
+  .sequence-reason-trigger) {
+  display: none;
+}
+
+.image-card.simplify-all .image-info {
+  gap: 0.15rem;
+  padding-block: 0.25rem;
+}
+
+@container card-slot (max-width: 400px) {
+  .image-card.simplify-medium {
     border-width: 1px;
     border-radius: 4px;
   }
 
-  .image-card.simplify-when-small .image-preview {
+  .image-card.simplify-medium .image-preview {
     border-radius: 0;
   }
 
-  .image-card.simplify-when-small .quality-badge,
-  .image-card.simplify-when-small .score-chip-stack,
-  .image-card.simplify-when-small .category-label,
-  .image-card.simplify-when-small .copy-mark,
-  .image-card.simplify-when-small .card-quality-reason-overlay,
-  .image-card.simplify-when-small .image-info > .image-status,
-  .image-card.simplify-when-small .image-info > .image-signals,
-  .image-card.simplify-when-small .image-info > .sequence-score-basis,
-  .image-card.simplify-when-small .image-info > .sequence-reason-trigger {
+  .image-card.simplify-medium :is(.quality-badge, .score-chip-stack, .category-label, .copy-mark,
+    .card-quality-reason-overlay),
+  .image-card.simplify-medium .image-info > :is(.image-status, .image-signals, .sequence-score-basis,
+    .sequence-reason-trigger) {
     display: none;
   }
 
-  .image-card.simplify-when-small .image-info {
+  .image-card.simplify-medium .image-info {
+    gap: 0.15rem;
+    padding-block: 0.25rem;
+  }
+}
+
+@container card-slot (max-width: 240px) {
+  .image-card.simplify-small {
+    border-width: 1px;
+    border-radius: 4px;
+  }
+
+  .image-card.simplify-small .image-preview {
+    border-radius: 0;
+  }
+
+  .image-card.simplify-small :is(.quality-badge, .score-chip-stack, .category-label, .copy-mark,
+    .card-quality-reason-overlay),
+  .image-card.simplify-small .image-info > :is(.image-status, .image-signals, .sequence-score-basis,
+    .sequence-reason-trigger) {
+    display: none;
+  }
+
+  .image-card.simplify-small .image-info {
     gap: 0.15rem;
     padding-block: 0.25rem;
   }

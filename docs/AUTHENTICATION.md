@@ -241,8 +241,8 @@ continue to work when browser authentication is enabled.
 A signed-in user's view choices follow them to any browser or device:
 
 - Images and Sequence: the sort order, the grouping (one for a project, one
-  for All projects), the thumbnail sizes, the chips, and Simplify small
-  cards.
+  for All projects), the thumbnail sizes, the chips, and which cards are
+  simplified.
 - Library: compact or detailed rows.
 - The project picker's grouping, and moving on after a grade.
 

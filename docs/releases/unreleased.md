@@ -19,4 +19,4 @@
   saturated and leaves them out of the continuum fit. The stars appear
   under **Masks** as **Saturated stars of R**, for example, where you can
   paint stars in or out.
-- **Simpler small cards.** At small thumbnail sizes, Images, Sequence and mosaic cards show more of the image. A card narrower than 240 pixels hides its score, chips, overlays and status line, and draws a thinner border; the border colour still shows the grade. To keep everything on small cards, clear **Small cards › Simplify** in the View panel or **Simplify small cards** in Settings › Review. See [Small cards](../SCREENING.md#small-cards).
+- **Simplified cards.** Images, Sequence and mosaic cards can show more of the image. A simplified card hides its score, chips, overlays and status line, and draws a thinner border; the border colour still shows the grade. By default only cards narrower than 240 pixels are simplified. To choose small cards, small and medium cards (narrower than 400 pixels), all cards or none, use **Simplify** in the View panel or **Simplify cards** in Settings › Review. See [Simplified cards](../SCREENING.md#simplified-cards).

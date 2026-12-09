@@ -79,7 +79,7 @@ import {
 import { thumbnailGridColumns } from '../utils/thumbnailSizing';
 import { formatCategory } from '../utils/issueCategory';
 import SecondaryScoreToggle from './SecondaryScoreToggle';
-import SmallCardsChoice from './SmallCardsChoice';
+import SimplifyCardsChoice from './SimplifyCardsChoice';
 import { useCalibrationMarks } from '../hooks/useCalibrationMarks';
 import { useNavigateNow } from '../hooks/useNavigateNow';
 import {
@@ -1080,7 +1080,7 @@ export default function SequenceView() {
               <span className="toolbar-caption">Chips</span>
               <SecondaryScoreToggle />
             </div>
-            <SmallCardsChoice />
+            <SimplifyCardsChoice id="sequence-simplify-cards" />
           </>
         )}
         tools={(
