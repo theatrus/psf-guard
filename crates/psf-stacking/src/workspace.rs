@@ -474,8 +474,15 @@ impl Scan {
     pub fn target_of(&self, request: &Request) -> Result<TargetSummary, String> {
         let targets = self.targets();
         if request.is_mosaic() {
-            let mut panels = Vec::new();
+            let mut panels: Vec<&TargetSummary> = Vec::new();
             for wanted in &request.panels {
+                // Each panel has a number of its own in the stack.
+                if panels
+                    .iter()
+                    .any(|panel| same_name(&panel.name, wanted.trim()))
+                {
+                    return Err(format!("The panel {wanted} is listed twice"));
+                }
                 let panel = targets
                     .iter()
                     .find(|target| same_name(&target.name, wanted.trim()))
@@ -1329,12 +1336,20 @@ impl ChannelBuild<'_> {
         });
         // Nights taken at another rotator angle cannot be aligned with the
         // reference, so the reference comes from the angle most frames share.
-        let rotator: HashMap<PathBuf, reference::Orientation> = pool.install(|| {
-            frames
-                .par_iter()
-                .filter_map(|frame| Some((frame.path.clone(), rotator_orientation(&frame.path)?)))
-                .collect()
-        });
+        // A mosaic's canvas takes frames at any angle, so their angles
+        // are not read.
+        let rotator: HashMap<PathBuf, reference::Orientation> = if mosaic {
+            HashMap::new()
+        } else {
+            pool.install(|| {
+                frames
+                    .par_iter()
+                    .filter_map(|frame| {
+                        Some((frame.path.clone(), rotator_orientation(&frame.path)?))
+                    })
+                    .collect()
+            })
+        };
         let chosen = match kept_reference {
             Some(chosen) => Some(chosen),
             // A mosaic has no one reference frame, and its frames stay in
@@ -1365,10 +1380,7 @@ impl ChannelBuild<'_> {
         if let Some(chosen) = chosen {
             reference::reorder(&mut frames, chosen, order);
         }
-        // A mosaic's canvas takes frames at any angle.
-        let rotation_note = (!mosaic)
-            .then(|| turned_frames_note(&frames, &rotator))
-            .flatten();
+        let rotation_note = turned_frames_note(&frames, &rotator);
 
         let built_lights: Vec<BuiltLight> = frames
             .iter()
@@ -2319,6 +2331,11 @@ mod tests {
             .target_of(&absent)
             .unwrap_err()
             .contains("Field Panel 9"));
+        let twice = Request {
+            panels: vec![panels[0].clone(), panels[0].to_lowercase()],
+            ..request.clone()
+        };
+        assert!(scan.target_of(&twice).unwrap_err().contains("listed twice"));
 
         let run = || workspace.run(&request, RunOptions::default(), &Stop::new(), &mut |_| {});
         let first = run().unwrap();
