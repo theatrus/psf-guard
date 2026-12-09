@@ -373,9 +373,9 @@ pub(super) fn apply(
                 revision: format!("{input}:{}", role_cache_name(r)),
                 transfer: ContinuumTransfer::Linear,
                 saturation,
-                clipping_revision: mask
-                    .map(|m| fingerprint(m))
-                    .or_else(|| saturation.map(|v| format!("explicit-working-ceiling:{v}"))),
+                // A stack with a level alone gives no mask.
+                clipping_revision: mask.map(|m| fingerprint(m)),
+                clipping_origin: seiza_stacking::ContinuumClippingOrigin::Producer,
             }
         };
         let sources = ContinuumSources {

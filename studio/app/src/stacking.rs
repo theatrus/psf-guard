@@ -364,7 +364,7 @@ fn stack_and_prepare_once(
     let title = (!outcome.target.is_empty()).then_some(outcome.target.as_str());
     let choices = super::open::FileChoices {
         splits: &splits,
-        stars: &[],
+        marks: &psf_studio_core::prepare::FileMarks::default(),
         roles: &BTreeMap::new(),
         title,
     };

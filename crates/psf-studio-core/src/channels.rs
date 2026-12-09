@@ -39,6 +39,10 @@ pub struct PlacedComet {
     /// on the stars: where that stack's stars hold pieces of the smeared
     /// comet.
     pub path: Vec<(f64, f64)>,
+    /// Whether the nucleus was measured in the stack's pixels, because the
+    /// stack's headers do not record it: the path is then the nucleus
+    /// alone.
+    pub measured: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -91,6 +95,10 @@ pub struct RegisteredChannels {
     /// What continuum subtraction did for each emission line it was asked
     /// for, in words.
     pub continuum: Vec<(StackColorRole, String)>,
+    /// The stars measured as saturated in each stack continuum subtraction
+    /// read that has no clipping map, by the channel's name, on the
+    /// reference grid ([`crate::saturated_stars`]).
+    pub saturated: BTreeMap<String, Vec<crate::saturated_stars::SaturatedStar>>,
     /// Each channel's states after the Linear steps that changed it, in
     /// the order they ran, by the channel's name.
     pub states: BTreeMap<String, Vec<ChannelState>>,
@@ -108,11 +116,15 @@ pub struct RegisteredChannels {
     fits: BTreeMap<String, Vec<(uuid::Uuid, f32)>>,
 }
 
-/// Continuum subtraction: its settings, and where each channel's stack
-/// clipped, in the channel's own frame, as its stacker recorded it.
+/// Continuum subtraction: its settings, where each channel's stack
+/// clipped, in the channel's own frame, as its stacker recorded it, and
+/// what a person painted over the stars measured as saturated in a stack
+/// without such a map, by the channel's name
+/// ([`crate::studio::Document::saturated_star_touch_ups`]).
 pub struct ChannelContinuum {
     pub config: EmissionProcessing,
     pub clipping: BTreeMap<StackColorRole, LinearImage>,
+    pub touch_ups: BTreeMap<String, Vec<crate::studio::Stroke>>,
 }
 
 /// The name of the channel that holds an emission line with the continuum
@@ -2136,6 +2148,11 @@ impl RegisteredChannels {
                 .into_iter()
                 .filter(|(role, _)| own.contains(role)),
         );
+        for (channel, stars) in other.saturated {
+            if let Some(channel) = renamed(&channel) {
+                self.saturated.insert(channel, stars);
+            }
+        }
         for (channel, states) in other.states {
             let Some(channel) = renamed(&channel) else {
                 continue;
@@ -2174,7 +2191,8 @@ impl RegisteredChannels {
     ///
     /// `comet_twins` gives, for a stack made on a comet, the stack of its
     /// channel made on the stars: see [`CometPlacement`]. It is read only
-    /// with a `grid`, and only for a stack whose headers record its comet.
+    /// with a `grid`. A stack with a twin is placed by it whether or not
+    /// its headers record its comet.
     ///
     /// `stars` are the stars of some of the stacks, each in a file of its
     /// own ([`StarsFile`]): each is placed as its stack is, and is that
@@ -2266,7 +2284,7 @@ impl RegisteredChannels {
         let mut placed_comets: Vec<Option<PlacedComet>> = vec![None; frames.len()];
         let (reference, registrations) = match &grid {
             Some(grid) => {
-                let comets = CometPlacement::of(&frames, comet_twins);
+                let comets = CometPlacement::of(&frames, comet_twins)?;
                 // A comet stack's stars are trails, so it is not
                 // registered on them: it is placed by its twin's
                 // registration.
@@ -2280,6 +2298,9 @@ impl RegisteredChannels {
                         .map_err(anyhow::Error::msg)?
                         .into_iter();
                 let mut registrations = Vec::with_capacity(frames.len());
+                // The first measured nucleus on the grid, which the others
+                // are moved onto.
+                let mut first_measured: Option<(f64, f64)> = None;
                 for (comet, placed) in comets.iter().zip(placed_comets.iter_mut()) {
                     registrations.push(Some(match comet {
                         None => {
@@ -2289,8 +2310,16 @@ impl RegisteredChannels {
                                 .1
                         }
                         Some(comet) => {
-                            let (registration, comet) =
-                                comet.place(roles[0], &grid.image, grid_path, gpu)?;
+                            let (registration, comet) = comet.place(
+                                roles[0],
+                                &grid.image,
+                                grid_path,
+                                first_measured,
+                                gpu,
+                            )?;
+                            if comet.measured && first_measured.is_none() {
+                                first_measured = Some(comet.nucleus);
+                            }
                             *placed = Some(comet);
                             registration
                         }
@@ -2474,6 +2503,7 @@ impl RegisteredChannels {
             backgrounds,
             tools: tool_runs,
             continuum: Vec::new(),
+            saturated: BTreeMap::new(),
             states,
             starless,
             strengths,
@@ -2500,7 +2530,8 @@ impl RegisteredChannels {
         place: &dyn Fn(usize, LinearImage) -> Result<Vec<f32>>,
     ) -> Result<()> {
         use seiza_stacking::{
-            ContinuumFitOutcome, ContinuumSource, ContinuumSources, ContinuumTransfer,
+            ContinuumClippingOrigin, ContinuumFitOutcome, ContinuumSource, ContinuumSources,
+            ContinuumTransfer,
         };
         if continuum.config.mode == ContinuumMode::Off {
             return Ok(());
@@ -2528,10 +2559,16 @@ impl RegisteredChannels {
                 continue;
             };
             let inputs: Vec<usize> = std::iter::once(line).chain(references.clone()).collect();
-            let masks: Vec<Option<Vec<u8>>> = inputs
-                .iter()
-                .map(|input| {
-                    let map = continuum.clipping.get(&roles[*input])?;
+            // Each stack's clipping map, which its stacker recorded, or else
+            // the stars measured as saturated in its pixels with what a
+            // person painted over them, which Seiza is told was measured:
+            // a mask either way, and the revision that names it.
+            let mut masks: Vec<Option<Vec<u8>>> = Vec::with_capacity(inputs.len());
+            let mut revisions: Vec<(String, ContinuumClippingOrigin)> =
+                Vec::with_capacity(inputs.len());
+            for input in &inputs {
+                let name = &channel_names[*input];
+                let mapped = continuum.clipping.get(&roles[*input]).and_then(|map| {
                     let placed = place(*input, map.clone()).ok()?;
                     // A map of another size is not this stack's.
                     if placed.len() != width * height {
@@ -2541,28 +2578,57 @@ impl RegisteredChannels {
                         placed
                             .iter()
                             .map(|value| u8::from(!value.is_finite() || *value > 0.0))
-                            .collect(),
+                            .collect::<Vec<u8>>(),
                     )
-                })
-                .collect();
-            let source = |input: usize, mask: &Option<Vec<u8>>| ContinuumSource {
-                name: channel_names[input].clone(),
-                revision: format!("studio:{}", channel_names[input]),
-                transfer: ContinuumTransfer::Linear,
-                saturation: continuum.config.saturation.get(&roles[input]).copied(),
-                clipping_revision: mask
-                    .as_ref()
-                    .map(|_| format!("clipping:{}", channel_names[input])),
+                });
+                if let Some(mask) = mapped {
+                    masks.push(Some(mask));
+                    revisions.push((
+                        format!("clipping:{name}"),
+                        ContinuumClippingOrigin::Producer,
+                    ));
+                    continue;
+                }
+                if !self.saturated.contains_key(name) {
+                    let stars =
+                        crate::saturated_stars::measure(&image(self.planes[*input].clone())?);
+                    self.saturated.insert(name.clone(), stars);
+                }
+                let touch_ups = continuum.touch_ups.get(name).map_or(&[][..], Vec::as_slice);
+                masks.push(Some(crate::saturated_stars::mask(
+                    width,
+                    height,
+                    &self.saturated[name],
+                    touch_ups,
+                )));
+                // The revision names the mask, touch-ups included.
+                revisions.push((
+                    format!(
+                        "{}:{name}:{}",
+                        crate::saturated_stars::MEASUREMENT,
+                        crate::prepare::short_digest(
+                            &serde_json::to_string(touch_ups).unwrap_or_default()
+                        )
+                    ),
+                    ContinuumClippingOrigin::Measured,
+                ));
+            }
+            let source = |at: usize| {
+                let input = inputs[at];
+                ContinuumSource {
+                    name: channel_names[input].clone(),
+                    revision: format!("studio:{}", channel_names[input]),
+                    transfer: ContinuumTransfer::Linear,
+                    saturation: continuum.config.saturation.get(&roles[input]).copied(),
+                    clipping_revision: Some(revisions[at].0.clone()),
+                    clipping_origin: revisions[at].1,
+                }
             };
             let sources = ContinuumSources {
                 width,
                 height,
-                narrowband: source(line, &masks[0]),
-                references: references
-                    .iter()
-                    .zip(&masks[1..])
-                    .map(|(input, mask)| source(*input, mask))
-                    .collect(),
+                narrowband: source(0),
+                references: (1..inputs.len()).map(source).collect(),
             };
             let stacked: Vec<LinearImage> = inputs
                 .iter()
@@ -2908,64 +2974,90 @@ fn blend(stacked: &LinearImage, corrected: &LinearImage, strength: f32) -> Resul
 /// where it was at the first comet stack's moment, by the motion its
 /// headers record ([`StackedComet::motion`]). A stack without a recorded
 /// motion is placed as its twin.
+///
+/// A stack made by another program, such as PixInsight's CometAlignment,
+/// has no header cards for its comet. Its nucleus is measured in its pixels
+/// ([`find_nucleus`]), and it is moved so that its nucleus lands on the
+/// first such stack's: channels taken at different times then show one
+/// comet. The line the comet drew across its twin is not known, so only
+/// the nucleus is marked.
 pub struct CometPlacement<'a> {
     twin: &'a Path,
-    /// Where the stack's headers put the comet, in the stack's own pixels.
+    /// Where the stack's headers put the comet, or where its nucleus was
+    /// measured, in the stack's own pixels.
     comet: StackedComet,
     /// How far to move the comet, in the stack's pixels.
     shift: (f64, f64),
+    /// Whether the nucleus was measured in the stack's pixels, because its
+    /// headers do not record it.
+    measured: bool,
 }
 
 impl<'a> CometPlacement<'a> {
     /// The placement of each of `frames` made on a comet that `twins`
     /// gives a twin for, at the moment of the first of them with a motion.
+    /// A stack whose headers do not record its comet has its nucleus
+    /// measured; one whose nucleus cannot be found is an error.
     fn of(
         frames: &[seiza_stacking::FitsFrame],
         twins: &[Option<&'a Path>],
-    ) -> Vec<Option<CometPlacement<'a>>> {
-        let comets: Vec<Option<(StackedComet, &Path)>> = frames
+    ) -> Result<Vec<Option<CometPlacement<'a>>>> {
+        let comets: Vec<Option<(StackedComet, bool, &Path)>> = frames
             .iter()
             .enumerate()
             .map(|(at, frame)| {
-                let twin = twins.get(at).copied().flatten()?;
-                Some((StackedComet::from_cards(&frame.headers)?, twin))
+                let Some(twin) = twins.get(at).copied().flatten() else {
+                    return Ok(None);
+                };
+                if let Some(comet) = StackedComet::from_cards(&frame.headers) {
+                    return Ok(Some((comet, false, twin)));
+                }
+                let nucleus = find_nucleus(&frame.image).with_context(|| {
+                    format!(
+                        "no comet could be found in the stack made on the comet that is \
+                         placed by {}: its headers do not say where the comet is, and no \
+                         coma stands out of its sky",
+                        twin.display()
+                    )
+                })?;
+                Ok(Some((StackedComet::of(nucleus, []), true, twin)))
             })
-            .collect();
+            .collect::<Result<_>>()?;
         let moment = comets
             .iter()
             .flatten()
-            .find_map(|(comet, _)| comet.motion.map(|motion| motion.julian_date));
-        comets
+            .find_map(|(comet, _, _)| comet.motion.map(|motion| motion.julian_date));
+        Ok(comets
             .into_iter()
             .map(|comet| {
-                comet.map(|(comet, twin)| CometPlacement {
+                comet.map(|(comet, measured, twin)| CometPlacement {
                     twin,
                     comet,
                     shift: comet
                         .motion
                         .zip(moment)
                         .map_or((0.0, 0.0), |(motion, moment)| motion.shift_to(moment)),
+                    measured,
                 })
             })
-            .collect()
+            .collect())
     }
 
     /// The comet stack's registration on `grid`: the move to the common
     /// moment, then the twin's registration. A twin that is the grid's own
     /// stack is not moved. With it, where the comet lands on the grid.
+    ///
+    /// A stack whose nucleus was measured is moved so that the nucleus
+    /// lands at `onto`, the first such stack's nucleus on the grid, when
+    /// one is given.
     fn place(
         &self,
         grid_role: StackColorRole,
         grid: &LinearImage,
         grid_path: Option<&Path>,
+        onto: Option<(f64, f64)>,
         gpu: &GpuOptions,
     ) -> Result<(seiza_stacking::RegistrationResult, PlacedComet)> {
-        let moved = seiza_stacking::SimilarityTransform {
-            scale: 1.0,
-            rotation_radians: 0.0,
-            translation_x: self.shift.0,
-            translation_y: self.shift.1,
-        };
         let twin = open_mono(self.twin)?;
         let twin_registration = if grid_path == Some(self.twin) {
             None
@@ -2978,6 +3070,24 @@ impl<'a> CometPlacement<'a> {
             )
             .map_err(anyhow::Error::msg)?;
             Some(registered.remove(0).1)
+        };
+        let shift = match onto.filter(|_| self.measured) {
+            // The point of the stack the twin's registration takes to
+            // `onto`, less the nucleus.
+            Some((x, y)) => {
+                let (to_x, to_y) = match &twin_registration {
+                    Some(registration) => registration.transform.inverse_apply(x, y),
+                    None => (x, y),
+                };
+                (to_x - self.comet.nucleus.0, to_y - self.comet.nucleus.1)
+            }
+            None => self.shift,
+        };
+        let moved = seiza_stacking::SimilarityTransform {
+            scale: 1.0,
+            rotation_radians: 0.0,
+            translation_x: shift.0,
+            translation_y: shift.1,
         };
         let transform = match &twin_registration {
             Some(registration) => moved.then(registration.transform),
@@ -2997,6 +3107,7 @@ impl<'a> CometPlacement<'a> {
         let comet = PlacedComet {
             nucleus: transform.apply(self.comet.nucleus.0, self.comet.nucleus.1),
             path: self.comet.path.iter().copied().map(on_twin).collect(),
+            measured: self.measured,
         };
         let registration = seiza_stacking::RegistrationResult {
             transform,
@@ -3013,6 +3124,40 @@ impl<'a> CometPlacement<'a> {
         };
         Ok((registration, comet))
     }
+}
+
+/// The longest side, in pixels, of the binned copy of a comet stack that
+/// [`find_nucleus`] searches whole.
+const NUCLEUS_SEARCH_SIDE: usize = 2048;
+
+/// Where the nucleus is in `image`, a stack made on a comet whose headers
+/// do not record it: the brightest coma in the stack, by Seiza's
+/// [`seiza_stacking::locate_nucleus`]. In a stack made on a comet the
+/// stars are trails, which rejection mostly removes, so the coma is what
+/// stands out of the sky. The whole stack is searched binned to at most
+/// [`NUCLEUS_SEARCH_SIDE`] pixels a side, then the nucleus is measured
+/// again at full size around what that found. `None` when no peak stands
+/// above the sky.
+fn find_nucleus(image: &LinearImage) -> Option<(f64, f64)> {
+    let longest = image.width.max(image.height);
+    let factor = longest.div_ceil(NUCLEUS_SEARCH_SIDE).max(1);
+    let binned = if factor > 1 {
+        std::borrow::Cow::Owned(image.binned(factor as u32).ok()?)
+    } else {
+        std::borrow::Cow::Borrowed(image)
+    };
+    let centre = (binned.width as f64 / 2.0, binned.height as f64 / 2.0);
+    let rough = seiza_stacking::locate_nucleus(&binned, centre, centre.0.hypot(centre.1))?;
+    if factor == 1 {
+        return Some(rough);
+    }
+    // Binned pixel x is centred on pixel factor x + (factor - 1) / 2.
+    let scale = factor as f64;
+    let near = (
+        rough.0 * scale + (scale - 1.0) / 2.0,
+        rough.1 * scale + (scale - 1.0) / 2.0,
+    );
+    seiza_stacking::locate_nucleus(image, near, 2.0 * scale).or(Some(near))
 }
 
 fn open_mono(path: &Path) -> Result<seiza_stacking::FitsFrame> {
@@ -3088,6 +3233,7 @@ impl RegisteredChannels {
             backgrounds: Vec::new(),
             tools: Vec::new(),
             continuum: Vec::new(),
+            saturated: BTreeMap::new(),
             states: BTreeMap::new(),
             starless: BTreeMap::new(),
             strengths: BTreeMap::new(),
@@ -3165,6 +3311,94 @@ mod tests {
             .unwrap()
             .0;
         (at % width, at / width)
+    }
+
+    /// Comet stacks another program made record nothing of their comet.
+    /// Each nucleus is found in its stack's pixels, the stack is placed by
+    /// its channel's star stack, and green's comet, which moved between
+    /// the channels, is moved onto red's.
+    #[test]
+    fn comet_stacks_without_comet_headers_are_lined_up_on_their_nuclei() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = |name: &str| folder.path().join(name);
+        let red_comet_at = (200.0, 150.0);
+        // In green's own pixels: the comet moved 13 across and 4 up, and
+        // green's field is 3 across and 2 down from red's.
+        let green_comet_at = (213.0 + 3.0, 146.0 + 2.0);
+        write(&path("red.fits"), &field((0.0, 0.0), None), None);
+        write(&path("green.fits"), &field((3.0, 2.0), None), None);
+        write(
+            &path("red-comet.fits"),
+            &field((0.0, 0.0), Some(red_comet_at)),
+            None,
+        );
+        write(
+            &path("green-comet.fits"),
+            &field((3.0, 2.0), Some(green_comet_at)),
+            None,
+        );
+        let (red, green) = (path("red.fits"), path("green.fits"));
+        let (red_comet, green_comet) = (path("red-comet.fits"), path("green-comet.fits"));
+        let placed = RegisteredChannels::prepare_on::<crate::prepare::NoTools>(
+            &[
+                (StackColorRole::Red, red_comet.as_path()),
+                (StackColorRole::Green, green_comet.as_path()),
+            ],
+            &[],
+            Some(&red),
+            &[Some(red.as_path()), Some(green.as_path())],
+            None,
+            None,
+            &GpuOptions::cpu(),
+        )
+        .unwrap();
+        for plane in &placed.planes {
+            let (x, y) = peak(plane, placed.shape.width);
+            assert!(
+                x.abs_diff(200) <= 1 && y.abs_diff(150) <= 1,
+                "the comet is at {x}, {y}"
+            );
+        }
+        // The line the comet drew is not known: each path is where the
+        // channel's stack made on the stars holds the comet, on the grid.
+        for (placement, held) in placed
+            .placements
+            .iter()
+            .zip([(200.0, 150.0), (213.0, 146.0)])
+        {
+            let comet = placement.comet.as_ref().expect("a placed comet");
+            assert!(comet.measured);
+            assert!(
+                (comet.nucleus.0 - 200.0).abs() < 0.5 && (comet.nucleus.1 - 150.0).abs() < 0.5,
+                "{comet:?}"
+            );
+            assert!(
+                comet.path.iter().all(|point| {
+                    (point.0 - held.0).abs() < 0.5 && (point.1 - held.1).abs() < 0.5
+                }),
+                "{comet:?}"
+            );
+        }
+
+        // A comet stack with no coma in it cannot be placed.
+        let sky = LinearImage::new(480, 360, 1, vec![0.05; 480 * 360]).unwrap();
+        write(&path("empty.fits"), &sky, None);
+        let empty = path("empty.fits");
+        let error = RegisteredChannels::prepare_on::<crate::prepare::NoTools>(
+            &[(StackColorRole::Red, empty.as_path())],
+            &[],
+            Some(&red),
+            &[Some(red.as_path())],
+            None,
+            None,
+            &GpuOptions::cpu(),
+        )
+        .err()
+        .expect("no comet to place");
+        assert!(
+            format!("{error:#}").contains("no comet could be found"),
+            "{error:#}"
+        );
     }
 
     /// Green was taken an hour after red, with the mount 3 pixels across
@@ -3249,6 +3483,7 @@ mod tests {
             backgrounds: Vec::new(),
             tools: Vec::new(),
             continuum: Vec::new(),
+            saturated: BTreeMap::new(),
             states: BTreeMap::new(),
             starless: BTreeMap::new(),
             strengths: BTreeMap::new(),

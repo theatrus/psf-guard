@@ -637,31 +637,116 @@ impl Studio {
     }
 
     /// For an emission line: whether the continuum under it is subtracted,
-    /// which adds the line as an input of its own.
+    /// which adds the line as an input of its own. While it is, each input
+    /// the subtraction reads, a line or R, G or B, shows where its stack
+    /// saturates ([`Self::saturation_block`]).
     pub(super) fn continuum_block(
         &self,
         channel: &str,
         cx: &mut Context<Self>,
     ) -> Option<gpui::Div> {
-        if !["ha", "oiii", "sii"].contains(&channel) {
+        let line = ["ha", "oiii", "sii"].contains(&channel);
+        let on = self.continuum_step().is_some();
+        if !line && !(on && ["red", "green", "blue"].contains(&channel)) {
             return None;
         }
-        let on = self.continuum_step().is_some();
         Some(
             column()
-                .child(Self::field(
-                    "Continuum",
-                    Self::segmented()
-                        .child(Self::act("Keep", "continuum-keep", !on, cx, |this| {
-                            this.set_continuum(false)
-                        }))
-                        .child(Self::act("Subtract", "continuum-subtract", on, cx, |this| {
-                            this.set_continuum(true)
-                        })),
-                ))
-                .children(Self::help(
-                    "Subtract applies to Ha, OIII and SII together. It fits the broadband light under each line from the R, G and B stacks and adds each line without that light as an input, such as Ha line. Run tools to prepare the store with them.",
-                )),
+                .when(line, |block| {
+                    block
+                        .child(Self::field(
+                            "Continuum",
+                            Self::segmented()
+                                .child(Self::act("Keep", "continuum-keep", !on, cx, |this| {
+                                    this.set_continuum(false)
+                                }))
+                                .child(Self::act(
+                                    "Subtract",
+                                    "continuum-subtract",
+                                    on,
+                                    cx,
+                                    |this| this.set_continuum(true),
+                                )),
+                        ))
+                        .children(Self::help(
+                            "Subtract applies to Ha, OIII and SII together. It fits the broadband light under each line from the R, G and B stacks and adds each line without that light as an input, such as Ha line. Run tools to prepare the store with them.",
+                        ))
+                })
+                .children(on.then(|| self.saturation_block(channel, cx))),
         )
+    }
+
+    /// Where the input `channel`'s stack saturates, for continuum
+    /// subtraction: the fit leaves out stars near that level, and fits only
+    /// inputs whose saturation it knows. The level is the one set here, or
+    /// else the one the stack's file declares; a stack PSF Guard made has a
+    /// clipping map instead, which marks each saturated pixel.
+    fn saturation_block(&self, channel: &str, cx: &mut Context<Self>) -> gpui::Div {
+        let set = self.saturation_set(channel);
+        let facts = self.stack_facts_of(channel);
+        let declared = facts.and_then(|facts| facts.saturation);
+        let mapped = facts.is_some_and(|facts| facts.clipping_map);
+        let shown = set.or(declared.map(|(level, _)| level)).unwrap_or(0.0);
+        let high = shown
+            .max(declared.map_or(0.0, |(level, _)| level))
+            .max(65535.0);
+        let note = match (set, mapped, declared) {
+            (Some(_), _, _) => "Set here.".to_string(),
+            (None, true, _) => {
+                "From the stack's clipping map, which marks each pixel that saturated.".to_string()
+            }
+            (None, false, Some((_, from))) => format!("From {from}."),
+            (None, false, None) if !self.stack_facts_read() => String::new(),
+            (None, false, None) => "Not given: the stack's file does not say where it saturates. Enter the level of the stack's saturated star cores to leave out stars that peak near it too.".to_string(),
+        };
+        // Without a clipping map, each run measures the stars that
+        // saturated and shows them as a mask.
+        let measured = (!mapped)
+            .then(|| {
+                self.document.masks().iter().find(|mask| {
+                    mask.saturated_stars
+                        .as_ref()
+                        .is_some_and(|of| of.input == channel)
+                })
+            })
+            .flatten()
+            .map(|mask| {
+                let count = mask.saturated_stars.as_ref().map_or(0, |of| of.stars.len());
+                format!(
+                    "{} measured as saturated: {}, under Masks.",
+                    crate::studio::panes::counted(count, "star"),
+                    mask.name
+                )
+            });
+        let channel = channel.to_string();
+        column()
+            .child(self.value_slider(
+                "Saturation level",
+                shown,
+                0.0,
+                high,
+                false,
+                SliderId::SaturationLevel,
+                0,
+                cx,
+            ))
+            .children((!note.is_empty()).then(|| div().text_xs().child(note)))
+            .children(measured.map(|words| div().text_xs().child(words)))
+            .children(set.is_some().then(|| {
+                Self::segmented().child(Self::act(
+                    if mapped || declared.is_some() {
+                        "Use the file's"
+                    } else {
+                        "Clear"
+                    },
+                    "saturation-from-file",
+                    false,
+                    cx,
+                    move |this| this.set_saturation(&channel, None),
+                ))
+            }))
+            .children(Self::help(
+                "Where this stack's samples saturate, on its 16-bit scale: 65535 for a 16-bit stack, and for a WBPP master, whose 0 to 1 samples PSF Studio reads on that scale. Continuum subtraction leaves stars that peak near this level out of its fit. A level set here replaces the one the file gives. For a stack without a clipping map, each run also measures which stars saturated and leaves them out.",
+            ))
     }
 }

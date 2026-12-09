@@ -713,9 +713,10 @@ impl EmissionProcessing {
 /// `line` and `references` are linear and on one grid, and still have
 /// their stars, which the fit measures. `masks` has one entry per input,
 /// the line first: the pixels its stack clipped, one byte each, or `None`
-/// where the stack kept no map. Every input needs a map or an explicit
-/// saturation level in `config`; without them the fit is skipped, because
-/// a clipped star would bias it. In manual mode the settings' weights are
+/// where the stack has no mask. An input has a mask exactly when its
+/// source in `sources` gives a clipping revision. Every input needs a mask
+/// or an explicit saturation level; without them the fit is skipped,
+/// because a clipped star would bias it. In manual mode the settings' weights are
 /// the plan, and the fit only supplies flux ratios it lacks.
 #[allow(clippy::too_many_arguments)]
 pub fn fit_continuum_line(
@@ -728,21 +729,15 @@ pub fn fit_continuum_line(
     label: &str,
 ) -> Result<seiza_stacking::ContinuumFitOutcome, String> {
     use seiza_stacking::{ContinuumFitOutcome, ContinuumOrigin, ContinuumPlan};
-    let pixels = sources.width * sources.height;
     let have_evidence = std::iter::once(&sources.narrowband)
         .chain(&sources.references)
         .all(|source| source.saturation.is_some() || source.clipping_revision.is_some());
     let measured = if have_evidence {
-        let filled: Vec<Vec<u8>> = masks
-            .iter()
-            .map(|mask| mask.map_or_else(|| vec![0; pixels], <[u8]>::to_vec))
-            .collect();
-        let borrowed: Vec<&[u8]> = filled.iter().map(Vec::as_slice).collect();
         seiza_stacking::measure_and_fit_continuum_masked(
             line,
             references,
             sources,
-            &borrowed,
+            masks,
             &[],
             &config.fit,
             &config.photometry,

@@ -480,10 +480,61 @@ picture of one starless stack, or for a stars file whose name does not
 contain `stars`. **Add input from a file…** adds a file whose name
 contains `stars` as stars too.
 
+## Subtract continuum from a line
+
+Continuum subtraction removes the broadband light under Ha, OIII and SII,
+fitted from the R, G and B stacks, so the line shows only its emission.
+
+1. Select an Ha, OIII or SII input in the tree.
+2. Under **Continuum**, click **Subtract**. The setting applies to every
+   line in the picture.
+3. Click **Run tools**. PSF Studio adds each line without its continuum
+   as an input, such as **Ha line**.
+
+The fit leaves out stars whose cores saturated. PSF Studio finds them in
+one of two ways:
+
+- A stack from PSF Guard has a clipping map that marks each pixel that
+  saturated. **Saturation level** shows **From the stack's clipping map**.
+- For a stack without a clipping map, such as one opened from a file,
+  each run measures which stars saturated from the stack's pixels: stars
+  with flat or widened cores, and stars that peak at the brightest level
+  in the stack. PSF Studio covers each with a disc and adds the discs to
+  **Masks** as a mask such as **Saturated stars of R**.
+
+### Check the saturated stars
+
+1. Under **Masks**, select **Saturated stars of R**, or the mask of another
+   stack. **Measured** shows how many stars the last run found.
+2. To leave out a star the run missed, choose the mask brush, choose
+   **Adds**, and paint over the star.
+3. To keep a star in the fit, choose **Removes** and paint over its disc.
+4. Click **Run tools**. The next run measures the stars again and keeps
+   your strokes.
+
+### Set a saturation level
+
+A saturation level also leaves out stars that peak near it. For a stack
+opened from a file, PSF Studio reads the level from its `SATURATE` or
+`SATLEVEL` header. When the file has neither, PSF Studio takes the file's
+full scale: 65535 for a 16-bit stack and for a WBPP master. A
+floating-point stack with no header and no declared range shows **Not
+given**.
+
+To set the level yourself, select the input and drag **Saturation level**
+to the value of the stack's saturated star cores. Click **Use the file's**
+to go back to the file's level, or **Clear** when the file gives none. PSF
+Studio applies a new level the next time the tools run.
+
 ## Process a comet
 
-Before you start, build the comet target's stacks in PSF Guard: each
-channel needs a stack made on the stars and a stack made on the comet. See
+A comet picture needs two stacks of each channel from the same frames: one
+made on the stars and one made on the comet. PSF Studio places each comet
+stack by its channel's stack made on the stars, whose stars it can match.
+
+### Open a comet from PSF Guard
+
+Before you start, build the comet target's stacks in PSF Guard. See
 [Comets](../docs/STACKING_PREVIEWS.md#comets).
 
 1. In PSF Studio, click **PSF Guard**, choose the server, the project and
@@ -497,9 +548,33 @@ channel needs a stack made on the stars and a stack made on the comet. See
    comet's red, green and blue with their stars removed, under the stars
    of the star stacks. The recipe needs StarXTerminator.
 
-Choose another recipe in **Setup** to process the star stacks alone. A
-picture opened from files has no comet set; open the comet target from
-the server instead.
+### Open a comet from files
+
+1. Click **Open** and choose each channel's stack made on the stars and its
+   stack made on the comet together. PSF Studio reads each file's channel
+   from its `FILTER` header or its name.
+2. PSF Studio takes a stack as made on the comet when its headers say where
+   the comet is, as stacks from PSF Guard and Seiza's `stack --comet` do.
+3. A stack from another program, such as PixInsight's CometAlignment, has
+   no such headers. Open the picture with the stacks made on the stars,
+   then click **Add comet stack from a file…** at the foot of **Inputs**
+   and choose the comet stack. Repeat for each channel.
+4. When the comet stacks are ready, open **Setup** and choose **Comet over
+   its stars** under **Recipe**. PSF Studio replaces the picture's layers
+   with the comet's layers, masks the stars around the comet and sets the
+   comet's stretches. Until you choose it, the picture keeps the layers it
+   had.
+
+A picture opened with its comet stacks in step 1 starts from **Comet over
+its stars**, as one opened from PSF Guard does. For a comet stack without
+comet headers, PSF Studio finds the nucleus as the
+brightest coma in the stack and moves each channel's comet onto the first
+one's, so channels taken at different times show one comet. It does not know
+the line the comet drew across the stacks made on the stars, so it masks
+the stars only around the nucleus. Each channel takes one stack made on the
+stars and one made on the comet.
+
+Choose another recipe in **Setup** to process the star stacks alone.
 
 The comet's stretch reaches its brightest head, so the coma keeps its
 gradient to the nucleus, and the comet's red, green and blue share one

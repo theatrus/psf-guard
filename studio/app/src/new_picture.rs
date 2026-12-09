@@ -7,12 +7,13 @@
 //! holds a stack or the stars of one. **Open picture** prepares the picture
 //! from the list as it stands.
 
+use super::open::Holds;
 use super::panes::{CONTROL, QUIET};
 use super::Studio;
 use gpui::{div, prelude::*, rgb, AnyElement, Context, PathPromptOptions, SharedString};
 use psf_studio_core::color::StackColorRole;
 use psf_studio_core::osc::OscMode;
-use psf_studio_core::prepare::{channel_of_file, default_split_of_file, is_stars_file_name};
+use psf_studio_core::prepare::{channel_of_file, default_split_of_file, FileMarks};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -54,8 +55,12 @@ pub(super) struct ChosenStack {
     pub role: Option<StackColorRole>,
     /// The split a person chose for a one-shot-color stack.
     pub mode: Option<OscMode>,
-    /// Whether the file holds the stars of a stack rather than a stack.
-    pub stars: bool,
+    /// What the file holds for its channel.
+    pub holds: Holds,
+    /// Whether the file itself shows what it holds, by its name or its
+    /// headers ([`Holds::shown_by`]): a person's choice does not change
+    /// that.
+    pub shown: bool,
 }
 
 impl ChosenStack {
@@ -69,8 +74,10 @@ impl ChosenStack {
             Ok(_) => Read::Channel(channel_of_file(&path).ok()),
             Err(error) => Read::Unreadable(format!("{error:#}")),
         };
+        let shown = Holds::shown_by(&path);
         Self {
-            stars: is_stars_file_name(&path),
+            holds: shown.unwrap_or(Holds::Stack),
+            shown: shown.is_some(),
             path,
             read,
             role: None,
@@ -130,37 +137,34 @@ pub(super) fn problems(files: &[ChosenStack]) -> Vec<String> {
             _ => {}
         }
     }
-    let of = |stars: bool| {
+    let of = |holds: Holds| {
         files
             .iter()
-            .filter(move |file| file.stars == stars)
+            .filter(move |file| file.holds == holds)
             .flat_map(|file| file.roles().into_iter().map(move |role| (role, file)))
             .collect::<Vec<_>>()
     };
-    for stars in [false, true] {
-        let listed = of(stars);
+    for holds in Holds::ALL {
+        let listed = of(holds);
         for (at, (role, file)) in listed.iter().enumerate() {
             if let Some((_, first)) = listed[..at].iter().find(|(other, _)| other == role) {
-                problems.push(if stars {
-                    format!(
-                        "{} and {} are both the stars of {}. A stack takes one file of stars: remove one, or change its channel.",
-                        first.name(),
-                        file.name(),
-                        role.label()
-                    )
-                } else {
-                    format!(
-                        "{} and {} are both {} stacks. A picture takes one stack for each channel: remove one, or change its channel.",
-                        first.name(),
-                        file.name(),
-                        role.label()
-                    )
+                let (first, file, role) = (first.name(), file.name(), role.label());
+                problems.push(match holds {
+                    Holds::Stars => format!(
+                        "{first} and {file} are both the stars of {role}. A stack takes one file of stars: remove one, or change its channel."
+                    ),
+                    Holds::Comet => format!(
+                        "{first} and {file} are both {role} stacks made on the comet. A picture takes one for each channel: remove one, or change its channel."
+                    ),
+                    Holds::Stack => format!(
+                        "{first} and {file} are both {role} stacks. A picture takes one stack for each channel: remove one, or change its channel."
+                    ),
                 });
             }
         }
     }
-    let stacks = of(false);
-    for (role, file) in of(true) {
+    let stacks = of(Holds::Stack);
+    for (role, file) in of(Holds::Stars) {
         if !stacks.iter().any(|(stack, _)| *stack == role) {
             problems.push(format!(
                 "{} holds the stars of {}, and no {} stack is on the list. Add the stack the stars were taken from.",
@@ -170,8 +174,21 @@ pub(super) fn problems(files: &[ChosenStack]) -> Vec<String> {
             ));
         }
     }
+    for (role, file) in of(Holds::Comet) {
+        if !stacks.iter().any(|(stack, _)| *stack == role) {
+            problems.push(format!(
+                "{} is a {} stack made on the comet, and no {} stack made on the stars is on the list. Add the stack of the same frames made on the stars: Studio places the comet stack by it.",
+                file.name(),
+                role.label(),
+                role.label()
+            ));
+        }
+    }
     if !files.is_empty() && stacks.is_empty() && problems.is_empty() {
-        problems.push("Add at least one stack: every file on the list holds stars.".to_string());
+        problems.push(
+            "Add at least one stack: every file on the list holds stars or a comet stack."
+                .to_string(),
+        );
     }
     problems
 }
@@ -180,7 +197,7 @@ pub(super) fn problems(files: &[ChosenStack]) -> Vec<String> {
 pub(super) fn channels_line(files: &[ChosenStack]) -> String {
     let given: Vec<StackColorRole> = files
         .iter()
-        .filter(|file| !file.stars)
+        .filter(|file| file.holds == Holds::Stack)
         .flat_map(ChosenStack::roles)
         .collect();
     ROLES
@@ -192,12 +209,12 @@ pub(super) fn channels_line(files: &[ChosenStack]) -> String {
 }
 
 /// What [`Studio::open_files_as`] is given for `files`: the files, the
-/// splits a person chose, the files that hold stars, and the channels a
-/// person chose.
+/// splits a person chose, the files that hold stars or a comet stack, and
+/// the channels a person chose.
 pub(super) type Choices = (
     Vec<PathBuf>,
     BTreeMap<PathBuf, OscMode>,
-    Vec<PathBuf>,
+    FileMarks,
     BTreeMap<PathBuf, StackColorRole>,
 );
 
@@ -215,13 +232,22 @@ pub(super) fn choices(files: &[ChosenStack]) -> Choices {
     (
         files.iter().map(|file| file.path.clone()).collect(),
         modes,
-        files
-            .iter()
-            .filter(|file| file.stars)
-            .map(|file| file.path.clone())
-            .collect(),
+        marks_of(files.iter().map(|file| (&file.path, file.holds))),
         roles,
     )
+}
+
+/// The marks that list each file by what it holds.
+pub(super) fn marks_of<'a>(files: impl Iterator<Item = (&'a PathBuf, Holds)>) -> FileMarks {
+    let mut marks = FileMarks::default();
+    for (file, holds) in files {
+        match holds {
+            Holds::Stack => {}
+            Holds::Stars => marks.stars.push(file.clone()),
+            Holds::Comet => marks.comets.push(file.clone()),
+        }
+    }
+    marks
 }
 
 impl Studio {
@@ -272,12 +298,12 @@ impl Studio {
             self.say(&format!("Not opened: {problem}"));
             return false;
         }
-        let (files, modes, stars, roles) = choices(&self.new_picture.files);
+        let (files, modes, marks, roles) = choices(&self.new_picture.files);
         if files.is_empty() {
             self.say("Not opened: add the stack files first");
             return false;
         }
-        self.open_files_as(files, &modes, &stars, &roles)
+        self.open_files_as(files, &modes, &marks, &roles)
     }
 
     /// Asks which stack files to add to the list.
@@ -308,7 +334,8 @@ impl Studio {
                 "file": file.path,
                 "one_shot_color": matches!(file.read, Read::OneShotColor(_)),
                 "channels": file.roles().iter().map(|role| role.input_name()).collect::<Vec<_>>(),
-                "stars": file.stars,
+                "holds": file.holds,
+                "stars": file.holds == Holds::Stars,
                 "unreadable": match &file.read {
                     Read::Unreadable(why) => Some(why.clone()),
                     _ => None,
@@ -464,26 +491,26 @@ impl Studio {
                 }
             }
             if !matches!(file.read, Read::Unreadable(_)) {
-                let contents = [("A stack", false), ("Stars only", true)]
-                    .into_iter()
-                    .enumerate()
-                    .map(|(at, (label, stars))| {
+                if file.shown {
+                    // The file's name or its headers show what it holds.
+                    row = row.child(choice("Holds", div().text_xs().child(file.holds.label())));
+                } else {
+                    let contents = Holds::ALL.into_iter().enumerate().map(|(at, holds)| {
                         let path = path.clone();
                         Self::act(
-                            label,
-                            ("start-file-stars", index * 2 + at),
-                            file.stars == stars,
+                            holds.label(),
+                            ("start-file-holds", index * Holds::ALL.len() + at),
+                            file.holds == holds,
                             cx,
                             move |this| {
-                                this.set_stack_file(&path, |file| file.stars = stars);
+                                this.set_stack_file(&path, |file| file.holds = holds);
                             },
                         )
                     });
-                row = row.child(choice("Holds", div().children(contents)));
-                if file.stars {
-                    row = row.child(Self::note(
-                        "The stars of this channel's stack, removed in another program. The picture uses them as that input's stars.",
-                    ));
+                    row = row.child(choice("Holds", div().children(contents)));
+                }
+                if let Some(help) = file.holds.help() {
+                    row = row.child(Self::note(help));
                 }
             }
             rows.push(row.into_any_element());
@@ -538,7 +565,8 @@ mod tests {
             read,
             role: None,
             mode: None,
-            stars: false,
+            holds: Holds::Stack,
+            shown: false,
         }
     }
 
@@ -558,9 +586,9 @@ mod tests {
         assert!(unknown.roles().is_empty());
         unknown.role = Some(StackColorRole::Sii);
         assert!(problems(&[ha.clone(), unknown.clone()]).is_empty());
-        let (files, modes, stars, roles) = choices(&[ha.clone(), unknown.clone()]);
+        let (files, modes, marks, roles) = choices(&[ha.clone(), unknown.clone()]);
         assert_eq!(files.len(), 2);
-        assert!(modes.is_empty() && stars.is_empty());
+        assert!(modes.is_empty() && marks.stars.is_empty() && marks.comets.is_empty());
         assert_eq!(roles.get(&unknown.path), Some(&StackColorRole::Sii));
 
         // Two stacks of one channel: one of them has to change.
@@ -584,9 +612,24 @@ mod tests {
     fn stars_need_the_stack_they_were_taken_from() {
         let ha = stack("M42_Ha.fits", Read::Channel(Some(StackColorRole::Ha)));
         let mut stars = stack("M42_Ha_stars.fits", Read::Channel(Some(StackColorRole::Ha)));
-        stars.stars = true;
+        stars.holds = Holds::Stars;
         assert!(problems(&[ha.clone(), stars.clone()]).is_empty());
-        assert_eq!(choices(&[ha, stars.clone()]).2, [stars.path.clone()]);
+        assert_eq!(
+            choices(&[ha.clone(), stars.clone()]).2.stars,
+            [stars.path.clone()]
+        );
+
+        // A stack made on the comet is placed by its channel's stack made
+        // on the stars, and a channel takes one of each.
+        let mut comet = stack("M42_Ha_comet.fits", Read::Channel(Some(StackColorRole::Ha)));
+        comet.holds = Holds::Comet;
+        assert!(problems(&[ha.clone(), comet.clone()]).is_empty());
+        assert_eq!(choices(&[ha, comet.clone()]).2.comets, [comet.path.clone()]);
+        let unplaced = problems(&[comet.clone()]);
+        assert!(
+            unplaced[0].contains("no H-alpha stack made on the stars is on the list"),
+            "{unplaced:?}"
+        );
 
         let alone = problems(&[stars.clone()]);
         assert!(

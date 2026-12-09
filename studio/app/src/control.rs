@@ -830,15 +830,21 @@ impl Studio {
             // A processing tool added as a step of an input or of a color
             // group, where a new tool goes.
             // Adds a stack file to the open picture as a new input, as Add
-            // input from a file does, or with `stars` as the stars of one
-            // of its inputs, as Add stars from a file does.
+            // input from a file does, with `stars` as the stars of one of
+            // its inputs, as Add stars from a file does, or with `comet` as
+            // the stack of one of its inputs made on the comet, as Add
+            // comet stack from a file does.
             "add_input_file" => match params["path"].as_str() {
-                Some(path) => Ok(json!({
-                    "started": self.add_input_file(
-                        path.into(),
-                        params["stars"].as_bool().unwrap_or(false),
-                    )
-                })),
+                Some(path) => {
+                    let kind = if params["stars"].as_bool().unwrap_or(false) {
+                        super::tree::AddedFile::Stars
+                    } else if params["comet"].as_bool().unwrap_or(false) {
+                        super::tree::AddedFile::Comet
+                    } else {
+                        super::tree::AddedFile::Stack
+                    };
+                    Ok(json!({ "started": self.add_input_file(path.into(), kind) }))
+                }
                 None => Err("`path` is needed".to_string()),
             },
             "add_tool" => match (params["band"].as_str(), params["provider"].as_str()) {
@@ -1300,9 +1306,14 @@ impl Studio {
                         }),
                     };
                     // `stars` lists the files that hold the stars of a
-                    // stack, besides those named for their stars.
-                    let stars: Vec<PathBuf> =
-                        serde_json::from_value(params["stars"].clone()).unwrap_or_default();
+                    // stack, besides those named for their stars, and
+                    // `comets` the stacks made on a comet, besides those
+                    // whose headers record their comet.
+                    let marks = psf_studio_core::prepare::FileMarks {
+                        stars: serde_json::from_value(params["stars"].clone()).unwrap_or_default(),
+                        comets: serde_json::from_value(params["comets"].clone())
+                            .unwrap_or_default(),
+                    };
                     // `channels` gives, by file, the channel of a stack
                     // whose FILTER header and name do not give it:
                     // luminance, red, green, blue, ha, oiii or sii.
@@ -1334,7 +1345,7 @@ impl Studio {
                         Err(error) => return Some(Err(error)),
                     };
                     match modes {
-                        Ok(modes) if self.open_files_as(files, &modes, &stars, &roles) => {
+                        Ok(modes) if self.open_files_as(files, &modes, &marks, &roles) => {
                             Ok(json!({ "started": true, "running": self.is_running() }))
                         }
                         Ok(_) => Err(self.run_status().to_string()),
@@ -1388,7 +1399,23 @@ impl Studio {
                             }
                         },
                     };
-                    let stars = set["stars"].as_bool();
+                    // `holds` is stack, stars or comet. A file whose name
+                    // or headers show what it holds keeps that.
+                    let holds = match &set["holds"] {
+                        Value::Null => set["stars"].as_bool().map(|stars| {
+                            if stars {
+                                super::open::Holds::Stars
+                            } else {
+                                super::open::Holds::Stack
+                            }
+                        }),
+                        holds => match serde_json::from_value(holds.clone()) {
+                            Ok(holds) => Some(holds),
+                            Err(_) => {
+                                return Some(Err("`holds` is stack, stars or comet".to_string()));
+                            }
+                        },
+                    };
                     let found = self.set_stack_file(&file, |chosen| {
                         if role.is_some() {
                             chosen.role = role;
@@ -1396,8 +1423,10 @@ impl Studio {
                         if mode.is_some() {
                             chosen.mode = mode;
                         }
-                        if let Some(stars) = stars {
-                            chosen.stars = stars;
+                        if let Some(holds) = holds
+                            && !chosen.shown
+                        {
+                            chosen.holds = holds;
                         }
                     });
                     if !found {
