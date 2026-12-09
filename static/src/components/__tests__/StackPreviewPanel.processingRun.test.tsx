@@ -76,7 +76,7 @@ function mockCard(
   reads: { count: number },
 ) {
   server.use(
-    http.get('/api/settings/stacking/method', () => ok({ method: {}, recommended: {}, classic: {} })),
+    http.get('/api/settings/stacking/method', () => ok({ method: {}, recommended: {}, classic: {}, choices: { presets: [], groups: [] } })),
     http.get('/api/stack-activity', () => ok({ schema_version: 1, active: active() })),
     http.get('/api/db/:dbId/projects/:projectId/stack-previews/latest', () => ok({
       schema_version: 2,

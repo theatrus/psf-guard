@@ -160,7 +160,9 @@ chosen. Any single choice can also be changed on its own.
 | Orientation group margin | 1° | 0°–5° |
 | Registration | Quadratic | Affine, Similarity |
 | Resampling | Lanczos-3 | Bilinear |
-| Bayer drizzle | Off | On |
+| Drizzle | Off | 1× to 4× |
+| Drop size | Automatic | 0.5, 0.7, 0.9, 1 |
+| Color cameras | Demosaic | Bayer drizzle |
 
 - **Final pass.** Reintegrate reads every admitted frame again and
   rejects outliers against all the others. A satellite trail in the reference
@@ -218,11 +220,31 @@ chosen. Any single choice can also be changed on its own.
   where they would ring, at edges that stand above the noise. Faint sky is
   left unclamped, so frames rotated slightly against each other leave no
   cross-hatch, and the stack's noise is the sky's own. Bilinear is faster.
-- **Bayer drizzle.** Each registered pixel takes only the nearest photosite, in
-  its own color, so nothing is interpolated. Each channel then sees a third to
-  a quarter of the samples. It pays only when frames are dithered by several
-  pixels; with little movement it lowers SNR. Color frames are otherwise
-  demosaiced with VNG.
+- **Drizzle.** After the final pass, each admitted frame's calibrated pixels,
+  shrunk to drops, are carried through its recorded registration onto a grid
+  1 to 4 times finer than the reference along each side, so nothing is
+  interpolated. Rejection is the final pass's: a pixel rejected there leaves
+  no drop. It helps when frames are dithered by several pixels and stars
+  span only a few pixels. The stack's WCS is scaled to the finer grid.
+  Choosing a scale sets the final pass to Reintegrate, and Draft turns the
+  drizzle off. A drizzle needs at least 3 admitted frames; a mosaic and a
+  north-up stack skip it for now. The card notes when a drizzle was skipped.
+  Changing only the drizzle reuses the live pass's checkpoint.
+- **Drop size.** Each drop's side in source pixels, above 0 and at most 1.
+  Smaller drops keep more resolution and need more frames, with more
+  dithering, to cover every output pixel. Automatic uses Seiza's sizes: 0.9
+  for mono frames and 1 for Bayer frames.
+- **Color cameras.** Demosaic interpolates each color frame's missing colors
+  with VNG. Bayer drizzle takes, for each registered pixel, only the nearest
+  photosite in its own color, so nothing is interpolated. Each channel then
+  sees a third to a quarter of the samples. It pays only when frames are
+  dithered by several pixels; with little movement it lowers SNR.
+
+Every preset keeps the drizzle and the color camera choice, except that Draft
+turns the drizzle off. PSF Studio offers the same choices, with the same
+labels and help, for the pictures it stacks itself: both apps read them from
+`crates/psf-stacking/src/stacking/method_choices.rs`, and the server sends them
+to this page under `choices`.
 
 The final pass replays PSF Guard's ledger of admitted frames with the
 registration, warp, resampling, normalization and weights the live pass
@@ -240,6 +262,9 @@ stacking method could be chosen**. The whole method
 enters the job id, and a resume checkpoint records it. A build whose method
 accumulates differently starts over and says `Full restack: the stacking
 method changed`.
+
+In the API, a drizzle is `"drizzle": {"scale": 2, "drop_shrink": 0.7}` in the
+method; leave `drop_shrink` out for Automatic, and `drizzle` out for none.
 
 API callers may send `"method": {…}` in the build request; fields left out take
 the recommended value, and a request without it uses the server's method.

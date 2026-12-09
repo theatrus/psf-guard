@@ -14,6 +14,7 @@ pub mod final_integration;
 pub mod gpu;
 pub mod integrate;
 pub mod method;
+pub mod method_choices;
 pub mod mosaic;
 pub mod reference;
 pub mod resume;
@@ -21,7 +22,8 @@ pub mod snr;
 
 pub use crate::hosted::SEIZA_STACKING_OUTPUT_VERSION;
 pub use gpu::StackGpu;
-pub use method::{StackFinalPass, StackMethod, StackReference, StackWeighting};
+pub use method::{StackDrizzle, StackFinalPass, StackMethod, StackReference, StackWeighting};
+pub use method_choices::MethodChoices;
 
 use crate::concurrency::Stop;
 use serde::{Deserialize, Serialize};

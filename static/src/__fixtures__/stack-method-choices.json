@@ -1,0 +1,486 @@
+{
+  "presets": [
+    {
+      "label": "Recommended",
+      "help": "Seiza's defaults, which match or beat WBPP on sharpness and signal-to-noise.",
+      "value": {
+        "bayer_drizzle": false,
+        "final_pass": "reintegrate",
+        "interpolation": "lanczos3",
+        "normalization": "local_background",
+        "reference": "auto",
+        "reference_rotation_margin_degrees": 1.0,
+        "registration": "quadratic",
+        "weighting": "noise"
+      },
+      "keeps": [
+        "bayer_drizzle",
+        "drizzle"
+      ]
+    },
+    {
+      "label": "Draft",
+      "help": "The recommended method without the final pass, for a quick look. A drizzle needs the final pass, so Draft has none.",
+      "value": {
+        "bayer_drizzle": false,
+        "final_pass": "draft",
+        "interpolation": "lanczos3",
+        "normalization": "local_background",
+        "reference": "auto",
+        "reference_rotation_margin_degrees": 1.0,
+        "registration": "quadratic",
+        "weighting": "noise"
+      },
+      "keeps": [
+        "bayer_drizzle"
+      ]
+    },
+    {
+      "label": "Classic",
+      "help": "The method PSF Guard used before these choices existed.",
+      "value": {
+        "bayer_drizzle": false,
+        "final_pass": "reintegrate",
+        "interpolation": "bilinear",
+        "normalization": "global",
+        "reference": "best_graded",
+        "reference_rotation_margin_degrees": 1.0,
+        "registration": "similarity",
+        "weighting": "equal"
+      },
+      "keeps": [
+        "bayer_drizzle",
+        "drizzle"
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "key": "final_pass",
+      "legend": "Final pass",
+      "needs_grades": false,
+      "control": {
+        "kind": "options",
+        "options": [
+          {
+            "label": "Reintegrate",
+            "help": "Reads every admitted frame again and rejects outliers against all the others, so a satellite trail in the reference or the first frames is removed too.",
+            "sets": [
+              {
+                "path": "final_pass",
+                "value": "reintegrate"
+              }
+            ],
+            "recommended": true
+          },
+          {
+            "label": "Draft",
+            "help": "Publishes the live stack as it stands. Much faster, but a trail in one of the first few frames can survive. A drizzle needs the final pass, so Draft turns it off.",
+            "sets": [
+              {
+                "path": "final_pass",
+                "value": "draft"
+              },
+              {
+                "path": "drizzle",
+                "value": null
+              }
+            ],
+            "recommended": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "normalization",
+      "legend": "Normalization",
+      "needs_grades": false,
+      "control": {
+        "kind": "options",
+        "options": [
+          {
+            "label": "Local background",
+            "help": "One gain per frame, from star photometry, and a smoothed grid of background offsets. Frames whose sky gradients differ leave no seams at their edges.",
+            "sets": [
+              {
+                "path": "normalization",
+                "value": "local_background"
+              }
+            ],
+            "recommended": true
+          },
+          {
+            "label": "Global",
+            "help": "One gain and one offset per frame. Fast, but a drifting session can show its frame edges.",
+            "sets": [
+              {
+                "path": "normalization",
+                "value": "global"
+              }
+            ],
+            "recommended": false
+          },
+          {
+            "label": "Local",
+            "help": "A gain and an offset per tile. Removes seams too, but a tile of cloud or nebula can push a frame far enough to reject it.",
+            "sets": [
+              {
+                "path": "normalization",
+                "value": "local"
+              }
+            ],
+            "recommended": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "weighting",
+      "legend": "Frame weights",
+      "needs_grades": false,
+      "control": {
+        "kind": "options",
+        "options": [
+          {
+            "label": "By noise",
+            "help": "Each frame counts by the inverse of its noise variance, so frames shot through haze or moonlight count for less. Weights stay between 0.05 and 20.",
+            "sets": [
+              {
+                "path": "weighting",
+                "value": "noise"
+              }
+            ],
+            "recommended": true
+          },
+          {
+            "label": "Equal",
+            "help": "Every included frame has equal weight.",
+            "sets": [
+              {
+                "path": "weighting",
+                "value": "equal"
+              }
+            ],
+            "recommended": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "reference",
+      "legend": "Reference frame",
+      "needs_grades": true,
+      "control": {
+        "kind": "options",
+        "options": [
+          {
+            "label": "Chosen by Seiza",
+            "help": "Seiza scores each frame's stars and sky noise, then selects the most even background among the highest-scoring frames. This requires an extra read before stacking. Saved scores are reused, so rebuilds only score new frames. When plate solves show frames at more than one rotator angle, the reference comes from the largest group.",
+            "sets": [
+              {
+                "path": "reference",
+                "value": "auto"
+              }
+            ],
+            "recommended": true
+          },
+          {
+            "label": "Best graded",
+            "help": "The frame with PSF Guard's best quality grade.",
+            "sets": [
+              {
+                "path": "reference",
+                "value": "best_graded"
+              }
+            ],
+            "recommended": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "reference_rotation_margin_degrees",
+      "legend": "Orientation group margin",
+      "help": "Seiza rejects frames rotated more than 10° from the reference, allowing for meridian flips. This margin narrows the angle used to choose the largest orientation group: the default 1° margin counts frames within 9°. Registration measures rotation separately from the plate solve. Increase the margin if frames near the limit are still rejected. Applies only while Seiza chooses the reference frame.",
+      "applies_when": {
+        "path": "reference",
+        "equals": "auto"
+      },
+      "needs_grades": false,
+      "control": {
+        "kind": "number",
+        "path": "reference_rotation_margin_degrees",
+        "minimum": 0.0,
+        "maximum": 5.0,
+        "step": 0.1,
+        "default": 1.0,
+        "unit": "°",
+        "steps": [
+          0.0,
+          1.0,
+          2.0,
+          3.0,
+          5.0
+        ]
+      }
+    },
+    {
+      "key": "registration",
+      "legend": "Registration",
+      "needs_grades": false,
+      "control": {
+        "kind": "options",
+        "options": [
+          {
+            "label": "Quadratic",
+            "help": "Models lens distortion in wide fields, including its rotation relative to the sky after a meridian flip.",
+            "sets": [
+              {
+                "path": "registration",
+                "value": "quadratic"
+              }
+            ],
+            "recommended": true
+          },
+          {
+            "label": "Affine",
+            "help": "Adds shear and unequal scale to shift, rotation and scale.",
+            "sets": [
+              {
+                "path": "registration",
+                "value": "affine"
+              }
+            ],
+            "recommended": false
+          },
+          {
+            "label": "Similarity",
+            "help": "Shift, rotation and uniform scale only.",
+            "sets": [
+              {
+                "path": "registration",
+                "value": "similarity"
+              }
+            ],
+            "recommended": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "interpolation",
+      "legend": "Resampling",
+      "needs_grades": false,
+      "control": {
+        "kind": "options",
+        "options": [
+          {
+            "label": "Lanczos-3",
+            "help": "Sharper stars, clamped against ringing at bright edges. Slower.",
+            "sets": [
+              {
+                "path": "interpolation",
+                "value": "lanczos3"
+              }
+            ],
+            "recommended": true
+          },
+          {
+            "label": "Bilinear",
+            "help": "Faster and softer.",
+            "sets": [
+              {
+                "path": "interpolation",
+                "value": "bilinear"
+              }
+            ],
+            "recommended": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "drizzle",
+      "legend": "Drizzle",
+      "help": "After the final pass, places each admitted frame's calibrated pixels on the output grid instead of resampling them, so nothing is interpolated. Helps when frames are dithered by several pixels and stars span only a few pixels. Needs Reintegrate and at least 3 admitted frames. A mosaic and a north-up stack are not drizzled yet.",
+      "needs_grades": false,
+      "control": {
+        "kind": "options",
+        "options": [
+          {
+            "label": "Off",
+            "help": "Each frame is resampled onto the reference frame's grid.",
+            "sets": [
+              {
+                "path": "drizzle",
+                "value": null
+              }
+            ],
+            "recommended": true
+          },
+          {
+            "label": "1×",
+            "help": "The reference frame's grid, with each frame's pixels dropped onto it rather than resampled.",
+            "sets": [
+              {
+                "path": "drizzle.scale",
+                "value": 1
+              },
+              {
+                "path": "final_pass",
+                "value": "reintegrate"
+              }
+            ],
+            "recommended": false
+          },
+          {
+            "label": "2×",
+            "help": "A grid 2 times finer than the reference frame's along each side: 4 times the pixels.",
+            "sets": [
+              {
+                "path": "drizzle.scale",
+                "value": 2
+              },
+              {
+                "path": "final_pass",
+                "value": "reintegrate"
+              }
+            ],
+            "recommended": false
+          },
+          {
+            "label": "3×",
+            "help": "A grid 3 times finer than the reference frame's along each side: 9 times the pixels.",
+            "sets": [
+              {
+                "path": "drizzle.scale",
+                "value": 3
+              },
+              {
+                "path": "final_pass",
+                "value": "reintegrate"
+              }
+            ],
+            "recommended": false
+          },
+          {
+            "label": "4×",
+            "help": "A grid 4 times finer than the reference frame's along each side: 16 times the pixels.",
+            "sets": [
+              {
+                "path": "drizzle.scale",
+                "value": 4
+              },
+              {
+                "path": "final_pass",
+                "value": "reintegrate"
+              }
+            ],
+            "recommended": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "drop_shrink",
+      "legend": "Drop size",
+      "help": "Smaller drops keep more resolution and need more frames, with more dithering, to cover every output pixel.",
+      "applies_when": {
+        "path": "drizzle"
+      },
+      "needs_grades": false,
+      "control": {
+        "kind": "options",
+        "options": [
+          {
+            "label": "Automatic",
+            "help": "0.9 for monochrome frames and 1 for color frames, as WBPP uses.",
+            "sets": [
+              {
+                "path": "drizzle.drop_shrink",
+                "value": null
+              }
+            ],
+            "recommended": true
+          },
+          {
+            "label": "0.5",
+            "help": "Each drop is 0.5 of a source pixel across.",
+            "sets": [
+              {
+                "path": "drizzle.drop_shrink",
+                "value": 0.5
+              }
+            ],
+            "recommended": false
+          },
+          {
+            "label": "0.7",
+            "help": "Each drop is 0.7 of a source pixel across.",
+            "sets": [
+              {
+                "path": "drizzle.drop_shrink",
+                "value": 0.7
+              }
+            ],
+            "recommended": false
+          },
+          {
+            "label": "0.9",
+            "help": "Each drop is 0.9 of a source pixel across.",
+            "sets": [
+              {
+                "path": "drizzle.drop_shrink",
+                "value": 0.9
+              }
+            ],
+            "recommended": false
+          },
+          {
+            "label": "1",
+            "help": "Each drop is 1 of a source pixel across.",
+            "sets": [
+              {
+                "path": "drizzle.drop_shrink",
+                "value": 1.0
+              }
+            ],
+            "recommended": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "bayer_drizzle",
+      "legend": "Color cameras",
+      "needs_grades": false,
+      "control": {
+        "kind": "options",
+        "options": [
+          {
+            "label": "Demosaic",
+            "help": "Interpolates each frame's missing colors before it is registered.",
+            "sets": [
+              {
+                "path": "bayer_drizzle",
+                "value": false
+              }
+            ],
+            "recommended": true
+          },
+          {
+            "label": "Bayer drizzle",
+            "help": "Integrates each frame's photosites in their own color instead of demosaicing, so nothing is interpolated. Works best when frames are dithered by several pixels; with little movement it lowers signal-to-noise. A Bayer-drizzled stack skips the final pass for now.",
+            "sets": [
+              {
+                "path": "bayer_drizzle",
+                "value": true
+              }
+            ],
+            "recommended": false
+          }
+        ]
+      }
+    }
+  ]
+}

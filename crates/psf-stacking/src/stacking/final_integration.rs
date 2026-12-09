@@ -12,8 +12,9 @@ use super::{resume, PreparedGroup, SessionCosmetics};
 use crate::concurrency::Stop;
 use seiza_calibration::MatchTolerances;
 use seiza_stacking::{
-    BatchStackOptions, BatchStackPass, BatchStackResult, CalibrationMasters, FitsFrame,
-    ImpulseFilterOptions, LinearImage, ReferenceRegion, RegisteredFrameMapping,
+    BatchStackOptions, BatchStackPass, BatchStackResult, CalibrationMasters, DrizzleOptions,
+    DrizzleResult, DrizzleSource, FitsFrame, ImpulseFilterOptions, LinearImage, ReferenceRegion,
+    RegisteredFrameMapping,
 };
 
 /// Integrate the admitted frames again with Seiza's three-pass rejection.
@@ -35,20 +36,153 @@ pub fn integrate(
     cancel: &Stop,
     mut progress: impl FnMut(BatchStackPass, usize, usize),
 ) -> seiza_stacking::Result<BatchStackResult> {
-    let admitted = ledger
-        .iter()
-        .enumerate()
-        .filter(|(_, frame)| frame.admitted())
-        .collect::<Vec<_>>();
-    let mut options = batch_options(cancel, replay_weights(method.weighting, &admitted)?, gpu);
-    options.mosaic_panels = replay_panels(group, method.normalization, &admitted)?;
-    let gpu = options.gpu;
-    // Trimmed as the live pass trimmed them, or the recorded mappings would
-    // place them wrong.
-    let overscan = group.overscan.as_ref();
-    let load = |index: usize| {
-        let (source_index, record) = admitted[index];
-        let source = &group.frames[source_index];
+    let replay = Replay::new(group, ledger, method, plan, cosmetics);
+    let options = replay.options(cancel, gpu)?;
+    let load = |index: usize| replay.registered(index, &options.gpu);
+    if let Some(scratch) = scratch {
+        let banded = make_scratch(scratch).and_then(|()| {
+            let options = BatchStackOptions {
+                scratch_directory: Some(scratch.to_path_buf()),
+                ..options.clone()
+            };
+            seiza_stacking::integrate_registered_frames_banded(
+                replay.admitted.len(),
+                &options,
+                load,
+                &mut progress,
+            )
+        });
+        match banded {
+            Err(error) if is_scratch_failure(&error, scratch) => {
+                tracing::warn!("Final pass reading every frame on each pass instead: {error}")
+            }
+            result => return result,
+        }
+    }
+    seiza_stacking::integrate_registered_frames(replay.admitted.len(), &options, |pass, index| {
+        progress(pass, index, replay.admitted.len());
+        load(index)
+    })
+}
+
+/// [`integrate`], then a drizzle of the admitted frames onto a grid
+/// `drizzle.scale` times the reference's, from the rejections it made: each
+/// frame is read and calibrated once more, but not debayered or resampled,
+/// and its pixels are dropped through its recorded mapping. A mosaic cannot
+/// be drizzled.
+///
+/// With `scratch`, the integration keeps its scratch files there. Without
+/// it, or when they cannot be kept, Seiza keeps them in the system's
+/// temporary folder, or reads every frame on each pass when that is short
+/// of room.
+#[allow(clippy::too_many_arguments)]
+pub fn integrate_drizzled(
+    group: &PreparedGroup,
+    ledger: &[resume::ResumeFrame],
+    method: super::StackMethod,
+    gpu: super::StackGpu,
+    plan: &crate::calibration::CalibrationPlan,
+    cosmetics: &SessionCosmetics,
+    drizzle: &DrizzleOptions,
+    scratch: Option<&std::path::Path>,
+    cancel: &Stop,
+    mut progress: impl FnMut(BatchStackPass, usize, usize),
+) -> seiza_stacking::Result<(BatchStackResult, DrizzleResult)> {
+    if group.mosaic {
+        return Err(seiza_stacking::Error::Stack(
+            "A mosaic cannot be drizzled".into(),
+        ));
+    }
+    let replay = Replay::new(group, ledger, method, plan, cosmetics);
+    let options = replay.options(cancel, gpu)?;
+    let mut run = |scratch_directory: Option<std::path::PathBuf>| {
+        let options = BatchStackOptions {
+            scratch_directory,
+            ..options.clone()
+        };
+        seiza_stacking::integrate_and_drizzle_registered_frames_banded(
+            replay.admitted.len(),
+            &options,
+            drizzle,
+            |index| replay.registered(index, &options.gpu),
+            |index| replay.source(index),
+            &mut progress,
+        )
+    };
+    if let Some(scratch) = scratch {
+        match make_scratch(scratch).and_then(|()| run(Some(scratch.to_path_buf()))) {
+            Err(error) if is_scratch_failure(&error, scratch) => {
+                tracing::warn!("Final pass keeping its frames in the system's temporary folder instead: {error}")
+            }
+            result => return result,
+        }
+    }
+    run(None)
+}
+
+fn make_scratch(scratch: &std::path::Path) -> seiza_stacking::Result<()> {
+    std::fs::create_dir_all(scratch).map_err(|error| {
+        seiza_stacking::Error::Stack(format!(
+            "Cannot make the final pass's scratch folder {}: {error}",
+            scratch.display()
+        ))
+    })
+}
+
+/// What the final pass reads each admitted frame with.
+struct Replay<'a> {
+    group: &'a PreparedGroup,
+    admitted: Vec<(usize, &'a resume::ResumeFrame)>,
+    method: super::StackMethod,
+    plan: &'a crate::calibration::CalibrationPlan,
+    cosmetics: &'a SessionCosmetics,
+}
+
+impl<'a> Replay<'a> {
+    fn new(
+        group: &'a PreparedGroup,
+        ledger: &'a [resume::ResumeFrame],
+        method: super::StackMethod,
+        plan: &'a crate::calibration::CalibrationPlan,
+        cosmetics: &'a SessionCosmetics,
+    ) -> Self {
+        let admitted = ledger
+            .iter()
+            .enumerate()
+            .filter(|(_, frame)| frame.admitted())
+            .collect();
+        Self {
+            group,
+            admitted,
+            method,
+            plan,
+            cosmetics,
+        }
+    }
+
+    fn options(
+        &self,
+        cancel: &Stop,
+        gpu: super::StackGpu,
+    ) -> seiza_stacking::Result<BatchStackOptions> {
+        let mut options = batch_options(
+            cancel,
+            replay_weights(self.method.weighting, &self.admitted)?,
+            gpu,
+        );
+        options.mosaic_panels =
+            replay_panels(self.group, self.method.normalization, &self.admitted)?;
+        Ok(options)
+    }
+
+    /// Admitted frame `index` calibrated as the live pass calibrated it,
+    /// neither debayered nor resampled, with its recorded mapping.
+    fn calibrated(
+        &self,
+        index: usize,
+    ) -> seiza_stacking::Result<(FitsFrame, &'a RegisteredFrameMapping)> {
+        let (source_index, record) = self.admitted[index];
+        let source = &self.group.frames[source_index];
         if super::source_fingerprint(&source.path) != source.fingerprint_while_read() {
             return Err(seiza_stacking::Error::Stack(format!(
                 "Image {} changed during stacking; rebuild the stack",
@@ -57,23 +191,25 @@ pub fn integrate(
         }
         let mut frame = crate::image_io::open_linear_frame(&source.path)
             .map_err(|error| seiza_stacking::Error::Stack(error.to_string()))?;
-        if let Some(overscan) = overscan {
+        // Trimmed as the live pass trimmed them, or the recorded mappings
+        // would place them wrong.
+        if let Some(overscan) = self.group.overscan.as_ref() {
             frame.apply_overscan(overscan)?;
         }
         let mapping = record.decision.registered_mapping.as_ref().ok_or_else(|| {
             seiza_stacking::Error::Stack("An admitted frame has no registered mapping".into())
         })?;
-        let session = plan.assignments[source_index];
-        let masters = (!record.calibration_bypassed).then_some(&plan.sessions[session].masters);
-        let cosmetic = cosmetics.for_frame(session, record.calibration_bypassed);
-        let image = prepare_registered_frame(
+        let session = self.plan.assignments[source_index];
+        let masters =
+            (!record.calibration_bypassed).then_some(&self.plan.sessions[session].masters);
+        let cosmetic = self
+            .cosmetics
+            .for_frame(session, record.calibration_bypassed);
+        let frame = calibrate_frame(
             frame,
             masters,
-            &plan.sessions[session].match_tolerances,
+            &self.plan.sessions[session].match_tolerances,
             cosmetic,
-            mapping,
-            method.seiza_interpolation(),
-            &gpu,
         )?;
         if super::source_fingerprint(&source.path) != source.fingerprint_while_read() {
             return Err(seiza_stacking::Error::Stack(format!(
@@ -81,39 +217,28 @@ pub fn integrate(
                 source.image_id
             )));
         }
-        Ok(image)
-    };
-    if let Some(scratch) = scratch {
-        let banded = std::fs::create_dir_all(scratch)
-            .map_err(|error| {
-                seiza_stacking::Error::Stack(format!(
-                    "Cannot make the final pass's scratch folder {}: {error}",
-                    scratch.display()
-                ))
-            })
-            .and_then(|()| {
-                let options = BatchStackOptions {
-                    scratch_directory: Some(scratch.to_path_buf()),
-                    ..options.clone()
-                };
-                seiza_stacking::integrate_registered_frames_banded(
-                    admitted.len(),
-                    &options,
-                    load,
-                    &mut progress,
-                )
-            });
-        match banded {
-            Err(error) if is_scratch_failure(&error, scratch) => {
-                tracing::warn!("Final pass reading every frame on each pass instead: {error}")
-            }
-            result => return result,
-        }
+        Ok((frame, mapping))
     }
-    seiza_stacking::integrate_registered_frames(admitted.len(), &options, |pass, index| {
-        progress(pass, index, admitted.len());
-        load(index)
-    })
+
+    /// Admitted frame `index` calibrated, registered and normalized.
+    fn registered(
+        &self,
+        index: usize,
+        gpu: &seiza_stacking::GpuOptions,
+    ) -> seiza_stacking::Result<LinearImage> {
+        let (frame, mapping) = self.calibrated(index)?;
+        register_frame(frame, mapping, self.method.seiza_interpolation(), gpu)
+    }
+
+    /// Admitted frame `index` calibrated, for a drizzle to drop.
+    fn source(&self, index: usize) -> seiza_stacking::Result<DrizzleSource> {
+        let (frame, mapping) = self.calibrated(index)?;
+        Ok(DrizzleSource {
+            image: frame.image,
+            layout: frame.bayer,
+            mapping: mapping.clone(),
+        })
+    }
 }
 
 /// Whether `error` says the scratch files in `scratch` could not be kept,
@@ -194,8 +319,10 @@ fn replay_weights(
         .map(Some)
 }
 
+/// [`calibrate_frame`] then [`register_frame`].
+#[cfg(test)]
 fn prepare_registered_frame(
-    mut frame: FitsFrame,
+    frame: FitsFrame,
     masters: Option<&CalibrationMasters>,
     gate: &MatchTolerances,
     cosmetic: Option<ImpulseFilterOptions>,
@@ -203,6 +330,18 @@ fn prepare_registered_frame(
     interpolation: seiza_stacking::Interpolation,
     gpu: &seiza_stacking::GpuOptions,
 ) -> seiza_stacking::Result<LinearImage> {
+    let frame = calibrate_frame(frame, masters, gate, cosmetic)?;
+    register_frame(frame, mapping, interpolation, gpu)
+}
+
+/// `frame` calibrated with `masters` and cleaned of impulses, as the live
+/// pass prepared it before debayering.
+fn calibrate_frame(
+    mut frame: FitsFrame,
+    masters: Option<&CalibrationMasters>,
+    gate: &MatchTolerances,
+    cosmetic: Option<ImpulseFilterOptions>,
+) -> seiza_stacking::Result<FitsFrame> {
     if let Some(masters) = masters {
         // Under the gate its session's lights were admitted under: their
         // rig's tolerances, the ones its masters were matched by.
@@ -212,6 +351,17 @@ fn prepare_registered_frame(
     if let Some(cosmetic) = cosmetic {
         seiza_stacking::suppress_impulses(&mut frame.image, frame.bayer, &cosmetic)?;
     }
+    Ok(frame)
+}
+
+/// A calibrated `frame` debayered, then resampled onto the reference grid
+/// and normalized through its recorded `mapping`.
+fn register_frame(
+    frame: FitsFrame,
+    mapping: &RegisteredFrameMapping,
+    interpolation: seiza_stacking::Interpolation,
+    gpu: &seiza_stacking::GpuOptions,
+) -> seiza_stacking::Result<LinearImage> {
     let frame = frame.into_prepared_with_gpu(gpu)?;
     // Through the recorded warp, when registration fitted one, and with the
     // live pass's resampling.

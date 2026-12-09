@@ -3,7 +3,8 @@ import { openSettings, registerFixtureDb, resetDatabases, waitForCacheReady, sel
 
 // Settings › Stacking › Stacking method: the orientation group margin saves
 // when the field loses focus, refuses a value past the limit, and is off
-// while the best-graded frame is the reference. Settings › Performance › GPU:
+// while the best-graded frame is the reference. A drizzle saves its scale
+// and drop size, and Draft turns it off. Settings › Performance › GPU:
 // turning the GPU off saves and disables its passes, and Restore defaults
 // turns every pass back on.
 
@@ -51,6 +52,33 @@ test('the orientation group margin saves on blur and follows the reference choic
   await expect(bestGraded).toBeChecked();
   await expect(margin).toBeDisabled();
   await page.screenshot({ path: testInfo.outputPath('stacking-method-best-graded.png') });
+});
+
+test('a drizzle saves its scale and drop size, and Draft turns it off', async ({ page, request }, testInfo) => {
+  await page.goto('/');
+  await openSettings(page);
+  await selectSettingsSection(page, 'stacking');
+  const double = page.getByRole('radio', { name: /^2×/ });
+  const dropSize = page.getByRole('radio', { name: /^0\.7/ });
+  await double.scrollIntoViewIfNeeded();
+  await expect(dropSize).toBeDisabled();
+
+  await double.click();
+  await expect(double).toBeChecked();
+  await expect(dropSize).toBeEnabled();
+  await dropSize.click();
+  await expect(dropSize).toBeChecked();
+  const saved = await (await request.get(METHOD_URL)).json();
+  expect(saved.data.method.drizzle).toEqual({ scale: 2, drop_shrink: 0.7 });
+  await expect(page.getByText('Now: Recommended')).toBeVisible();
+  await double.evaluate((radio) => radio.closest('fieldset')?.scrollIntoView({ block: 'start' }));
+  await page.screenshot({ path: testInfo.outputPath('stacking-method-drizzle.png') });
+
+  // Draft has no final pass, which a drizzle follows.
+  await page.getByRole('radio', { name: /^Draft/ }).click();
+  await expect(dropSize).toBeDisabled();
+  const draft = await (await request.get(METHOD_URL)).json();
+  expect(draft.data.method.drizzle ?? null).toBeNull();
 });
 
 test('turning the GPU off saves, disables its passes, and the defaults come back', async ({ page, request }, testInfo) => {

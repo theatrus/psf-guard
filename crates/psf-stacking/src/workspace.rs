@@ -71,6 +71,211 @@ pub struct Request {
     /// picture's name, or `None` for [`mosaic_name`] of the panels.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub panels: Vec<String>,
+    /// How each filter's lights are chosen and integrated.
+    #[serde(default, skip_serializing_if = "StackingChoices::is_default")]
+    pub stacking: StackingChoices,
+}
+
+/// How a workspace's stacks are made: the stacking method, and which lights
+/// frame selection leaves out.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StackingChoices {
+    pub method: StackMethod,
+    /// `None` stacks every light that registers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub selection: Option<FrameSelection>,
+}
+
+impl StackingChoices {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Refuse a method or limits Seiza cannot use.
+    pub fn validate(&self) -> Result<(), String> {
+        self.method.validate()?;
+        if let Some(selection) = self.selection {
+            selection
+                .options()
+                .validate()
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    }
+}
+
+/// The limits Seiza's frame selection leaves a light out by. Each is
+/// relative to the filter's own lights, so a hazy night is not judged
+/// against a clear one.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FrameSelection {
+    /// A light whose star signal over the sky is below this share of the
+    /// median light's is left out: cloud, haze, or stars spread so far
+    /// their light barely rises above the sky. 0 to 1.
+    pub minimum_relative_signal: f32,
+    /// A light with fewer stars than this share of the median light's is
+    /// left out: cloud over part of the frame. 0 to 1.
+    pub minimum_relative_stars: f32,
+    /// A light whose stars are elongated more than this many robust spreads
+    /// above the median light's is left out: wind, guiding or trailing.
+    pub elongation_sigma: f32,
+    /// A light whose stars are spread over more than this many robust
+    /// spreads above the median light's area is left out: lost focus or a
+    /// burst of poor seeing.
+    pub star_size_sigma: f32,
+}
+
+impl Default for FrameSelection {
+    /// Seiza's defaults.
+    fn default() -> Self {
+        let options = seiza_stacking::FrameSelectionOptions::default();
+        Self {
+            minimum_relative_signal: options.minimum_relative_score,
+            minimum_relative_stars: options.minimum_relative_stars,
+            elongation_sigma: options.eccentricity_sigma,
+            star_size_sigma: options.psf_area_sigma,
+        }
+    }
+}
+
+impl FrameSelection {
+    pub fn options(&self) -> seiza_stacking::FrameSelectionOptions {
+        seiza_stacking::FrameSelectionOptions {
+            minimum_relative_score: self.minimum_relative_signal,
+            minimum_relative_stars: self.minimum_relative_stars,
+            eccentricity_sigma: self.elongation_sigma,
+            psf_area_sigma: self.star_size_sigma,
+            ..seiza_stacking::FrameSelectionOptions::default()
+        }
+    }
+
+    /// Frame selection's levels: off, and three sets of limits. Standard is
+    /// Seiza's.
+    pub fn levels() -> [(&'static str, Option<Self>); 4] {
+        let limits = |share: f32, sigma: f32| Self {
+            minimum_relative_signal: share,
+            minimum_relative_stars: share,
+            elongation_sigma: sigma,
+            star_size_sigma: sigma,
+        };
+        [
+            ("Off", None),
+            ("Lenient", Some(limits(0.3, 4.0))),
+            ("Standard", Some(Self::default())),
+            ("Strict", Some(limits(0.7, 2.0))),
+        ]
+    }
+}
+
+impl StackingChoices {
+    /// How a workspace's stacking is chosen, for PSF Studio: the method's
+    /// presets and groups, then frame selection's groups. Paths are into a
+    /// [`StackingChoices`]; the presets' are into its method.
+    pub fn choice_list() -> (
+        Vec<crate::choices::Preset>,
+        Vec<crate::choices::ChoiceGroup>,
+    ) {
+        use crate::choices::{
+            json, with_recommended, ChoiceGroup, ChoiceOption, Condition, Control, Setting,
+        };
+        let method = crate::stacking::MethodChoices::new();
+        let mut groups: Vec<ChoiceGroup> = method
+            .groups
+            .into_iter()
+            .map(|group| group.under("method"))
+            .collect();
+        let default = json(&Self::default());
+        let options = |options: Vec<ChoiceOption>| Control::Options {
+            options: with_recommended(&default, options),
+        };
+        let option = |label: &str, help: String, sets: Vec<Setting>| ChoiceOption {
+            label: label.to_string(),
+            help,
+            sets,
+            recommended: false,
+        };
+        let level_help = |label: &str| match label {
+            "Off" => "Every light that registers is stacked.".to_string(),
+            "Lenient" => {
+                "Leaves out only lights far worse than the filter's median light.".to_string()
+            }
+            "Standard" => "Seiza's limits.".to_string(),
+            _ => {
+                "Leaves out lights only a little worse than the filter's median light.".to_string()
+            }
+        };
+        groups.push(ChoiceGroup {
+            key: "selection".into(),
+            legend: "Frame selection".into(),
+            help: Some(format!(
+                "Leaves out lights with few stars, faint stars, or elongated or spread-out stars, compared with the other lights of the filter, or of the panel in a mosaic. A filter with fewer than {SELECTION_MINIMUM_LIGHTS} measured lights keeps all of them. Setup lists each light left out and why."
+            )),
+            applies_when: None,
+            needs_grades: false,
+            control: options(
+                FrameSelection::levels()
+                    .into_iter()
+                    .map(|(label, level)| {
+                        option(label, level_help(label), vec![Setting::new("selection", level)])
+                    })
+                    .collect(),
+            ),
+        });
+        let selected = Some(Condition {
+            path: "selection".into(),
+            equals: None,
+        });
+        let limit = |key: &str, legend: &str, help: &str, values: &[(&str, f32)]| ChoiceGroup {
+            key: format!("selection.{key}"),
+            legend: legend.into(),
+            help: Some(help.into()),
+            applies_when: selected.clone(),
+            needs_grades: false,
+            control: Control::Options {
+                options: values
+                    .iter()
+                    .map(|&(label, value)| {
+                        option(
+                            label,
+                            String::new(),
+                            vec![Setting::new(format!("selection.{key}"), value)],
+                        )
+                    })
+                    .collect(),
+            },
+        };
+        let shares = [("30%", 0.3), ("50%", 0.5), ("70%", 0.7)];
+        let sigmas = [("2σ", 2.0), ("3σ", 3.0), ("4σ", 4.0)];
+        groups.extend([
+            limit(
+                "minimum_relative_stars",
+                "Fewest stars",
+                "Leaves out a light with fewer stars than this share of the median light's: cloud over part of the frame.",
+                &shares,
+            ),
+            limit(
+                "minimum_relative_signal",
+                "Star signal",
+                "Leaves out a light whose stars stand out from the sky less than this share of the median light's: haze, cloud or lost focus.",
+                &shares,
+            ),
+            limit(
+                "elongation_sigma",
+                "Elongation",
+                "Leaves out a light whose stars are this many robust spreads more elongated than the median light's: wind, guiding or trailing.",
+                &sigmas,
+            ),
+            limit(
+                "star_size_sigma",
+                "Star size",
+                "Leaves out a light whose stars are this many robust spreads larger than the median light's: lost focus or poor seeing.",
+                &sigmas,
+            ),
+        ]);
+        (method.presets, groups)
+    }
 }
 
 /// A name for the mosaic of `panels`: what the panels' names begin with,
@@ -670,10 +875,9 @@ pub fn scan(inputs: &[PathBuf], stop: &Stop, progress: &mut dyn FnMut(usize, usi
     scan
 }
 
-/// How a run stacks.
+/// How a run stacks, beyond the request's [`StackingChoices`].
 #[derive(Clone, Copy, Default)]
 pub struct RunOptions {
-    pub method: StackMethod,
     pub gpu: StackGpu,
     /// Stack every frame again: the stacks' checkpoints and the records
     /// of what they were built from are forgotten first. The masters are
@@ -811,6 +1015,58 @@ impl Outcome {
     pub fn changed(&self) -> bool {
         self.channels.iter().any(|channel| channel.built) || !self.removed.is_empty()
     }
+}
+
+/// How the reason for a light frame selection left out begins.
+const SELECTED_OUT: &str = "Left out by frame selection: ";
+
+/// The fewest lights frame selection judges: with fewer, a median says
+/// little about what a good light of the night is.
+const SELECTION_MINIMUM_LIGHTS: usize = 3;
+
+/// Which of `frames` Seiza's frame selection keeps, by their `scores`:
+/// `Ok` for a kept light, or the reason it was left out. A mosaic's panels
+/// are judged each against its own lights. A panel or filter with too few
+/// lights keeps them all, and a note says so.
+fn select_lights(
+    frames: &[PreparedFrame],
+    scores: &[Option<reference::Score>],
+    selection: &FrameSelection,
+    notes: &mut Vec<String>,
+) -> Result<Vec<Result<(), String>>, String> {
+    let options = selection.options();
+    let mut verdicts = vec![Ok(()); frames.len()];
+    let mut panels: Vec<i32> = frames.iter().map(|frame| frame.target_id).collect();
+    panels.sort_unstable();
+    panels.dedup();
+    for panel in panels {
+        let members: Vec<usize> = (0..frames.len())
+            .filter(|&index| frames[index].target_id == panel)
+            .collect();
+        let panel_scores: Vec<_> = members.iter().map(|&index| scores[index].clone()).collect();
+        if panel_scores.iter().flatten().count() < SELECTION_MINIMUM_LIGHTS {
+            let note = format!(
+                "Frame selection skipped: it needs at least {SELECTION_MINIMUM_LIGHTS} measured lights"
+            );
+            if !notes.contains(&note) {
+                notes.push(note);
+            }
+            continue;
+        }
+        let chosen = seiza_stacking::select_frames(&panel_scores, &options)
+            .map_err(|error| format!("Frame selection failed: {error}"))?;
+        if chosen.kept().next().is_none() {
+            return Err(
+                "Frame selection left out every light. Loosen its limits, or turn it off".into(),
+            );
+        }
+        for (verdict, &index) in chosen.verdicts.iter().zip(&members) {
+            if let Err(rejection) = verdict {
+                verdicts[index] = Err(format!("{SELECTED_OUT}{rejection}"));
+            }
+        }
+    }
+    Ok(verdicts)
 }
 
 /// What a filter's stack was built from, kept in `work/` beside its
@@ -1272,7 +1528,7 @@ impl ChannelBuild<'_> {
     ) -> Result<Option<ChannelStack>, String> {
         let work = self.workspace.work();
         let previous = self.workspace.record(&self.name);
-        let method = self.options.method;
+        let method = self.request.stacking.method;
         let order = snr::StackFrameOrder::Capture;
         // A mosaic's frames carry their panel's number, which the stack
         // tells the panels apart by.
@@ -1324,6 +1580,38 @@ impl ChannelBuild<'_> {
         );
         let pool = crate::concurrency::ComputePool::take("workspace-stack", budget.workers)
             .map_err(|error| error.to_string())?;
+
+        // Frame selection leaves out the lights Seiza's scores mark as poor
+        // against the filter's own, each panel of a mosaic on its own.
+        let mut selection_notes = Vec::new();
+        let mut selected_out = Vec::new();
+        if let Some(selection) = self.request.stacking.selection {
+            let Some(scores) =
+                reference::scores(&frames, &work, &pool, self.stop, |done, count| {
+                    progress(format!(
+                        "measuring the lights for frame selection, {done} of {count}"
+                    ));
+                })
+            else {
+                return Ok(None);
+            };
+            let kept = select_lights(&frames, &scores, &selection, &mut selection_notes)?;
+            let mut index = 0;
+            frames.retain(|frame| {
+                let keep = match &kept[index] {
+                    Ok(()) => true,
+                    Err(reason) => {
+                        selected_out.push(RejectedFrame {
+                            path: frame.path.clone(),
+                            reason: reason.clone(),
+                        });
+                        false
+                    }
+                };
+                index += 1;
+                keep
+            });
+        }
 
         // The stack keeps its reference frame from one run to the next, so
         // new frames extend it. A first build, or one whose reference is
@@ -1400,7 +1688,14 @@ impl ChannelBuild<'_> {
             && same_request(record)
             && record.calibration_library == self.library
         {
-            return Ok(Some(self.stack_of(record.clone(), frames.len(), false)));
+            // The same lights can follow from other selection limits: the
+            // reasons are this run's.
+            let mut record = record.clone();
+            record
+                .rejected
+                .retain(|frame| !frame.reason.starts_with(SELECTED_OUT));
+            record.rejected.extend(selected_out);
+            return Ok(Some(self.stack_of(record, lights.len(), false)));
         }
         // Each panel of a mosaic is registered to the panel's best frame,
         // which Seiza's ranking of the panel's frames chooses.
@@ -1548,6 +1843,9 @@ impl ChannelBuild<'_> {
             frame_time: None,
             said: Instant::now() - PROGRESS_INTERVAL,
         };
+        for note in &selection_notes {
+            events.note(note);
+        }
         if let Some(note) = &rotation_note {
             events.note(note);
         }
@@ -1602,7 +1900,8 @@ impl ChannelBuild<'_> {
             integrate::ChannelOutcome::Built(_) => {}
             integrate::ChannelOutcome::Cancelled => return Ok(None),
         }
-        let (accepted, exposure_seconds, rejected) = events.totals();
+        let (accepted, exposure_seconds, mut rejected) = events.totals();
+        rejected.extend(selected_out);
         let record = BuiltRecord {
             stacking_version,
             method: method.fingerprint(),
@@ -1620,7 +1919,7 @@ impl ChannelBuild<'_> {
             &self.workspace.record_path(&self.name),
             &record,
         )?;
-        Ok(Some(self.stack_of(record, group.frames.len(), true)))
+        Ok(Some(self.stack_of(record, lights.len(), true)))
     }
 }
 
@@ -1905,9 +2204,21 @@ mod tests {
         seed: u64,
         extra: &[&str],
     ) {
-        let stars = stars();
+        light_of(path, object, minute, shift, seed, extra, &stars());
+    }
+
+    /// A light of `stars`, as [`light`] draws them.
+    fn light_of(
+        path: &Path,
+        object: &str,
+        minute: usize,
+        shift: (f64, f64),
+        seed: u64,
+        extra: &[&str],
+        stars: &[(f64, f64, f64)],
+    ) {
         let mut image = vec![0.0_f64; SIZE.0 * SIZE.1];
-        for &(sx, sy, amplitude) in &stars {
+        for &(sx, sy, amplitude) in stars {
             let (cx, cy) = (sx + shift.0, sy + shift.1);
             for dy in -5_i32..=5 {
                 for dx in -5_i32..=5 {
@@ -2301,6 +2612,111 @@ mod tests {
         // A second run finds the stack built from the same frames.
         let second = run().unwrap();
         assert!(!second.channels[0].built, "{:#?}", second.channels[0]);
+    }
+
+    #[test]
+    fn a_workspace_drizzles_and_leaves_out_a_clouded_light() {
+        // Matching reads the process-wide calibration settings, which other
+        // tests change for a moment.
+        let _settings = crate::test_support::POLICY_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let folder = tempfile::tempdir().unwrap();
+        let lights = folder.path().join("lights");
+        std::fs::create_dir_all(&lights).unwrap();
+        // Five lights dithered by fractions of a pixel, and one with cloud
+        // over all but the left sixth of the field.
+        for index in 0..5 {
+            light(
+                &lights.join(format!("ha-{index}.fits")),
+                "M42",
+                index,
+                (index as f64 * 1.3, index as f64 * 0.7),
+                50 + index as u64,
+            );
+        }
+        let clear_edge: Vec<_> = stars().into_iter().filter(|&(x, _, _)| x < 100.0).collect();
+        let clouded = lights.join("ha-clouded.fits");
+        light_of(&clouded, "M42", 9, (0.5, 0.5), 59, &[], &clear_edge);
+        calibration(&folder.path().join("calibration"));
+
+        let workspace = Workspace::at(folder.path().join("picture.stacking"));
+        let request = Request {
+            inputs: vec![lights.clone(), folder.path().join("calibration")],
+            stacking: StackingChoices {
+                method: StackMethod {
+                    drizzle: Some(crate::stacking::StackDrizzle {
+                        scale: 2,
+                        drop_shrink: None,
+                    }),
+                    ..StackMethod::default()
+                },
+                selection: Some(FrameSelection::default()),
+            },
+            ..Request::default()
+        };
+        // A request saved with its choices reads back the same.
+        workspace.save_request(&request).unwrap();
+        assert_eq!(workspace.request().as_ref(), Some(&request));
+
+        let run = |request: &Request| {
+            workspace
+                .run(request, RunOptions::default(), &Stop::new(), &mut |_| {})
+                .unwrap()
+        };
+        let drizzled = run(&request);
+        let stack = &drizzled.channels[0];
+        assert_eq!((stack.frames, stack.accepted), (6, 5), "{stack:#?}");
+        assert_eq!(stack.rejected.len(), 1, "{stack:#?}");
+        assert_eq!(stack.rejected[0].path.file_name(), clouded.file_name());
+        assert!(
+            stack.rejected[0]
+                .reason
+                .starts_with("Left out by frame selection: "),
+            "{:?}",
+            stack.rejected[0]
+        );
+        let size = |path: &Path| {
+            let header = seiza_image_io::read_header(path).unwrap();
+            let card = |name: &str| {
+                header
+                    .cards
+                    .iter()
+                    .find(|(card, _)| card == name)
+                    .and_then(|(_, value)| value.as_i64())
+            };
+            (card("NAXIS1"), card("NAXIS2"))
+        };
+        assert_eq!(
+            size(&stack.path),
+            (Some(2 * SIZE.0 as i64), Some(2 * SIZE.1 as i64))
+        );
+
+        // The same choices again: the stack is up to date and still lists
+        // the light left out.
+        let again = run(&request);
+        assert!(!again.channels[0].built);
+        assert_eq!(again.channels[0].rejected, stack.rejected);
+
+        // Without the drizzle and the selection, the stack is built again
+        // on the reference frame's grid. The clouded light is read, and the
+        // stack's own normalization limits reject it.
+        let plain = run(&Request {
+            stacking: StackingChoices::default(),
+            ..request.clone()
+        });
+        let stack = &plain.channels[0];
+        assert!(stack.built);
+        assert_eq!(stack.accepted, 5, "{stack:#?}");
+        assert!(
+            stack.rejected[0].reason.contains("normalization"),
+            "{:?}",
+            stack.rejected
+        );
+        assert_eq!(
+            size(&stack.path),
+            (Some(SIZE.0 as i64), Some(SIZE.1 as i64))
+        );
     }
 
     #[test]

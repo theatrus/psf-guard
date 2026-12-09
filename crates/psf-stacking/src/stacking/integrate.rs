@@ -845,6 +845,34 @@ pub fn integrate_channel(
         } else {
             reintegrate
         };
+        // A drizzle follows the final pass's rejection, from each admitted
+        // frame's calibrated pixels and its recorded registration.
+        let drizzle = match method.drizzle {
+            None => None,
+            Some(_) if group.mosaic => {
+                events.resume_note("Drizzle skipped: a mosaic cannot be drizzled yet");
+                None
+            }
+            Some(_) if matches!(orientation, Orientation::NorthUp { .. }) => {
+                events.resume_note(
+                    "Drizzle skipped: a stack on the north-up grid cannot be drizzled yet",
+                );
+                None
+            }
+            Some(_) if !reintegrate => {
+                events.resume_note(
+                    "Drizzle skipped: it follows the final pass, which needs Reintegrate and \
+                     at least 3 accepted frames",
+                );
+                None
+            }
+            Some(drizzle) => Some(drizzle),
+        };
+        let rejecting = if drizzle.is_some() {
+            "Rejecting transients and drizzling"
+        } else {
+            "Rejecting transients"
+        };
         // Seiza reads each frame once and then runs its three passes band
         // by band: two stages. Without room for its scratch files it reads
         // every frame on each of three passes instead.
@@ -860,10 +888,7 @@ pub fn integrate_channel(
             };
             let passes = passes.get();
             events.phase(
-                format!(
-                    "Rejecting transients: pass {pass}/{passes}, frame {}/{count}",
-                    index + 1
-                ),
+                format!("{rejecting}: pass {pass}/{passes}, frame {}/{count}", index + 1),
                 Some(FinalPassProgress {
                     pass,
                     passes,
@@ -872,7 +897,7 @@ pub fn integrate_channel(
                 }),
             );
         };
-        let integrated = if reintegrate {
+        let (integrated, drizzle_scale) = if reintegrate {
             // The final pass keeps each admitted frame in a scratch file,
             // four bytes a sample, when the scratch folder's disk has room
             // for all of them and a margin; otherwise it reads every frame
@@ -908,18 +933,34 @@ pub fn integrate_channel(
                 accepted_frames,
                 "Starting final transient rejection"
             );
-            let result = final_integration::integrate(
-                group,
-                &ledger,
-                method,
-                gpu,
-                plan,
-                &session_cosmetics,
-                scratch,
-                cancel,
-                &mut report_pass,
-            );
-            let result = match result {
+            let result = match drizzle {
+                Some(drizzle) => final_integration::integrate_drizzled(
+                    group,
+                    &ledger,
+                    method,
+                    gpu,
+                    plan,
+                    &session_cosmetics,
+                    &drizzle.options(),
+                    scratch,
+                    cancel,
+                    &mut report_pass,
+                )
+                .map(|(result, drizzled)| (result, Some(drizzled))),
+                None => final_integration::integrate(
+                    group,
+                    &ledger,
+                    method,
+                    gpu,
+                    plan,
+                    &session_cosmetics,
+                    scratch,
+                    cancel,
+                    &mut report_pass,
+                )
+                .map(|result| (result, None)),
+            };
+            let (result, drizzled) = match result {
                 Ok(result) => result,
                 Err(seiza_stacking::Error::Cancelled) => return Ok(ChannelOutcome::Cancelled),
                 Err(error) => return Err(format!("Final transient rejection failed: {error}")),
@@ -944,16 +985,38 @@ pub fn integrate_channel(
                 rejected_samples,
                 "Final transient rejection completed"
             );
-            result.snapshot.image
+            match drizzled {
+                Some(drizzled) => {
+                    tracing::info!(
+                        job_id,
+                        group_index = group.index,
+                        scale = drizzled.scale,
+                        "Drizzled the admitted frames"
+                    );
+                    (drizzled.image, drizzled.scale)
+                }
+                None => (result.snapshot.image, 1),
+            }
         } else {
-            stacker
+            let image = stacker
                 .into_snapshot()
                 .map_err(|error| error.to_string())?
-                .image
+                .image;
+            (image, 1)
         };
         if cancel.requested() {
             return Ok(ChannelOutcome::Cancelled);
         }
+        // A drizzled stack lies on a finer grid: its WCS keeps the same sky,
+        // and each pixel of the clipped map covers its drizzled pixels.
+        let (reference_headers, clipped) = if drizzle_scale > 1 {
+            (
+                seiza_stacking::drizzle_reference_headers(&reference_headers, drizzle_scale),
+                clipped.map(|clipped| finer_grid(&clipped, drizzle_scale as usize)),
+            )
+        } else {
+            (reference_headers, clipped)
+        };
         // Registration already absorbs a meridian flip, so a stack is published
         // in the reference frame's own rotation unless the caller asks for the
         // shared north-up grid that a mosaic needs. The one correction it still
@@ -1153,4 +1216,19 @@ pub fn integrate_channel(
             progressive,
         })))
     })
+}
+
+/// `image` on a grid `scale` times finer, each pixel repeated over the
+/// pixels it covers there.
+fn finer_grid(image: &seiza_stacking::LinearImage, scale: usize) -> seiza_stacking::LinearImage {
+    let (width, height, channels) = (image.width * scale, image.height * scale, image.channels);
+    let mut data = Vec::with_capacity(width * height * channels);
+    for y in 0..height {
+        for x in 0..width {
+            let at = ((y / scale) * image.width + x / scale) * channels;
+            data.extend_from_slice(&image.data[at..at + channels]);
+        }
+    }
+    seiza_stacking::LinearImage::new(width, height, channels, data)
+        .expect("a finer grid of a valid image")
 }

@@ -9,6 +9,7 @@ import { server } from '../../test/msw-server';
 import type { StackFrameDecision, StackMethod } from '../../api/types';
 import { OPEN_SETTINGS_EVENT, settingsIntentOf } from '../../utils/settingsIntent';
 import StackPreviewPanel from '../StackPreviewPanel';
+import stackMethodChoices from '../../__fixtures__/stack-method-choices.json';
 
 const recommended: StackMethod = {
   normalization: 'local_background',
@@ -78,7 +79,7 @@ function decision(
 function mockLatest(built: StackMethod | undefined, frames: StackFrameDecision[] = [], current: StackMethod = recommended) {
   let submitted: Record<string, unknown> | undefined;
   server.use(
-    http.get('/api/settings/stacking/method', () => ok({ method: current, recommended, classic })),
+    http.get('/api/settings/stacking/method', () => ok({ method: current, recommended, classic, choices: stackMethodChoices })),
     http.get('/api/stack-activity', () => ok({ schema_version: 1, active: [] })),
     http.get('/api/db/:dbId/projects/:projectId/stack-previews/latest', () => ok({
       schema_version: 2,

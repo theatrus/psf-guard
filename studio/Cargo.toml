@@ -27,3 +27,24 @@ seiza-compose = "0.11.0"
 
 [profile.release]
 debug = 1
+
+# Seiza at theatrus/seiza#571, which drizzles frames a host registered itself,
+# for PSF Studio's drizzle. Every Seiza crate is taken from the same commit so
+# they agree on their types. Remove this once a Seiza release has it.
+[patch.crates-io]
+seiza = { git = "https://github.com/theatrus/seiza", rev = "63714bb49f178313df2c64da9ec6f9e266bfaf8b" }
+seiza-background = { git = "https://github.com/theatrus/seiza", rev = "63714bb49f178313df2c64da9ec6f9e266bfaf8b" }
+seiza-calibration = { git = "https://github.com/theatrus/seiza", rev = "63714bb49f178313df2c64da9ec6f9e266bfaf8b" }
+seiza-compose = { git = "https://github.com/theatrus/seiza", rev = "63714bb49f178313df2c64da9ec6f9e266bfaf8b" }
+seiza-core = { git = "https://github.com/theatrus/seiza", rev = "63714bb49f178313df2c64da9ec6f9e266bfaf8b" }
+seiza-deconvolution = { git = "https://github.com/theatrus/seiza", rev = "63714bb49f178313df2c64da9ec6f9e266bfaf8b" }
+seiza-download = { git = "https://github.com/theatrus/seiza", rev = "63714bb49f178313df2c64da9ec6f9e266bfaf8b" }
+seiza-fits = { git = "https://github.com/theatrus/seiza", rev = "63714bb49f178313df2c64da9ec6f9e266bfaf8b" }
+seiza-image-io = { git = "https://github.com/theatrus/seiza", rev = "63714bb49f178313df2c64da9ec6f9e266bfaf8b" }
+seiza-imgproc = { git = "https://github.com/theatrus/seiza", rev = "63714bb49f178313df2c64da9ec6f9e266bfaf8b" }
+seiza-model = { git = "https://github.com/theatrus/seiza", rev = "63714bb49f178313df2c64da9ec6f9e266bfaf8b" }
+seiza-stacking = { git = "https://github.com/theatrus/seiza", rev = "63714bb49f178313df2c64da9ec6f9e266bfaf8b" }
+seiza-stars = { git = "https://github.com/theatrus/seiza", rev = "63714bb49f178313df2c64da9ec6f9e266bfaf8b" }
+seiza-stats = { git = "https://github.com/theatrus/seiza", rev = "63714bb49f178313df2c64da9ec6f9e266bfaf8b" }
+seiza-stretch = { git = "https://github.com/theatrus/seiza", rev = "63714bb49f178313df2c64da9ec6f9e266bfaf8b" }
+seiza-xisf = { git = "https://github.com/theatrus/seiza", rev = "63714bb49f178313df2c64da9ec6f9e266bfaf8b" }

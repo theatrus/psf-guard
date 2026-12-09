@@ -345,7 +345,10 @@ are stacked without calibration.
    - **Every master** also applies a flat that **Automatic** leaves out.
      A filter whose calibration cannot be built is not stacked.
    - **Off** stacks the lights as they are.
-7. Click **Stack and open**. The line beside the button shows how many
+7. Choose how the lights are stacked: the **Method**, a **Drizzle** and
+   **Frame selection**. The defaults suit most nights; see
+   [Choose how a picture is stacked](#choose-how-a-picture-is-stacked).
+8. Click **Stack and open**. The line beside the button shows how many
    frames and filters the run stacks.
 
 The same folders, target and filters are the same picture. When you have
@@ -498,6 +501,59 @@ kept.
 To build every stack from every frame, click **Stack everything again**.
 Studio keeps the masters whose calibration frames did not change.
 
+### Choose how a picture is stacked
+
+The start page and Setup show the same stacking choices. On the start
+page they apply to the new picture. In Setup they apply to the open
+picture at its next **Update stacks**, which builds again each stack the
+change affects.
+
+The method's choices are the ones PSF Guard offers under **Settings →
+Processing → Stacking → Stacking method**, with the same labels, help and
+defaults; see [Stacking method](../docs/STACKING_PREVIEWS.md#stacking-method).
+Under each row, Studio shows what the current choice does.
+
+- **Method** sets every choice below to a preset:
+  - **Recommended**, Seiza's defaults, with a final pass that removes
+    satellite trails from every frame.
+  - **Draft**, the same without the final pass. It is faster, but a trail
+    in one of the first few frames can remain.
+  - **Classic**, the method PSF Guard used before these choices existed.
+
+  A preset keeps your **Drizzle** and **Color cameras** choices, except
+  that **Draft** turns the drizzle off. Change any single choice after a
+  preset, and **Method** shows that none is selected.
+- **Final pass**, **Normalization**, **Frame weights**, **Orientation group
+  margin**, **Registration** and **Resampling** are PSF Guard's choices.
+  Studio has no quality grades, so it always chooses the reference frame
+  by Seiza's score of each light's stars.
+- **Drizzle** places each light's pixels on a grid 1 to 4 times finer
+  than the reference frame's, instead of resampling them. It helps when
+  the lights are dithered by several pixels and the stars are only a few
+  pixels across. **Drop size**, shown while a drizzle is on, sets each
+  pixel's footprint: smaller drops are sharper but leave more noise. A
+  drizzle follows the final pass, so choosing a scale sets **Final pass**
+  to **Reintegrate**. A filter with fewer than 3 lights, and a mosaic, are
+  stacked without a drizzle, and the stack's notes say so.
+- **Color cameras** chooses **Demosaic** or **Bayer drizzle** for one-shot
+  color lights.
+- **Frame selection** leaves out poor lights before stacking. Studio
+  measures each light's stars and compares it with the median light of the
+  same filter, or of the same panel in a mosaic. **Lenient**, **Standard**
+  and **Strict** leave out more lights in turn. While selection is on, you
+  can set each limit:
+  - **Fewest stars** leaves out a light with fewer stars than that share
+    of the median light's: cloud over part of the frame.
+  - **Star signal** leaves out a light whose stars stand out less from
+    the sky than that share of the median light's: haze, cloud, or poor
+    focus.
+  - **Elongation** and **Star size** leave out a light whose stars are
+    that many robust spreads more elongated or larger than the median
+    light's: wind, a guiding error, lost focus or poor seeing.
+
+  A filter with fewer than 3 measured lights keeps all of them. Setup
+  lists each light left out with the measurement that failed.
+
 ### Read how the stacks were built
 
 Setup keeps the record of the picture's last run, and shows it each time
@@ -512,6 +568,7 @@ you open the picture:
   ran;
 - the filters you left out and a calibration other than **Automatic**,
   under the folders;
+- the stacking choices, under **Stacking**;
 - a run that did not finish, with the reason. The table then still shows
   the run before it.
 

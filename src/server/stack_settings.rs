@@ -203,6 +203,9 @@ pub struct StackMethodResponse {
     pub classic: StackMethod,
     /// The largest reference rotation margin a method may have, in degrees.
     pub max_reference_rotation_margin_degrees: f64,
+    /// The presets and every choice, with their labels and help, as PSF
+    /// Studio shows them too.
+    pub choices: psf_stacking::stacking::MethodChoices,
 }
 
 fn method_response(method: StackMethod) -> StackMethodResponse {
@@ -211,6 +214,7 @@ fn method_response(method: StackMethod) -> StackMethodResponse {
         recommended: StackMethod::default(),
         classic: StackMethod::classic(),
         max_reference_rotation_margin_degrees: method::MAX_REFERENCE_ROTATION_MARGIN_DEGREES,
+        choices: psf_stacking::stacking::MethodChoices::new(),
     }
 }
 
@@ -239,6 +243,7 @@ pub async fn update_stack_method(
     State(state): State<Arc<AppState>>,
     Json(method): Json<StackMethod>,
 ) -> Result<Json<ApiResponse<StackMethodResponse>>, AppError> {
+    method.validate().map_err(AppError::BadRequest)?;
     update_registry(&state, |registry| {
         let policy = registry
             .stacking

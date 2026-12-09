@@ -84,9 +84,16 @@ fn action_words(
     Some(match method {
         // A picture from light frames, and its stacks.
         "scan_frames"
-            if ["inputs", "target", "panels", "leave_out", "calibration"]
-                .into_iter()
-                .any(has) =>
+            if [
+                "inputs",
+                "target",
+                "panels",
+                "leave_out",
+                "calibration",
+                "stacking",
+            ]
+            .into_iter()
+            .any(has) =>
         {
             "Chose light frames for a new picture".to_string()
         }

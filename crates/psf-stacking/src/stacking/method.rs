@@ -103,6 +103,47 @@ pub const DEFAULT_REFERENCE_ROTATION_MARGIN_DEGREES: f64 = 1.0;
 /// The largest margin the settings accept, half of Seiza's 10° limit.
 pub const MAX_REFERENCE_ROTATION_MARGIN_DEGREES: f64 = 5.0;
 
+/// The largest drizzle scale Seiza accepts.
+pub const MAX_DRIZZLE_SCALE: u32 = seiza_stacking::MAX_DRIZZLE_SCALE;
+
+/// A drizzle in the final pass: after rejection, each admitted frame's
+/// calibrated pixels, shrunk to drops, are carried through its registration
+/// onto a grid `scale` times finer than the reference, so nothing is
+/// interpolated. It pays when frames are dithered by several pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StackDrizzle {
+    /// Output pixels per reference pixel along each axis, 1 to
+    /// [`MAX_DRIZZLE_SCALE`].
+    pub scale: u32,
+    /// Each drop's side in source pixels, above 0 and at most 1. `None`
+    /// uses WBPP's: [`seiza_stacking::MONOCHROME_DROP_SHRINK`] for a
+    /// monochrome frame, [`seiza_stacking::BAYER_DROP_SHRINK`] for a Bayer
+    /// frame.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drop_shrink: Option<f32>,
+}
+
+impl Default for StackDrizzle {
+    /// Seiza's: the reference grid, with drops sized by frame type.
+    fn default() -> Self {
+        let options = seiza_stacking::DrizzleOptions::default();
+        Self {
+            scale: options.scale,
+            drop_shrink: options.drop_shrink,
+        }
+    }
+}
+
+impl StackDrizzle {
+    pub fn options(&self) -> seiza_stacking::DrizzleOptions {
+        seiza_stacking::DrizzleOptions {
+            scale: self.scale,
+            drop_shrink: self.drop_shrink,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct StackMethod {
@@ -118,6 +159,9 @@ pub struct StackMethod {
     /// With an automatic reference, how far inside Seiza's rotation limit a
     /// frame must sit to count toward the reference's orientation group.
     pub reference_rotation_margin_degrees: f64,
+    /// A drizzle in the final pass; `None` publishes the integration.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drizzle: Option<StackDrizzle>,
 }
 
 impl Default for StackMethod {
@@ -131,11 +175,13 @@ impl Default for StackMethod {
             reference: StackReference::default(),
             final_pass: StackFinalPass::default(),
             reference_rotation_margin_degrees: DEFAULT_REFERENCE_ROTATION_MARGIN_DEGREES,
+            drizzle: None,
         }
     }
 }
 
-/// [`StackMethod::validate`] keeps the margin finite, so equality is total.
+/// [`StackMethod::validate`] keeps the margin and the drop size finite, so
+/// equality is total.
 impl Eq for StackMethod {}
 
 impl StackMethod {
@@ -146,6 +192,18 @@ impl StackMethod {
             return Err(format!(
                 "the reference rotation margin must be between 0° and {MAX_REFERENCE_ROTATION_MARGIN_DEGREES}°"
             ));
+        }
+        if let Some(drizzle) = self.drizzle {
+            if !(1..=MAX_DRIZZLE_SCALE).contains(&drizzle.scale) {
+                return Err(format!(
+                    "the drizzle scale must be 1 to {MAX_DRIZZLE_SCALE}"
+                ));
+            }
+            if let Some(shrink) = drizzle.drop_shrink
+                && !(shrink.is_finite() && shrink > 0.0 && shrink <= 1.0)
+            {
+                return Err("the drizzle drop size must be above 0 and at most 1".into());
+            }
         }
         Ok(())
     }
@@ -162,6 +220,7 @@ impl StackMethod {
             reference: StackReference::BestGraded,
             final_pass: StackFinalPass::Reintegrate,
             reference_rotation_margin_degrees: DEFAULT_REFERENCE_ROTATION_MARGIN_DEGREES,
+            drizzle: None,
         }
     }
 
@@ -173,11 +232,12 @@ impl StackMethod {
     }
 
     /// This method with the choices that cannot change the live pass set to
-    /// their defaults: the final pass, and the rotation margin when the
-    /// reference is not chosen automatically.
+    /// their defaults: the final pass and its drizzle, and the rotation
+    /// margin when the reference is not chosen automatically.
     fn stack_relevant(&self) -> Self {
         Self {
             final_pass: StackFinalPass::default(),
+            drizzle: None,
             reference_rotation_margin_degrees: if self.reference == StackReference::Auto {
                 self.reference_rotation_margin_degrees
             } else {
@@ -235,9 +295,10 @@ impl StackMethod {
     /// Stable bytes for job ids.
     ///
     /// The margin appears only when it can change the stack: with an
-    /// automatic reference and a margin other than the default. Every other
-    /// method keeps the bytes it had before the margin existed, so its stacks
-    /// still match.
+    /// automatic reference and a margin other than the default. The drizzle
+    /// appears only when there is one. Every other method keeps the bytes it
+    /// had before the margin and the drizzle existed, so its stacks still
+    /// match.
     pub fn fingerprint(&self) -> String {
         #[derive(Serialize)]
         struct Fingerprint<'a> {
@@ -250,6 +311,8 @@ impl StackMethod {
             final_pass: &'a StackFinalPass,
             #[serde(skip_serializing_if = "Option::is_none")]
             reference_rotation_margin_degrees: Option<f64>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            drizzle: Option<StackDrizzle>,
         }
         let margin = self.reference_rotation_margin_degrees;
         serde_json::to_string(&Fingerprint {
@@ -263,6 +326,7 @@ impl StackMethod {
             reference_rotation_margin_degrees: (self.reference == StackReference::Auto
                 && margin != DEFAULT_REFERENCE_ROTATION_MARGIN_DEGREES)
                 .then_some(margin),
+            drizzle: self.drizzle,
         })
         .expect("a stacking method serializes")
     }
@@ -377,6 +441,40 @@ mod tests {
         // A method saved before the margin existed reads with the default.
         let saved: StackMethod = serde_json::from_str(r#"{"reference":"auto"}"#).unwrap();
         assert_eq!(saved, StackMethod::default());
+    }
+
+    #[test]
+    fn a_drizzle_changes_job_ids_but_keeps_the_live_pass() {
+        let drizzled = StackMethod {
+            drizzle: Some(StackDrizzle {
+                scale: 2,
+                drop_shrink: Some(0.7),
+            }),
+            ..StackMethod::default()
+        };
+        assert!(drizzled
+            .fingerprint()
+            .ends_with(r#""drizzle":{"scale":2,"drop_shrink":0.7}}"#));
+        assert!(drizzled.same_accumulator(&StackMethod::default()));
+        // A method saved before the drizzle existed has none.
+        let saved: StackMethod = serde_json::from_str(r#"{"final_pass":"draft"}"#).unwrap();
+        assert_eq!(saved.drizzle, None);
+        assert!(serde_json::to_value(StackMethod::default())
+            .unwrap()
+            .get("drizzle")
+            .is_none());
+
+        let with = |scale, drop_shrink| StackMethod {
+            drizzle: Some(StackDrizzle { scale, drop_shrink }),
+            ..StackMethod::default()
+        };
+        assert!(with(1, None).validate().is_ok());
+        assert!(with(MAX_DRIZZLE_SCALE, Some(1.0)).validate().is_ok());
+        assert!(with(0, None).validate().is_err());
+        assert!(with(MAX_DRIZZLE_SCALE + 1, None).validate().is_err());
+        assert!(with(2, Some(0.0)).validate().is_err());
+        assert!(with(2, Some(1.1)).validate().is_err());
+        assert!(with(2, Some(f32::NAN)).validate().is_err());
     }
 
     #[test]

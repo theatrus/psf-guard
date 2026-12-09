@@ -3728,6 +3728,8 @@ mod shortcuts;
 mod sliders;
 #[path = "snapshots.rs"]
 mod snapshots;
+#[path = "stack_choices.rs"]
+mod stack_choices;
 #[path = "stacking.rs"]
 mod stacking;
 #[path = "start.rs"]

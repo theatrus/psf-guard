@@ -6,6 +6,22 @@
 
 ## Changes
 
+- Stacks can be drizzled. Under **Settings → Processing → Stacking →
+  Stacking method**, **Drizzle** places each frame's pixels on a grid 1 to
+  4 times finer than the reference frame's after the final pass, instead
+  of resampling them, and **Drop size** sets each pixel's footprint. It
+  helps when frames are dithered by several pixels. Turning it on shows
+  stacks built without it as out of date, and their rebuild reuses each
+  stack's checkpoint. See
+  [Stacking method](../STACKING_PREVIEWS.md#stacking-method).
+- PSF Studio offers PSF Guard's stacking choices for the pictures it
+  stacks from light frames, with the same labels, help and defaults. On
+  the start page and in Setup, choose the **Method** preset, each single
+  choice, a **Drizzle**, and **Frame selection**, which leaves out lights
+  with few or faint stars, or with elongated or spread-out stars, compared
+  with the filter's other lights. Setup lists each light left out and why.
+  In Setup, a change applies at the next **Update stacks**. See
+  [Choose how a picture is stacked](../../studio/README.md#choose-how-a-picture-is-stacked).
 - A stack no longer takes a light with no stars as its reference frame.
   When some of a target's lights were taken through cloud or behind an
   obstruction, PSF Guard and PSF Studio could build the stack on one of

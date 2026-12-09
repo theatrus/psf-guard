@@ -23,6 +23,7 @@
 
 pub mod astrometry_headers;
 pub mod calibration;
+pub mod choices;
 pub mod comet;
 pub mod concurrency;
 pub mod db;
