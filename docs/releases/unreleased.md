@@ -118,7 +118,7 @@
   to the **Background** you set and holds bright stars and cores below
   white, so none of them is clipped. As an input's first stretch
   it works up to the input's brightest sample. A Studio picture on the
-  web offers it too. On red, green and blue it stretches each channel by
-  itself, which lowers the color of bright stars; **Layered, HDR** keeps
-  that color. See
+  web offers it too. On red, green and blue that are color calibrated
+  together it follows their luminance, so a bright star keeps its
+  color. See
   [Hold bright stars and cores below white with a Masked stretch](../../studio/README.md#hold-bright-stars-and-cores-below-white-with-a-masked-stretch).

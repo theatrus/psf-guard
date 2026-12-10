@@ -446,6 +446,41 @@ fn every_stretch_and_adjustment_is_drawn_alike_on_the_cpu_and_the_gpu() {
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
+/// A Masked stretch of red, green and blue that color calibration balanced,
+/// where each channel follows the luminance they share: in an SDR picture
+/// and in an HDR one.
+#[test]
+fn a_masked_stretch_of_calibrated_colors_is_drawn_alike_on_the_cpu_and_the_gpu() {
+    if !with_twin() {
+        return;
+    }
+    let names = ["red", "green", "blue"];
+    let folder = tempfile::tempdir().unwrap();
+    let store = write_store(folder.path(), 384, 288, &names, &sky(384, 288));
+    std::fs::write(
+        psf_studio_core::prepare::prepared_record_path(&store),
+        r#"{"calibration": {"status": "done", "stars": 12}}"#,
+    )
+    .unwrap();
+    let with = |kind: &str, headroom: Option<f32>| {
+        let mut document = bare(document(&names));
+        stretch_inputs_with(&mut document, kind);
+        document.headroom = headroom;
+        document
+    };
+    let cases = [("SDR", None), ("HDR", Some(2.0))]
+        .into_iter()
+        .map(|(name, headroom)| Case {
+            name: format!("Masked on calibrated colors: {name}"),
+            document: with("masked", headroom),
+            without: Some(with("auto-mtf", headroom)),
+        })
+        .collect();
+    let failed = check(&store, cases);
+    TWIN.set(None);
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
 /// The Star stretch, which draws the stars a star removal took out of red,
 /// green and blue: as it starts, keeping each star's color, and taking the
 /// stars into a picture's headroom.

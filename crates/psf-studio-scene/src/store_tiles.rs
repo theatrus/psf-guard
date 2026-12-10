@@ -6,7 +6,9 @@ use crate::image_steps::Region;
 use crate::studio_model::{numbered, InputName};
 use crate::studio_model::{RegionReader, StoreLevel, StudioError, TileStore};
 use crate::tiles::{Pyramid, TileKey, TileSource, TILE};
-use seiza_compose::picture::{CoreStage, LayeredStage, Transfer, TransferStage};
+use seiza_compose::picture::{
+    CoreStage, LayeredStage, LuminanceCurveStage, Transfer, TransferStage,
+};
 use seiza_compose::ReferenceRegion;
 use seiza_stretch::{
     CoreCompression, LayeredMaps, ResolvedCore, ResolvedCurve, ResolvedLayered,
@@ -163,7 +165,7 @@ pub struct BandStretch {
 type LinkedGroup<'a> = (&'a [usize], Vec<f32>, Option<Arc<LinkedLuminance>>);
 
 /// The luminance of red, green and blue stretched together, as a layered
-/// stretch reads it.
+/// or a masked stretch reads it.
 pub struct LinkedLuminance {
     reads: Vec<BandRead>,
     /// Red, green and blue, and each one's state.
@@ -171,8 +173,49 @@ pub struct LinkedLuminance {
     states: Vec<BandState>,
     /// The analysis of the luminance's samples, from 0 to 1.
     analysis: StretchAnalysis,
+    /// Those samples: what a masked stretch's analysis is made from, over
+    /// its own range.
+    unit: Vec<f32>,
     /// The luminance at a quarter of the resolution, from 0 to 1.
     quarter: Option<Arc<(Vec<f32>, usize, usize)>>,
+    /// The brightest sample of the three bands, from 0 to 1 over their
+    /// range, among their analysed samples and quarter-resolution copies:
+    /// one white for the three until the canvas gives their brightest.
+    brightest: f32,
+    /// The analysis a masked stretch was last resolved from, with the
+    /// white its samples end at.
+    masked: Mutex<Option<(f32, Arc<StretchAnalysis>)>>,
+}
+
+impl LinkedLuminance {
+    /// Seiza's analysis of the luminance's samples where `white` is 1, as
+    /// [`BandStretch::masked_analysis`] is of a band's.
+    fn masked_analysis(&self, white: f32) -> Result<Arc<StretchAnalysis>, String> {
+        masked_analysis(&self.masked, &self.unit, white)
+    }
+}
+
+/// Seiza's analysis of `unit` where `white` is 1. The last one is in
+/// `kept`, since a stretch is resolved again each time a setting moves,
+/// and the white moves only when the brightest sample does.
+fn masked_analysis(
+    kept: &Mutex<Option<(f32, Arc<StretchAnalysis>)>>,
+    unit: &[f32],
+    white: f32,
+) -> Result<Arc<StretchAnalysis>, String> {
+    if let Ok(kept) = kept.lock()
+        && let Some((_, analysis)) = kept.as_ref().filter(|(of, _)| *of == white)
+    {
+        return Ok(analysis.clone());
+    }
+    let scaled: Vec<f32> = unit.iter().map(|sample| sample / white).collect();
+    let analysis = StretchAnalysis::analyze(&scaled, 1, ANALYSIS_SAMPLES)
+        .map(Arc::new)
+        .map_err(|error| error.to_string())?;
+    if let Ok(mut kept) = kept.lock() {
+        *kept = Some((white, analysis.clone()));
+    }
+    Ok(analysis)
 }
 
 /// Every channel of an image at a quarter of the resolution, and their
@@ -566,7 +609,8 @@ impl BandStretch {
     ///
     /// Until the canvas gives the band's brightest sample, it is the
     /// brightest of the quarter-resolution copy and of the analysed
-    /// samples.
+    /// samples. Red, green and blue stretched together have one white: the
+    /// brightest of the three.
     fn masked_white(&self) -> f32 {
         let brightest = |samples: &[f32]| {
             samples
@@ -584,6 +628,7 @@ impl BandStretch {
                 || quarter.max(brightest(&self.unit)),
                 |own| own.max(quarter),
             )
+            .max(self.linked.as_ref().map_or(0.0, |linked| linked.brightest))
             .max(1.0)
     }
 
@@ -592,19 +637,7 @@ impl BandStretch {
     /// one is kept, since a stretch is resolved again each time a setting
     /// moves, and the white moves only when the band's brightest does.
     fn masked_analysis(&self, white: f32) -> Result<Arc<StretchAnalysis>, String> {
-        if let Ok(kept) = self.masked.lock()
-            && let Some((_, analysis)) = kept.as_ref().filter(|(of, _)| *of == white)
-        {
-            return Ok(analysis.clone());
-        }
-        let scaled: Vec<f32> = self.unit.iter().map(|sample| sample / white).collect();
-        let analysis = StretchAnalysis::analyze(&scaled, 1, ANALYSIS_SAMPLES)
-            .map(Arc::new)
-            .map_err(|error| error.to_string())?;
-        if let Ok(mut kept) = self.masked.lock() {
-            *kept = Some((white, analysis.clone()));
-        }
-        Ok(analysis)
+        masked_analysis(&self.masked, &self.unit, white)
     }
 
     /// The band's brightest sample in the stretch's range, where the
@@ -643,8 +676,9 @@ impl BandStretch {
     ///
     /// A layered stretch reads planes worked out from the whole image: the
     /// luminance of red, green and blue stretched together, and the fine
-    /// blur star-core compression needs. `planes` gives the tile channel of
-    /// one that is done; one that is not is added to `missing`, and the
+    /// blur star-core compression needs. A masked stretch of red, green
+    /// and blue reads that luminance too. `planes` gives the tile channel
+    /// of one that is done; one that is not is added to `missing`, and the
     /// stretch is drawn without it meanwhile.
     pub fn transfer<S: Clone + Into<Stretch>>(
         &self,
@@ -828,6 +862,56 @@ impl BandStretch {
                     missing.push(key(DerivedKind::Average));
                 }
             }
+            // Red, green and blue stretched together with a masked stretch
+            // follow their luminance too, so a bright star keeps its
+            // color: the curve is resolved from the luminance over the
+            // stretch's own range, maps the luminance, and each channel is
+            // scaled as the luminance was. Until the plane of the
+            // luminance is done, each channel is stretched by itself.
+            let mut followed = None;
+            if let (ResolvedCurve::Masked(_), Some(linked), Some(white)) =
+                (curve, &self.linked, masked_white)
+            {
+                let key = DerivedKey {
+                    kind: DerivedKind::Luminance,
+                    bands: linked.bands.clone(),
+                    states: linked.states.clone(),
+                    range,
+                };
+                let resolved = linked.masked_analysis(white).ok().and_then(|analysis| {
+                    let plan = config.resolve(&analysis).ok()?;
+                    // One sigma of the luminance's noise, from the median
+                    // absolute deviation of its samples.
+                    let noise = 1.4826 * analysis.linked_statistics().mad;
+                    Some((plan.curves()[0], noise as f32))
+                });
+                match (planes(&key), resolved) {
+                    (Some(channel), Some((of_luminance, noise))) => {
+                        curve = of_luminance;
+                        followed = Some((channel, noise));
+                    }
+                    _ => missing.push(key),
+                }
+            }
+            // The tail of a masked stretch that is the band's first.
+            // Nothing is above its white. In an HDR picture it continues
+            // into the headroom above the knee, up to the peak at its
+            // white; outside one it is drawn as it is.
+            let masked_tail = |curve: ResolvedCurve| {
+                (headroom > 0.0)
+                    .then(|| {
+                        seiza_stretch::HdrTail::resolve(
+                            curve,
+                            seiza_stretch::HdrTailParams {
+                                headroom,
+                                knee,
+                                white: 1.0,
+                                relax: seiza_stretch::HdrTailParams::default().relax,
+                            },
+                        )
+                    })
+                    .flatten()
+            };
             // A layered stretch reads maps of the whole band, so it is
             // drawn as the first stage only.
             if let (ResolvedCurve::Layered(layered), Some(maps), 0) = (
@@ -869,22 +953,22 @@ impl BandStretch {
                         high: peak,
                     },
                 ]);
+            } else if let (Some((luminance, noise)), Some(white)) = (followed, masked_white) {
+                let stage = LuminanceCurveStage::new(curve, luminance)
+                    .with_tail(masked_tail(curve))
+                    .reading(1.0 / white, noise);
+                peak = stage.peak();
+                transfer.extend([
+                    TransferStage::Scale(1.0 / white),
+                    TransferStage::LuminanceCurve(stage),
+                    TransferStage::Clamp {
+                        low: 0.0,
+                        high: peak,
+                    },
+                ]);
             } else if let Some(tail) = (at == 0)
                 .then(|| match masked_white {
-                    // Nothing is above a masked stretch's white. In an HDR
-                    // picture it continues into the headroom above the
-                    // knee, up to the peak at its white; outside one it is
-                    // drawn as it is.
-                    Some(_) if headroom > 0.0 => seiza_stretch::HdrTail::resolve(
-                        curve,
-                        seiza_stretch::HdrTailParams {
-                            headroom,
-                            knee,
-                            white: 1.0,
-                            relax: seiza_stretch::HdrTailParams::default().relax,
-                        },
-                    ),
-                    Some(_) => None,
+                    Some(_) => masked_tail(curve),
                     None => self.hdr_tail(curve, hdr, compressed_white),
                 })
                 .flatten()
@@ -1501,6 +1585,20 @@ impl Bands {
                         .iter()
                         .map(|band| self.quarter_in(*band, states))
                         .collect();
+                    let brightest = |samples: &[f32]| {
+                        shared
+                            .domain
+                            .apply(samples, 1)
+                            .unwrap_or_default()
+                            .into_iter()
+                            .filter(|sample| sample.is_finite())
+                            .fold(0.0_f32, f32::max)
+                    };
+                    let brightest = quarters
+                        .iter()
+                        .flatten()
+                        .map(|plane| brightest(plane))
+                        .fold(brightest(&together), f32::max);
                     let quarter = quarters.and_then(|planes| {
                         let physical = luminance([&planes[0], &planes[1], &planes[2]]);
                         let unit = shared.domain.apply(&physical, 1).ok()?;
@@ -1515,7 +1613,10 @@ impl Bands {
                         bands: vec![*red, *green, *blue],
                         states: vec![state_of(*red), state_of(*green), state_of(*blue)],
                         analysis,
+                        unit,
                         quarter,
+                        brightest,
+                        masked: Mutex::new(None),
                     }))
                 }
                 _ => None,

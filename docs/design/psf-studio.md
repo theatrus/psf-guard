@@ -7109,10 +7109,13 @@ Gaps to fix, roughly in the order they got in the way:
 ## Masked stretch, star removal after a stretch, and measured starting values (2026-12-09, proposed)
 
 This section records what was decided on 2026-12-09 and what each part
-needs from Seiza and from Studio. The masked stretch is built on one
-channel: Seiza's kind and the **Masked** kind of Stretch step; see
-[In Studio](#in-studio). Its form for color is decided by a measurement
-and not built; see [On color](#on-color). The other parts are not built.
+needs from Seiza and from Studio. The masked stretch is built: Seiza's
+kind and the **Masked** kind of Stretch step, which on red, green and
+blue calibrated together follows their luminance; see
+[In Studio](#in-studio) and [On color](#on-color). No recipe starts an
+input as Masked; see
+[Under a luminance layer](#under-a-luminance-layer). The other parts are
+not built.
 
 ### Decided
 
@@ -7211,7 +7214,14 @@ ranges are too fine for a slider.
   resolves it from the samples on that range
   (`BandStretch::masked_white`, `masked_analysis`). No sample of the
   input is then above white. Red, green and blue calibrated together
-  share one range and one curve, as they do for every kind.
+  share one range, whose white is the brightest sample of the three.
+- **Red, green and blue calibrated together follow their luminance.**
+  The curve is resolved from the luminance of the three inputs and maps
+  that luminance. Each channel is then scaled as the luminance was, so a
+  bright star keeps its color; see [On color](#on-color). An input that
+  is not calibrated with the other two, and a later Masked stretch, are
+  mapped by the curve itself. The other plain kinds on calibrated red,
+  green and blue still map each channel by one shared curve.
 - **It takes no core compression.** The stretch holds bright cores back
   itself, so the core compression controls are hidden for it
   (`takes_core_compression`).
@@ -7229,9 +7239,10 @@ ranges are too fine for a slider.
   `PreparedCurve`, which reads the curve's table for a tile's worth of
   samples and keeps the newest tables, so a picture drawn tile by tile
   builds its table once.
-- **No recipe starts an input as Masked yet.** On red, green and blue
-  the kind stretches each channel by itself, which lowers the color of
-  bright stars; see [On color](#on-color).
+- **No recipe starts an input as Masked.** Color inputs under a
+  luminance layer were tried as Masked and kept less star color than
+  Layered, HDR; see
+  [Under a luminance layer](#under-a-luminance-layer).
 - **On the web** a Studio picture's Stretch step offers Masked with the
   same controls, from `static/src/generated/stepControls.json`. The
   stretch stages of a processing setup do not offer it: PSF Guard's own
@@ -7263,38 +7274,104 @@ the stretch. Saturation is `(max − min) / max` of the three channels:
 | Form | Halo's red, green, blue | Saturation |
 |---|---|---|
 | Before the stretch | 1 : 0.61 : 0.31 | 0.66 |
-| One curve on each channel, which Studio draws today | 0.45, 0.39, 0.30 | 0.36 |
+| One curve on each channel | 0.45, 0.39, 0.30 | 0.36 |
 | The curve on the luminance, the pixel scaled by one factor | 0.58, 0.37, 0.19 | 0.66 |
 | The pixel's own passes, masked by its intensity | 0.50, 0.39, 0.25 | 0.49 |
 | The pixel's own passes, masked by its value | 0.45, 0.35, 0.22 | 0.52 |
 
 The rows after the first were worked out from the picture exported
-before its stretch. Studio's
-own drawing of the Masked kind matches the second row.
+before its stretch.
 
 One curve on each channel draws the star nearly white. A Layered, HDR
 stretch of the same inputs, which follows their luminance, draws it
-orange. So a Masked stretch of calibrated color loses color against the
-stretch a color input starts with, and no recipe starts a color input
-as Masked until that changes.
+orange.
 
-Decided from the measurement: on red, green and blue calibrated
-together, a Masked stretch follows their shared luminance, as a layered
-stretch does. That keeps all of the color and is the form Studio's
-layered stretches already use. It needs a transfer stage in
-`seiza-compose` that runs a plain curve on the luminance input and
-scales the sample by the curve's gain there, with its GPU twin. The
-pixel's own passes keep less color, cost a step for each pass on each
-pixel, and are not planned. In the luminance form 0.03% of the samples
-around the star came out above white, where a channel is brighter than
-the luminance; the stage needs a rule for them, such as Seiza's
-roll-off.
+Decided from the measurement, and built: on red, green and blue
+calibrated together, a Masked stretch follows their shared luminance, as
+a layered stretch does. That keeps the color and is the form Studio's
+layered stretches already use. The pixel's own passes keep less color,
+cost a step for each pass on each pixel, and are not planned.
+
+The stage is `seiza_compose::TransferStage::LuminanceCurve`
+(`LuminanceCurveStage`), with a GPU twin. A plain curve maps the
+luminance held in another input, and the channel's sample is scaled as
+the luminance was, both measured from the curve's black. Two limits
+follow the layered stretch's color channel:
+
+- Within one noise sigma of black the stage divides by that sigma, so
+  the sky's noise is not multiplied into color.
+- A channel that would pass the stage's peak is held at the peak. In an
+  HDR picture the peak is above white, which gives a channel brighter
+  than its luminance room.
+
+Without the luminance input, a sample is mapped by the curve itself.
+`BandStretch::transfer_noting` builds the stage for a first Masked
+stretch of linked inputs, from `LinkedLuminance::masked_analysis`.
+
+**Measured in Studio on 2026-12-09**, on the same stacks and the same
+halo, from pictures exported as 32-bit FITS:
+
+| First stretch of red, green and blue | Halo's red, green, blue | Saturation | Pixels with a channel at white |
+|---|---|---|---|
+| Masked, following the luminance | 0.64, 0.40, 0.20 | 0.69 | 4 |
+| Layered, HDR | 0.84, 0.60, 0.31 | 0.64 | 525 |
+
+Over every bright pixel of the picture, Masked keeps more color where
+the picture is brightest. Grouped by the mean of a pixel's three
+channels in the Layered, HDR picture, the mean saturation is:
+
+| Brightness | Masked | Layered, HDR |
+|---|---|---|
+| 0.4 to 0.6 | 0.46 | 0.45 |
+| 0.6 to 0.8 | 0.46 | 0.42 |
+| 0.8 to 0.95 | 0.31 | 0.23 |
+| 0.95 and above | 0.13 | 0.06 |
+
+The CPU and the GPU draw the stage alike: over the test picture of
+`gpu_parity_tests`, the mean difference is 0.0003 and the greatest
+0.0011, in an SDR and an HDR picture.
+
+#### Under a luminance layer
+
+The same picture was given a luminance layer: a copy of the green stack
+opened as luminance, stretched as Layered, HDR. No luminance stack of
+this target was on hand, so this is one field with a stand-in
+luminance.
+
+| First stretch of red, green and blue | Halo's red, green, blue | Saturation |
+|---|---|---|
+| Masked, following the luminance | 0.79, 0.57, 0.37 | 0.53 |
+| Layered, HDR | 0.81, 0.58, 0.28 | 0.65 |
+
+By brightness, as in the table for the color alone:
+
+| Brightness | Masked | Layered, HDR |
+|---|---|---|
+| 0.4 to 0.6 | 0.36 | 0.48 |
+| 0.6 to 0.8 | 0.34 | 0.43 |
+| 0.8 to 0.95 | 0.22 | 0.23 |
+| 0.95 and above | 0.10 | 0.08 |
+
+Masked color kept less color here. A luminance layer scales each color
+pixel to the luminance's brightness. In a star the Layered, HDR
+luminance is brighter than the Masked color, which holds stars back. In
+the halo the scale was 1.36, and for a third of the halo's pixels the
+scaled red passed white, where Studio rolls a color off toward white.
+Under Layered, HDR color the scale was 0.90.
+
+So Masked color pays off under a luminance that also holds its stars
+below white, and not under the luminance stretch a new picture starts
+with. The **LRGB** recipes keep starting color inputs as Layered, HDR.
+They change when a new picture's luminance starts held at or below 0.8
+(see
+[Starting values measured from the picture](#starting-values-measured-from-the-picture))
+and a real luminance stack shows the color gains from it.
 
 #### Where a masked stretch is used
 
 | Use | What the person does | What Studio does |
 |---|---|---|
-| The color of an LRGB picture | Stretches red, green and blue with a masked stretch at the starting background. The luminance sets the brightness, so the odd star profile and the low contrast of the color do not show. | Not yet: once a Masked stretch of color follows the luminance ([On color](#on-color)), the **LRGB** and **LRGB with emission lines** recipes start the color inputs' Stretch steps as Masked. |
+| The color of an LRGB picture | Stretches red, green and blue with a masked stretch at the starting background. The luminance sets the brightness, so the odd star profile and the low contrast of the color do not show. | A Masked stretch of red, green and blue calibrated together follows their luminance ([On color](#on-color)), and the person chooses it. The **LRGB** and **LRGB with emission lines** recipes do not start color inputs as Masked: under the luminance stretch a new picture starts with it kept less star color than Layered, HDR; see [Under a luminance layer](#under-a-luminance-layer). |
 | A bright core | Stretches the picture as usual, then draws the core alone with a masked stretch. | A Stretch step takes a mask and a second curve; see [A second curve under a mask](#a-second-curve-under-a-mask). |
 | A wide field of small stars | Stretches the whole frame with a masked stretch. Stars stay small and keep their color. | Offers Masked as the first stretch when the stars are small and crowded; see [Starting values measured from the picture](#starting-values-measured-from-the-picture). |
 
@@ -7430,7 +7507,7 @@ threshold is chosen yet; see
 | A stretch that separates large structure from detail should be sized to the object's features. | The layered stretch's `scale_separation` starts small for an object of small features and large for one that fills the frame. | The catalog object's size, or the size of the bright structure |
 | A wide range is handled by one stretch and then a compression of the core alone, which is quicker than many careful curve steps. | A Multiscale HDR layer on lightness, through a core mask, with **Scale** sized to the bright structure. Large scales keep the core brighter than what surrounds it. | The share of the object above a set brightness after the stretch |
 | In an LRGB picture, luminance brighter than about 0.8 takes little color, however saturated the color is. | The luminance's stretch and core compression start so that the object, apart from its stars, stays at or below 0.8. An overlay marks what is above it, as the clipping overlay marks what is at white. | The samples of the luminance after its stretch |
-| The color of an LRGB picture needs every color present, and need not look right in brightness. Its sky is not black, and it is not sharpened hard. | Color inputs start as Masked, with no sharpening and with the sky above black. | The recipe |
+| The color of an LRGB picture needs every color present, and need not look right in brightness. Its sky is not black, and it is not sharpened hard. | Color inputs start with no sharpening and with the sky above black. They start as Masked once the luminance starts held below white; see [Under a luminance layer](#under-a-luminance-layer). | The recipe |
 | Narrowband channels are aligned by subtracting each channel's own sky level before any stretch. Stretching a channel to line up its histogram changes the color. | Each line's sky is brought to one level before the lines are combined, and the lines are stretched each on its own. | Each line's sky level |
 | A star removal after a stretch needs the sky kept. | See [After the stretch](#after-the-stretch). | The step's **Runs** setting |
 | Each contrast step brings up noise. | A recipe that adds a contrast step adds a light noise reduction after it. | The recipe |
@@ -7499,9 +7576,10 @@ report (`PostStackReport::rejection_map` and `support_map`).
    the web. Built; see [In Studio](#in-studio). The stretch stages of a
    processing setup on the web do not offer Masked yet.
 3. A plain curve that follows the luminance of red, green and blue
-   calibrated together, in `seiza-compose` and in Studio; see
-   [On color](#on-color). Then the LRGB recipes' color inputs start as
-   Masked.
+   calibrated together, in `seiza-compose` and in Studio. Built; see
+   [On color](#on-color). The LRGB recipes' color inputs were tried as
+   Masked and stay Layered, HDR; see
+   [Under a luminance layer](#under-a-luminance-layer).
 4. The second curve under a mask, with **Match at the edge**.
 5. Star removal **After the stretch**, with the unscreened stars.
 6. Measured starting values, one row at a time, each tried on real
@@ -7510,8 +7588,11 @@ report (`PostStackReport::rejection_map` and `support_map`).
 
 ### Questions still open
 
-- What the luminance form of a Masked stretch does with a sample it
-  takes above white; see [On color](#on-color).
+- Whether color inputs start as Masked once a new picture's luminance
+  starts held below white. It needs a real luminance stack; see
+  [Under a luminance layer](#under-a-luminance-layer).
+- Whether the other plain kinds of stretch on calibrated red, green and
+  blue should follow the luminance as Masked does.
 - Whether a second curve belongs in the Stretch step or in a second
   stretch chain of the input.
 - Whether Seiza's star removal model and each outside tool can return

@@ -967,11 +967,17 @@ to its brightest sample. Core compression does not apply to it, so PSF
 Studio hides the **Core compression** controls. **Sky floor** applies as
 it does for the other kinds.
 
-On red, green and blue, Masked stretches each channel by itself, which
-lowers the color of bright stars: a bright orange star is drawn nearly
-white. **Layered, HDR** keeps that color. Use Masked on a narrowband
-input, a luminance input or a single-channel picture until a later
-version stretches color through its luminance.
+On red, green and blue that are color calibrated together, a first
+Masked stretch follows the luminance of the three inputs, so a bright
+star keeps its color. Choose Masked for each of the three inputs. A color
+input that is not calibrated with the other two is stretched by itself,
+which lowers the color of bright stars.
+
+Under a luminance layer, Masked color can show less star color than
+**Layered, HDR** color. The luminance layer brightens each color pixel to
+the luminance's level, and a star held back by Masked can be brightened
+past white. Compare the two kinds on your picture, or hold the
+luminance's stars back as well.
 
 ## Crop and rotate a picture
 

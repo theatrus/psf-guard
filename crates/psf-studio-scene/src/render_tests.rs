@@ -337,6 +337,47 @@ const LAYERED_RGB: [[f32; 3]; 4] = [
     [0.99999994, 0.84017074, 0.5709482],
 ];
 
+/// Red, green and blue that color calibration balanced share one masked
+/// stretch too, and each follows their luminance through it: a star keeps
+/// the color it has in the stacks.
+#[test]
+fn a_masked_stretch_of_calibrated_colors_keeps_a_stars_color() {
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["red", "green", "blue"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "masked");
+    // The halo of the star at 0.2, 0.3 of the picture, two pixels from its
+    // center, and how far apart its channels are there.
+    let (x, y) = (SIZE.0 / 5 + 2, SIZE.1 * 3 / 10);
+    let spread = |pixel: [f32; 3]| (pixel[0] - pixel[2]) / pixel[0];
+    // Without color calibration each input is stretched by itself.
+    let alone = render(&document, &store, &Place::Final);
+    assert!(planes_wanted(&document, &store).is_empty());
+    std::fs::write(
+        psf_studio_core::prepare::prepared_record_path(&store),
+        r#"{"calibration": {"status": "done", "stars": 12}}"#,
+    )
+    .unwrap();
+    assert!(planes_wanted(&document, &store).contains(&crate::derived::DerivedKind::Luminance));
+    let rendered = render(&document, &store, &Place::Final);
+    assert!(rendered.not_drawn.is_empty(), "{:?}", rendered.not_drawn);
+    let star = at(&rendered, x, y);
+    // The star is red in the stacks, twice as bright as in green, and is
+    // drawn red; each input stretched by itself draws it white.
+    assert!(spread(star) > 0.45, "{star:?}");
+    assert!(spread(at(&alone, x, y)).abs() < 0.1);
+    // In an HDR picture too, where the star's center is above SDR white.
+    document.headroom = Some(2.0);
+    let hdr = render(&document, &store, &Place::Final);
+    assert!(hdr.not_drawn.is_empty(), "{:?}", hdr.not_drawn);
+    assert!(spread(at(&hdr, x, y)) > 0.45);
+    // The red of the star's center is held at white in an SDR picture and
+    // passes it in an HDR one.
+    assert!(at(&rendered, x - 2, y)[0] <= 1.0);
+    assert!(at(&hdr, x - 2, y)[0] > 1.02);
+}
+
 /// The red light within 8 pixels of the star at 140, 180.
 fn star_light(rendered: &Rendered) -> f32 {
     let mut sum = 0.0;
