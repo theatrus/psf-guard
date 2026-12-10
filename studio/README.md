@@ -943,6 +943,36 @@ GraXpert runs once for each input, which takes about ten seconds for a
 version, its model's version and these settings, so running the tools
 again with the same settings does not start GraXpert.
 
+## Hold bright stars and cores below white with a Masked stretch
+
+A **Masked** stretch brightens the faint parts of an input about as far
+as the other kinds do, and holds the bright parts below white. A bright
+star or a galaxy's core keeps its structure, and none of it is clipped
+to white. The result has less contrast than the other kinds give, and a
+bright star has a small core in a wide halo. Most pictures need a Curves
+step or a second Stretch step after it.
+
+1. Select an input's Stretch step.
+2. Under **Stretch**, choose **Masked**.
+3. Set **Background**, the brightness the stretch brings the sky to. It
+   starts at 0.125.
+4. Leave **Iterations** at 100 to start with. The stretch reaches
+   **Background** in that many passes. More passes hold the bright parts
+   back slightly more. For a very dark sky PSF
+   Studio runs more passes than you set, because too few would draw some
+   midtones darker than the tones below them.
+
+As an input's first stretch, Masked works on the input's whole range, up
+to its brightest sample. Core compression does not apply to it, so PSF
+Studio hides the **Core compression** controls. **Sky floor** applies as
+it does for the other kinds.
+
+On red, green and blue, Masked stretches each channel by itself, which
+lowers the color of bright stars: a bright orange star is drawn nearly
+white. **Layered, HDR** keeps that color. Use Masked on a narrowband
+input, a luminance input or a single-channel picture until a later
+version stretches color through its luminance.
+
 ## Crop and rotate a picture
 
 To turn the picture a quarter turn or upside down without cropping it,

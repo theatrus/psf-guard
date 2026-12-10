@@ -143,6 +143,9 @@ pub struct BandStretch {
     brightest: Option<f32>,
     /// Layered maps measured before, by what moves them.
     maps: Mutex<Vec<(MapsKey, Arc<LayeredMaps>)>>,
+    /// The analysis a masked stretch was last resolved from, with the
+    /// white its samples end at; see [`Self::masked_analysis`].
+    masked: Mutex<Option<(f32, Arc<StretchAnalysis>)>>,
     /// Why the store could not be read for the band's highlights, if a
     /// read failed.
     highlights_failure: Mutex<Option<String>>,
@@ -292,6 +295,7 @@ impl BandStretch {
             brightest: None,
             source: None,
             maps: Mutex::new(Vec::new()),
+            masked: Mutex::new(None),
             highlights_failure: Mutex::new(None),
             band: 0,
             state: BandState::default(),
@@ -549,6 +553,60 @@ impl BandStretch {
         )
     }
 
+    /// The white a masked stretch that is the band's first works up to: the
+    /// band's brightest sample in the stretch's range, and at least the
+    /// range's white, 1.
+    ///
+    /// The range's white is the brightness one sample in a thousand
+    /// exceeds, and the sky is often a tenth of the way there: brighter
+    /// than the stretch's target, so it would have nothing to lift, and
+    /// every star would be drawn as white. Up to the brightest sample the
+    /// sky is far below the target, and the stretch brings it up while the
+    /// stars stay under white, which is what the stretch is for.
+    ///
+    /// Until the canvas gives the band's brightest sample, it is the
+    /// brightest of the quarter-resolution copy and of the analysed
+    /// samples.
+    fn masked_white(&self) -> f32 {
+        let brightest = |samples: &[f32]| {
+            samples
+                .iter()
+                .copied()
+                .filter(|sample| sample.is_finite())
+                .fold(0.0_f32, f32::max)
+        };
+        let quarter = self
+            .quarter
+            .as_deref()
+            .map_or(0.0, |(samples, _, _)| brightest(samples));
+        self.brightest_unit()
+            .map_or_else(
+                || quarter.max(brightest(&self.unit)),
+                |own| own.max(quarter),
+            )
+            .max(1.0)
+    }
+
+    /// Seiza's analysis of the band's samples where `white` is 1: what a
+    /// masked stretch that is the band's first is resolved from. The last
+    /// one is kept, since a stretch is resolved again each time a setting
+    /// moves, and the white moves only when the band's brightest does.
+    fn masked_analysis(&self, white: f32) -> Result<Arc<StretchAnalysis>, String> {
+        if let Ok(kept) = self.masked.lock()
+            && let Some((_, analysis)) = kept.as_ref().filter(|(of, _)| *of == white)
+        {
+            return Ok(analysis.clone());
+        }
+        let scaled: Vec<f32> = self.unit.iter().map(|sample| sample / white).collect();
+        let analysis = StretchAnalysis::analyze(&scaled, 1, ANALYSIS_SAMPLES)
+            .map(Arc::new)
+            .map_err(|error| error.to_string())?;
+        if let Ok(mut kept) = self.masked.lock() {
+            *kept = Some((white, analysis.clone()));
+        }
+        Ok(analysis)
+    }
+
     /// The band's brightest sample in the stretch's range, where the
     /// range's white is 1. `None` when the canvas has not given one.
     fn brightest_unit(&self) -> Option<f32> {
@@ -647,17 +705,19 @@ impl BandStretch {
         // stretch reaches into the headroom, which later stretches keep.
         let mut peak = 1.0_f32;
         // Core compression goes in front of the first stretch, unless that
-        // stretch is a layered one, which reads maps of its own.
+        // stretch is a layered one, which reads maps of its own, or a
+        // masked one, which holds bright cores back itself and works up to
+        // the band's brightest sample.
         let all: Vec<Stretch> = stages.iter().cloned().map(Into::into).collect();
-        let first_layered = all.iter().find_map(|stage| match stage {
-            Stretch::Model(model) => Some(matches!(
+        let first_takes_core = all.iter().find_map(|stage| match stage {
+            Stretch::Model(model) => Some(!matches!(
                 model,
-                StretchModel::Layered(_) | StretchModel::LayeredHdr(_)
+                StretchModel::Layered(_) | StretchModel::LayeredHdr(_) | StretchModel::Masked(_)
             )),
             Stretch::Core(_) | Stretch::Fixed(_) | Stretch::Unstretched => None,
         });
         let mut compressed_white = None;
-        if first_layered == Some(false)
+        if first_takes_core == Some(true)
             && let Some(params) = all.iter().find_map(|stage| match stage {
                 Stretch::Core(params) if params.amount > 0.0 => Some(*params),
                 _ => None,
@@ -716,9 +776,18 @@ impl BandStretch {
                 color_strategy: Default::default(),
                 max_analysis_samples: ANALYSIS_SAMPLES,
             };
-            let plan = match &seen {
-                None => config.resolve(&self.analysis),
-                Some(seen) => config.resolve_for(seen, 1),
+            // A masked stretch that is the band's first works up to the
+            // band's brightest sample: its samples are divided by that
+            // white in front of it.
+            let masked_white = (at == 0 && matches!(config.model, StretchModel::Masked(_)))
+                .then(|| self.masked_white());
+            let plan = match (&seen, masked_white) {
+                (None, Some(white)) => self
+                    .masked_analysis(white)
+                    .map_err(seiza_stretch::StretchError::Invalid)
+                    .and_then(|analysis| config.resolve(&analysis)),
+                (None, None) => config.resolve(&self.analysis),
+                (Some(seen), _) => config.resolve_for(seen, 1),
             };
             let plan = match plan {
                 Ok(plan) => plan,
@@ -801,9 +870,28 @@ impl BandStretch {
                     },
                 ]);
             } else if let Some(tail) = (at == 0)
-                .then(|| self.hdr_tail(curve, hdr, compressed_white))
+                .then(|| match masked_white {
+                    // Nothing is above a masked stretch's white. In an HDR
+                    // picture it continues into the headroom above the
+                    // knee, up to the peak at its white; outside one it is
+                    // drawn as it is.
+                    Some(_) if headroom > 0.0 => seiza_stretch::HdrTail::resolve(
+                        curve,
+                        seiza_stretch::HdrTailParams {
+                            headroom,
+                            knee,
+                            white: 1.0,
+                            relax: seiza_stretch::HdrTailParams::default().relax,
+                        },
+                    ),
+                    Some(_) => None,
+                    None => self.hdr_tail(curve, hdr, compressed_white),
+                })
                 .flatten()
             {
+                if let Some(white) = masked_white {
+                    transfer.push(TransferStage::Scale(1.0 / white));
+                }
                 // The first stretch continues above its knee up to the
                 // band's brightest: into the headroom in an HDR picture,
                 // and outside one as a roll-off to white. Without the tail
@@ -828,12 +916,17 @@ impl BandStretch {
                     },
                 ]);
             } else {
+                if let Some(white) = masked_white {
+                    transfer.push(TransferStage::Scale(1.0 / white));
+                }
                 transfer.extend([TransferStage::Curve(curve), unit.clone()]);
             }
             if at + 1 < stages.len() {
                 let mut next = seen.take().unwrap_or_else(|| self.unit.clone());
+                let scale = masked_white.map_or(1.0, |white| 1.0 / white);
+                let ready = curve.prepared(next.len());
                 for sample in &mut next {
-                    *sample = curve.map(*sample).clamp(0.0, 1.0);
+                    *sample = ready.map(*sample * scale).clamp(0.0, 1.0);
                 }
                 seen = Some(next);
             }
@@ -2150,6 +2243,110 @@ mod tests {
             .stages
             .iter()
             .any(|stage| matches!(stage, TransferStage::Core(_))));
+    }
+
+    /// A masked stretch that is the band's first works up to the band's
+    /// brightest sample, where the other stretches work up to the range's
+    /// white, which one sample in a thousand exceeds. So the sky comes up
+    /// to the target, a star a fifth as bright as the brightest stays well
+    /// under white, and only the brightest sample is white. It takes no
+    /// core compression.
+    #[test]
+    fn a_masked_first_stretch_works_up_to_the_brightest_sample() {
+        // A faint sky with one bright star and a fainter one.
+        let (width, height) = (128, 128);
+        let star = |x: usize, y: usize, at: (f32, f32), peak: f32| {
+            let r2 = (x as f32 - at.0).powi(2) + (y as f32 - at.1).powi(2);
+            peak * (-r2 / 8.0).exp()
+        };
+        let value = |x: usize, y: usize| {
+            100.0
+                + ((x * 7 + y * 13) % 11) as f32
+                + star(x, y, (40.0, 40.0), 50_000.0)
+                + star(x, y, (90.0, 80.0), 10_000.0)
+        };
+        let full: Vec<f32> = (0..width * height)
+            .map(|at| value(at % width, at / width))
+            .collect();
+        let mut band = BandStretch::analyse(&full).unwrap();
+        band.brightest = Some(value(40, 40));
+        let masked: StretchModel =
+            serde_json::from_value(serde_json::json!({ "type": "masked" })).unwrap();
+        let sdr = (0.0, 0.75);
+        let draw = |stages: &[Stretch], hdr: (f64, f64)| {
+            band.transfer(stages, 0.0, hdr, &|_| None, &mut Vec::new())
+        };
+        let core = Stretch::Core(CoreCompression {
+            amount: 0.6,
+            threshold: 10.0,
+            scale: 8.0,
+        });
+        let transfer = draw(&[core, Stretch::Model(masked.clone())], sdr);
+        let kinds: Vec<&str> = transfer
+            .stages
+            .iter()
+            .map(|stage| match stage {
+                TransferStage::Domain(_) => "domain",
+                TransferStage::Scale(_) => "scale",
+                TransferStage::Curve(ResolvedCurve::Masked(_)) => "masked",
+                TransferStage::Clamp { .. } => "clamp",
+                _ => "other",
+            })
+            .collect();
+        assert_eq!(kinds, ["domain", "scale", "masked", "clamp"]);
+        let sky = transfer.map(105.0);
+        let fainter = transfer.map(value(90, 80));
+        let brightest = transfer.map(value(40, 40));
+        assert!((sky - 0.125).abs() < 0.03, "{sky}");
+        assert!(fainter > 0.5 && fainter < 0.95, "{fainter}");
+        assert!((brightest - 1.0).abs() < 1e-4, "{brightest}");
+        // The automatic midtones stretch draws the fainter star as white.
+        let auto = draw(
+            &[Stretch::Model(StretchModel::AutoMtf(
+                StretchParams::default(),
+            ))],
+            sdr,
+        );
+        assert!(auto.map(value(90, 80)) > 0.99);
+
+        // In an HDR picture the stretch continues above the knee into the
+        // headroom, and the brightest sample is at the peak.
+        let hdr = draw(&[Stretch::Model(masked.clone())], (2.0, 0.75));
+        assert!(matches!(
+            hdr.stages[..],
+            [
+                TransferStage::Domain(_),
+                TransferStage::Scale(_),
+                TransferStage::TailedCurve {
+                    curve: ResolvedCurve::Masked(_),
+                    ..
+                },
+                TransferStage::Clamp { .. }
+            ]
+        ));
+        assert!((hdr.map(105.0) - sky).abs() < 1e-4);
+        assert!(hdr.map(value(40, 40)) > 1.2);
+
+        // After another stretch it reads what that stretch left, which is
+        // within 0 to 1 already, and is not scaled.
+        let later = draw(
+            &[
+                Stretch::Model(StretchModel::Linear {
+                    black: 0.0,
+                    white: 40.0,
+                }),
+                Stretch::Model(masked),
+            ],
+            sdr,
+        );
+        assert!(!later
+            .stages
+            .iter()
+            .any(|stage| matches!(stage, TransferStage::Scale(_))));
+        assert!(later
+            .stages
+            .iter()
+            .any(|stage| matches!(stage, TransferStage::Curve(ResolvedCurve::Masked(_)))));
     }
 
     #[test]

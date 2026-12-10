@@ -88,9 +88,10 @@ pub fn stretch_setting(model: &Value, key: &str) -> Option<f64> {
 mod tests {
     use super::*;
 
-    const KINDS: [&str; 11] = [
+    const KINDS: [&str; 12] = [
         "auto-mtf",
         "median-anchor",
+        "masked",
         "ghs",
         "linear",
         "asinh",

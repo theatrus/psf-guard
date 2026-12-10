@@ -36,9 +36,10 @@ use serde_json::{json, Value};
 /// the stretch, and a label. The two layered stretches need the whole
 /// image, so they are offered for an input's first Stretch step, and not
 /// for a later one or an output stretch.
-pub const STRETCHES: [(&str, &str); 11] = [
+pub const STRETCHES: [(&str, &str); 12] = [
     ("auto-mtf", "Automatic midtones"),
     ("median-anchor", "Median anchor"),
+    ("masked", "Masked"),
     ("ghs", "Generalized hyperbolic"),
     ("linear", "Linear"),
     ("asinh", "Asinh"),
@@ -54,6 +55,18 @@ pub const STRETCHES: [(&str, &str); 11] = [
 pub fn is_layered_stretch(kind: &str) -> bool {
     matches!(kind, "layered" | "layered-hdr")
 }
+
+/// Whether a first Stretch step of this kind can have core compression in
+/// front of it. A layered stretch reads maps of its own. A masked stretch
+/// holds bright cores back itself, and works on the input up to its
+/// brightest sample, which core compression would change.
+pub fn takes_core_compression(kind: &str) -> bool {
+    !is_layered_stretch(kind) && kind != "masked"
+}
+
+/// The number of passes of a masked stretch, as Seiza names the setting.
+/// It is a whole number.
+pub const MASKED_ITERATIONS: &str = "iterations";
 
 /// Where a generalized hyperbolic stretch leaves its SDR shape for an HDR
 /// picture's headroom, as Seiza names the setting: a brightness the stretch
@@ -170,6 +183,13 @@ pub fn stretch_settings(kind: &str) -> &'static [(&'static str, &'static str, f6
             ("curves_boost", "Curves boost", 0.0, 0.9),
             ("hdr_amount", "Highlight compression", 0.0, 1.0),
             ("hdr_knee", "Compress from", 0.3, 0.95),
+        ],
+        // The black point's clipping fraction and the limits of what is
+        // read as background stay at Seiza's values: their ranges are too
+        // fine for a slider.
+        "masked" => &[
+            ("target_background", "Background", 0.05, 0.5),
+            (MASKED_ITERATIONS, "Iterations", 10.0, 1000.0),
         ],
         "ghs" => &[
             ("stretch_factor", "Stretch factor", 0.0, 10.0),
@@ -692,6 +712,17 @@ fn layered_kinds() -> Vec<String> {
     vec!["layered".to_string(), "layered-hdr".to_string()]
 }
 
+/// The kinds a first Stretch step has no core compression with; see
+/// [`takes_core_compression`].
+fn kinds_without_core_compression() -> Vec<String> {
+    STRETCHES
+        .iter()
+        .map(|(kind, _)| *kind)
+        .filter(|kind| !takes_core_compression(kind))
+        .map(str::to_string)
+        .collect()
+}
+
 /// The settings of Seiza's stretches that are set finely: the points of a
 /// stretch of linear data, where a black point of 0.003 and one of 0.01 are
 /// different pictures. PSF Studio places them to any digit with a fine
@@ -753,6 +784,9 @@ fn stretch_controls(output: bool) -> Vec<Control> {
             if FINE_STRETCH_SETTINGS.contains(key) {
                 control = control.shown_as(FINE_DECIMALS, "");
             }
+            if name == "masked" && *key == MASKED_ITERATIONS {
+                control = control.shown_as(0, "").by_ratio();
+            }
             if hdr {
                 control = control
                     .under("HDR")
@@ -775,7 +809,10 @@ fn stretch_controls(output: bool) -> Vec<Control> {
         let core = |key: &str, label: &str, low: f64, high: f64| {
             Control::slider(&format!("{CORE_COMPRESSION}/{key}"), label, low, high)
                 .under("Core compression")
-                .when(not_layered())
+                .when(Shown::ControlIsNot {
+                    id: STRETCH_KIND.to_string(),
+                    any_of: kinds_without_core_compression(),
+                })
                 .when(Shown::FirstStretch)
         };
         let above = || Shown::ControlAbove {
@@ -1247,10 +1284,20 @@ pub fn ghs_hdr_value(model: &Value, key: &str, knee: f64) -> f64 {
     }
 }
 
-/// Keeps a generalized hyperbolic stretch in the order Seiza asks for after
-/// `changed` moved: shadow protection at or below the symmetry point, and
-/// highlight protection at or above it.
+/// Keeps a stretch's `model` one Seiza reads after its setting `changed`
+/// moved. A generalized hyperbolic stretch stays in the order Seiza asks
+/// for: shadow protection at or below the symmetry point, and highlight
+/// protection at or above it. A masked stretch's passes are a whole number
+/// from 1 through Seiza's most.
 pub fn keep_stretch_valid(model: &mut Value, changed: &str) {
+    // Seiza reads a masked stretch's passes as a whole number.
+    if model["type"] == "masked" {
+        if let Some(passes) = model[MASKED_ITERATIONS].as_f64() {
+            let most = f64::from(seiza_stretch::MASKED_MAX_ITERATIONS);
+            model[MASKED_ITERATIONS] = (passes.round().clamp(1.0, most) as u64).into();
+        }
+        return;
+    }
     if model["type"] != "ghs" {
         return;
     }
@@ -2046,6 +2093,73 @@ mod tests {
         };
         assert!(set_control(op::STRETCH, &ghs, STRETCH_KIND, &json!("layered"), &later).is_err());
         assert!(set_control(op::STRETCH, &ghs, STRETCH_KIND, &json!("warp"), &context).is_err());
+    }
+
+    /// A masked stretch has Seiza's settings for the background it aims
+    /// at and its passes. Seiza reads the passes as a whole number, so the
+    /// slider writes one. The stretch holds bright cores back itself, so
+    /// it has no core compression.
+    #[test]
+    fn a_masked_stretch_has_two_sliders_and_no_core_compression() {
+        let context = ControlContext::default();
+        let settings = starting_settings(op::STRETCH);
+        let masked = set_control(
+            op::STRETCH,
+            &settings,
+            STRETCH_KIND,
+            &json!("masked"),
+            &context,
+        )
+        .unwrap();
+        assert_eq!(masked["model"], starting_stretch("masked"));
+        assert_eq!(masked["model"]["target_background"], 0.125);
+        assert_eq!(masked["model"]["iterations"], 100);
+        let labels: Vec<String> = shown_controls(op::STRETCH, &masked, &context)
+            .into_iter()
+            .map(|control| control.label)
+            .collect();
+        assert_eq!(labels, ["Stretch", "Background", "Iterations", "Sky floor"]);
+        assert!(!takes_core_compression("masked"));
+        assert!(takes_core_compression("ghs") && !takes_core_compression("layered-hdr"));
+        let set = |path: &str, value: Value| {
+            set_control(op::STRETCH, &masked, path, &value, &context).unwrap()
+        };
+        let passes = set("model/iterations", json!(249.6));
+        assert!(passes["model"]["iterations"].is_u64());
+        assert_eq!(passes["model"]["iterations"], 250);
+        assert!(serde_json::from_value::<StretchModel>(passes["model"].clone()).is_ok());
+        // The slider stays within what Seiza takes.
+        assert_eq!(
+            set("model/iterations", json!(5000))["model"]["iterations"],
+            1000
+        );
+        // A program that writes a model itself calls this after it.
+        let mut written = json!({ "type": "masked", "iterations": 12.4 });
+        keep_stretch_valid(&mut written, MASKED_ITERATIONS);
+        assert_eq!(written["iterations"], 12);
+        assert!(written["iterations"].is_u64());
+        // It is offered for a later Stretch step and an output stretch too.
+        let later = ControlContext {
+            first_stretch: false,
+            ..context
+        };
+        assert!(set_control(
+            op::STRETCH,
+            &settings,
+            STRETCH_KIND,
+            &json!("masked"),
+            &later
+        )
+        .is_ok());
+        let output = starting_settings(op::OUTPUT_STRETCH);
+        assert!(set_control(
+            op::OUTPUT_STRETCH,
+            &output,
+            STRETCH_KIND,
+            &json!("masked"),
+            &context
+        )
+        .is_ok());
     }
 
     #[test]

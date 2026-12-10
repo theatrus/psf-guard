@@ -481,14 +481,16 @@ impl Studio {
         }
         // Core compression before an input's first stretch, unless that is
         // a layered one, which reads maps of its own (Layered, HDR has its
-        // own compression). It works on the input as stacked, so a later
-        // Stretch step has none.
-        if !output && !kind.starts_with("layered") && !first {
+        // own compression), or a masked one, which holds bright cores back
+        // itself. It works on the input as stacked, so a later Stretch
+        // step has none.
+        let takes_core = crate::studio_model::takes_core_compression(&kind);
+        if !output && takes_core && !first {
             block = block.child(Self::note(
                 "Core compression is set on this input's first Stretch step: it works on the input before any stretch.",
             ));
         }
-        if !output && !kind.starts_with("layered") && first {
+        if !output && takes_core && first {
             let core = crate::studio_model::core_compression(settings);
             let (low, high) = super::super::panes::CORE_THRESHOLD;
             let core_label = |key: &str| {

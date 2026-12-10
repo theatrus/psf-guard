@@ -1295,6 +1295,10 @@
               "value": "median-anchor"
             },
             {
+              "label": "Masked",
+              "value": "masked"
+            },
+            {
               "label": "Generalized hyperbolic",
               "value": "ghs"
             },
@@ -1494,6 +1498,48 @@
           ],
           "signed": false,
           "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "masked/target_background",
+          "kind": "slider",
+          "label": "Background",
+          "max": 0.5,
+          "min": 0.05,
+          "path": "model/target_background",
+          "shown_when": [
+            {
+              "any_of": [
+                "masked"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": true,
+          "decimals": 0,
+          "id": "masked/iterations",
+          "kind": "slider",
+          "label": "Iterations",
+          "max": 1000.0,
+          "min": 10.0,
+          "path": "model/iterations",
+          "shown_when": [
+            {
+              "any_of": [
+                "masked"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 1.0
         },
         {
           "by_ratio": false,
@@ -2042,6 +2088,10 @@
               "value": "median-anchor"
             },
             {
+              "label": "Masked",
+              "value": "masked"
+            },
+            {
               "label": "Generalized hyperbolic",
               "value": "ghs"
             },
@@ -2239,6 +2289,48 @@
           ],
           "signed": false,
           "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "masked/target_background",
+          "kind": "slider",
+          "label": "Background",
+          "max": 0.5,
+          "min": 0.05,
+          "path": "model/target_background",
+          "shown_when": [
+            {
+              "any_of": [
+                "masked"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": true,
+          "decimals": 0,
+          "id": "masked/iterations",
+          "kind": "slider",
+          "label": "Iterations",
+          "max": 1000.0,
+          "min": 10.0,
+          "path": "model/iterations",
+          "shown_when": [
+            {
+              "any_of": [
+                "masked"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 1.0
         },
         {
           "by_ratio": false,
@@ -3045,6 +3137,7 @@
           "shown_when": [
             {
               "any_of": [
+                "masked",
                 "layered",
                 "layered-hdr"
               ],
@@ -3071,6 +3164,7 @@
           "shown_when": [
             {
               "any_of": [
+                "masked",
                 "layered",
                 "layered-hdr"
               ],
@@ -3103,6 +3197,7 @@
           "shown_when": [
             {
               "any_of": [
+                "masked",
                 "layered",
                 "layered-hdr"
               ],

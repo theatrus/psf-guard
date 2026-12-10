@@ -4480,8 +4480,8 @@ input's display steps and step masks as it shows a layer's.
 An input's stretch is its Stretch steps, in order. Each step holds one of
 Seiza's stretches with its settings, in the JSON Seiza reads
 (`seiza_stretch::StretchModel`): automatic midtones, median anchor,
-generalized hyperbolic (GHS), linear, asinh, asinh by percentiles, midtones
-and none. An input may have several, such as an automatic stretch followed
+masked, generalized hyperbolic (GHS), linear, asinh, asinh by percentiles,
+midtones and none. An input may have several, such as an automatic stretch followed
 by two GHS steps.
 
 - **The canvas resolves the whole chain through Seiza.** Each stage is
@@ -7108,8 +7108,11 @@ Gaps to fix, roughly in the order they got in the way:
 
 ## Masked stretch, star removal after a stretch, and measured starting values (2026-12-09, proposed)
 
-Nothing in this section is built. It records what was decided on
-2026-12-09 and what each part needs from Seiza and from Studio.
+This section records what was decided on 2026-12-09 and what each part
+needs from Seiza and from Studio. The masked stretch is built on one
+channel: Seiza's kind and the **Masked** kind of Stretch step; see
+[In Studio](#in-studio). Its form for color is decided by a measurement
+and not built; see [On color](#on-color). The other parts are not built.
 
 ### Decided
 
@@ -7178,14 +7181,62 @@ table like a generalized hyperbolic stretch. It can be an input's first
 Stretch step, a later one, or an Output stretch. It does not need the
 maps a layered stretch reads.
 
-**A very dark background needs more passes.** With 100 passes and a
-target of 0.125, the curve falls where it should rise once the
-background is under about 0.00007 of white after the black point, and
-mid-tones come out a little darker than the tones below them. 1,000 passes rise everywhere down to a
-background of 0.00001. The Ha stack of Sh2-140 used to try the kind
-resolved to a background of 0.00024, which is clear of it. Studio shows
-a note beside the step when the resolved background is under the level
-its **Iterations** can hold, and offers the number that can.
+**A very dark background runs more passes.** A pass that lifts the
+background too far at once falls where it should rise, and midtones come
+out darker than the tones below them. A pass rises everywhere when its
+midtones value is at least `(11 − 6√3) / 13`, about 0.0467. With 100
+passes and a target of 0.125, the first pass is under that value once
+the background is under about 0.000065 of white after the black point.
+Seiza therefore runs the fewest passes with
+which every pass rises, up to 1,000, so `iterations` is the least number
+of passes and the resolved curve holds the number that runs. 1,000
+passes rise everywhere down to a background of about 0.000006.
+
+#### In Studio
+
+**Masked** is a kind of Stretch step: an input's first stretch, a later
+one, or an Output stretch. Its controls are **Background**
+(`target_background`, 0.05 to 0.5) and **Iterations** (`iterations`, 10
+to 1,000, written as a whole number). The clipping fraction and the
+background limits are stored with the step and have no control: their
+ranges are too fine for a slider.
+
+- **A first Masked stretch works on the input's whole range.** Every
+  other kind resolves on a range whose white is the input's 99.9th
+  percentile, which suits a curve that takes the brightest stars to
+  white. On that range the sky of a deep stack is often above the masked
+  stretch's target, and every bright star is already at white, so the
+  stretch would only clip. A first Masked stretch divides the range by
+  the input's brightest sample (`TransferStage::Scale`), and Seiza
+  resolves it from the samples on that range
+  (`BandStretch::masked_white`, `masked_analysis`). No sample of the
+  input is then above white. Red, green and blue calibrated together
+  share one range and one curve, as they do for every kind.
+- **It takes no core compression.** The stretch holds bright cores back
+  itself, so the core compression controls are hidden for it
+  (`takes_core_compression`).
+- **In an HDR picture** a first Masked stretch continues above the
+  picture's knee as every plain curve does, with its white at the
+  brightest sample. On the stacks of [On color](#on-color), with 2 stops
+  of headroom, the brightest sample of the exported picture went from
+  0.90 to 1.69, the median and the 99.9th percentile stayed where they
+  were, and no sample under 0.7 moved by more than 0.001.
+- **As a later Stretch step or an Output stretch** it resolves from what
+  the steps before it drew, on the range they left, as every plain curve
+  does.
+- **The CPU and the GPU draw it alike.** The canvas reads it from the
+  stretch table. The CPU compositor maps samples through Seiza's
+  `PreparedCurve`, which reads the curve's table for a tile's worth of
+  samples and keeps the newest tables, so a picture drawn tile by tile
+  builds its table once.
+- **No recipe starts an input as Masked yet.** On red, green and blue
+  the kind stretches each channel by itself, which lowers the color of
+  bright stars; see [On color](#on-color).
+- **On the web** a Studio picture's Stretch step offers Masked with the
+  same controls, from `static/src/generated/stepControls.json`. The
+  stretch stages of a processing setup do not offer it: PSF Guard's own
+  color builds stretch a stack on the 99.9th percentile range, where a
+  masked stretch only clips. They need the whole range first.
 
 #### On color
 
@@ -7202,15 +7253,48 @@ color. Two ways to draw it:
    costs one step for each pass on each pixel on the GPU, or a table
    indexed by a channel's value and the pixel's mask.
 
-Seiza's first version has the first. Start with it on red, green and
-blue calibrated together, which already follow their shared luminance
-under a layered stretch. Build the second only if a comparison on a real galaxy shows a difference a person can see.
+**Measured on 2026-12-09** on the red, green and blue stacks of one
+target (20 frames of 30 s each, 6248 × 4176), background extracted and
+color calibrated in Studio, with a target of 0.125 and 100 passes. The
+color is that of the halo of the field's brightest star, 10 to 22 pixels
+from its center, where red, green and blue are 1 : 0.61 : 0.31 before
+the stretch. Saturation is `(max − min) / max` of the three channels:
+
+| Form | Halo's red, green, blue | Saturation |
+|---|---|---|
+| Before the stretch | 1 : 0.61 : 0.31 | 0.66 |
+| One curve on each channel, which Studio draws today | 0.45, 0.39, 0.30 | 0.36 |
+| The curve on the luminance, the pixel scaled by one factor | 0.58, 0.37, 0.19 | 0.66 |
+| The pixel's own passes, masked by its intensity | 0.50, 0.39, 0.25 | 0.49 |
+| The pixel's own passes, masked by its value | 0.45, 0.35, 0.22 | 0.52 |
+
+The rows after the first were worked out from the picture exported
+before its stretch. Studio's
+own drawing of the Masked kind matches the second row.
+
+One curve on each channel draws the star nearly white. A Layered, HDR
+stretch of the same inputs, which follows their luminance, draws it
+orange. So a Masked stretch of calibrated color loses color against the
+stretch a color input starts with, and no recipe starts a color input
+as Masked until that changes.
+
+Decided from the measurement: on red, green and blue calibrated
+together, a Masked stretch follows their shared luminance, as a layered
+stretch does. That keeps all of the color and is the form Studio's
+layered stretches already use. It needs a transfer stage in
+`seiza-compose` that runs a plain curve on the luminance input and
+scales the sample by the curve's gain there, with its GPU twin. The
+pixel's own passes keep less color, cost a step for each pass on each
+pixel, and are not planned. In the luminance form 0.03% of the samples
+around the star came out above white, where a channel is brighter than
+the luminance; the stage needs a rule for them, such as Seiza's
+roll-off.
 
 #### Where a masked stretch is used
 
 | Use | What the person does | What Studio does |
 |---|---|---|
-| The color of an LRGB picture | Stretches red, green and blue with a masked stretch at the starting background. The luminance sets the brightness, so the odd star profile and the low contrast of the color do not show. | The **LRGB** and **LRGB with emission lines** recipes start the color inputs' Stretch steps as Masked. |
+| The color of an LRGB picture | Stretches red, green and blue with a masked stretch at the starting background. The luminance sets the brightness, so the odd star profile and the low contrast of the color do not show. | Not yet: once a Masked stretch of color follows the luminance ([On color](#on-color)), the **LRGB** and **LRGB with emission lines** recipes start the color inputs' Stretch steps as Masked. |
 | A bright core | Stretches the picture as usual, then draws the core alone with a masked stretch. | A Stretch step takes a mask and a second curve; see [A second curve under a mask](#a-second-curve-under-a-mask). |
 | A wide field of small stars | Stretches the whole frame with a masked stretch. Stars stay small and keep their color. | Offers Masked as the first stretch when the stars are small and crowded; see [Starting values measured from the picture](#starting-values-measured-from-the-picture). |
 
@@ -7411,18 +7495,23 @@ report (`PostStackReport::rejection_map` and `support_map`).
 1. Seiza's masked stretch on one channel:
    [theatrus/seiza#573](https://github.com/theatrus/seiza/pull/573). It
    was tried on the Sh2-140 Ha stack.
-2. The Masked kind of Stretch step in Studio and on the web, and the
-   LRGB recipes' color inputs starting as Masked.
-3. The second curve under a mask, with **Match at the edge**.
-4. Star removal **After the stretch**, with the unscreened stars.
-5. Measured starting values, one row at a time, each tried on real
+2. The Masked kind of Stretch step in Studio and in a Studio picture on
+   the web. Built; see [In Studio](#in-studio). The stretch stages of a
+   processing setup on the web do not offer Masked yet.
+3. A plain curve that follows the luminance of red, green and blue
+   calibrated together, in `seiza-compose` and in Studio; see
+   [On color](#on-color). Then the LRGB recipes' color inputs start as
+   Masked.
+4. The second curve under a mask, with **Match at the edge**.
+5. Star removal **After the stretch**, with the unscreened stars.
+6. Measured starting values, one row at a time, each tried on real
    stacks.
-6. The checks, then the rejection maps.
+7. The checks, then the rejection maps.
 
 ### Questions still open
 
-- Which form the masked stretch takes on color; see
-  [On color](#on-color).
+- What the luminance form of a Masked stretch does with a sample it
+  takes above white; see [On color](#on-color).
 - Whether a second curve belongs in the Stretch step or in a second
   stretch chain of the input.
 - Whether Seiza's star removal model and each outside tool can return
@@ -7499,9 +7588,9 @@ Open, carried from earlier notes and not checked again:
 
 Decided not to do: a build of PSF Studio for Intel Macs (2026-12-06).
 
-Proposed on 2026-12-09, with nothing built: a masked stretch, star removal
+Proposed on 2026-12-09: a masked stretch, which is built, and star removal
 after a stretch, starting values measured from the picture, and rejection
-maps from PSF Guard. See
+maps from PSF Guard, which are not. See
 [Masked stretch, star removal after a stretch, and measured starting values](#masked-stretch-star-removal-after-a-stretch-and-measured-starting-values-2026-12-09-proposed).
 
 ## Suggested order of work

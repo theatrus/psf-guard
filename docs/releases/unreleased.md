@@ -114,3 +114,11 @@
   does the same for frame selection's limits while a level holds. A
   section is open while its choices are custom, and each app keeps it
   as you last left it.
+- PSF Studio's Stretch step has a new kind, **Masked**. It brings the sky
+  to the **Background** you set and holds bright stars and cores below
+  white, so none of them is clipped. As an input's first stretch
+  it works up to the input's brightest sample. A Studio picture on the
+  web offers it too. On red, green and blue it stretches each channel by
+  itself, which lowers the color of bright stars; **Layered, HDR** keeps
+  that color. See
+  [Hold bright stars and cores below white with a Masked stretch](../../studio/README.md#hold-bright-stars-and-cores-below-white-with-a-masked-stretch).

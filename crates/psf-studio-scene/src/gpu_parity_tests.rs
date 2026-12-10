@@ -137,7 +137,7 @@ struct Case {
 
 const INPUTS: [&str; 3] = ["ha", "oiii", "sii"];
 
-const STRETCH_KINDS: [&str; 11] = [
+const STRETCH_KINDS: [&str; 12] = [
     "identity",
     "linear",
     "asinh",
@@ -147,6 +147,7 @@ const STRETCH_KINDS: [&str; 11] = [
     "ghs",
     "auto-mtf",
     "median-anchor",
+    "masked",
     "layered",
     "layered-hdr",
 ];
