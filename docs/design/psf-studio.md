@@ -7151,24 +7151,41 @@ halo. It is rarely the only stretch of a picture; see
 
 #### In Seiza
 
-- A new `seiza_stretch::StretchModel` kind, `masked`, with three
-  settings: `target_background` (where the sky's median lands, 0.125 to
-  start with), `passes` (100 to start with) and `shadows_clip` (how far
-  below the sky's median black sits, in MADs, as the automatic midtones
-  stretch has it).
+- A new `seiza_stretch::StretchModel` kind, `masked`, with the
+  settings `target_background` (the level the background is brought to,
+  0.125 to start with), `iterations` (the number of passes, 100 to start
+  with, at most 1,000), `clipping_fraction` (the share of samples the
+  black point clips, 0.0005) and `background_low` and `background_high`
+  (the background is the median of the samples between them once the
+  black point is taken off, 0 and 0.05).
 - Seiza resolves the stretch from samples of the whole image, as it
-  resolves every other kind. It finds the one midtones value `m` that
-  puts the sky's median on `target_background` after `passes` passes, by
-  bisection on the curve.
+  resolves every other kind.
+- Each pass sets its own strength. With a background `b`, a target `T`
+  and `n` passes, pass `i` aims the background at
+  `a = b + (T − b) / (n − i)` and uses the midtones value that takes `b`
+  to `a`. The mask holds the background at `b · b + (1 − b) · a`, and
+  the next pass starts from there.
 - On one channel the mask is the channel, so the whole stretch is one
-  curve of the sample's value. The resolved form is three numbers
-  (`black`, `midtone`, `passes`) and stays `Copy` in `ResolvedCurve`. A
-  lookup table is filled by running the passes on each entry.
+  curve of the sample's value. The resolved form is four numbers
+  (`black`, `background`, `target`, `iterations`) and stays `Copy` in
+  `ResolvedCurve`. On a large image Seiza reads the curve from a table.
+- When the image has no sample between the background limits, or its
+  background is already at the target, the curve only clips at the black
+  point.
 
 Because the stretch is a curve, Studio draws it live from the stretch
 table like a generalized hyperbolic stretch. It can be an input's first
 Stretch step, a later one, or an Output stretch. It does not need the
 maps a layered stretch reads.
+
+**A very dark background needs more passes.** With 100 passes and a
+target of 0.125, the curve falls where it should rise once the
+background is under about 0.00007 of white after the black point, and
+mid-tones come out a little darker than the tones below them. 1,000 passes rise everywhere down to a
+background of 0.00001. The Ha stack of Sh2-140 used to try the kind
+resolved to a background of 0.00024, which is clear of it. Studio shows
+a note beside the step when the resolved background is under the level
+its **Iterations** can hold, and offers the number that can.
 
 #### On color
 
@@ -7180,13 +7197,14 @@ color. Two ways to draw it:
    holds the color. **Each channel** masks a channel with itself.
    **Linked** uses one curve for the three.
 2. **The pixel's own passes.** Each pass masks red, green and blue with
-   the luminance of the pixel as the pass found it. It costs `passes` steps for each pixel on the GPU, or a table
-   indexed by a channel's value and the pixel's luminance.
+   the intensity of the pixel (half the sum of its least and greatest
+   channel) or its value (its greatest channel) as the pass found it. It
+   costs one step for each pass on each pixel on the GPU, or a table
+   indexed by a channel's value and the pixel's mask.
 
-Start with the first, on red, green and blue calibrated together, which
-already follow their shared luminance under a layered stretch. Build the
-second only if a comparison on a real galaxy shows a difference a person
-can see.
+Seiza's first version has the first. Start with it on red, green and
+blue calibrated together, which already follow their shared luminance
+under a layered stretch. Build the second only if a comparison on a real galaxy shows a difference a person can see.
 
 #### Where a masked stretch is used
 
@@ -7216,8 +7234,8 @@ inside it. A Stretch step today is one curve for the whole input.
   wide, smooth edge, or a ring shows where the curves meet.
 - **Match at the edge.** The two curves must draw the same brightness
   where the mask fades out. Done by hand, this is trial and error: the
-  masked stretch's background is raised until the edge disappears, often
-  to two or three times its starting value. Studio solves it instead:
+  masked stretch's target background is raised until the edge
+  disappears, often to two or three times its starting value. Studio solves it instead:
   with **Match at the edge** on, the second curve's `target_background`
   is the value that makes the two curves agree on the median of the
   samples near the mask's outer edge (to start with, where the mask is
@@ -7390,7 +7408,9 @@ report (`PostStackReport::rejection_map` and `support_map`).
 
 ### Order to build these
 
-1. Seiza's masked stretch on one channel, tried on a real stack.
+1. Seiza's masked stretch on one channel:
+   [theatrus/seiza#573](https://github.com/theatrus/seiza/pull/573). It
+   was tried on the Sh2-140 Ha stack.
 2. The Masked kind of Stretch step in Studio and on the web, and the
    LRGB recipes' color inputs starting as Masked.
 3. The second curve under a mask, with **Match at the edge**.
