@@ -547,7 +547,7 @@ fn tools() -> Value {
         },
         {
             "name": "studio_add_part",
-            "description": "Adds a part, as the Add part menu does, by its name there: \"Nebula\", \"Color\", \"Luminance\", \"Luminance from Ha\", \"Stars\", \"RGB stars\", \"Stars from Ha and OIII\" or \"Emission lines\". A part that shows stars apart has them separated, which runs the tools.",
+            "description": "Adds a part, as the Add part menu does, by its name there: \"Nebula\", \"Color\", \"Luminance\", \"Luminance from Ha\", \"Synthetic luminance\", \"Stars\", \"RGB stars\", \"Stars from Ha and OIII\" or \"Emission lines\". A part that shows stars apart has them separated, which runs the tools. \"Synthetic luminance\" adds an input of that name, made from Ha, OIII and SII when the tools run.",
             "inputSchema": object(json!({ "instance": instance, "kind": { "type": "string" } }), &["kind"]),
         },
         {

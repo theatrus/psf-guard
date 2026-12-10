@@ -49,6 +49,7 @@ pub mod filter_sets;
 pub mod gaia_spectra;
 pub mod image_io;
 pub mod image_steps;
+pub mod line_sum;
 pub mod linear_fit;
 #[cfg(feature = "noise-model")]
 pub mod noise_model;

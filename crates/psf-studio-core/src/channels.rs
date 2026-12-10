@@ -114,6 +114,25 @@ pub struct RegisteredChannels {
     /// that step on were multiplied by. Color calibration takes it back
     /// out of them ([`RegisteredChannels::scale_channel`]).
     fits: BTreeMap<String, Vec<(uuid::Uuid, f32)>>,
+    /// What each sum of lines was made from, in words, by the sum's name:
+    /// the weight each line had, and whether the weights were measured.
+    pub sums: Vec<(String, String)>,
+}
+
+/// One sum of a set's narrowband lines to make as an input of its own
+/// ([`crate::line_sum`]), after the Linear steps have run, from each line
+/// in its last linear state.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LineSum {
+    /// The input the sum is, such as `ha@sum`.
+    pub name: String,
+    /// The lines to add, by their stacks' roles.
+    pub lines: Vec<StackColorRole>,
+    /// The line whose level the others are brought to, and the sum has.
+    pub level: StackColorRole,
+    /// A weight for each line, as a person set them. `None` measures them:
+    /// each line's signal over its noise.
+    pub weights: Option<Vec<f64>>,
 }
 
 /// Continuum subtraction: its settings, where each channel's stack
@@ -323,6 +342,8 @@ pub struct LinearProgram<'a, R: LinearTools> {
     pub sources: BTreeMap<StackColorRole, (String, String)>,
     /// The steps, in order.
     pub steps: Vec<LinearStep<R::Tool>>,
+    /// The sums of lines to make once the steps have run.
+    pub sums: Vec<LineSum>,
     /// Hears the channel, the tool running on it, and how far the tool's
     /// chain has got, from 0 to 1.
     pub progress: &'a dyn Fn(&str, &str, f32),
@@ -2148,6 +2169,11 @@ impl RegisteredChannels {
                 .into_iter()
                 .filter(|(role, _)| own.contains(role)),
         );
+        for (name, words) in other.sums {
+            if let Some(name) = renamed(&name) {
+                self.sums.push((name, words));
+            }
+        }
         for (channel, stars) in other.saturated {
             if let Some(channel) = renamed(&channel) {
                 self.saturated.insert(channel, stars);
@@ -2503,6 +2529,7 @@ impl RegisteredChannels {
             backgrounds,
             tools: tool_runs,
             continuum: Vec::new(),
+            sums: Vec::new(),
             saturated: BTreeMap::new(),
             states,
             starless,
@@ -2514,8 +2541,119 @@ impl RegisteredChannels {
                 place(channel, image)
             })?;
         }
+        if let Some(program) = program {
+            for sum in &program.sums {
+                prepared.sum_lines(sum, &roles, &channel_names)?;
+            }
+        }
         prepared.shape.channels = prepared.planes.len();
         Ok(prepared)
+    }
+
+    /// Makes one sum of lines an input: each line in its last linear
+    /// state, brought to one level and added at its weight
+    /// ([`crate::line_sum`]). A sum that cannot be made, such as one whose
+    /// line measures as flat, is left out, and [`Self::sums`] says why.
+    fn sum_lines(
+        &mut self,
+        sum: &LineSum,
+        roles: &[StackColorRole],
+        channel_names: &[String],
+    ) -> Result<()> {
+        let name_of = |role: &StackColorRole| {
+            roles
+                .iter()
+                .position(|other| other == role)
+                .map(|at| channel_names[at].clone())
+        };
+        let Some(names) = sum
+            .lines
+            .iter()
+            .map(name_of)
+            .collect::<Option<Vec<String>>>()
+        else {
+            return Ok(());
+        };
+        let Some(level) = sum.lines.iter().position(|role| *role == sum.level) else {
+            return Ok(());
+        };
+        let Some(images) = names
+            .iter()
+            .map(|name| self.last_state(name))
+            .collect::<Option<Vec<LinearImage>>>()
+        else {
+            return Ok(());
+        };
+        let mut skip = |why: String| {
+            self.sums
+                .push((sum.name.clone(), format!("not made: {why}")));
+            Ok(())
+        };
+        let mut measured = Vec::with_capacity(images.len());
+        for (image, name) in images.iter().zip(&names) {
+            match crate::line_sum::measure(&image.data, self.shape.width) {
+                Some(line) => measured.push(line),
+                None => {
+                    return skip(format!(
+                        "{} has no light to measure",
+                        crate::studio::input_label(name, None)
+                    ));
+                }
+            }
+        }
+        let weights = match &sum.weights {
+            Some(weights) => match crate::line_sum::shares(weights) {
+                Some(weights) => weights,
+                None => return skip("every weight is 0".to_string()),
+            },
+            None => crate::line_sum::measured_weights(&measured),
+        };
+        let lines: Vec<&[f32]> = images.iter().map(|image| image.data.as_slice()).collect();
+        let samples = crate::line_sum::sum(&lines, &measured, &weights, level);
+        // Each line by the name its input has in the tree, in the order
+        // the step's weights are listed.
+        let place = |name: &str| {
+            crate::line_sum::LINES
+                .iter()
+                .position(|(line, _)| *line == name)
+                .unwrap_or(usize::MAX)
+        };
+        let mut said: Vec<(usize, String)> = names
+            .iter()
+            .zip(&weights)
+            .zip(&measured)
+            .map(|((name, weight), line)| {
+                (
+                    place(name),
+                    format!(
+                        "{} {weight:.2} (signal over noise {:.0})",
+                        crate::studio::input_label(name, None),
+                        line.signal_over_noise()
+                    ),
+                )
+            })
+            .collect();
+        said.sort_by_key(|(place, _)| *place);
+        let words = said
+            .into_iter()
+            .map(|(_, words)| words)
+            .collect::<Vec<_>>()
+            .join(", ");
+        let how = if sum.weights.is_some() {
+            "weights set by hand"
+        } else {
+            "weights measured"
+        };
+        set_plane(
+            &mut self.names,
+            &mut self.planes,
+            (self.shape.width, self.shape.height),
+            sum.name.clone(),
+            samples,
+        )?;
+        self.sums
+            .push((sum.name.clone(), format!("{words}; {how}")));
+        Ok(())
     }
 
     /// Continuum subtraction, with the steps PSF Guard's color previews
@@ -3318,6 +3456,7 @@ impl RegisteredChannels {
             backgrounds: Vec::new(),
             tools: Vec::new(),
             continuum: Vec::new(),
+            sums: Vec::new(),
             saturated: BTreeMap::new(),
             states: BTreeMap::new(),
             starless: BTreeMap::new(),
@@ -3660,6 +3799,7 @@ mod tests {
             backgrounds: Vec::new(),
             tools: Vec::new(),
             continuum: Vec::new(),
+            sums: Vec::new(),
             saturated: BTreeMap::new(),
             states: BTreeMap::new(),
             starless: BTreeMap::new(),

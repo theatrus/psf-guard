@@ -707,6 +707,13 @@ pub fn is_drawn(stage: StageKind, step: &StepRecord, bands: &Bands) -> bool {
                     || operation == flow_operations::DECONVOLUTION
                     || operation == flow_operations::LINEAR_FIT)
                     && bands.has_step_anywhere(step.id, background))
+                // A Weighted sum is drawn when the store holds the input it
+                // makes.
+                || (operation == flow_operations::LINE_SUM
+                    && step
+                        .band
+                        .as_deref()
+                        .is_some_and(|sum| bands.band_of(sum).is_some()))
         }
         // Every stretch of an input is drawn, the layered ones included.
         (StepKind::Operation { .. }, StageKind::Stretch) if stretch_model(step).is_some() => true,

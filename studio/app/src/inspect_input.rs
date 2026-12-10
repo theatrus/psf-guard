@@ -233,6 +233,19 @@ impl Studio {
                     self.document.input_label(input)
                 ),
             )
+        } else if channel.is_sum() {
+            let lines = crate::studio_model::line_sum_lines(channel, &self.document.channels())
+                .unwrap_or_default()
+                .iter()
+                .map(|line| self.document.input_label(line))
+                .collect::<Vec<_>>()
+                .join(", ");
+            (
+                self.document.input_stack_label(channel),
+                format!(
+                    "{lines} added together while they are still linear, before any step of the sum's own. It is made when the tools run. Select its Weighted sum step to set each line's weight."
+                ),
+            )
         } else {
             (
                 format!("{label} stack"),

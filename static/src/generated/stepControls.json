@@ -3663,6 +3663,89 @@
         }
       ]
     },
+    "Weighted sum": {
+      "controls": [
+        {
+          "choices": [
+            {
+              "label": "Measured",
+              "value": "measured"
+            },
+            {
+              "label": "Set by hand",
+              "value": "manual"
+            }
+          ],
+          "id": "weights",
+          "kind": "choice",
+          "label": "Weights",
+          "path": "weights"
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "ha",
+          "kind": "slider",
+          "label": "Ha",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "ha",
+          "shown_when": [
+            {
+              "any_of": [
+                "manual"
+              ],
+              "id": "weights",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "oiii",
+          "kind": "slider",
+          "label": "OIII",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "oiii",
+          "shown_when": [
+            {
+              "any_of": [
+                "manual"
+              ],
+              "id": "weights",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "sii",
+          "kind": "slider",
+          "label": "SII",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "sii",
+          "shown_when": [
+            {
+              "any_of": [
+                "manual"
+              ],
+              "id": "weights",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        }
+      ]
+    },
     "White balance": {
       "controls": [
         {

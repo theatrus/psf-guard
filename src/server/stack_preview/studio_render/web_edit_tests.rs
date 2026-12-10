@@ -221,6 +221,71 @@ async fn a_linear_fit_offers_the_inputs_of_its_group_to_fit_to() {
     assert_eq!(code(set("green").await), StatusCode::BAD_REQUEST);
 }
 
+/// A Weighted sum's weights are measured until a person chooses to set them
+/// by hand. Each line's weight is offered only then, and takes a number
+/// from 0 to 1.
+#[tokio::test]
+async fn a_line_sum_offers_each_line_s_weight_once_they_are_set_by_hand() {
+    let server = Server::new();
+    let roles = [StackColorRole::Ha, StackColorRole::Oiii];
+    let mut document = psf_studio_core::prepare::new_document("NGC 7000", &roles).unwrap();
+    let inputs: Vec<String> = ["ha", "oiii"].map(String::from).to_vec();
+    let recipe = crate::studio::recipes_for(&inputs)
+        .into_iter()
+        .find(|recipe| recipe.name == "Narrowband with a synthetic luminance")
+        .unwrap();
+    assert!(document.use_recipe(recipe, &inputs));
+    let id = server.save(&document, Vec::new());
+    let tree = server.tree(&id, TreeQuery::default()).await.unwrap();
+    let step_row = |tree: &Value| -> Value {
+        tree["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["edit"]["operation"] == "Weighted sum")
+            .unwrap_or_else(|| panic!("no Weighted sum step in {tree}"))
+            .clone()
+    };
+    let row = step_row(&tree);
+    assert_eq!(row["input"], "ha@sum");
+    let ids = |row: &Value| -> Vec<String> {
+        row["edit"]["controls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|control| control["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(ids(&row), ["weights"]);
+    assert_eq!(row["edit"]["controls"][0]["value"], "measured");
+    let step = row["edit"]["step"].clone();
+    let set = |base: Base, path: &str, value: Value| {
+        server.edit(
+            &id,
+            base,
+            vec![json!({
+                "command": "set_step_setting", "step": step, "path": path, "value": value,
+            })],
+        )
+    };
+    let changed = set(Base::Revision(1), "weights", json!("manual"))
+        .await
+        .unwrap();
+    let draft = |changed: &Value| Base::Draft(changed["draft"].as_str().unwrap().to_string());
+    let row = step_row(&changed["tree"]);
+    // The picture has no SII, and its weight is still listed: a weight
+    // for a line the picture lacks is not read.
+    assert_eq!(ids(&row), ["weights", "ha", "oiii", "sii"]);
+    assert_eq!(row["edit"]["controls"][1]["value"], 0.45);
+    let changed = set(draft(&changed), "oiii", json!(0.2)).await.unwrap();
+    let row = step_row(&changed["tree"]);
+    assert_eq!(row["edit"]["controls"][2]["value"], 0.2);
+    assert_eq!(
+        code(set(draft(&changed), "weights", json!("loudest")).await),
+        StatusCode::BAD_REQUEST
+    );
+}
+
 #[tokio::test]
 async fn the_tree_lists_the_rows_the_core_lists_in_its_order() {
     let server = Server::new();

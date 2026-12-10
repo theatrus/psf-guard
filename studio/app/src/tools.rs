@@ -168,6 +168,10 @@ pub(super) struct Tools {
     /// Each input's tools as they were when the store was prepared, to say
     /// when the document has moved on.
     prepared: Option<serde_json::Value>,
+    /// How the store's sums of lines were made, by the sum's name, as the
+    /// run that prepared the store reported it: each line's weight and
+    /// what was measured of it.
+    line_sums: std::collections::BTreeMap<String, String>,
     /// Whether Run tools was asked for while a run was under way: one more
     /// run starts with the document as it is then, once the store the run
     /// prepared is open.
@@ -219,6 +223,7 @@ impl Tools {
             status: String::new(),
             saved: String::new(),
             prepared: None,
+            line_sums: Default::default(),
             queued: false,
             late_after: false,
             derive_failed: Vec::new(),
@@ -432,6 +437,17 @@ impl Studio {
             prepared_record::write(store, &prepared);
         }
         self.tools.prepared = Some(prepared);
+        self.tools.line_sums = store
+            .as_deref()
+            .map(psf_studio_core::prepare::read_line_sums)
+            .unwrap_or_default();
+    }
+
+    /// How the sum of lines `sum` was made when the store was prepared:
+    /// each line's weight and its measured signal over noise. `None` when
+    /// the store has no such sum yet.
+    pub(super) fn line_sum_as_made(&self, sum: &str) -> Option<&str> {
+        self.tools.line_sums.get(sum).map(String::as_str)
     }
 
     /// Whether the store holds red, green and blue in the camera's colors,
@@ -540,15 +556,17 @@ impl Studio {
 
     // ---- separating the stars a picture shows ----------------------------
 
-    /// The inputs the picture's layers show, with a stars layer read as
-    /// the input its stars came from.
+    /// The inputs the picture's layers show, each read as the stacks it
+    /// comes from ([`stacks_shown`]).
     fn shown_inputs(&self) -> Vec<String> {
+        let channels = self.document.channels();
         let mut inputs: Vec<String> = Vec::new();
         for layer in self.document.layers() {
             if let LayerSource::Band { band } = &layer.source {
-                let input = band.stars_of().unwrap_or(band).to_string();
-                if !inputs.contains(&input) {
-                    inputs.push(input);
+                for input in stacks_shown(band, &channels) {
+                    if !inputs.contains(&input) {
+                        inputs.push(input);
+                    }
                 }
             }
         }
@@ -2919,6 +2937,8 @@ fn changed_inputs(
     };
     let lines = ["sii", "ha", "oiii"];
     let mut changed: Vec<&str> = Vec::new();
+    // The inputs whose own Linear steps changed.
+    let mut own: Vec<&str> = Vec::new();
     for key in now.keys().chain(prepared.keys()) {
         let (now, prepared) = (now.get(key), prepared.get(key));
         if key == "format" || now == prepared || (empty(now) && empty(prepared)) {
@@ -2941,11 +2961,20 @@ fn changed_inputs(
             }
         } else {
             changed.push(key);
+            own.push(key);
         }
     }
+    // A sum of lines is made from each line after its steps, so a change
+    // to the steps of one of its lines changes the sum. Continuum
+    // subtraction and calibration leave what the sum adds as it was.
+    let of_changed_line = |channel: &String| {
+        channel.is_sum()
+            && crate::studio_model::line_sum_lines(channel, channels)
+                .is_some_and(|lines| lines.iter().any(|line| own.contains(&line.as_str())))
+    };
     channels
         .iter()
-        .filter(|channel| changed.contains(&channel.as_str()))
+        .filter(|channel| changed.contains(&channel.as_str()) || of_changed_line(channel))
         .cloned()
         .collect()
 }
@@ -2958,6 +2987,7 @@ fn changed_inputs(
 /// A channel a layer already reads gets no other layer. Nor do new stars
 /// when the picture already has a stars layer: its parts, such as RGB
 /// stars, say which stars it shows, and more would add the stars twice. A
+/// sum of lines is shown by the part that added it. A
 /// line with its continuum subtracted is an input to add to a part, with no
 /// layer of its own.
 fn take_in_inputs(document: &mut crate::studio_model::Document, names: &[String]) {
@@ -2975,7 +3005,7 @@ fn take_in_inputs(document: &mut crate::studio_model::Document, names: &[String]
         let source = operation(flow_operations::CHANNEL_STACK, Accepts::Linear).for_band(name);
         let _ = document.insert_step(StageKind::Sources, usize::MAX, source);
         let stars = name.is_stars();
-        if name.is_line() || read.contains(name) || (stars && shows_stars) {
+        if name.is_line() || name.is_sum() || read.contains(name) || (stars && shows_stars) {
             continue;
         }
         let mut layer = LayerRecord::new(
@@ -2986,6 +3016,21 @@ fn take_in_inputs(document: &mut crate::studio_model::Document, names: &[String]
         layer.color = Some([1.0; 3]);
         let _ = document.insert_layer(usize::MAX, layer);
     }
+}
+
+/// The inputs a layer that shows `band` takes its light from, which are
+/// the inputs a tool runs on: a stars layer shows the input its stars came
+/// from, a line with its continuum subtracted shows its line, and a sum of
+/// lines shows each line it adds. Any other input is itself.
+fn stacks_shown(band: &str, channels: &[String]) -> Vec<String> {
+    if let Some(lines) = crate::studio_model::line_sum_lines(band, channels) {
+        return lines;
+    }
+    if band.is_sum() {
+        return Vec::new();
+    }
+    let input = band.stars_of().or_else(|| band.line_of()).unwrap_or(band);
+    vec![input.to_string()]
 }
 
 /// Whether an opening picture's stars are separated for it: its layers
@@ -3004,6 +3049,16 @@ mod tests {
     /// while its stars have not been made yet.
     #[test]
     fn a_picture_s_stars_are_separated_as_it_opens_only_the_first_time() {
+        // A layer shows the stacks its input comes from: star removal goes
+        // on those, never on a sum of lines or on a subtracted line.
+        let channels: Vec<String> = ["ha", "oiii", "ha@sum", "ha@line", "red@stars"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(stacks_shown("ha@sum", &channels), ["ha", "oiii"]);
+        assert_eq!(stacks_shown("ha@line", &channels), ["ha"]);
+        assert_eq!(stacks_shown("red@stars", &channels), ["red"]);
+        assert_eq!(stacks_shown("oiii", &channels), ["oiii"]);
+        assert!(stacks_shown("ha@sum", &["ha@sum".to_string()]).is_empty());
         assert!(stars_await_separation(true, false));
         assert!(!stars_await_separation(true, true));
         assert!(!stars_await_separation(false, false));
@@ -3448,6 +3503,29 @@ mod tests {
         now["continuum"] = serde_json::json!({});
         assert_eq!(
             changed_inputs(&prepared, &now, &channels),
+            names(&["ha", "oiii", "sii"])
+        );
+        // A sum of the lines is made from each line after its steps: a
+        // step on a line counts for the sum, a new weight counts for the
+        // sum alone, and continuum subtraction leaves the sum as it was.
+        let mut with_sum = prepared.clone();
+        with_sum["ha@sum"] = serde_json::json!([{ "operation": "Weighted sum" }]);
+        let mut channels_with_sum = channels.clone();
+        channels_with_sum.push("ha@sum".to_string());
+        assert_eq!(
+            changed_inputs(&prepared, &with_sum, &channels_with_sum),
+            names(&["ha@sum"])
+        );
+        let mut now = with_sum.clone();
+        now["oiii"] = serde_json::json!([{ "category": "denoise", "provider": "nxt" }]);
+        assert_eq!(
+            changed_inputs(&with_sum, &now, &channels_with_sum),
+            names(&["oiii", "ha@sum"])
+        );
+        let mut now = with_sum.clone();
+        now["continuum"] = serde_json::json!({});
+        assert_eq!(
+            changed_inputs(&with_sum, &now, &channels_with_sum),
             names(&["ha", "oiii", "sii"])
         );
     }

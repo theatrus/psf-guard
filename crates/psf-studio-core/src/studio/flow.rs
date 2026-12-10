@@ -61,6 +61,11 @@ pub mod flow_operations {
     /// while still linear without one tinting the picture. Its band is the
     /// group's; the reference is [`super::fit_reference`].
     pub const LINEAR_FIT: &str = "Linear fit";
+    /// The narrowband lines of a set of stacks added together into an
+    /// input of its own, the picture's synthetic luminance
+    /// ([`crate::line_sum`]). Its band is the input it makes
+    /// ([`super::line_sum_input`]).
+    pub const LINE_SUM: &str = "Weighted sum";
     /// One display stretch of one channel.
     pub const STRETCH: &str = "Stretch";
     /// The stretch of the stars of red, green and blue, as one linked
@@ -200,6 +205,11 @@ pub fn changes_input(step: &StepRecord, channel: &str) -> bool {
     // from its input's last state.
     if channel.is_line() {
         return false;
+    }
+    // The sum of the lines is made after the Linear steps too, by its own
+    // step, and no tool runs on it.
+    if channel.is_sum() || step.kind.name() == op::LINE_SUM {
+        return step.kind.name() == op::LINE_SUM && step.band.as_deref() == Some(channel);
     }
     let stars = channel.is_stars();
     let band = step.band.as_deref();
@@ -376,9 +386,23 @@ pub fn input_program(document: &Document, channel: &str) -> Vec<Value> {
 ///   resolved over the whole image and stored stretched;
 /// - when continuum subtraction is on and the channel is a line it
 ///   subtracts, or the broadband under such a line: red under H-alpha and
-///   SII, green and blue under OIII.
+///   SII, green and blue under OIII;
+/// - when the channel is a line that a Weighted sum step that is on adds into
+///   the sum of its set's lines.
 pub fn bakes_last_state(document: &Document, channel: &str) -> bool {
     use crate::color::{role_name, ContinuumMode, EmissionProcessing, StackStretchRequest};
+    let channels = document.channels();
+    let summed = document.stage(StageKind::Linear).steps.iter().any(|step| {
+        step.enabled
+            && step.kind.name() == op::LINE_SUM
+            && step.band.as_deref().is_some_and(|sum| {
+                line_sum_lines(sum, &channels)
+                    .is_some_and(|lines| lines.iter().any(|line| line == channel))
+            })
+    });
+    if summed {
+        return true;
+    }
     let settings_of = |step: &StepRecord| match &step.kind {
         StepKind::Operation { settings, .. } if step.enabled => Some(settings.clone()),
         _ => None,
@@ -416,7 +440,6 @@ pub fn bakes_last_state(document: &Document, channel: &str) -> bool {
     if emission.mode == ContinuumMode::Off {
         return false;
     }
-    let channels = document.channels();
     emission.lines.keys().any(|line| {
         let Ok(name) = role_name(*line) else {
             return false;
@@ -729,6 +752,38 @@ pub fn fit_reference(band: &str, settings: &Value, channels: &[String]) -> Optio
         .map(|role| super::numbered(role, number))
         .find(|input| present.contains(input))
         .or_else(|| present.first().cloned())
+}
+
+/// The line a sum of lines is named for and brought to the level of:
+/// H-alpha.
+pub const LINE_SUM_LEVEL: &str = "ha";
+
+/// The name of the input that holds the sum of the narrowband lines of set
+/// `number` of a picture's stacks, counted from 1: `ha@sum`, `ha.2@sum`.
+pub fn line_sum_input(number: u32) -> String {
+    super::made_input(&super::numbered(LINE_SUM_LEVEL, number), super::Made::Sum)
+}
+
+/// The lines the sum `sum` (`ha@sum`) adds together, among `channels`:
+/// the narrowband stacks of its set that the picture has, in the order of
+/// their group. `None` for a name that is no sum, and when the picture
+/// lacks the line the sum is named for or has no second line, so there is
+/// nothing to add.
+pub fn line_sum_lines(sum: &str, channels: &[String]) -> Option<Vec<String>> {
+    if !sum.is_sum() {
+        return None;
+    }
+    let level = sum.made_from()?;
+    let (role, _) = level.role_and_number();
+    if role != LINE_SUM_LEVEL {
+        return None;
+    }
+    let (_, members) = super::input_group_of(level)?;
+    let lines: Vec<String> = members
+        .into_iter()
+        .filter(|member| channels.contains(member))
+        .collect();
+    (lines.len() >= 2 && lines.iter().any(|line| line == level)).then_some(lines)
 }
 
 /// The name of the channel that holds `channel` after its stretches, for a
@@ -1208,6 +1263,69 @@ impl Document {
             settings["model"] = super::starting_stretch(super::starting_stretch_kind());
             self.set_step_settings(id, settings);
         }
+    }
+
+    /// Gives the picture a sum of the narrowband lines of set `number` of
+    /// its stacks, counted from 1, as an input of its own
+    /// ([`line_sum_input`]): a Weighted sum step that makes it when the
+    /// picture is prepared, and a Stretch step of its own, of the kind
+    /// every input starts with, so the sum's sky is as bright as the
+    /// colors' beneath it. Each is added
+    /// only when the picture lacks it, so a sum a person has set up stays
+    /// as it is. Returns the input's name, or `None` when the set lacks
+    /// H-alpha or a second line.
+    ///
+    /// The store has no samples for the input until the picture is
+    /// prepared again; a layer that shows it draws nothing until then.
+    pub fn add_line_sum(&mut self, number: u32) -> Option<String> {
+        let sum = line_sum_input(number);
+        line_sum_lines(&sum, &self.channels())?;
+        let has =
+            |document: &Self, stage: StageKind, name: &str| {
+                document.stage(stage).steps.iter().any(|step| {
+                    step.kind.name() == name && step.band.as_deref() == Some(sum.as_str())
+                })
+            };
+        if !has(self, StageKind::Sources, op::CHANNEL_STACK) {
+            let source = operation(op::CHANNEL_STACK, Accepts::Linear, &Value::Null).for_band(&sum);
+            self.insert_step(StageKind::Sources, usize::MAX, source)
+                .ok()?;
+        }
+        if !has(self, StageKind::Linear, op::LINE_SUM) {
+            let step = operation(
+                op::LINE_SUM,
+                Accepts::Linear,
+                &super::starting_settings(op::LINE_SUM),
+            )
+            .for_band(&sum);
+            self.insert_step(StageKind::Linear, usize::MAX, step).ok()?;
+        }
+        if !has(self, StageKind::Stretch, op::STRETCH) {
+            let settings = super::starting_settings(op::STRETCH);
+            let step = operation(op::STRETCH, Accepts::Linear, &settings).for_band(&sum);
+            self.insert_step(StageKind::Stretch, usize::MAX, step)
+                .ok()?;
+        }
+        Some(sum)
+    }
+
+    /// Takes the sum of the lines of set `number` out of the picture: its
+    /// Weighted sum step, its other steps, and the input. The layers that show
+    /// it stay for the caller to remove; with the input gone they draw
+    /// nothing. Returns whether the picture had the sum.
+    pub fn remove_line_sum(&mut self, number: u32) -> bool {
+        let sum = line_sum_input(number);
+        let steps: Vec<uuid::Uuid> = self
+            .stages()
+            .iter()
+            .flat_map(|stage| stage.steps.iter())
+            .filter(|step| step.band.as_deref() == Some(sum.as_str()))
+            .map(|step| step.id)
+            .collect();
+        for id in &steps {
+            self.remove_step(*id);
+        }
+        !steps.is_empty()
     }
 
     /// The settings a new Stretch step of `band` starts with. The first

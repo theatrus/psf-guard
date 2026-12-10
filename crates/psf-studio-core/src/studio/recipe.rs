@@ -47,6 +47,12 @@ pub enum PartKind {
     /// [`LINE_LUMINANCE_OPACITY`]: the luminance of a picture that has no
     /// luminance stack.
     LineLuminance,
+    /// A synthetic luminance: the narrowband lines added together
+    /// ([`Document::add_line_sum`]),
+    /// which replace the lightness of what is beneath at
+    /// [`LINE_LUMINANCE_OPACITY`]. Gas that shines in one line alone stays
+    /// bright under it, where hydrogen alone would darken it.
+    LineSumLuminance,
     /// The stars the processing tools took out of one input, white,
     /// screened over the picture.
     Stars,
@@ -66,11 +72,12 @@ pub enum PartKind {
 }
 
 impl PartKind {
-    pub const ALL: [PartKind; 10] = [
+    pub const ALL: [PartKind; 11] = [
         PartKind::Nebula,
         PartKind::Color,
         PartKind::Luminance,
         PartKind::LineLuminance,
+        PartKind::LineSumLuminance,
         PartKind::Stars,
         PartKind::ColorStars,
         PartKind::LineStars,
@@ -86,6 +93,7 @@ impl PartKind {
             PartKind::Color => "Color",
             PartKind::Luminance => "Luminance",
             PartKind::LineLuminance => "Luminance from Ha",
+            PartKind::LineSumLuminance => "Synthetic luminance",
             PartKind::Stars => "Stars",
             PartKind::ColorStars => "RGB stars",
             PartKind::LineStars => "Stars from Ha and OIII",
@@ -103,6 +111,9 @@ impl PartKind {
             PartKind::Luminance => "The luminance input sets the lightness of the layers beneath.",
             PartKind::LineLuminance => {
                 "Hydrogen sets most of the lightness of the layers beneath. For a narrowband picture, which has no luminance stack."
+            }
+            PartKind::LineSumLuminance => {
+                "Ha, OIII and SII added together set most of the lightness of the layers beneath, so gas that shines through one filter alone stays bright. For a narrowband picture, which has no luminance stack. It adds an input named Synthetic luminance, which is made when the tools run."
             }
             PartKind::Stars => {
                 "The stars the processing tools removed from one input, added back over the picture."
@@ -131,6 +142,9 @@ impl PartKind {
             PartKind::Color | PartKind::ColorStars => COLOR.iter().all(|name| has(name)),
             PartKind::Luminance => has(LUMINANCE),
             PartKind::LineLuminance => has(LUMINANCE_LINE),
+            PartKind::LineSumLuminance => {
+                super::line_sum_lines(&super::line_sum_input(1), inputs).is_some()
+            }
             PartKind::Stars => !inputs.is_empty(),
             PartKind::LineStars => STAR_LINES.iter().all(|name| has(name)),
             PartKind::Lines => !narrowband(inputs).is_empty(),
@@ -216,7 +230,7 @@ pub const STAR_STRETCH_OVER_NEBULA: f64 = 3.0;
 /// stretch start the sky.
 pub const MASKED_RECIPE_BACKGROUND: f64 = 0.2;
 
-pub const RECIPES: [Recipe; 14] = [
+pub const RECIPES: [Recipe; 16] = [
     Recipe {
         name: "Narrowband",
         help: "A nebula from your narrowband filters, colored by a palette such as SHO.",
@@ -239,7 +253,7 @@ pub const RECIPES: [Recipe; 14] = [
         palette: None,
     },
     Recipe {
-        name: "Narrowband with stars colored from its lines",
+        name: "Narrowband with stars colored from Ha and OIII",
         help: "A narrowband nebula. Its stars are taken out and put back on top in color: red from hydrogen, blue from oxygen. Use it when you have no red, green and blue stacks.",
         parts: &[PartKind::Nebula, PartKind::LineStars],
         steps: RecipeSteps::Kept,
@@ -263,6 +277,24 @@ pub const RECIPES: [Recipe; 14] = [
         name: "Narrowband with hydrogen as luminance",
         help: "A narrowband nebula that takes most of its brightness and detail from hydrogen, usually the cleanest line. Use it when you have no luminance stack.",
         parts: &[PartKind::Nebula, PartKind::LineLuminance],
+        steps: RecipeSteps::Kept,
+        palette: None,
+    },
+    Recipe {
+        name: "Narrowband with a synthetic luminance",
+        help: "A narrowband nebula that takes most of its brightness and detail from Ha, OIII and SII added together. Gas that shines through one filter alone stays bright. Use it when you have no luminance stack.",
+        parts: &[PartKind::Nebula, PartKind::LineSumLuminance],
+        steps: RecipeSteps::Kept,
+        palette: None,
+    },
+    Recipe {
+        name: "Narrowband with a synthetic luminance and RGB stars",
+        help: "A narrowband nebula that takes most of its brightness and detail from Ha, OIII and SII added together, with stars in their true colors from red, green and blue.",
+        parts: &[
+            PartKind::Nebula,
+            PartKind::LineSumLuminance,
+            PartKind::ColorStars,
+        ],
         steps: RecipeSteps::Kept,
         palette: None,
     },
@@ -355,6 +387,9 @@ impl Recipe {
     /// for the person choosing it. `None` when it changes no step.
     pub fn step_changes(&self) -> Option<&'static str> {
         match self.steps {
+            RecipeSteps::Kept if self.parts.contains(&PartKind::LineSumLuminance) => Some(
+                "It also adds an input named Synthetic luminance: the narrowband stacks the picture has of Ha, OIII and SII, added together, each at a weight PSF Studio measures. The input has a Stretch step of its own. It is made when the tools run, and the part that shows it is empty until then.",
+            ),
             RecipeSteps::Kept => None,
             RecipeSteps::MaskedWithCurves => Some(
                 "It also changes the first Stretch step of luminance, red, green and blue to Masked, and adds a Curves layer on top.",
@@ -647,6 +682,15 @@ impl Document {
                 self.add_layer_showing(LUMINANCE_LINE, Some(group), 0.0, 0.0, BlendMode::Normal);
                 group
             }
+            PartKind::LineSumLuminance => {
+                let sum = self.add_line_sum(1)?;
+                let group = self.add_group(kind.label(), BlendMode::Luminance);
+                if let Some(layer) = self.layer_mut(group) {
+                    layer.opacity = LINE_LUMINANCE_OPACITY;
+                }
+                self.add_layer_showing(&sum, Some(group), 0.0, 0.0, BlendMode::Normal);
+                group
+            }
             PartKind::Stars => {
                 let group = self.add_group(kind.label(), BlendMode::Screen);
                 // The stars of the first narrowband input, or of the first
@@ -872,6 +916,16 @@ impl Document {
             made += members + 1;
         }
         debug_assert_eq!(self.layers().len(), kept + made);
+        // A sum of the lines belongs to the part that shows it. One that
+        // no layer shows after the recipe goes, with its steps.
+        let sum = super::line_sum_input(1);
+        let shown = self
+            .layers()
+            .iter()
+            .any(|layer| matches!(&layer.source, LayerSource::Band { band } if *band == sum));
+        if !shown {
+            self.remove_line_sum(1);
+        }
         match recipe.steps {
             RecipeSteps::Kept => {}
             RecipeSteps::MaskedWithCurves => self.use_masked_stretches(),
@@ -1042,9 +1096,10 @@ const BASE_LINES: [&str; 2] = ["ha", "oiii"];
 /// The line the Luminance from Ha part shows.
 const LUMINANCE_LINE: &str = "ha";
 
-/// The opacity of the Luminance from Ha part. At 1 the picture's lightness
-/// is hydrogen's alone, and gas that shines only in another line goes
-/// dark; under 1 some of the colors' own lightness stays.
+/// The opacity of the Luminance from Ha part and of the Synthetic
+/// luminance part. At 1 the picture's lightness is hydrogen's alone, or the
+/// sum's, and gas that shines only in another line goes dark under
+/// hydrogen; under 1 some of the colors' own lightness stays.
 pub const LINE_LUMINANCE_OPACITY: f32 = 0.7;
 
 /// The name of the mask of where the color picture is near white.

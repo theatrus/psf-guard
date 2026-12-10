@@ -493,6 +493,14 @@ where
         // subtraction read without a clipping map, by input, so PSF Studio
         // can show them as a mask ([`read_saturated_stars`]).
         "saturated_stars": registered.saturated,
+        // How each sum of lines was made: each line's weight and what was
+        // measured of it, by the sum's name, for a person to read
+        // ([`read_line_sums`]).
+        "line_sums": registered
+            .sums
+            .iter()
+            .cloned()
+            .collect::<BTreeMap<String, String>>(),
     });
     let mut prepared_record = prepared_record;
     if continuum.is_none() {
@@ -683,6 +691,7 @@ where
             .map(|stack| (stack.role, (stack.source.clone(), stack.revision.clone())))
             .collect(),
         steps,
+        sums: line_sums(document, &roles),
         progress,
         stopped,
         masks: step_masks(document),
@@ -823,6 +832,9 @@ where
     }
     for (role, words) in &prepared.continuum {
         report(&format!("  {} continuum: {words}", role.label()));
+    }
+    for (name, words) in &prepared.sums {
+        report(&format!("  {}: {words}", document.input_label(name)));
     }
     for placement in &prepared.placements {
         match &placement.registration {
@@ -1192,6 +1204,12 @@ fn channel_keys(
     let mut keys = serde_json::Map::new();
     for channel in programs.keys().filter(|channel| !channel.is_stars()) {
         let mut read = reads(channel, None);
+        // A sum of lines is made from each of its lines as their steps
+        // leave them.
+        let every: Vec<String> = programs.keys().cloned().collect();
+        for line in crate::studio::line_sum_lines(channel, &every).unwrap_or_default() {
+            read.extend(reads(&line, None));
+        }
         // Red and blue are levelled to the sky of green in their own set.
         let (role, number) = channel.role_and_number();
         if neutral_sky && (role == "red" || role == "blue") {
@@ -1405,6 +1423,17 @@ pub fn read_saturated_stars(store: &Path) -> BTreeMap<String, Vec<crate::studio:
         .into_iter()
         .map(|(input, stars)| (input, stars.iter().map(|star| star.stroke()).collect()))
         .collect()
+}
+
+/// How the run that prepared the store at `store` made each sum of lines,
+/// by the sum's name: each line's weight and its measured signal over
+/// noise, in words. Empty when the store has no sum, or was prepared
+/// before the record kept them.
+pub fn read_line_sums(store: &Path) -> BTreeMap<String, String> {
+    read_prepared_record(store)
+        .and_then(|record| record.get("line_sums").cloned())
+        .and_then(|sums| serde_json::from_value(sums).ok())
+        .unwrap_or_default()
 }
 
 /// Whether `record`, as read from beside the store at `store`, is that
@@ -2401,6 +2430,58 @@ pub(crate) fn place_references<T>(
         }
     }
     Ok(())
+}
+
+/// The sums of lines the document's Weighted sum steps that are on ask for, as
+/// preparing a store makes them once the other Linear steps have run: one
+/// for each input a step names, with the lines of that input's set among
+/// `roles`. A step whose set lacks H-alpha or a second line makes none.
+pub fn line_sums(document: &Document, roles: &[StackColorRole]) -> Vec<crate::channels::LineSum> {
+    let channels: Vec<String> = roles
+        .iter()
+        .filter_map(|role| role_name(*role).ok())
+        .collect();
+    let role_of = |band: &str| {
+        roles
+            .iter()
+            .find(|role| role_name(**role).ok().as_deref() == Some(band))
+            .copied()
+    };
+    let mut sums: Vec<crate::channels::LineSum> = Vec::new();
+    for step in &document.stage(StageKind::Linear).steps {
+        let StepKind::Operation { settings, .. } = &step.kind else {
+            continue;
+        };
+        if !step.enabled || step.kind.name() != op::LINE_SUM {
+            continue;
+        }
+        let Some(name) = step.band.as_deref() else {
+            continue;
+        };
+        // An input takes one sum: the first step for it.
+        if sums.iter().any(|sum| sum.name == name) {
+            continue;
+        }
+        let Some(lines) = crate::studio::line_sum_lines(name, &channels) else {
+            continue;
+        };
+        let Some(level) = name.made_from().and_then(role_of) else {
+            continue;
+        };
+        let weights = crate::line_sum::is_manual(settings).then(|| {
+            lines
+                .iter()
+                .map(|line| crate::line_sum::manual_weight(settings, line.role()))
+                .collect()
+        });
+        sums.push(crate::channels::LineSum {
+            name: name.to_string(),
+            lines: lines.iter().filter_map(|line| role_of(line)).collect(),
+            level,
+            weights,
+        });
+    }
+    sums
 }
 
 /// The document's Linear steps that change the stacks' samples, in its
@@ -3591,6 +3672,159 @@ mod tests {
         path
     }
 
+    /// A picture with a Weighted sum step is prepared with the sum of its
+    /// lines as an input of its own: at hydrogen's level, with a faint
+    /// line as bright in it as hydrogen. The store's key and the sum's own
+    /// key follow the step's weights, and hydrogen's key does not.
+    #[test]
+    fn a_line_sum_step_makes_the_lines_sum_an_input() {
+        let folder = tempfile::tempdir().unwrap();
+        let ha = write_line_field(
+            folder.path(),
+            "Field_Ha.xisf",
+            "Ha",
+            (0.25, 0.0),
+            0.2,
+            (None, None),
+        );
+        // Oxygen a tenth as bright as hydrogen.
+        let oiii = write_line_field(
+            folder.path(),
+            "Field_OIII.xisf",
+            "OIII",
+            (0.25, 0.0),
+            0.02,
+            (None, None),
+        );
+        let stacks: Vec<PrepareStack> = [&ha, &oiii]
+            .iter()
+            .map(|path| {
+                StackFile::new(channel_of_file(path).unwrap(), path)
+                    .unwrap()
+                    .stack()
+            })
+            .collect();
+        let mut document = crate::studio::document_from_color_setup(
+            "Field",
+            &serde_json::json!({}),
+            &["ha", "oiii"],
+        )
+        .unwrap();
+        // Without the step the store has no sum.
+        assert!(line_sums(&document, &[StackColorRole::Ha, StackColorRole::Oiii]).is_empty());
+        assert_eq!(document.add_line_sum(1).as_deref(), Some("ha@sum"));
+        let prepare = |document: &Document, output: &Path| -> Vec<String> {
+            let lines = Mutex::new(Vec::new());
+            prepare_store(Prepare {
+                stacks: &stacks,
+                document,
+                tools: None::<&NoTools>,
+                folder: &output.with_extension("sources"),
+                output,
+                calibrate: &|_| Calibration::NotAsked,
+                report: &|line| lines.lock().unwrap().push(line.to_string()),
+                progress: &|_, _, _| {},
+                stopped: &|| false,
+            })
+            .unwrap();
+            lines.into_inner().unwrap()
+        };
+        let measured = folder.path().join("measured.pgtiles");
+        let lines = prepare(&document, &measured);
+        let said = lines
+            .iter()
+            .find(|line| line.contains("Synthetic luminance:"))
+            .unwrap_or_else(|| panic!("no line about the sum in {lines:#?}"));
+        assert!(said.contains("weights measured"), "{said}");
+        assert!(
+            said.contains("Ha 0.") && said.contains(", OIII 0."),
+            "{said}"
+        );
+
+        let store = TileStore::open(&measured).unwrap();
+        let names = store.channel_names();
+        let plane = |name: &str| -> Vec<f32> {
+            let at = names
+                .iter()
+                .position(|other| other == name)
+                .unwrap_or_else(|| panic!("no {name} in {names:?}"));
+            let whole = crate::image_steps::Region {
+                x: 0,
+                y: 0,
+                width: 512,
+                height: 384,
+            };
+            store.level(0).unwrap().read_planes(whole, &[at]).unwrap()
+        };
+        let (sum, hydrogen, oxygen) = (plane("ha@sum"), plane("ha"), plane("oiii"));
+        // The glow's center, a place with no star, and the sky in a corner.
+        let (center, corner) = (192 * 512 + 256, 4 * 512 + 4);
+        assert!(hydrogen[center] > 5.0 * oxygen[center]);
+        // Each line is brought to hydrogen's level and the weights add up
+        // to 1, so the center is as bright as hydrogen's, and so is the sky.
+        assert!(
+            (sum[center] / hydrogen[center] - 1.0).abs() < 0.1,
+            "{} against {}",
+            sum[center],
+            hydrogen[center]
+        );
+        assert!(
+            (sum[corner] - hydrogen[corner]).abs() < 0.005,
+            "{}",
+            sum[corner]
+        );
+
+        // Hydrogen alone by hand: the sum is hydrogen.
+        let step = document
+            .stage(StageKind::Linear)
+            .steps
+            .iter()
+            .find(|step| step.kind.name() == op::LINE_SUM)
+            .unwrap()
+            .id;
+        let mut by_hand = document.clone();
+        by_hand.set_step_settings(
+            step,
+            serde_json::json!({ "weights": "manual", "ha": 1.0, "oiii": 0.0 }),
+        );
+        let manual = folder.path().join("manual.pgtiles");
+        let lines = prepare(&by_hand, &manual);
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("weights set by hand")),
+            "{lines:#?}"
+        );
+        let alone = TileStore::open(&manual).unwrap();
+        assert_ne!(alone.key(), store.key());
+        let at = alone
+            .channel_names()
+            .iter()
+            .position(|name| name == "ha@sum")
+            .unwrap();
+        let whole = crate::image_steps::Region {
+            x: 0,
+            y: 0,
+            width: 512,
+            height: 384,
+        };
+        let alone_sum = alone.level(0).unwrap().read_planes(whole, &[at]).unwrap();
+        assert!((alone_sum[center] - hydrogen[center]).abs() < 1e-4);
+
+        // The sum's key follows its weights; hydrogen's does not.
+        let before = read_prepared_record(&measured).unwrap();
+        let after = read_prepared_record(&manual).unwrap();
+        assert!(before["channel_keys"]["ha@sum"].is_string(), "{before}");
+        // The record keeps how the sum was made, for the step to show.
+        assert!(read_line_sums(&measured)["ha@sum"].contains("weights measured"));
+        assert!(read_line_sums(&manual)["ha@sum"].contains("weights set by hand"));
+        assert_ne!(
+            before["channel_keys"]["ha@sum"],
+            after["channel_keys"]["ha@sum"]
+        );
+        assert_eq!(before["channel_keys"]["ha"], after["channel_keys"]["ha"]);
+    }
+
     /// Stacks with a saturation level and no clipping map, as files from
     /// another stacker are, have their continuum subtracted: the fit finds
     /// the quarter of R's light that lies under Ha.
@@ -3917,6 +4151,7 @@ mod tests {
                 .map(|role| (*role, (format!("mono:{role:?}"), "1".to_string())))
                 .collect(),
             steps,
+            sums: Vec::new(),
             progress: &|_, _, _| {},
             stopped: &|| false,
             masks: Default::default(),

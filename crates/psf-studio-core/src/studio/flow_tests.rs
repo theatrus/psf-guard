@@ -741,3 +741,67 @@ fn a_linear_fit_fits_to_the_input_chosen_or_to_the_group_s_usual_one() {
     assert_eq!(reference("lines", json!({}), &names(&["ha"])), None);
     assert_eq!(reference("ha", json!({}), &lines), None);
 }
+
+/// A sum of lines is named for hydrogen of its set of stacks, and adds
+/// the lines of that set alone. It needs hydrogen and one line more.
+#[test]
+fn a_line_sum_adds_the_lines_of_its_own_set() {
+    let names = |channels: &[&str]| -> Vec<String> {
+        channels.iter().map(|channel| channel.to_string()).collect()
+    };
+    assert_eq!(line_sum_input(1), "ha@sum");
+    assert_eq!(line_sum_input(2), "ha.2@sum");
+    let channels = names(&["ha", "oiii", "sii", "ha.2", "oiii.2", "red"]);
+    assert_eq!(
+        line_sum_lines("ha@sum", &channels),
+        Some(names(&["sii", "ha", "oiii"]))
+    );
+    assert_eq!(
+        line_sum_lines("ha.2@sum", &channels),
+        Some(names(&["ha.2", "oiii.2"]))
+    );
+    assert_eq!(line_sum_lines("ha@sum", &names(&["ha", "red"])), None);
+    assert_eq!(line_sum_lines("ha@sum", &names(&["oiii", "sii"])), None);
+    assert_eq!(line_sum_lines("oiii@sum", &channels), None);
+    assert_eq!(line_sum_lines("ha", &channels), None);
+    // The sum is an input no tool runs on, and only its own Weighted sum
+    // step changes it.
+    let mut document = document_from_color_setup(
+        "Field",
+        &serde_json::json!({}),
+        &["ha", "oiii", "ha.2", "oiii.2"],
+    )
+    .unwrap();
+    assert_eq!(document.add_line_sum(2).as_deref(), Some("ha.2@sum"));
+    assert_eq!(document.input_label("ha.2@sum"), "Synthetic luminance 2");
+    let program = input_program(&document, "ha.2@sum");
+    assert_eq!(program.len(), 1);
+    assert_eq!(program[0]["operation"], flow_operations::LINE_SUM);
+    assert!(input_program(&document, "ha@sum").is_empty());
+    // While set 2 is prepared its sum goes by the plain name, and the
+    // first set's sum is not for that set.
+    assert_eq!(
+        band_in_set("ha.2@sum", 2, &["ha", "oiii"]).as_deref(),
+        Some("ha@sum")
+    );
+    assert_eq!(band_in_set("ha@sum", 2, &["ha", "oiii"]), None);
+    assert_eq!(
+        band_in_set("ha@sum", 1, &["ha", "oiii"]).as_deref(),
+        Some("ha@sum")
+    );
+    // A step a person removed is added again, and the rest stays.
+    let step = document
+        .stage(StageKind::Linear)
+        .steps
+        .iter()
+        .find(|step| step.kind.name() == flow_operations::LINE_SUM)
+        .unwrap()
+        .id;
+    document.remove_step(step);
+    assert!(input_program(&document, "ha.2@sum").is_empty());
+    assert_eq!(document.add_line_sum(2).as_deref(), Some("ha.2@sum"));
+    assert_eq!(input_program(&document, "ha.2@sum").len(), 1);
+    assert!(document.remove_line_sum(2));
+    assert!(!document.channels().contains(&"ha.2@sum".to_string()));
+    assert!(!document.remove_line_sum(2));
+}

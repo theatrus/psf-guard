@@ -1265,7 +1265,7 @@ Both palettes make gold and teal with no green.
 Choose the gold palette when the sulfur stack is faint or noisy: only
 its bright parts are added.
 
-## Color a narrowband picture's stars from its lines
+## Color a narrowband picture's stars from Ha and OIII
 
 A narrowband picture with no red, green and blue stacks can still have
 stars in color. The stars of hydrogen and oxygen make a color picture of
@@ -1273,7 +1273,7 @@ the stars: red from hydrogen, blue from oxygen, and green from both. A
 star that is equally bright in both lines is white, and the others range
 from orange to blue.
 
-Choose the **Narrowband with stars colored from its lines** recipe; see
+Choose the **Narrowband with stars colored from Ha and OIII** recipe; see
 [Choose a recipe](#choose-a-recipe). The picture needs Ha and OIII
 inputs, and a star removal tool; see
 [Install catalogs and models](#install-catalogs-and-models).
@@ -1286,8 +1286,8 @@ and OIII** part:
   none.
 - The two layers use the **HOO, green from both** palette. Green is 0.3
   of hydrogen and 0.7 of oxygen.
-- One **Star stretch** step stretches the stars of the lines together.
-  A star keeps the ratio of its two lines, which is its color. Raise
+- One **Star stretch** step stretches the stars of Ha and OIII
+  together. A star keeps the ratio of the two, which is its color. Raise
   the step's **Amount** for larger and brighter stars.
 
 To add the part to a picture you already have, click **Picture setup**
@@ -1327,6 +1327,77 @@ For a luminance with more contrast than the color, add a **Curves** or
 To add the part to a picture you already have, click **Picture setup**
 at the foot of the tree and choose **Luminance from Ha** in the **Add
 part** menu.
+
+## Make a synthetic luminance for a narrowband picture
+
+Hydrogen as luminance darkens gas that shines only in oxygen or sulfur.
+A synthetic luminance keeps that gas bright: PSF Studio adds Ha, OIII
+and SII together while they are still linear, and gives you the result
+as an input named **Synthetic luminance**.
+
+Choose the **Narrowband with a synthetic luminance** recipe; see
+[Choose a recipe](#choose-a-recipe). The picture needs an Ha input and
+at least one of OIII and SII. When the picture also has red, green and
+blue, **Narrowband with a synthetic luminance and RGB stars** puts the
+stars in their true colors on top.
+
+The recipe makes the **Nebula** part and, above it, the **Synthetic
+luminance** part, which shows the new input in white with the
+**luminance** blend at an **Opacity** of 0.7. The recipe also adds three
+things to the **Inputs** section:
+
+- the **Synthetic luminance** input;
+- a **Weighted sum** step under it, which sets how much each narrowband
+  input counts;
+- a **Stretch** step under it, of the kind every input starts with.
+
+The Synthetic luminance input is made when the tools run. Until then
+the part is empty and the toolbar lists the input. If automatic runs
+are off, click **Run tools**.
+
+### Set each input's weight
+
+Select the **Weighted sum** step under the Synthetic luminance input.
+
+- **Weights** is **Measured** at first. PSF Studio measures the signal
+  and the noise of Ha, OIII and SII and gives a clean input a large
+  weight and a noisy input a small one. Stars do not count as signal.
+- Choose **Set by hand** to set a weight for each input yourself. The
+  weights are shares: 0.5 and 0.5 count the same as 1 and 1. Set a
+  weight to 0 to leave that input out. Start near 0.45 for Ha, 0.45 for
+  OIII and 0.1 for SII, and lower the weight of an input whose noise
+  shows in the picture.
+
+Under the controls, PSF Studio shows the weights the input was last
+made with and each input's measured signal over noise.
+
+Before the inputs are added, PSF Studio subtracts each one's sky level
+and brings each one to hydrogen's brightness. A faint OIII stack
+therefore counts as much as its weight, not as little as its
+brightness. The sum keeps hydrogen's sky level.
+
+A change makes the Synthetic luminance input again when the tools run.
+
+### What the synthetic luminance is made from
+
+The sum adds Ha, OIII and SII as their own Linear steps leave them.
+Remove their stars, or reduce their noise, and the synthetic luminance
+has no stars and less noise. It takes no processing tools of its own:
+put a tool on Ha, OIII or SII.
+
+The Synthetic luminance input has its own Stretch steps, so you can
+make the luminance brighter than the color or give it more contrast.
+For more, add a **Curves** or **Multiscale HDR** adjustment and choose
+the **Synthetic luminance** part under **Applies to**.
+
+To add a synthetic luminance to a picture you already have, click
+**Picture setup** and choose **Synthetic luminance** in the **Add part**
+menu. You can also select Ha, OIII or SII in the **Inputs** section,
+click **Step** in the **Add** row and choose **Synthetic luminance**.
+That adds the input with no layer; add it to a part yourself.
+
+Choosing a recipe that does not show the Synthetic luminance input
+removes the input and its steps.
 
 ## Fill a burnt-out center from narrowband
 

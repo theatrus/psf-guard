@@ -196,6 +196,9 @@ enum SliderId {
     /// One setting of the selected Deconvolution step, by its place in the
     /// list of its settings.
     DeconvolutionParam(usize),
+    /// The weight of one line in the selected Weighted sum step, by the
+    /// line's place in [`psf_studio_core::line_sum::LINES`].
+    LineSumWeight(usize),
     /// One setting of the selected Background extraction step's multiscale
     /// model, by its place in
     /// [`psf_studio_core::background_method::SETTINGS`].

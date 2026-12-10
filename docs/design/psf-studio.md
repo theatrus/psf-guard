@@ -8072,12 +8072,13 @@ in `state`; the MCP server has `studio_link_stretches` and
 - The stars a tool took out of an input are stretched as their input,
   linked or not.
 
+**Decided 2026-12-10:** a link stays a list on each linked step, with
+the settings copied so the steps stay equal. It does not become one
+Stretch step for a group of inputs. Each input keeps a Stretch step of
+its own under it in the tree, and unlinking leaves that step as it is.
+
 **Questions on how to generalize:**
 
-- Whether a link stays a list on each step, with the settings copied, or
-  becomes one Stretch step that applies to a group of inputs, as other
-  steps do through **Applies to**. One step would have one set of
-  controls and nothing to keep equal.
 - Whether calibration's link of red, green and blue becomes the same
   record, so a person sees it under **Link with** and can take an input
   out.
@@ -8090,45 +8091,106 @@ in `state`; the MCP server has `studio_link_stretches` and
 
 ### A luminance made from the lines
 
-The simplest form is built (2026-12-10): hydrogen alone as luminance.
-The weighted sum of the lines as an input of its own is proposed.
-
-**Built:** the part **Luminance from Ha** (`PartKind::LineLuminance`)
-shows Ha in white with the luminance blend at an opacity of 0.7, and the
-recipe **Narrowband with hydrogen as luminance** is the Nebula part
-under it. The part shows Ha as its own Stretch step leaves it, so the
-luminance is as bright as hydrogen's color layer, not brighter. A person
-gives the part an adjustment of its own for more. On the real set of
-three lines under SHO, the share of the bright area above 0.8 went from
-25.4% to 36.5%, and the mean saturation in the tones from 0.35 to 0.6
-from 0.51 to 0.47.
+Both forms are built (2026-12-10): hydrogen alone as luminance, and the
+weighted sum of the lines as an input of its own. In the app the sum is
+called a **synthetic luminance**, the usual name for it; "from its
+lines" is not a phrase people use.
 
 A narrowband picture has no luminance stack. One made from its lines
 carries the brightness, so the color parts can stay dark and be
 smoothed more than the detail would allow.
 
-- The luminance is a weighted sum of the lines while they are linear:
-  0.45 Ha + 0.45 OIII + 0.1 SII is a start. A line too noisy to help is
-  left out.
-- The simplest luminance is a copy of the strongest line alone, usually
-  Ha. It needs no weights, and it is the one to build first.
-- **Each line's sky level is subtracted first.** A bright sky in one
-  line, added to the sum, lowers the contrast of every faint feature of
-  the others.
-- The luminance is stretched on its own, brighter than the color, with a
-  Masked stretch or with Multiscale HDR on its bright center.
-- It goes on with the **luminance** blend at an opacity under 1.
-  Raising the color part's Black point at the same time brings back the
-  saturation the brighter picture loses.
+**Hydrogen alone.** The part **Luminance from Ha**
+(`PartKind::LineLuminance`) shows Ha in white with the luminance blend
+at an opacity of 0.7, and the recipe **Narrowband with hydrogen as
+luminance** is the Nebula part under it. The part shows Ha as its own
+Stretch step leaves it, so the luminance is as bright as hydrogen's
+color layer, not brighter. A person gives the part an adjustment of its
+own for more.
 
-In Studio the luminance is an input of its own, made when the store is
-prepared as the stars and line inputs are (`ha+oiii+sii@sum`, shown as
-"Lines"), so it has its own Stretch steps. The recipe **Narrowband with
-a luminance from its lines** is the Nebula part under a Luminance part
-that shows it.
+**The weighted sum.** The sum is an input, `ha@sum` (`Made::Sum`; set 2
+of a picture's stacks has `ha.2@sum`), shown as **Synthetic luminance**.
+It is named for hydrogen, whose level it is brought to, and needs Ha
+and at least one of OIII and SII.
 
-When a line has a luminance of its own this way, deconvolution runs on
-the luminance, and the color lines need none.
+- A Linear step, **Weighted sum** (`flow_operations::LINE_SUM`), whose
+  band is the input it makes, holds the settings: **Weights**,
+  **Measured** or **Set by hand**, and a weight for each line.
+- Preparing the store makes the plane after every other Linear step and
+  after continuum subtraction, from each line's last linear state
+  (`Run::sum_lines` in `channels.rs`). The sum is therefore starless
+  when the lines' stars were removed, and as clean as the lines' noise
+  reduction leaves them. No tool runs on the sum, and no Linear step
+  for every input is listed under it.
+- `crate::line_sum` measures each line from the medians of blocks of
+  8 by 8 pixels: the sky is the level a twentieth of the blocks are
+  under, the signal is the level a hundredth are above, less the sky,
+  and the noise comes from the differences between neighboring pixels.
+  A star that covers less than half a block does not move a median, so
+  a field full of stars measures as its sky and its nebula.
+- **Each line's sky level is subtracted first**, and each line is
+  scaled so its signal equals hydrogen's. A bright sky in one line,
+  added to the sum, would lower the contrast of every faint feature of
+  the others. The sum keeps hydrogen's sky level.
+- Measured weights are each line's signal over its noise, as shares of
+  1. No line is dropped automatically: a person sets a weight to 0.
+  Weights set by hand start at 0.45 Ha, 0.45 OIII and 0.1 SII.
+- The store's key for the sum follows the step's settings and each
+  line's own steps (`channel_keys`), and a line the sum adds keeps its
+  last state (`bakes_last_state`).
+- The record beside the store keeps how each sum was made
+  (`line_sums`), and the step's controls show it: each line's weight
+  and signal over noise.
+- The sum has its own Stretch step, of the kind every input starts
+  with, so its sky is as bright as the colors' beneath it.
+- The part **Synthetic luminance** (`PartKind::LineSumLuminance`) shows
+  the sum in white with the luminance blend at an opacity of 0.7, and
+  adds the input, its step and its stretch when the picture lacks them
+  (`Document::add_line_sum`). The recipes **Narrowband with a synthetic
+  luminance** and **Narrowband with a synthetic luminance and RGB
+  stars** are the Nebula part under it. A recipe that does not show the
+  sum removes the input and its steps (`remove_line_sum`).
+- A layer that shows the sum counts as showing its lines when the app
+  separates stars for a stars part, so star removal goes on the lines
+  and never on the sum.
+
+**Tried on two real sets of three lines**, lines only, with the palette
+each picture starts with. The share is of the bright area above 0.8.
+
+| | First set | Second set |
+|---|---|---|
+| Narrowband alone | 6.8% | 14.2% |
+| Hydrogen as luminance | 16.8% | 12.2% |
+| Synthetic luminance, measured weights | 17.8% | 18.4% |
+| The same, weights by hand at 0.45, 0.45, 0.1 | 18.0% | 17.7% |
+| The same, measured weights, a Masked stretch on the sum | 3.0% | 9.8% |
+
+- The sky stayed neutral at 0.149 in every row but the Masked one.
+- Measured weights on the first set were Ha 0.45, OIII 0.44, SII 0.11
+  (signal over noise 157, 151 and 38): near the weights a person
+  starts from. On the second set, a field full of stars around a small
+  object, they were Ha 0.31, OIII 0.28, SII 0.41 (55, 49 and 71).
+- With the stars removed from the lines first, the first set measured
+  Ha 0.59, OIII 0.28, SII 0.13 (301, 145 and 66).
+- In the second set the synthetic luminance kept an arc that shines in
+  oxygen brighter than hydrogen as luminance did.
+- **A Masked stretch on the sum was tried as the starting stretch and
+  dropped.** It left the picture darker than the color alone, because
+  it holds the brightest light below white. The stretch every input
+  starts with made the luminance as bright as hydrogen's.
+
+**Limits.**
+
+- No tool runs on the sum. Deconvolution of the luminance alone, with
+  none on the color lines, needs a tool step that reads the sum.
+- A layered stretch of the sum is drawn from its samples each time; the
+  store does not hold the sum stretched, as it does for a stack.
+- The sum adds each line as stacked and processed, not the line with
+  its continuum subtracted.
+- The measured weights of the second set were not checked against how
+  the picture looks at each weight.
+- Raising the color part's Black point at the same time, which brings
+  back the saturation a brighter picture loses, is left to a person.
 
 ### A high pass under Overlay, and a glow
 
@@ -8281,8 +8343,8 @@ and OIII at 198°, both at full saturation, which add to red from Ha,
 blue from OIII and green from 0.3 Ha + 0.7 OIII. The part **Stars from
 Ha and OIII** (`PartKind::LineStars`) applies it to the stars of the two
 inputs, screened, with one Star stretch for the group the two lines'
-stars are in. The recipe **Narrowband with stars colored from its
-lines** is the Nebula part under it. On the real set the stars come out
+stars are in. The recipe **Narrowband with stars colored from Ha and
+OIII** is the Nebula part under it. On the real set the stars come out
 mostly white, with some orange and some blue. A Star stretch belongs to
 its part: a recipe removes the Star stretch of a part it does not make.
 
@@ -8330,7 +8392,7 @@ person can change.
 | The Black point of the line added as light | that line's sky level and noise after its stretch | the sky level plus three times the noise |
 | Noise reduction of each line | each line's noise | more for a noisier line |
 | Whether a line is deconvolved | the line's signal over its noise | off under a floor to be found on real stacks |
-| The weights of the luminance from the lines | each line's signal over its noise | a line leaves the sum when it would lower the sum's signal over noise |
+| The weights of the luminance from the lines | each line's signal over its noise, built | a line leaves the sum when it would lower the sum's signal over noise, not built |
 
 ### Order to build these
 
@@ -8340,8 +8402,9 @@ person can change.
    [Linked stretches](#linked-stretches), with the fit before it, the
    center, oxygen's black point and hue, and sulfur's contrast: see
    [The stretch this method is done with](#the-stretch-this-method-is-done-with).
-4. The luminance from the lines. Hydrogen alone as luminance is built.
-   The sum of the lines as an input of its own is next.
+4. The luminance from the lines. Built: hydrogen alone as luminance,
+   and the weighted sum of the lines as an input of its own, the
+   synthetic luminance.
 5. Glow, in Seiza and Studio. Built. A Scale for Texture and Clarity
    is left, for when a high pass at another scale is wanted.
 6. The reference of the Linear fit. Built as **Fit to**. The fit in
@@ -8357,7 +8420,8 @@ person can change.
 - Whether the Black point of a line added as light should follow the
   line's measured sky from the start, or stay at 0.25 until a person
   asks.
-- How linked stretches should generalize. See the questions under
+- How linked stretches should generalize further. Copies kept equal
+  are decided; see the remaining questions under
   [Linked stretches](#linked-stretches).
 - Whether a stretch should read its sky from the darkest part of a
   frame that nebula fills. An estimate from the sorted samples alone
@@ -8365,9 +8429,9 @@ person can change.
   noise unchanged, but it failed on a frame with almost no empty sky.
 - Whether deepening a bright center by multiplying needs a step of its
   own.
-- Whether the luminance from the lines should be made after each line's
-  background extraction and noise reduction, or from the stacks as they
-  are.
+- Whether a line should leave the synthetic luminance by itself when
+  its weight would lower the sum's signal over noise, and whether the
+  measured weights should be read from star-free samples only.
 - Whether a recipe should add a Glow step, and at what values. It is a
   picture step a person adds today.
 

@@ -2013,9 +2013,10 @@ impl Studio {
                 move |this, step| this.add_input_tool(&channel, step),
             )
         };
-        // A line with its continuum subtracted is made after the tools run,
-        // from its input's last state: tools go on that input.
-        let takes_tools = !channel.is_line();
+        // A line with its continuum subtracted, and a sum of lines, are
+        // made after the tools run, from their inputs' last states: tools
+        // go on those inputs.
+        let takes_tools = !channel.is_line() && !channel.is_sum();
         let mut steps = vec![{
             let channel = channel.clone();
             Self::pick(
@@ -2075,6 +2076,39 @@ impl Studio {
                         ),
                         crate::studio_model::InHand::input(&channel),
                     )
+                },
+            ));
+        }
+        // A narrowband line takes a Weighted sum, once for its set of
+        // stacks: the picture's synthetic luminance.
+        let number = channel.role_and_number().1;
+        let sum = crate::studio_model::line_sum_input(number);
+        // A picture whose Weighted sum step a person removed is offered
+        // it again: the input and its stretch stay, and the step is added.
+        let has_sum = self
+            .document
+            .stage(StageKind::Linear)
+            .steps
+            .iter()
+            .any(|step| {
+                step.kind.name() == crate::studio_model::flow_operations::LINE_SUM
+                    && step.band.as_deref() == Some(sum.as_str())
+            });
+        let sums = takes_tools
+            && !channel.is_stars()
+            && !has_sum
+            && crate::studio_model::line_sum_lines(&sum, &channels)
+                .is_some_and(|lines| lines.contains(&channel));
+        if sums {
+            steps.push(Self::pick(
+                "Synthetic luminance",
+                (SharedString::from(format!("{key}-add-step")), 3),
+                false,
+                cx,
+                move |this| {
+                    if let Some(sum) = this.document.add_line_sum(number) {
+                        this.selected = Row::Input(sum);
+                    }
                 },
             ));
         }

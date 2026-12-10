@@ -6,6 +6,11 @@
 //! `ha@line` is H-alpha with its continuum subtracted. A group of inputs is
 //! named the same way, from its group of stacks: `rgb@stars`.
 //!
+//! `ha@sum` is the sum of a picture's narrowband lines, its luminance from
+//! the lines ([`crate::line_sum`]). It is named for H-alpha, the line whose
+//! level it is brought to and whose set of stacks it belongs to, though
+//! every line of that set is in it.
+//!
 //! A picture can have several stacks of one channel, such as an H-alpha
 //! stack of 60 s frames and one of 300 s frames. The first is named by its
 //! role alone, `ha`, and each further one by its role and its number among
@@ -24,16 +29,20 @@ pub enum Made {
     Stars,
     /// The stack's emission line with the continuum under it subtracted.
     Line,
+    /// The narrowband lines of the stack's set added together, brought to
+    /// the stack's level: the stack is H-alpha.
+    Sum,
 }
 
 impl Made {
-    pub const ALL: [Made; 2] = [Made::Stars, Made::Line];
+    pub const ALL: [Made; 3] = [Made::Stars, Made::Line, Made::Sum];
 
     /// What follows the stack's name in the input's name.
     pub fn suffix(self) -> &'static str {
         match self {
             Made::Stars => "@stars",
             Made::Line => "@line",
+            Made::Sum => "@sum",
         }
     }
 }
@@ -52,6 +61,11 @@ pub trait InputName {
     /// Whether this is a stack's line with its continuum subtracted.
     fn is_line(&self) -> bool {
         matches!(self.made(), Some((_, Made::Line)))
+    }
+
+    /// Whether this is the sum of a set's narrowband lines.
+    fn is_sum(&self) -> bool {
+        matches!(self.made(), Some((_, Made::Sum)))
     }
 
     /// The stack these stars were taken out of. `None` for anything else.
@@ -174,6 +188,10 @@ mod tests {
         assert_eq!("rgb@stars".stack_and_suffix(), ("rgb", "@stars"));
         assert_eq!("red".stack_and_suffix(), ("red", ""));
         assert_eq!(made_input("ha", Made::Line), "ha@line");
+        assert_eq!(made_input("ha.2", Made::Sum), "ha.2@sum");
+        assert!("ha@sum".is_sum() && "ha@sum".is_input() && !"ha@sum".is_line());
+        assert_eq!("ha.2@sum".role_and_number(), ("ha", 2));
+        assert_eq!("ha@sum".made_from(), Some("ha"));
         // A plane of an input's state, or of its stars' state, is no input.
         assert!("ha@stars".is_input() && "ha@line".is_input());
         assert!(!"ha@stretched".is_input());

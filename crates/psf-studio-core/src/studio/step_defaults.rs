@@ -121,7 +121,7 @@ pub struct Operation {
 /// operation is added to. Its controls ([`super::step_controls`]) and its
 /// starting settings ([`starting_settings`]) are asked by its name, and a
 /// test fails when either has no answer for a listed operation.
-pub const STEP_OPERATIONS: [Operation; 33] = [
+pub const STEP_OPERATIONS: [Operation; 34] = [
     Operation {
         name: own::TONE,
         source: Source::Seiza,
@@ -270,6 +270,11 @@ pub const STEP_OPERATIONS: [Operation; 33] = [
     Operation {
         name: op::LINEAR_FIT,
         source: Source::NoSettings,
+        drawing: Drawing::Prepared,
+    },
+    Operation {
+        name: op::LINE_SUM,
+        source: Source::Table,
         drawing: Drawing::Prepared,
     },
     Operation {
@@ -617,6 +622,14 @@ fn fill_for(operation: &str, settings: &Value) -> Value {
             .map(written)
             .unwrap_or_else(|_| written(EmissionProcessing::default())),
         op::NARROWBAND if settings[BALANCE].is_object() => json!({ BALANCE: starting_balance() }),
+        // Measured weights, and the weights a person starts from.
+        op::LINE_SUM => {
+            let mut fill = json!({ crate::line_sum::WEIGHTS_KEY: crate::line_sum::MEASURED });
+            for (line, weight) in crate::line_sum::LINES {
+                fill[line] = json!(weight);
+            }
+            fill
+        }
         _ => Value::Null,
     }
 }
@@ -716,6 +729,7 @@ mod tests {
             op::EMISSION,
             op::COLOR_CALIBRATION,
             op::LINEAR_FIT,
+            op::LINE_SUM,
             op::STRETCH,
             op::STAR_STRETCH,
             op::NARROWBAND,

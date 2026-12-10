@@ -1074,6 +1074,7 @@ pub fn step_controls(operation: &str) -> StepControls {
             NoControls(NO_SETTINGS)
         }
         op::LINEAR_FIT => Controls(linear_fit_controls()),
+        op::LINE_SUM => Controls(line_sum_controls()),
         _ => NoControls("PSF Studio has no controls for this step."),
     }
 }
@@ -1116,6 +1117,28 @@ fn linear_fit_controls() -> Vec<Control> {
         }
     }
     vec![control]
+}
+
+/// The Weighted sum step's controls: **Weights**, which says whether each
+/// line's weight is measured or set by hand, and a weight for each line,
+/// shown while they are set by hand. A weight for a line the picture lacks
+/// is not read.
+fn line_sum_controls() -> Vec<Control> {
+    use crate::line_sum::{LINES, MANUAL, MEASURED, WEIGHTS_KEY};
+    let mut controls = vec![Control::choice(
+        WEIGHTS_KEY,
+        "Weights",
+        &[(MEASURED, "Measured"), (MANUAL, "Set by hand")],
+    )];
+    for (line, _) in LINES {
+        let mut weight = Control::slider(line, &super::input_label(line, None), 0.0, 1.0);
+        weight.shown_when = vec![Shown::ControlIs {
+            id: WEIGHTS_KEY.to_string(),
+            any_of: vec![MANUAL.to_string()],
+        }];
+        controls.push(weight);
+    }
+    controls
 }
 
 /// The Color calibration step's setting for the narrowband filters, which

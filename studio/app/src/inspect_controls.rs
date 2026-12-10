@@ -160,6 +160,13 @@ impl Studio {
             } if operation == flow_operations::LINEAR_FIT => {
                 Some(self.linear_fit_controls(id, settings, cx))
             }
+            StepKind::Operation {
+                operation,
+                settings,
+                ..
+            } if operation == flow_operations::LINE_SUM => {
+                Some(self.line_sum_controls(id, settings, cx))
+            }
             StepKind::Operation { operation, .. } => amount_range(operation).map(|(low, high)| {
                 let value = amount(step);
                 self.value_slider(
@@ -333,6 +340,63 @@ impl Studio {
         )
         .children(Self::help(
             "A Linear fit brings the inputs of a group to one level while they are still linear, so that stretching them together keeps their balance. Each input is multiplied and shifted until it matches the input you choose in Fit to, which stays as it is. Fit to the strongest line, usually Ha. A fit adds no signal: a faint input brought up to a bright one brings its noise up with it. A change fits the inputs again when the picture is prepared: the tools run automatically, or when you click Run tools if automatic runs are off.",
+        ))
+    }
+
+    /// The Weighted sum step's controls: **Weights**, and while they are set by
+    /// hand, a weight for each line the sum adds. A change takes effect
+    /// when the picture is prepared again.
+    pub(super) fn line_sum_controls(
+        &self,
+        id: Uuid,
+        settings: &serde_json::Value,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        use psf_studio_core::line_sum;
+        let context = self.document.control_context(id);
+        let sum = self
+            .document
+            .step(id)
+            .and_then(|(_, step)| step.band.clone())
+            .unwrap_or_default();
+        let mut block = self.choices_and_switches(
+            "line-sum",
+            flow_operations::LINE_SUM,
+            id,
+            settings,
+            context,
+            cx,
+        );
+        if line_sum::is_manual(settings) {
+            // Only the lines this picture has: a weight for another is
+            // not read.
+            let lines = crate::studio_model::line_sum_lines(&sum, &self.document.channels())
+                .unwrap_or_default();
+            for (index, (line, _)) in line_sum::LINES.iter().enumerate() {
+                let Some(input) = lines
+                    .iter()
+                    .find(|input| input.role_and_number().0 == *line)
+                else {
+                    continue;
+                };
+                let weight = line_sum::manual_weight(settings, line);
+                block = block.child(self.labelled_slider(
+                    format!("{} {weight:.2}", self.document.input_label(input)),
+                    SliderId::LineSumWeight(index),
+                    weight.clamp(0.0, 1.0) as f32,
+                    cx,
+                ));
+            }
+        }
+        // The weights the sum in the store was made with, which are the
+        // measured ones while Weights is Measured.
+        block = block.child(Self::note(match self.line_sum_as_made(&sum) {
+            Some(made) if !self.inputs_to_run().contains(&sum) => format!("Made with {made}."),
+            Some(made) => format!("Made with {made}. It is made again when the tools run."),
+            None => "Not made yet. It is made when the tools run.".to_string(),
+        }));
+        block.children(Self::help(
+            "A Weighted sum adds Ha, OIII and SII together while they are still linear, and makes the input named Synthetic luminance. Use it as a luminance: it shows gas that shines through any of the filters, where hydrogen alone leaves oxygen dark. Each input is first brought to hydrogen's brightness, then added at its weight. Measured gives a clean input a large weight and a noisy input a small one. Set by hand lets you choose: the weights are shares, so 0.5 and 0.5 count the same as 1 and 1, and 0 leaves an input out. The sum is made from each input after its own steps, so it has no stars when their stars were removed. A change makes the sum again when the picture is prepared: the tools run automatically, or when you click Run tools if automatic runs are off.",
         ))
     }
 

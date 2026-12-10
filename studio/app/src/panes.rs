@@ -1042,6 +1042,26 @@ impl Studio {
                 };
                 self.document.set_step_settings(id, settings);
             }
+            SliderId::LineSumWeight(index) => {
+                let Some(id) = self.selected_step() else {
+                    return;
+                };
+                let Some((_, step)) = self.document.step(id) else {
+                    return;
+                };
+                let StepKind::Operation { settings, .. } = &step.kind else {
+                    return;
+                };
+                let Some((line, _)) = psf_studio_core::line_sum::LINES.get(index) else {
+                    return;
+                };
+                // Every setting written out, so the step holds the weights
+                // it runs with. Hundredths, as the slider shows them.
+                let mut settings =
+                    crate::studio_model::filled_settings(flow_operations::LINE_SUM, settings);
+                settings[*line] = ((f64::from(position) * 100.0).round() / 100.0).into();
+                self.document.set_step_settings(id, settings);
+            }
             SliderId::BackgroundParam(index) => self.background_slider_moved(index, position),
             // Only the eyedropper sets a curve point; it has no slider.
             SliderId::CurvePoint => {}

@@ -162,16 +162,25 @@
   [Choose a recipe](../../studio/README.md#choose-a-recipe).
 - PSF Studio can color a narrowband picture's stars without red, green
   and blue stacks. The new recipe **Narrowband with stars colored from
-  its lines** and the new part **Stars from Ha and OIII** show the stars
+  Ha and OIII** and the new part **Stars from Ha and OIII** show the stars
   of hydrogen and oxygen in color: red from hydrogen, blue from oxygen
   and green from both. The new palette **HOO, green from both** gives a
   nebula the same colors. See
-  [Color a narrowband picture's stars from its lines](../../studio/README.md#color-a-narrowband-pictures-stars-from-its-lines).
+  [Color a narrowband picture's stars from Ha and OIII](../../studio/README.md#color-a-narrowband-pictures-stars-from-ha-and-oiii).
 - PSF Studio has a new recipe, **Narrowband with hydrogen as luminance**,
   and a new part, **Luminance from Ha**, for a narrowband picture with no
   luminance stack. Hydrogen sets most of the brightness and the palette
   sets the color. See
   [Use hydrogen as luminance in a narrowband picture](../../studio/README.md#use-hydrogen-as-luminance-in-a-narrowband-picture).
+- PSF Studio can make a synthetic luminance for a narrowband picture.
+  The new recipes **Narrowband with a synthetic luminance** and
+  **Narrowband with a synthetic luminance and RGB stars** add an input
+  named **Synthetic luminance**: Ha, OIII and SII added together, each
+  at a weight PSF Studio measures from its signal and noise, or at a
+  weight you set. The new part **Synthetic luminance** shows it. Gas
+  that shines only in oxygen or sulfur stays bright, where hydrogen as
+  luminance darkens it. See
+  [Make a synthetic luminance for a narrowband picture](../../studio/README.md#make-a-synthetic-luminance-for-a-narrowband-picture).
 - PSF Studio has a new recipe, **RGB with a narrowband core**, for a
   color picture whose bright center has no detail left. Hydrogen and
   oxygen show only in the center, behind a mask made from where the color

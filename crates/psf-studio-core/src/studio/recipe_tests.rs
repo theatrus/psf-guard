@@ -46,8 +46,9 @@ fn the_recipes_offered_are_those_the_inputs_can_fill() {
         offered(&["ha", "oiii", "sii"]),
         [
             "Narrowband with its own stars",
-            "Narrowband with stars colored from its lines",
+            "Narrowband with stars colored from Ha and OIII",
             "Narrowband with hydrogen as luminance",
+            "Narrowband with a synthetic luminance",
             "Narrowband",
             "Narrowband with sulfur in gold"
         ]
@@ -57,11 +58,16 @@ fn the_recipes_offered_are_those_the_inputs_can_fill() {
         offered(&["ha", "oiii"]),
         [
             "Narrowband with its own stars",
-            "Narrowband with stars colored from its lines",
+            "Narrowband with stars colored from Ha and OIII",
             "Narrowband with hydrogen as luminance",
+            "Narrowband with a synthetic luminance",
             "Narrowband"
         ]
     );
+    // A synthetic luminance needs hydrogen and one line more.
+    assert!(PartKind::LineSumLuminance.fits(&names(&["ha", "sii"])));
+    assert!(!PartKind::LineSumLuminance.fits(&names(&["ha"])));
+    assert!(!PartKind::LineSumLuminance.fits(&names(&["oiii", "sii"])));
     // Stars colored from the lines need hydrogen and oxygen.
     assert!(PartKind::LineStars.fits(&names(&["ha", "oiii"])));
     assert!(!PartKind::LineStars.fits(&names(&["ha", "sii"])));
@@ -1282,7 +1288,7 @@ fn star_stretch_bands(document: &Document) -> Vec<String> {
 fn stars_colored_from_the_lines_show_hydrogen_and_oxygen_s_stars_with_green_from_both() {
     let channels = ["ha", "oiii", "sii"];
     let mut document = document(&channels);
-    let lines = recipe("Narrowband with stars colored from its lines");
+    let lines = recipe("Narrowband with stars colored from Ha and OIII");
     assert!(document.use_recipe(lines, &names(&channels)));
     let parts = document.parts();
     let stars = parts.last().unwrap();
@@ -1330,7 +1336,7 @@ fn stars_colored_from_the_lines_show_hydrogen_and_oxygen_s_stars_with_green_from
 fn a_star_stretch_goes_when_its_part_is_not_in_the_new_recipe() {
     let channels = ["ha", "oiii", "sii", "red", "green", "blue"];
     let mut document = document(&channels);
-    let lines = recipe("Narrowband with stars colored from its lines");
+    let lines = recipe("Narrowband with stars colored from Ha and OIII");
     assert!(document.use_recipe(lines, &names(&channels)));
     let of_lines = star_stretch_bands(&document);
     assert_eq!(of_lines.len(), 1);
@@ -1366,7 +1372,7 @@ fn stars_over_a_nebula_start_with_a_lower_star_stretch() {
     for name in [
         "Narrowband with RGB stars",
         "Narrowband with sulfur in gold and RGB stars",
-        "Narrowband with stars colored from its lines",
+        "Narrowband with stars colored from Ha and OIII",
     ] {
         let mut document = document(&channels);
         assert!(
@@ -1630,4 +1636,91 @@ fn a_gold_recipe_keeps_a_wider_link_a_person_made() {
     let gold = recipe("Narrowband with sulfur in gold");
     assert!(document.use_recipe(gold, &names(&channels)));
     assert_eq!(document.stretch_links(), [names(&channels)]);
+}
+
+/// The recipe with a synthetic luminance adds the input it shows: a
+/// Weighted sum step that makes it, a Stretch step of its own, and a part
+/// that sets the lightness of the Nebula part at the opacity hydrogen as
+/// luminance has. Chosen twice it changes nothing more, a weight a person
+/// set stays, and a recipe that does not show the sum takes it away.
+#[test]
+fn a_luminance_from_the_lines_adds_the_input_it_shows() {
+    use crate::studio::{flow_operations as op, line_sum_input, StageKind, StepKind};
+    let inputs = names(&["ha", "oiii", "sii"]);
+    let mut document = document(&["ha", "oiii", "sii"]);
+    let recipe = recipes_for(&inputs)
+        .into_iter()
+        .find(|recipe| recipe.name == "Narrowband with a synthetic luminance")
+        .unwrap();
+    assert!(recipe
+        .step_changes()
+        .unwrap()
+        .contains("Synthetic luminance"));
+    assert!(document.use_recipe(recipe, &inputs));
+    let sum = line_sum_input(1);
+    assert_eq!(sum, "ha@sum");
+    assert!(document.channels().contains(&sum));
+    assert_eq!(document.input_label(&sum), "Synthetic luminance");
+    let of_sum = |document: &Document, stage: StageKind| -> Vec<(uuid::Uuid, String)> {
+        document
+            .stage(stage)
+            .steps
+            .iter()
+            .filter(|step| step.band.as_deref() == Some("ha@sum"))
+            .map(|step| (step.id, step.kind.name().to_string()))
+            .collect()
+    };
+    let made = of_sum(&document, StageKind::Linear);
+    assert_eq!(made.len(), 1);
+    assert_eq!(made[0].1, op::LINE_SUM);
+    let stretches = of_sum(&document, StageKind::Stretch);
+    assert_eq!(stretches.len(), 1);
+    let (_, stretch) = document.step(stretches[0].0).unwrap();
+    let StepKind::Operation { settings, .. } = &stretch.kind else {
+        panic!("a stretch is an operation");
+    };
+    // The stretch every input starts with, so the skies match.
+    assert_eq!(*settings, crate::studio::starting_settings(op::STRETCH));
+    // Only the sum's own steps are listed under it: a Linear step for
+    // every input does not run on a sum.
+    let listed: Vec<&str> = crate::studio::input_steps(&document, &sum)
+        .iter()
+        .filter_map(|listed| document.step(listed.id))
+        .map(|(_, step)| step.kind.name())
+        .collect();
+    assert_eq!(listed, [op::LINE_SUM, op::STRETCH]);
+    // The part is on top, sets lightness, and shows the sum in white.
+    let parts = parts(&document);
+    assert_eq!(parts.last().unwrap().0, "Synthetic luminance");
+    assert_eq!(parts.last().unwrap().1, std::slice::from_ref(&sum));
+    let part = *document.parts().last().unwrap();
+    assert_eq!(part.blend, BlendMode::Luminance);
+    assert_eq!(part.opacity, super::recipe::LINE_LUMINANCE_OPACITY);
+    // The sum reads each line's last state, so a line's program records
+    // what the store bakes from it, and the sum has a program of its own.
+    assert!(super::flow::bakes_last_state(&document, "oiii"));
+    assert_eq!(crate::studio::input_program(&document, &sum).len(), 1);
+    assert!(crate::studio::input_program(&document, "ha")
+        .iter()
+        .all(|entry| entry["operation"] != op::LINE_SUM));
+
+    // A weight a person set stays when the recipe is chosen again.
+    let manual = serde_json::json!({ "weights": "manual", "ha": 0.6, "oiii": 0.4, "sii": 0.0 });
+    document.set_step_settings(made[0].0, manual.clone());
+    let inputs = document.channels();
+    assert!(document.use_recipe(recipe, &inputs));
+    assert_eq!(of_sum(&document, StageKind::Linear), made);
+    assert_eq!(of_sum(&document, StageKind::Stretch), stretches);
+    let (_, step) = document.step(made[0].0).unwrap();
+    assert!(matches!(&step.kind, StepKind::Operation { settings, .. } if *settings == manual));
+
+    // A recipe that does not show the sum takes the input away.
+    let plain = recipes_for(&inputs)
+        .into_iter()
+        .find(|recipe| recipe.name == "Narrowband")
+        .unwrap();
+    assert!(document.use_recipe(plain, &inputs));
+    assert!(!document.channels().contains(&sum));
+    assert!(of_sum(&document, StageKind::Linear).is_empty());
+    assert!(of_sum(&document, StageKind::Stretch).is_empty());
 }
