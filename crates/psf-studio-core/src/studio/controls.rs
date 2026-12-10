@@ -1070,9 +1070,8 @@ pub fn step_controls(operation: &str) -> StepControls {
         op::SHARPENING | op::NOISE_REDUCTION | op::STAR_REMOVAL | op::PROCESSING_TOOL => {
             NoControls(TOOL_SETTINGS)
         }
-        op::CHANNEL_STACK | op::FOLLOW_CHANNELS | op::RC_ASTRO_INPUT | op::OTHER => {
-            NoControls(NO_SETTINGS)
-        }
+        op::CHANNEL_STACK => Controls(channel_stack_controls()),
+        op::FOLLOW_CHANNELS | op::RC_ASTRO_INPUT | op::OTHER => NoControls(NO_SETTINGS),
         op::LINEAR_FIT => Controls(linear_fit_controls()),
         op::LINE_SUM => Controls(line_sum_controls()),
         _ => NoControls("PSF Studio has no controls for this step."),
@@ -1123,6 +1122,20 @@ fn linear_fit_controls() -> Vec<Control> {
 /// line's weight is measured or set by hand, and a weight for each line,
 /// shown while they are set by hand. A weight for a line the picture lacks
 /// is not read.
+/// The Channel stack step's control: what preparing the picture does
+/// with the stack's empty edges ([`crate::empty_edges`]).
+fn channel_stack_controls() -> Vec<Control> {
+    use super::{EMPTY_EDGES_KEPT, EMPTY_EDGES_KEY, EMPTY_EDGES_LEFT_OUT};
+    vec![Control::choice(
+        EMPTY_EDGES_KEY,
+        "Empty edges",
+        &[
+            (EMPTY_EDGES_LEFT_OUT, "Left out"),
+            (EMPTY_EDGES_KEPT, "Kept"),
+        ],
+    )]
+}
+
 fn line_sum_controls() -> Vec<Control> {
     use crate::line_sum::{LINES, MANUAL, MEASURED, WEIGHTS_KEY};
     let mut controls = vec![Control::choice(

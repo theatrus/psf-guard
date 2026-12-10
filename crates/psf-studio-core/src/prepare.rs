@@ -501,6 +501,13 @@ where
             .iter()
             .cloned()
             .collect::<BTreeMap<String, String>>(),
+        // The share of each stack that is empty edge, from 0 to 1, by
+        // input, for the stacks that have any ([`read_empty_edges`]).
+        "empty_edges": registered
+            .empty_edges
+            .iter()
+            .map(|(name, found)| (name.clone(), found.share()))
+            .collect::<BTreeMap<String, f64>>(),
     });
     let mut prepared_record = prepared_record;
     if continuum.is_none() {
@@ -692,6 +699,14 @@ where
             .collect(),
         steps,
         sums: line_sums(document, &roles),
+        keep_empty_edges: stacks
+            .iter()
+            .filter(|stack| {
+                role_name(stack.role)
+                    .is_ok_and(|name| crate::studio::keeps_empty_edges(document, &name))
+            })
+            .map(|stack| stack.role)
+            .collect(),
         progress,
         stopped,
         masks: step_masks(document),
@@ -832,6 +847,17 @@ where
     }
     for (role, words) in &prepared.continuum {
         report(&format!("  {} continuum: {words}", role.label()));
+    }
+    for (name, found) in &prepared.empty_edges {
+        // A stack that had no sample there already is read as before.
+        if found.zeros > 0 {
+            report(&format!(
+                "  {}: {} of the stack is empty edge, pixels at 0 where no frame reached; \
+                 left out",
+                document.input_label(name),
+                share_words(found.share())
+            ));
+        }
     }
     for (name, words) in &prepared.sums {
         report(&format!("  {}: {words}", document.input_label(name)));
@@ -1436,6 +1462,62 @@ pub fn read_line_sums(store: &Path) -> BTreeMap<String, String> {
         .unwrap_or_default()
 }
 
+/// The share of each stack that is empty edge, from 0 to 1, by input, as
+/// the run that prepared the store at `store` found them
+/// ([`crate::empty_edges`]): the stacks that have any. `None` when the
+/// store was prepared before empty edges were looked for.
+pub fn read_empty_edges(store: &Path) -> Option<BTreeMap<String, f64>> {
+    read_prepared_record(store)
+        .and_then(|record| record.get("empty_edges").cloned())
+        .and_then(|edges| serde_json::from_value(edges).ok())
+}
+
+/// Whether the store at `store` was prepared before empty edges were left
+/// out, from stacks whose edges are filled with 0: its record does not
+/// keep what was found ([`read_empty_edges`]), and one of its stacks has
+/// an empty edge of zeros ([`crate::empty_edges::find`]). Such a store
+/// read the zeros as dark sky, so it is worth preparing again. The stacks
+/// are read from the store at a quarter of their size, which is quick.
+pub fn zero_edges_were_read_as_sky(store: &Path) -> bool {
+    if read_empty_edges(store).is_some() {
+        return false;
+    }
+    let Ok(opened) = TileStore::open(store) else {
+        return false;
+    };
+    let Ok(level) = opened.level(2.min(opened.levels().saturating_sub(1))) else {
+        return false;
+    };
+    let shape = crate::studio::RegionReader::shape(&level);
+    let whole = crate::image_steps::Region {
+        x: 0,
+        y: 0,
+        width: shape.width,
+        height: shape.height,
+    };
+    let names = opened.channel_names().to_vec();
+    names
+        .iter()
+        .enumerate()
+        .filter(|(_, name)| name.is_stack())
+        .any(|(at, _)| {
+            level
+                .read_planes(whole, &[at])
+                .ok()
+                .and_then(|mut plane| {
+                    // A pixel without a sample was never read as sky, so
+                    // only zeros count here.
+                    for sample in &mut plane {
+                        if !sample.is_finite() {
+                            *sample = 1.0;
+                        }
+                    }
+                    LinearImage::new(shape.width, shape.height, 1, plane).ok()
+                })
+                .is_some_and(|image| crate::empty_edges::find(&image).is_some())
+        })
+}
+
 /// Whether `record`, as read from beside the store at `store`, is that
 /// store's record: its key is the store's, or it has none, as records had
 /// before they carried one.
@@ -1445,6 +1527,20 @@ pub fn record_is_of_store(record: &serde_json::Value, store: &Path) -> bool {
         Some(key) => TileStore::open(store)
             .ok()
             .is_some_and(|opened| key.as_str() == Some(opened.key())),
+    }
+}
+
+/// A share from 0 to 1 as a percentage in words: to one decimal under a
+/// tenth, whole above, and "under 0.1%" for a share that would round to
+/// none.
+pub fn share_words(share: f64) -> String {
+    let percent = share * 100.0;
+    if percent < 0.1 {
+        "under 0.1%".to_string()
+    } else if percent < 10.0 {
+        format!("{percent:.1}%")
+    } else {
+        format!("{percent:.0}%")
     }
 }
 
@@ -3617,6 +3713,12 @@ mod tests {
         nebula: f32,
         (clip, saturate): (Option<f32>, Option<f64>),
     ) -> PathBuf {
+        let pixels = line_field((stars, tint), nebula, clip);
+        write_field(folder, file, filter, &pixels, saturate)
+    }
+
+    /// The samples of the 512 x 384 stack [`write_line_field`] writes.
+    fn line_field((stars, tint): (f32, f32), nebula: f32, clip: Option<f32>) -> Vec<f32> {
         let (width, height) = (512, 384);
         let mut state = 11_u32;
         let mut noise = move || {
@@ -3653,12 +3755,25 @@ mod tests {
                 clip.map_or(value, |clip| value.min(clip))
             })
             .collect();
+        pixels
+    }
+
+    /// Writes 512 x 384 samples as a stack of `filter`, with the SATURATE
+    /// header `saturate` when given.
+    fn write_field(
+        folder: &Path,
+        file: &str,
+        filter: &str,
+        pixels: &[f32],
+        saturate: Option<f64>,
+    ) -> PathBuf {
+        let (width, height) = (512, 384);
         let path = folder.join(file);
         seiza_xisf::write_f32_image(
             &path,
             width,
             height,
-            seiza_fits::F32ImageData::Mono(&pixels),
+            seiza_fits::F32ImageData::Mono(pixels),
             &std::iter::once(WriteHeaderCard::new(
                 "FILTER",
                 HeaderValue::String(filter.into()),
@@ -3670,6 +3785,173 @@ mod tests {
         )
         .expect("the stack is written");
         path
+    }
+
+    /// A stack with zeros at its edges, as another program leaves where no
+    /// frame reached, is prepared with those pixels without a sample: the
+    /// automatic crop removes them, the run says how much it found, and
+    /// the record keeps the share. A person can have the stack read as it
+    /// is, which the store's keys follow.
+    #[test]
+    fn a_stack_s_empty_edges_are_left_out_unless_a_person_keeps_them() {
+        let folder = tempfile::tempdir().unwrap();
+        let (width, height) = (512, 384);
+        let mut hydrogen = line_field((0.25, 0.0), 0.2, None);
+        // A corner cut along a diagonal and a strip down the right side.
+        let empty = |x: usize, y: usize| x + y < 60 || x >= 480;
+        let mut cut = 0;
+        for y in 0..height {
+            for x in 0..width {
+                if empty(x, y) {
+                    hydrogen[y * width + x] = 0.0;
+                    cut += 1;
+                }
+            }
+        }
+        let ha = write_field(folder.path(), "Field_Ha.xisf", "Ha", &hydrogen, None);
+        let oiii = write_line_field(
+            folder.path(),
+            "Field_OIII.xisf",
+            "OIII",
+            (0.25, 0.0),
+            0.02,
+            (None, None),
+        );
+        let stacks: Vec<PrepareStack> = [&ha, &oiii]
+            .iter()
+            .map(|path| {
+                StackFile::new(channel_of_file(path).unwrap(), path)
+                    .unwrap()
+                    .stack()
+            })
+            .collect();
+        // A new picture, whose inputs start with a stretch the store bakes.
+        let mut document =
+            new_document("Field", &[StackColorRole::Ha, StackColorRole::Oiii]).unwrap();
+        let prepare = |document: &Document, output: &Path| -> Vec<String> {
+            let lines = Mutex::new(Vec::new());
+            prepare_store(Prepare {
+                stacks: &stacks,
+                document,
+                tools: None::<&NoTools>,
+                folder: &output.with_extension("sources"),
+                output,
+                calibrate: &|_| Calibration::NotAsked,
+                report: &|line| lines.lock().unwrap().push(line.to_string()),
+                progress: &|_, _, _| {},
+                stopped: &|| false,
+            })
+            .unwrap();
+            lines.into_inner().unwrap()
+        };
+        let plane = |store: &Path, name: &str| -> Vec<f32> {
+            let store = TileStore::open(store).unwrap();
+            let at = store
+                .channel_names()
+                .iter()
+                .position(|other| other == name)
+                .unwrap();
+            let whole = crate::image_steps::Region {
+                x: 0,
+                y: 0,
+                width,
+                height,
+            };
+            store.level(0).unwrap().read_planes(whole, &[at]).unwrap()
+        };
+        let crop = |store: &Path| -> [usize; 4] {
+            serde_json::from_value(read_prepared_record(store).unwrap()["crop"].clone()).unwrap()
+        };
+
+        let left_out = folder.path().join("left-out.pgtiles");
+        let lines = prepare(&document, &left_out);
+        let said = lines
+            .iter()
+            .find(|line| line.contains("is empty edge"))
+            .unwrap_or_else(|| panic!("no line about empty edges in {lines:#?}"));
+        assert!(said.contains("Ha:") && said.contains("left out"), "{said}");
+        let samples = plane(&left_out, "ha");
+        for y in 0..height {
+            for x in 0..width {
+                assert_eq!(samples[y * width + x].is_nan(), empty(x, y), "at {x}, {y}");
+            }
+        }
+        // The stretch baked into the store has no sample there either: a
+        // 0 would be drawn as black sky and measured as sky.
+        let stretched = plane(&left_out, "ha@stretched");
+        for y in 0..height {
+            for x in 0..width {
+                assert_eq!(
+                    stretched[y * width + x].is_nan(),
+                    empty(x, y),
+                    "at {x}, {y}"
+                );
+            }
+        }
+        // The automatic crop is the largest rectangle with a sample
+        // everywhere, so it has neither the corner nor the strip.
+        let [x, y, crop_width, crop_height] = crop(&left_out);
+        assert!(x + y >= 60, "{x}, {y}");
+        assert!(x + crop_width <= 480, "{x} + {crop_width}");
+        assert!(crop_width * crop_height > width * height / 2);
+        let found = read_empty_edges(&left_out).unwrap();
+        let share = cut as f64 / (width * height) as f64;
+        assert!((found["ha"] - share).abs() < 1e-9, "{found:?}");
+        assert!(!found.contains_key("oiii"));
+
+        // Kept: the stack is read as it is, and the keys say so.
+        assert!(!crate::studio::keeps_empty_edges(&document, "ha"));
+        assert!(document.keep_empty_edges("ha", true));
+        assert!(!document.keep_empty_edges("ha", true));
+        assert!(crate::studio::keeps_empty_edges(&document, "ha"));
+        assert!(!crate::studio::keeps_empty_edges(&document, "oiii"));
+        let kept = folder.path().join("kept.pgtiles");
+        let lines = prepare(&document, &kept);
+        assert!(
+            !lines.iter().any(|line| line.contains("is empty edge")),
+            "{lines:#?}"
+        );
+        let samples = plane(&kept, "ha");
+        assert_eq!(samples[4 * width + 4], 0.0);
+        assert_eq!(samples[200 * width + 500], 0.0);
+        let [x, _, crop_width, _] = crop(&kept);
+        assert!(x + crop_width > 480, "{x} + {crop_width}");
+        assert_eq!(read_empty_edges(&kept), Some(BTreeMap::new()));
+        assert_ne!(
+            TileStore::open(&kept).unwrap().key(),
+            TileStore::open(&left_out).unwrap().key()
+        );
+        let (before, after) = (
+            read_prepared_record(&left_out).unwrap(),
+            read_prepared_record(&kept).unwrap(),
+        );
+        assert_ne!(before["channel_keys"]["ha"], after["channel_keys"]["ha"]);
+
+        // A store from before empty edges were left out has the zeros and
+        // no record of what was found: it is worth preparing again. A
+        // store with a record is not, whatever it holds.
+        assert!(!zero_edges_were_read_as_sky(&kept));
+        assert!(!zero_edges_were_read_as_sky(&left_out));
+        let strip = |store: &Path| {
+            let path = prepared_record_path(store);
+            let mut record: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            record.as_object_mut().unwrap().remove("empty_edges");
+            std::fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
+        };
+        strip(&kept);
+        strip(&left_out);
+        assert!(zero_edges_were_read_as_sky(&kept));
+        assert!(!zero_edges_were_read_as_sky(&left_out));
+
+        // Left out again: the keys are those of the first store.
+        assert!(document.keep_empty_edges("ha", false));
+        let again = folder.path().join("again.pgtiles");
+        prepare(&document, &again);
+        assert_eq!(
+            read_prepared_record(&again).unwrap()["channel_keys"]["ha"],
+            before["channel_keys"]["ha"]
+        );
     }
 
     /// A picture with a Weighted sum step is prepared with the sum of its
@@ -4152,6 +4434,7 @@ mod tests {
                 .collect(),
             steps,
             sums: Vec::new(),
+            keep_empty_edges: Default::default(),
             progress: &|_, _, _| {},
             stopped: &|| false,
             masks: Default::default(),

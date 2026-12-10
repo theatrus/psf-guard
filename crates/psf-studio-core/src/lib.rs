@@ -44,6 +44,7 @@ pub mod calibration;
 pub mod catalog_install;
 pub mod channels;
 pub mod color;
+pub mod empty_edges;
 pub mod filter_sets;
 #[cfg(feature = "calibration")]
 pub mod gaia_spectra;

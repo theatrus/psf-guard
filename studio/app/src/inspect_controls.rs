@@ -404,7 +404,7 @@ impl Studio {
     /// [`crate::studio_model::shown_controls`] lists them for `context`.
     /// Each sets its one setting and keeps the rest. `key` begins the
     /// element ids, so two steps' menus stay apart.
-    fn choices_and_switches(
+    pub(super) fn choices_and_switches(
         &self,
         key: &'static str,
         operation: &'static str,

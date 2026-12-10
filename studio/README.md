@@ -306,6 +306,80 @@ A file the picture already has cannot be removed here. A picture whose
 stacks come from a PSF Guard server has no **Stack files** list: add the
 stack to the target's build in PSF Guard instead.
 
+## Leave out a stack's empty edges
+
+Some stacks have edges with no picture in them: around the panels of a
+mosaic, in the corners of a rotated field, or along a dithered edge. A
+stack PSF Guard or PSF Studio made records that those pixels have no
+sample. Many other programs fill them with 0.
+
+PSF Studio leaves a stack's empty edges out when it prepares the picture,
+whichever way the stack records them:
+
+- A step that measures the picture does not count them as dark sky. This
+  covers the stretches, background extraction, Linear fit and Weighted
+  sum.
+- The tools do not change them. A tool that needs a value at every pixel
+  is given the stack's sky level there, and the edge is empty again in the
+  tool's result.
+- The automatic crop removes them. A new picture starts as the largest
+  rectangle that every stack covers.
+
+Outside the automatic crop, the picture is drawn from the stacks that
+cover each pixel. A pixel that only some stacks cover gets the wrong
+color: in an SHO picture, for example, it is teal where the SII stack has
+no sample. You see this when you set the crop to **Whole** or drag the
+crop frame past the automatic crop. Keep the crop inside the area that
+every stack covers.
+
+PSF Studio finds zero-filled edges by itself. Pixels at exactly 0 count as
+an empty edge when they form a solid area that reaches the border of the
+stack. Sky that another program clipped to 0 is scattered among brighter
+pixels, so it stays in the picture. Zeros inside the picture stay too.
+
+### Check what PSF Studio found
+
+1. In the tree, open the input and select **Stack**, its bottom row.
+2. Read the line under **Empty edges**. It shows the share of the stack
+   that is empty edge, or that the stack has none.
+
+When PSF Studio prepares the picture, the run's report also lists each
+stack whose zeros it left out.
+
+### Keep a stack's zeros
+
+Choose **Kept** only when a stack has real pixels at 0 along its edge and
+PSF Studio left them out.
+
+1. Select the input's **Stack** row.
+2. Under **Empty edges**, choose **Kept**. PSF Studio then reads the stack
+   as it is.
+3. Run the tools, or wait for them if automatic runs are on. The change
+   takes effect when the picture is prepared again.
+
+Choose **Left out** to go back. Each stack has its own setting.
+
+### What is not found
+
+- An edge filled with a value other than 0, such as a pedestal or the
+  noise another program's gradient removal leaves there. Crop the picture
+  instead: see [Crop and rotate a picture](#crop-and-rotate-a-picture).
+- A solid area of zeros that does not reach the border of the stack.
+
+### Pictures prepared by an earlier version
+
+A picture prepared before this version read zero-filled edges as dark
+sky. When you open such a picture, PSF Studio looks at its stacks:
+
+- When a stack has an empty edge of zeros, PSF Studio marks the picture's
+  inputs as needing a run. Run the tools, or wait for them if automatic
+  runs are on, and the picture is prepared again with the edges left out.
+  Its stretches and its automatic crop can change, because they no longer
+  count the edges as sky.
+- When no stack has one, the picture stays as it is. Its **Stack** rows
+  show **Not looked for yet** under **Empty edges** until its tools next
+  run.
+
 ## Stack light frames into a picture
 
 PSF Studio can stack a target's light frames itself. You need no master
@@ -832,7 +906,10 @@ rows:
   controls list what PSF Studio knows about the file: the filter, the size
   in pixels, the frames and exposure when the stack records them, the
   file's path, and for a channel of a one-shot-color stack, the stack file
-  and its split mode. You cannot turn off, move or remove **Stack**.
+  and its split mode. Under **Empty edges** they show how much of the
+  stack has no picture in it, and whether PSF Studio leaves those pixels
+  out: see [Leave out a stack's empty edges](#leave-out-a-stacks-empty-edges).
+  You cannot turn off, move or remove **Stack**.
 
 The bottom row of a group under **Stars and lines** has the name of what
 the tool took out, such as **Stars from Ha** or **Line from OIII**.

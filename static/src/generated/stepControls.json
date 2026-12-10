@@ -323,7 +323,24 @@
       ]
     },
     "Channel stack": {
-      "no_controls": "The step has no settings. Turn it on or off."
+      "controls": [
+        {
+          "choices": [
+            {
+              "label": "Left out",
+              "value": "leave_out"
+            },
+            {
+              "label": "Kept",
+              "value": "keep"
+            }
+          ],
+          "id": "empty_edges",
+          "kind": "choice",
+          "label": "Empty edges",
+          "path": "empty_edges"
+        }
+      ]
     },
     "Color calibration": {
       "controls": [

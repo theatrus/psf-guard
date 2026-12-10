@@ -1979,15 +1979,35 @@ impl Studio {
                         }))
                     })
                     .collect();
+                // A stack's own step, whose setting says what happens to
+                // its empty edges (`set_step` changes it), and the share
+                // of the stack found empty when the store was prepared:
+                // null for none, and absent while it is not known.
+                let mut stack = json!({
+                    "row": Row::InputStack(channel.clone()),
+                    "name": self.document.input_stack_label(&channel),
+                });
+                if crate::studio_model::InputName::is_stack(channel.as_str())
+                    && let Some(step) = crate::studio_model::source_step(document, &channel)
+                {
+                    stack["step"] = json!(step.id);
+                    stack["empty_edges"] =
+                        if crate::studio_model::keeps_empty_edges(document, &channel) {
+                            crate::studio_model::EMPTY_EDGES_KEPT
+                        } else {
+                            crate::studio_model::EMPTY_EDGES_LEFT_OUT
+                        }
+                        .into();
+                    if let Some(found) = self.empty_edges_found(&channel) {
+                        stack["empty_edge_share"] = json!(found);
+                    }
+                }
                 json!({
                     // The input after its steps, as the layers receive it.
                     "row": Row::Input(channel.clone()),
                     // The input before any step: the bottom row of its
                     // group.
-                    "stack": {
-                        "row": Row::InputStack(channel.clone()),
-                        "name": self.document.input_stack_label(&channel),
-                    },
+                    "stack": stack,
                     "label": self.document.input_label(&channel),
                     "goes_to": self.goes_to(&channel),
                     "steps": steps,

@@ -328,44 +328,22 @@ pub fn input_program(document: &Document, channel: &str) -> Vec<Value> {
         .filter(|step| step.enabled && changes_input(step, channel))
         .collect();
     let baked = bakes_last_state(document, channel);
-    steps
-        .iter()
-        .enumerate()
-        .map(|(at, step)| {
-            let mut settings = match &step.kind {
-                StepKind::Operation { settings, .. } => settings.clone(),
-                StepKind::Heal { .. } => Value::Null,
-            };
-            // A strength in full is left out too: stores prepared before
-            // the strength was recorded made their planes at it, so they
-            // are not asked to run again for it.
-            if step.kind.name() == op::BACKGROUND
-                && at + 1 == steps.len()
-                && (!baked
-                    || settings["strength"]
-                        .as_f64()
-                        .is_none_or(|strength| strength >= 1.0))
-                && let Some(settings) = settings.as_object_mut()
-            {
-                settings.remove("strength");
-            }
-            let mut entry = serde_json::json!({
-                "step": step.id.to_string(),
-                "operation": step.kind.name(),
-                "band": step.band,
-                "settings": settings,
-            });
-            // A tool's or a deconvolution's painted mask changes what the
-            // step leaves, so the store records it; with none, the entry
-            // is as before masks were kept.
-            if let Some(super::MaskRecord::Painted(mask)) = &step.mask
-                && !mask.is_empty()
-                && (is_tool_step(step) || step.kind.name() == op::DECONVOLUTION)
-            {
-                entry["mask"] = serde_json::to_value(mask).unwrap_or_default();
-            }
-            entry
+    // A stack read with its empty edges kept gives other samples than one
+    // read without them, so the store records the choice. A stack read
+    // the usual way has no entry, as before the choice existed.
+    let kept = (channel.is_stack() && keeps_empty_edges(document, channel)).then(|| {
+        serde_json::json!({
+            "operation": op::CHANNEL_STACK,
+            "settings": "empty edges kept",
         })
+    });
+    kept.into_iter()
+        .chain(
+            steps
+                .iter()
+                .enumerate()
+                .map(|(at, step)| program_entry(step, at + 1 == steps.len(), baked)),
+        )
         // Whether the stars are kept linear for the Star stretch decides
         // how the store holds them, so turning the Star stretch on or off
         // asks for the store to be prepared again. Its amount is drawn
@@ -377,6 +355,45 @@ pub fn input_program(document: &Document, channel: &str) -> Vec<Value> {
             })
         }))
         .collect()
+}
+
+/// One step of an input's program, as [`input_program`] lists it. `last`
+/// says the step is the last that changes the input, and `baked` that the
+/// store bakes a plane from the input's last state.
+fn program_entry(step: &StepRecord, last: bool, baked: bool) -> Value {
+    let mut settings = match &step.kind {
+        StepKind::Operation { settings, .. } => settings.clone(),
+        StepKind::Heal { .. } => Value::Null,
+    };
+    // A strength in full is left out too: stores prepared before the
+    // strength was recorded made their planes at it, so they are not
+    // asked to run again for it.
+    if step.kind.name() == op::BACKGROUND
+        && last
+        && (!baked
+            || settings["strength"]
+                .as_f64()
+                .is_none_or(|strength| strength >= 1.0))
+        && let Some(settings) = settings.as_object_mut()
+    {
+        settings.remove("strength");
+    }
+    let mut entry = serde_json::json!({
+        "step": step.id.to_string(),
+        "operation": step.kind.name(),
+        "band": step.band,
+        "settings": settings,
+    });
+    // A tool's or a deconvolution's painted mask changes what the step
+    // leaves, so the store records it; with none, the entry is as before
+    // masks were kept.
+    if let Some(super::MaskRecord::Painted(mask)) = &step.mask
+        && !mask.is_empty()
+        && (is_tool_step(step) || step.kind.name() == op::DECONVOLUTION)
+    {
+        entry["mask"] = serde_json::to_value(mask).unwrap_or_default();
+    }
+    entry
 }
 
 /// Whether preparing a store makes a plane from `channel` in its last
@@ -752,6 +769,37 @@ pub fn fit_reference(band: &str, settings: &Value, channels: &[String]) -> Optio
         .map(|role| super::numbered(role, number))
         .find(|input| present.contains(input))
         .or_else(|| present.first().cloned())
+}
+
+/// The setting of an input's Channel stack step that says what preparing
+/// the picture does with the stack's empty edges
+/// ([`crate::empty_edges`]): [`EMPTY_EDGES_LEFT_OUT`], or
+/// [`EMPTY_EDGES_KEPT`]. A step without it leaves them out.
+pub const EMPTY_EDGES_KEY: &str = "empty_edges";
+/// The empty edges of the stack are given no sample, so no measurement
+/// reads them and the automatic crop removes them.
+pub const EMPTY_EDGES_LEFT_OUT: &str = "leave_out";
+/// The stack is read as it is: its zeros are pixels of the picture.
+pub const EMPTY_EDGES_KEPT: &str = "keep";
+
+/// The Channel stack step of the input `channel`, or of the input its
+/// stars or its line were taken from.
+pub fn source_step<'a>(document: &'a Document, channel: &str) -> Option<&'a StepRecord> {
+    let stack = channel.stack();
+    document
+        .stage(StageKind::Sources)
+        .steps
+        .iter()
+        .find(|step| step.kind.name() == op::CHANNEL_STACK && step.band.as_deref() == Some(stack))
+}
+
+/// Whether the stack of the input `channel` is read with its empty edges
+/// as they are ([`EMPTY_EDGES_KEPT`]), which a person chose for it.
+pub fn keeps_empty_edges(document: &Document, channel: &str) -> bool {
+    source_step(document, channel).is_some_and(|step| match &step.kind {
+        StepKind::Operation { settings, .. } => settings[EMPTY_EDGES_KEY] == EMPTY_EDGES_KEPT,
+        StepKind::Heal { .. } => false,
+    })
 }
 
 /// The line a sum of lines is named for and brought to the level of:
@@ -1263,6 +1311,32 @@ impl Document {
             settings["model"] = super::starting_stretch(super::starting_stretch_kind());
             self.set_step_settings(id, settings);
         }
+    }
+
+    /// Says whether the stack of the input `channel` is read with its
+    /// empty edges kept ([`EMPTY_EDGES_KEPT`]) or left out, which is how a
+    /// stack starts. It takes effect when the store is prepared again.
+    /// `false` when the picture has no such input, or nothing changed.
+    pub fn keep_empty_edges(&mut self, channel: &str, keep: bool) -> bool {
+        if keeps_empty_edges(self, channel) == keep {
+            return false;
+        }
+        let Some(step) = source_step(self, channel) else {
+            return false;
+        };
+        let id = step.id;
+        let mut settings = match &step.kind {
+            StepKind::Operation { settings, .. } if settings.is_object() => settings.clone(),
+            _ => serde_json::json!({}),
+        };
+        settings[EMPTY_EDGES_KEY] = if keep {
+            EMPTY_EDGES_KEPT
+        } else {
+            EMPTY_EDGES_LEFT_OUT
+        }
+        .into();
+        self.set_step_settings(id, settings);
+        true
     }
 
     /// Gives the picture a sum of the narrowband lines of set `number` of

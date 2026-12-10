@@ -117,6 +117,10 @@ pub struct RegisteredChannels {
     /// What each sum of lines was made from, in words, by the sum's name:
     /// the weight each line had, and whether the weights were measured.
     pub sums: Vec<(String, String)>,
+    /// The empty edges found in each stack that has them, by the input's
+    /// name ([`crate::empty_edges`]): pixels no measurement reads and the
+    /// automatic crop removes.
+    pub empty_edges: Vec<(String, crate::empty_edges::EmptyEdges)>,
 }
 
 /// One sum of a set's narrowband lines to make as an input of its own
@@ -344,6 +348,10 @@ pub struct LinearProgram<'a, R: LinearTools> {
     pub steps: Vec<LinearStep<R::Tool>>,
     /// The sums of lines to make once the steps have run.
     pub sums: Vec<LineSum>,
+    /// The stacks to read as they are, with the zeros at their edges kept
+    /// as pixels of the picture. Every other stack has its empty edges
+    /// left out ([`crate::empty_edges`]).
+    pub keep_empty_edges: BTreeSet<StackColorRole>,
     /// Hears the channel, the tool running on it, and how far the tool's
     /// chain has got, from 0 to 1.
     pub progress: &'a dyn Fn(&str, &str, f32),
@@ -2174,6 +2182,11 @@ impl RegisteredChannels {
                 self.sums.push((name, words));
             }
         }
+        for (name, found) in other.empty_edges {
+            if let Some(name) = renamed(&name) {
+                self.empty_edges.push((name, found));
+            }
+        }
         for (channel, stars) in other.saturated {
             if let Some(channel) = renamed(&channel) {
                 self.saturated.insert(channel, stars);
@@ -2244,11 +2257,33 @@ impl RegisteredChannels {
                 );
             }
         }
-        let frames = stacks
+        let mut frames = stacks
             .iter()
             .map(|(_, path)| open_mono(path))
             .collect::<Result<Vec<_>>>()?;
         let roles: Vec<StackColorRole> = stacks.iter().map(|(role, _)| *role).collect();
+        // A stack's empty edges are given no sample before anything reads
+        // it, so every step and measurement leaves them out as it leaves
+        // out the pixels registration does not reach. `zeroed` says which
+        // stacks had zeros there: the tools ran on those zeros before, so
+        // their kept results are not those of the stack as it is read now.
+        let mut found_edges: Vec<Option<crate::empty_edges::EmptyEdges>> = vec![None; frames.len()];
+        for ((frame, role), found) in frames.iter_mut().zip(&roles).zip(&mut found_edges) {
+            if program.is_some_and(|program| program.keep_empty_edges.contains(role)) {
+                continue;
+            }
+            *found = crate::empty_edges::leave_out(&mut frame.image);
+        }
+        let zeroed: Vec<bool> = found_edges
+            .iter()
+            .map(|found| found.is_some_and(|found| found.zeros > 0))
+            .collect();
+        // Whether a stack has pixels without a sample, its own or those
+        // just found: what is taken from the stack has none there either.
+        let holed: Vec<bool> = frames
+            .iter()
+            .map(|frame| frame.image.data.iter().any(|sample| sample.is_nan()))
+            .collect();
         // The stars given in files of their own, by channel, each the size
         // of its channel's stack.
         let mut star_files: Vec<Option<(LinearImage, &str)>> =
@@ -2282,15 +2317,25 @@ impl RegisteredChannels {
         }
         // A stack whose stars are in a file of their own is starless, and
         // registration matches stars: it is measured with its stars added
-        // back.
+        // back. A stack whose zeros at the edges were just left out is
+        // measured with them filled at its sky level, so registration
+        // still has a sample at every pixel that held one.
         let with_stars: Vec<Option<LinearImage>> = frames
             .iter()
             .zip(&star_files)
-            .map(|(frame, stars)| {
-                let (stars, _) = stars.as_ref()?;
+            .zip(&zeroed)
+            .map(|((frame, stars), zeroed)| {
+                if stars.is_none() && !zeroed {
+                    return None;
+                }
                 let mut image = frame.image.clone();
-                for (sample, star) in image.data.iter_mut().zip(&stars.data) {
-                    *sample += *star;
+                if *zeroed {
+                    crate::empty_edges::fill(&mut image);
+                }
+                if let Some((stars, _)) = stars {
+                    for (sample, star) in image.data.iter_mut().zip(&stars.data) {
+                        *sample += *star;
+                    }
                 }
                 Some(image)
             })
@@ -2397,7 +2442,7 @@ impl RegisteredChannels {
         // Places one channel's image, in the channel's own frame, on the
         // reference grid. An image of another size than the channel's stack
         // is refused: the registration is the stack's.
-        let place = |channel: usize, image: LinearImage| -> Result<Vec<f32>> {
+        let place = |channel: usize, mut image: LinearImage| -> Result<Vec<f32>> {
             let stack = &frames[channel].image;
             if (image.width, image.height, image.channels) != (stack.width, stack.height, 1) {
                 bail!(
@@ -2410,6 +2455,12 @@ impl RegisteredChannels {
                     stack.width,
                     stack.height
                 );
+            }
+            // What is taken from a stack, such as its stars or a tool's
+            // result kept from an earlier run, has the stack's empty
+            // edges.
+            if holed[channel] {
+                crate::empty_edges::copy_onto(stack, &mut image);
             }
             match &registrations[channel] {
                 None => Ok(image.data),
@@ -2456,11 +2507,19 @@ impl RegisteredChannels {
         let tracks: Vec<Track<R::Tool>> = frames
             .iter()
             .zip(&roles)
-            .map(|(frame, role)| {
+            .zip(&zeroed)
+            .map(|((frame, role), zeroed)| {
                 let revision = program
                     .and_then(|program| program.sources.get(role))
                     .map_or("", |(_, revision)| revision.as_str());
-                Track::new(frame.image.clone(), revision)
+                // The tools' results are kept by the stack's revision.
+                // Those of a stack read with zeros at its edges are not
+                // those of the stack read without them.
+                if *zeroed {
+                    Track::new(frame.image.clone(), &format!("{revision}:empty-edges"))
+                } else {
+                    Track::new(frame.image.clone(), revision)
+                }
             })
             .collect();
         let mut states: BTreeMap<String, Vec<ChannelState>> = BTreeMap::new();
@@ -2530,6 +2589,11 @@ impl RegisteredChannels {
             tools: tool_runs,
             continuum: Vec::new(),
             sums: Vec::new(),
+            empty_edges: channel_names
+                .iter()
+                .zip(&found_edges)
+                .filter_map(|(name, found)| Some((name.clone(), (*found)?)))
+                .collect(),
             saturated: BTreeMap::new(),
             states,
             starless,
@@ -3457,6 +3521,7 @@ impl RegisteredChannels {
             tools: Vec::new(),
             continuum: Vec::new(),
             sums: Vec::new(),
+            empty_edges: Vec::new(),
             saturated: BTreeMap::new(),
             states: BTreeMap::new(),
             starless: BTreeMap::new(),
@@ -3800,6 +3865,7 @@ mod tests {
             tools: Vec::new(),
             continuum: Vec::new(),
             sums: Vec::new(),
+            empty_edges: Vec::new(),
             saturated: BTreeMap::new(),
             states: BTreeMap::new(),
             starless: BTreeMap::new(),

@@ -539,8 +539,21 @@ impl DisplayStretch {
                 .apply_f32_image(&current, shape)
                 .map_err(|error| error.to_string())?;
         }
+        keep_coverage(&image.data, &mut current);
         LinearImage::new(image.width, image.height, image.channels, current)
             .map_err(|error| error.to_string())
+    }
+}
+
+/// Gives `stretched` no sample wherever `linear`, the samples it was
+/// stretched from, has none. Seiza's stretches write 0 for a sample that
+/// is not finite, which a picture would then draw as black sky and every
+/// later measurement would count as sky.
+fn keep_coverage(linear: &[f32], stretched: &mut [f32]) {
+    for (sample, from) in stretched.iter_mut().zip(linear) {
+        if !from.is_finite() {
+            *sample = f32::NAN;
+        }
     }
 }
 
@@ -549,7 +562,8 @@ impl DisplayStretch {
 /// resolved. A chain with the layered stretch needs this: that stretch
 /// blurs the image, so it cannot be resolved from samples. `image` has one
 /// channel, or three that are stretched together. Its samples are physical
-/// values, as a stack holds them.
+/// values, as a stack holds them. A sample `image` lacks is lacking in the
+/// result too.
 pub fn stretch_for_display(
     image: &LinearImage,
     stages: &[StackStretchRequest],
@@ -572,9 +586,10 @@ pub fn stretch_for_display(
         seiza_stretch::StretchStack::new(stages.iter().map(StackStretchRequest::config).collect())
             .map_err(|error| error.to_string())?;
     let shape = seiza_stretch::ImageShape::new(image.width, image.height, image.channels);
-    let output = stack
+    let mut output = stack
         .apply_f32_image(&unit, shape)
         .map_err(|error| error.to_string())?;
+    keep_coverage(&image.data, &mut output.data);
     let stretched = LinearImage::new(image.width, image.height, image.channels, output.data)
         .map_err(|error| error.to_string())?;
     Ok((

@@ -214,8 +214,8 @@ impl Studio {
 
     /// The bottom row of an input's group: the input before any step, and
     /// what is known of its file. The row has no switch and cannot be moved
-    /// or removed, so there is nothing here to change.
-    pub(super) fn inspect_input_stack(&self, channel: &str, _cx: &mut Context<Self>) -> AnyElement {
+    /// or removed. A stack's row says what happens to its empty edges.
+    pub(super) fn inspect_input_stack(&self, channel: &str, cx: &mut Context<Self>) -> AnyElement {
         let label = self.document.input_label(channel);
         let (title, what) = if let Some(input) = channel.stars_of() {
             (
@@ -249,7 +249,7 @@ impl Studio {
         } else {
             (
                 format!("{label} stack"),
-                "The channel stack as it was made, before any step. Every step of this input starts from it, so this row has no switch and cannot be moved or removed.".to_string(),
+                "The channel stack as it was made, before any step. Every step of this input starts from it, so you cannot turn it off, move it or remove it.".to_string(),
             )
         };
         // The stars and the line of an input come from that input's file.
@@ -275,7 +275,45 @@ impl Studio {
                     "This picture's folder does not list the stack's file: a picture opened from a server reads the server's stacks.",
                 ))
             })
+            .children(channel.is_stack().then(|| self.empty_edges_block(channel, cx)))
             .into_any_element()
+    }
+
+    /// For an input's stack: how much of it is empty edge, and whether
+    /// preparing the picture leaves those pixels out or keeps them.
+    fn empty_edges_block(&self, channel: &str, cx: &mut Context<Self>) -> gpui::Div {
+        let kept = crate::studio_model::keeps_empty_edges(&self.document, channel);
+        let waits = self.inputs_to_run().iter().any(|input| input == channel);
+        let found = match (self.empty_edges_found(channel), kept, waits) {
+            (_, _, true) => "PSF Studio reads the stack again when the tools next run.".to_string(),
+            (_, true, false) => "The stack is read as it is.".to_string(),
+            (Some(Some(share)), false, false) => format!(
+                "{} of this stack is empty edge. Those pixels are left out.",
+                psf_studio_core::prepare::share_words(share)
+            ),
+            (Some(None), false, false) => "This stack has no empty edges.".to_string(),
+            (None, false, false) => {
+                "Not looked for yet. PSF Studio looks when the tools next run.".to_string()
+            }
+        };
+        let mut block = column().child(Self::heading("Empty edges"));
+        if let Some(step) = crate::studio_model::source_step(&self.document, channel)
+            && let StepKind::Operation { settings, .. } = &step.kind
+        {
+            block = block.child(self.choices_and_switches(
+                "channel-stack",
+                flow_operations::CHANNEL_STACK,
+                step.id,
+                settings,
+                self.document.control_context(step.id),
+                cx,
+            ));
+        }
+        block
+            .child(div().text_xs().child(found))
+            .children(Self::help(
+                "Some stacks have edges with no picture in them: where the frames did not overlap, around a mosaic panel, or in the corners of a rotated field. Many programs fill those edges with 0. PSF Studio finds them when it prepares the picture and leaves them out. They do not count as dark sky when a step measures the picture, the tools do not work on them, and the automatic crop removes them. Choose Kept only if this stack has real pixels at 0 along its edge. A change takes effect when the tools next run.",
+            ))
     }
 
     /// For an input as stacked: its Deconvolution step, or a button that

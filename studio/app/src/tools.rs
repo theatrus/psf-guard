@@ -172,6 +172,11 @@ pub(super) struct Tools {
     /// run that prepared the store reported it: each line's weight and
     /// what was measured of it.
     line_sums: std::collections::BTreeMap<String, String>,
+    /// The share of each stack that is empty edge, by input, as the store
+    /// the canvas draws was prepared: the stacks that have any. `None`
+    /// when the store was prepared before empty edges were looked for,
+    /// and while there is no store.
+    empty_edges: Option<std::collections::BTreeMap<String, f64>>,
     /// Whether Run tools was asked for while a run was under way: one more
     /// run starts with the document as it is then, once the store the run
     /// prepared is open.
@@ -224,6 +229,7 @@ impl Tools {
             saved: String::new(),
             prepared: None,
             line_sums: Default::default(),
+            empty_edges: None,
             queued: false,
             late_after: false,
             derive_failed: Vec::new(),
@@ -408,11 +414,12 @@ impl Studio {
         // steps, and is not read; the store's own record of the steps it
         // was prepared with is, with continuum subtraction as it is now.
         let recorded = |record: serde_json::Value| (record["format"] == 2).then_some(record);
-        let in_camera_colors = ran.is_none()
+        let just_ran = ran.is_some();
+        let in_camera_colors = !just_ran
             && store
                 .as_deref()
                 .is_some_and(|store| self.in_camera_colors(store));
-        let mut prepared = ran
+        let prepared = ran
             .or_else(|| {
                 store
                     .as_deref()
@@ -428,6 +435,18 @@ impl Studio {
                 Some(serde_json::Value::Object(program))
             })
             .unwrap_or(now);
+        // A store prepared before empty edges were left out read a
+        // stack's zero-filled edges as dark sky. Its stacks are marked as
+        // changed, so the picture is prepared again; the tools' results
+        // are kept where the stack has no such edge.
+        let mut prepared = match store.as_deref() {
+            Some(store)
+                if !just_ran && psf_studio_core::prepare::zero_edges_were_read_as_sky(store) =>
+            {
+                marked_as_read_with_edges(prepared, &self.document.channels())
+            }
+            _ => prepared,
+        };
         if in_camera_colors {
             // No document asks for this, so Run tools lists red, green and
             // blue until the store is prepared again.
@@ -441,6 +460,20 @@ impl Studio {
             .as_deref()
             .map(psf_studio_core::prepare::read_line_sums)
             .unwrap_or_default();
+        self.tools.empty_edges = store
+            .as_deref()
+            .and_then(psf_studio_core::prepare::read_empty_edges);
+    }
+
+    /// The share of the stack of the input `channel` that is empty edge,
+    /// from 0 to 1, as the store was prepared: `Some(None)` for a stack
+    /// with none, and `None` when the store was prepared before empty
+    /// edges were looked for or there is no store.
+    pub(super) fn empty_edges_found(&self, channel: &str) -> Option<Option<f64>> {
+        self.tools
+            .empty_edges
+            .as_ref()
+            .map(|found| found.get(channel).copied())
     }
 
     /// How the sum of lines `sum` was made when the store was prepared:
@@ -2912,6 +2945,31 @@ fn plan_derived(state: &DerivedState) -> DerivedPlan {
     plan
 }
 
+/// `prepared`, a record of the steps a store was prepared with, with each
+/// of `channels` that is a stack marked as read with its empty edges as
+/// sky, so it compares as changed with the document
+/// ([`changed_inputs`]).
+fn marked_as_read_with_edges(
+    mut prepared: serde_json::Value,
+    channels: &[String],
+) -> serde_json::Value {
+    let mark = serde_json::json!({
+        "operation": flow_operations::CHANNEL_STACK,
+        "settings": "read before empty edges were left out",
+    });
+    for channel in channels.iter().filter(|channel| channel.is_stack()) {
+        let mut program = match prepared.get(channel) {
+            Some(serde_json::Value::Array(program)) => program.clone(),
+            _ => Vec::new(),
+        };
+        if program.first() != Some(&mark) {
+            program.insert(0, mark.clone());
+        }
+        prepared[channel] = serde_json::Value::Array(program);
+    }
+    prepared
+}
+
 /// The entry of a store's record of its steps that holds what color
 /// calibration was asked to do ([`crate::studio_model::calibration_settings`]).
 const CALIBRATION_KEY: &str = "calibration";
@@ -3476,6 +3534,27 @@ mod tests {
             ..state
         };
         assert!(plan_derived(&from_file).start.is_empty());
+    }
+
+    /// A store prepared before empty edges were left out is marked so
+    /// each stack compares as changed, once, and nothing else does.
+    #[test]
+    fn a_store_read_with_its_edges_as_sky_asks_for_a_run() {
+        let channels = names(&["ha", "oiii", "ha@stars"]);
+        let step = serde_json::json!({"operation": "Star removal", "settings": {}});
+        let prepared = serde_json::json!({
+            "format": 2, "ha": [step], "oiii": [], "ha@stars": [], "continuum": null,
+        });
+        let marked = marked_as_read_with_edges(prepared.clone(), &channels);
+        assert_eq!(
+            changed_inputs(&marked, &prepared, &channels),
+            names(&["ha", "oiii"])
+        );
+        // The steps the store ran stay after the mark, and marking twice
+        // adds nothing.
+        assert_eq!(marked["ha"][1], step);
+        assert_eq!(marked["ha@stars"], serde_json::json!([]));
+        assert_eq!(marked_as_read_with_edges(marked.clone(), &channels), marked);
     }
 
     #[test]

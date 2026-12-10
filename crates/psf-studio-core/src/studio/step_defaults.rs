@@ -264,7 +264,7 @@ pub const STEP_OPERATIONS: [Operation; 34] = [
     },
     Operation {
         name: op::CHANNEL_STACK,
-        source: Source::NoSettings,
+        source: Source::Table,
         drawing: Drawing::NotDrawn("it is the source of an input, which the store holds"),
     },
     Operation {
@@ -622,6 +622,8 @@ fn fill_for(operation: &str, settings: &Value) -> Value {
             .map(written)
             .unwrap_or_else(|_| written(EmissionProcessing::default())),
         op::NARROWBAND if settings[BALANCE].is_object() => json!({ BALANCE: starting_balance() }),
+        // A stack's empty edges are left out until a person keeps them.
+        op::CHANNEL_STACK => json!({ super::EMPTY_EDGES_KEY: super::EMPTY_EDGES_LEFT_OUT }),
         // Measured weights, and the weights a person starts from.
         op::LINE_SUM => {
             let mut fill = json!({ crate::line_sum::WEIGHTS_KEY: crate::line_sum::MEASURED });

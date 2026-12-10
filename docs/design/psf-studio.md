@@ -8435,6 +8435,102 @@ person can change.
 - Whether a recipe should add a Glow step, and at what values. It is a
   picture step a person adds today.
 
+## Empty edges of a stack (2026-12-10)
+
+A stack does not always fill its frame. A mosaic has ragged sides, a
+rotated field has empty corners, and a dithered stack has a rim few
+frames reached. PSF Guard and PSF Studio record such a pixel as having
+no sample (`NaN`). Many other programs write 0 there, and PSF Studio
+used to read those zeros as dark sky: the stretches, the background fit,
+the Linear fit and the weights measured them, the tools worked on them,
+and the automatic crop kept them.
+
+### Built
+
+- **Finding them** (`empty_edges::find` in `psf-studio-core`). A pixel is
+  blank when it is 0 or not finite. An empty edge is a solid area of
+  blank pixels, at least 64 of them with every neighbor blank, that
+  reaches the border of the stack, with the blank rim beside it. Whole
+  blank rows and columns at the border count, so a border one pixel wide
+  is found, and so does any straight run of blank pixels from the border
+  through the area found, so a wedge is followed to its thin end. Sky
+  that a program clipped to 0 is scattered, has no solid area and stays.
+  A stack that would be all edge is left alone.
+- **Leaving them out** (`RegisteredChannels::prepare_on`). Each stack's
+  empty edges are set to `NaN` as the stack is opened. Every later step
+  already skips a pixel without a sample: the measurements, the tools,
+  which are given the stack's median there and lose the pixel again in
+  their result, registration, and Seiza's inscribed crop. A stack whose
+  zeros were changed is registered from a copy filled with its median,
+  and its kept tool results get a different revision, so a result made
+  from the zero-edged read is not reused. A stars file and a kept tool
+  result take the stack's missing pixels when they are placed.
+- **A stretch baked into the store** (`color::stretch_for_display`,
+  `DisplayStretch::apply`). Seiza's stretches write 0 for a sample that
+  is not finite. The `@stretched` planes now have no sample where the
+  linear plane has none, so a later measurement of them does not count
+  the edge as sky either.
+- **The choice.** The Sources stage's **Channel stack** step has one
+  setting, `empty_edges`: `leave_out`, which a stack starts with, or
+  `keep`. A kept stack adds an entry at the head
+  of its input's program (`input_program`), so the store's key, the
+  input's key and the app's comparison of what needs a run all follow
+  it. The default adds nothing: a store prepared before the choice
+  existed still matches its document.
+- **What was found.** The prepared record keeps `empty_edges`, the share
+  of each stack that is empty edge, for the stacks that have any. The
+  Stack row of an input shows it. The run's report lists a stack only
+  when zeros were changed.
+- **Stores prepared earlier.** A record without `empty_edges` is from
+  before this change. When such a store has a stack with an empty edge
+  of zeros, read from the store at a quarter of its size
+  (`prepare::zero_edges_were_read_as_sky`), the app marks its stacks as
+  changed and the picture is prepared again.
+
+### Checked on a real mosaic
+
+A six-panel narrowband mosaic from PSF Guard, about 11,400 × 7,800
+pixels, has no sample on 3.4% to 3.8% of each stack. Copies with those
+pixels written as 0 were opened beside the originals.
+
+| | Automatic crop (x, y, width, height) | Of the object above 0.8 |
+|---|---|---|
+| Originals | 271, 343, 11102, 7263 | 7.2% |
+| Zero-filled, edges left out | 271, 343, 11102, 7263 | 7.2% |
+| Zero-filled, edges kept | 37, 68, 11396, 7682 | 9.5% |
+
+With the edges left out, the zero-filled copies give the picture the
+originals give. With them kept, the crop takes in the black edges and
+the stretches come out brighter, because the zeros pull the measured
+sky down.
+
+### Limits
+
+- An edge filled with a value other than 0 is not found: a pedestal, or
+  the noise that another program's gradient removal leaves there.
+- A solid area of zeros that does not reach the border stays.
+- **A pixel only some stacks cover is still drawn.** The canvas and the
+  export read a missing sample as 0 (`StoreSource::read`, and the tiles
+  the canvas draws), so outside the automatic crop a partly covered
+  pixel is drawn from the stacks that have it, in the wrong color: teal
+  where an SHO picture lacks SII. Seiza's CPU render has the stricter
+  rule, no pixel where any input the picture reads lacks a sample, and
+  Studio does not use it. Two things hold a change back. A stack with a
+  smaller field, such as hydrogen added to a wider color picture, would
+  turn the picture black outside its field. And Seiza's GPU compositor
+  has no coverage of its own, so the canvas would need one from the
+  host. Open question: draw such a pixel black when the missing input
+  is one of a color's channels, and keep it when the input is added
+  light.
+
+### Proposed, not built
+
+An **area of interest**: a rectangle or a polygon set in Picture setup
+that every step works within, for a stack whose bad edge is not at 0 and
+for a field a person wants to narrow before the tools run. Today the
+crop is applied after every step, so a step still measures what the
+crop removes.
+
 ## Status and gaps (2026-12-06)
 
 Every item of the 2026-11-27 list is built. This list replaces it as the

@@ -742,6 +742,57 @@ fn a_linear_fit_fits_to_the_input_chosen_or_to_the_group_s_usual_one() {
     assert_eq!(reference("ha", json!({}), &lines), None);
 }
 
+/// A stack's empty edges are left out unless a person keeps them. The
+/// choice is a setting of the stack's own step, and an input's program
+/// lists it only when the edges are kept, so a store prepared before the
+/// choice existed still matches its document.
+#[test]
+fn keeping_a_stack_s_empty_edges_is_part_of_its_program() {
+    let mut document = document_from_color_setup(
+        "Field",
+        &json!({ "preset": "sho" }),
+        &["ha", "oiii", "sii", "ha.2"],
+    )
+    .unwrap();
+    assert!(!keeps_empty_edges(&document, "ha"));
+    let before = input_program(&document, "ha");
+    assert!(before
+        .iter()
+        .all(|entry| entry["operation"] != op::CHANNEL_STACK));
+
+    // Nothing changes when the stack is already read that way, or the
+    // picture has no such input.
+    assert!(!document.keep_empty_edges("ha", false));
+    assert!(!document.keep_empty_edges("red", true));
+
+    assert!(document.keep_empty_edges("ha", true));
+    assert!(keeps_empty_edges(&document, "ha"));
+    let kept = input_program(&document, "ha");
+    assert_eq!(
+        kept[0],
+        json!({ "operation": op::CHANNEL_STACK, "settings": "empty edges kept" })
+    );
+    assert_eq!(kept[1..], before[..]);
+    // Each stack has its own setting: another line and hydrogen's second
+    // stack are read as before.
+    assert!(!keeps_empty_edges(&document, "oiii"));
+    assert!(!keeps_empty_edges(&document, "ha.2"));
+    // The stars taken from the stack follow its setting, and their own
+    // program does not list it: the stack's program already does.
+    assert!(keeps_empty_edges(&document, &stars_channel("ha")));
+    assert!(input_program(&document, &stars_channel("ha"))
+        .iter()
+        .all(|entry| entry["operation"] != op::CHANNEL_STACK));
+
+    // The choice is a setting of the stack's own step.
+    let StepKind::Operation { settings, .. } = &source_step(&document, "ha").unwrap().kind else {
+        panic!("a stack's step is an operation");
+    };
+    assert_eq!(settings[EMPTY_EDGES_KEY], EMPTY_EDGES_KEPT);
+    assert!(document.keep_empty_edges("ha", false));
+    assert_eq!(input_program(&document, "ha"), before);
+}
+
 /// A sum of lines is named for hydrogen of its set of stacks, and adds
 /// the lines of that set alone. It needs hydrogen and one line more.
 #[test]

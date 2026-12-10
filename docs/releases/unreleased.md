@@ -172,6 +172,16 @@
   luminance stack. Hydrogen sets most of the brightness and the palette
   sets the color. See
   [Use hydrogen as luminance in a narrowband picture](../../studio/README.md#use-hydrogen-as-luminance-in-a-narrowband-picture).
+- PSF Studio leaves out a stack's empty edges: the pixels at 0 around a
+  mosaic, in the corners of a rotated field or along a dithered edge
+  that other programs write where no frame reached. They no longer count
+  as dark sky when a stretch, a background extraction, Linear fit or
+  Weighted sum measures the picture, the tools leave them alone, and
+  the automatic crop removes them. Select an input's **Stack** row to
+  read how much PSF Studio found, and choose **Kept** under **Empty
+  edges** if a stack has real pixels at 0 along its edge. A picture you
+  prepared earlier from such a stack is marked as needing a run when you
+  open it.
 - PSF Studio can make a synthetic luminance for a narrowband picture.
   The new recipes **Narrowband with a synthetic luminance** and
   **Narrowband with a synthetic luminance and RGB stars** add an input

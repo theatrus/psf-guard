@@ -448,6 +448,23 @@ pub(crate) fn rows_of(document: &Document, notes: &HashMap<Uuid, String>) -> Vec
                     },
                     None,
                 ),
+                // What happens to a stack's empty edges changes how the
+                // picture is prepared from its stacks.
+                Row::InputStack(channel)
+                    if crate::studio::InputName::is_stack(channel.as_str()) =>
+                {
+                    (
+                        None,
+                        RowEdit {
+                            in_studio: vec![
+                            "Whether the stack's empty edges are left out is chosen in PSF Studio."
+                                .to_string(),
+                        ],
+                            ..RowEdit::default()
+                        },
+                        None,
+                    )
+                }
                 Row::InputStack(_) => (None, RowEdit::default(), None),
             };
             Some(TreeRowAnswer {
