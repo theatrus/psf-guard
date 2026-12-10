@@ -37,6 +37,7 @@ pub(super) fn calibrate(
             picture,
             &super::settings::photometry_source(),
             &super::settings::spectra_source(),
+            psf_studio_scene::canvas::DOCUMENT_COLORS,
         ),
         Err(why) => Calibration::Skipped { why },
     }

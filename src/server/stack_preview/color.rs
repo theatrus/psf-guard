@@ -5196,6 +5196,7 @@ fn calibrate_registered_channels(
         catalog.catalogs(),
         settings,
         clipped,
+        color_calibration::PREVIEW_SPACE,
     );
     images.insert(StackColorRole::Red, red);
     images.insert(StackColorRole::Green, green);
@@ -5455,7 +5456,12 @@ fn calibrate_and_stretch_composition(
             None
         }
     });
-    let options = settings.options_for_rgb(&wcs, image.width, image.height, &catalog.spectra);
+    let options = settings.options_for_rgb(
+        &wcs,
+        (image.width, image.height),
+        &catalog.spectra,
+        color_calibration::PREVIEW_SPACE,
+    );
     let Some(stack) = stack else {
         let mut image = image;
         let outcome = seiza_compose::calibrate_color_image(&mut image, Some(&wcs), gaia, &options);
@@ -10609,6 +10615,7 @@ mod tests {
             compose_version: super::SEIZA_COMPOSE_OUTPUT_VERSION.into(),
             sensor: None,
             gaia_spectra: None,
+            space: None,
             catalog: Some(crate::astrometry::AstrometryCatalogFileSignature {
                 name: "gaia_photometry".into(),
                 path: "/catalogs/stars-gaia-photometry.bin".into(),

@@ -85,10 +85,28 @@ pub enum Calibration {
         /// The narrowband lines' calibration, when a person asked for it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         lines: Option<LineCalibration>,
+        /// The space red, green and blue are carried into after the gains,
+        /// when the calibration went through the filters' and sensor's
+        /// curves.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        into: Option<IntoSpace>,
+        /// Why red, green and blue stay in the camera's channels although
+        /// the calibration found a matrix for them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        camera_channels: Option<String>,
     },
     /// The narrowband lines alone were calibrated: the picture has no red,
     /// green and blue, or they could not be.
     Lines(LineCalibration),
+}
+
+/// The space a calibration carries red, green and blue into from the
+/// camera's channels, and the matrix that does it, by rows: Seiza fits it
+/// from the filters' and sensor's curves to the standard observer.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct IntoSpace {
+    pub space: seiza_compose::space::WorkingSpace,
+    pub matrix: [[f32; 3]; 3],
 }
 
 /// The narrowband lines' calibration: the multiplier of each line's
@@ -688,6 +706,8 @@ where
             stars,
             with_spectra,
             lines,
+            into,
+            camera_channels,
             ..
         } => {
             report(&format!(
@@ -700,6 +720,17 @@ where
                     String::new()
                 }
             ));
+            if let Some(into) = into {
+                report(&format!(
+                    "  Red, green and blue converted from the camera's colors to {}",
+                    into.space
+                ));
+            }
+            if let Some(why) = camera_channels {
+                report(&format!(
+                    "  Red, green and blue kept in the camera's colors: {why}"
+                ));
+            }
             if let Some(lines) = lines {
                 report(&line_words(lines));
             }
@@ -717,6 +748,17 @@ where
             StackColorRole::Green,
             &[StackColorRole::Red, StackColorRole::Blue],
         );
+    }
+    // Into the picture's primaries once the sky is level, so the sky's
+    // color does not pass through the matrix.
+    if let Calibration::Done {
+        into: Some(into), ..
+    } = calibration
+        && let Err(why) = prepared.carry_rgb_into(into.matrix, into.space)
+    {
+        report(&format!(
+            "  Red, green and blue kept in the camera's colors: {why}"
+        ));
     }
     let calibrated = matches!(calibration, Calibration::Done { .. });
     // The stars of red, green and blue under a Star stretch stay linear:
@@ -5187,6 +5229,8 @@ mod tests {
                 stars: 24,
                 with_spectra: 0,
                 lines: None,
+                into: None,
+                camera_channels: None,
             }
         };
         let output = folder.path().join("picture.pgtiles");
@@ -5260,6 +5304,8 @@ mod tests {
                 stars: 12,
                 with_spectra: 0,
                 lines: None,
+                into: None,
+                camera_channels: None,
             }
         })
         .unwrap();

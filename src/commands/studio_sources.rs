@@ -446,6 +446,7 @@ fn calibrate_colors(
         document,
         &GaiaSource::Standard,
         &GaiaSource::Standard,
+        psf_studio_scene::canvas::DOCUMENT_COLORS,
     )
 }
 

@@ -24,7 +24,9 @@ pub const WORKING_SPACE: WorkingSpace = WorkingSpace::Rec2020;
 
 /// The space a document's colors are in: Display P3, what Apple's
 /// wide-gamut displays show, so any hue a layer is given is one the screen
-/// can show.
+/// can show. Color calibration through filters' curves carries red, green
+/// and blue into it, so a red layer of Display P3's red shows the camera's
+/// red as the eye would see it.
 pub const DOCUMENT_COLORS: WorkingSpace = WorkingSpace::DisplayP3;
 
 /// A document color in the working space. A layer's color multiplies its

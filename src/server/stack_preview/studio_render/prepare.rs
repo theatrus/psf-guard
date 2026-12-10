@@ -866,7 +866,13 @@ fn write_store(
             output: &plan.store,
             calibrate: &|prepared| {
                 psf_studio_core::calibration::calibrate_colors(
-                    prepared, &first, &folder, &plan.runs, &gaia, &gaia,
+                    prepared,
+                    &first,
+                    &folder,
+                    &plan.runs,
+                    &gaia,
+                    &gaia,
+                    psf_studio_scene::canvas::DOCUMENT_COLORS,
                 )
             },
             report: &|line| tell(line.trim(), None),

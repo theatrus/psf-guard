@@ -22,9 +22,10 @@
 
 use crate::channels::RegisteredChannels;
 use crate::color::{interleave, StackColorRole};
-use crate::prepare::{write_atomically, Calibration, LineCalibration, SOURCES_FILE};
+use crate::prepare::{write_atomically, Calibration, IntoSpace, LineCalibration, SOURCES_FILE};
 use crate::studio::{flow_operations, Document, StageKind, StepKind};
 use seiza::catalog::PhotometryCatalog;
+use seiza_compose::space::WorkingSpace;
 use seiza_compose::{ColorCalibrationOptions, GaiaColors, SOLAR_BP_RP};
 use seiza_stacking::{AffineTransform, LinearImage, ReferenceRegion};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -468,19 +469,20 @@ impl StackColorCalibration {
     /// [`Self::options_for`] for a `width` × `height` image solved by
     /// `wcs`: with the Gaia XP spectra of its field from the spectra
     /// catalog under `spectra`, when the calibration predicts through
-    /// curves.
+    /// curves, and carrying the image into `space` ([`in_space`]).
     pub fn options_for_image(
         &self,
         roles: [StackColorRole; 3],
         wcs: &seiza::Wcs,
-        width: usize,
-        height: usize,
+        (width, height): (usize, usize),
         spectra: &GaiaSource,
+        space: WorkingSpace,
     ) -> ColorCalibrationOptions {
         let mut options = self.options_for(roles);
         if options.spectral.is_some() {
             options.star_spectra = crate::gaia_spectra::spectra_for(spectra, wcs, width, height);
         }
+        in_space(&mut options, space);
         options
     }
 
@@ -488,9 +490,9 @@ impl StackColorCalibration {
     pub fn options_for_rgb(
         &self,
         wcs: &seiza::Wcs,
-        width: usize,
-        height: usize,
+        size: (usize, usize),
         spectra: &GaiaSource,
+        space: WorkingSpace,
     ) -> ColorCalibrationOptions {
         self.options_for_image(
             [
@@ -499,9 +501,9 @@ impl StackColorCalibration {
                 StackColorRole::Blue,
             ],
             wcs,
-            width,
-            height,
+            size,
             spectra,
+            space,
         )
     }
 
@@ -532,6 +534,7 @@ impl StackColorCalibration {
                     SpectralWhite::Star
                 },
                 stars: Default::default(),
+                space: None,
             }),
             _ => None,
         };
@@ -541,6 +544,20 @@ impl StackColorCalibration {
             spectral,
             ..ColorCalibrationOptions::default()
         }
+    }
+}
+
+/// Makes a calibration through red, green and blue filters' curves carry
+/// the image from the camera's channels into `space`, the primaries the
+/// calibrated channels are shown in: Seiza fits a matrix from the camera's
+/// curves to the standard observer and applies it after the gains. A
+/// calibration without curves has no matrix and leaves the channels as the
+/// camera saw them, as does one of narrowband lines, which are false color.
+pub fn in_space(options: &mut ColorCalibrationOptions, space: WorkingSpace) {
+    if let Some(model) = &mut options.spectral
+        && model.white == seiza_compose::spectral::SpectralWhite::Star
+    {
+        model.space = Some(space);
     }
 }
 
@@ -660,6 +677,15 @@ pub struct StackColorCalibrationReport {
     /// rather than black bodies.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub stars_with_spectra: usize,
+    /// The space the calibrated channels were carried into from the
+    /// camera's, through the filters' and sensor's curves ([`in_space`]).
+    /// `None` leaves them as the camera saw them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space: Option<WorkingSpace>,
+    /// What carried them there, by rows, after the gains: from the
+    /// camera's channels to linear light in [`Self::space`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matrix: Option<[[f32; 3]; 3]>,
 }
 
 fn is_zero(count: &usize) -> bool {
@@ -699,6 +725,8 @@ impl From<seiza_compose::ColorCalibrationOutcome> for StackColorCalibrationOutco
                     measured_before_star_removal: false,
                     without_curves: None,
                     stars_with_spectra: calibration.stars_with_spectra,
+                    space: calibration.space,
+                    matrix: calibration.matrix,
                 })
             }
             seiza_compose::ColorCalibrationOutcome::Skipped(skip) => {
@@ -755,14 +783,17 @@ pub struct GaiaCatalogs<'a> {
 }
 
 /// Calibrate the registered red, green and blue channels in place against
-/// `catalogs`, through `wcs`, the solution of their shared grid. Seiza
-/// leaves the channels as they were when it cannot calibrate.
+/// `catalogs`, through `wcs`, the solution of their shared grid. A
+/// calibration through filters' curves also carries them into `space`, the
+/// primaries the picture they make is in ([`in_space`]). Seiza leaves the
+/// channels as they were when it cannot calibrate.
 pub fn calibrate_channels(
     channels: [&mut LinearImage; 3],
     wcs: &seiza::Wcs,
     catalogs: GaiaCatalogs<'_>,
     settings: &StackColorCalibration,
     clipped: Option<&LinearImage>,
+    space: WorkingSpace,
 ) -> StackColorCalibrationOutcome {
     calibrate_roles(
         channels,
@@ -775,11 +806,13 @@ pub fn calibrate_channels(
         catalogs,
         settings,
         clipped,
+        space,
     )
 }
 
 /// [`calibrate_channels`] for three registered channels of `roles`, such
-/// as SII, H-alpha and OIII, the middle one keeping its scale.
+/// as SII, H-alpha and OIII, the middle one keeping its scale. Narrowband
+/// lines are false color and are never carried into `space`.
 pub fn calibrate_roles(
     channels: [&mut LinearImage; 3],
     roles: [StackColorRole; 3],
@@ -787,6 +820,7 @@ pub fn calibrate_roles(
     catalogs: GaiaCatalogs<'_>,
     settings: &StackColorCalibration,
     clipped: Option<&LinearImage>,
+    space: WorkingSpace,
 ) -> StackColorCalibrationOutcome {
     let [red, green, blue] = channels;
     let mut rgb = match interleave(red, green, blue) {
@@ -798,7 +832,8 @@ pub fn calibrate_roles(
             );
         }
     };
-    let options = settings.options_for_image(roles, wcs, rgb.width, rgb.height, catalogs.spectra);
+    let options =
+        settings.options_for_image(roles, wcs, (rgb.width, rgb.height), catalogs.spectra, space);
     let outcome = seiza_compose::calibrate_color_image(
         &mut rgb,
         Some(wcs),
@@ -906,7 +941,9 @@ pub struct ColorGains {
     /// What the calibration did, with its evidence, or why it did not run.
     pub outcome: StackColorCalibrationOutcome,
     /// The multipliers of red, green and blue that calibrate them, when
-    /// the calibration ran. Green's is 1.
+    /// the calibration ran. Green's is 1. A calibration that carries the
+    /// channels into a space applies its matrix after them: the outcome's
+    /// [`StackColorCalibrationReport::matrix`].
     pub gains: Option<[f32; 3]>,
 }
 
@@ -919,13 +956,15 @@ pub struct ColorGains {
 /// channels are measured as given and not changed, so a caller applies the
 /// gains to every state of a channel it holds: as stacked, after its
 /// tools, its stars, and with its background corrected. The channels
-/// measured must still have their stars.
+/// measured must still have their stars. A calibration through filters'
+/// curves also gives the matrix that carries the channels into `space`.
 pub fn measure_color_gains(
     channels: [&LinearImage; 3],
     reference: &seiza::Wcs,
     layout: &SkyLayout,
     catalogs: GaiaCatalogs<'_>,
     settings: &StackColorCalibration,
+    space: WorkingSpace,
 ) -> ColorGains {
     measure_role_gains(
         channels,
@@ -938,6 +977,7 @@ pub fn measure_color_gains(
         layout,
         catalogs,
         settings,
+        space,
     )
 }
 
@@ -950,6 +990,7 @@ pub fn measure_role_gains(
     layout: &SkyLayout,
     catalogs: GaiaCatalogs<'_>,
     settings: &StackColorCalibration,
+    space: WorkingSpace,
 ) -> ColorGains {
     let skipped = |detail: String| ColorGains {
         outcome: StackColorCalibrationOutcome::skipped(
@@ -979,35 +1020,21 @@ pub fn measure_role_gains(
         catalogs,
         &settings,
         None,
+        space,
     );
-    let gains = outcome.is_calibrated().then(|| {
-        let ratio = |before: &LinearImage, after: &LinearImage| -> f32 {
-            let (mut was, mut is) = (0.0f64, 0.0f64);
-            for (a, b) in before.data.iter().zip(&after.data) {
-                if a.is_finite() && b.is_finite() {
-                    was += f64::from(*a);
-                    is += f64::from(*b);
-                }
-            }
-            if was.abs() > f64::EPSILON {
-                (is / was) as f32
+    // The gains Seiza applied, with no sky offsets; green is the anchor,
+    // whatever common scale Seiza gave them.
+    let gains = match &outcome {
+        StackColorCalibrationOutcome::Calibrated(report) => {
+            let green = if report.gains[1].abs() > f32::EPSILON {
+                report.gains[1]
             } else {
                 1.0
-            }
-        };
-        let measured = [
-            ratio(channels[0], &red),
-            ratio(channels[1], &green),
-            ratio(channels[2], &blue),
-        ];
-        // Green is the anchor, whatever common scale Seiza applied.
-        let green = if measured[1].abs() > f32::EPSILON {
-            measured[1]
-        } else {
-            1.0
-        };
-        measured.map(|gain| gain / green)
-    });
+            };
+            Some(report.gains.map(|gain| gain / green))
+        }
+        StackColorCalibrationOutcome::Skipped(_) => None,
+    };
     ColorGains { outcome, gains }
 }
 
@@ -1297,6 +1324,11 @@ pub fn catalog_files(source: &GaiaSource) -> Vec<CatalogFile> {
 /// that keeps its plate solve. A picture that cannot be calibrated is left
 /// as it is, with the reason: a mosaic, a first stack with no kept solve,
 /// or a computer without the Gaia photometry catalog.
+///
+/// A calibration through red, green and blue filters' curves also gives
+/// the matrix that carries the channels into `space`, the primaries the
+/// picture's red, green and blue layers are colored in. Preparing applies
+/// it once the sky is levelled ([`RegisteredChannels::carry_rgb_into`]).
 pub fn calibrate_colors(
     prepared: &mut RegisteredChannels,
     first: &FirstStack,
@@ -1304,6 +1336,7 @@ pub fn calibrate_colors(
     document: &Document,
     gaia: &GaiaSource,
     spectra: &GaiaSource,
+    space: WorkingSpace,
 ) -> Calibration {
     const RGB: [StackColorRole; 3] = [
         StackColorRole::Red,
@@ -1387,10 +1420,15 @@ pub fn calibrate_colors(
                 spectra,
             },
             &settings,
+            space,
         );
         match (measured.outcome, measured.gains) {
             (StackColorCalibrationOutcome::Calibrated(report), Some(gains)) => {
-                Ok((gains, report.stars_used, report.stars_with_spectra))
+                let into = report
+                    .space
+                    .zip(report.matrix)
+                    .map(|(space, matrix)| IntoSpace { space, matrix });
+                Ok((gains, report.stars_used, report.stars_with_spectra, into))
             }
             (StackColorCalibrationOutcome::Skipped(skip), _) => Err(skip.detail),
             (StackColorCalibrationOutcome::Calibrated(_), None) => {
@@ -1409,7 +1447,7 @@ pub fn calibrate_colors(
         (roles, measured)
     });
     let line_calibration = match &lines {
-        Some((roles, Ok((gains, stars, _)))) => {
+        Some((roles, Ok((gains, stars, _, _)))) => {
             let mut applied = Vec::new();
             for (role, gain) in roles.iter().zip(gains) {
                 // OIII measured twice is scaled once.
@@ -1426,16 +1464,24 @@ pub fn calibrate_colors(
         _ => None,
     };
     match rgb {
-        Some(Ok((gains, stars, with_spectra))) => {
+        Some(Ok((gains, stars, with_spectra, into))) => {
             for (role, gain) in RGB.into_iter().zip(gains) {
                 prepared.scale_channel(role, gain);
             }
+            // The matrix mixes the three channels, so every state of one
+            // needs the same state of the others.
+            let (into, camera_channels) = match into.map(|_| prepared.rgb_states_match()) {
+                Some(Err(why)) => (None, Some(why)),
+                _ => (into, None),
+            };
             Calibration::Done {
                 neutral_sky: settings.neutralize_background,
                 gains,
                 stars,
                 with_spectra,
                 lines: line_calibration,
+                into,
+                camera_channels,
             }
         }
         rgb => match (line_calibration, lines) {
@@ -1667,6 +1713,28 @@ mod tests {
         assert_eq!(lines.white, SpectralWhite::EqualLineFlux);
         assert_eq!(lines.passbands[1].line_nm, Some(656.28));
         lines.validate().unwrap();
+
+        // Red, green and blue through curves are carried into the space
+        // the picture is in; narrowband lines are false color and never
+        // are, and a calibration without curves has nothing to carry.
+        let into = |settings: &StackColorCalibration, roles| {
+            let mut options = settings.options_for(roles);
+            in_space(&mut options, WorkingSpace::DisplayP3);
+            options.spectral.and_then(|model| model.space)
+        };
+        let rgb_roles = [
+            StackColorRole::Red,
+            StackColorRole::Green,
+            StackColorRole::Blue,
+        ];
+        assert_eq!(into(&chroma, rgb_roles), Some(WorkingSpace::DisplayP3));
+        let line_roles = [
+            StackColorRole::Sii,
+            StackColorRole::Ha,
+            StackColorRole::Oiii,
+        ];
+        assert_eq!(into(&chroma, line_roles), None);
+        assert_eq!(into(&plain, rgb_roles), None);
 
         // Narrowband needs the filters.
         let unfiltered = StackColorCalibration {
@@ -2016,6 +2084,7 @@ mod tests {
             &document,
             &nowhere,
             &nowhere,
+            WorkingSpace::DisplayP3,
         ));
         assert!(said.contains("no sky layout"), "{said}");
         let said = why(calibrate_colors(
@@ -2025,6 +2094,7 @@ mod tests {
             &document,
             &nowhere,
             &nowhere,
+            WorkingSpace::DisplayP3,
         ));
         assert!(said.contains("no plate solve"), "{said}");
         let said = why(calibrate_colors(
@@ -2034,6 +2104,7 @@ mod tests {
             &document,
             &nowhere,
             &nowhere,
+            WorkingSpace::DisplayP3,
         ));
         assert!(said.contains("no plate solve"), "{said}");
         // When a try to solve this build of the stack failed, the reason
@@ -2054,6 +2125,7 @@ mod tests {
             &document,
             &nowhere,
             &nowhere,
+            WorkingSpace::DisplayP3,
         ));
         assert_eq!(
             said,
@@ -2073,6 +2145,7 @@ mod tests {
             &document,
             &nowhere,
             &nowhere,
+            WorkingSpace::DisplayP3,
         ));
         assert!(
             said.contains("mosaic's stack has no plate solve of its own"),
@@ -2090,6 +2163,7 @@ mod tests {
             &document,
             &nowhere,
             &nowhere,
+            WorkingSpace::DisplayP3,
         ));
         assert!(said.contains(GAIA_PHOTOMETRY_FILE), "{said}");
         // A solve of the stack is the stack's solution as it is; one of
@@ -2126,6 +2200,7 @@ mod tests {
             &document,
             &nowhere,
             &nowhere,
+            WorkingSpace::DisplayP3,
         ));
         assert!(said.contains(GAIA_PHOTOMETRY_FILE), "{said}");
         assert!(said.contains("no-catalogs"), "{said}");
@@ -2148,7 +2223,8 @@ mod tests {
                 folder.path(),
                 &off,
                 &nowhere,
-                &nowhere
+                &nowhere,
+                WorkingSpace::DisplayP3,
             ),
             Calibration::NotAsked
         ));
@@ -2161,7 +2237,8 @@ mod tests {
                 folder.path(),
                 &document,
                 &nowhere,
-                &nowhere
+                &nowhere,
+                WorkingSpace::DisplayP3,
             ),
             Calibration::NotAsked
         ));
@@ -2181,6 +2258,7 @@ mod tests {
             &odd,
             &nowhere,
             &nowhere,
+            WorkingSpace::DisplayP3,
         ));
         assert!(said.contains("settings"), "{said}");
     }

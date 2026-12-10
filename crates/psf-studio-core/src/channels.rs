@@ -16,7 +16,7 @@ use crate::studio::{stars_channel, step_channel, RegionReader, StudioError};
 use anyhow::{anyhow, bail, Context, Result};
 use seiza_background::BackgroundFit;
 use seiza_stacking::{GpuOptions, LinearImage};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// How one channel was placed on the reference channel's grid.
@@ -2830,6 +2830,91 @@ impl RegisteredChannels {
         }
     }
 
+    /// Each state of red as a suffix of its planes' names, such as `@stars`,
+    /// with the planes of red, green and blue that hold it. Fails, naming
+    /// the state, when one channel has a state the others lack: a step that
+    /// ran on some of the three.
+    fn rgb_states(&self) -> Result<Vec<[usize; 3]>, String> {
+        let names = [
+            StackColorRole::Red,
+            StackColorRole::Green,
+            StackColorRole::Blue,
+        ]
+        .map(|role| role_name(role).unwrap_or_default());
+        let suffixes = |channel: &str| -> BTreeSet<String> {
+            self.names
+                .iter()
+                .filter_map(|plane| plane.strip_prefix(channel))
+                .filter(|suffix| suffix.is_empty() || suffix.starts_with('@'))
+                .map(str::to_string)
+                .collect()
+        };
+        let red = suffixes(&names[0]);
+        if red.is_empty() {
+            return Err("the picture has no red".into());
+        }
+        for channel in &names[1..] {
+            if let Some(odd) = suffixes(channel).symmetric_difference(&red).next() {
+                return Err(format!(
+                    "a step changed some of red, green and blue but not all three ({})",
+                    if odd.is_empty() {
+                        "as stacked"
+                    } else {
+                        odd.as_str()
+                    }
+                ));
+            }
+        }
+        Ok(red
+            .iter()
+            .map(|suffix| {
+                names.each_ref().map(|channel| {
+                    let plane = format!("{channel}{suffix}");
+                    self.names
+                        .iter()
+                        .position(|other| *other == plane)
+                        .expect("every channel has the suffix")
+                })
+            })
+            .collect())
+    }
+
+    /// Whether every state of red, green and blue has the same state of
+    /// the other two, as [`Self::carry_rgb_into`] needs. The error says
+    /// which state is missing.
+    pub fn rgb_states_match(&self) -> Result<(), String> {
+        self.rgb_states().map(|_| ())
+    }
+
+    /// Carries red, green and blue from the camera's channels into
+    /// `space` through `matrix`, by rows, in every state: what a color
+    /// calibration through the filters' curves does after its gains
+    /// ([`seiza_compose::apply_color_matrix`]). A color outside the space
+    /// loses saturation and keeps its brightness. Changes nothing and says
+    /// why when the states of the three do not match.
+    pub fn carry_rgb_into(
+        &mut self,
+        matrix: [[f32; 3]; 3],
+        space: seiza_compose::space::WorkingSpace,
+    ) -> Result<(), String> {
+        for [red, green, blue] in self.rgb_states()? {
+            let mut rgb: Vec<f32> = self.planes[red]
+                .iter()
+                .zip(&self.planes[green])
+                .zip(&self.planes[blue])
+                .flat_map(|((r, g), b)| [*r, *g, *b])
+                .collect();
+            seiza_compose::apply_color_matrix(&mut rgb, matrix, space)
+                .map_err(|error| error.to_string())?;
+            for (channel, plane) in [red, green, blue].into_iter().enumerate() {
+                for (sample, pixel) in self.planes[plane].iter_mut().zip(rgb.as_chunks::<3>().0) {
+                    *sample = pixel[channel];
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// For the channel `name`, the gain Linear fits gave each of its planes
     /// that holds the channel after a fit: the product of the fits that ran
     /// by then. A plane from before every fit is not listed.
@@ -3207,9 +3292,9 @@ impl RegionReader for RegisteredChannels {
     }
 }
 
-#[cfg(all(test, feature = "calibration"))]
+#[cfg(test)]
 impl RegisteredChannels {
-    /// Channels of one level each, as stacked, for the calibration tests.
+    /// Channels of one level each, as stacked, for the tests.
     pub(crate) fn flat_for_tests(
         width: usize,
         height: usize,
@@ -3245,6 +3330,48 @@ impl RegisteredChannels {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn red_green_and_blue_are_carried_into_a_space_in_every_state() {
+        use seiza_compose::space::WorkingSpace;
+        use StackColorRole::{Blue, Green, Red};
+        let mut channels =
+            RegisteredChannels::flat_for_tests(4, 2, &[(Red, 0.2), (Green, 0.4), (Blue, 0.6)]);
+        // A second red stack is a channel of its own, which the matrix
+        // leaves alone.
+        assert!(channels.add_plane("red.2", vec![0.9; 8]));
+        for (name, value) in [
+            ("red@stars", 0.1),
+            ("green@stars", 0.3),
+            ("blue@stars", 0.5),
+        ] {
+            assert!(channels.add_plane(name, vec![value; 8]));
+        }
+        // Red and green trade places: every row sums to 1, as a fitted
+        // matrix's does, so gray stays gray.
+        let swap = [[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]];
+        channels.carry_rgb_into(swap, WorkingSpace::Srgb).unwrap();
+        let all = |name: &str| channels.plane(name).unwrap().data;
+        assert!(all("red").iter().all(|value| *value == 0.4));
+        assert!(all("green").iter().all(|value| *value == 0.2));
+        assert!(all("blue").iter().all(|value| *value == 0.6));
+        assert!(all("red@stars").iter().all(|value| *value == 0.3));
+        assert!(all("green@stars").iter().all(|value| *value == 0.1));
+        assert!(all("red.2").iter().all(|value| *value == 0.9));
+
+        // A step that changed red alone leaves no green and blue to mix
+        // its state with: nothing changes, and the reason names the state.
+        assert!(channels.add_plane("red@tools", vec![0.7; 8]));
+        let why = channels.rgb_states_match().unwrap_err();
+        assert!(why.contains("@tools"), "{why}");
+        assert_eq!(channels.carry_rgb_into(swap, WorkingSpace::Srgb), Err(why));
+        assert!(channels
+            .plane("red")
+            .unwrap()
+            .data
+            .iter()
+            .all(|value| *value == 0.4));
+    }
 
     /// A field of stars `offset` pixels across and down from where the
     /// first field has them, with a little noise, and a comet's coma at
