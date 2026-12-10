@@ -21,6 +21,7 @@ use super::document::{
 };
 use super::flow::{flow_operations, stars_channel};
 use super::palette::{band_layer, default_palette, Palette, PALETTES};
+use super::step_target::{InHand, StepTarget};
 
 /// The narrowband inputs PSF Guard knows, with the hue each gets when it is
 /// added to a color picture.
@@ -127,56 +128,89 @@ fn narrowband(inputs: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// The steps a recipe changes, besides the layers it makes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecipeSteps {
+    /// None: every step stays as it is.
+    Kept,
+    /// The first Stretch step of luminance, red, green and blue becomes
+    /// Masked at [`MASKED_RECIPE_BACKGROUND`], and a Curves layer goes on
+    /// top of the picture.
+    MaskedWithCurves,
+}
+
 /// A set of parts to start a picture from.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Recipe {
     pub name: &'static str,
-    /// What the recipe makes, in a sentence.
+    /// What the recipe makes, in plain words.
     pub help: &'static str,
     /// The parts, bottom first.
     pub parts: &'static [PartKind],
+    /// The steps the recipe changes.
+    pub steps: RecipeSteps,
 }
 
-pub const RECIPES: [Recipe; 8] = [
+/// The Background a Masked stretch gets from a recipe that puts a Curves
+/// layer over the picture. A new Curves layer darkens the tones under mid
+/// gray, and takes a sky of 0.2 to about 0.15, where the other kinds of
+/// stretch start the sky.
+pub const MASKED_RECIPE_BACKGROUND: f64 = 0.2;
+
+pub const RECIPES: [Recipe; 9] = [
     Recipe {
         name: "Narrowband",
-        help: "The narrowband inputs through a palette.",
+        help: "A nebula from your narrowband filters, colored by a palette such as SHO.",
         parts: &[PartKind::Nebula],
+        steps: RecipeSteps::Kept,
     },
     Recipe {
         name: "Narrowband with RGB stars",
-        help: "A narrowband nebula with the stars of red, green and blue over it.",
+        help: "A narrowband nebula, with stars in their true colors from red, green and blue.",
         parts: &[PartKind::Nebula, PartKind::ColorStars],
+        steps: RecipeSteps::Kept,
     },
     Recipe {
         name: "Narrowband with its own stars",
-        help: "A narrowband nebula with the stars the tools removed added back.",
+        help: "A narrowband nebula. Its stars are taken out and put back on top, so you can adjust them separately.",
         parts: &[PartKind::Nebula, PartKind::Stars],
+        steps: RecipeSteps::Kept,
     },
     Recipe {
         name: "RGB",
-        help: "Red, green and blue.",
+        help: "A color picture from red, green and blue.",
         parts: &[PartKind::Color],
+        steps: RecipeSteps::Kept,
     },
     Recipe {
         name: "RGB with RGB stars",
-        help: "Red, green and blue without their stars, and the stars over them with a stretch of their own.",
+        help: "A color picture with its stars on their own layers, so you can stretch the stars and the rest separately.",
         parts: &[PartKind::Color, PartKind::ColorStars],
+        steps: RecipeSteps::Kept,
     },
     Recipe {
         name: "LRGB",
-        help: "Red, green and blue, with lightness from the luminance input.",
+        help: "A color picture that takes its brightness and detail from luminance.",
         parts: &[PartKind::Color, PartKind::Luminance],
+        steps: RecipeSteps::Kept,
+    },
+    Recipe {
+        name: "LRGB with a Masked stretch",
+        help: "LRGB that keeps the most star color. Bright stars and cores are held below white, so they keep color and detail. A Curves layer adds contrast.",
+        parts: &[PartKind::Color, PartKind::Luminance],
+        steps: RecipeSteps::MaskedWithCurves,
     },
     Recipe {
         name: "RGB with emission lines",
-        help: "Red, green and blue, with narrowband inputs added in their hues.",
+        help: "A color picture with narrowband added on top, each filter in its own color.",
         parts: &[PartKind::Color, PartKind::Lines],
+        steps: RecipeSteps::Kept,
     },
     Recipe {
         name: "LRGB with emission lines",
-        help: "LRGB with narrowband inputs added in their hues.",
+        help: "LRGB with narrowband added on top, each filter in its own color.",
         parts: &[PartKind::Color, PartKind::Lines, PartKind::Luminance],
+        steps: RecipeSteps::Kept,
     },
 ];
 
@@ -185,14 +219,26 @@ pub const RECIPES: [Recipe; 8] = [
 /// its own.
 pub const COMET_RECIPE: Recipe = Recipe {
     name: "Comet over its stars",
-    help: "Red, green and blue stacked on the comet, without their stars, with the stars of the stacks made on the stars over them.",
+    help: "The comet from the stacks that follow it, with sharp stars on top from the stacks that follow the stars.",
     parts: &[PartKind::Comet, PartKind::ColorStars],
+    steps: RecipeSteps::Kept,
 };
 
 impl Recipe {
     /// Whether the document's inputs can fill every part.
     pub fn fits(&self, inputs: &[String]) -> bool {
         self.parts.iter().all(|part| part.fits(inputs))
+    }
+
+    /// What choosing the recipe changes besides the layers, as a sentence
+    /// for the person choosing it. `None` when it changes no step.
+    pub fn step_changes(&self) -> Option<&'static str> {
+        match self.steps {
+            RecipeSteps::Kept => None,
+            RecipeSteps::MaskedWithCurves => Some(
+                "It also changes the first Stretch step of luminance, red, green and blue to Masked, and adds a Curves layer on top.",
+            ),
+        }
     }
 }
 
@@ -610,7 +656,59 @@ impl Document {
             made += members + 1;
         }
         debug_assert_eq!(self.layers().len(), kept + made);
+        if recipe.steps == RecipeSteps::MaskedWithCurves {
+            self.use_masked_stretches();
+        }
         true
+    }
+
+    /// Makes the first Stretch step of luminance, red, green and blue a
+    /// Masked stretch at [`MASKED_RECIPE_BACKGROUND`], and puts a Curves
+    /// layer on top of the picture.
+    ///
+    /// A first stretch that is Masked already keeps its settings, an input
+    /// with no Stretch step gets none, and a picture that has a Curves
+    /// layer in no group gets no second one. So choosing the recipe twice
+    /// changes nothing the second time.
+    fn use_masked_stretches(&mut self) {
+        let mut masked = super::starting_stretch("masked");
+        masked["target_background"] = serde_json::json!(MASKED_RECIPE_BACKGROUND);
+        for band in std::iter::once(LUMINANCE).chain(COLOR) {
+            let first = self
+                .stage(StageKind::Stretch)
+                .steps
+                .iter()
+                .find(|step| {
+                    step.kind.name() == flow_operations::STRETCH
+                        && step.band.as_deref() == Some(band)
+                })
+                .and_then(|step| match &step.kind {
+                    StepKind::Operation { settings, .. } => Some((step.id, settings.clone())),
+                    _ => None,
+                });
+            if let Some((id, mut settings)) = first
+                && settings["model"]["type"] != "masked"
+            {
+                settings["model"] = masked.clone();
+                self.set_step_settings(id, settings);
+            }
+        }
+        let curves = super::step_operations::CURVES;
+        let has_curves = self.layers().iter().any(|layer| {
+            layer.group.is_none()
+                && matches!(&layer.source, LayerSource::Adjust { step } if step.kind.name() == curves)
+        });
+        if !has_curves {
+            let step = StepRecord::new(StepKind::Operation {
+                operation: curves.to_string(),
+                accepts: crate::image_steps::Accepts::Display,
+                settings: super::starting_settings(curves),
+            });
+            // On top of every layer, where it adds contrast to the whole
+            // picture. A document that refuses the layer keeps the
+            // stretches, and the person adds the contrast.
+            let _ = self.add_step(&StepTarget::Beneath(None), step, &InHand::default());
+        }
     }
 }
 

@@ -7112,10 +7112,11 @@ This section records what was decided on 2026-12-09 and what each part
 needs from Seiza and from Studio. The masked stretch is built: Seiza's
 kind and the **Masked** kind of Stretch step, which on red, green and
 blue calibrated together follows their luminance; see
-[In Studio](#in-studio) and [On color](#on-color). No recipe starts an
-input as Masked; see
-[Under a luminance layer](#under-a-luminance-layer). The other parts are
-not built.
+[In Studio](#in-studio) and [On color](#on-color). One recipe, **LRGB
+with a Masked stretch**, starts luminance, red, green and blue as Masked
+under a Curves layer; see
+[The LRGB with a Masked stretch recipe](#the-lrgb-with-a-masked-stretch-recipe).
+The other parts are not built.
 
 ### Decided
 
@@ -7239,8 +7240,11 @@ ranges are too fine for a slider.
   `PreparedCurve`, which reads the curve's table for a tile's worth of
   samples and keeps the newest tables, so a picture drawn tile by tile
   builds its table once.
-- **No recipe starts an input as Masked.** Color inputs under a
-  luminance layer were tried as Masked and kept less star color than
+- **One recipe starts inputs as Masked**: **LRGB with a Masked
+  stretch**, which changes all four inputs and adds a Curves layer; see
+  [The LRGB with a Masked stretch recipe](#the-lrgb-with-a-masked-stretch-recipe).
+  The other recipes change no step. Color inputs alone under a Layered,
+  HDR luminance were tried as Masked and kept less star color than
   Layered, HDR; see
   [Under a luminance layer](#under-a-luminance-layer).
 - **On the web** a Studio picture's Stretch step offers Masked with the
@@ -7370,22 +7374,81 @@ Masked color and 0.90 under Layered, HDR color.
 
 So Masked color pays off under a luminance that also holds its stars
 below white, and not under the luminance stretch a new picture starts
-with. The **LRGB** recipes keep starting color inputs as Layered, HDR.
-They change when a new picture's luminance starts held at or below 0.8
-(see
+with. The **LRGB** and **LRGB with emission lines** recipes keep
+starting color inputs as Layered, HDR. They change when a new picture's
+luminance starts held at or below 0.8 (see
 [Starting values measured from the picture](#starting-values-measured-from-the-picture)).
+A person who wants Masked on all four inputs chooses the recipe below.
+
+#### The LRGB with a Masked stretch recipe
+
+Built on 2026-12-09. The recipe makes the parts of **LRGB**, then:
+
+- changes the first Stretch step of luminance, red, green and blue to
+  Masked with a Background of 0.20 (`MASKED_RECIPE_BACKGROUND`), every
+  other setting at its starting value;
+- adds a Curves layer on top of the picture at the amount a new Curves
+  layer has, 0.5.
+
+A new Curves layer darkens the tones below mid gray, and takes a sky of
+0.20 to about 0.15, where the other kinds of stretch start the sky. A
+Background of 0.125 under the same curve left the picture too dark, and
+0.25 left the sky gray.
+
+A first stretch that is already Masked keeps its settings, and a picture
+with a Curves layer in no part gets no second one, so choosing the
+recipe twice changes nothing the second time. Choosing another recipe
+afterwards changes no step: the stretches stay Masked and the Curves
+layer stays, as a star removal step stays when a recipe that needed it
+is replaced. The recipe is the first that changes steps
+(`RecipeSteps::MaskedWithCurves`; every other recipe is
+`RecipeSteps::Kept`).
+
+On the Iris picture above, opened again as a new picture, the recipe
+against the **LRGB** recipe's start:
+
+| | LRGB | LRGB with a Masked stretch |
+|---|---|---|
+| Sky | 0.15 | 0.15 |
+| Saturation, brightness 0.25 to 0.4 | 0.32 | 0.42 |
+| Saturation, 0.4 to 0.6 | 0.39 | 0.47 |
+| Saturation, 0.6 to 0.8 | 0.39 | 0.46 |
+| Saturation, 0.8 to 0.95 | 0.24 | 0.28 |
+| Saturation, 0.95 and above | 0.05 | 0.10 |
+| Halo saturation of the 300 brightest stars, median | 0.150 | 0.194 |
+| Of those stars, how many keep more color than under LRGB | | 295 |
+| Pixels with a channel at white | 0.22% | 0.03% |
+
+The curve raises the saturation of the midtones as well as the
+contrast, so the recipe's picture has more color in the nebula than the
+uncurved Masked picture in
+[Under a luminance layer](#under-a-luminance-layer).
+
+**Choosing a recipe asks first.** A recipe replaces layers, and this one
+changes steps too, so Studio no longer applies a recipe on the first
+click. In Picture setup each recipe is a card that is clickable as a
+whole, and the card of the recipe in use shows **In use**. A click on a
+card, or a pick in the **Recipe** menu above the layers, shows what the
+recipe replaces (`Recipe::step_changes` adds the steps it changes) with
+**Use this recipe** and **Cancel**. The web's **Recipe** dialog works the
+same way: a click selects a recipe and **Use this recipe** sends
+`choose_recipe`. The MCP server's `studio_use_recipe` and the
+`choose_recipe` edit command still apply at once: the caller has already
+chosen.
 
 #### Where a masked stretch is used
 
 | Use | What the person does | What Studio does |
 |---|---|---|
-| The color of an LRGB picture | Stretches red, green and blue with a masked stretch at the starting background. The luminance sets the brightness, so the odd star profile and the low contrast of the color do not show. | A Masked stretch of red, green and blue calibrated together follows their luminance ([On color](#on-color)), and the person chooses it. The **LRGB** and **LRGB with emission lines** recipes do not start color inputs as Masked: under the luminance stretch a new picture starts with it kept less star color than Layered, HDR; see [Under a luminance layer](#under-a-luminance-layer). |
+| The color of an LRGB picture | Stretches red, green and blue with a masked stretch at the starting background. The luminance sets the brightness, so the odd star profile and the low contrast of the color do not show. | A Masked stretch of red, green and blue calibrated together follows their luminance ([On color](#on-color)). The **LRGB with a Masked stretch** recipe starts the color and the luminance as Masked; see [The LRGB with a Masked stretch recipe](#the-lrgb-with-a-masked-stretch-recipe). The **LRGB** and **LRGB with emission lines** recipes do not start color inputs as Masked: under the luminance stretch a new picture starts with it kept less star color than Layered, HDR; see [Under a luminance layer](#under-a-luminance-layer). |
 | A bright core | Stretches the picture as usual, then draws the core alone with a masked stretch. | A Stretch step takes a mask and a second curve; see [A second curve under a mask](#a-second-curve-under-a-mask). |
 | A wide field of small stars | Stretches the whole frame with a masked stretch. Stars stay small and keep their color. | Offers Masked as the first stretch when the stars are small and crowded; see [Starting values measured from the picture](#starting-values-measured-from-the-picture). |
 
-After a masked stretch the picture usually needs contrast. Studio adds
-no contrast step automatically: the person adds a Curves or a generalized
-hyperbolic step, or raises the Sky floor.
+After a masked stretch the picture usually needs contrast. The **LRGB
+with a Masked stretch** recipe adds a Curves layer for it. A person who
+chooses Masked in a Stretch step gets no contrast step automatically:
+they add a Curves or a generalized hyperbolic step, or raise the Sky
+floor.
 
 #### A second curve under a mask
 
@@ -7587,7 +7650,10 @@ report (`PostStackReport::rejection_map` and `support_map`).
    calibrated together, in `seiza-compose` and in Studio. Built; see
    [On color](#on-color). The LRGB recipes' color inputs were tried as
    Masked and stay Layered, HDR; see
-   [Under a luminance layer](#under-a-luminance-layer).
+   [Under a luminance layer](#under-a-luminance-layer). A further
+   recipe, **LRGB with a Masked stretch**, starts all four inputs as
+   Masked under a Curves layer. Built; see
+   [The LRGB with a Masked stretch recipe](#the-lrgb-with-a-masked-stretch-recipe).
 4. The second curve under a mask, with **Match at the edge**.
 5. Star removal **After the stretch**, with the unscreened stars.
 6. Measured starting values, one row at a time, each tried on real
@@ -7596,10 +7662,10 @@ report (`PostStackReport::rejection_map` and `support_map`).
 
 ### Questions still open
 
-- Whether a recipe should offer Masked on the luminance and the color
-  together, with a Curves step after it, as a second way to start an
-  LRGB picture; see
-  [Under a luminance layer](#under-a-luminance-layer).
+- Whether an **LRGB with emission lines** picture needs the same choice
+  of a Masked start as
+  [The LRGB with a Masked stretch recipe](#the-lrgb-with-a-masked-stretch-recipe)
+  gives an LRGB picture.
 - Whether the other plain kinds of stretch on calibrated red, green and
   blue should follow the luminance as Masked does.
 - Whether a second curve belongs in the Stretch step or in a second

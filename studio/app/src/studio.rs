@@ -2113,6 +2113,9 @@ pub struct Studio {
     /// layers use it: the inspector shows who uses it and waits for
     /// Remove anyway or Cancel.
     confirm_remove: Option<uuid::Uuid>,
+    /// The recipe a person clicked, by name: Picture setup and the layers
+    /// list show what it replaces and wait for Use this recipe or Cancel.
+    pub(crate) recipe_asked: Option<&'static str>,
     /// Whether a TIFF export holds 32-bit floats, in place of 16 bits.
     tiff_float: bool,
     /// Whether a JPEG of an HDR picture is exported as its SDR rendition
@@ -2751,6 +2754,7 @@ impl Studio {
             mask_math: None,
             mask_math_focus: None,
             confirm_remove: None,
+            recipe_asked: None,
             tiff_float: false,
             jpeg_sdr_only: false,
             export_format: None,

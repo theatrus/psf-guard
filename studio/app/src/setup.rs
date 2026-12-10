@@ -269,22 +269,59 @@ impl Studio {
             .enumerate()
             .map(|(index, recipe)| {
                 let chosen = recipe_now.as_deref() == Some(recipe.name);
+                let asked = self.recipe_asked == Some(recipe.name);
+                // The whole card is the control: it is outlined, it
+                // lights up under the pointer, and its last line is what a
+                // click does.
                 div()
+                    .id(("setup-recipe", index))
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .w(px(210.0))
+                    .w(px(230.0))
                     .p_2()
                     .rounded_md()
+                    .border_2()
+                    .border_color(rgb(if chosen || asked { SELECTED } else { QUIET }))
                     .bg(rgb(if chosen { SELECTED } else { CONTROL }))
-                    .child(Self::act(
-                        recipe.name,
-                        ("setup-recipe", index),
-                        chosen,
-                        cx,
-                        move |this| this.choose_recipe(recipe),
-                    ))
-                    .child(Self::note(recipe.help))
+                    .cursor_pointer()
+                    .hover(|card| card.border_color(rgb(TEXT)))
+                    .child(
+                        div()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(recipe.name),
+                    )
+                    // The help fills the card, so the last line of every
+                    // card in a row sits at the same height.
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_xs()
+                            .text_color(rgb(if chosen { TEXT } else { QUIET }))
+                            .child(recipe.help),
+                    )
+                    .child(
+                        div()
+                            .mt_1()
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .text_xs()
+                            .bg(rgb(if chosen { SELECTED } else { PANE }))
+                            .child(if asked {
+                                "Chosen. Confirm below."
+                            } else if chosen {
+                                "In use"
+                            } else {
+                                "Choose"
+                            }),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_menu = None;
+                        this.recipe_asked = (!asked).then_some(recipe.name);
+                        cx.stop_propagation();
+                        cx.notify();
+                    }))
                     .into_any_element()
             })
             .collect();
@@ -375,11 +412,12 @@ impl Studio {
             ))
             .child(Self::heading("Recipe"))
             .child(div().flex().flex_wrap().gap_2().children(recipes))
+            .children(self.recipe_confirmation(0, cx))
             .child(Self::note(match recipe_now {
                 Some(recipe) => format!(
-                    "The layers started from the recipe {recipe}. Choosing a recipe replaces the layers that show inputs, and the parts; adjustment layers stay, and Undo puts the old layers back."
+                    "The picture uses the recipe {recipe}. To change it, click another recipe. PSF Studio shows what the recipe replaces and asks before it changes the picture."
                 ),
-                None => "Choosing a recipe replaces the layers that show inputs, and the parts; adjustment layers stay, and Undo puts the old layers back.".to_string(),
+                None => "Click a recipe to choose it. PSF Studio shows what the recipe replaces and asks before it changes the picture.".to_string(),
             }))
             .children(self.setup_stacking_block(cx))
             .children(self.setup_server_stacks_block(cx))

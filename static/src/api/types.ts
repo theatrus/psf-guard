@@ -634,6 +634,8 @@ export interface StudioTreeRow {
 export interface StudioOffered {
   name: string;
   help?: string;
+  /** What choosing a recipe changes besides the layers, when it changes steps. */
+  changes?: string;
   chosen: boolean;
 }
 

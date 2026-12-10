@@ -762,11 +762,11 @@ Before you start, build the comet target's stacks in PSF Guard. See
    foot of **Inputs**, then set the file's row to **A comet stack** under
    **Stack files** in Setup; see
    [Add stack files to an open picture](#add-stack-files-to-an-open-picture).
-4. When the comet stacks are ready, open **Setup** and choose **Comet over
-   its stars** under **Recipe**. PSF Studio replaces the picture's layers
-   with the comet's layers, masks the stars around the comet and sets the
-   comet's stretches. Until you choose it, the picture keeps the layers it
-   had.
+4. When the comet stacks are ready, open **Setup**, click **Comet over
+   its stars** under **Recipe**, then click **Use this recipe**. PSF
+   Studio replaces the picture's layers with the comet's layers, masks
+   the stars around the comet and sets the comet's stretches. Until you
+   click **Use this recipe**, the picture keeps the layers it had.
 
 A picture opened with its comet stacks in step 1 starts from **Comet over
 its stars**, as one opened from PSF Guard does. For a comet stack without
@@ -848,9 +848,38 @@ Setup does not draw anything, so it is not a row of the picture. Click
 parts over the canvas. Select any row of the tree to show the canvas
 again.
 
+To start the picture's layers again from a recipe, see
+[Choose a recipe](#choose-a-recipe).
+
 For a picture stacked from light frames, Setup also lists the folders the
 picture reads and has **Update stacks**; see
 [Add new frames to a picture's stacks](#add-new-frames-to-a-pictures-stacks).
+
+### Choose a recipe
+
+A recipe makes the picture's layers for you: which inputs the picture
+shows, the parts they are in, and how the parts combine. PSF Studio lists
+only the recipes the picture's inputs can fill.
+
+1. Click **Picture setup** at the foot of the tree. Under **Recipe**, each
+   card shows a recipe's name and what the recipe makes. The card of the
+   recipe the picture uses is highlighted and shows **In use**.
+2. Click anywhere on a card. Under the cards, PSF Studio shows what the
+   recipe replaces and what stays. The picture has not changed yet.
+3. Click **Use this recipe**. To keep the picture as it is, click
+   **Cancel**.
+
+The **Recipe** menu above the layers offers the same recipes. Pick one,
+then click **Use this recipe** under the menu.
+
+A recipe replaces the layers that show your inputs, and the parts they are
+in. Adjustment layers stay, and so do each input's steps. One recipe also
+changes steps: see
+[Start an LRGB picture with a Masked stretch](#start-an-lrgb-picture-with-a-masked-stretch).
+Undo puts the picture back as it was.
+
+A Studio picture on the web works the same way: click **Recipe**, click a
+recipe, then click **Use this recipe**.
 
 ## Extract the background
 
@@ -976,8 +1005,33 @@ which lowers the color of bright stars.
 Under a luminance layer, Masked color can show less star color than
 **Layered, HDR** color. The luminance layer brightens each color pixel to
 the luminance's level, and a star held back by Masked can be brightened
-past white. To keep the most star color, choose Masked for the
-luminance input as well, then add contrast with a Curves step.
+past white. To keep the most star color, use Masked for the luminance
+input as well. The **LRGB with a Masked stretch** recipe does this for
+you.
+
+### Start an LRGB picture with a Masked stretch
+
+Choose the **LRGB with a Masked stretch** recipe to start an LRGB picture
+that keeps the most star color; see [Choose a recipe](#choose-a-recipe).
+The recipe:
+
+- makes the same layers as **LRGB**;
+- changes the first Stretch step of luminance, red, green and blue to
+  **Masked**, with a **Background** of 0.20;
+- adds a **Curves** layer on top of the picture, because a Masked stretch
+  leaves a picture low in contrast.
+
+The Curves layer darkens the sky from 0.20 to about 0.15, which is where
+the other recipes start the sky. To change the contrast, select the Curves
+layer and move **Amount**.
+
+A Stretch step that is already Masked keeps its settings. A picture that
+already has a Curves layer outside every part gets no second one.
+
+Choosing another recipe afterwards does not undo these changes: the four
+Stretch steps stay Masked and the Curves layer stays. To go back, use
+Undo, or choose another kind in each Stretch step and remove the Curves
+layer.
 
 ## Crop and rotate a picture
 

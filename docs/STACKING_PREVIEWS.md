@@ -801,9 +801,12 @@ shows the same view.
 Nothing is saved until you click **Save**. PSF Guard asks before you leave
 the page with unsaved changes.
 
-To change the picture's recipe, click **Recipe** at the top of the page and
-choose one. A recipe replaces the layers that show inputs, and every
-group, with its layers. Adjustment layers stay.
+To change the picture's recipe, click **Recipe** at the top of the page.
+Click a recipe to select it: the dialog shows what the recipe replaces.
+Then click **Use this recipe**, or **Cancel** to keep the picture as it
+is. A recipe replaces the layers that show your inputs, and every group,
+with its layers. Adjustment layers stay. The recipe the picture uses
+shows **In use**.
 
 What you can change on the page:
 

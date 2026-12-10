@@ -593,6 +593,7 @@ describe('StudioPicture', () => {
     await screen.findByTestId('studio-picture-tree');
     fireEvent.click(screen.getByRole('button', { name: 'Recipe' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Narrowband' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Use this recipe' }));
     await waitFor(() => expect(asked.edits).toHaveLength(1));
     expect((await screen.findByRole('alert')).textContent).toContain('Choose the recipe in PSF Studio.');
     expect(screen.queryByText('Unsaved changes')).toBeNull();
@@ -766,10 +767,44 @@ describe('StudioPicture', () => {
     show();
     await screen.findByTestId('studio-picture-tree');
     fireEvent.click(screen.getByRole('button', { name: 'Recipe' }));
-    const offered = within(within(screen.getByRole('dialog')).getByText('Narrowband').parentElement as HTMLElement)
-      .getAllByRole('button');
-    expect(offered.map((button) => button.textContent)).toEqual(['Narrowband']);
-    expect(offered[0]).toHaveAttribute('aria-pressed', 'true');
+    const list = within(screen.getByRole('dialog')).getByText('Narrowband').closest('.studio-picture-recipes');
+    const offered = within(list as HTMLElement).getAllByRole('button');
+    expect(offered).toHaveLength(1);
+    expect(offered[0]).toHaveAccessibleName('Narrowband');
+    expect(offered[0]).toHaveAccessibleDescription('The narrowband inputs through a palette.');
+    expect(offered[0].textContent).toContain('In use');
+  });
+
+  it('changes the picture only after a recipe is clicked and confirmed', async () => {
+    const asked = serve();
+    show();
+    await screen.findByTestId('studio-picture-tree');
+    fireEvent.click(screen.getByRole('button', { name: 'Recipe' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const use = dialog.getByRole('button', { name: 'Use this recipe' });
+    expect(use).toBeDisabled();
+
+    const recipe = dialog.getByRole('button', { name: 'Narrowband' });
+    expect(recipe).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(recipe);
+    expect(recipe).toHaveAttribute('aria-pressed', 'true');
+    expect(dialog.getByRole('status').textContent).toContain('Use the recipe Narrowband?');
+    expect(asked.edits).toEqual([]);
+
+    fireEvent.click(use);
+    await waitFor(() => expect(asked.edits).toHaveLength(1));
+  });
+
+  it('closes the recipe dialog on Cancel without changing the picture', async () => {
+    const asked = serve();
+    show();
+    await screen.findByTestId('studio-picture-tree');
+    fireEvent.click(screen.getByRole('button', { name: 'Recipe' }));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.click(dialog.getByRole('button', { name: 'Narrowband' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(asked.edits).toEqual([]);
   });
 
   it('shows the render\'s error, and posts nothing again, when the draft is not forgotten', async () => {

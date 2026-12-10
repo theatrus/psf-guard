@@ -122,3 +122,14 @@
   together it follows their luminance, so a bright star keeps its
   color. See
   [Hold bright stars and cores below white with a Masked stretch](../../studio/README.md#hold-bright-stars-and-cores-below-white-with-a-masked-stretch).
+- PSF Studio has a new recipe, **LRGB with a Masked stretch**, for an
+  LRGB picture that keeps the most star color. It starts luminance, red,
+  green and blue as Masked and adds a Curves layer for contrast. See
+  [Start an LRGB picture with a Masked stretch](../../studio/README.md#start-an-lrgb-picture-with-a-masked-stretch).
+- Choosing a recipe in PSF Studio is easier to see and asks first. Each
+  recipe is a card you can click anywhere, with a plain description, and
+  the recipe in use shows **In use**. After you click a recipe, PSF Studio
+  shows what the recipe replaces and waits for **Use this recipe** or
+  **Cancel**. The **Recipe** menu above the layers and a Studio picture
+  on the web ask the same way. See
+  [Choose a recipe](../../studio/README.md#choose-a-recipe).

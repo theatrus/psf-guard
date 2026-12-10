@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   UNSAFE_DataRouterContext,
@@ -476,6 +476,9 @@ function StudioPictureEditor({ dbId, documentId, revision, projectId }: EditorPr
   const [conflictOpen, setConflictOpen] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [choosingRecipe, setChoosingRecipe] = useState(false);
+  // The recipe clicked in the dialog. The picture changes only on Use this recipe.
+  const [askedRecipe, setAskedRecipe] = useState<string | null>(null);
+  const recipeId = useId();
   // Set while the page itself moves to another revision, so the move is
   // not held as leaving with unsaved changes.
   const moving = useRef(false);
@@ -629,7 +632,10 @@ function StudioPictureEditor({ dbId, documentId, revision, projectId }: EditorPr
                     type="button"
                     className="stack-preview-card-action"
                     disabled={locked || tree.recipes.length === 0}
-                    onClick={() => setChoosingRecipe(true)}
+                    onClick={() => {
+                      setAskedRecipe(null);
+                      setChoosingRecipe(true);
+                    }}
                     title="Replaces the layers that show inputs, and every group, with a recipe's layers."
                   >
                     Recipe
@@ -662,32 +668,60 @@ function StudioPictureEditor({ dbId, documentId, revision, projectId }: EditorPr
             title="Choose a recipe"
             onClose={() => setChoosingRecipe(false)}
             footer={(
-              <button type="button" className="cancel-button" onClick={() => setChoosingRecipe(false)}>
-                Cancel
-              </button>
+              <>
+                <button type="button" className="cancel-button" onClick={() => setChoosingRecipe(false)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="save-button"
+                  disabled={askedRecipe === null}
+                  onClick={() => {
+                    if (askedRecipe === null) return;
+                    setChoosingRecipe(false);
+                    edits.send({ command: 'choose_recipe', name: askedRecipe });
+                  }}
+                >
+                  Use this recipe
+                </button>
+              </>
             )}
           >
-            <p>
-              A recipe replaces the layers that show inputs, and every group, with its layers. Adjustment layers
-              stay.
-            </p>
+            <p>Click a recipe, then click Use this recipe.</p>
             <div className="studio-picture-recipes">
-              {tree.recipes.map((offered) => (
+              {tree.recipes.map((offered, index) => (
                 <button
                   key={offered.name}
                   type="button"
-                  className="stack-preview-card-action"
-                  aria-pressed={offered.chosen}
-                  title={offered.help}
-                  onClick={() => {
-                    setChoosingRecipe(false);
-                    edits.send({ command: 'choose_recipe', name: offered.name });
-                  }}
+                  className="studio-picture-recipe"
+                  aria-pressed={askedRecipe === offered.name}
+                  aria-labelledby={`${recipeId}-name-${index}`}
+                  aria-describedby={offered.help ? `${recipeId}-help-${index}` : undefined}
+                  onClick={() => setAskedRecipe(offered.name)}
                 >
-                  {offered.name}
+                  <span id={`${recipeId}-name-${index}`} className="studio-picture-recipe-name">
+                    {offered.name}
+                  </span>
+                  {offered.help && (
+                    <span id={`${recipeId}-help-${index}`} className="studio-picture-recipe-help">
+                      {offered.help}
+                    </span>
+                  )}
+                  {offered.chosen && <span className="studio-picture-recipe-in-use">In use</span>}
                 </button>
               ))}
             </div>
+            {askedRecipe !== null && (
+              <p role="status" className="studio-picture-recipe-question">
+                Use the recipe {askedRecipe}? It replaces the layers that show your inputs, and every group.
+                Adjustment layers stay.
+                {(() => {
+                  const changes = tree.recipes.find((offered) => offered.name === askedRecipe)?.changes;
+                  return changes ? ` ${changes}` : '';
+                })()}
+                {' '}Nothing is saved until you click Save.
+              </p>
+            )}
           </Dialog>
 
           <Dialog

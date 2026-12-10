@@ -789,3 +789,136 @@ fn a_stack_can_be_named() {
     // Green keeps its name, which the picture saves.
     assert!(picture.to_json().contains("\"input_names\""));
 }
+
+/// Each input's Stretch steps, first to last: the input and the kind of
+/// stretch.
+fn stretches(document: &Document) -> Vec<(String, String)> {
+    document
+        .stage(StageKind::Stretch)
+        .steps
+        .iter()
+        .filter(|step| step.kind.name() == "Stretch")
+        .filter_map(|step| match &step.kind {
+            StepKind::Operation { settings, .. } => Some((
+                step.band.clone()?,
+                settings["model"]["type"].as_str()?.to_string(),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The inputs an LRGB picture shows.
+const SHOWN: [&str; 4] = ["luminance", "red", "green", "blue"];
+
+/// The Curves layers in no group.
+fn curves_layers(document: &Document) -> Vec<Uuid> {
+    document
+        .layers()
+        .iter()
+        .filter(|layer| {
+            layer.group.is_none()
+                && matches!(&layer.source, LayerSource::Adjust { step } if step.kind.name() == "Curves")
+        })
+        .map(|layer| layer.id)
+        .collect()
+}
+
+#[test]
+fn the_masked_lrgb_recipe_stretches_its_four_inputs_as_masked_under_a_curves_layer() {
+    let channels = ["luminance", "red", "green", "blue", "ha"];
+    let mut document = document(&channels);
+    document.use_starting_stretch();
+    let inputs = names(&channels);
+    let masked = recipe("LRGB with a Masked stretch");
+    assert!(recipes_for(&inputs).contains(&masked));
+    assert!(masked.step_changes().is_some());
+    assert!(document.use_recipe(masked, &inputs));
+
+    // The parts are those of LRGB.
+    assert_eq!(
+        parts(&document),
+        [
+            ("Color".to_string(), names(&["blue", "green", "red"])),
+            ("Luminance".to_string(), names(&["luminance"])),
+        ]
+    );
+    // The four inputs the picture shows are Masked; an input it does not
+    // show keeps its stretch.
+    for (band, kind) in stretches(&document) {
+        let shown = SHOWN.contains(&band.as_str());
+        let wanted = if shown { "masked" } else { "layered-hdr" };
+        assert_eq!(kind, wanted, "{band}");
+    }
+    let red = document
+        .stage(StageKind::Stretch)
+        .steps
+        .iter()
+        .find(|step| step.band.as_deref() == Some("red"))
+        .unwrap();
+    let StepKind::Operation { settings, .. } = &red.kind else {
+        panic!("a Stretch step is an operation");
+    };
+    assert_eq!(
+        settings["model"]["target_background"],
+        MASKED_RECIPE_BACKGROUND
+    );
+    // Every setting is written out.
+    assert_eq!(settings["model"]["iterations"], 100);
+
+    // One Curves layer, on top of the parts, at the amount a new one has.
+    let curves = curves_layers(&document);
+    assert_eq!(curves.len(), 1);
+    assert_eq!(document.layers().last().unwrap().id, curves[0]);
+    let LayerSource::Adjust { step } = &document.layers().last().unwrap().source else {
+        panic!("the top layer is the Curves layer");
+    };
+    let StepKind::Operation { settings, .. } = &step.kind else {
+        panic!("a Curves step is an operation");
+    };
+    assert_eq!(*settings, starting_settings("Curves"));
+}
+
+#[test]
+fn choosing_the_masked_lrgb_recipe_again_keeps_what_the_person_set() {
+    let channels = ["luminance", "red", "green", "blue"];
+    let mut document = document(&channels);
+    document.use_starting_stretch();
+    let inputs = names(&channels);
+    let masked = recipe("LRGB with a Masked stretch");
+    document.use_recipe(masked, &inputs);
+
+    // A Background the person set on a Masked stretch stays.
+    let red = document
+        .stage(StageKind::Stretch)
+        .steps
+        .iter()
+        .find(|step| step.band.as_deref() == Some("red"))
+        .map(|step| step.id)
+        .unwrap();
+    let (_, step) = document.step(red).unwrap();
+    let StepKind::Operation { settings, .. } = &step.kind else {
+        panic!("a Stretch step is an operation");
+    };
+    let mut set = settings.clone();
+    set["model"]["target_background"] = serde_json::json!(0.3);
+    document.set_step_settings(red, set.clone());
+
+    document.use_recipe(masked, &inputs);
+    let (_, step) = document.step(red).unwrap();
+    let StepKind::Operation { settings, .. } = &step.kind else {
+        panic!("a Stretch step is an operation");
+    };
+    assert_eq!(*settings, set);
+    assert_eq!(curves_layers(&document).len(), 1);
+
+    // Another recipe changes no step: the stretches and the Curves layer
+    // stay until the person changes them.
+    assert_eq!(recipe("LRGB").step_changes(), None);
+    document.use_recipe(recipe("LRGB"), &inputs);
+    assert!(stretches(&document)
+        .iter()
+        .filter(|(band, _)| SHOWN.contains(&band.as_str()))
+        .all(|(_, kind)| kind == "masked"));
+    assert_eq!(curves_layers(&document).len(), 1);
+}

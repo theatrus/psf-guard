@@ -145,6 +145,10 @@ pub struct Offered {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub help: Option<String>,
+    /// What choosing it changes besides the layers, for a recipe that
+    /// changes steps.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changes: Option<String>,
     /// Whether the picture uses it now.
     pub chosen: bool,
 }
@@ -472,6 +476,7 @@ fn tree_of(
             .map(|recipe| Offered {
                 name: recipe.name.to_string(),
                 help: Some(recipe.help.to_string()),
+                changes: recipe.step_changes().map(str::to_string),
                 chosen: document.recipe.as_deref() == Some(recipe.name),
             })
             .collect(),
@@ -480,6 +485,7 @@ fn tree_of(
             .map(|palette| Offered {
                 name: palette.name.to_string(),
                 help: None,
+                changes: None,
                 chosen: document.uses_palette(palette),
             })
             .collect(),

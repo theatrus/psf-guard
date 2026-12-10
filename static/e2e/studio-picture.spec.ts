@@ -153,6 +153,43 @@ test('Discard changes asks first and returns to the saved revision', async ({ pa
   expect((await record(request)).revisions).toHaveLength(1);
 });
 
+test('a recipe is used only after it is clicked and confirmed', async ({ page }) => {
+  let edits = 0;
+  page.on('request', (sent) => {
+    if (sent.method() === 'POST' && /\/studio-documents\/[^/]+\/edit/.test(sent.url())) edits += 1;
+  });
+  await page.goto(pictureUrl('&revision=1'));
+  await expect(page.getByTestId('studio-picture-tree')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Recipe', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const use = dialog.getByRole('button', { name: 'Use this recipe' });
+  await expect(use).toBeDisabled();
+
+  // The whole card is the control, and a click on it only selects.
+  const recipe = dialog.getByRole('button', { name: 'Narrowband', exact: true });
+  await expect(recipe).toHaveAttribute('aria-pressed', 'false');
+  await recipe.click();
+  await expect(recipe).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByRole('status')).toContainText('Use the recipe Narrowband?');
+  expect(edits).toBe(0);
+
+  // Cancel changes nothing.
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(edits).toBe(0);
+
+  // Use this recipe sends the edit, and the recipe then shows In use.
+  await page.getByRole('button', { name: 'Recipe', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Narrowband', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Use this recipe' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => edits).toBe(1);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Recipe', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'Narrowband', exact: true })).toContainText('In use');
+});
+
 test('the tree keeps its place when an edit refreshes it', async ({ page }) => {
   await page.goto(pictureUrl('&revision=1'));
   const tree = page.getByTestId('studio-picture-tree');

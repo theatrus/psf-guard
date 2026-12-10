@@ -315,6 +315,61 @@ impl Studio {
         self.separate_stars();
     }
 
+    /// What is shown once a recipe is clicked: what choosing it replaces,
+    /// with Use this recipe and Cancel. `None` until a recipe is clicked.
+    /// Picture setup and the layers list both show it; `place` tells their
+    /// buttons apart.
+    pub(super) fn recipe_confirmation(
+        &self,
+        place: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
+        let name = self.recipe_asked?;
+        let inputs = self.inputs();
+        let recipe = self
+            .document
+            .recipes_for(&inputs)
+            .into_iter()
+            .find(|recipe| recipe.name == name)?;
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .px_2()
+                        .py_1()
+                        .rounded_sm()
+                        .bg(rgb(super::panes::WARNING))
+                        .text_xs()
+                        .child(recipe_question(recipe)),
+                )
+                .child(
+                    Self::segmented()
+                        .child(Self::act(
+                            "Use this recipe",
+                            ("recipe-use", place),
+                            true,
+                            cx,
+                            move |this| {
+                                this.recipe_asked = None;
+                                this.choose_recipe(recipe);
+                            },
+                        ))
+                        .child(Self::act(
+                            "Cancel",
+                            ("recipe-cancel", place),
+                            false,
+                            cx,
+                            |this| {
+                                this.recipe_asked = None;
+                            },
+                        )),
+                ),
+        )
+    }
+
     /// Adds a part of `kind` and selects it; a part that shows stars apart
     /// has them separated.
     pub(super) fn add_part_of(&mut self, kind: PartKind) {
@@ -336,8 +391,9 @@ impl Studio {
             .into_iter()
             .enumerate()
             .map(|(index, recipe)| {
-                Self::pick(recipe.name, ("recipe", index), false, cx, move |this| {
-                    this.choose_recipe(recipe);
+                let asked = self.recipe_asked == Some(recipe.name);
+                Self::pick(recipe.name, ("recipe", index), asked, cx, move |this| {
+                    this.recipe_asked = Some(recipe.name);
                 })
             })
             .collect();
@@ -375,6 +431,12 @@ impl Studio {
                     )),
             )
             .children(self.menu_picks("recipe", recipes))
+            // Picture setup shows the question itself while it is open.
+            .children(
+                (!self.setup_open)
+                    .then(|| self.recipe_confirmation(1, cx))
+                    .flatten(),
+            )
             // What goes into the stack is added here, beside the stack: a
             // part, a layer into the selected part, an adjustment or a tool
             // right above the selected layer.
@@ -440,4 +502,44 @@ impl Studio {
 /// for `ha@line`.
 fn state_word(channel: &str) -> &str {
     channel.split_once('@').map_or(channel, |(_, state)| state)
+}
+
+/// What PSF Studio asks before it makes the picture again from `recipe`:
+/// what the recipe replaces, what stays, and how to go back.
+pub(super) fn recipe_question(recipe: &crate::studio_model::Recipe) -> String {
+    let mut question = format!(
+        "Use the recipe {}? It replaces the layers that show your inputs, and the parts they are in. Adjustment layers stay.",
+        recipe.name
+    );
+    if let Some(changes) = recipe.step_changes() {
+        question.push(' ');
+        question.push_str(changes);
+    }
+    question.push_str(" You can undo this.");
+    question
+}
+
+#[cfg(test)]
+mod tests {
+    use super::recipe_question;
+    use crate::studio_model::RECIPES;
+
+    fn question(name: &str) -> String {
+        let recipe = RECIPES.iter().find(|recipe| recipe.name == name).unwrap();
+        recipe_question(recipe)
+    }
+
+    #[test]
+    fn the_question_before_a_recipe_says_what_the_recipe_changes() {
+        let plain = question("LRGB");
+        assert!(plain.starts_with("Use the recipe LRGB?"));
+        assert!(plain.contains("Adjustment layers stay."));
+        assert!(plain.ends_with("You can undo this."));
+        assert!(!plain.contains("Masked"));
+
+        // A recipe that changes steps says which.
+        let masked = question("LRGB with a Masked stretch");
+        assert!(masked.contains("first Stretch step of luminance, red, green and blue to Masked"));
+        assert!(masked.contains("adds a Curves layer on top"));
+    }
 }
