@@ -137,6 +137,11 @@ pub enum RecipeSteps {
     /// Masked at [`MASKED_RECIPE_BACKGROUND`], and a Curves layer goes on
     /// top of the picture.
     MaskedWithCurves,
+    /// The first Stretch step of each input the Nebula part shows becomes
+    /// Masked at [`MASKED_LINES_BACKGROUND`]. A line screened over two
+    /// others adds light, and the stretches a picture starts with are too
+    /// bright to add together.
+    MaskedLines,
 }
 
 /// A set of parts to start a picture from.
@@ -164,6 +169,11 @@ pub const GOLD_PALETTE: &str = "HOO, SII in gold";
 /// stretch start the sky.
 pub const MASKED_RECIPE_BACKGROUND: f64 = 0.2;
 
+/// The Background a Masked stretch gets from a recipe that adds a line as
+/// light: where the other kinds of stretch start the sky, and under the
+/// black point the added line starts with.
+pub const MASKED_LINES_BACKGROUND: f64 = 0.15;
+
 pub const RECIPES: [Recipe; 11] = [
     Recipe {
         name: "Narrowband",
@@ -190,14 +200,14 @@ pub const RECIPES: [Recipe; 11] = [
         name: "Narrowband with sulfur in gold",
         help: "Hydrogen in red and oxygen in teal, with sulfur added on top in gold where it is bright. No green appears, so there is none to remove.",
         parts: &[PartKind::Nebula],
-        steps: RecipeSteps::Kept,
+        steps: RecipeSteps::MaskedLines,
         palette: Some(GOLD_PALETTE),
     },
     Recipe {
         name: "Narrowband with sulfur in gold and RGB stars",
         help: "Hydrogen in red, oxygen in teal and sulfur in gold where it is bright, with stars in their true colors from red, green and blue.",
         parts: &[PartKind::Nebula, PartKind::ColorStars],
-        steps: RecipeSteps::Kept,
+        steps: RecipeSteps::MaskedLines,
         palette: Some(GOLD_PALETTE),
     },
     Recipe {
@@ -285,6 +295,9 @@ impl Recipe {
             RecipeSteps::Kept => None,
             RecipeSteps::MaskedWithCurves => Some(
                 "It also changes the first Stretch step of luminance, red, green and blue to Masked, and adds a Curves layer on top.",
+            ),
+            RecipeSteps::MaskedLines => Some(
+                "It also changes the first Stretch step of hydrogen, oxygen and sulfur to Masked, so the three stay below white when they are added together.",
             ),
         }
     }
@@ -711,41 +724,54 @@ impl Document {
         }
         let kept = self.layers().len();
         let mut made = 0;
+        let mut nebula = None;
         for kind in &parts {
             let Some(group) = self.add_part_with(*kind, inputs, recipe.named_palette()) else {
                 continue;
             };
+            if *kind == PartKind::Nebula {
+                nebula = Some(group);
+            }
             // The part goes beneath the adjustment layers that stayed.
             let members = self.group_members(group).count();
             self.place_layer(group, made, None);
             made += members + 1;
         }
         debug_assert_eq!(self.layers().len(), kept + made);
-        if recipe.steps == RecipeSteps::MaskedWithCurves {
-            self.use_masked_stretches();
+        match recipe.steps {
+            RecipeSteps::Kept => {}
+            RecipeSteps::MaskedWithCurves => self.use_masked_stretches(),
+            RecipeSteps::MaskedLines => {
+                // The inputs the Nebula part's layers show.
+                let shown: Vec<String> = nebula
+                    .into_iter()
+                    .flat_map(|group| self.group_members(group))
+                    .filter_map(|layer| match &layer.source {
+                        LayerSource::Band { band } => Some(band.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                let shown: Vec<&str> = shown.iter().map(String::as_str).collect();
+                self.stretch_as_masked(&shown, MASKED_LINES_BACKGROUND);
+            }
         }
         true
     }
 
-    /// Makes the first Stretch step of luminance, red, green and blue a
-    /// Masked stretch at [`MASKED_RECIPE_BACKGROUND`], and puts a Curves
-    /// layer on top of the picture.
-    ///
-    /// A first stretch that is Masked already keeps its settings, an input
-    /// with no Stretch step gets none, and a picture that has a Curves
-    /// layer in no group gets no second one. So choosing the recipe twice
-    /// changes nothing the second time.
-    fn use_masked_stretches(&mut self) {
+    /// Makes the first Stretch step of each of `bands` a Masked stretch at
+    /// `background`. A first stretch that is Masked already keeps its
+    /// settings, and an input with no Stretch step gets none.
+    fn stretch_as_masked(&mut self, bands: &[&str], background: f64) {
         let mut masked = super::starting_stretch("masked");
-        masked["target_background"] = serde_json::json!(MASKED_RECIPE_BACKGROUND);
-        for band in std::iter::once(LUMINANCE).chain(COLOR) {
+        masked["target_background"] = serde_json::json!(background);
+        for band in bands {
             let first = self
                 .stage(StageKind::Stretch)
                 .steps
                 .iter()
                 .find(|step| {
                     step.kind.name() == flow_operations::STRETCH
-                        && step.band.as_deref() == Some(band)
+                        && step.band.as_deref() == Some(*band)
                 })
                 .and_then(|step| match &step.kind {
                     StepKind::Operation { settings, .. } => Some((step.id, settings.clone())),
@@ -758,6 +784,19 @@ impl Document {
                 self.set_step_settings(id, settings);
             }
         }
+    }
+
+    /// Makes the first Stretch step of luminance, red, green and blue a
+    /// Masked stretch at [`MASKED_RECIPE_BACKGROUND`], and puts a Curves
+    /// layer on top of the picture.
+    ///
+    /// A first stretch that is Masked already keeps its settings, an input
+    /// with no Stretch step gets none, and a picture that has a Curves
+    /// layer in no group gets no second one. So choosing the recipe twice
+    /// changes nothing the second time.
+    fn use_masked_stretches(&mut self) {
+        let bands: Vec<&str> = std::iter::once(LUMINANCE).chain(COLOR).collect();
+        self.stretch_as_masked(&bands, MASKED_RECIPE_BACKGROUND);
         let curves = super::step_operations::CURVES;
         let has_curves = self.layers().iter().any(|layer| {
             layer.group.is_none()

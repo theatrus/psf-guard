@@ -127,7 +127,7 @@ pub use place::{
 };
 pub use recipe::{
     recipes_for, starting_recipe, PartKind, Recipe, RecipeSteps, Route, COMET_RECIPE, GOLD_PALETTE,
-    MASKED_RECIPE_BACKGROUND, RECIPES,
+    MASKED_LINES_BACKGROUND, MASKED_RECIPE_BACKGROUND, RECIPES,
 };
 pub use row_text::{
     clipped_to, counted, group_applies_to, input_step_applies_to, layer_words, mask_words,

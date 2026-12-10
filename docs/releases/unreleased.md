@@ -136,9 +136,11 @@
 - PSF Studio has two new recipes for a picture with Ha, OIII and SII:
   **Narrowband with sulfur in gold** and **Narrowband with sulfur in gold
   and RGB stars**. Hydrogen is red, oxygen is teal, and sulfur is added in
-  gold where it is bright, so the picture has no green to remove. The
-  same layers are the new palettes **HOO, SII in gold** and **SOO, Ha in
-  gold**. See
+  gold where it is bright, so the picture has no green to remove. Both
+  recipes change the first Stretch step of the three lines to **Masked**,
+  so the bright parts keep their color when the lines are added together.
+  The same layers are the new palettes **HOO, SII in gold** and **SOO, Ha
+  in gold**. See
   [Add sulfur in gold to a narrowband picture](../../studio/README.md#add-sulfur-in-gold-to-a-narrowband-picture).
 - PSF Studio has a new step, **Black point**, for one layer or for the
   picture. It makes the dark parts black, so a layer adds only its bright
