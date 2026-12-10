@@ -137,6 +137,11 @@ pub enum RecipeSteps {
     /// Masked at [`MASKED_RECIPE_BACKGROUND`], and a Curves layer goes on
     /// top of the picture.
     MaskedWithCurves,
+    /// The first Stretch steps of hydrogen and oxygen are linked
+    /// ([`Document::link_stretches`]): the two lines under a third added as
+    /// light are stretched as one image, so hydrogen that fills the frame
+    /// stays brighter than oxygen's empty sky.
+    LinkedBaseLines,
 }
 
 /// A set of parts to start a picture from.
@@ -190,14 +195,14 @@ pub const RECIPES: [Recipe; 11] = [
         name: "Narrowband with sulfur in gold",
         help: "Hydrogen in red and oxygen in teal, with sulfur added on top in gold where it is bright. No green appears, so there is none to remove.",
         parts: &[PartKind::Nebula],
-        steps: RecipeSteps::Kept,
+        steps: RecipeSteps::LinkedBaseLines,
         palette: Some(GOLD_PALETTE),
     },
     Recipe {
         name: "Narrowband with sulfur in gold and RGB stars",
         help: "Hydrogen in red, oxygen in teal and sulfur in gold where it is bright, with stars in their true colors from red, green and blue.",
         parts: &[PartKind::Nebula, PartKind::ColorStars],
-        steps: RecipeSteps::Kept,
+        steps: RecipeSteps::LinkedBaseLines,
         palette: Some(GOLD_PALETTE),
     },
     Recipe {
@@ -285,6 +290,9 @@ impl Recipe {
             RecipeSteps::Kept => None,
             RecipeSteps::MaskedWithCurves => Some(
                 "It also changes the first Stretch step of luminance, red, green and blue to Masked, and adds a Curves layer on top.",
+            ),
+            RecipeSteps::LinkedBaseLines => Some(
+                "It also links the first Stretch steps of Ha and OIII, so the two are stretched together: the Stretch step of OIII takes the settings of the Stretch step of Ha.",
             ),
         }
     }
@@ -721,10 +729,23 @@ impl Document {
             made += members + 1;
         }
         debug_assert_eq!(self.layers().len(), kept + made);
-        if recipe.steps == RecipeSteps::MaskedWithCurves {
-            self.use_masked_stretches();
+        match recipe.steps {
+            RecipeSteps::Kept => {}
+            RecipeSteps::MaskedWithCurves => self.use_masked_stretches(),
+            RecipeSteps::LinkedBaseLines => self.link_base_lines(),
         }
         true
+    }
+
+    /// Links the first Stretch steps of hydrogen and oxygen, so oxygen
+    /// takes hydrogen's stretch settings and the two are stretched as one
+    /// image. Two that are linked with each other already stay as they
+    /// are, so choosing the recipe twice changes nothing the second time.
+    fn link_base_lines(&mut self) {
+        let base = ["ha".to_string(), "oiii".to_string()];
+        if !self.stretch_linked_with(&base[0]).contains(&base[1]) {
+            self.link_stretches(&base);
+        }
     }
 
     /// Makes the first Stretch step of luminance, red, green and blue a

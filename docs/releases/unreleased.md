@@ -137,8 +137,9 @@
   **Narrowband with sulfur in gold** and **Narrowband with sulfur in gold
   and RGB stars**. Hydrogen is red, oxygen is teal, and sulfur is added in
   gold where it is bright, so the picture has no green to remove. The
-  same layers are the new palettes **HOO, SII in gold** and **SOO, Ha in
-  gold**. See
+  recipes link the Stretch steps of hydrogen and oxygen, so hydrogen that
+  fills the frame stays red. The same layers are the new palettes **HOO,
+  SII in gold** and **SOO, Ha in gold**. See
   [Add sulfur in gold to a narrowband picture](../../studio/README.md#add-sulfur-in-gold-to-a-narrowband-picture).
 - PSF Studio has a new step, **Black point**, for one layer or for the
   picture. It makes the dark parts black, so a layer adds only its bright
@@ -152,6 +153,12 @@
   file left the group's stretch out. An input with no Stretch step under
   an Output stretch is no longer drawn with the View stretch as well, so
   the canvas matches the exported file.
+- PSF Studio can link the first Stretch steps of inputs: under **Link
+  with**, choose the inputs to stretch together. Linked stretches are
+  worked out from those inputs as one image and share their settings, so
+  an input that is brighter everywhere, such as hydrogen in a frame it
+  fills, stays brighter. See
+  [Link the stretches of inputs](../../studio/README.md#link-the-stretches-of-inputs).
 - Under the histogram of a color picture, PSF Studio shows **Bright**: the
   share of pixels with a channel above 0.8 and none at white. A pixel that
   bright has little room left for color, so a large share means the

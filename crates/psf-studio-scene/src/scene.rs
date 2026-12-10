@@ -591,6 +591,7 @@ pub fn stretched_states(document: &Document, bands: &Bands) -> Vec<BandState> {
         if bands.planes(band, state).1.is_none() {
             state.background = 0.0;
         }
+        state.link = stretch_link(document, &input.channel);
         states[band] = state;
     }
     states
@@ -1672,6 +1673,11 @@ fn band_source(
     if corrected.is_none() {
         state.background = 0.0;
     }
+    // A first stretch the document links is resolved with its partners'
+    // samples. A band drawn with the view stretch is not.
+    if matches!(plan.stretch, PlannedStretch::Document(_)) {
+        state.link = stretch_link(document, &plan.channel);
+    }
     // A band the store holds stretched for display has no stretch to draw.
     if bands.is_display(band) {
         return (
@@ -1815,6 +1821,17 @@ fn stretch_source(
             ))
         })
         .unwrap_or_else(|| (band, plan.clone()))
+}
+
+/// The number of the group the document links the first stretch of `input`
+/// in, from 1 ([`Document::stretch_links`]), or 0 for an input stretched on
+/// its own.
+fn stretch_link(document: &Document, input: &str) -> u8 {
+    document
+        .stretch_links()
+        .iter()
+        .position(|group| group.iter().any(|member| member == input))
+        .map_or(0, |at| u8::try_from(at + 1).unwrap_or(0))
 }
 
 /// What a pane's label names: the place the pane draws, which is the place
@@ -2618,7 +2635,10 @@ fn scene_sampled_at(
                         let key = |amount_milli: u32| DerivedKey {
                             kind: DerivedKind::ReducedStars { pick, amount_milli },
                             bands: linked.iter().map(|(band, _)| *band).collect(),
-                            states: linked.iter().map(|(_, state)| *state).collect(),
+                            states: linked
+                                .iter()
+                                .map(|(_, state)| state.samples_state())
+                                .collect(),
                             range: (0.0, 1.0),
                         };
                         let milli = reduction_milli(amount);
@@ -3461,6 +3481,35 @@ fn scene_sampled_at(
     // where it is sampled up.
     let stacked_finish = sampled_finish;
     let finish = on_top;
+    // Inputs whose first stretches the document links are analysed as one
+    // set of samples. A view that draws one of them reads the others too,
+    // each as this view's steps leave it, so an input alone is stretched
+    // as it is in the picture.
+    for group in document.stretch_links() {
+        let link = stretch_link(document, &group[0]);
+        let drawn = group
+            .iter()
+            .filter_map(|input| bands.band_of(input))
+            .any(|band| states.get(band).is_some_and(|state| state.link == link));
+        if !drawn || link == 0 {
+            continue;
+        }
+        for input in &group {
+            let Some((band, plan)) = bands
+                .band_of(input)
+                .zip(planned.inputs.iter().find(|plan| plan.channel == *input))
+            else {
+                continue;
+            };
+            if states.get(band).is_none_or(|state| state.link == link) {
+                continue;
+            }
+            let (mut state, ..) =
+                band_source(document, bands, band, plan, view_stretch, &mut Vec::new());
+            state.link = link;
+            states[band] = state;
+        }
+    }
     // The narrowband balance, once resolved for these stretches.
     let balance = balance_source(document, bands, &layer_bands, &layer_stretches, &states)
         .and_then(|source| {

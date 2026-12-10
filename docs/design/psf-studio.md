@@ -4264,7 +4264,10 @@ is still PSF Guard's and belongs in Seiza.
 The control socket has `step_targets`, `set_step_target` and
 `set_stretch_place`, and `combined` on `set_step` and `add_step`; the MCP
 server has `studio_step_targets`, `studio_set_step_target` and
-`studio_set_stretch_place`.
+`studio_set_stretch_place`. For linked stretches it has `link_stretches`
+and `unlink_stretch`, and `stretch_links` in `state`; the MCP server has
+`studio_link_stretches` and `studio_unlink_stretch`. See
+[Linked stretches](#linked-stretches).
 
 **Linear combine (2026-12-01).** A picture's inputs are usually stretched
 one by one and then combined. The other order, combining linear inputs and
@@ -7852,7 +7855,9 @@ histogram of a color picture reports the share of bright pixels.
 
 ### The stretch this method is done with
 
-Measured 2026-12-09, on the same real set of three lines. Not built.
+Measured 2026-12-09, on the same real set of three lines. The first
+part, one stretch for the two base lines, is built as
+[Linked stretches](#linked-stretches). The rest is not built.
 
 The method stretches **hydrogen and oxygen together**, as one color
 image, with a plain midtones stretch, and then compresses the bright
@@ -7865,8 +7870,8 @@ an alternative for the color image, not the usual choice.
 
 Studio's kinds that match are **Automatic midtones**, and **Layered,
 HDR**, which a picture starts with and which compresses a bright center
-as the HDR step does. What Studio lacks is the first part: one stretch
-for the two base lines.
+as the HDR step does. The first part, one stretch for the two base
+lines, is a link between the two inputs' stretches.
 
 **Why one stretch matters.** The recipes stretch each line to its own
 sky level. In this set hydrogen fills the frame: its darkest 1% of
@@ -7884,30 +7889,37 @@ the frame is red.
 | The same, Black point 0.13 on Ha and OIII | 0.004, 0.016, 0.020 | 1.5% | black sky, no hydrogen glow |
 | Each line Masked, sky read from its darkest tenth, Background 0.10, Black point 0.07 on Ha and OIII | 0.082, 0.051, 0.059 | 1.4% | dark red glow across the frame |
 | Ha and OIII alone, one Automatic midtones stretch after combining, Background 0.12 | 0.255, 0.075, 0.082 | 33.9% | red glow across the frame, center pale |
+| Ha and OIII linked, each Layered, HDR; SII its own (the recipes now) | 0.176, 0.071, 0.075 | 19.4% | red glow across the frame, gold rim, center pale |
+| Ha and OIII linked, each Automatic midtones; SII Layered, HDR | 0.243, 0.047, 0.059 | 27.4% | brighter red glow, center paler |
 
 The fourth row reaches the glow by another route: each line's sky is
 read from its darkest pixels (`background_high` written into the
 steps' settings, which Studio has no control for). It is kept here
 because it shows the cause, not as the way to build this.
 
-The last row is the method's own order with what Studio has today:
-**Stretch after combining** on a Nebula part that shows hydrogen and
-oxygen and nothing else. The sky is red, as the method's is. The
-center is too bright, because nothing compresses it yet.
+The fifth row is the method's own order with **Stretch after
+combining** on a Nebula part that shows hydrogen and oxygen and nothing
+else. The sky is red, as the method's is. That choice is offered only
+for a group of layers that shows a whole group of stacks, so a part with
+sulfur in it stretches all three or none.
+
+The last two rows are the whole gold recipe with hydrogen and oxygen
+linked. The sky is red with sulfur in the same part, and the share of
+colored pixels doubles: in the tones from 0.35 to 0.6 the mean
+saturation rose from 0.34 to 0.68. The center is still too bright. A
+linked Layered, HDR stretch holds it lower than Automatic midtones does,
+because each input keeps its own core compression.
+
+**Built:** one stretch for the two base lines, as a link the gold
+recipes make (`RecipeSteps::LinkedBaseLines`).
 
 **To build:**
 
-1. One stretch for the two base lines of a picture that also has a
-   third line. **Stretch after combining** is offered only for a group
-   of layers that shows a whole group of stacks, so a part with sulfur
-   in it stretches all three or none. Either the two base layers form a
-   group of their own under the sulfur layer, or the sulfur layer sits
-   above the part.
-2. The center compressed after that stretch. A Layered stretch is drawn
-   only as an input's Stretch step, not as a group's stretch
-   (`LAYERED_OUTPUT_STRETCH`), so today this is Automatic midtones
-   followed by a Multiscale HDR step. A Layered stretch of a group needs
-   the group's image, which the canvas does not make.
+1. *(done: [Linked stretches](#linked-stretches).)*
+2. The center compressed further. Linked Layered, HDR stretches leave
+   19.4% of the bright area above 0.8. The method compresses the color
+   image through a soft mask over the center, which a Multiscale HDR
+   step of the part with a mask would do.
 3. Sulfur's own stretch with more contrast, and a Black point on the
    base after the blend.
 4. Stars off each line first, and color stars screened on last. The
@@ -7916,8 +7928,8 @@ center is too bright, because nothing compresses it yet.
    removal, because the test build had no star removal model.
 5. Oxygen moved from teal toward blue after the blend.
 
-**Two faults found and fixed (2026-12-09).** The first try at the last
-row gave a canvas that did not match its export, and three exports with
+**Two faults found and fixed (2026-12-09).** The first try at the
+fifth row gave a canvas that did not match its export, and three exports with
 three Background values that were the same picture.
 
 - A group's own Output stretch was drawn nowhere. The scene resolved
@@ -7933,6 +7945,82 @@ three Background values that were the same picture.
   (`PlannedStretch::Linear`), and the samples a stretch is resolved
   from are read with no view stretch. An input alone, or one no Output
   stretch covers, is still drawn with the view stretch.
+
+### Linked stretches
+
+**Built 2026-12-09.** Any inputs can share one stretch, without being
+combined first.
+
+A first stretch is resolved from its input's samples: its range and its
+sky level are that input's. Linked inputs are resolved from their
+samples together, so one range and one sky level serve them all, and an
+input that is brighter everywhere stays brighter. This is the stretch of
+a color image made from linear channels, for inputs that are still
+apart.
+
+**In the document.** Each linked input's first Stretch step lists the
+group, itself included (`StepRecord::linked_inputs`,
+`studio/stretch_links.rs`).
+
+- `Document::stretch_links` gives the groups. An input is in a group
+  while its first Stretch step is on and lists the group; a group has
+  two or more inputs.
+- `link_stretches` links inputs and gives every one the settings of the
+  first input given: the kind of stretch, its settings, the sky floor
+  and the core compression. An input already linked leaves its old
+  group.
+- `set_step_settings` on a linked step copies the new settings to the
+  others (`follow_linked_stretch`), so the linked steps stay the same.
+- `unlink_stretch` takes one input out. The input keeps its settings.
+- History words the change once for the group: “Linked the stretches
+  of Ha and OIII”, “Unlinked the stretch of SII”.
+
+**Drawn.** `BandState::link` carries the group's number to the band
+analysis. `Bands::stretches` pools the samples of bands with one number,
+as it does for red, green and blue that color calibration matched, and
+`range_reach` reads the same pooled range.
+
+- A view of one linked input reads the other inputs' samples as well
+  (`scene_sampled_at`), so an input alone is drawn as it is in the
+  picture.
+- A plane made from a band's samples, such as reduced stars or the
+  luminance of calibrated color, is kept under the state without the
+  link (`BandState::samples_state`), so linking does not make it again.
+- Linked inputs share a range and a sky level only. Each keeps its own
+  local maps for a layered stretch and its own brightest sample for a
+  masked one, where calibrated red, green and blue share a luminance.
+
+**In the app.** An input's first Stretch step has **Link with**: one
+button for each other input, on while that input is linked. The control
+socket has `link_stretches` and `unlink_stretch`, and `stretch_links`
+in `state`; the MCP server has `studio_link_stretches` and
+`studio_unlink_stretch`.
+
+**Limits.**
+
+- Red, green and blue that color calibration matched stay in that
+  group. A link that includes one of them does not change how it is
+  stretched.
+- Only an input's first Stretch step is linked. An Output stretch is
+  not.
+- The stars a tool took out of an input are stretched as their input,
+  linked or not.
+
+**Questions on how to generalize:**
+
+- Whether a link stays a list on each step, with the settings copied, or
+  becomes one Stretch step that applies to a group of inputs, as other
+  steps do through **Applies to**. One step would have one set of
+  controls and nothing to keep equal.
+- Whether calibration's link of red, green and blue becomes the same
+  record, so a person sees it under **Link with** and can take an input
+  out.
+- Whether linked inputs that are not a color image should share a
+  luminance for a layered or a masked stretch.
+- Whether the tree marks linked inputs.
+- Whether **Stretch**: **After combining** stays a separate choice. It
+  differs in what is stretched: the combined image, with the layers'
+  colors and blends already applied.
 
 ### A luminance made from the lines
 
@@ -8088,9 +8176,10 @@ person can change.
 
 1. Soft light, Overlay and Black point, in Seiza and Studio. Built.
 2. The palettes and recipes that add a third line as light. Built.
-3. One stretch for the two base lines. See
-   [The stretch this method is done with](#the-stretch-this-method-is-done-with).
-   This comes first, because the recipes give a gray sky without it.
+3. One stretch for the two base lines. Built as
+   [Linked stretches](#linked-stretches). The rest of
+   [The stretch this method is done with](#the-stretch-this-method-is-done-with)
+   comes next: the center, sulfur's contrast, the stars and oxygen's hue.
 4. The luminance from the lines, as an input of its own and a recipe.
 5. Glow, in Seiza and Studio, and a Scale for Texture and Clarity if a
    high pass at another scale is wanted.
@@ -8105,9 +8194,8 @@ person can change.
 - Whether the Black point of a line added as light should follow the
   line's measured sky from the start, or stay at 0.25 until a person
   asks.
-- Whether the two base layers form a group of their own inside the
-  part, or the layer added as light sits above the part. See
-  [The stretch this method is done with](#the-stretch-this-method-is-done-with).
+- How linked stretches should generalize. See the questions under
+  [Linked stretches](#linked-stretches).
 - Whether a stretch should read its sky from the darkest part of a
   frame that nebula fills. An estimate from the sorted samples alone
   matched the darkest regions of five of six real stacks and left plain

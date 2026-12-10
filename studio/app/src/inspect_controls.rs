@@ -355,6 +355,49 @@ impl Studio {
         ))
     }
 
+    /// Link with, on an input's first Stretch step: the other inputs, each
+    /// a button that is on while its stretch is linked with this one.
+    /// `None` for any other step, and for a picture with one input.
+    fn stretch_link_block(&self, id: Uuid, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let input = self.document.stretch_link_input(id)?;
+        let others = self.document.stretches_to_link(&input);
+        if others.is_empty() {
+            return None;
+        }
+        let linked = self.document.stretch_linked_with(&input);
+        let buttons = others.into_iter().enumerate().map(|(index, other)| {
+            let on = linked.contains(&other);
+            let (input, linked) = (input.clone(), linked.clone());
+            Self::act(
+                self.document.input_label(&other),
+                ("stretch-link", index),
+                on,
+                cx,
+                move |this| {
+                    if on {
+                        this.document.unlink_stretch(&other);
+                    } else {
+                        // This input first: the others take its stretch.
+                        let mut inputs = vec![input.clone()];
+                        inputs.extend(linked.iter().cloned());
+                        inputs.push(other.clone());
+                        this.document.link_stretches(&inputs);
+                    }
+                },
+            )
+        });
+        Some(
+            column()
+                .child(Self::field(
+                    "Link with",
+                    div().flex().flex_wrap().gap_1().children(buttons),
+                ))
+                .children(Self::help(
+                    "A stretch is worked out from its own input: it puts that input's sky at the Background level, so every input ends with the same sky. Linked stretches are worked out from the linked inputs together, as if they were one image, and share one kind of stretch and its settings. An input that is brighter everywhere, such as hydrogen in a frame it fills, then stays brighter than the others. Red, green and blue that color calibration matched are already stretched together.",
+                )),
+        )
+    }
+
     /// A Stretch or Output stretch step's controls: which of Seiza's
     /// stretches it is, and that stretch's settings. A step that follows
     /// another Stretch step of the same input stretches what that one left,
@@ -432,6 +475,7 @@ impl Studio {
         if output {
             block = block.child(self.channels_field(id, settings, cx));
         }
+        block = block.children(self.stretch_link_block(id, cx));
         for index in 0..stretch_settings(&kind).len() {
             let Some((key, label, low, high)) = self.stretch_setting(&kind, index) else {
                 continue;

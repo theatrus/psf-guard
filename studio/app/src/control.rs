@@ -889,6 +889,40 @@ impl Studio {
                 self.refresh_canvas();
                 Ok(json!({ "after": self.document.stretches_after_combining(layer) }))
             }),
+            // Links the first stretches of `inputs`, so they are worked
+            // out from those inputs together and share their settings: the
+            // settings of the first input given.
+            "link_stretches" => {
+                let inputs: Vec<String> = params["inputs"]
+                    .as_array()
+                    .map(|inputs| {
+                        inputs
+                            .iter()
+                            .filter_map(|input| input.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if self.document.link_stretches(&inputs) {
+                    self.refresh_canvas();
+                    Ok(json!({ "stretch_links": self.document.stretch_links() }))
+                } else {
+                    Err(
+                        "`inputs` must be two or more different inputs, each with a Stretch step"
+                            .to_string(),
+                    )
+                }
+            }
+            // Takes `input` out of the group its first stretch is linked
+            // in.
+            "unlink_stretch" => {
+                let input = params["input"].as_str().unwrap_or_default();
+                if self.document.unlink_stretch(input) {
+                    self.refresh_canvas();
+                    Ok(json!({ "stretch_links": self.document.stretch_links() }))
+                } else {
+                    Err(format!("the stretch of `{input}` is not linked"))
+                }
+            }
             // A processing tool added as a step of an input or of a color
             // group, where a new tool goes.
             // The stack files of the open picture as Setup lists them,
@@ -2055,6 +2089,9 @@ impl Studio {
             "panes": panes,
             "tree": tree,
             "inputs": inputs,
+            // The groups of inputs whose first stretches are worked out
+            // together.
+            "stretch_links": document.stretch_links(),
             "layers": layers,
             // The layers that show a file: the file, the content the layer
             // shows, whether the canvas has it, and why not when it has not.

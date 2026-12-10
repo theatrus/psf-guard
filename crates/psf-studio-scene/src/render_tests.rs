@@ -2734,6 +2734,52 @@ fn a_group_stretched_after_combining_is_drawn_with_its_own_stretch() {
     assert!(strong > weak * 1.5, "{weak} and {strong}");
 }
 
+/// Two inputs whose first stretches are linked are resolved from their
+/// samples together: an input that is brighter everywhere, as hydrogen is
+/// in a frame it fills, stays brighter. Each stretched on its own, the two
+/// skies land on one level.
+#[test]
+fn linked_first_stretches_keep_one_input_brighter_than_the_other() {
+    let folder = tempfile::tempdir().unwrap();
+    // The second input's sky is a quarter darker than the first's. Both
+    // stay well under half of the brightest sample, as a real sky does.
+    let sky = sky(SIZE.0, SIZE.1);
+    let filled = move |channel: usize, x: usize, y: usize| match channel {
+        0 => sky(0, x, y),
+        _ => sky(1, x, y) - 50.0,
+    };
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &NARROWBAND, &filled);
+    let mut document = bare(document(&NARROWBAND));
+    stretch_inputs_with(&mut document, "auto-mtf");
+    // The middle value of each input, drawn alone in gray.
+    let middle = |document: &Document, input: &str| {
+        let rendered = render(document, &store, &Place::InputResult(input.to_string()));
+        assert!(rendered.not_drawn.is_empty(), "{:?}", rendered.not_drawn);
+        let mut values: Vec<f32> = rendered
+            .image
+            .data
+            .chunks(3)
+            .map(|pixel| pixel[0])
+            .collect();
+        values.sort_by(f32::total_cmp);
+        values[values.len() / 2]
+    };
+    let (ha, oiii) = (middle(&document, "ha"), middle(&document, "oiii"));
+    assert!((ha - oiii).abs() < 0.02, "{ha} and {oiii}");
+
+    let inputs: Vec<String> = NARROWBAND.iter().map(|name| name.to_string()).collect();
+    assert!(document.link_stretches(&inputs));
+    let (ha, oiii) = (middle(&document, "ha"), middle(&document, "oiii"));
+    assert!(ha > oiii + 0.1, "{ha} and {oiii}");
+    // The picture is drawn with the same stretches as each input alone.
+    let picture = render(&document, &store, &Place::Final);
+    assert!(picture.not_drawn.is_empty(), "{:?}", picture.not_drawn);
+
+    assert!(document.unlink_stretch("ha"));
+    let (ha, oiii) = (middle(&document, "ha"), middle(&document, "oiii"));
+    assert!((ha - oiii).abs() < 0.02, "{ha} and {oiii}");
+}
+
 /// An input's adjustment moved to all of its color group, then to every
 /// input, darkens each input it now applies to, and is drawn.
 #[test]

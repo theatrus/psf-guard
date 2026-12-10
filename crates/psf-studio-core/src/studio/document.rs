@@ -550,6 +550,12 @@ pub struct StepRecord {
     /// new step is, it changes each input of the group on its own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub combined: bool,
+    /// For an input's first Stretch step: the inputs whose first stretches
+    /// are resolved together with this one, this step's own input among
+    /// them ([`Document::stretch_links`]). Empty for a stretch resolved
+    /// from its own input alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub linked_inputs: Vec<String>,
 }
 
 fn full() -> f32 {
@@ -571,6 +577,7 @@ impl StepRecord {
             band: None,
             opacity: 1.0,
             combined: false,
+            linked_inputs: Vec::new(),
         }
     }
 
@@ -2304,7 +2311,7 @@ impl Document {
         })
     }
 
-    fn step_mut(&mut self, id: Uuid) -> Option<(StageKind, &mut StepRecord)> {
+    pub(super) fn step_mut(&mut self, id: Uuid) -> Option<(StageKind, &mut StepRecord)> {
         self.stages.iter_mut().find_map(|stage| {
             let kind = stage.kind;
             let step = stage
@@ -2655,6 +2662,7 @@ impl Document {
                 },
             )) => {
                 *settings = new;
+                self.follow_linked_stretch(id);
                 true
             }
             _ => false,

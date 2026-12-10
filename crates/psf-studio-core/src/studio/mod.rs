@@ -42,6 +42,7 @@ mod step_defaults;
 mod step_target;
 mod store;
 mod stretch_defaults;
+mod stretch_links;
 mod stroke;
 mod view;
 
@@ -61,6 +62,8 @@ mod recipe_tests;
 mod step_target_tests;
 #[cfg(test)]
 mod store_tests;
+#[cfg(test)]
+mod stretch_links_tests;
 #[cfg(test)]
 mod test_steps;
 #[cfg(test)]

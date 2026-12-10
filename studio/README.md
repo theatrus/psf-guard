@@ -1033,6 +1033,49 @@ Stretch steps stay Masked and the Curves layer stays. To go back, use
 Undo, or choose another kind in each Stretch step and remove the Curves
 layer.
 
+## Link the stretches of inputs
+
+Each input's first Stretch step is worked out from that input alone. It
+brings the input's sky to **Background**, so every input ends with its
+sky at the same level. That suits inputs whose skies are equally empty.
+
+It does not suit a frame that one input fills. Where faint hydrogen
+covers the frame and oxygen's sky is empty, a stretch of hydrogen alone
+treats the faint hydrogen as sky and darkens it to the level of oxygen's
+sky. Red and teal at one level make gray, where the picture should be
+red.
+
+Linked stretches are worked out from the linked inputs together, as if
+the inputs were one image. An input that is brighter everywhere stays
+brighter.
+
+1. Select the first Stretch step of an input, such as Ha.
+2. Under **Link with**, click each input to link, such as OIII. An
+   input's button is on while the input is linked.
+
+PSF Studio gives the linked inputs the settings of the step you
+selected: the kind of stretch, its settings, **Sky floor** and **Core
+compression**. After that, a change to one linked Stretch step changes
+the others as well.
+
+To stretch an input by itself again, click its button under **Link
+with** once more. The input keeps the settings it has. A group left with
+one input ends.
+
+- Only an input's first Stretch step can be linked. A later Stretch step
+  of the same input works on what the first one left.
+- An input whose first Stretch step is off is not part of a group until
+  the step is on again.
+- Red, green and blue that color calibration matched are already
+  stretched together. A link does not change how those three are
+  stretched.
+- A group of layers set to **Stretch**: **After combining** is the other
+  way to give several inputs one stretch. It combines the inputs first
+  and stretches the result, and its inputs have no Stretch step of their
+  own. A link keeps each input's Stretch step, so every kind of stretch
+  stays available, and it works for inputs in different parts of the
+  picture.
+
 ## Add sulfur in gold to a narrowband picture
 
 A picture of hydrogen, oxygen and sulfur can start as two colors with a
@@ -1055,6 +1098,17 @@ The recipe makes three layers in the **Nebula** part:
 The same layers are the **HOO, SII in gold** palette in the part's
 **Palette** menu. **SOO, Ha in gold** puts sulfur in red and adds
 hydrogen in gold.
+
+The recipe also links the first Stretch steps of Ha and OIII, so the two
+are stretched together; see
+[Link the stretches of inputs](#link-the-stretches-of-inputs). Hydrogen
+that fills the frame then stays red against oxygen's darker sky. The
+Stretch step of OIII takes the settings of the Stretch step of Ha, and
+SII keeps a stretch of its own. The palette alone does not link them.
+
+Choosing another recipe afterwards does not undo the link. To stretch
+the two lines apart again, select the Stretch step of Ha and click
+**OIII** under **Link with**.
 
 ### Change how much gold shows
 

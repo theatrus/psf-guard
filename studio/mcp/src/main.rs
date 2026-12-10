@@ -253,6 +253,22 @@ fn tools() -> Value {
             }), &["layer", "after"]),
         },
         {
+            "name": "studio_link_stretches",
+            "description": "Links the first Stretch steps of two or more inputs, such as [\"ha\", \"oiii\"]: their settings are worked out from the linked inputs together, as if they were one image, so an input that is brighter everywhere stays brighter. The linked steps share one kind of stretch and its settings, those of the first input given, and a later change to one reaches the others. An input already linked leaves its old group. studio_state lists the groups as `stretch_links`. The Link with control of an input's first Stretch step.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "inputs": { "type": "array", "items": { "type": "string" } }
+            }), &["inputs"]),
+        },
+        {
+            "name": "studio_unlink_stretch",
+            "description": "Takes one input out of the group its first stretch is linked in (studio_link_stretches), so it is stretched from its own samples again with the settings it has. A group left with one input ends.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "input": { "type": "string" }
+            }), &["input"]),
+        },
+        {
             "name": "studio_heal",
             "description": "Paints one heal stroke where the selection is, as the Heal tool does: on the selected input, on the selected layer alone (a stars layer included), right above the selected adjustment layer as a Heal layer on the picture as it leaves it (a star removal's starless picture, say), or on top of the picture. `points` are [x, y] in document pixels, `radius` the brush radius (20 when not given), `hardness` where the stroke's edge starts to fade as a share of the radius, from 0 to 1 (0.6 when not given), `offset` [dx, dy] where it copies from relative to each healed pixel (when not given, Studio chooses a nearby area like the stroke's surroundings, with no star in it), `matched` whether the copy is matched to the place healed along the stroke (true when not given; false copies the source as it is). Select the row first with studio_select. Returns the row the heal added. The match is measured in the background and the heal copies its source as it is until then: follow it with studio_wait_idle before reading the step or the picture.",
             "inputSchema": object(json!({
@@ -713,6 +729,16 @@ impl Server {
                 self.instance(arguments)?,
                 "set_stretch_place",
                 json!({ "layer": arguments["layer"], "after": arguments["after"] }),
+            ),
+            "studio_link_stretches" => forward(
+                self.instance(arguments)?,
+                "link_stretches",
+                json!({ "inputs": arguments["inputs"] }),
+            ),
+            "studio_unlink_stretch" => forward(
+                self.instance(arguments)?,
+                "unlink_stretch",
+                json!({ "input": arguments["input"] }),
             ),
             "studio_move_step" => forward(
                 self.instance(arguments)?,

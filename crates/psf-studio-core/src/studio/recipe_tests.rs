@@ -1067,20 +1067,45 @@ fn a_palette_s_black_point_goes_with_the_palette_and_a_person_s_stays() {
     );
 }
 
+/// The gold recipes link hydrogen and oxygen, the two lines under the
+/// sulfur added as light, and change no kind of stretch: the stretches a
+/// picture starts with stay, and sulfur keeps a stretch of its own.
 #[test]
-fn the_gold_recipes_keep_the_stretches_a_picture_starts_with() {
+fn the_gold_recipes_link_hydrogen_and_oxygen_and_keep_the_starting_stretches() {
     let channels = ["ha", "oiii", "sii", "red", "green", "blue"];
-    let mut document = document(&channels);
-    document.use_starting_stretch();
-    let before = stretches(&document);
     for name in [
         "Narrowband with sulfur in gold",
         "Narrowband with sulfur in gold and RGB stars",
     ] {
+        let mut document = document(&channels);
+        document.use_starting_stretch();
+        let before = stretches(&document);
+        assert!(document.stretch_links().is_empty());
         let gold = recipe(name);
-        // The question before the recipe is used mentions no step.
-        assert_eq!(gold.step_changes(), None, "{name}");
+        // The question before the recipe is used says what it links.
+        assert!(gold
+            .step_changes()
+            .is_some_and(|words| words.contains("links")));
         assert!(document.use_recipe(gold, &names(&channels)), "{name}");
+        assert_eq!(document.stretch_links(), [names(&["ha", "oiii"])], "{name}");
+        assert_eq!(stretches(&document), before, "{name}");
+        // Chosen again, the recipe changes nothing more.
+        let once = document.clone();
+        assert!(document.use_recipe(gold, &names(&channels)), "{name}");
+        assert_eq!(document.stretch_links(), once.stretch_links(), "{name}");
         assert_eq!(stretches(&document), before, "{name}");
     }
+}
+
+/// A person who linked all three lines keeps that link when the recipe is
+/// chosen: hydrogen and oxygen are linked with each other already.
+#[test]
+fn a_gold_recipe_keeps_a_wider_link_a_person_made() {
+    let channels = ["ha", "oiii", "sii"];
+    let mut document = document(&channels);
+    document.use_starting_stretch();
+    assert!(document.link_stretches(&names(&channels)));
+    let gold = recipe("Narrowband with sulfur in gold");
+    assert!(document.use_recipe(gold, &names(&channels)));
+    assert_eq!(document.stretch_links(), [names(&channels)]);
 }

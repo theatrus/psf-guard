@@ -1036,6 +1036,19 @@ pub struct BandState {
     /// How much of a background correction in that state is applied, from
     /// 0 to 1.
     pub background: f32,
+    /// The group of inputs the band's first stretch is resolved with, as
+    /// the document links them: bands with the same number are analysed as
+    /// one set of samples. 0 for a band stretched on its own.
+    pub link: u8,
+}
+
+impl BandState {
+    /// The state without its link: what the band's samples are, whichever
+    /// bands its stretch is resolved with. A plane made from the band's
+    /// samples is kept under this, so linking a stretch leaves it valid.
+    pub fn samples_state(self) -> Self {
+        Self { link: 0, ..self }
+    }
 }
 
 /// The bands of a document, as the canvas needs them: where each is in a
@@ -1271,6 +1284,22 @@ impl Bands {
             .unwrap_or_else(|| vec![band])
     }
 
+    /// The bands whose samples the first stretch of `band` is resolved
+    /// from in `states`, itself among them: the group color calibration
+    /// linked it in, else the bands the document links it with
+    /// ([`BandState::link`]), else the band alone.
+    fn resolved_with(&self, band: usize, states: &[BandState]) -> Vec<usize> {
+        let calibrated = self.linked_with(band);
+        let link = states.get(band).map_or(0, |state| state.link);
+        if calibrated.len() > 1 || link == 0 {
+            return calibrated;
+        }
+        (0..self.samples.len())
+            .filter(|other| states.get(*other).is_some_and(|state| state.link == link))
+            .filter(|other| self.linked_with(*other).len() == 1)
+            .collect()
+    }
+
     // No caller asks whether a document has no bands.
     #[allow(clippy::len_without_is_empty)]
     pub fn len(&self) -> usize {
@@ -1402,6 +1431,7 @@ impl Bands {
                 Some(stored) if matches(stored.key, *step, background) => {
                     state = BandState {
                         state: state.state + 1,
+                        link: state.link,
                         background: if stored.correction {
                             strength.unwrap_or(1.0)
                         } else {
@@ -1481,7 +1511,7 @@ impl Bands {
     /// as its first stretch reads them in `states`: where the stretch
     /// range's black is 0 and its white is 1.
     pub fn range_reach(&self, band: usize, states: &[BandState]) -> Option<RangeReach> {
-        let together = self.linked_with(band);
+        let together = self.resolved_with(band, states);
         let mut finite: Vec<f32> = together
             .iter()
             .flat_map(|band| self.samples_in(*band, states))
@@ -1549,7 +1579,21 @@ impl Bands {
         // and their luminance in the range they share, for a layered
         // stretch.
         let mut groups: Vec<LinkedGroup> = Vec::new();
-        for group in &self.linked {
+        // The groups the document links come after the calibrated ones. A
+        // band color calibration linked stays in that group.
+        let mut by_link: BTreeMap<u8, Vec<usize>> = BTreeMap::new();
+        for band in 0..self.samples.len() {
+            let link = state_of(band).link;
+            if link != 0 && !self.linked.iter().any(|group| group.contains(&band)) {
+                by_link.entry(link).or_default().push(band);
+            }
+        }
+        let document_linked: Vec<Vec<usize>> = by_link
+            .into_values()
+            .filter(|group| group.len() >= 2)
+            .collect();
+        let calibrated = self.linked.len();
+        for (at, group) in self.linked.iter().chain(&document_linked).enumerate() {
             let together: Vec<f32> = group
                 .iter()
                 .flat_map(|band| samples[*band].iter().copied())
@@ -1558,8 +1602,11 @@ impl Bands {
                 continue;
             }
             let shared = BandStretch::analyse(&together)?;
+            // Calibrated red, green and blue also share a luminance, which
+            // a layered and a masked stretch follow. Inputs the document
+            // links are no color image, so each keeps its own.
             let luminance = match group.as_slice() {
-                [red, green, blue] => {
+                [red, green, blue] if at < calibrated => {
                     let luminance = |channels: [&[f32]; 3]| -> Vec<f32> {
                         let count = channels.iter().map(|plane| plane.len()).min().unwrap_or(0);
                         (0..count)
@@ -1611,7 +1658,9 @@ impl Bands {
                             .map(|&b| self.band_read(b, state_of(b)))
                             .collect(),
                         bands: vec![*red, *green, *blue],
-                        states: vec![state_of(*red), state_of(*green), state_of(*blue)],
+                        states: [*red, *green, *blue]
+                            .map(|band| state_of(band).samples_state())
+                            .to_vec(),
                         analysis,
                         unit,
                         quarter,
@@ -1638,7 +1687,7 @@ impl Bands {
                 };
                 stretch.display = self.display.contains(&band);
                 stretch.band = band;
-                stretch.state = state_of(band);
+                stretch.state = state_of(band).samples_state();
                 stretch.source = self
                     .store
                     .as_ref()
@@ -1647,8 +1696,8 @@ impl Bands {
                     let (width, height) = self.quarter_size;
                     stretch.set_quarter(&quarter, width, height);
                 }
-                stretch.brightest = self
-                    .linked_with(band)
+                stretch.brightest = group
+                    .map_or_else(|| vec![band], |(group, _, _)| group.to_vec())
                     .iter()
                     .filter_map(|band| self.scales.get(*band).copied())
                     .reduce(f32::max);

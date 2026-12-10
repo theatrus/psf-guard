@@ -195,6 +195,7 @@ fn step_changes(before: &Document, after: &Document, changes: &mut Vec<String>) 
             format!("{} of {owner}", step.kind.name())
         }
     };
+    let mut links_changed = false;
     for (id, owner, step) in &new {
         let Some((_, _, was)) = old.iter().find(|(other, _, _)| other == id) else {
             // An adjustment layer's step comes and goes with its layer.
@@ -218,6 +219,10 @@ fn step_changes(before: &Document, after: &Document, changes: &mut Vec<String>) 
                 percent(was.opacity),
                 percent(step.opacity)
             ));
+        } else if was.linked_inputs != step.linked_inputs {
+            // A link changes several steps at once, and is worded once for
+            // its group.
+            links_changed = true;
         } else if was.mask != step.mask {
             changes.push(format!("Painted the mask of {name}"));
         } else {
@@ -238,6 +243,44 @@ fn step_changes(before: &Document, after: &Document, changes: &mut Vec<String>) 
         if !owner.is_empty() && !new.iter().any(|(other, _, _)| other == id) {
             changes.push(format!("Removed {} from {owner}", step.kind.name()));
         }
+    }
+    if links_changed {
+        link_changes(before, after, changes);
+    }
+}
+
+/// The inputs whose stretches were linked, and those that left a group.
+fn link_changes(before: &Document, after: &Document, changes: &mut Vec<String>) {
+    let (old, new) = (before.stretch_links(), after.stretch_links());
+    let named = |inputs: &[String]| {
+        let labels: Vec<String> = inputs
+            .iter()
+            .map(|input| after.input_label(input))
+            .collect();
+        match labels.split_last() {
+            Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+            _ => labels.concat(),
+        }
+    };
+    // A group that only lost an input is not a new link.
+    for group in &new {
+        let shrunk = old
+            .iter()
+            .any(|was| group.iter().all(|input| was.contains(input)));
+        if !shrunk {
+            changes.push(format!("Linked the stretches of {}", named(group)));
+        }
+    }
+    let left: Vec<String> = old
+        .iter()
+        .flatten()
+        .filter(|input| !new.iter().flatten().any(|other| other == *input))
+        .cloned()
+        .collect();
+    match left.len() {
+        0 => {}
+        1 => changes.push(format!("Unlinked the stretch of {}", named(&left))),
+        _ => changes.push(format!("Unlinked the stretches of {}", named(&left))),
     }
 }
 
