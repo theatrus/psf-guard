@@ -182,12 +182,13 @@
   edges** if a stack has real pixels at 0 along its edge. A picture you
   prepared earlier from such a stack is marked as needing a run when you
   open it.
-- PSF Studio no longer draws a color from only some of its stacks. A
-  pixel that one of red, green and blue lacks, or one of Ha, OIII and
-  SII, is left out of the others of that color too, so the ragged edge
-  of a mosaic is black and not teal or red when you widen the crop past
-  the automatic crop. A picture prepared earlier changes when its tools
-  next run.
+- PSF Studio no longer draws a color from only some of its stacks. Where
+  one of red, green and blue has no sample, or one of Ha, OIII and SII,
+  none of that color's layers is drawn, so the ragged edge of a mosaic is
+  black and not teal or red when you widen the crop past the automatic
+  crop. Only the stacks that visible layers show count, and a Luminance
+  layer is drawn together with the colors beneath it. The canvas, an
+  export and PSF Guard's web page follow the same rule.
 - PSF Studio can make a synthetic luminance for a narrowband picture.
   The new recipes **Narrowband with a synthetic luminance** and
   **Narrowband with a synthetic luminance and RGB stars** add an input

@@ -293,6 +293,55 @@ fn an_input_stretch_is_resolved_from_the_whole_band() {
     assert!(above > 0, "a place above the knee is compared");
 }
 
+/// Stacks that reach different pixels. The lines the layers show make one
+/// color, which is drawn only where every one of them has a sample; a line
+/// no layer shows does not count, and an input viewed alone is whole.
+#[test]
+fn a_color_is_drawn_where_all_of_its_stacks_have_samples() {
+    let (width, height) = (160, 120);
+    let names = ["ha", "oiii", "sii"];
+    let pixel = sky(width, height);
+    // SII has no sample in the left columns, and OIII none in the top
+    // rows.
+    let with_gaps = move |channel: usize, x: usize, y: usize| match names[channel] {
+        "sii" if x < 20 => f32::NAN,
+        "oiii" if y < 15 => f32::NAN,
+        _ => pixel(channel, x, y),
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let store = write_store(folder.path(), width, height, &names, &with_gaps);
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "auto-mtf");
+    let lit = |pixel: [f32; 3]| pixel.iter().all(|channel| *channel > 0.0);
+    let rendered = render(&document, &store, &Place::Final);
+    assert!(rendered.not_drawn.is_empty(), "{:?}", rendered.not_drawn);
+    assert!(rendered.image.data.iter().all(|value| value.is_finite()));
+    assert_eq!(at(&rendered, 5, 60), [0.0; 3], "where SII has no sample");
+    assert_eq!(at(&rendered, 80, 5), [0.0; 3], "where OIII has no sample");
+    assert!(lit(at(&rendered, 80, 60)), "where every line has one");
+    // An input viewed alone is drawn wherever it has samples.
+    let alone = render(&document, &store, &Place::InputResult("ha".to_string()));
+    assert!(lit(at(&alone, 5, 60)) && lit(at(&alone, 80, 5)));
+    let alone = render(&document, &store, &Place::InputResult("sii".to_string()));
+    assert_eq!(at(&alone, 5, 60), [0.0; 3]);
+    // With the layers of SII hidden, the other two lines are drawn where
+    // SII has no sample.
+    let hidden: Vec<_> = document
+        .layers()
+        .iter()
+        .filter(|layer| format!("{:?}", layer.source).contains("sii"))
+        .map(|layer| layer.id)
+        .collect();
+    assert!(!hidden.is_empty(), "the picture has a layer of SII");
+    for id in hidden {
+        document.layer_mut(id).unwrap().visible = false;
+    }
+    let without = render(&document, &store, &Place::Final);
+    let drawn = at(&without, 5, 60);
+    assert!(drawn.iter().any(|channel| *channel > 0.0), "{drawn:?}");
+    assert_eq!(at(&without, 80, 5), [0.0; 3], "where OIII has no sample");
+}
+
 /// Red, green and blue that color calibration balanced share one layered
 /// stretch, which reads their luminance, and their mean in the sky: planes
 /// worked out from the whole image before the picture is rendered.

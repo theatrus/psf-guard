@@ -73,6 +73,11 @@ impl Pyramid {
 
 /// A document the canvas can draw: its pyramid, its bands, and any tile of
 /// either. Tiles are asked for on worker threads.
+/// What a tile holds where an input has no sample: a value below 0, which
+/// Seiza's compositor reads as 0 and leaves a layer out by
+/// (`seiza_compose::gpu::NO_SAMPLE`).
+pub const NO_SAMPLE: f32 = -1.0;
+
 pub trait TileSource: Send + Sync {
     /// The document's size and levels.
     fn pyramid(&self) -> Pyramid;
@@ -81,7 +86,8 @@ pub trait TileSource: Send + Sync {
     fn bands(&self) -> usize;
 
     /// One tile: `bands` layers of `TILE` by `TILE` half-float samples, layer
-    /// after layer. Samples outside the document are zero.
+    /// after layer. Samples outside the document are zero, and a place
+    /// inside it where a band has no sample is [`NO_SAMPLE`].
     fn tile(&self, key: TileKey) -> Vec<u16>;
 
     /// The same tile as 32-bit floats, for a canvas that holds its tiles
@@ -143,6 +149,12 @@ impl TileSamples {
 #[cfg(test)]
 mod band_tests {
     use super::*;
+
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn a_missing_sample_is_marked_as_seiza_reads_it() {
+        assert_eq!(NO_SAMPLE, seiza_compose::gpu::NO_SAMPLE);
+    }
 
     /// A source of three bands, each tile's layer filled with its band's
     /// number.

@@ -168,6 +168,8 @@ pub struct SceneParts<'a> {
         std::sync::Arc<seiza_compose::pixel_math::PixelMath>,
         Vec<Option<MaskBand>>,
     )],
+    /// The tile channels drawn together: see `Scene::together`.
+    pub together: &'a [Vec<usize>],
 }
 
 /// The scene as a Seiza picture, with `stretches` as its stretches in
@@ -309,6 +311,11 @@ pub fn picture(parts: &SceneParts, stretches: &[Transfer]) -> Picture {
         space: WORKING_SPACE,
         // SDR; a scene gives the document's headroom.
         headroom: 0.0,
+        // A layer is drawn where its input has a sample, so light added
+        // from a smaller frame leaves the rest of the picture whole.
+        cover: picture::Cover::EachLayer {
+            together: parts.together.to_vec(),
+        },
     }
 }
 
@@ -558,6 +565,7 @@ mod tests {
             finish: &[],
             steps: &[],
             math: &[],
+            together: &[],
         };
         let picture = picture(&parts, &stretches);
         let LayerKind::Input { read, .. } = &picture.layers[0].kind else {

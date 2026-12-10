@@ -452,6 +452,46 @@ fn every_stretch_and_adjustment_is_drawn_alike_on_the_cpu_and_the_gpu() {
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
+/// Stacks that reach different pixels: the lines are left out together
+/// where one of them has no sample, alike on the CPU and the GPU.
+#[test]
+fn stacks_with_missing_samples_are_drawn_alike_on_the_cpu_and_the_gpu() {
+    if !with_twin() {
+        return;
+    }
+    let folder = tempfile::tempdir().unwrap();
+    let pixel = sky(384, 288);
+    let with_gaps = move |channel: usize, x: usize, y: usize| match INPUTS[channel] {
+        "sii" if x < 40 => f32::NAN,
+        "oiii" if y < 30 => f32::NAN,
+        "ha" if x >= 370 => f32::NAN,
+        _ => pixel(channel, x, y),
+    };
+    let store = write_store(folder.path(), 384, 288, &INPUTS, &with_gaps);
+    let mut stretched = bare(document(&INPUTS));
+    stretch_inputs_with(&mut stretched, "auto-mtf");
+    let whole = {
+        let folder = tempfile::tempdir().unwrap();
+        let store = write_store(folder.path(), 384, 288, &INPUTS, &sky(384, 288));
+        render(&stretched, &store, &Place::Final).image.data
+    };
+    let gaps = render(&stretched, &store, &Place::Final).image.data;
+    assert!(
+        whole.iter().zip(&gaps).any(|(a, b)| (a - b).abs() > 0.01),
+        "the missing samples change the picture"
+    );
+    let failed = check(
+        &store,
+        vec![Case {
+            name: "Lines with missing samples".to_string(),
+            document: stretched,
+            without: None,
+        }],
+    );
+    TWIN.set(None);
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
 /// A Masked stretch of red, green and blue that color calibration balanced,
 /// where each channel follows the luminance they share: in an SDR picture
 /// and in an HDR one.

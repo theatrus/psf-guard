@@ -330,28 +330,32 @@ an empty edge when they form a solid area that reaches the border of the
 stack. Sky that another program clipped to 0 is scattered among brighter
 pixels, so it stays in the picture. Zeros inside the picture stay too.
 
-### A color's stacks are left out together
+### A color's stacks are drawn together
 
 The stacks of a picture rarely reach exactly the same pixels. Red, green
 and blue make one color, and the narrowband lines Ha, OIII and SII make
-another. PSF Studio leaves a pixel out of every stack of a color when one
-of that color's stacks has no sample there. A color drawn from only some
-of its stacks would be wrong: an SHO picture is teal where it has no SII.
+another. Where one of a color's stacks has no sample, PSF Studio draws
+none of that color's layers. A color drawn from only some of its stacks
+would be wrong: an SHO picture is teal where it has no SII.
 
 - Inside the automatic crop nothing changes: every stack has a sample at
   every pixel there.
 - Outside it, such a pixel is black. You see this when you set the crop to
   **Whole** or drag the crop frame past the automatic crop.
-- A stack of another color does not narrow a color. When you add Ha to a
-  red, green and blue picture, the color picture stays whole, and Ha adds
-  light where it has a sample.
-- Luminance is not part of a color. It does not narrow red, green and
-  blue, and they do not narrow it.
-- A stack counts even when no layer shows it.
+- Only the stacks that visible layers show count. When you hide every
+  layer of SII, Ha and OIII are drawn wherever both have a sample.
+- A stack alone in its color does not narrow another color. When you add
+  Ha to a red, green and blue picture, the color picture stays whole, and
+  Ha adds light where it has a sample.
+- A layer blended as **Luminance** is drawn together with the colors
+  beneath it: where the luminance or a color's stack has no sample,
+  neither is drawn.
+- Every other layer is drawn wherever its own input has a sample. Stars,
+  or an image added from a file, leave the rest of the picture as it is
+  where they end.
 
-When PSF Studio prepares the picture, the run's report lists each color
-whose stacks do not reach the same pixels, with the share of the picture
-left out.
+The canvas and an export follow the same rule. An input viewed alone is
+drawn wherever it has a sample.
 
 ### Check what PSF Studio found
 
@@ -395,10 +399,6 @@ sky. When you open such a picture, PSF Studio looks at its stacks:
 - When no stack has one, the picture stays as it is. Its **Stack** rows
   show **Not looked for yet** under **Empty edges** until its tools next
   run.
-
-A picture prepared earlier also keeps the pixels that only some of a
-color's stacks reach, in the wrong color outside the automatic crop,
-until its tools next run.
 
 ## Stack light frames into a picture
 

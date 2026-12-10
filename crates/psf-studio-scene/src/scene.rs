@@ -86,6 +86,10 @@ pub struct Scene {
         Vec<Option<MaskBand>>,
     )>,
     pub masks: Vec<Vec<MaskPart>>,
+    /// The tile channels drawn together, a list for each color the layers
+    /// make: a layer of one of them is drawn only where every channel in
+    /// the list has a sample ([`Bands::drawn_together`]).
+    pub together: Vec<Vec<usize>>,
     /// What the canvas cannot draw of the document, by name.
     pub omitted: Vec<String>,
     /// Each band's stretch analysis, at the background strength this scene
@@ -413,6 +417,7 @@ impl Scene {
                     finish: &self.finish,
                     steps: &self.steps,
                     math: &self.math,
+                    together: &self.together,
                 },
                 &self.transfers(nudges),
             )
@@ -1979,6 +1984,49 @@ impl Scene {
     }
 }
 
+/// The tile channels the visible layers of a scene show, and those among
+/// them that give the picture beneath their luminance: a layer blended as
+/// Luminance, or a member of a group that is. A hidden layer shows
+/// nothing, and neither do the members of a hidden group.
+fn shown_and_lit(layers: &[Layer]) -> (Vec<usize>, Vec<usize>) {
+    // Each channel shown so far, with whether it is lit; and where the
+    // members of each open group start among them.
+    let mut channels: Vec<(usize, bool)> = Vec::new();
+    let mut open: Vec<usize> = Vec::new();
+    for layer in layers {
+        let lit = layer.blend == Blend::Luminance;
+        match layer.mark {
+            Mark::GroupBegin => open.push(channels.len()),
+            Mark::GroupEnd => {
+                let Some(start) = open.pop() else {
+                    continue;
+                };
+                if layer.opacity <= 0.0 {
+                    channels.truncate(start);
+                } else if lit {
+                    channels[start..]
+                        .iter_mut()
+                        .for_each(|member| member.1 = true);
+                }
+            }
+            Mark::Layer if layer.adjustment.is_none() && layer.opacity > 0.0 => {
+                channels.push((layer.band, lit));
+                channels.extend(layer.blended.map(|(band, _)| (band, lit)));
+            }
+            _ => {}
+        }
+    }
+    let lit = channels
+        .iter()
+        .filter(|(_, lit)| *lit)
+        .map(|(channel, _)| *channel)
+        .collect();
+    (
+        channels.into_iter().map(|(channel, _)| channel).collect(),
+        lit,
+    )
+}
+
 /// What the document asks the canvas to draw for a view. Returns the scene,
 /// without its stretch analyses, and each band's background strength in it.
 /// What the canvas cannot draw is listed in the scene, and a layer whose
@@ -3531,7 +3579,9 @@ fn scene_sampled_at(
     // once.
     let mut listed = std::collections::HashSet::new();
     omitted.retain(|words| listed.insert(words.clone()));
+    let (shown, lit) = shown_and_lit(&layers);
     let scene = Scene {
+        together: bands.drawn_together(&shown, &lit),
         computed,
         layers,
         layer_bands,

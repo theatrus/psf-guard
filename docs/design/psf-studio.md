@@ -8481,17 +8481,9 @@ and the automatic crop kept them.
   of each stack that is empty edge, for the stacks that have any. The
   Stack row of an input shows it. The run's report lists a stack only
   when zeros were changed.
-- **A color's stacks are covered together** (`covered_together` in
-  `channels.rs`). Red, green and blue are one color and the narrowband
-  lines another (`input_group_of`). Once the stacks are on the picture's
-  frame, each stack of a color keeps a sample only where every stack of
-  that color has one, and so does whatever is placed for it later: a
-  tool's result, its stars, a state after a step. A pixel that only some
-  of a color's stacks reach was drawn from those alone, in the wrong
-  color: teal where an SHO picture lacks SII. It is now black. A stack
-  of another color does not narrow a color, so hydrogen added to red,
-  green and blue leaves them whole. The run's report lists each color
-  this changed, with the share of the frame.
+- **A color's stacks are drawn together**, by Seiza's compositor
+  (`Cover::EachLayer`, with `Bands::drawn_together` choosing the lists).
+  See "Where the rule lives".
 - **Stores prepared earlier.** A record without `empty_edges` is from
   before this change. When such a store has a stack with an empty edge
   of zeros, read from the store at a quarter of its size
@@ -8520,35 +8512,51 @@ sky down.
 - An edge filled with a value other than 0 is not found: a pedestal, or
   the noise that another program's gradient removal leaves there.
 - A solid area of zeros that does not reach the border stays.
-- A stack counts toward its color's cover whether or not a layer shows
-  it, because preparing a store does not read the layers. An unused
-  stack with a smaller field narrows the others of its color.
-- Luminance is in no color, so a pixel with luminance and no color is
-  still drawn. Light added from another color where the
-  picture beneath has none is drawn alone: hydrogen wider than the red,
-  green and blue it is added to shows red there.
-- A store prepared earlier keeps partly covered pixels until it is
-  prepared again. Nothing marks it for a run: the pixels are outside the
-  automatic crop.
+- Light added from another color is drawn wherever it has samples, also
+  where the picture beneath has none: hydrogen wider than the red, green
+  and blue it is added to shows red there.
+- On the canvas an input's tiles are read with a linear filter. Between
+  a pixel with a sample and one without, a layer ends within the pixel
+  that has one, so zoomed in past 100% the edge of a layer is up to half
+  a pixel inside the edge an export gives.
+- Seiza's GPU compositor checks up to eight inputs for a layer
+  (`MAX_LAYER_NEEDS`). A layer that needs more is drawn where the first
+  eight have samples, and the scene lists it as left out.
 
 ### Where the rule lives
 
-Seiza's CPU render has a stricter rule of its own: no pixel where any
-input the picture reads lacks a sample. Studio does not use it. Its
-canvas draws with Seiza's GPU compositor, which has no notion of cover
-and reads the half-float tiles the host gives it, so the host writes 0
-for a missing sample (`StoreSource::read` for the CPU render, the tiles
-for the canvas), and the two renders agree. A missing sample of one
-stack then reads as "this stack adds nothing here", which is right for
-added light and wrong inside a color.
+Each input keeps its own missing samples: the store holds them as `NaN`,
+and nothing at preparation narrows one stack by another. The picture
+decides what to draw there, in Seiza's compositor, so the CPU render (an
+export, PSF Guard's server) and the GPU canvas apply one rule.
 
-The colors' cover is therefore applied when the store is prepared, in
-the crate PSF Studio and PSF Guard's server share, and both renders and
-every measurement get it from the planes. Moving it into the compositor
-would let it follow the layers, so only the stacks a picture shows
-would count and luminance could follow the color beneath it. That needs
-cover as an input of Seiza's CPU and GPU renders alike, and is not
-started.
+- Studio's pictures have Seiza's cover `Cover::EachLayer`
+  (`canvas::picture`). A layer is drawn where its own input has a
+  sample, so stars, a line added to a broadband picture, or an image
+  placed from a file leave the rest of the picture whole where they end.
+- The scene lists the tile channels that are drawn together
+  (`Scene::together`, from `Bands::drawn_together`). The channels of one
+  color's stacks, and of what tools made from them, make a list when the
+  visible layers show at least two of the color's stacks: red, green and
+  blue are one color, the narrowband lines another, each set of stacks
+  on its own. Seiza leaves out every layer of a list where any channel
+  in it has no sample. A pixel that only some of a color's stacks reach
+  was drawn from those alone, in the wrong color: teal where an SHO
+  picture lacks SII. It is now black.
+- Only the layers a view shows count. A hidden layer's stack does not
+  narrow the others, and an input viewed alone is drawn wherever it has
+  samples.
+- A layer blended as **Luminance** is in every list, so a luminance and
+  the color beneath it are drawn together.
+- `StoreSource::read` and the planes worked out from the store give
+  Seiza's CPU render a missing sample as `NaN`. The canvas's tiles hold
+  `NO_SAMPLE`, a value below 0, there, which Seiza's GPU compositor
+  reads as 0 and leaves a layer out by.
+
+Before this, both gave Seiza 0 for a missing sample, and a first version
+of this rule narrowed the stacks of a color when the store was prepared.
+That version could not follow the layers: a stack counted whether or not
+a layer showed it, and luminance was in no color.
 
 ### Proposed, not built
 

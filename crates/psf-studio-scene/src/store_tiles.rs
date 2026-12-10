@@ -1377,6 +1377,93 @@ impl Bands {
             .collect()
     }
 
+    /// The bands whose samples tile channel `channel` holds: the band
+    /// stacked there or kept there after a step, or the bands a plane
+    /// worked out from the store was made from.
+    pub fn bands_in(&self, channel: usize) -> Vec<usize> {
+        if let Some((key, _)) = self.derived.iter().find(|(_, at)| *at == channel) {
+            return key.bands.clone();
+        }
+        (0..self.tile_band.len())
+            .filter(|band| {
+                self.tile_band[*band] == channel
+                    || self.steps[*band].iter().any(|step| step.channel == channel)
+            })
+            .collect()
+    }
+
+    /// The tile channels a picture draws together, for Seiza's
+    /// `Cover::EachLayer`: a list for each color the layers make, so a
+    /// color is not drawn from only some of its stacks where one of them
+    /// has no sample.
+    ///
+    /// `shown` are the tile channels the picture's visible layers show.
+    /// The channels of one color's stacks, and of what tools made from
+    /// them, make a list when the layers show at least two of the color's
+    /// stacks: red, green and blue are one color and the narrowband lines
+    /// another, each set of stacks on its own. A stack alone in its color,
+    /// such as hydrogen added to red, green and blue, is in no list, and
+    /// is drawn wherever it has samples. `lit` are the channels of layers
+    /// that give the picture beneath their luminance: each is drawn
+    /// together with every color.
+    pub fn drawn_together(&self, shown: &[usize], lit: &[usize]) -> Vec<Vec<usize>> {
+        // Each color in the order its first layer is found.
+        struct Shown<'a> {
+            color: &'a str,
+            set: u32,
+            /// The color's stacks the layers show, by role.
+            roles: Vec<&'a str>,
+            /// The channels that show them.
+            channels: Vec<usize>,
+        }
+        let mut colors: Vec<Shown> = Vec::new();
+        for channel in shown {
+            for band in self.bands_in(*channel) {
+                let Some(name) = self.names.get(band) else {
+                    continue;
+                };
+                let (role, set) = name.role_and_number();
+                let Some((color, _)) = crate::studio_model::stack_groups()
+                    .find(|(_, members)| members.contains(&role))
+                else {
+                    continue;
+                };
+                let at = colors
+                    .iter()
+                    .position(|known| known.color == color && known.set == set)
+                    .unwrap_or_else(|| {
+                        colors.push(Shown {
+                            color,
+                            set,
+                            roles: Vec::new(),
+                            channels: Vec::new(),
+                        });
+                        colors.len() - 1
+                    });
+                if !colors[at].roles.contains(&role) {
+                    colors[at].roles.push(role);
+                }
+                if !colors[at].channels.contains(channel) {
+                    colors[at].channels.push(*channel);
+                }
+            }
+        }
+        colors
+            .into_iter()
+            .filter(|color| color.roles.len() > 1)
+            .map(|color| {
+                let mut channels = color.channels;
+                for channel in lit {
+                    if !channels.contains(channel) {
+                        channels.push(*channel);
+                    }
+                }
+                channels.sort_unstable();
+                channels
+            })
+            .collect()
+    }
+
     /// The band that holds an input, by the input's name.
     pub fn band_of(&self, channel: &str) -> Option<usize> {
         self.names.iter().position(|name| name == channel)
@@ -2068,11 +2155,12 @@ impl TileSource for StoreTiles {
         for (index, sample) in samples.iter().enumerate() {
             let (pixel, band) = (index / self.bands, index % self.bands);
             let (x, y) = (pixel % region.width, pixel / region.width);
-            // A missing sample is drawn as black.
+            // A missing sample is marked, so Seiza leaves out the layers
+            // that need it.
             let value = if sample.is_finite() {
                 (*sample / self.scales[band]).clamp(0.0, 1.0)
             } else {
-                0.0
+                crate::tiles::NO_SAMPLE
             };
             out[band * plane + y * tile + x] = value;
         }
@@ -2195,11 +2283,13 @@ impl seiza_compose::render::Source for StoreSource {
             .iter()
             .skip(input)
             .step_by(bands)
+            // A missing sample stays missing: Seiza leaves out the layers
+            // that need it ([`Bands::drawn_together`]).
             .map(|sample| {
                 if sample.is_finite() {
                     sample.clamp(0.0, scale)
                 } else {
-                    0.0
+                    f32::NAN
                 }
             })
             .collect())
@@ -2209,6 +2299,48 @@ impl seiza_compose::render::Source for StoreSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_stacks_of_a_color_that_layers_show_are_drawn_together() {
+        // Luminance, red, green, blue, Ha, OIII, SII and NII, a tile
+        // channel each.
+        let mut bands = Bands::of_samples(vec![vec![0.0]; 8]);
+        // Red, green and blue make a color. Hydrogen added to them is
+        // alone in its color, and in no list.
+        assert_eq!(bands.drawn_together(&[1, 2, 3, 4], &[]), [vec![1, 2, 3]]);
+        // Two lines make a color as well, apart from the first.
+        assert_eq!(
+            bands.drawn_together(&[3, 4, 2, 5, 1], &[]),
+            [vec![1, 2, 3], vec![4, 5]]
+        );
+        // A stack no layer shows is in no list.
+        assert_eq!(bands.drawn_together(&[1, 2], &[]), [vec![1, 2]]);
+        assert!(bands.drawn_together(&[1, 4, 0], &[]).is_empty());
+        // A layer that gives its luminance is drawn together with each
+        // color, and with nothing when there is none.
+        assert_eq!(
+            bands.drawn_together(&[0, 1, 2, 3, 4, 5], &[0]),
+            [vec![0, 1, 2, 3], vec![0, 4, 5]]
+        );
+        assert!(bands.drawn_together(&[0, 1], &[0]).is_empty());
+        // A band's state after a step is the band, and what a tool made
+        // from a stack is of the stack's color.
+        bands.steps[1] = vec![BandStep {
+            key: StateKey::Step(uuid::Uuid::new_v4()),
+            channel: 8,
+            correction: false,
+        }];
+        assert_eq!(bands.drawn_together(&[8, 2, 3], &[]), [vec![2, 3, 8]]);
+        bands.names[7] = "green@stars".to_string();
+        assert_eq!(bands.drawn_together(&[1, 7], &[]), [vec![1, 7]]);
+        // A second set of stacks is a color of its own.
+        bands.names[4] = "red.2".to_string();
+        bands.names[5] = "blue.2".to_string();
+        assert_eq!(
+            bands.drawn_together(&[1, 2, 4, 5], &[]),
+            [vec![1, 2], vec![4, 5]]
+        );
+    }
 
     #[test]
     fn a_band_is_drawn_after_the_last_step_the_store_holds() {
