@@ -873,12 +873,9 @@ The **Recipe** menu above the layers offers the same recipes. Pick one,
 then click **Use this recipe** under the menu.
 
 A recipe replaces the layers that show your inputs, and the parts they are
-in. Adjustment layers stay, and so do each input's steps. Three recipes
-also change Stretch steps, and the question before **Use this recipe**
-explains which: see
-[Start an LRGB picture with a Masked stretch](#start-an-lrgb-picture-with-a-masked-stretch)
-and
-[Add sulfur in gold to a narrowband picture](#add-sulfur-in-gold-to-a-narrowband-picture).
+in. Adjustment layers stay, and so do each input's steps. One recipe also
+changes steps: see
+[Start an LRGB picture with a Masked stretch](#start-an-lrgb-picture-with-a-masked-stretch).
 Undo puts the picture back as it was.
 
 A Studio picture on the web works the same way: click **Recipe**, click a
@@ -1055,18 +1052,9 @@ The recipe makes three layers in the **Nebula** part:
 - **SII as gold** on top, with the **screen** blend and a **Black point**
   step of its own, set to 0.25.
 
-The recipe also changes the first Stretch step of Ha, OIII and SII to
-**Masked**, with a **Background** of 0.15. Three lines added together
-are brighter than each alone, and a Masked stretch holds each one's
-bright parts below white so the sum keeps its color. A Stretch step that
-is already Masked keeps its settings. Choosing another recipe afterwards
-does not change the stretches back; use Undo, or choose another kind in
-each Stretch step.
-
 The same layers are the **HOO, SII in gold** palette in the part's
 **Palette** menu. **SOO, Ha in gold** puts sulfur in red and adds
-hydrogen in gold. Choosing a palette changes the layers only, not the
-stretches.
+hydrogen in gold.
 
 ### Change how much gold shows
 
@@ -1084,9 +1072,10 @@ Open the **SII as gold** layer in the tree.
 - **Change the color.** Change the layer's **Color**. Orange suits a
   picture that is already strongly red.
 
-If you chose the palette and not the recipe, and the bright parts of
-the picture turn white, the three stretches are too bright to add
-together. Change each input's Stretch step to **Masked**; see
+If the bright parts of the picture turn white, the three stretches are
+too bright to add together. A **Masked** stretch of each input keeps
+them below white, but it also flattens the faint parts of the picture;
+see
 [Hold bright stars and cores below white with a Masked stretch](#hold-bright-stars-and-cores-below-white-with-a-masked-stretch).
 
 To check, select **Final picture** and read the line under the

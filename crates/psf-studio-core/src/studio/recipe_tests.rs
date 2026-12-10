@@ -1068,60 +1068,19 @@ fn a_palette_s_black_point_goes_with_the_palette_and_a_person_s_stays() {
 }
 
 #[test]
-fn the_gold_recipes_stretch_the_lines_the_nebula_shows_as_masked() {
+fn the_gold_recipes_keep_the_stretches_a_picture_starts_with() {
     let channels = ["ha", "oiii", "sii", "red", "green", "blue"];
     let mut document = document(&channels);
     document.use_starting_stretch();
-    let inputs = names(&channels);
-    let gold = recipe("Narrowband with sulfur in gold and RGB stars");
-    assert!(gold.step_changes().is_some());
-    assert!(document.use_recipe(gold, &inputs));
-
-    // The three lines are Masked at the sky level the other kinds start
-    // with; red, green and blue, which only the stars show, keep theirs.
-    for (band, kind) in stretches(&document) {
-        let line = ["ha", "oiii", "sii"].contains(&band.as_str());
-        let wanted = if line { "masked" } else { "layered-hdr" };
-        assert_eq!(kind, wanted, "{band}");
+    let before = stretches(&document);
+    for name in [
+        "Narrowband with sulfur in gold",
+        "Narrowband with sulfur in gold and RGB stars",
+    ] {
+        let gold = recipe(name);
+        // The question before the recipe is used mentions no step.
+        assert_eq!(gold.step_changes(), None, "{name}");
+        assert!(document.use_recipe(gold, &names(&channels)), "{name}");
+        assert_eq!(stretches(&document), before, "{name}");
     }
-    let sulfur = document
-        .stage(StageKind::Stretch)
-        .steps
-        .iter()
-        .find(|step| step.band.as_deref() == Some("sii"))
-        .map(|step| step.id)
-        .unwrap();
-    let settings = |document: &Document| {
-        let (_, step) = document.step(sulfur).unwrap();
-        let StepKind::Operation { settings, .. } = &step.kind else {
-            panic!("a Stretch step is an operation");
-        };
-        settings.clone()
-    };
-    assert_eq!(
-        settings(&document)["model"]["target_background"],
-        MASKED_LINES_BACKGROUND
-    );
-    // The sky stays under the black point the sulfur layer starts with.
-    let black = document
-        .layers()
-        .iter()
-        .flat_map(|layer| &layer.steps)
-        .find(|step| step.kind.name() == step_operations::BLACK_POINT)
-        .and_then(|step| match &step.kind {
-            StepKind::Operation { settings, .. } => settings["amount"].as_f64(),
-            _ => None,
-        })
-        .expect("the sulfur layer has a black point");
-    assert!(MASKED_LINES_BACKGROUND < black);
-
-    // A Background the person set stays when the recipe is chosen again.
-    let mut set = settings(&document);
-    set["model"]["target_background"] = serde_json::json!(0.1);
-    document.set_step_settings(sulfur, set.clone());
-    document.use_recipe(gold, &inputs);
-    assert_eq!(settings(&document), set);
-
-    // The plain Narrowband recipe changes no step.
-    assert_eq!(recipe("Narrowband").step_changes(), None);
 }

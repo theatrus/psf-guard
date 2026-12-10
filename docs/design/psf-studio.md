@@ -7701,14 +7701,12 @@ Three rules of practice run through it:
 and the recipes **Narrowband with sulfur in gold** and **Narrowband with
 sulfur in gold and RGB stars**.
 
-The recipes also change the first Stretch step of each input the Nebula
-part shows to **Masked** with a Background of 0.15
-(`RecipeSteps::MaskedLines`, `MASKED_LINES_BACKGROUND`). The user chose
-this on 2026-12-09, after the measurements in the table below. A first
-stretch that is already Masked keeps its settings, and choosing a
-palette changes no stretch. The recipes add no Curves layer: the Curves
-layer of **LRGB with a Masked stretch** needs a Background of 0.20,
-which is too close to the sulfur layer's Black point.
+The recipes change no Stretch step. For a few hours on 2026-12-09 they
+changed each line's first stretch to Masked, because Masked stretches
+kept the bright area below 0.8 in the table below. The picture was flat,
+and Masked is not the stretch this method is done with, so the user had
+it taken out the same day. See
+[The stretch this method is done with](#the-stretch-this-method-is-done-with).
 
 The palette has three layers, bottom first:
 
@@ -7756,9 +7754,10 @@ Tried on one real set of three lines, 9574 by 6386 pixels:
   replaces it.
 - Screening adds light. With the Layered stretches a picture starts
   with, 18.5% of the bright area was above 0.8, against 6.8% for the same
-  picture as SHO. With a Masked stretch of each line it was 1.7%, which
-  is why the recipes set one. See
-  [Keep color below 0.8](#keep-color-below-08).
+  picture as SHO. With a Masked stretch of each line it was 1.7%, but
+  the faint parts of the picture go flat. See
+  [Keep color below 0.8](#keep-color-below-08) and
+  [The stretch this method is done with](#the-stretch-this-method-is-done-with).
 
 The palette's Black point belongs to the palette. Choosing a palette
 that gives the layer none removes it, and the same palette chosen again
@@ -7844,72 +7843,77 @@ histogram of a color picture reports the share of bright pixels.
 - A recipe whose color and brightness are separate parts starts its
   color parts so their 99.5th percentile is under 0.8.
 
-### The sky of a line that fills the frame
+### The stretch this method is done with
 
 Measured 2026-12-09, on the same real set of three lines. Not built.
 
-The gold recipes give a flat picture on this set: a gray sky, a pale
-center, and none of the faint hydrogen that fills the frame. The cause
-is where the stretch measures the sky.
+The method stretches **hydrogen and oxygen together**, as one color
+image, with a plain midtones stretch, and then compresses the bright
+center with a multiscale HDR step through a soft mask. Sulfur is
+stretched apart from them, with high contrast and a raised black level,
+before it is colored and screened on. Other pictures made the same way
+use an adaptive multiscale stretch in place of the midtones stretch,
+with the sky measured in a dark part of the frame. A masked stretch is
+an alternative for the color image, not the usual choice.
 
-- The Masked stretch measures the sky as the median of the pixels
-  between its stored settings `background_low` and `background_high`.
-  With the starting values that is nearly every pixel, so the sky is the
-  middle of the frame. Studio has no control for either setting.
-- In this set the middle of the hydrogen frame is nebula. Its darkest 1%
-  of pixels is at 0.00095 and its median at 0.00137, with the bright
-  center near 0.009. Oxygen and sulfur have a nearly empty frame: 0.00058
-  against 0.00074, and 0.00092 against 0.00113.
-- So the stretch puts hydrogen's faint glow at the Background, the same
-  level as oxygen's empty sky, and red and teal at one level make gray.
-  A Black point on the two layers then removes the glow with the sky.
+Studio's kinds that match are **Automatic midtones**, and **Layered,
+HDR**, which a picture starts with and which compresses a bright center
+as the HDR step does. What Studio lacks is the first part: one stretch
+for the two base lines.
 
-| Background measured from | Background | Black point on Ha and OIII | Sky (red, green, blue) | Bright area above 0.8 | Result |
-|---|---|---|---|---|---|
-| the whole frame (the recipe now) | 0.15 | none | 0.145, 0.149, 0.149 | 1.7% | gray sky, no hydrogen glow |
-| the whole frame | 0.15 | 0.13 | 0.004, 0.016, 0.020 | 1.5% | black sky, no hydrogen glow |
-| the whole frame | 0.40 Ha, 0.25 others | 0.34, 0.21 | 0.008, 0.031, 0.039 | 1.7% | black sky, no hydrogen glow |
-| the darkest tenth of the pixels | 0.10 | 0.07 | 0.082, 0.051, 0.059 | 1.4% | dark red glow across the frame |
-| the darkest tenth of the pixels | 0.10 | none | 0.184, 0.129, 0.125 | 2.0% | bright red glow, gray lifted |
+**Why one stretch matters.** The recipes stretch each line to its own
+sky level. In this set hydrogen fills the frame: its darkest 1% of
+pixels is at 0.00095 and its median at 0.00137, while oxygen's frame is
+nearly empty (0.00058 and 0.00074). A stretch of hydrogen alone reads
+the faint hydrogen as sky and puts it at the Background, where it meets
+oxygen's empty sky, and red and teal at one level make gray. One
+stretch of both keeps hydrogen's faint glow well above oxygen's sky, so
+the frame is red.
 
-The fourth row is the picture the method is meant to give: hydrogen in
-red across the frame, sulfur in gold on the ridges, and a pale center.
-It was made by writing `background_high` into each Stretch step's
-settings (0.0002 for Ha, 0.00012 for OIII and SII) so that only the
-darkest pixels are measured. A person cannot do this in the app today.
+| What was tried | Sky (red, green, blue) | Bright area above 0.8 | Result |
+|---|---|---|---|
+| Each line Layered, HDR (the recipes) | 0.145, 0.149, 0.149 | 18.5% | gray sky, white center |
+| Each line Masked, Background 0.15 | 0.145, 0.149, 0.149 | 1.7% | gray sky, pale center, flat |
+| The same, Black point 0.13 on Ha and OIII | 0.004, 0.016, 0.020 | 1.5% | black sky, no hydrogen glow |
+| Each line Masked, sky read from its darkest tenth, Background 0.10, Black point 0.07 on Ha and OIII | 0.082, 0.051, 0.059 | 1.4% | dark red glow across the frame |
+| Ha and OIII alone, one Automatic midtones stretch after combining, Background 0.25 | canvas only | canvas only | red glow across the frame, center white |
 
-Proposed:
+The fourth row reaches the glow by another route: each line's sky is
+read from its darkest pixels (`background_high` written into the
+steps' settings, which Studio has no control for). It is kept here
+because it shows the cause, not as the way to build this.
 
-1. The Masked stretch measures its sky from the darkest part of the
-   frame when the frame is filled. A frame is filled when its median is
-   further above its darkest pixels than the noise explains. This is a
-   measurement of the whole image, not of a patch a person picks. It
-   belongs in Seiza, and the other kinds of stretch need the same check.
-2. The recipes that add a line as light give the two base layers a Black
-   point a little under the stretches' Background, so the sky is dark and
-   the glow stays.
-3. A person can still pick the sky: a Background reference for a
-   Stretch step, drawn on the picture, for a frame where the darkest
-   pixels are a dust lane and not sky.
+The last row is the method's own order with what Studio has today:
+**Stretch after combining** on a Nebula part that shows hydrogen and
+oxygen and nothing else. It has no numbers, for the reason under
+"A fault found".
 
-Four more differences from the order this method is usually done in
-were found in the same check. None is built into the recipes.
+**To build:**
 
-- **Stars come off each line first**, and color stars are screened on
-  at the end. The recipe without RGB stars keeps the lines' stars, which
-  are teal and crowd the picture. The recipe with RGB stars was not
-  tried with star removal, because the test build had no star removal
-  model.
-- **Hydrogen and oxygen take one stretch together**, after they are
-  combined, which keeps the ratio between them. The recipes stretch each
-  line to its own level, which raises a weak oxygen line and its noise.
-  A group's **Stretch after combining** does this for a whole group of
-  stacks; whether it can serve the two base layers has not been tried.
-- **The bright center is compressed after the stretch**, with Multiscale
-  HDR through a soft mask, so the stretch can be strong enough for the
-  faint parts.
-- **After the blend, the base's black point is raised and contrast is
-  added**, and oxygen is moved from teal toward blue.
+1. One stretch for the two base lines of a picture that also has a
+   third line. **Stretch after combining** is offered only for a group
+   of layers that shows a whole group of stacks, so a part with sulfur
+   in it stretches all three or none. Either the two base layers form a
+   group of their own under the sulfur layer, or the sulfur layer sits
+   above the part.
+2. That stretch as **Layered, HDR**, so the center is compressed, tried
+   against Automatic midtones followed by a Multiscale HDR step.
+3. Sulfur's own stretch with more contrast, and a Black point on the
+   base after the blend.
+4. Stars off each line first, and color stars screened on last. The
+   recipe without RGB stars keeps the lines' stars, which are teal and
+   crowd the picture. The recipe with RGB stars was not tried with star
+   removal, because the test build had no star removal model.
+5. Oxygen moved from teal toward blue after the blend.
+
+**A fault found.** With **Stretch after combining** on and the group's
+stretch set to Automatic midtones, the canvas first showed the picture
+in the table's last row (median 0.20). After a full-size export the
+canvas and the file both showed a far darker picture (85% of pixels at
+black, sky 0.012, 0.004, 0.004), and three exports with three different
+Background values were the same picture. The quick draw and the
+full-size draw of a group's own automatic stretch do not agree. Not
+diagnosed. It has to be fixed before step 1 can be measured.
 
 ### A luminance made from the lines
 
@@ -8065,11 +8069,10 @@ person can change.
 
 1. Soft light, Overlay and Black point, in Seiza and Studio. Built.
 2. The palettes and recipes that add a third line as light. Built.
-   The recipes change the lines' stretches to Masked.
-3. The sky measured from the darkest part of a filled frame, in Seiza
-   and Studio, and a Black point for the two base layers. See
-   [The sky of a line that fills the frame](#the-sky-of-a-line-that-fills-the-frame).
-   This comes first, because the recipes give a flat picture without it.
+3. One stretch for the two base lines, after the fault in a group's own
+   automatic stretch is fixed. See
+   [The stretch this method is done with](#the-stretch-this-method-is-done-with).
+   This comes first, because the recipes give a gray sky without it.
 4. The luminance from the lines, as an input of its own and a recipe.
 5. Glow, in Seiza and Studio, and a Scale for Texture and Clarity if a
    high pass at another scale is wanted.
@@ -8084,11 +8087,13 @@ person can change.
 - Whether the Black point of a line added as light should follow the
   line's measured sky from the start, or stay at 0.25 until a person
   asks.
-- Whether the darkest-part measurement in
-  [The sky of a line that fills the frame](#the-sky-of-a-line-that-fills-the-frame)
-  is the default for every stretch or a choice in the Stretch step.
-- Whether the recipes that add a line as light should stretch the two
-  base lines together after combining them.
+- Whether the two base layers form a group of their own inside the
+  part, or the layer added as light sits above the part. See
+  [The stretch this method is done with](#the-stretch-this-method-is-done-with).
+- Whether a stretch should read its sky from the darkest part of a
+  frame that nebula fills. An estimate from the sorted samples alone
+  matched the darkest regions of five of six real stacks and left plain
+  noise unchanged, but it failed on a frame with almost no empty sky.
 - Whether deepening a bright center by multiplying needs a step of its
   own.
 - Whether the luminance from the lines should be made after each line's
