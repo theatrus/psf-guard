@@ -101,13 +101,19 @@ impl Studio {
 }
 
 /// A layer's color for its swatch. A layer's color is scaled so the layers
-/// sum to full scale; the swatch shows its hue at full brightness.
+/// sum to full scale; the swatch shows its hue at full brightness. The
+/// color is in the working space, and the swatch is drawn in sRGB: a color
+/// sRGB lacks loses saturation but keeps its hue.
 pub(super) fn swatch(color: [f32; 3], alpha: f32) -> Rgba {
     let brightest = color.iter().copied().fold(f32::MIN_POSITIVE, f32::max);
+    let [r, g, b] = crate::canvas::WORKING_SPACE.map_to_display(
+        color.map(|part| part / brightest),
+        seiza_compose::space::WorkingSpace::Srgb,
+    );
     Rgba {
-        r: color[0] / brightest,
-        g: color[1] / brightest,
-        b: color[2] / brightest,
+        r: r.clamp(0.0, 1.0),
+        g: g.clamp(0.0, 1.0),
+        b: b.clamp(0.0, 1.0),
         a: alpha,
     }
 }

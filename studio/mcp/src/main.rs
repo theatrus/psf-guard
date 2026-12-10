@@ -143,7 +143,7 @@ fn tools() -> Value {
         },
         {
             "name": "studio_set_layer",
-            "description": "Changes a layer: `patch` is merged into the layer as the document stores it, such as {\"opacity\": 0.5}, {\"visible\": false}, {\"blend\": \"screen\"} or {\"star_reduction\": 0.5}. On a layer that shows the stars of one input, {\"star_catalog_color\": 1} draws each star in the color the Gaia catalog measured, from 0 (off) to 2. {\"star_catalog_change\": \"hue_and_brightness\"} lets the color darken a red or blue star; the default, \"hue\", keeps each star's brightness. A null removes its key.",
+            "description": "Changes a layer: `patch` is merged into the layer as the document stores it, such as {\"opacity\": 0.5}, {\"visible\": false}, {\"blend\": \"screen\"} or {\"star_reduction\": 0.5}. A mono layer's {\"color\": [1, 0.5, 0]} is red, green and blue in Rec. 2020, the working space, so it may be wider than a display shows. On a layer that shows the stars of one input, {\"star_catalog_color\": 1} draws each star in the color the Gaia catalog measured, from 0 (off) to 2. {\"star_catalog_change\": \"hue_and_brightness\"} lets the color darken a red or blue star; the default, \"hue\", keeps each star's brightness. A null removes its key.",
             "inputSchema": object(json!({
                 "instance": instance,
                 "layer": { "type": "string" },

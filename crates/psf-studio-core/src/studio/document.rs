@@ -10,8 +10,10 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use uuid::Uuid;
 
-/// The version of the document format this build writes.
-pub const DOCUMENT_VERSION: u32 = 1;
+/// The version of the document format this build writes. Format 2 keeps
+/// a layer's color in the working space, Rec. 2020; format 1 kept it in
+/// Display P3 ([`Document::adopt_working_space_colors`]).
+pub const DOCUMENT_VERSION: u32 = 2;
 
 /// The name of the layer a picture edited in another app becomes when a
 /// document written before file layers is opened.
@@ -830,7 +832,9 @@ pub struct LayerRecord {
     pub opacity: f32,
     /// How the layer combines with the layers beneath it.
     pub blend: BlendMode,
-    /// The color a mono layer is given. `None` keeps the source's own color.
+    /// The color a mono layer is given, in the working space: Rec. 2020's
+    /// primaries, multiplying the layer's stretched samples. `None` keeps
+    /// the source's own color.
     pub color: Option<[f32; 3]>,
     /// Adjustments to this layer alone, in order.
     pub steps: Vec<StepRecord>,
@@ -3354,6 +3358,11 @@ impl Document {
         document.name_star_stretch_stars();
         // And from before the comet set's stacks were named for the comet.
         document.name_comet_layers();
+        // And from before layers' colors were in the working space.
+        if document.version < 2 {
+            document.adopt_working_space_colors();
+        }
+        document.version = DOCUMENT_VERSION;
         document.upgraded = Upgraded(document != read);
         Ok(document)
     }

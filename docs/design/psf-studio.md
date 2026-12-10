@@ -2165,7 +2165,11 @@ In `crates/psf-studio-core/src/studio/`, with tests:
 - the tile store, written from any region reader within the memory budget.
 
 The document records layers, with their blend mode, opacity, color, mask and
-steps.
+steps. A layer's color is in the working space, Rec. 2020; document format
+1 kept it in Display P3, and `Document::from_json` carries such a document's
+colors over (`adopt_working_space_colors`). A red, green or blue input's
+layer of its own pure primary takes Rec. 2020's, since calibration carries
+those channels into Rec. 2020.
 
 The spike's canvas draws from the document in three passes, all on the GPU:
 

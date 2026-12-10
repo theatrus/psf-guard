@@ -9,7 +9,7 @@
 - Color calibration through a filter set's or a color sensor's curves now
   converts the camera's colors into the picture's color space, so star and
   nebula colors are closer to what the eye sees: sRGB in PSF Guard's
-  previews, Display P3 in PSF Studio. Narrowband stays false color, and a
+  previews, Rec. 2020 in PSF Studio. Narrowband stays false color, and a
   calibration without curves is unchanged. One-shot-color previews
   calibrated through their sensor's curves before show as out of date. See
   [Color space](../STACKING_PREVIEWS.md#color-space).
@@ -18,6 +18,15 @@
   XISF files a `COLORSPC` keyword, and PSF Guard's color previews the sRGB
   profile. Pictures PSF Guard renders for PSF Studio are now written as
   PSF Studio writes them, in Display P3 rather than sRGB with no profile.
+- PSF Studio keeps each layer's color in Rec. 2020, the space it composes
+  pictures in, rather than Display P3, so a layer may be any color Rec.
+  2020 holds. Colors lose saturation only when the canvas or an export
+  maps them to the screen's or the file's space. A palette's red, green
+  and blue are now Rec. 2020's. A picture saved before keeps its layers'
+  colors, except that a red, green or blue layer of pure red, green or
+  blue takes Rec. 2020's, to match the new color calibration. The picture
+  is saved in the new form, and earlier PSF Studio releases cannot open
+  it after that.
 - In PSF Studio, the color space of a PNG or JPEG export belongs to each
   picture: choose **Color space** beside the format in **Export**. **Adobe
   RGB** joins Display P3, sRGB and Rec. 2020. The setting that applied to

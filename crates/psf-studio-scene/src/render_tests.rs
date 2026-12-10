@@ -328,10 +328,10 @@ fn a_layered_stretch_of_calibrated_colors_has_its_planes_worked_out() {
 /// [`a_layered_stretch_of_calibrated_colors_has_its_planes_worked_out`]'s
 /// picture at [`PLACES`].
 const LAYERED_RGB: [[f32; 3]; 4] = [
-    [0.04150694, 0.030727798, 0.018558534],
-    [0.64601654, 0.5422149, 0.21225792],
-    [0.5463868, 0.27819192, 0.28268027],
-    [0.9478485, 0.8441223, 0.576378],
+    [0.045961007, 0.030152192, 0.018328229],
+    [0.70199156, 0.53890723, 0.20615132],
+    [0.6383046, 0.26064047, 0.28272685],
+    [0.99999994, 0.84017074, 0.5709482],
 ];
 
 /// The red light within 8 pixels of the star at 140, 180.
@@ -805,10 +805,10 @@ fn a_narrowband_balance_is_resolved_and_drawn() {
 
 /// [`a_narrowband_balance_is_resolved_and_drawn`]'s picture at [`PLACES`].
 const BALANCED: [[f32; 3]; 4] = [
-    [0.07066653, 0.03742256, 0.035317637],
-    [0.8193198, 0.9406694, 0.9496569],
-    [0.72849846, 0.60424566, 0.5969404],
-    [0.9771442, 0.99230915, 0.9944911],
+    [0.08222378, 0.035274938, 0.03527494],
+    [0.7771326, 0.94850886, 0.9485089],
+    [0.7716949, 0.5962187, 0.59621876],
+    [0.97187203, 0.9932888, 0.9932889],
 ];
 
 /// A layer's painted mask and a heal of the picture, both already in the

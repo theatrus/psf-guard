@@ -578,11 +578,10 @@ pub fn star_tint_range(change: StarCatalogChange) -> f32 {
 /// the linear plane `stars` the colors of the Gaia stars `gaia`, at `amount`
 /// of a layer's Catalog color: each star's tint, and 1 everywhere else. A
 /// star the catalog does not list takes the typical tint of the listed
-/// ones, so it is not left white beside them. Each tint is in
-/// [`crate::canvas::DOCUMENT_COLORS`], the space of the layers' colors,
-/// which color calibration carries red, green and blue into too. With
-/// `change` the hue alone, each tint keeps the star's luminance in the
-/// working space.
+/// ones, so it is not left white beside them. Each tint is in the working
+/// space, which the tints multiply the stars in, and which color
+/// calibration carries red, green and blue into too. With `change` the hue
+/// alone, each tint keeps the star's luminance in the working space.
 fn star_tint_plane(
     stars: &[f32],
     width: usize,
@@ -594,7 +593,7 @@ fn star_tint_plane(
 ) -> Result<Vec<f32>, String> {
     let patches = seiza_compose::StarPatches::find_linear(stars, width, height);
     let mut model = seiza_compose::spectral::SpectralModel::chroma_rgb_imx571();
-    model.space = Some(crate::canvas::DOCUMENT_COLORS);
+    model.space = Some(crate::canvas::WORKING_SPACE);
     let tints = seiza_compose::StarTints::from_catalog(&patches, gaia, &model, WHITE_BP_RP)
         .map_err(|error| error.to_string())?
         .color_unlisted();

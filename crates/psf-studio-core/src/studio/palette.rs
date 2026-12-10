@@ -398,6 +398,22 @@ pub fn band_layer(channel: &str, hue: f32, saturation: f32, blend: BlendMode) ->
     layer
 }
 
+/// Whether a layer of `color` showing `band` shows red, green or blue in
+/// its own primary: a red input's layer of pure red, and so on.
+fn is_own_primary(band: &str, color: [f32; 3]) -> bool {
+    let Some(channel) = ["red", "green", "blue"]
+        .iter()
+        .position(|role| band.role() == *role)
+    else {
+        return false;
+    };
+    let own = color[channel];
+    own > 0.0
+        && (0..3)
+            .filter(|other| *other != channel)
+            .all(|other| color[other].abs() <= own * 1e-4)
+}
+
 /// Whether a layer shows an input as prepared, not a state of one such
 /// as its stars.
 fn shows_an_input(layer: &LayerRecord) -> bool {
@@ -405,6 +421,39 @@ fn shows_an_input(layer: &LayerRecord) -> bool {
 }
 
 impl Document {
+    /// Carries the layers' colors of a document from before format 2 from
+    /// Display P3, the space they were kept in, into the working space,
+    /// Rec. 2020, so the picture keeps its look. A color P3 has and Rec.
+    /// 2020 lacks, a hair beyond Rec. 2020's red, is clipped as rendering
+    /// it always was.
+    ///
+    /// A red, green or blue input's layer of its own pure primary keeps
+    /// that primary, now Rec. 2020's: color calibration through filters'
+    /// curves carries red, green and blue into Rec. 2020, and those layers
+    /// show the result as the eye would see it.
+    pub fn adopt_working_space_colors(&mut self) {
+        let matrix = seiza_compose::space::WorkingSpace::DisplayP3
+            .matrix_to(seiza_compose::space::WorkingSpace::Rec2020);
+        let ids: Vec<uuid::Uuid> = self.layers().iter().map(|layer| layer.id).collect();
+        for id in ids {
+            let Some(layer) = self.layer_mut(id) else {
+                continue;
+            };
+            let Some(color) = layer.color else {
+                continue;
+            };
+            let keeps = match &layer.source {
+                LayerSource::Band { band } => is_own_primary(band.as_str(), color),
+                _ => false,
+            };
+            if !keeps {
+                layer.color = Some(matrix.map(|row| {
+                    (row[0] * color[0] + row[1] * color[1] + row[2] * color[2]).max(0.0)
+                }));
+            }
+        }
+    }
+
     /// Replaces the top-level layers that show an input with the palette's,
     /// each slot showing the input of the same name. Every other layer
     /// keeps its place above them. See [`Self::apply_palette_in`].

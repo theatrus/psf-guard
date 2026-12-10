@@ -3223,10 +3223,13 @@ brightness and hue.
 
 - PSF Guard's previews convert into sRGB, the space a browser shows their
   images in. A color preview carries the sRGB profile to say so.
-- PSF Studio converts into Display P3, the space its red, green and blue
-  layers are colored in. When a step changed some of red, green and blue
-  but not all three, Studio cannot mix them: the channels stay in the
-  camera's colors, and the preparation report says why.
+- PSF Studio converts into Rec. 2020, the space it composes pictures in,
+  and its red, green and blue layers are colored with Rec. 2020's
+  primaries. A color keeps its full saturation until the canvas or an
+  export maps it to a display's or a file's space. When a step changed
+  some of red, green and blue but not all three, Studio cannot mix them:
+  the channels stay in the camera's colors, and the preparation report
+  says why.
 - A calibration without curves fits only the gains and leaves the camera's
   colors as they are. Narrowband lines are false color and are never
   converted.

@@ -671,6 +671,55 @@ fn a_document_from_before_file_layers_still_loads() {
 }
 
 #[test]
+fn a_document_from_before_format_2_has_its_colors_carried_into_rec_2020() {
+    let mut document = Document::new("Iris");
+    let layers = [
+        // Red's own primary: Rec. 2020's red from now on.
+        band_layer("red", 0.0, 1.0, BlendMode::Add),
+        // A line's red, and red shown in green: Display P3's colors,
+        // carried over.
+        band_layer("ha", 0.0, 1.0, BlendMode::Add),
+        band_layer("red", 120.0, 1.0, BlendMode::Add),
+        band_layer("luminance", 0.0, 0.0, BlendMode::Luminance),
+    ];
+    for (index, layer) in layers.into_iter().enumerate() {
+        document.insert_layer(index, layer).unwrap();
+    }
+    let mut written: serde_json::Value = serde_json::from_str(&document.to_json()).unwrap();
+    written["version"] = serde_json::json!(1);
+    let read = Document::from_json(&written.to_string()).unwrap();
+    assert_eq!(read.version, DOCUMENT_VERSION);
+    assert!(read.upgraded.0);
+    let colors: Vec<[f32; 3]> = read
+        .layers()
+        .iter()
+        .map(|layer| layer.color.unwrap())
+        .collect();
+    let near = |got: [f32; 3], want: [f32; 3]| {
+        assert!(
+            (0..3).all(|channel| (got[channel] - want[channel]).abs() < 2e-3),
+            "{got:?} is not {want:?}"
+        );
+    };
+    near(colors[0], [1.0, 0.0, 0.0]);
+    // Display P3's red is a hair beyond Rec. 2020's: its blue below zero is
+    // clipped, as rendering always clipped it.
+    near(colors[1], [0.7539, 0.0457, 0.0]);
+    near(colors[2], [0.1986, 0.9418, 0.0176]);
+    // Gray stays gray.
+    near(colors[3], [1.0, 1.0, 1.0]);
+    // Read again, it is not carried a second time.
+    let again = Document::from_json(&read.to_json()).unwrap();
+    assert!(!again.upgraded.0);
+    assert_eq!(again.layers(), read.layers());
+    // A document of this build's format is read as it is.
+    assert_eq!(
+        Document::from_json(&document.to_json()).unwrap().layers(),
+        document.layers()
+    );
+}
+
+#[test]
 fn a_picture_edited_in_another_app_becomes_a_file_layer_on_top() {
     let (_folder, path, edited) = stamp_of(b"corrected in an editor");
     let exported = FileStamp {
@@ -929,9 +978,10 @@ fn a_step_is_refused_in_a_stage_whose_samples_it_does_not_work_on() {
 #[test]
 fn a_document_from_a_newer_build_or_with_broken_stages_is_refused() {
     let document = Document::new("test");
-    let newer = document
-        .to_json()
-        .replace("\"version\": 1", "\"version\": 99");
+    let newer = document.to_json().replace(
+        &format!("\"version\": {DOCUMENT_VERSION}"),
+        "\"version\": 99",
+    );
     let error = Document::from_json(&newer).unwrap_err();
     assert!(error.to_string().contains("newer version"), "{error}");
 

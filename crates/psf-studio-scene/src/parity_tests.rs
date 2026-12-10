@@ -1060,11 +1060,12 @@ fn every_part_of_the_document_with_everything_changes_the_picture() {
 /// with each new operation. Take the new digest in a change that adds
 /// only that part, after the old digest passed on the same build, so the
 /// change of pixels is the new part's alone. Compress highlights was added
-/// so on 2026-12-02.
+/// so on 2026-12-02. On 2026-12-10 layers' colors moved from Display P3 to
+/// Rec. 2020, which made every color layer more saturated.
 const PINNED: [(&str, &str, &str); 1] = [(
     "aarch64",
     "macos",
-    "2e9bcff2732652a81aff04848b4d8e032ed94f45fed3d6293e73ccd798f706b2",
+    "dbc0384ed8f8b4a65ff1d7db2b3a65c0842df4128ec4002c9cb04375ec4913ab",
 )];
 
 /// [`crate::SCENE_VERSION`] and `seiza_compose::OUTPUT_VERSION` when
@@ -1075,10 +1076,10 @@ const PINNED_AT: (&str, &str) = ("5", "0.5.0");
 /// nebula's middle and side, and a place under the file layer's mask.
 /// Every computer checks these within [`EVERYTHING_WITHIN`].
 const EVERYTHING_AT: [((usize, usize), [f32; 3]); 4] = [
-    ((20, 20), [0.5626679, 0.59025997, 0.24793495]),
-    ((190, 140), [0.75919586, 0.81633556, 0.6522588]),
-    ((150, 110), [0.6119668, 0.7129856, 0.24104922]),
-    ((300, 60), [0.0472281, 0.16007914, 0.0035195597]),
+    ((20, 20), [0.36123556, 0.45785293, 0.23027608]),
+    ((190, 140), [0.73980165, 0.8139055, 0.6475161]),
+    ((150, 110), [0.4785937, 0.6326547, 0.2536641]),
+    ((300, 60), [0.007956924, 0.100780554, 0.0032681092]),
 ];
 
 /// How far a pixel of [`EVERYTHING_AT`] may be from its value on a

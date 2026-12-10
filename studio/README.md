@@ -1093,6 +1093,15 @@ Colors outside the space lose saturation but keep their brightness and
 hue. The picture keeps its choice, and a PSF Guard server that renders the
 picture writes its PNGs and JPEGs in the same space.
 
+Studio keeps every color in Rec. 2020, wider than any display shows: the
+layers' colors, the calibrated red, green and blue, and each step's
+result. Colors lose saturation only when the canvas maps the picture to
+your screen or an export maps it to the file's space. A picture saved by an
+earlier release keeps its layers' colors, except that a red, green or blue
+layer of pure red, green or blue takes Rec. 2020's, to match color
+calibration. The picture is saved in the new form, and earlier releases
+cannot open it after that.
+
 Every file says which color space it is in, so other programs show its
 colors as Studio does. A PNG or a JPEG carries its space's ICC profile. A
 TIFF carries the profile of Studio's working space: Rec. 2020's primaries on
