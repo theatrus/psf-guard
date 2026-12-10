@@ -8704,6 +8704,164 @@ for a field a person wants to narrow before the tools run. Today the
 crop is applied after every step, so a step still measures what the
 crop removes.
 
+## Gaps against common processing practice (2026-12-10)
+
+This list compares PSF Studio and Seiza with the steps people use when
+they process a deep-sky picture by hand. It
+covers stacking, linear work, stretching, color, masks, stars, local
+contrast, narrowband, mosaics and export. It replaces the shorter gap
+lists under the two 2026-12-09 proposals as the place to look for what
+is missing. Those proposals still hold each item's design.
+
+Each row gives the technique, what Studio does today, and what is
+missing. A technique that is built and described in the
+[guide](../../studio/README.md) is not listed unless a part of it is
+missing or unchecked.
+
+### Setups that take several coordinated steps
+
+A setup needs an input, steps and a layer that agree with each other.
+A person can build some of these by hand in Studio today, in many
+clicks. Each is a candidate for a
+[partial recipe](#partial-recipes).
+
+| Setup | What it is | Studio today | Missing |
+|---|---|---|---|
+| **Super luminance** | The luminance, red, green and blue stacks added into one image, each scaled to the luminance and weighted by its signal over noise. It has less noise than the luminance stack alone. Narrowband stacks are left out. It becomes the luminance of an LRGB picture. | The **Weighted sum** step adds narrowband lines only, as the synthetic luminance. PSF Guard's previews make a super luminance through Seiza's `combine_lrgb`. | A sum of the broadband stacks as an input, with measured weights and weights set by hand, and a part that shows it as the picture's luminance. Next to build; see [Order to build](#order-to-build-the-gaps). |
+| **Synthetic luminance from red, green and blue** | For a picture with no luminance stack: the three colors added into one image, which is sharpened, compressed and denoised as a luminance and put back over the color. | The **RGB** recipes process the three colors as color only. | The same sum without a luminance stack. It comes with the super luminance. |
+| **A luminance built from several stretches** | One input stretched two or three ways, such as one stretch for faint outer parts and one for the core, joined under masks into one image. | An input has one chain of stretches. **Multiscale HDR** and **Core compression** hold a core within one stretch. | A second stretch of the same input as a layer of its own, so two stretches can be joined under a mask. The [second curve under a mask](#masked-stretch-star-removal-after-a-stretch-and-measured-starting-values-2026-12-09-proposed) covers the common case and is not built. |
+| **Stretch under a mask** | A further stretch that a painted or range mask keeps off the core, or off the sky, with no step at the mask's edge. | A display step takes a mask. A Stretch step of an input does not. | The second curve under a mask, with **Match at the edge**. Proposed on 2026-12-09, not built. |
+| **Short exposures for a saturated core** | A stack of short exposures replaces a long stack where the long one is saturated, while both are linear. | Several stacks of one filter open as separate inputs. Studio measures where a stack is saturated. **RGB with a narrowband core** fills a core from narrowband. | A step that joins two stacks of one filter by the measured saturation, scaled to each other by their exposure. |
+| **High pass under Overlay** | The picture less a blurred copy, blended back with Overlay or Soft light under a mask. The radius sets the size of the detail it raises. | **Unsharp mask** up to 8 pixels. Tone's **Texture** and **Clarity** at two fixed sizes. | A **Scale** for Texture and Clarity, or a High pass step. Proposed on 2026-12-09, not built. |
+| **Deepen by multiplying** | The picture multiplied by itself, or by a smoothed copy, under a mask. It darkens dust lanes and gives a bright center depth. | The **Multiply** blend, and a Pixel math layer that can multiply the picture so far. | A step with one Amount and a mask, and a place in a recipe. Open question since 2026-12-09. |
+| **Contrast in dark structure** | Multiscale HDR applied to the inverted picture, or a step that darkens small dark features, to bring out dust against a bright background. | **Multiscale HDR** compresses bright structure only. | An **Applies to dark structure** choice on Multiscale HDR, which inverts, compresses and inverts back. |
+| **Emission lines in a broadband picture** | Hydrogen less its continuum, colored red and screened onto the color picture. Oxygen the same in teal. | Built: **Subtract continuum**, **RGB with emission lines** and **LRGB with emission lines**. | A mask by color, so blue regions keep their color under the red; see [Masks](#masks-not-built). The result has not been compared with a reference picture. |
+| **Star halos and color fringes** | The halo of a bright star made smaller or less saturated, and a blue or magenta fringe removed, without changing the rest. | Stars are a part of their own with their own stretch, saturation and green reduction. **Star reduction** shrinks stars. | A mask of the stars grown past their halos, and a mask by hue; see [Masks](#masks-not-built). Whether BlurXTerminator's halo setting is offered in Studio was not checked. |
+
+### Single steps not built
+
+| Step | What it does | Closest in Studio | Note |
+|---|---|---|---|
+| **Local histogram equalization** | Raises contrast within a window, up to a limit. Used on a core, under a mask, at a large radius. | **Multiscale HDR** and Tone's **Clarity**. | Not in Seiza. A step in `seiza-compose` first. |
+| **Noise reduction by scale** | Removes noise at one size of detail and leaves the others, under a mask that follows brightness. | Seiza's noise model separates pixel-scale grain from wider mottle. NoiseXTerminator is offered. | Check which of the model's bands Studio offers as settings. |
+| **Color noise reduction** | Smooths color and leaves lightness, so a sky loses colored speckle and keeps its grain. | **Green reduction** removes one color of noise. | Not built. |
+| **Add grain** | Adds noise matched to the sky's own after heavy smoothing or a repair, so the texture is even. | The Heal tool keeps the grain of what it copies. | Not built. Low priority. |
+| **Clone** | Copies one area over another by hand. | The **Heal** tool. | Open question in this record. |
+| **Background model from a starless copy** | The background is modeled on a copy without stars, and subtracted from the picture with its stars. | **Background extraction** runs on the input. | Check whether the extraction leaves stars out of its samples well enough that this adds nothing. |
+| **A survey image as the background reference** | The gradient is measured against a sky survey's image of the field. | A person supplies the reference file. | Fetching the image was set aside on 2026-11-29. |
+| **Object names over the picture** | Catalog names and outlines drawn on an export. | PSF Guard draws sky overlays on a frame. | Not in Studio. Low priority. |
+| **Export at a chosen size** | A smaller copy for the web, sharpened a little after it is reduced. | Export writes the picture's own size. | Not built. |
+
+### Masks not built
+
+Studio has painted masks, range masks, gradient masks, masks of the
+saturated stars, and shared masks computed from inputs by pixel math.
+
+- **A mask by hue and saturation.** It selects one color, or the
+  pixels of low saturation. People use it to saturate weak color and
+  leave strong color alone, to keep blue regions under added hydrogen,
+  and to take a fringe off blue stars. The **Color mixer** changes one
+  range of hue, but no step can be limited to one.
+- **A star mask that can be grown and blurred.** A mask of the stars
+  made larger than the stars, so it covers their halos, then softened.
+  Whether a shared mask can read an input's removed stars was not
+  checked. No mask can be grown.
+- **Grow and shrink for any mask.** Shared masks are smoothed. No mask
+  can be made larger or smaller by a number of pixels.
+- **A mask from the catalog object's outline.** An ellipse placed from
+  the plate solve and the catalog's size for the object, as a starting
+  mask for the object or for its core.
+
+### Starting values and checks
+
+These are proposed in
+[Starting values measured from the picture](#starting-values-measured-from-the-picture),
+[Starting values measured from the lines](#starting-values-measured-from-the-lines)
+and [Checks that report a number](#checks-that-report-a-number). Built
+so far: the sky a Linear fit brings together, and the share of a
+luminance above 0.8. The rest is open:
+
+- the sky level a stretch is anchored on, where nebula fills the frame;
+- a background target that follows how faint the object is;
+- noise reduction by each input's own noise;
+- deconvolution left off a line that is too faint for it;
+- a check that stars from another file have the picture's orientation;
+- the share of samples at black and at white beside a Stretch step;
+- a check for uneven texture: the sky's grain measured in patches, so
+  a noise reduction that smoothed one area more than another is
+  reported;
+- a star's profile before and after a stretch, for a bright, a medium
+  and a faint star.
+
+### Stacking
+
+Studio and PSF Guard stack with Seiza: registration, normalization,
+frame weights, rejection, drizzle, mosaics, comets and a final pass for
+satellite trails are built.
+
+- **Rejection and coverage maps** are not shown; see
+  [Rejection maps from PSF Guard](#rejection-maps-from-psf-guard).
+- **Rejecting a marked defect.** A dust shadow that moves between
+  frames is painted out of the affected frames before stacking, so the
+  stack rejects it there. Not built. It belongs in PSF Guard, where
+  frames are reviewed.
+- **Mosaic panels are corrected together**, not one at a time; see
+  [What stays different from common practice](#what-stays-different-from-common-practice).
+
+### Built but not compared with a reference result
+
+Only the gold recipe was compared with a finished picture of the same
+data. These are built and were tried on real stacks, without such a
+comparison:
+
+- the LRGB recipes, on a galaxy with a bright core and faint arms;
+- **LRGB with emission lines** and **RGB with emission lines**;
+- **RGB with a narrowband core**;
+- the comet recipe;
+- stars colored from the lines, and RGB stars over narrowband;
+- **Removes stars** set to **After the stretch**, with a layer's own
+  Star removal step;
+- the Linear fit's sky on a frame hydrogen fills to its edges.
+
+### Partial recipes
+
+Choosing a recipe today replaces the picture's parts. A partial recipe
+adds one setup to the picture as it is, or changes some of its steps,
+and leaves the rest.
+
+- **Adds a setup:** the super luminance, with its input, its steps and
+  its luminance part. A synthetic luminance for a narrowband picture.
+  Short exposures joined into a core. A high pass under Overlay with
+  its mask.
+- **Changes steps:** the stretches of an LRGB picture to Masked, as
+  **LRGB with a Masked stretch** does for a new picture. Star removal
+  moved after the stretch. A narrowband picture's stars replaced by RGB
+  stars.
+- A partial recipe asks before it changes a step a person has set, and
+  one undo takes all of it back.
+- A person's own steps saved as a partial recipe, to use on another
+  picture, follow once the built-in ones exist.
+
+Not designed yet. The super luminance is built first as a part and a
+recipe of the present kind, and then becomes the first partial recipe.
+
+### Order to build the gaps
+
+1. Super luminance, and the synthetic luminance from red, green and
+   blue.
+2. Partial recipes, with the super luminance as the first.
+3. The mask by hue and saturation, and grow and shrink for masks. Both
+   are needed by three of the setups above.
+4. The second curve under a mask.
+5. A Scale for Texture and Clarity, or the High pass step, and
+   Multiscale HDR on dark structure.
+6. Measured starting values, one at a time, each tried on real stacks.
+7. The checks, then the rejection maps.
+8. Local histogram equalization and color noise reduction, in Seiza
+   first.
+9. Short exposures for a saturated core.
+10. The small items: export at a chosen size, add grain, object names.
+
 ## Status and gaps (2026-12-06)
 
 Every item of the 2026-11-27 list is built. This list replaces it as the
@@ -8771,9 +8929,13 @@ Open, carried from earlier notes and not checked again:
 
 Decided not to do: a build of PSF Studio for Intel Macs (2026-12-06).
 
-Proposed on 2026-12-09: a masked stretch, which is built, and star removal
-after a stretch, starting values measured from the picture, and rejection
-maps from PSF Guard, which are not. See
+The list of what is missing against common processing practice, with
+the setups still to build and the order, is
+[Gaps against common processing practice](#gaps-against-common-processing-practice-2026-12-10).
+
+Proposed on 2026-12-09: a masked stretch and star removal after a
+stretch, which are built, and starting values measured from the picture
+and rejection maps from PSF Guard, which are not. See
 [Masked stretch, star removal after a stretch, and measured starting values](#masked-stretch-star-removal-after-a-stretch-and-measured-starting-values-2026-12-09-proposed).
 
 ## Suggested order of work
