@@ -873,6 +873,19 @@ impl Studio {
                 self.refresh_canvas();
                 Ok(json!({ "selected": row }))
             }),
+            // Moves a Star removal step to run before the stretch, on the
+            // linear inputs, or after it, on the layers as they are drawn:
+            // the step's Runs choice. `runs` is `before_stretch` or
+            // `after_stretch`.
+            "set_star_removal_runs" => uuid_param(params, "step").and_then(|step| {
+                let runs: crate::studio_model::StarRemovalRuns =
+                    serde_json::from_value(params["runs"].clone()).map_err(|_| {
+                        "`runs` is `before_stretch` or `after_stretch`".to_string()
+                    })?;
+                self.set_star_removal_runs(step, runs)?;
+                self.refresh_canvas();
+                Ok(json!({ "selected": self.selected, "runs": runs }))
+            }),
             // Whether a group of layers that shows a whole group of stacks
             // is stretched after its linear inputs are combined (`after`),
             // or each input is stretched first: the group's Stretch choice.

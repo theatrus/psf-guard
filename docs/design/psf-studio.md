@@ -4267,7 +4267,10 @@ server has `studio_step_targets`, `studio_set_step_target` and
 `studio_set_stretch_place`. For linked stretches it has `link_stretches`
 and `unlink_stretch`, and `stretch_links` in `state`; the MCP server has
 `studio_link_stretches` and `studio_unlink_stretch`. See
-[Linked stretches](#linked-stretches).
+[Linked stretches](#linked-stretches). For a Star removal step's
+**Runs** it has `set_star_removal_runs`, and the MCP server has
+`studio_set_star_removal_runs`. See
+[Star removal before or after the stretch](#star-removal-before-or-after-the-stretch).
 
 **Linear combine (2026-12-01).** A picture's inputs are usually stretched
 one by one and then combined. The other order, combining linear inputs and
@@ -7513,6 +7516,52 @@ with **Stretch on their own**, or take the Star stretch. All three stay.
 The Star removal step gains **Runs**: **Before the stretch**, which is
 what it does now, or **After the stretch**.
 
+**Built 2026-12-10**, in a simpler form than the proposal under
+[After the stretch](#after-the-stretch). Studio could already run a tool
+on display values in two places: as one layer's own step, and as a tool
+layer over the layers beneath it, which gets a layer of the stars it
+took out. **Runs** moves a Star removal step between the inputs and
+those places (`crates/psf-studio-core/src/studio/star_removal_place.rs`,
+`Document::set_star_removal_runs`):
+
+- A step for several inputs becomes a tool layer above the layers that
+  show those inputs: in their group when one group holds them all, and
+  in no group otherwise. Its stars layer goes right above it. The tool
+  then runs once, on the color picture those layers make.
+- A step for an input that one layer shows becomes that layer's own
+  step.
+- The stars inputs the step made go with it: the layers that showed
+  them, a group left empty, and the steps that applied to those stars
+  alone, such as their Star stretch. The stars layer starts shown when
+  a layer showed those stars before, and hidden when none did.
+- Back **Before the stretch**, the step takes the inputs its layers
+  show: one input, one group of stacks, or every input.
+
+**The stars are unscreened**
+(`psf_studio_scene::late_tools::keep_unscreened_stars`). Studio computes
+them from the image it gave the tool and the starless image the tool
+returned, under the picture's peak, so the formula is the inverse of
+Seiza's Screen in an HDR picture too:
+`stars = peak × (original − starless) / (peak − starless)`. No tool is
+asked for a star image of its own. The name a result is kept under ends
+with a mark for this, so a removal that ran after the stretch before
+this change runs once more. Over a tool layer the stars screen back
+exactly. A layer's own Star removal step screens its stars over the
+whole stack beneath it, which is exact only where that layer covers
+what is beneath; unscreened stars are still closer there than the
+difference was.
+
+Not built:
+
+- No display step on an input. The layer places above cover it.
+- The inputs' stretches keep their settings when the step moves. The
+  help text asks for a gentle stretch before the removal and contrast
+  above it. A stretch that starts with a brighter sky for this case is
+  left for the measured starting values.
+- The Star stretch does not apply to the stars layer. A person lowers
+  the layer's opacity or adds a Curves step to it.
+- The dark-ring note for **Before the stretch**.
+
 #### After the stretch
 
 The tool reads the input as its Stretch steps drew it. This is the
@@ -7679,6 +7728,8 @@ report (`PostStackReport::rejection_map` and `support_map`).
    [The LRGB with a Masked stretch recipe](#the-lrgb-with-a-masked-stretch-recipe).
 4. The second curve under a mask, with **Match at the edge**.
 5. Star removal **After the stretch**, with the unscreened stars.
+   Built as **Runs** on the Star removal step; see
+   [Star removal before or after the stretch](#star-removal-before-or-after-the-stretch).
 6. Measured starting values, one row at a time, each tried on real
    stacks.
 7. The checks, then the rejection maps.
@@ -7694,7 +7745,7 @@ report (`PostStackReport::rejection_map` and `support_map`).
 - Whether a second curve belongs in the Stretch step or in a second
   stretch chain of the input.
 - Whether Seiza's star removal model and each outside tool can return
-  unscreened stars, or Studio always computes them.
+  unscreened stars. Studio computes them for now.
 - How Seiza's stretches are given a sky level in place of the image's
   median: a setting on each model, or a region as a Background
   extraction has.

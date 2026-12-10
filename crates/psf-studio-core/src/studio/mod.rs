@@ -37,6 +37,9 @@ mod place;
 mod recipe;
 mod row_text;
 mod source;
+mod star_removal_place;
+#[cfg(test)]
+mod star_removal_place_tests;
 mod step;
 mod step_defaults;
 mod step_target;
@@ -139,6 +142,7 @@ pub use row_text::{
     stack_words,
 };
 pub use source::{MemoryImage, RegionReader};
+pub use star_removal_place::{StarRemovalRuns, STAR_REMOVAL_RUNS_HELP};
 pub use step::{Applied, LevelForm, MaskSource, Masked, Step};
 pub use step_defaults::{
     core_compression, filled_settings, shifted_pass, sky_floor, stars_shown,

@@ -230,3 +230,12 @@
   share of pixels with a channel above 0.8 and none at white. A pixel that
   bright has little room left for color, so a large share means the
   colored parts are stretched too bright.
+- A Star removal step in PSF Studio has a new choice, **Runs**:
+  **Before the stretch** or **After the stretch**. After the stretch,
+  the tool reads the layers as you see them, and the stars go back with
+  the screen blend exactly as they were, so they need no matching. See
+  [Remove stars after the stretch](../../studio/README.md#remove-stars-after-the-stretch).
+- The stars a Star removal layer takes out of a stretched picture in PSF
+  Studio now go back exactly. Before, they came back a little dimmer
+  wherever the picture was not black. A Star removal layer you already
+  ran runs once more.

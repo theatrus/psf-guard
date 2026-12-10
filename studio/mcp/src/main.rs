@@ -244,6 +244,15 @@ fn tools() -> Value {
             }), &["step", "target"]),
         },
         {
+            "name": "studio_set_star_removal_runs",
+            "description": "Moves a Star removal step to run before the stretch or after it, as the step's Runs choice does. `runs` \"before_stretch\": the tool reads the linear stacks when the picture is prepared, and the stars become inputs of their own. `runs` \"after_stretch\": the tool reads the layers as they are drawn; the step becomes a Star removal layer above the layers that show its inputs, with a layer of the stars it took out above it, screened back exactly (or the own step of the one layer that shows its input). The layers and steps of the stars inputs it made are removed. Call studio_run_tools afterwards. Returns the row now selected.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "step": { "type": "string" },
+                "runs": { "type": "string", "enum": ["before_stretch", "after_stretch"] }
+            }), &["step", "runs"]),
+        },
+        {
             "name": "studio_set_stretch_place",
             "description": "For a group of layers that shows a whole group of channel stacks and nothing else (R, G and B, or the narrowband lines): `after` true stretches the group after its linear inputs are combined (each input's Stretch step is turned off and the group gets an Output stretch of its own); false stretches each input first. The group's Stretch choice in the inspector.",
             "inputSchema": object(json!({
@@ -724,6 +733,11 @@ impl Server {
                     "input": arguments["input"],
                     "target": arguments["target"],
                 }),
+            ),
+            "studio_set_star_removal_runs" => forward(
+                self.instance(arguments)?,
+                "set_star_removal_runs",
+                json!({ "step": arguments["step"], "runs": arguments["runs"] }),
             ),
             "studio_set_stretch_place" => forward(
                 self.instance(arguments)?,

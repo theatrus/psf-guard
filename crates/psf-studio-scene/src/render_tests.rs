@@ -2212,7 +2212,19 @@ impl psf_studio_core::tools::host::ToolHost for Halving {
             ml_version: None,
             licensed: true,
             license_message: None,
-            parameters: Vec::new(),
+            // A star removal has to be able to save its stars.
+            parameters: if provider == "sxt" {
+                serde_json::from_value(json!([{
+                    "name": "stars",
+                    "flag": "--stars",
+                    "label": "Generate Star Image",
+                    "description": "",
+                    "kind": { "type": "bool", "default": false },
+                }]))
+                .unwrap()
+            } else {
+                Vec::new()
+            },
         })
     }
 
@@ -2273,6 +2285,66 @@ fn kept_beside(store: &Path) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// A star removal over a stretched picture keeps the stars it took out
+/// unscreened, so the layer of its stars screens them back as they were:
+/// in an SDR picture, and in an HDR one, where Seiza screens under the
+/// picture's peak. The stand-in tool halves every sample, so half of the
+/// picture is "stars".
+#[test]
+fn the_stars_a_removal_takes_out_after_the_stretch_screen_back_as_they_were() {
+    use crate::late_tools::{late_steps, result_path, stars_path};
+    for headroom in [None, Some(1.5)] {
+        let folder = tempfile::tempdir().unwrap();
+        let store = narrowband_store(folder.path());
+        let mut document = bare(document(&NARROWBAND));
+        document.headroom = headroom;
+        stretch_inputs_with(&mut document, "auto-mtf");
+        let before = render(&document, &store, &Place::Final);
+        let mut tool = crate::studio_model::tool_step(json!({ "provider": "sxt" }));
+        tool.band = None;
+        document.add_picture_step(tool);
+        let stars_layer = document.layers().last().unwrap().id;
+        let host = Halving::offering(&["sxt"]);
+        let step = late_steps(&document, &store).pop().unwrap();
+        assert!(step.removes_stars());
+        run_late(&host, &document, &store, &NoFiles, &step).unwrap();
+        assert_eq!(host.runs(), 1);
+        // The result and its stars are kept, and nothing else.
+        let mut kept = kept_beside(&store);
+        kept.sort();
+        let name = |path: PathBuf| path.file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(
+            kept,
+            [
+                name(result_path(&store, &step.identity)),
+                name(stars_path(&store, &step.identity))
+            ]
+        );
+        let after = render(&document, &store, &Place::Final);
+        assert!(after.not_drawn.is_empty(), "{:?}", after.not_drawn);
+        for (x, y) in PLACES {
+            assert!(
+                close(at(&after, x, y), at(&before, x, y), 1e-5),
+                "headroom {headroom:?} at {x},{y}: {:?} and {:?}",
+                at(&after, x, y),
+                at(&before, x, y)
+            );
+        }
+        // Without the layer of its stars, the picture is what the tool
+        // made.
+        document.layer_mut(stars_layer).unwrap().visible = false;
+        let starless = render(&document, &store, &Place::Final);
+        for (x, y) in PLACES {
+            let half = at(&before, x, y).map(|channel| channel * 0.5);
+            assert!(
+                close(at(&starless, x, y), half, 1e-5),
+                "headroom {headroom:?} at {x},{y}: {:?} and {half:?}",
+                at(&starless, x, y)
+            );
+        }
+    }
 }
 
 /// A tool whose image would be without the result of a tool before it

@@ -605,12 +605,21 @@ pub fn stretch_for_display(
 /// `starless` gives `original` back. The formula is the one Seiza's RGB
 /// star screen uses; a pixel either image does not cover is `NaN`.
 pub fn unscreen(original: f32, starless: f32) -> f32 {
+    unscreen_under_peak(original, starless, 1.0)
+}
+
+/// [`unscreen`] for a picture whose brightest value is `peak`: 1, SDR
+/// white, or more in an HDR picture. Seiza's compositor screens a layer
+/// under the picture's peak, `peak - (peak - below) * (peak - layer) /
+/// peak`, and this is the layer that gives `original` over `starless`.
+pub fn unscreen_under_peak(original: f32, starless: f32, peak: f32) -> f32 {
+    let peak = peak.max(1.0);
     if !original.is_finite() || !starless.is_finite() {
         f32::NAN
-    } else if starless >= 1.0 {
+    } else if starless >= peak {
         0.0
     } else {
-        ((original - starless) / (1.0 - starless)).clamp(0.0, 1.0)
+        (peak * (original - starless) / (peak - starless)).clamp(0.0, peak)
     }
 }
 
@@ -1070,6 +1079,17 @@ mod tests {
         }
         assert_eq!(unscreen(0.2, 0.4), 0.0, "a darker original gives no star");
         assert!(unscreen(f32::NAN, 0.1).is_nan());
+        // Under an HDR picture's peak, as Seiza's compositor screens.
+        let peak = 2.45_f32;
+        for (original, starless) in [(0.9_f32, 0.2_f32), (2.0, 0.7), (2.45, 1.2), (0.5, 0.5)] {
+            let stars = unscreen_under_peak(original, starless, peak);
+            let screened = peak - (peak - starless) * (peak - stars) / peak;
+            assert!(
+                (screened - original).abs() < 1e-5,
+                "{original} over {starless}"
+            );
+        }
+        assert_eq!(unscreen_under_peak(1.0, 2.45, peak), 0.0);
     }
     use seiza_stacking::SimilarityTransform;
 

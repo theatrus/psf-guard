@@ -1396,6 +1396,66 @@ menu.
 For more color in the stars, add a **Saturation** adjustment and choose
 the part under **Applies to**.
 
+## Remove stars after the stretch
+
+A Star removal step can run before the stretch or after it. Choose with
+**Runs** in the step's inspector.
+
+- **Before the stretch**: the tool reads the linear stacks. The stars it
+  removes become inputs of their own, such as **Ha stars**, which a part
+  of the picture shows. You stretch them separately, for example with a
+  **Star stretch** step.
+- **After the stretch**: the tool reads the layers as you see them. The
+  stars go back with the **screen** blend exactly as they were, so the
+  stars and the picture need no matching. The stars have the picture's
+  own colors: in an SHO picture they are the colors SHO gives stars.
+
+To remove stars after the stretch:
+
+1. Select the **Star removal** step under one of its inputs.
+2. Under **Runs**, click **After the stretch**. PSF Studio moves the step
+   into the layer stack:
+   - A step for a group of stacks, such as Ha, OIII and SII, becomes a
+     **Star removal** layer above the layers that show those inputs, in
+     their part. A layer named **Stars it took out** goes right above it.
+   - A step for one input that one layer shows becomes that layer's own
+     step, and the stars go back over that layer.
+3. Click **Run tools**, unless tools run automatically.
+
+When the picture already showed the stars the step removed, **Stars it
+took out** is shown. When it did not, because the picture takes its
+stars from red, green and blue, the layer starts hidden. Click its eye
+to show those stars.
+
+PSF Studio removes what the stars inputs needed: the layers that showed
+them, a part left with no layer, and a **Star stretch** that applied to
+them alone. **Undo** brings all of it back.
+
+What to do next:
+
+- **Change the picture without its stars.** Add a layer between **Star
+  removal** and **Stars it took out**, such as **Curves** or
+  **Saturation**. It changes the starless picture only.
+- **Make the stars smaller or dimmer.** Select **Stars it took out** and
+  lower its **Opacity**, or add a **Curves** step to that layer.
+- **Stretch gently before the removal.** What is black before the stars
+  are removed stays black in the starless picture. Keep the sky above
+  black in the inputs' Stretch steps and add contrast above the **Star
+  removal** layer.
+
+The tool runs again when a stretch or a layer beneath it changes,
+because it reads their result.
+
+To go back, select the **Star removal** layer and click **Before the
+stretch**. The step returns to the inputs its layers show. After the
+next run, PSF Studio adds a layer for the stars, unless the picture
+already has a stars layer.
+
+The stars go back exactly over a **Star removal** layer. A layer's own
+Star removal step screens its stars over the whole stack beneath, which
+is exact when that layer covers what is beneath it, as a luminance layer
+does.
+
 ## Use hydrogen as luminance in a narrowband picture
 
 A narrowband picture has no luminance stack. Hydrogen is usually the
