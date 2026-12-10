@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -7,6 +7,7 @@ import { http, HttpResponse } from 'msw';
 import { server } from '../../test/msw-server';
 import type { StackMethod } from '../../api/types';
 import StackMethodSettings from '../StackMethodSettings';
+import choices from '../../__fixtures__/stack-method-choices.json';
 
 const recommended: StackMethod = {
   normalization: 'local_background',
@@ -38,11 +39,11 @@ function mockServer(initial: StackMethod) {
   let stored = initial;
   const saved: StackMethod[] = [];
   server.use(
-    http.get('/api/settings/stacking/method', () => ok({ method: stored, recommended, classic, max_reference_rotation_margin_degrees: 5 })),
+    http.get('/api/settings/stacking/method', () => ok({ method: stored, recommended, classic, max_reference_rotation_margin_degrees: 5, choices })),
     http.put('/api/settings/stacking/method', async ({ request }) => {
       stored = (await request.json()) as StackMethod;
       saved.push(stored);
-      return ok({ method: stored, recommended, classic, max_reference_rotation_margin_degrees: 5 });
+      return ok({ method: stored, recommended, classic, max_reference_rotation_margin_degrees: 5, choices });
     })
   );
   return saved;
@@ -85,12 +86,40 @@ describe('StackMethodSettings', () => {
     expect(saved[1]).toEqual(classic);
   });
 
-  it('turns Bayer drizzle on', async () => {
+  it('turns Bayer drizzle on, and a preset keeps it', async () => {
     const saved = mockServer(recommended);
     renderSettings();
-    await userEvent.click(await screen.findByRole('checkbox', { name: /Bayer drizzle/ }));
+    await userEvent.click(await screen.findByRole('radio', { name: /^Bayer drizzle/ }));
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0].bayer_drizzle).toBe(true);
+    expect(await screen.findByText('Now: Recommended')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Classic' }));
+    await waitFor(() => expect(saved).toHaveLength(2));
+    expect(saved[1]).toEqual({ ...classic, bayer_drizzle: true });
+  });
+
+  it('drizzles at a chosen scale and drop size, which need the final pass', async () => {
+    const saved = mockServer({ ...recommended, final_pass: 'draft' });
+    renderSettings();
+    const dropSize = await screen.findByRole('radio', { name: /^0\.7/ });
+    expect(dropSize).toBeDisabled();
+
+    // A scale turns the final pass back on.
+    await userEvent.click(screen.getByRole('radio', { name: /^2×/ }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toEqual({ ...recommended, drizzle: { scale: 2 } });
+    expect(await screen.findByText('Now: Recommended')).toBeInTheDocument();
+
+    await waitFor(() => expect(dropSize).toBeEnabled());
+    await userEvent.click(dropSize);
+    await waitFor(() => expect(saved).toHaveLength(2));
+    expect(saved[1].drizzle).toEqual({ scale: 2, drop_shrink: 0.7 });
+
+    // Draft has no final pass, so it has no drizzle.
+    await userEvent.click(screen.getByRole('radio', { name: /^Draft/ }));
+    await waitFor(() => expect(saved).toHaveLength(3));
+    expect(saved[2]).toEqual({ ...recommended, final_pass: 'draft' });
   });
 
   it('saves the orientation group margin when the field loses focus, and refuses one past the limit', async () => {
@@ -117,5 +146,53 @@ describe('StackMethodSettings', () => {
     mockServer(classic);
     renderSettings();
     expect(await screen.findByRole('spinbutton', { name: /Degrees, 0 to 5/ })).toBeDisabled();
+  });
+
+  describe('Method details', () => {
+    beforeEach(() => window.localStorage.removeItem('psf-guard.stack-method.sections'));
+    afterEach(() => window.localStorage.removeItem('psf-guard.stack-method.sections'));
+
+    const details = async () => (await screen.findByText('Method details')).closest('details')!;
+
+    it('collapses the single choices under a summary of them while a preset holds', async () => {
+      mockServer(recommended);
+      renderSettings();
+      const section = await details();
+      expect(section.open).toBe(false);
+      expect(section).toHaveTextContent(
+        'Final pass: Reintegrate · Normalization: Local background · Frame weights: By noise · ' +
+          'Reference frame: Chosen by Seiza · Margin: 1° · Registration: Quadratic · Resampling: Lanczos-3'
+      );
+      // The drizzle stays in sight.
+      expect(screen.getByRole('radio', { name: /^Off/ }).closest('details')).toBeNull();
+
+      // Opened, it stays open in this browser.
+      section.open = true;
+      fireEvent(section, new Event('toggle'));
+      await waitFor(() =>
+        expect(JSON.parse(window.localStorage.getItem('psf-guard.stack-method.sections')!)).toEqual({
+          method_details: true,
+        })
+      );
+      expect(section).not.toHaveTextContent('Final pass: Reintegrate ·');
+    });
+
+    it('opens by itself for a custom method, and stays as a person leaves it', async () => {
+      mockServer({ ...recommended, interpolation: 'bilinear' });
+      const { unmount } = renderSettings();
+      const section = await details();
+      expect(section.open).toBe(true);
+
+      section.open = false;
+      fireEvent(section, new Event('toggle'));
+      await waitFor(() =>
+        expect(window.localStorage.getItem('psf-guard.stack-method.sections')).toBe('{"method_details":false}')
+      );
+      unmount();
+      renderSettings();
+      const again = await details();
+      expect(again.open).toBe(false);
+      expect(again).toHaveTextContent('Resampling: Bilinear');
+    });
   });
 });

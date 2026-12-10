@@ -2184,6 +2184,8 @@ pub struct Studio {
     /// A picture from light frames: the folders chosen on the start page
     /// and what the scan of them found.
     stacking: stacking::Stacking,
+    /// The sections of the stacking choices a person opened or closed.
+    stack_sections: stack_choices::OpenSections,
     /// How the open picture's stacks stand against its server's, for Setup.
     server_stacks: server_stacks::ServerStacksState,
     new_picture: new_picture::StackFiles,
@@ -2730,6 +2732,7 @@ impl Studio {
             late: late_tools::Late::default(),
             start: start::Start::new(example),
             stacking: stacking::Stacking::default(),
+            stack_sections: stack_choices::OpenSections::read(),
             server_stacks: server_stacks::ServerStacksState::default(),
             new_picture: new_picture::StackFiles::default(),
             picture_files: new_picture::PictureFiles::default(),
@@ -3728,6 +3731,8 @@ mod shortcuts;
 mod sliders;
 #[path = "snapshots.rs"]
 mod snapshots;
+#[path = "stack_choices.rs"]
+mod stack_choices;
 #[path = "stacking.rs"]
 mod stacking;
 #[path = "start.rs"]

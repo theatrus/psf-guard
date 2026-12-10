@@ -1,9 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { openSettings, registerFixtureDb, resetDatabases, waitForCacheReady, selectSettingsSection } from './helpers';
 
-// Settings › Stacking › Stacking method: the orientation group margin saves
+// Settings › Stacking › Stacking method: Method details is collapsed under a
+// summary while a preset holds. The orientation group margin saves
 // when the field loses focus, refuses a value past the limit, and is off
-// while the best-graded frame is the reference. Settings › Performance › GPU:
+// while the best-graded frame is the reference. A drizzle saves its scale
+// and drop size, and Draft turns it off. Settings › Performance › GPU:
 // turning the GPU off saves and disables its passes, and Restore defaults
 // turns every pass back on.
 
@@ -29,10 +31,16 @@ test('the orientation group margin saves on blur and follows the reference choic
   await page.goto('/');
   await openSettings(page);
   await selectSettingsSection(page, 'stacking');
+  // The single choices are collapsed while a preset holds, under a summary.
+  const details = page.locator('details.stack-method-section');
   const margin = page.getByRole('spinbutton', { name: /Degrees, 0 to 5/ });
+  await expect(details).toContainText('Margin: 1°');
+  await expect(margin).toBeHidden();
+  await details.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('stacking-method.png') });
+  await details.getByText('Method details').click();
   await expect(margin).toHaveValue('1');
   await margin.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: testInfo.outputPath('stacking-method.png') });
 
   await margin.fill('2.5');
   await margin.blur();
@@ -51,6 +59,34 @@ test('the orientation group margin saves on blur and follows the reference choic
   await expect(bestGraded).toBeChecked();
   await expect(margin).toBeDisabled();
   await page.screenshot({ path: testInfo.outputPath('stacking-method-best-graded.png') });
+});
+
+test('a drizzle saves its scale and drop size, and Draft turns it off', async ({ page, request }, testInfo) => {
+  await page.goto('/');
+  await openSettings(page);
+  await selectSettingsSection(page, 'stacking');
+  const double = page.getByRole('radio', { name: /^2×/ });
+  const dropSize = page.getByRole('radio', { name: /^0\.7/ });
+  await double.scrollIntoViewIfNeeded();
+  await expect(dropSize).toBeDisabled();
+
+  await double.click();
+  await expect(double).toBeChecked();
+  await expect(dropSize).toBeEnabled();
+  await dropSize.click();
+  await expect(dropSize).toBeChecked();
+  const saved = await (await request.get(METHOD_URL)).json();
+  expect(saved.data.method.drizzle).toEqual({ scale: 2, drop_shrink: 0.7 });
+  await expect(page.getByText('Now: Recommended')).toBeVisible();
+  await double.evaluate((radio) => radio.closest('fieldset')?.scrollIntoView({ block: 'start' }));
+  await page.screenshot({ path: testInfo.outputPath('stacking-method-drizzle.png') });
+
+  // Draft has no final pass, which a drizzle follows.
+  await page.getByRole('button', { name: 'Draft' }).click();
+  await expect(page.getByText('Now: Draft')).toBeVisible();
+  await expect(dropSize).toBeDisabled();
+  const draft = await (await request.get(METHOD_URL)).json();
+  expect(draft.data.method.drizzle ?? null).toBeNull();
 });
 
 test('turning the GPU off saves, disables its passes, and the defaults come back', async ({ page, request }, testInfo) => {

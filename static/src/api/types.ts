@@ -988,6 +988,88 @@ export interface StackMethod {
    * must sit inside Seiza's 10° limit to count toward an orientation group.
    */
   reference_rotation_margin_degrees: number;
+  /**
+   * A drizzle in the final pass: `scale` output pixels per reference pixel,
+   * 1 to 4, and each drop's side in source pixels. Absent: no drizzle.
+   */
+  drizzle?: StackDrizzle | null;
+}
+
+export interface StackDrizzle {
+  scale: number;
+  /** Absent: Seiza's size for the frame type. */
+  drop_shrink?: number | null;
+}
+
+/** One path of a settings value set to one JSON value; see utils/choices. */
+export interface ChoiceSetting {
+  path: string;
+  value: unknown;
+}
+
+export interface ChoiceOption {
+  label: string;
+  help: string;
+  /** What choosing it sets, in order. */
+  sets: ChoiceSetting[];
+  /** Whether the default has this choice. */
+  recommended: boolean;
+}
+
+export type ChoiceControl =
+  | { kind: 'options'; options: ChoiceOption[] }
+  | {
+      kind: 'number';
+      path: string;
+      minimum: number;
+      maximum: number;
+      step: number;
+      default: number;
+      unit: string;
+      steps: number[];
+    };
+
+/** A setting with its legend and help, written once in Rust for PSF Guard and PSF Studio. */
+export interface ChoiceGroup {
+  key: string;
+  legend: string;
+  help?: string;
+  /** The group matters only while `path` holds `equals`, or is set when `equals` is absent. */
+  applies_when?: { path: string; equals?: unknown };
+  needs_grades: boolean;
+  /** The key of the section the group is collapsed under; absent: always shown. */
+  section?: string;
+  /** The legend as a closed section's summary names the group. */
+  short?: string;
+  control: ChoiceControl;
+}
+
+/** Groups shown together, collapsed until opened. */
+export interface ChoiceSection {
+  key: string;
+  legend: string;
+  /**
+   * The group whose options stand for the section's choices; absent: the
+   * presets. While none of them holds, the section opens by itself.
+   */
+  follows?: string;
+}
+
+/** Every choice of a settings value, written once in Rust for PSF Guard and PSF Studio. */
+export interface ChoiceList {
+  presets: ChoicePreset[];
+  /** The path the presets set, when they set part of a larger value. */
+  presets_at?: string;
+  sections: ChoiceSection[];
+  groups: ChoiceGroup[];
+}
+
+export interface ChoicePreset {
+  label: string;
+  help: string;
+  value: StackMethod;
+  /** Paths whose current value the preset keeps. */
+  keeps: string[];
 }
 
 export interface StackMethodSettings {
@@ -997,6 +1079,8 @@ export interface StackMethodSettings {
   /** What PSF Guard did before the method could be chosen. */
   classic: StackMethod;
   max_reference_rotation_margin_degrees: number;
+  /** The presets, sections and every choice, with labels and help. */
+  choices: ChoiceList;
 }
 
 /**

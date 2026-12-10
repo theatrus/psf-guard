@@ -1557,6 +1557,13 @@ impl Studio {
                         }
                     }
                 }
+                // `stacking`: the method, drizzle and frame selection.
+                if !params["stacking"].is_null() {
+                    match stacking_choices(&params["stacking"]) {
+                        Ok(choices) => self.choose_frames_stacking(choices),
+                        Err(why) => return Some(Err(why)),
+                    }
+                }
                 Ok(self.control_frames_found())
             }
             // Stacks the frames the start page has chosen, with its
@@ -1642,6 +1649,15 @@ impl Studio {
                     && let Err(why) = self.change_stacking_folders(add, &remove)
                 {
                     return Some(Err(why));
+                }
+                // `stacking` changes the method, drizzle and frame
+                // selection, as Setup's buttons do.
+                if !params["stacking"].is_null() {
+                    let changed = stacking_choices(&params["stacking"])
+                        .and_then(|choices| self.change_stacking_choices(choices));
+                    if let Err(why) = changed {
+                        return Some(Err(why));
+                    }
                 }
                 if params["check"] == true {
                     self.check_stacking_folders();
@@ -2353,6 +2369,15 @@ fn write_capture(
         "divided_by": pending.divide,
         "pane_label": label,
     }))
+}
+
+/// The stacking choices a control request gives, checked.
+fn stacking_choices(value: &Value) -> Result<psf_stacking::workspace::StackingChoices, String> {
+    let choices: psf_stacking::workspace::StackingChoices =
+        serde_json::from_value(value.clone())
+            .map_err(|error| format!("`stacking` is not a set of stacking choices: {error}"))?;
+    choices.validate()?;
+    Ok(choices)
 }
 
 #[cfg(test)]

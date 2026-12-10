@@ -22,7 +22,8 @@ use psf_stacking::calibration::CalibrationMode;
 use psf_stacking::concurrency::Stop;
 use psf_stacking::workspace::{
     display_target, mosaic_name, CalibrationCounts, ChannelSummary, FilterPlan, FilterResult,
-    InputsSeen, Progress, Request, RunOptions, TargetSummary, Workspace, NO_FILTER,
+    InputsSeen, Progress, Request, RunOptions, StackingChoices, TargetSummary, Workspace,
+    NO_FILTER,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -206,6 +207,8 @@ pub struct Stacking {
     leave_out: Vec<String>,
     /// How the lights are calibrated.
     calibration: CalibrationMode,
+    /// How the new picture's lights are stacked.
+    pub(super) stack_with: StackingChoices,
     /// How many times a person changed a choice above, so the window is
     /// drawn again when the control socket changes one.
     choices: usize,
@@ -357,6 +360,7 @@ pub(super) fn request_of(
             .map(str::to_string)
             .collect(),
         panels,
+        stacking: StackingChoices::default(),
     };
     Some((request, chosen))
 }
@@ -740,20 +744,41 @@ impl Studio {
         self.stacking.choices += 1;
     }
 
-    /// The request the start page's choices make, once the scan has found
-    /// lights.
-    pub(super) fn frames_request(&self) -> Option<Request> {
-        let (scan, _) = self.stacking.scan.as_ref()?;
-        let scan = scan.lock().expect("frame scan");
+    /// Chooses how the new picture's lights are stacked.
+    pub(super) fn choose_frames_stacking(&mut self, choices: StackingChoices) {
+        self.stacking.stack_with = choices;
+        self.stacking.choices += 1;
+    }
+
+    /// The request the start page's choices make for the scan's `found`
+    /// frames, and the lights it stacks as one target.
+    fn chosen_request(&self, found: &Found) -> Option<(Request, TargetSummary)> {
         request_of(
             &self.stacking.inputs,
-            scan.found.as_ref()?,
+            found,
             self.stacking.target.as_deref(),
             self.stacking.panels.as_deref(),
             &self.stacking.leave_out,
             self.stacking.calibration,
         )
-        .map(|(request, _)| request)
+        .map(|(request, target)| {
+            (
+                Request {
+                    stacking: self.stacking.stack_with,
+                    ..request
+                },
+                target,
+            )
+        })
+    }
+
+    /// The request the start page's choices make, once the scan has found
+    /// lights.
+    pub(super) fn frames_request(&self) -> Option<Request> {
+        let (scan, _) = self.stacking.scan.as_ref()?;
+        let scan = scan.lock().expect("frame scan");
+        self.chosen_request(scan.found.as_ref()?)
+            .map(|(request, _)| request)
     }
 
     /// Reads the headers of the frames in `inputs` on a thread of its own,
@@ -968,6 +993,37 @@ impl Studio {
         Ok(())
     }
 
+    /// Changes how the open picture's lights are stacked. Nothing is
+    /// stacked until an update.
+    pub(super) fn change_stacking_choices(
+        &mut self,
+        choices: StackingChoices,
+    ) -> Result<(), String> {
+        let Some(store) = self.store_path().map(Path::to_path_buf) else {
+            return Err("Not changed: no picture is open".to_string());
+        };
+        let workspace = Workspace::at(workspace_folder(&store));
+        let Some(request) = workspace.request() else {
+            return Err(
+                "Not changed: this picture was not stacked from light frames in Studio".to_string(),
+            );
+        };
+        if self.is_running() {
+            return Err("Not changed: wait for the run under way to end".to_string());
+        }
+        choices
+            .validate()
+            .map_err(|why| format!("Not changed: {why}"))?;
+        workspace
+            .save_request(&Request {
+                stacking: choices,
+                ..request
+            })
+            .map_err(|error| format!("Not changed: {error}"))?;
+        self.stacking.choices += 1;
+        Ok(())
+    }
+
     /// Asks which folders, or which frame files, to add to those the open
     /// picture is stacked from.
     pub(super) fn pick_stacking_folders(&mut self, folders: bool, cx: &mut Context<Self>) {
@@ -1108,14 +1164,9 @@ impl Studio {
             "scanning": scan.found.is_none(),
             "headers_read": scan.read.0,
             "frame_files": scan.read.1,
-            "request": scan.found.as_ref().and_then(|found| request_of(
-                &self.stacking.inputs,
-                found,
-                self.stacking.target.as_deref(),
-                self.stacking.panels.as_deref(),
-                &self.stacking.leave_out,
-                self.stacking.calibration,
-            )).map(|(request, _)| request),
+            "request": scan.found.as_ref()
+                .and_then(|found| self.chosen_request(found))
+                .map(|(request, _)| request),
             "found": scan.found.as_ref().map(|found| serde_json::json!({
                 "targets": found.targets,
                 "frames_in_inputs": found.inputs,
@@ -1151,6 +1202,7 @@ impl Studio {
             "target": request.target,
             "calibration": request.calibration,
             "leave_out": request.leave_out,
+            "stacking": request.stacking,
             "folders": folders,
             "folders_changed": wants_run,
             "folders_now": seen,
@@ -1255,14 +1307,7 @@ impl Studio {
             );
             return rows;
         };
-        let chosen = request_of(
-            &self.stacking.inputs,
-            &found,
-            self.stacking.target.as_deref(),
-            self.stacking.panels.as_deref(),
-            &self.stacking.leave_out,
-            self.stacking.calibration,
-        );
+        let chosen = self.chosen_request(&found);
         let Some((request, target)) = chosen else {
             rows.push(
                 div()
@@ -1274,22 +1319,8 @@ impl Studio {
         };
         let target = &target;
         let mosaic = request.is_mosaic() || self.stacking.panels.is_some();
-        let choice = |label: &'static str, controls: gpui::Div| {
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .pt_1()
-                .child(
-                    div()
-                        .w(px(80.0))
-                        .flex_none()
-                        .text_xs()
-                        .text_color(rgb(QUIET))
-                        .child(label),
-                )
-                .child(controls.flex().flex_wrap().gap_1().text_xs())
-        };
+        // Labelled like the stacking choices below them, so the buttons line up.
+        let choice = super::stack_choices::row;
         if found.targets.len() > 1 {
             // One target, or several targets as the panels of a mosaic.
             let kinds = [("One target", false), ("Mosaic", true)]
@@ -1482,6 +1513,11 @@ impl Studio {
         });
         rows.push(choice("Calibration", div().children(modes)).into_any_element());
         rows.push(Self::note(calibration_help(self.stacking.calibration)).into_any_element());
+        rows.extend(self.stack_choice_rows(
+            self.stacking.stack_with,
+            super::stack_choices::ChoicesFor::NewPicture,
+            cx,
+        ));
 
         let panels_chosen = !mosaic || request.panels.len() >= 2;
         let ready = stacked.0 > 0 && panels_chosen;
@@ -1979,7 +2015,13 @@ impl Studio {
                         )),
                 )
                 .children(request_line(&request).map(|line| Self::note(SharedString::from(line))))
-                .child(div().child(SharedString::from(folders_line)))
+                .child(Self::heading("Stacking: applies at the next update"))
+                .children(self.stack_choice_rows(
+                    request.stacking,
+                    super::stack_choices::ChoicesFor::OpenPicture,
+                    cx,
+                ))
+                .child(div().pt_2().child(SharedString::from(folders_line)))
                 .children(failure)
                 .children(table)
                 .children(last_run)
@@ -2253,7 +2295,14 @@ pub(super) fn folders_line(
     };
     // A record written before runs kept their request has none.
     let ran_with = &outcome["request"];
-    if !ran_with.is_null() && serde_json::to_value(request).ok().as_ref() != Some(ran_with) {
+    // Compared as requests, not as JSON: a limit such as 0.3 is read back
+    // from the record as the f64 0.3, while the f32 widens to 0.30000001.
+    if !ran_with.is_null()
+        && serde_json::from_value::<Request>(ran_with.clone())
+            .ok()
+            .as_ref()
+            != Some(request)
+    {
         return (
             "The folders or choices changed since the last run. Click Update stacks.".to_string(),
             true,
@@ -2840,6 +2889,34 @@ mod tests {
         // Folders that were never stacked here.
         let (line, wants) = folders_line(&request, None, Some(&seen(84, "abc")));
         assert!(line.starts_with("Not stacked yet") && wants, "{line}");
+    }
+
+    #[test]
+    fn a_run_with_frame_selection_limits_is_up_to_date_once_its_record_is_read_back() {
+        let request = Request {
+            inputs: vec![PathBuf::from("/frames")],
+            stacking: psf_stacking::workspace::StackingChoices {
+                selection: psf_stacking::workspace::FrameSelection::levels()[1].1,
+                ..Default::default()
+            },
+            ..Request::default()
+        };
+        let seen = InputsSeen {
+            files: 12,
+            digest: "abc".to_string(),
+            missing: Vec::new(),
+        };
+        // As the record is written to disk and read back: a limit of 0.3
+        // comes back as the f64 0.3.
+        let written = serde_json::to_string(&serde_json::json!({
+            "request": request,
+            "inputs": seen,
+            "channels": [],
+        }))
+        .unwrap();
+        let outcome: serde_json::Value = serde_json::from_str(&written).unwrap();
+        let (line, wants) = folders_line(&request, Some(&outcome), Some(&seen));
+        assert!(line.starts_with("Up to date") && !wants, "{line}");
     }
 
     #[test]

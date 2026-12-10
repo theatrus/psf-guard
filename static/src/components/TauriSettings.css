@@ -2108,6 +2108,32 @@
   font-weight: 600;
 }
 
+/* A section of the method's choices spans both columns and holds its own. */
+.stack-method-section {
+  grid-column: 1 / -1;
+}
+
+.stack-method-section > summary {
+  margin: 8px 0;
+  color: var(--color-group-legend);
+  font-size: 0.78rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+/* What a closed section's choices are, in plain words. */
+.stack-method-section-summary {
+  display: block;
+  margin-top: 0.3rem;
+  color: var(--color-text-muted);
+  font-size: 0.82rem;
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
 .review-preference .stack-method-label {
   display: inline;
 }
