@@ -38,6 +38,9 @@ seiza-fits = "0.14.0"
 seiza-image-io = "0.19.0"
 # The small preview of a picture.
 png = "0.18"
+# The ICC profiles every color file is written with. Built in, so neither
+# PSF Studio.app nor PSF Guard needs Little CMS installed.
+lcms2 = { version = "6", features = ["static"] }
 half = "2"
 sha2 = "0.11"
 serde_json = { version = "1.0", features = ["float_roundtrip"] }

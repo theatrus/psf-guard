@@ -14,7 +14,6 @@ seiza-compose.workspace = true
 # An export is written by Seiza.
 seiza-fits = "0.14.0"
 seiza-image-io = { version = "0.19.0", features = ["avif"] }
-psf-studio-color = { path = "../color" }
 wgpu.workspace = true
 gpui = { git = "https://github.com/theatrus/zed", rev = "5a287ca74f3d2212eb713b892bfbfed9e1591cff" }
 gpui_platform = { git = "https://github.com/theatrus/zed", rev = "5a287ca74f3d2212eb713b892bfbfed9e1591cff", features = ["runtime_shaders", "font-kit"] }

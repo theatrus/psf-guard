@@ -213,6 +213,19 @@ impl Document {
         self.hdr_knee = Some(knee.clamp(low, high));
     }
 
+    /// Sets the space a PNG or a JPEG of the picture is written in;
+    /// Display P3, the default, is kept as `None`.
+    pub fn set_output_space(&mut self, space: seiza_compose::space::OutputSpace) {
+        self.output_space =
+            (space != seiza_compose::space::OutputSpace::DisplayP3).then_some(space);
+    }
+
+    /// The space a PNG or a JPEG of the picture is written in.
+    pub fn output_space(&self) -> seiza_compose::space::OutputSpace {
+        self.output_space
+            .unwrap_or(seiza_compose::space::OutputSpace::DisplayP3)
+    }
+
     /// Sets what the finished picture does with values above its peak:
     /// a roll-off from `knee`, held to the knee control's range, or a clip
     /// at the peak with `None`.

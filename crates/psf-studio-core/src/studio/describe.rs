@@ -75,6 +75,12 @@ fn document_changes(before: &Document, after: &Document, changes: &mut Vec<Strin
         (Some(a), Some(b)) if a != b => changes.push("Changed the roll-off's knee".to_string()),
         _ => {}
     }
+    if before.output_space() != after.output_space() {
+        changes.push(format!(
+            "PNG and JPEG export in {}",
+            crate::color::space_name(after.output_space())
+        ));
+    }
     if before.crop != after.crop {
         changes.push(
             match (after.crop.quarter_turns() - before.crop.quarter_turns()).rem_euclid(4) {

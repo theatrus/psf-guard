@@ -1309,7 +1309,6 @@ impl Studio {
         json!({
             "shown": self.settings.shown,
             "version": BUILD_VERSION,
-            "export_space": self.canvas_settings.export_space,
             "commit": BUILD_COMMIT,
             "asking_servers": self.settings.asking.is_some(),
             "catalogs_install_into": standard_catalog_folder(),
@@ -1514,7 +1513,6 @@ impl Studio {
                             .children(rows),
                     )
                     .child(self.canvas_settings_block(cx))
-                    .child(self.export_settings_block(cx))
                     .child(self.editor_settings_block(cx))
                     .child(
                         block()

@@ -898,9 +898,6 @@ async fn an_export_is_kept_in_the_project_with_its_revision() {
     assert_eq!(first.status(), StatusCode::ACCEPTED);
     let first = body_json(first).await;
     assert_eq!(first["data"]["state"], "generating");
-    assert!(first["data"]["note"]
-        .as_str()
-        .is_some_and(|note| note.contains("no color profile")));
 
     server.wait_idle_async().await;
     let done = export().await.unwrap();
@@ -1508,7 +1505,14 @@ fn a_rendered_file_is_served_only_with_its_record() {
         store_key: "channels:store".into(),
         ..Default::default()
     };
-    super::render::write_artifact(&rendered, &path, PREVIEW, &sidecar).unwrap();
+    super::render::write_artifact(
+        &rendered,
+        &path,
+        PREVIEW,
+        seiza_compose::space::OutputSpace::DisplayP3,
+        &sidecar,
+    )
+    .unwrap();
     let found = picture::find_artifact(folder.path(), &id, &key, PREVIEW).unwrap();
     assert_eq!(found.sidecar, sidecar);
     let renders = path.parent().unwrap();
@@ -1531,6 +1535,7 @@ fn a_rendered_file_is_served_only_with_its_record() {
         &rendered,
         &export,
         Output::Export(ExportFormat::Fits),
+        seiza_compose::space::OutputSpace::DisplayP3,
         &sidecar
     )
     .is_err());

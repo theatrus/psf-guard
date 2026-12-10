@@ -176,28 +176,6 @@ impl ExportFormat {
             Self::Jpeg => "image/jpeg",
         }
     }
-
-    /// What a person should know of the file's colors, when it differs
-    /// from the file PSF Studio exports in the same format.
-    pub(crate) fn note(self) -> Option<&'static str> {
-        match self {
-            Self::Tiff | Self::Tiff32 => Some(
-                "The file has no color profile. Its values are in PSF Studio's working \
-                 space: Rec. 2020 primaries on the sRGB curve. PSF Studio reads it as it \
-                 is; in another program, assign that profile.",
-            ),
-            Self::Png => Some(
-                "The file is in sRGB and has no color profile. PSF Studio's own PNG \
-                 export is in Display P3.",
-            ),
-            Self::Jpeg => Some(
-                "The file is in sRGB and has no color profile. PSF Studio's own JPEG \
-                 export is in Display P3. An HDR picture's JPEG has a gain map, which an \
-                 HDR display shows its highlights with.",
-            ),
-            Self::Fits | Self::Xisf | Self::Avif => None,
-        }
-    }
 }
 
 /// What a request makes of a picture.
@@ -713,7 +691,13 @@ pub(crate) fn artifact_key(
         // A preview is the picture, whatever its export is set to be.
         export["steps"] = serde_json::Value::Array(Vec::new());
     }
-    let described = serde_json::json!({
+    if matches!(output, Output::Preview(_))
+        && let Some(map) = pixels.as_object_mut()
+    {
+        // A preview is sRGB, whatever space a PNG or JPEG is exported in.
+        map.remove("output_space");
+    }
+    let mut described = serde_json::json!({
         "version": 1,
         "store": store_key,
         "document": pixels,
@@ -724,6 +708,11 @@ pub(crate) fn artifact_key(
         "output": output.key(),
         "place": place,
     });
+    if matches!(output, Output::Export(_)) {
+        // Since every color file the server writes says what space it is
+        // in, and a PNG or JPEG is in the document's space, not sRGB.
+        described["tagged"] = serde_json::json!(1);
+    }
     hex(Sha256::digest(described.to_string().as_bytes()))
 }
 

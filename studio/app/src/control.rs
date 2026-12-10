@@ -2282,10 +2282,8 @@ impl Studio {
                     data.extend_from_slice(&image.data[start..start + region.width * 3]);
                 }
                 let peak = picture.peak();
-                let shown = super::export::for_display(
-                    &data,
-                    seiza_compose::space::WorkingSpace::DisplayP3,
-                );
+                let shown =
+                    super::export::for_display(&data, seiza_compose::space::OutputSpace::DisplayP3);
                 let rgb: Vec<u8> = shown
                     .iter()
                     .map(|value| ((value / divide.max(1e-6)).clamp(0.0, 1.0) * 255.0).round() as u8)

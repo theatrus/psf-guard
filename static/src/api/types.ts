@@ -714,8 +714,6 @@ export type StudioExportFormat =
 /** Where an export stands. */
 export interface StudioExportStatus extends StudioRenderStatus {
   format: StudioExportFormat;
-  /** What a person should know of the file's colors. */
-  note?: string;
 }
 
 export interface StackCalibrationMaster {

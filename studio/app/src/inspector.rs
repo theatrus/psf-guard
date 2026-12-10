@@ -2051,6 +2051,32 @@ impl Studio {
                         })),
                 ))
             })
+            .when(matches!(self.export_format(), "png" | "jpg"), |block| {
+                use seiza_compose::space::OutputSpace;
+                let chosen = self.document.output_space();
+                block.child(Self::field(
+                    "Color space",
+                    gpui::div().flex().flex_wrap().children(
+                        [
+                            OutputSpace::DisplayP3,
+                            OutputSpace::Srgb,
+                            OutputSpace::AdobeRgb,
+                            OutputSpace::Rec2020,
+                        ]
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, space)| {
+                            Self::act(
+                                psf_studio_core::color::space_name(space),
+                                ("export-space", index),
+                                space == chosen,
+                                cx,
+                                move |this| this.document.set_output_space(space),
+                            )
+                        }),
+                    ),
+                ))
+            })
             .when(
                 self.export_format() == "jpg" && self.document.headroom.is_some(),
                 |block| {
@@ -2090,7 +2116,7 @@ impl Studio {
                 block.child(Self::note(self.export_line.clone()))
             })
             .children(Self::help(
-                "Saves the picture as the canvas shows it, cropped, at full resolution: TIFF at 16 bits per channel or as 32-bit floats, PNG at 16 bits, JPEG at 8 bits, FITS or XISF as 32-bit floats, or AVIF as HDR (PQ, Rec. 2020), which keeps an HDR picture's brightest areas above SDR white. A JPEG of an HDR picture holds an SDR rendition, which any program shows, and with a gain map an HDR display shows the brightest areas above SDR white too; SDR only leaves the gain map out. The SDR rendition is the picture as it is up to four fifths of SDR white, with what is brighter compressed beneath white. Format sets the file's extension; an HDR picture starts as AVIF. A 32-bit float TIFF also keeps values above SDR white as they are. An extension typed in the name wins. A TIFF carries the working space's color profile. A PNG or a JPEG is written in the color space chosen in Settings, under Export, with its profile: Display P3 unless you change it. For a picture on a PSF Guard server, Also save to the project uploads the file to the project as well, with the document revision it came from.",
+                "Saves the picture as the canvas shows it, cropped, at full resolution: TIFF at 16 bits per channel or as 32-bit floats, PNG at 16 bits, JPEG at 8 bits, FITS or XISF as 32-bit floats, or AVIF as HDR (PQ, Rec. 2020), which keeps an HDR picture's brightest areas above SDR white. A JPEG of an HDR picture holds an SDR rendition, which any program shows, and with a gain map an HDR display shows the brightest areas above SDR white too; SDR only leaves the gain map out. The SDR rendition is the picture as it is up to four fifths of SDR white, with what is brighter compressed beneath white. Format sets the file's extension; an HDR picture starts as AVIF. A 32-bit float TIFF also keeps values above SDR white as they are. An extension typed in the name wins. Every file says which color space it is in. A TIFF carries the working space's color profile, Rec. 2020 primaries on the sRGB curve, and a FITS or XISF names that space in its COLORSPC keyword. A PNG or a JPEG is written in the picture's Color space, with its profile: Display P3, for most wide-gamut screens; sRGB, for apps and sites that ignore profiles; Adobe RGB, for print; or Rec. 2020, the full range, which few screens show. Colors outside the space lose saturation but keep their brightness and hue. The picture keeps its choice, and PSF Guard's server uses it too. An HDR JPEG in Adobe RGB is its SDR rendition alone. For a picture on a PSF Guard server, Also save to the project uploads the file to the project as well, with the document revision it came from.",
             ))
     }
 

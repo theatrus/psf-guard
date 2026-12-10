@@ -600,6 +600,18 @@ pub fn unscreen(original: f32, starless: f32) -> f32 {
     }
 }
 
+/// The name of a color space as a person reads it: sRGB, Display P3,
+/// Rec. 2020 or Adobe RGB.
+pub fn space_name(space: seiza_compose::space::OutputSpace) -> &'static str {
+    use seiza_compose::space::OutputSpace;
+    match space {
+        OutputSpace::Srgb => "sRGB",
+        OutputSpace::DisplayP3 => "Display P3",
+        OutputSpace::Rec2020 => "Rec. 2020",
+        OutputSpace::AdobeRgb => "Adobe RGB",
+    }
+}
+
 /// The name a role has in saved settings, such as `ha`.
 pub fn role_name(role: StackColorRole) -> Result<String, StudioError> {
     let refuse = |reason: String| StudioError::Document(reason);

@@ -1,8 +1,8 @@
 //! What Studio remembers about its canvas and its window, in `canvas.json`
 //! in its settings folder: the precision the canvas holds samples at, the
-//! widths a person dragged the panes to, the color space of a PNG or JPEG
-//! export, and the format and app of Open in external editor
-//! ([`super::editor`]).
+//! widths a person dragged the panes to, and the format and app of Open in
+//! external editor ([`super::editor`]). The color space of a PNG or JPEG
+//! export is the picture's own (`Document::output_space`).
 //!
 //! The canvas holds each input's samples on the GPU as half floats, which
 //! keep about three significant digits. That is finer than a display
@@ -30,9 +30,6 @@ pub(super) struct CanvasSettings {
     /// The left pane's width, once a person has dragged it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tree_width: Option<f32>,
-    /// The color space a PNG or a JPEG is exported in.
-    #[serde(default)]
-    pub export_space: ExportSpace,
     /// The format Open in external editor writes a picture in.
     #[serde(default)]
     pub editor_format: super::editor::EditorFormat,
@@ -41,42 +38,6 @@ pub(super) struct CanvasSettings {
     /// default app.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub editor_app: Option<PathBuf>,
-}
-
-/// The color space a PNG or a JPEG is exported in. A TIFF, FITS or XISF
-/// keeps the working space, and an AVIF is Rec. 2020 with PQ.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub(super) enum ExportSpace {
-    /// The gamut of Apple's displays and most wide-gamut ones.
-    #[default]
-    DisplayP3,
-    /// The narrowest: what a program that ignores color profiles assumes.
-    Srgb,
-    /// The working space's primaries, wider than any display shows.
-    Rec2020,
-}
-
-impl ExportSpace {
-    pub(super) const ALL: [Self; 3] = [Self::DisplayP3, Self::Srgb, Self::Rec2020];
-
-    pub(super) fn label(self) -> &'static str {
-        match self {
-            Self::DisplayP3 => "Display P3",
-            Self::Srgb => "sRGB",
-            Self::Rec2020 => "Rec. 2020",
-        }
-    }
-
-    /// The space as the shared export writer takes it.
-    pub(super) fn space(self) -> psf_studio_render::WorkingSpace {
-        use psf_studio_render::WorkingSpace;
-        match self {
-            Self::DisplayP3 => WorkingSpace::DisplayP3,
-            Self::Srgb => WorkingSpace::Srgb,
-            Self::Rec2020 => WorkingSpace::Rec2020,
-        }
-    }
 }
 
 /// The narrowest the right pane goes, and the most of the window it takes.
@@ -206,44 +167,6 @@ impl Studio {
         self.keep_canvas_settings("The canvas setting");
     }
 
-    /// Keeps the color space PNGs and JPEGs are exported in.
-    pub(super) fn choose_export_space(&mut self, space: ExportSpace) {
-        self.canvas_settings.export_space = space;
-        self.keep_canvas_settings("The export setting");
-    }
-
-    /// The Settings page's Export block: the color space of a PNG or a
-    /// JPEG.
-    pub(super) fn export_settings_block(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let chosen = self.canvas_settings.export_space;
-        let mut choices = Self::segmented();
-        for (index, space) in ExportSpace::ALL.into_iter().enumerate() {
-            choices = choices.child(Self::act(
-                space.label(),
-                ("export-space", index),
-                space == chosen,
-                cx,
-                move |this| this.choose_export_space(space),
-            ));
-        }
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_4()
-            .rounded_md()
-            .bg(rgb(PANE))
-            .child(
-                div()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child("Export"),
-            )
-            .child(Self::field("PNG and JPEG color space", choices))
-            .child(Self::note(
-                "Studio embeds the color profile in PNG and JPEG files. Choose sRGB for apps or sites that ignore profiles. Display P3 keeps richer colors on most wide-gamut screens. Rec. 2020 keeps the full range, though few screens show it all. Colors outside the chosen range lose saturation but keep their brightness and hue. TIFF, FITS and XISF keep Studio’s working space. AVIF uses Rec. 2020.",
-            ))
-    }
-
     /// The Settings page's Canvas block: the precision of the canvas's
     /// samples.
     pub(super) fn canvas_settings_block(&self, cx: &mut Context<Self>) -> gpui::Div {
@@ -300,7 +223,6 @@ mod tests {
             float_tiles: true,
             panel_width: Some(412.0),
             tree_width: Some(360.0),
-            export_space: ExportSpace::Rec2020,
             editor_format: super::super::editor::EditorFormat::Xisf,
             editor_app: Some(PathBuf::from("/Applications/PixInsight/PixInsight.app")),
         };
@@ -312,17 +234,10 @@ mod tests {
         let before = CanvasSettings::read(&path);
         assert_eq!(before.editor_format, Default::default());
         assert_eq!(before.editor_app, None);
-        // Settings kept before exports had a color space export Display P3.
-        std::fs::write(&path, r#"{"float_tiles":true}"#).unwrap();
-        assert_eq!(
-            CanvasSettings::read(&path).export_space,
-            ExportSpace::DisplayP3
-        );
-        assert_eq!(ExportSpace::default().label(), "Display P3");
-        assert_eq!(
-            serde_json::to_string(&ExportSpace::ALL).unwrap(),
-            r#"["display-p3","srgb","rec2020"]"#
-        );
+        // Settings kept when the export's color space was one for every
+        // picture are read, without it: each picture has its own.
+        std::fs::write(&path, r#"{"float_tiles":true,"export_space":"srgb"}"#).unwrap();
+        assert!(CanvasSettings::read(&path).float_tiles);
         std::fs::write(&path, "not json").unwrap();
         assert_eq!(CanvasSettings::read(&path), CanvasSettings::default());
         // A dragged width stays between the narrowest and half the window.

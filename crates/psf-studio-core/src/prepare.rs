@@ -723,7 +723,7 @@ where
             if let Some(into) = into {
                 report(&format!(
                     "  Red, green and blue converted from the camera's colors to {}",
-                    into.space
+                    crate::color::space_name(into.space.into())
                 ));
             }
             if let Some(why) = camera_channels {

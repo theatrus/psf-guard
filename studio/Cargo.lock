@@ -4504,7 +4504,6 @@ dependencies = [
  "png 0.17.16",
  "pollster 0.4.0",
  "psf-stacking",
- "psf-studio-color",
  "psf-studio-core",
  "psf-studio-render",
  "psf-studio-scene",
@@ -4603,6 +4602,7 @@ name = "psf-studio-scene"
 version = "0.1.0"
 dependencies = [
  "half",
+ "lcms2",
  "png 0.18.1",
  "psf-studio-core",
  "rayon",

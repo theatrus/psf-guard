@@ -51,6 +51,8 @@ pub mod multiscale_step;
 pub mod output_stretch;
 #[cfg(test)]
 mod parity_tests;
+/// The ICC profiles of the spaces a picture is written in.
+pub mod profile;
 /// A document rendered from its store on the calling thread: what PSF
 /// Studio's export and PSF Guard's server call.
 pub mod render;

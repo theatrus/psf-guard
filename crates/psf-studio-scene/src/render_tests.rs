@@ -893,7 +893,15 @@ pub(crate) fn layer_file(
     };
     let rgb: Vec<f32> = (0..size.0 * size.1).flat_map(|_| color).collect();
     std::fs::create_dir_all(folder).unwrap();
-    crate::export::save(&folder.join(file.stored_name()), size.0, size.1, &rgb, None).unwrap();
+    crate::export::save(
+        &folder.join(file.stored_name()),
+        size.0,
+        size.1,
+        &rgb,
+        None,
+        &[],
+    )
+    .unwrap();
     file
 }
 
@@ -1974,6 +1982,7 @@ fn a_real_picture_renders() {
             rendered.image.height,
             &rendered.image.data,
             None,
+            &[],
         )
         .unwrap();
     }
