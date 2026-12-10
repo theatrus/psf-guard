@@ -875,7 +875,7 @@ impl Studio {
             }),
             // Moves a Star removal step to run before the stretch, on the
             // linear inputs, or after it, on the layers as they are drawn:
-            // the step's Runs choice. `runs` is `before_stretch` or
+            // the step's Removes stars choice. `runs` is `before_stretch` or
             // `after_stretch`.
             "set_star_removal_runs" => uuid_param(params, "step").and_then(|step| {
                 let runs: crate::studio_model::StarRemovalRuns =

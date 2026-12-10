@@ -4268,7 +4268,7 @@ server has `studio_step_targets`, `studio_set_step_target` and
 and `unlink_stretch`, and `stretch_links` in `state`; the MCP server has
 `studio_link_stretches` and `studio_unlink_stretch`. See
 [Linked stretches](#linked-stretches). For a Star removal step's
-**Runs** it has `set_star_removal_runs`, and the MCP server has
+**Removes stars** choice it has `set_star_removal_runs`, and the MCP server has
 `studio_set_star_removal_runs`. See
 [Star removal before or after the stretch](#star-removal-before-or-after-the-stretch).
 
@@ -4301,6 +4301,12 @@ Two things make it a choice a person can make:
   8 by 8 blocks, then again without the blocks far from it. Fitting the
   pixels was tried first and dimmed the fitted channel on a real picture
   (M 27): noise in the channel being fitted flattens a least-squares line.
+  The line's gain is the least-squares one. Since 2026-12-10 its offset
+  is the one that brings the channel's sky onto the reference's sky
+  (`sky_level`: the level under which 2% of the block means lie, raised
+  by 2.054 times the blocks' noise, which is measured from the
+  differences of neighbouring blocks). See
+  [The sky of a fitted line](#the-sky-of-a-fitted-line).
   The fit is PSF Guard's own until it has settled; it belongs in Seiza.
 
 Color calibration adjusts after the fit. It measures red, green and blue
@@ -7513,14 +7519,14 @@ Its stars are an input of their own, `<input>@stars`, blended back with
 Screen. The stars follow their input's stretch, or take a copy of it
 with **Stretch on their own**, or take the Star stretch. All three stay.
 
-The Star removal step gains **Runs**: **Before the stretch**, which is
+The Star removal step gains **Removes stars**: **Before the stretch**, which is
 what it does now, or **After the stretch**.
 
 **Built 2026-12-10**, in a simpler form than the proposal under
 [After the stretch](#after-the-stretch). Studio could already run a tool
 on display values in two places: as one layer's own step, and as a tool
 layer over the layers beneath it, which gets a layer of the stars it
-took out. **Runs** moves a Star removal step between the inputs and
+took out. **Removes stars** moves a Star removal step between the inputs and
 those places (`crates/psf-studio-core/src/studio/star_removal_place.rs`,
 `Document::set_star_removal_runs`):
 
@@ -7652,7 +7658,7 @@ threshold is chosen yet; see
 | In an LRGB picture, luminance brighter than about 0.8 takes little color, however saturated the color is. | The luminance's stretch and core compression start so that the object, apart from its stars, stays at or below 0.8. An overlay marks what is above it, as the clipping overlay marks what is at white. | The samples of the luminance after its stretch |
 | The color of an LRGB picture needs every color present, and need not look right in brightness. Its sky is not black, and it is not sharpened hard. | Color inputs start with no sharpening and with the sky above black. They start as Masked once the luminance starts held below white; see [Under a luminance layer](#under-a-luminance-layer). | The recipe |
 | Narrowband channels are aligned by subtracting each channel's own sky level before any stretch. Stretching a channel to line up its histogram changes the color. | Each line's sky is brought to one level before the lines are combined, and the lines are stretched each on its own. | Each line's sky level |
-| A star removal after a stretch needs the sky kept. | See [After the stretch](#after-the-stretch). | The step's **Runs** setting |
+| A star removal after a stretch needs the sky kept. | See [After the stretch](#after-the-stretch). | The step's **Removes stars** setting |
 | Each contrast step brings up noise. | A recipe that adds a contrast step adds a light noise reduction after it. | The recipe |
 | A wide field with small, crowded stars stretches well with a masked stretch. | Masked is offered as the first stretch. | The stars' sizes and how many there are |
 | A background model can take a large object for sky. | Background extraction starts as **Surface** when the object fills most of the frame. | The catalog object's size on the frame |
@@ -7728,7 +7734,7 @@ report (`PostStackReport::rejection_map` and `support_map`).
    [The LRGB with a Masked stretch recipe](#the-lrgb-with-a-masked-stretch-recipe).
 4. The second curve under a mask, with **Match at the edge**.
 5. Star removal **After the stretch**, with the unscreened stars.
-   Built as **Runs** on the Star removal step; see
+   Built as **Removes stars** on the Star removal step; see
    [Star removal before or after the stretch](#star-removal-before-or-after-the-stretch).
 6. Measured starting values, one row at a time, each tried on real
    stacks.
@@ -7923,9 +7929,11 @@ histogram of a color picture reports the share of bright pixels.
 
 Measured 2026-12-09 and 2026-12-10, on the same real set of three
 lines. One stretch for the two base lines is built as
-[Linked stretches](#linked-stretches). The compressed center and
-oxygen's black point are built into the gold recipes. Sulfur's contrast
-and oxygen's hue are not.
+[Linked stretches](#linked-stretches). The compressed center is built
+into the gold recipes, with sulfur's contrast and oxygen's hue.
+Oxygen's black point was built and then taken out on 2026-12-10, when
+the fit learned to bring the two skies to one level: see
+[The sky of a fitted line](#the-sky-of-a-fitted-line).
 
 The method stretches **hydrogen and oxygen together**, as one color
 image, with a plain midtones stretch, and then compresses the bright
@@ -8003,7 +8011,10 @@ oxygen to hydrogen's level. Oxygen then shows where it is the stronger
 line, and the sky ends near the Background.
 
 With the fit, oxygen's sky is at the Background and not at half of it,
-so its Black point is 0.15. At 0.12 the sky kept a teal cast.
+so its Black point was 0.15. At 0.12 the sky kept a teal cast. That
+black point made the sky red in every picture, also where the frame has
+no hydrogen, and the recipes no longer set it; see
+[The sky of a fitted line](#the-sky-of-a-fitted-line).
 
 **Oxygen's hue.** With the fit the oxygen is there to move. A Color
 mixer on the Nebula part with **Aqua**'s **Hue** at 0.5 gives a clean
@@ -8029,9 +8040,9 @@ the shell blue, and gold on sulfur's filaments.
   another recipe is chosen: lines stretched apart come out the same with
   it as without it, which an export of the SHO recipe with and without
   the fit confirmed to the last digit measured.
-- A Black point of 0.15 on oxygen's layer, as part of the **HOO, SII in
-  gold** palette. Fitted to hydrogen and linked with it, oxygen's sky is
-  at the Background, and this leaves it out.
+- No black point on either base line. The **HOO, SII in gold** palette
+  gave oxygen's layer one of 0.15 until 2026-12-10. The fit now brings
+  oxygen's sky to hydrogen's, so the two add to a neutral sky.
 - A Curves step at 0.5 on the line added as light, after its Black
   point, as part of the two gold palettes.
 - A Color mixer step on the Nebula part with **Aqua**'s **Hue** at 0.5,
@@ -8397,6 +8408,63 @@ proposed.
 The fit is PSF Guard's own (`crate::linear_fit`) and moves to Seiza
 with these two changes.
 
+### The sky of a fitted line
+
+Built 2026-12-10. The gold recipes started with a red sky in every
+picture, also in a mosaic whose corners have no hydrogen. Two things
+caused it, and both were measured on that mosaic (six stacks, 11,371 ×
+7,766) from full-size exports with the stars hidden.
+
+| The gold recipe | Sky, median of 16 × 16 blocks (red, green, blue) | Saturation in the tones 0.35 to 0.6 |
+|---|---|---|
+| As it was: least-squares fit, Black point 0.15 on oxygen | 0.111, 0.020, 0.024 | 0.56 |
+| The same fit, oxygen's Black point off | 0.129, 0.135, 0.149 | 0.30 |
+| Sky-matched fit, no Black point (the recipes now) | 0.135, 0.123, 0.133 | 0.34 |
+
+- **Oxygen's black point.** At 0.15 it is above oxygen's whole sky, so
+  the sky kept hydrogen's red and nothing else. That is right for a
+  frame hydrogen fills and wrong everywhere else.
+- **The fit's offset.** The least-squares line through the block means
+  maps oxygen's mean to hydrogen's mean. Where hydrogen has faint light
+  over most of the frame and oxygen has none, oxygen's empty sky lands
+  at the level of that faint hydrogen, above hydrogen's own sky. With
+  the black point off, the sky was teal for that reason (second row).
+
+The fit now keeps the least-squares gain and takes its offset from the
+two skies: `offset = reference sky − gain × channel sky`. `sky_level`
+reads a sky as the level under which 2% of the block means lie, plus
+2.054 times the noise of a block mean. The noise is the median absolute
+difference of neighbouring blocks in a row, scaled to a standard
+deviation. The correction makes an image of noise alone read its median
+as its sky, so two images of the same light are fitted as before. Both
+skies are read from the blocks both images have.
+
+What this gives, and what it costs:
+
+- The sky is neutral where both lines are empty, and faint hydrogen is
+  red above it. On a second field, a faint shell bright in oxygen
+  beside hydrogen clouds (9,576 × 6,388), the recipe at its starting
+  values gave a sky of 0.148, 0.138, 0.144 with the stars hidden, the
+  shell in blue, and gold on the sulfur ridges.
+- The picture is less saturated than with the black point: gray sky
+  under every tone. A Black point on the Nebula part darkens both
+  lines together and keeps the sky neutral.
+- A frame that hydrogen fills to its edges has no sky to read. The
+  estimate then reads hydrogen's faintest light, and oxygen's sky is
+  brought to that. The red glow is weaker than with the black point.
+  The guide's
+  [Make the sky red or neutral](../../studio/README.md#make-the-sky-red-or-neutral)
+  explains how to get the red sky back. The first real set of this
+  section, which is such a frame, was not exported again with the new
+  fit.
+- The fit is shared: a Linear fit of red, green and blue reads its
+  skies the same way. Three inputs of the same light give the offsets
+  they gave before, within the noise of the estimate.
+- A picture with a Linear fit is fitted again when its tools next run:
+  the name of the fitted state changed (`fit:` now digests `sky|…`).
+  A picture made with a gold recipe before this change keeps the Black
+  point on its oxygen layer until a person removes it.
+
 ### Stars colored from the lines
 
 Built 2026-12-10, for a narrowband picture with no red, green and blue.
@@ -8464,7 +8532,7 @@ person can change.
 2. The palettes and recipes that add a third line as light. Built.
 3. One stretch for the two base lines. Built as
    [Linked stretches](#linked-stretches), with the fit before it, the
-   center, oxygen's black point and hue, and sulfur's contrast: see
+   center, oxygen's hue, and sulfur's contrast: see
    [The stretch this method is done with](#the-stretch-this-method-is-done-with).
 4. The luminance from the lines. Built: hydrogen alone as luminance,
    and the weighted sum of the lines as an input of its own, the
@@ -8491,6 +8559,12 @@ person can change.
   frame that nebula fills. An estimate from the sorted samples alone
   matched the darkest regions of five of six real stacks and left plain
   noise unchanged, but it failed on a frame with almost no empty sky.
+  The Linear fit reads its skies that way since 2026-12-10
+  ([The sky of a fitted line](#the-sky-of-a-fitted-line)); a stretch
+  does not.
+- Whether the gold recipes should offer the red sky as a choice, for a
+  frame hydrogen fills, instead of leaving it to a Black point a person
+  adds to the oxygen layer.
 - Whether deepening a bright center by multiplying needs a step of its
   own.
 - Whether a line should leave the synthetic luminance by itself when

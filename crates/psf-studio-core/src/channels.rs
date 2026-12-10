@@ -1631,7 +1631,13 @@ impl<'a, 'b, R: LinearTools> Run<'a, 'b, R> {
                     fit.apply(&samples),
                     format!(
                         "fit:{}",
-                        short_digest(&format!("{}|{fitted_to}", tracks[*channel].group_part()))
+                        // `sky`: the fit brings the channel's sky onto
+                        // the reference's. A state fitted before that
+                        // has another name.
+                        short_digest(&format!(
+                            "sky|{}|{fitted_to}",
+                            tracks[*channel].group_part()
+                        ))
                     ),
                 ),
                 None => (samples, tracks[*channel].group_part()),

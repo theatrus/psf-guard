@@ -230,7 +230,7 @@
   share of pixels with a channel above 0.8 and none at white. A pixel that
   bright has little room left for color, so a large share means the
   colored parts are stretched too bright.
-- A Star removal step in PSF Studio has a new choice, **Runs**:
+- A Star removal step in PSF Studio has a new choice, **Removes stars**:
   **Before the stretch** or **After the stretch**. After the stretch,
   the tool reads the layers as you see them, and the stars go back with
   the screen blend exactly as they were, so they need no matching. See
@@ -239,3 +239,13 @@
   Studio now go back exactly. Before, they came back a little dimmer
   wherever the picture was not black. A Star removal layer you already
   ran runs once more.
+- PSF Studio's **Narrowband with sulfur in gold** recipes now start with
+  a neutral sky. Before, the sky was red in every frame, even where
+  there was no hydrogen. The **OIII as teal** layer no longer starts with
+  a Black point. See
+  [Make the sky red or neutral](../../studio/README.md#make-the-sky-red-or-neutral).
+- A **Linear fit** step in PSF Studio now brings each input's sky to the
+  level of the sky of the input it is fitted to. Before, an input that
+  is nearly empty, such as oxygen, could end with its sky above the sky
+  of an input that fills the frame, such as hydrogen. A picture with a
+  Linear fit is fitted again the next time its tools run.

@@ -13,7 +13,7 @@
 //! as they were.
 //!
 //! [`Document::set_star_removal_runs`] moves a step from one to the other,
-//! as **Runs** in PSF Studio's inspector does.
+//! as **Removes stars** in PSF Studio's inspector does.
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -46,7 +46,7 @@ impl StarRemovalRuns {
     }
 }
 
-/// What **Runs** does, for the inspector.
+/// What **Removes stars** does, for the inspector.
 pub const STAR_REMOVAL_RUNS_HELP: &str = "Before the stretch, the tool reads the linear stacks. The stars become inputs of their own, which you stretch separately, for example with a Star stretch. After the stretch, the tool reads the layers as you see them. The stars go back with the Screen blend exactly as they were, in the picture's colors, so they need no matching. Before a removal after the stretch, stretch gently: what is black before the stars are removed stays black. Add contrast with a Curves layer above the Star removal layer.";
 
 fn refuse(why: &str) -> StudioError {
@@ -252,7 +252,7 @@ impl Document {
         let star_steps: Vec<Uuid> = [StageKind::Sources, StageKind::Linear, StageKind::Stretch]
             .into_iter()
             .flat_map(|stage| &self.stage(stage).steps)
-            .filter(|other| other.band.as_deref().is_some_and(&freed_stars))
+            .filter(|other| other.band.as_deref().is_some_and(freed_stars))
             .map(|other| other.id)
             .collect();
 

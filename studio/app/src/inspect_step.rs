@@ -352,7 +352,7 @@ impl Studio {
         });
         Some(
             column()
-                .child(Self::heading("Runs"))
+                .child(Self::heading("Removes stars"))
                 .child(choices)
                 .children(Self::help(STAR_REMOVAL_RUNS_HELP)),
         )

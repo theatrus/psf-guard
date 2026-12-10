@@ -1010,13 +1010,13 @@ fn the_gold_recipe_screens_sulfur_over_hydrogen_and_oxygen_above_a_black_point()
             .map(|used| used.name.as_str()),
         Some(GOLD_PALETTE)
     );
-    // Hydrogen and oxygen add together beneath, oxygen above a black
-    // point that leaves its sky out; sulfur is screened on top above a
-    // higher one.
+    // Hydrogen and oxygen add together beneath, with no black point, so
+    // their skies add to a neutral one; sulfur is screened on top above a
+    // black point.
     assert_eq!(
         nebula_layers(&document),
         [
-            ("oiii".to_string(), BlendMode::Add, Some(0.15)),
+            ("oiii".to_string(), BlendMode::Add, None),
             ("ha".to_string(), BlendMode::Add, None),
             ("sii".to_string(), BlendMode::Screen, Some(0.25)),
         ]
@@ -1030,10 +1030,7 @@ fn the_gold_recipe_screens_sulfur_over_hydrogen_and_oxygen_above_a_black_point()
             (step_operations::CURVES.to_string(), 0.5),
         ]
     );
-    assert_eq!(
-        own_steps(&document, "oiii"),
-        [(step_operations::BLACK_POINT.to_string(), 0.15)]
-    );
+    assert!(own_steps(&document, "oiii").is_empty());
     assert!(own_steps(&document, "ha").is_empty());
     // No layer is green: every layer's green is at or under the larger of
     // its red and blue.

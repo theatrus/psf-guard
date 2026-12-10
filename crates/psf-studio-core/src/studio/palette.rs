@@ -96,12 +96,6 @@ const ADDED_LINE: (f32, f32, f32) = (47.0, 0.8, 0.25);
 /// structure and the layers beneath keep their colors around it.
 const ADDED_LINE_CONTRAST: f32 = 0.5;
 
-/// The black point oxygen starts with beneath sulfur added as light: where
-/// a stretch puts the sky (0.15). The recipes fit oxygen to hydrogen and
-/// link the two stretches, which puts oxygen's sky there, so the sky of
-/// the picture is hydrogen's red alone.
-const OXYGEN_UNDER_ADDED_LINE: f32 = 0.15;
-
 /// A tint that shows where the product of `inputs` is strong, or where it
 /// is weak when `inverted`.
 const fn where_strong(
@@ -269,17 +263,15 @@ pub const PALETTES: [Palette; 18] = [
     // gold light where the third is bright. Unlike Foraxx, the gold follows
     // the third line itself, and the two lines beneath keep their colors
     // everywhere else. No layer is green, so no green is left to reduce.
-    // Oxygen starts above a black point, which leaves its sky out of the
-    // picture; hydrogen has none, so the faint hydrogen around the object
-    // stays.
+    // Neither of the two lines beneath has a black point. The recipes fit
+    // oxygen to hydrogen, which brings the two skies to one level, and
+    // link the two stretches, so red and teal add to a neutral sky and the
+    // faint hydrogen around the object stays red above it.
     Palette {
         name: "HOO, SII in gold",
         layers: &[
             tint("ha", 0.0, 1.0),
-            PaletteLayer {
-                black: OXYGEN_UNDER_ADDED_LINE,
-                ..tint("oiii", 180.0, 1.0)
-            },
+            tint("oiii", 180.0, 1.0),
             light("sii", ADDED_LINE.0, ADDED_LINE.1, ADDED_LINE.2),
         ],
     },

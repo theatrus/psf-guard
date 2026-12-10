@@ -245,7 +245,7 @@ fn tools() -> Value {
         },
         {
             "name": "studio_set_star_removal_runs",
-            "description": "Moves a Star removal step to run before the stretch or after it, as the step's Runs choice does. `runs` \"before_stretch\": the tool reads the linear stacks when the picture is prepared, and the stars become inputs of their own. `runs` \"after_stretch\": the tool reads the layers as they are drawn; the step becomes a Star removal layer above the layers that show its inputs, with a layer of the stars it took out above it, screened back exactly (or the own step of the one layer that shows its input). The layers and steps of the stars inputs it made are removed. Call studio_run_tools afterwards. Returns the row now selected.",
+            "description": "Moves a Star removal step to run before the stretch or after it, as the step's Removes stars choice does. `runs` \"before_stretch\": the tool reads the linear stacks when the picture is prepared, and the stars become inputs of their own. `runs` \"after_stretch\": the tool reads the layers as they are drawn; the step becomes a Star removal layer above the layers that show its inputs, with a layer of the stars it took out above it, screened back exactly (or the own step of the one layer that shows its input). The layers and steps of the stars inputs it made are removed. Call studio_run_tools afterwards. Returns the row now selected.",
             "inputSchema": object(json!({
                 "instance": instance,
                 "step": { "type": "string" },

@@ -1159,6 +1159,17 @@ keeps their balance. The groups are red, green and blue, and the lines
    shifted until it matches that input, which stays as it is. A new step
    fits to Ha, or to G for red, green and blue.
 
+The fit does two things to each input:
+
+- **It multiplies the input** so that its light is as bright as the same
+  light in the input it is fitted to.
+- **It shifts the input** so that its sky is at the level of the other
+  input's sky. PSF Studio reads each input's sky from the darkest part
+  of its frame. The two skies then meet even when one line fills the
+  frame with faint light and the other is nearly empty, as hydrogen and
+  oxygen often are. In a frame with no empty sky at all, the faintest
+  light of each input is brought to one level instead.
+
 Fit to the strongest line. That is usually Ha; choose OIII for an object
 that is brighter in oxygen. A fit adds no signal: a faint input brought
 up to a bright one brings its noise up with it.
@@ -1230,10 +1241,9 @@ well.
 
 The recipe makes three layers in the **Nebula** part:
 
-- **Ha as red** and **OIII as teal**, added together. **OIII as teal**
-  has a **Black point** step of its own, set to 0.15. It leaves oxygen's
-  sky out of the picture, so the sky keeps only the red of faint
-  hydrogen.
+- **Ha as red** and **OIII as teal**, added together. Red and teal at
+  one level make gray, so the sky is neutral where both lines are empty,
+  and faint hydrogen shows in red above it.
 - **SII as gold** on top, with the **screen** blend. It has two steps of
   its own: a **Black point** set to 0.25, and a **Curves** step after
   it, which adds contrast so the gold stays on the brightest sulfur.
@@ -1248,8 +1258,9 @@ them.
 1. **It adds a Linear fit of the lines, with Fit to set to Ha.** Oxygen
    is usually much fainter than hydrogen. The fit brings oxygen and
    sulfur to hydrogen's level before the stretch, so oxygen shows in
-   teal where it is the stronger line. Without the fit the picture is
-   red, with no teal. See
+   teal where it is the stronger line. It also brings oxygen's sky to
+   the level of hydrogen's sky, which is what makes the picture's sky
+   neutral. Without the fit the picture is red, with no teal. See
    [Bring the inputs of a group to one level](#bring-the-inputs-of-a-group-to-one-level).
 2. **It links the first Stretch steps of Ha and OIII**, so the two are
    stretched together; see
@@ -1272,6 +1283,26 @@ The Linear fit stays when you choose another recipe. Lines that are
 stretched apart look almost the same with it as without it. To remove
 it, select **Linear fit** under one of the lines in the **Inputs**
 section and click **Remove**.
+
+### Make the sky red or neutral
+
+The recipe starts with a neutral sky. In a field that hydrogen fills, a
+red sky can suit the picture better: the faint hydrogen then reads as a
+red glow across the frame.
+
+- **For a red sky**, give the **OIII as teal** layer a **Black point**
+  step, as [Set a layer's black point](#set-a-layers-black-point)
+  describes, and raise **Amount** until the sky loses its teal. About
+  0.15 is where a stretch puts the sky. The sky then keeps hydrogen's
+  red alone.
+- **For a darker neutral sky**, add a **Black point** step to the
+  **Nebula** part. It darkens both lines together, so the sky stays
+  neutral.
+
+A picture made with the gold recipe before this change keeps the
+**Black point** on its **OIII as teal** layer, and its red sky. Remove
+that step, and run the tools so the lines are fitted again, for a
+neutral sky.
 
 ### Change how much gold shows
 
@@ -1399,7 +1430,7 @@ the part under **Applies to**.
 ## Remove stars after the stretch
 
 A Star removal step can run before the stretch or after it. Choose with
-**Runs** in the step's inspector.
+**Removes stars** in the step's inspector.
 
 - **Before the stretch**: the tool reads the linear stacks. The stars it
   removes become inputs of their own, such as **Ha stars**, which a part
@@ -1413,8 +1444,8 @@ A Star removal step can run before the stretch or after it. Choose with
 To remove stars after the stretch:
 
 1. Select the **Star removal** step under one of its inputs.
-2. Under **Runs**, click **After the stretch**. PSF Studio moves the step
-   into the layer stack:
+2. Under **Removes stars**, click **After the stretch**. PSF Studio
+   moves the step into the layer stack:
    - A step for a group of stacks, such as Ha, OIII and SII, becomes a
      **Star removal** layer above the layers that show those inputs, in
      their part. A layer named **Stars it took out** goes right above it.
