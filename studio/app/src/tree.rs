@@ -2042,7 +2042,8 @@ impl Studio {
         let channels = self.document.channels();
         let fits =
             crate::studio_model::nesting_group(&self.document, &channel).filter(|(group, _)| {
-                crate::studio_model::fit_reference(group, &channels).is_some()
+                crate::studio_model::fit_reference(group, &serde_json::Value::Null, &channels)
+                    .is_some()
                     && !self
                         .document
                         .stage(StageKind::Linear)

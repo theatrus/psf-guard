@@ -53,6 +53,11 @@ use crate::studio_documents::{DocumentRecord, Save, Saved, SAVED_FROM_WEB};
 pub struct ControlValue {
     pub id: String,
     pub value: Value,
+    /// For a choice that offers this row only some of its values, such as
+    /// a Linear fit's **Fit to**, which offers the inputs of the step's
+    /// group: the values offered, in the control's order.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub choices: Option<Vec<String>>,
 }
 
 /// The numbers of a mask by brightness, and what it limits.
@@ -186,6 +191,23 @@ pub struct TreeAnswer {
     pub stacks_note: Option<String>,
 }
 
+/// The values a row's choice `control` offers, when they are fewer than
+/// the control has in `every`, the step's whole list of controls.
+fn offered_choices(
+    control: &crate::studio::Control,
+    every: &[crate::studio::Control],
+) -> Option<Vec<String>> {
+    let crate::studio::ControlKind::Choice { choices } = &control.kind else {
+        return None;
+    };
+    let all = every.iter().find(|other| other.id == control.id)?;
+    let crate::studio::ControlKind::Choice { choices: whole } = &all.kind else {
+        return None;
+    };
+    (choices.len() < whole.len())
+        .then(|| choices.iter().map(|choice| choice.value.clone()).collect())
+}
+
 /// What a step's row can set, and what of it PSF Studio edits.
 fn step_edit(document: &Document, stage: StageKind, step: &StepRecord) -> RowEdit {
     let mut edit = RowEdit {
@@ -204,10 +226,12 @@ fn step_edit(document: &Document, stage: StageKind, step: &StepRecord) -> RowEdi
     };
     edit.operation = Some(operation.clone());
     let context = document.control_context(step.id);
+    let every = step_controls(operation).list();
     edit.controls = shown_controls(operation, settings, &context)
         .into_iter()
         .map(|control| ControlValue {
             value: control_value(operation, settings, &control, &context),
+            choices: offered_choices(&control, &every),
             id: control.id,
         })
         .collect();

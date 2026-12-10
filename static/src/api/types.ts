@@ -580,6 +580,9 @@ export type StudioPlace = string | Record<string, unknown>;
 export interface StudioControlValue {
   id: string;
   value: number | string | boolean | null;
+  /** For a choice that offers this row only some of its values: the
+   *  values offered. Left out when the row is offered all of them. */
+  choices?: string[];
 }
 
 /** The numbers of a mask by brightness, and what it limits. */

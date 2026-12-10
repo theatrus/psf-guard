@@ -32,7 +32,8 @@ pub mod canvas;
 pub mod color_steps;
 /// Planes worked out from the whole image.
 pub mod derived;
-/// The White balance and Unsharp mask steps' settings.
+/// The White balance, Unsharp mask, Glow and Compress highlights steps'
+/// settings.
 pub mod detail_steps;
 /// What an export is made with apart from the render: its region, name,
 /// file and preview.

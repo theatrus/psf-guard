@@ -197,6 +197,19 @@ pub const GOLD_PALETTE: &str = "HOO, SII in gold";
 /// on top brightens the center, so this starts lower.
 pub const CENTER_COMPRESSION_STARTS_AT: f64 = 0.5;
 
+/// How far the Color mixer step of a part with a line added as light
+/// turns its Aqua range toward blue, which is the range oxygen's teal is
+/// in. Half way to blue: at 1 the brightest oxygen turns violet in
+/// patches.
+pub const OXYGEN_TOWARD_BLUE: f64 = 0.5;
+
+/// The amount a Star stretch starts with for stars in color over a Nebula
+/// part. A new Star stretch starts at 5, which suits the stars of a color
+/// picture. A narrowband field is usually deep and in the Milky Way, and
+/// at 5 its stars cover the nebula; at 3 the bright stars show and the
+/// faint ones stay faint.
+pub const STAR_STRETCH_OVER_NEBULA: f64 = 3.0;
+
 /// The Background a Masked stretch gets from a recipe that puts a Curves
 /// layer over the picture. A new Curves layer darkens the tones under mid
 /// gray, and takes a sky of 0.2 to about 0.15, where the other kinds of
@@ -350,7 +363,7 @@ impl Recipe {
                 "It also makes a mask named Bright core from red, green and blue, and puts the Nebula part behind it, so the narrowband shows only where the color picture is near white.",
             ),
             RecipeSteps::LinkedBaseLines => Some(
-                "It also links the first Stretch steps of Ha and OIII, so the two are stretched together: the Stretch step of OIII takes the settings of the Stretch step of Ha. The Nebula part gets a Multiscale HDR step, which darkens a bright center so its detail shows.",
+                "It also adds a Linear fit of the lines, which brings oxygen and sulfur to hydrogen's level, and links the first Stretch steps of Ha and OIII, so the two are stretched together: the Stretch step of OIII takes the settings of the Stretch step of Ha. The Nebula part gets a Multiscale HDR step, which darkens a bright center so its detail shows, and a Color mixer step, which turns oxygen's teal toward blue.",
             ),
         }
     }
@@ -717,11 +730,24 @@ impl Document {
         Some(group)
     }
 
+    /// Whether a part of the picture shows narrowband stacks through a
+    /// palette, as a Nebula part does.
+    fn has_nebula_part(&self) -> bool {
+        self.parts().iter().any(|part| {
+            part.palette.as_ref().is_some_and(|used| {
+                used.inputs
+                    .values()
+                    .any(|input| input.is_stack() && LINES.iter().any(|(line, _)| line == input))
+            })
+        })
+    }
+
     /// Adds a Star stretch step for `band`, the stars of one input or of a
-    /// group such as `rgb@stars`, at the amount a new one starts with
-    /// ([`super::starting_settings`]), unless the document has one for that
-    /// band. With it a group's stars are one linked display layer, as PSF
-    /// Guard's RGB stars are.
+    /// group such as `rgb@stars`, unless the document has one for that
+    /// band. It starts at the amount a new one starts with
+    /// ([`super::starting_settings`]), or at [`STAR_STRETCH_OVER_NEBULA`]
+    /// when the picture has a Nebula part. With it a group's stars are one
+    /// linked display layer, as PSF Guard's RGB stars are.
     pub fn add_star_stretch(&mut self, band: &str) {
         let has = self.stage(StageKind::Stretch).steps.iter().any(|step| {
             step.kind.name() == flow_operations::STAR_STRETCH && step.band.as_deref() == Some(band)
@@ -729,10 +755,14 @@ impl Document {
         if has {
             return;
         }
+        let mut settings = super::starting_settings(flow_operations::STAR_STRETCH);
+        if self.has_nebula_part() {
+            settings[super::AMOUNT] = serde_json::json!(STAR_STRETCH_OVER_NEBULA);
+        }
         let mut step = StepRecord::new(StepKind::Operation {
             operation: flow_operations::STAR_STRETCH.to_string(),
             accepts: crate::image_steps::Accepts::Linear,
-            settings: super::starting_settings(flow_operations::STAR_STRETCH),
+            settings,
         });
         step.band = Some(band.to_string());
         // A step the stage refuses leaves the stars with their inputs'
@@ -876,33 +906,83 @@ impl Document {
         }
     }
 
-    /// Links the first Stretch steps of hydrogen and oxygen, so oxygen
-    /// takes hydrogen's stretch settings and the two are stretched as one
-    /// image. Two that are linked with each other already stay as they
-    /// are, so choosing the recipe twice changes nothing the second time.
+    /// Fits the lines to hydrogen and links the first Stretch steps of
+    /// hydrogen and oxygen, so oxygen takes hydrogen's stretch settings and
+    /// the two are stretched as one image.
+    ///
+    /// The fit comes first because the link alone leaves oxygen as much
+    /// fainter than hydrogen as it was captured: the picture is red, with
+    /// no teal. Fitted, the two are at one level before the one stretch,
+    /// and oxygen shows where it is the stronger line.
+    ///
+    /// A group that has a Linear fit keeps it, and two inputs that are
+    /// linked with each other already stay as they are, so choosing the
+    /// recipe twice changes nothing the second time.
     ///
     /// `part`, the Nebula part the recipe just made, gets a Multiscale HDR
-    /// step for its bright center.
+    /// step for its bright center and a Color mixer step that turns
+    /// oxygen's teal toward blue. The hue is moved after the layers are
+    /// combined: a bluer oxygen layer adds to violet where hydrogen's red
+    /// is bright too.
     fn link_base_lines(&mut self, part: Option<Uuid>) {
         let base = BASE_LINES.map(str::to_string);
+        self.add_linear_fit(&base[0]);
         if !self.stretch_linked_with(&base[0]).contains(&base[1]) {
             self.link_stretches(&base);
         }
         let Some(part) = part else { return };
-        if let Some(group) = self.layer_mut(part)
-            && !group
-                .steps
-                .iter()
-                .any(|step| step.kind.name() == step_operations::MULTISCALE_HDR)
-        {
+        let Some(group) = self.layer_mut(part) else {
+            return;
+        };
+        let has = |group: &LayerRecord, operation: &str| {
+            group.steps.iter().any(|step| step.kind.name() == operation)
+        };
+        let mut added = Vec::new();
+        if !has(group, step_operations::MULTISCALE_HDR) {
             let mut settings = super::starting_settings(step_operations::MULTISCALE_HDR);
             settings["starts_at"] = serde_json::json!(CENTER_COMPRESSION_STARTS_AT);
+            added.push((step_operations::MULTISCALE_HDR, settings));
+        }
+        if !has(group, step_operations::COLOR_MIXER) {
+            let mut settings = super::starting_settings(step_operations::COLOR_MIXER);
+            settings["aqua_hue"] = serde_json::json!(OXYGEN_TOWARD_BLUE);
+            added.push((step_operations::COLOR_MIXER, settings));
+        }
+        for (operation, settings) in added {
             group.steps.push(StepRecord::new(StepKind::Operation {
-                operation: step_operations::MULTISCALE_HDR.to_string(),
+                operation: operation.to_string(),
                 accepts: crate::image_steps::Accepts::Display,
                 settings,
             }));
         }
+    }
+
+    /// Adds a Linear fit step that fits the group of stacks `input` is in
+    /// to `input`, unless the group has a Linear fit or the picture has
+    /// fewer than two of the group's stacks.
+    fn add_linear_fit(&mut self, input: &str) {
+        let Some((group, _)) = super::input_group_of(input) else {
+            return;
+        };
+        let mut settings = super::starting_settings(flow_operations::LINEAR_FIT);
+        settings[super::FIT_REFERENCE_KEY] = serde_json::json!(input);
+        let fits =
+            super::fit_reference(&group, &settings, &self.channels()).as_deref() == Some(input);
+        let has = self.stage(StageKind::Linear).steps.iter().any(|step| {
+            step.kind.name() == flow_operations::LINEAR_FIT
+                && step.band.as_deref() == Some(group.as_str())
+        });
+        if !fits || has {
+            return;
+        }
+        let step = StepRecord::new(StepKind::Operation {
+            operation: flow_operations::LINEAR_FIT.to_string(),
+            accepts: crate::image_steps::Accepts::Linear,
+            settings,
+        });
+        // A document that refuses the step keeps the link, and the person
+        // adds the fit.
+        let _ = self.add_step(&StepTarget::InputGroup(group), step, &InHand::default());
     }
 
     /// Makes the first Stretch step of luminance, red, green and blue a

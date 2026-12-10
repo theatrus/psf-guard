@@ -153,6 +153,13 @@ impl Studio {
             } if operation == flow_operations::COLOR_CALIBRATION => {
                 Some(self.calibration_controls(id, settings, cx))
             }
+            StepKind::Operation {
+                operation,
+                settings,
+                ..
+            } if operation == flow_operations::LINEAR_FIT => {
+                Some(self.linear_fit_controls(id, settings, cx))
+            }
             StepKind::Operation { operation, .. } => amount_range(operation).map(|(low, high)| {
                 let value = amount(step);
                 self.value_slider(
@@ -280,8 +287,6 @@ impl Studio {
         settings: &serde_json::Value,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        use crate::studio_model::{control_value, set_control, shown_controls, ControlKind};
-        let operation = flow_operations::COLOR_CALIBRATION;
         // The step is shared by every input; shown from one, it offers that
         // input's filters: narrowband for a line, LRGB for the others.
         let line_input = match &self.selected {
@@ -295,6 +300,56 @@ impl Studio {
             line_input,
             ..Default::default()
         };
+        self.choices_and_switches(
+            "calibration",
+            flow_operations::COLOR_CALIBRATION,
+            id,
+            settings,
+            context,
+            cx,
+        )
+        .children(Self::help(
+            "Selected from an L, R, G or B input, the step shows its LRGB filters: with a set chosen, each star's colors are predicted through the filters and the sensor, from its Gaia spectrum when the Gaia spectra catalog is installed. Selected from an H-alpha, OIII or SII input, it shows the Narrowband filters: choosing them calibrates the lines so that lines of equal flux come out equal, and None leaves the lines as they are. Chroma Sloan takes i′ as red, r′ as green and g′ as blue. The IMX571 is in the ASI2600 and QHY268, the IMX455 in the ASI6200 and QHY600, the IMX585 in the ASI585 and Uranus, the IMX533 in the ASI533 and Saturn, the IMX294 in the ASI294. A change calibrates the picture again when it is prepared: the tools run automatically, or when you click Run tools if automatic runs are off.",
+        ))
+    }
+
+    /// The Linear fit step's control, **Fit to**: which input of the
+    /// step's group the others are brought to the levels of. A change
+    /// takes effect when the picture is prepared again.
+    pub(super) fn linear_fit_controls(
+        &self,
+        id: Uuid,
+        settings: &serde_json::Value,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let context = self.document.control_context(id);
+        self.choices_and_switches(
+            "linear-fit",
+            flow_operations::LINEAR_FIT,
+            id,
+            settings,
+            context,
+            cx,
+        )
+        .children(Self::help(
+            "A Linear fit brings the inputs of a group to one level while they are still linear, so that stretching them together keeps their balance. Each input is multiplied and shifted until it matches the input you choose in Fit to, which stays as it is. Fit to the strongest line, usually Ha. A fit adds no signal: a faint input brought up to a bright one brings its noise up with it. A change fits the inputs again when the picture is prepared: the tools run automatically, or when you click Run tools if automatic runs are off.",
+        ))
+    }
+
+    /// The choices and switches of a step of `operation`, as
+    /// [`crate::studio_model::shown_controls`] lists them for `context`.
+    /// Each sets its one setting and keeps the rest. `key` begins the
+    /// element ids, so two steps' menus stay apart.
+    fn choices_and_switches(
+        &self,
+        key: &'static str,
+        operation: &'static str,
+        id: Uuid,
+        settings: &serde_json::Value,
+        context: crate::studio_model::ControlContext,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        use crate::studio_model::{control_value, set_control, shown_controls, ControlKind};
         let mut block = column();
         for control in shown_controls(operation, settings, &context) {
             let current = control_value(operation, settings, &control, &context);
@@ -322,10 +377,7 @@ impl Studio {
                         .map(|(index, choice)| {
                             Self::pick(
                                 choice.label.clone(),
-                                (
-                                    SharedString::from(format!("calibration-{}", control.id)),
-                                    index,
-                                ),
+                                (SharedString::from(format!("{key}-{}", control.id)), index),
                                 current.as_str() == Some(choice.value.as_str()),
                                 cx,
                                 setter(serde_json::Value::from(choice.value.clone())),
@@ -334,14 +386,14 @@ impl Studio {
                         .collect();
                     block.child(Self::field(
                         control.label.clone(),
-                        self.menu(format!("calibration-{}", control.id), "Choose", picks, cx),
+                        self.menu(format!("{key}-{}", control.id), "Choose", picks, cx),
                     ))
                 }
                 ControlKind::Switch => {
                     let on = current.as_bool() == Some(true);
                     block.child(div().flex().child(Self::act(
                         format!("{}: {}", control.label, if on { "on" } else { "off" }),
-                        SharedString::from(format!("calibration-{}", control.id)),
+                        SharedString::from(format!("{key}-{}", control.id)),
                         on,
                         cx,
                         setter(serde_json::Value::Bool(!on)),
@@ -350,9 +402,7 @@ impl Studio {
                 ControlKind::Slider { .. } => block,
             };
         }
-        block.children(Self::help(
-            "Selected from an L, R, G or B input, the step shows its LRGB filters: with a set chosen, each star's colors are predicted through the filters and the sensor, from its Gaia spectrum when the Gaia spectra catalog is installed. Selected from an H-alpha, OIII or SII input, it shows the Narrowband filters: choosing them calibrates the lines so that lines of equal flux come out equal, and None leaves the lines as they are. Chroma Sloan takes i′ as red, r′ as green and g′ as blue. The IMX571 is in the ASI2600 and QHY268, the IMX455 in the ASI6200 and QHY600, the IMX585 in the ASI585 and Uranus, the IMX533 in the ASI533 and Saturn, the IMX294 in the ASI294. A change calibrates the picture again when it is prepared: the tools run automatically, or when you click Run tools if automatic runs are off.",
-        ))
+        block
     }
 
     /// Link with, on an input's first Stretch step: the other inputs, each
@@ -807,15 +857,15 @@ impl Studio {
         ))
     }
 
-    /// A White balance, an Unsharp mask or a Compress highlights step's
-    /// controls: a slider each.
+    /// A White balance, an Unsharp mask, a Glow or a Compress highlights
+    /// step's controls: a slider each.
     pub(super) fn detail_controls(
         &self,
         operation: &str,
         settings: &serde_json::Value,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        use crate::detail_steps::{controls, COMPRESS_HIGHLIGHTS, WHITE_BALANCE};
+        use crate::detail_steps::{controls, COMPRESS_HIGHLIGHTS, GLOW, WHITE_BALANCE};
         let mut block = column();
         for (index, control) in controls(operation).into_iter().enumerate() {
             let value = control.value(settings);
@@ -830,6 +880,8 @@ impl Studio {
             "Changes the balance of red, green and blue. Temperature below 0 makes the picture bluer and above 0 yellower. Tint below 0 makes it greener and above 0 more magenta. Each control at 1 is a change of one and a half stops between the channels. Both at 0 leave the picture as it is, and opposite settings undo each other exactly. In an HDR picture, areas above SDR white change the same way and are not clipped."
         } else if operation == COMPRESS_HIGHLIGHTS {
             "Brings everything brighter than the knee under Compress to, and leaves the rest of the picture as it is. Compress to is a brightness of the picture: 1.00 is SDR white, and an HDR picture goes above it. Knee is where the compression starts, as a share of Compress to: at 0.80 it starts at four fifths of that brightness. A lower knee compresses more of the picture and keeps more contrast in what is compressed. Each pixel keeps its color. Use it for a bright range that the stretch's HDR controls do not bring down, and add a mask by brightness to limit it further."
+        } else if operation == GLOW {
+            "Adds a soft light around the bright parts of the picture. PSF Studio blurs a copy of the bright parts and adds it back as light, so bright nebula gains a halo and the faint parts beside it get brighter. Amount is how much light is added; 0 changes nothing, so raise it to see the glow. Radius is how far the light spreads, in pixels of the picture. Black point sets how bright a part must be to glow: nothing darker than it adds light, so raise it until the sky stays dark. Stars glow too. To leave them out, put the step on a part without stars, such as Nebula: choose the part under Applies to."
         } else {
             "Sharpens the picture's brightness and keeps each pixel's color. Amount is how much detail is added: 1 adds it once, and 0 changes nothing. Radius is the size of the detail, in pixels of the picture. Threshold leaves differences smaller than it unsharpened, which keeps noise in the sky from being sharpened. Masking limits the sharpening to edges: at 0 it applies everywhere, and at 1 only to the strongest edges. For larger structure, use Clarity in Tone and color."
         }))

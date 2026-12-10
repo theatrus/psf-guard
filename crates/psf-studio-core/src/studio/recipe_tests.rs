@@ -971,6 +971,27 @@ fn nebula_layers(document: &Document) -> Vec<(String, BlendMode, Option<f64>)> {
         .collect()
 }
 
+/// The own steps of the layer that fills `slot`, in order: each step's
+/// name and amount.
+fn own_steps(document: &Document, slot: &str) -> Vec<(String, f64)> {
+    document
+        .layers()
+        .iter()
+        .find(|layer| layer.slot.as_deref() == Some(slot))
+        .unwrap_or_else(|| panic!("a layer fills {slot}"))
+        .steps
+        .iter()
+        .filter_map(|step| match &step.kind {
+            StepKind::Operation {
+                operation,
+                settings,
+                ..
+            } => Some((operation.clone(), settings[AMOUNT].as_f64()?)),
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
 fn the_gold_recipe_screens_sulfur_over_hydrogen_and_oxygen_above_a_black_point() {
     let channels = ["ha", "oiii", "sii"];
@@ -983,17 +1004,31 @@ fn the_gold_recipe_screens_sulfur_over_hydrogen_and_oxygen_above_a_black_point()
             .map(|used| used.name.as_str()),
         Some(GOLD_PALETTE)
     );
-    // Hydrogen and oxygen add together beneath, oxygen above a low black
+    // Hydrogen and oxygen add together beneath, oxygen above a black
     // point that leaves its sky out; sulfur is screened on top above a
     // higher one.
     assert_eq!(
         nebula_layers(&document),
         [
-            ("oiii".to_string(), BlendMode::Add, Some(0.07)),
+            ("oiii".to_string(), BlendMode::Add, Some(0.15)),
             ("ha".to_string(), BlendMode::Add, None),
             ("sii".to_string(), BlendMode::Screen, Some(0.25)),
         ]
     );
+    // Sulfur gets more contrast after its black point: a Curves step at
+    // the amount a new one has. The two lines beneath get none.
+    assert_eq!(
+        own_steps(&document, "sii"),
+        [
+            (step_operations::BLACK_POINT.to_string(), 0.25),
+            (step_operations::CURVES.to_string(), 0.5),
+        ]
+    );
+    assert_eq!(
+        own_steps(&document, "oiii"),
+        [(step_operations::BLACK_POINT.to_string(), 0.15)]
+    );
+    assert!(own_steps(&document, "ha").is_empty());
     // No layer is green: every layer's green is at or under the larger of
     // its red and blue.
     for layer in document.layers() {
@@ -1045,11 +1080,23 @@ fn a_palette_s_black_point_goes_with_the_palette_and_a_person_s_stays() {
     set_amount(&mut document.layer_mut(sii).unwrap().steps[0], 0.4);
     document.apply_palette_in(Some(part), palette(GOLD_PALETTE), &Default::default());
     assert_eq!(nebula_layers(&document)[2].2, Some(0.4));
-    // Another palette takes the black point with the palette that gave it.
+    // The contrast the palette gave sulfur is kept beside it, once.
+    assert_eq!(
+        own_steps(&document, "sii"),
+        [
+            (step_operations::BLACK_POINT.to_string(), 0.4),
+            (step_operations::CURVES.to_string(), 0.5),
+        ]
+    );
+    // Another palette takes the black point and the contrast with the
+    // palette that gave them.
     document.apply_palette_in(Some(part), palette("SHO"), &Default::default());
     assert!(nebula_layers(&document)
         .iter()
         .all(|(_, blend, black)| *blend == BlendMode::Add && black.is_none()));
+    for slot in ["ha", "oiii", "sii"] {
+        assert!(own_steps(&document, slot).is_empty(), "{slot}");
+    }
     // A black point a person adds to a layer of a palette that gives none
     // stays through a change of palette.
     let ha = document
@@ -1080,6 +1127,14 @@ fn a_palette_s_black_point_goes_with_the_palette_and_a_person_s_stays() {
             ("oiii".to_string(), BlendMode::Add, None),
             ("sii".to_string(), BlendMode::Add, None),
             ("ha".to_string(), BlendMode::Screen, Some(0.3)),
+        ]
+    );
+    // Hydrogen had no Curves step, so the palette gives it one.
+    assert_eq!(
+        own_steps(&document, "ha"),
+        [
+            (step_operations::BLACK_POINT.to_string(), 0.3),
+            (step_operations::CURVES.to_string(), 0.5),
         ]
     );
 }
@@ -1286,6 +1341,178 @@ fn a_star_stretch_goes_when_its_part_is_not_in_the_new_recipe() {
     // And back: the color stars' stretch goes, the lines' returns.
     assert!(document.use_recipe(lines, &names(&channels)));
     assert_eq!(star_stretch_bands(&document), of_lines);
+}
+
+/// The amount of each Star stretch step of the document.
+fn star_stretch_amounts(document: &Document) -> Vec<f64> {
+    document
+        .stage(StageKind::Stretch)
+        .steps
+        .iter()
+        .filter(|step| step.kind.name() == flow_operations::STAR_STRETCH)
+        .filter_map(|step| match &step.kind {
+            StepKind::Operation { settings, .. } => settings[AMOUNT].as_f64(),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Stars in color over a Nebula part start with a lower Star stretch than
+/// the stars of a color picture, and a Star stretch a person set keeps its
+/// amount when the recipe is chosen again.
+#[test]
+fn stars_over_a_nebula_start_with_a_lower_star_stretch() {
+    let channels = ["ha", "oiii", "sii", "red", "green", "blue"];
+    for name in [
+        "Narrowband with RGB stars",
+        "Narrowband with sulfur in gold and RGB stars",
+        "Narrowband with stars colored from its lines",
+    ] {
+        let mut document = document(&channels);
+        assert!(
+            document.use_recipe(recipe(name), &names(&channels)),
+            "{name}"
+        );
+        assert_eq!(
+            star_stretch_amounts(&document),
+            [super::recipe::STAR_STRETCH_OVER_NEBULA],
+            "{name}"
+        );
+    }
+    let mut document = document(&channels);
+    assert!(document.use_recipe(recipe("RGB with RGB stars"), &names(&channels)));
+    assert_eq!(star_stretch_amounts(&document), [5.0]);
+    // The step is kept from one recipe with RGB stars to the next, with
+    // the amount it has.
+    let with_stars = recipe("Narrowband with RGB stars");
+    assert!(document.use_recipe(with_stars, &names(&channels)));
+    assert_eq!(star_stretch_amounts(&document), [5.0]);
+}
+
+/// The Linear fit steps of the document, as the band each is for.
+fn linear_fits(document: &Document) -> Vec<String> {
+    document
+        .stage(StageKind::Linear)
+        .steps
+        .iter()
+        .filter(|step| step.kind.name() == flow_operations::LINEAR_FIT)
+        .filter_map(|step| step.band.clone())
+        .collect()
+}
+
+/// The Aqua hue of each Color mixer step of a part.
+fn aqua_hues(document: &Document, part: Uuid) -> Vec<f64> {
+    document
+        .layers()
+        .iter()
+        .find(|layer| layer.id == part)
+        .unwrap()
+        .steps
+        .iter()
+        .filter_map(|step| match &step.kind {
+            StepKind::Operation {
+                operation,
+                settings,
+                ..
+            } if operation == step_operations::COLOR_MIXER => settings["aqua_hue"].as_f64(),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A gold recipe fits the lines to hydrogen before it links the two
+/// stretches, and turns oxygen's teal toward blue on the Nebula part. Each
+/// is added once, and the fit stays when another recipe is chosen.
+#[test]
+fn a_gold_recipe_fits_the_lines_and_turns_oxygen_toward_blue() {
+    let channels = ["ha", "oiii", "sii", "red", "green", "blue"];
+    let mut document = document(&channels);
+    document.use_starting_stretch();
+    assert!(linear_fits(&document).is_empty());
+    let gold = recipe("Narrowband with sulfur in gold");
+    let words = gold.step_changes().unwrap();
+    assert!(words.contains("Linear fit") && words.contains("Color mixer"));
+    assert!(document.use_recipe(gold, &names(&channels)));
+    assert_eq!(linear_fits(&document), ["lines"]);
+    // It names hydrogen as the input the others are fitted to.
+    let fit = document
+        .stage(StageKind::Linear)
+        .steps
+        .iter()
+        .find(|step| step.kind.name() == flow_operations::LINEAR_FIT)
+        .unwrap();
+    let StepKind::Operation { settings, .. } = &fit.kind else {
+        panic!("the fit is an operation");
+    };
+    assert_eq!(settings[FIT_REFERENCE_KEY], "ha");
+    assert_eq!(document.control_context(fit.id).stack_group, Some("lines"));
+    // The fit is a step of each line, before its stretch.
+    for line in ["ha", "oiii", "sii"] {
+        let steps: Vec<String> = input_steps(&document, line)
+            .iter()
+            .filter_map(|step| document.step(step.id))
+            .map(|(_, step)| step.kind.name().to_string())
+            .collect();
+        let fit = steps
+            .iter()
+            .position(|name| name == flow_operations::LINEAR_FIT);
+        let stretch = steps
+            .iter()
+            .position(|name| name == flow_operations::STRETCH);
+        assert!(fit.is_some() && fit < stretch, "{line}: {steps:?}");
+    }
+    let nebula = document.parts()[0].id;
+    assert_eq!(
+        aqua_hues(&document, nebula),
+        [super::recipe::OXYGEN_TOWARD_BLUE]
+    );
+    // Every other range of the mixer is as a new step has it.
+    let mixer = document.parts()[0]
+        .steps
+        .iter()
+        .find(|step| step.kind.name() == step_operations::COLOR_MIXER)
+        .unwrap();
+    let StepKind::Operation { settings, .. } = &mixer.kind else {
+        panic!("the mixer is an operation");
+    };
+    let mut plain = starting_settings(step_operations::COLOR_MIXER);
+    plain["aqua_hue"] = serde_json::json!(super::recipe::OXYGEN_TOWARD_BLUE);
+    assert_eq!(*settings, plain);
+    // Chosen again, with or without stars: one fit and one mixer.
+    let with_stars = recipe("Narrowband with sulfur in gold and RGB stars");
+    assert!(document.use_recipe(with_stars, &names(&channels)));
+    assert_eq!(linear_fits(&document), ["lines"]);
+    let nebula = document
+        .parts()
+        .iter()
+        .find(|part| part.name == "Nebula")
+        .unwrap()
+        .id;
+    assert_eq!(
+        aqua_hues(&document, nebula),
+        [super::recipe::OXYGEN_TOWARD_BLUE]
+    );
+    // Another recipe keeps the fit: it is a step of the inputs, and the
+    // person's to remove.
+    assert!(document.use_recipe(recipe("Narrowband"), &names(&channels)));
+    assert_eq!(linear_fits(&document), ["lines"]);
+}
+
+/// The gold palette is colors alone: chosen for a part, it adds no fit and
+/// no Color mixer step.
+#[test]
+fn the_gold_palette_alone_adds_no_fit_and_no_color_mixer() {
+    let channels = ["ha", "oiii", "sii"];
+    let mut document = document(&channels);
+    assert!(document.use_recipe(recipe("Narrowband"), &names(&channels)));
+    let part = document.parts()[0].id;
+    let palette = PALETTES
+        .iter()
+        .find(|palette| palette.name == GOLD_PALETTE)
+        .unwrap();
+    document.apply_palette_in(Some(part), palette, &Default::default());
+    assert!(linear_fits(&document).is_empty());
+    assert!(aqua_hues(&document, part).is_empty());
 }
 
 /// The Multiscale HDR steps of a part, as where each starts and its amount.

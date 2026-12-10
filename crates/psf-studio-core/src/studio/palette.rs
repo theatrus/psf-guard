@@ -32,6 +32,9 @@ pub struct PaletteLayer {
     /// own: the layer's values at or beneath it are left out of the
     /// picture. 0 is none.
     pub black: f32,
+    /// The contrast the layer starts with, as a Curves step of its own
+    /// after the Black point: that step's amount. 0 is none.
+    pub contrast: f32,
 }
 
 /// A palette layer's mask: the shared mask of these slots, computed at each
@@ -61,12 +64,13 @@ const fn tint(channel: &'static str, hue: f32, saturation: f32) -> PaletteLayer 
         blend: BlendMode::Add,
         mask: None,
         black: 0.0,
+        contrast: 0.0,
     }
 }
 
 /// A line added as light over the layers beneath it: screened in this hue,
-/// and only where it is brighter than `black`. The layers beneath keep
-/// their colors where the line is faint.
+/// and only where it is brighter than `black`, with more contrast above
+/// that. The layers beneath keep their colors where the line is faint.
 const fn light(channel: &'static str, hue: f32, saturation: f32, black: f32) -> PaletteLayer {
     PaletteLayer {
         channel,
@@ -75,6 +79,7 @@ const fn light(channel: &'static str, hue: f32, saturation: f32, black: f32) -> 
         blend: BlendMode::Screen,
         mask: None,
         black,
+        contrast: ADDED_LINE_CONTRAST,
     }
 }
 
@@ -85,11 +90,17 @@ const fn light(channel: &'static str, hue: f32, saturation: f32, black: f32) -> 
 /// (0.15), so the line's sky adds no color to the picture's.
 const ADDED_LINE: (f32, f32, f32) = (47.0, 0.8, 0.25);
 
-/// The black point oxygen starts with beneath sulfur added as light. With
-/// its stretch linked to hydrogen's, as the recipes link it, oxygen's sky
-/// is at about half of where a stretch puts the sky (0.15): this is just
-/// above that, so the sky of the picture is hydrogen's red alone.
-const OXYGEN_UNDER_ADDED_LINE: f32 = 0.07;
+/// The amount of the Curves step a line added as light starts with: the
+/// amount a new Curves step has. It darkens the line's fainter parts and
+/// brightens its ridges, so the added color stays on the line's brightest
+/// structure and the layers beneath keep their colors around it.
+const ADDED_LINE_CONTRAST: f32 = 0.5;
+
+/// The black point oxygen starts with beneath sulfur added as light: where
+/// a stretch puts the sky (0.15). The recipes fit oxygen to hydrogen and
+/// link the two stretches, which puts oxygen's sky there, so the sky of
+/// the picture is hydrogen's red alone.
+const OXYGEN_UNDER_ADDED_LINE: f32 = 0.15;
 
 /// A tint that shows where the product of `inputs` is strong, or where it
 /// is weak when `inverted`.
@@ -106,6 +117,7 @@ const fn where_strong(
         blend: BlendMode::Add,
         mask: Some(PaletteMask { inputs, inverted }),
         black: 0.0,
+        contrast: 0.0,
     }
 }
 
@@ -116,6 +128,7 @@ const LUMINANCE: PaletteLayer = PaletteLayer {
     blend: BlendMode::Luminance,
     mask: None,
     black: 0.0,
+    contrast: 0.0,
 };
 
 /// The palette that takes green from both hydrogen and oxygen.
@@ -788,19 +801,21 @@ impl Document {
                     layer.steps = old.steps;
                     layer.clipped = old.clipped;
                     layer.mask = old.mask;
-                    // A black point the palette before this one gave the
-                    // layer's slot belongs to that palette.
-                    if before.is_some_and(|before| gives_black_point(before, old.slot.as_deref())) {
+                    // A black point or a contrast the palette before this
+                    // one gave the layer's slot belongs to that palette.
+                    let gave = before.and_then(|before| entry_of(before, old.slot.as_deref()));
+                    if gave.is_some_and(|gave| gave.black > 0.0) {
                         layer.steps.retain(|step| step.kind.name() != BLACK_POINT);
                     }
+                    if gave.is_some_and(|gave| gave.contrast > 0.0) {
+                        layer.steps.retain(|step| step.kind.name() != CURVES);
+                    }
                 }
-                if entry.black > 0.0
-                    && !layer
-                        .steps
-                        .iter()
-                        .any(|step| step.kind.name() == BLACK_POINT)
-                {
-                    layer.steps.push(black_point_step(entry.black));
+                for (operation, amount) in [(BLACK_POINT, entry.black), (CURVES, entry.contrast)] {
+                    if amount > 0.0 && !layer.steps.iter().any(|step| step.kind.name() == operation)
+                    {
+                        layer.steps.push(amount_step(operation, amount));
+                    }
                 }
             }
             // A painted mask, or a shared mask a person chose, is the
@@ -974,20 +989,25 @@ pub(super) fn reverse_additive_runs(layers: &mut [LayerRecord]) {
 
 const BLACK_POINT: &str = super::step_operations::BLACK_POINT;
 
-/// Whether `palette` gives the layer of `slot` a black point.
-fn gives_black_point(palette: &Palette, slot: Option<&str>) -> bool {
+const CURVES: &str = super::step_operations::CURVES;
+
+/// The entry of `palette` that fills `slot` and gives its layer a step: a
+/// black point or a contrast. With two entries for one slot, the first
+/// that gives one.
+fn entry_of<'a>(palette: &'a Palette, slot: Option<&str>) -> Option<&'a PaletteLayer> {
     palette
         .layers
         .iter()
-        .any(|layer| Some(layer.channel) == slot && layer.black > 0.0)
+        .find(|layer| Some(layer.channel) == slot && (layer.black > 0.0 || layer.contrast > 0.0))
 }
 
-/// A Black point step at `black`, for one layer.
-fn black_point_step(black: f32) -> StepRecord {
-    let mut settings = super::starting_settings(BLACK_POINT);
-    settings[super::AMOUNT] = serde_json::json!((f64::from(black) * 1e4).round() / 1e4);
+/// A step of `operation`, Black point or Curves, at `amount`, for one
+/// layer.
+fn amount_step(operation: &str, amount: f32) -> StepRecord {
+    let mut settings = super::starting_settings(operation);
+    settings[super::AMOUNT] = serde_json::json!((f64::from(amount) * 1e4).round() / 1e4);
     StepRecord::new(StepKind::Operation {
-        operation: BLACK_POINT.to_string(),
+        operation: operation.to_string(),
         accepts: crate::image_steps::Accepts::Display,
         settings,
     })

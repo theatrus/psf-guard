@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 /// The steps offered on the combined picture: the core crate's list, which
 /// PSF Guard's web page offers too.
-pub(super) const FINISH_STEPS: [(&str, Accepts); 13] = crate::studio_model::PICTURE_STEPS;
+pub(super) const FINISH_STEPS: [(&str, Accepts); 14] = crate::studio_model::PICTURE_STEPS;
 
 /// The label of a layer's or a step's opacity, as the core crate has it.
 fn opacity_label() -> String {

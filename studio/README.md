@@ -882,6 +882,12 @@ and
 [Fill a burnt-out center from narrowband](#fill-a-burnt-out-center-from-narrowband).
 Undo puts the picture back as it was.
 
+A recipe that puts stars in color over a narrowband nebula starts their
+**Star stretch** at an **Amount** of 3. A narrowband field is usually deep
+and full of stars, and at 5, where a new Star stretch starts, the stars
+cover the nebula. Raise **Amount** for larger and brighter stars. A Star
+stretch the picture already has keeps its Amount.
+
 A Studio picture on the web works the same way: click **Recipe**, click a
 recipe, then click **Use this recipe**.
 
@@ -1037,6 +1043,38 @@ Stretch steps stay Masked and the Curves layer stays. To go back, use
 Undo, or choose another kind in each Stretch step and remove the Curves
 layer.
 
+## Bring the inputs of a group to one level
+
+Narrowband lines differ a great deal in brightness: oxygen is often many
+times fainter than hydrogen. Red, green and blue differ less, but
+seldom match. A **Linear fit** step brings the inputs of a group to one
+level while they are still linear, so that a stretch of them together
+keeps their balance. The groups are red, green and blue, and the lines
+(SII, Ha and OIII).
+
+1. Select one of the group's inputs in the **Inputs** section, such as
+   Ha.
+2. Click **Step** in the **Add** row and choose **Linear fit of SII, Ha,
+   OIII**. The menu lists the group's inputs that the picture has. A
+   group takes one Linear fit.
+3. Select the **Linear fit** step under the input, and choose an input
+   under **Fit to**. Each of the group's other inputs is multiplied and
+   shifted until it matches that input, which stays as it is. A new step
+   fits to Ha, or to G for red, green and blue.
+
+Fit to the strongest line. That is usually Ha; choose OIII for an object
+that is brighter in oxygen. A fit adds no signal: a faint input brought
+up to a bright one brings its noise up with it.
+
+The inputs are fitted again when the picture is prepared: the tools run
+automatically, or when you click **Run tools** if automatic runs are
+off.
+
+A fit matters most for inputs that are stretched together: inputs whose
+stretches are linked, or a group of layers set to **Stretch**: **After
+combining**. An input stretched by itself is brought to the same sky
+level with or without a fit.
+
 ## Link the stretches of inputs
 
 Each input's first Stretch step is worked out from that input alone. It
@@ -1096,31 +1134,47 @@ well.
 The recipe makes three layers in the **Nebula** part:
 
 - **Ha as red** and **OIII as teal**, added together. **OIII as teal**
-  has a **Black point** step of its own, set to 0.07. It leaves oxygen's
+  has a **Black point** step of its own, set to 0.15. It leaves oxygen's
   sky out of the picture, so the sky keeps only the red of faint
   hydrogen.
-- **SII as gold** on top, with the **screen** blend and a **Black point**
-  step of its own, set to 0.25.
+- **SII as gold** on top, with the **screen** blend. It has two steps of
+  its own: a **Black point** set to 0.25, and a **Curves** step after
+  it, which adds contrast so the gold stays on the brightest sulfur.
 
 The same layers are the **HOO, SII in gold** palette in the part's
 **Palette** menu. **SOO, Ha in gold** puts sulfur in red and adds
 hydrogen in gold.
 
-The recipe also links the first Stretch steps of Ha and OIII, so the two
-are stretched together; see
-[Link the stretches of inputs](#link-the-stretches-of-inputs). Hydrogen
-that fills the frame then stays red against oxygen's darker sky. The
-Stretch step of OIII takes the settings of the Stretch step of Ha, and
-SII keeps a stretch of its own. The palette alone does not link them.
+The recipe also changes four steps. The palette alone changes none of
+them.
 
-The recipe also gives the **Nebula** part a **Multiscale HDR** step; see
-[Show detail in a bright center](#show-detail-in-a-bright-center).
+1. **It adds a Linear fit of the lines, with Fit to set to Ha.** Oxygen
+   is usually much fainter than hydrogen. The fit brings oxygen and
+   sulfur to hydrogen's level before the stretch, so oxygen shows in
+   teal where it is the stronger line. Without the fit the picture is
+   red, with no teal. See
+   [Bring the inputs of a group to one level](#bring-the-inputs-of-a-group-to-one-level).
+2. **It links the first Stretch steps of Ha and OIII**, so the two are
+   stretched together; see
+   [Link the stretches of inputs](#link-the-stretches-of-inputs). The
+   Stretch step of OIII takes the settings of the Stretch step of Ha,
+   and SII keeps a stretch of its own.
+3. **It gives the Nebula part a Multiscale HDR step**; see
+   [Show detail in a bright center](#show-detail-in-a-bright-center).
+4. **It gives the Nebula part a Color mixer step** with **Aqua**'s
+   **Hue** at 0.5, which turns oxygen's teal toward blue; see
+   [Make the oxygen bluer or greener](#make-the-oxygen-bluer-or-greener).
 
-Choosing a recipe other than the two gold recipes ends this link, so the
+Choosing a recipe other than the two gold recipes ends the link, so the
 next palette starts from lines stretched apart. If you changed which
 inputs are linked, your link stays. To stretch the two lines apart
 yourself, select the Stretch step of Ha and click **OIII** under **Link
 with**.
+
+The Linear fit stays when you choose another recipe. Lines that are
+stretched apart look almost the same with it as without it. To remove
+it, select **Linear fit** under one of the lines in the **Inputs**
+section and click **Remove**.
 
 ### Change how much gold shows
 
@@ -1135,8 +1189,31 @@ Open the **SII as gold** layer in the tree.
   as [Set a layer's black point](#set-a-layers-black-point) describes for
   Black point.
 - **Make the gold weaker everywhere.** Lower the layer's **Opacity**.
+- **Spread the gold wider, or keep it to the ridges.** Select the
+  layer's **Curves** step and move **Amount**. A lower Amount spreads
+  gold over fainter sulfur. A higher Amount keeps it to the brightest
+  ridges and leaves the center its own color.
 - **Change the color.** Change the layer's **Color**. Orange suits a
   picture that is already strongly red.
+
+### Make the oxygen bluer or greener
+
+Oxygen's layer is teal, which is half green and half blue. The recipe
+moves it toward blue after the layers are combined, with a **Color
+mixer** step on the **Nebula** part. Changing the color of the **OIII as
+teal** layer does not work as well: a bluer layer adds to violet where
+hydrogen's red is bright too.
+
+Select the **Color mixer** step under the **Nebula** part and move
+**Hue** under **Aqua**:
+
+- 0 leaves oxygen teal.
+- 0.5, where the recipe starts, makes it a pale blue.
+- Toward 1 the brightest oxygen turns violet in patches.
+- Below 0 it turns green.
+
+**Saturation** under **Aqua** makes the oxygen's color stronger or
+weaker without changing hydrogen or sulfur.
 
 If the bright parts of the picture turn white, the three stretches are
 too bright to add together. A **Masked** stretch of each input keeps
@@ -1324,6 +1401,39 @@ layer. Both leave the picture unchanged where the layer is mid gray.
 A layer that is black over the sky darkens the whole sky with either
 blend. Give the layer a mask that limits it to the area you want to
 change.
+
+## Add a glow around bright nebula
+
+A **Glow** step adds a soft light around the bright parts of the
+picture. PSF Studio blurs a copy of the bright parts and adds it back as
+light. Bright nebula gains a halo, and the faint parts beside it get
+brighter. Sky far from anything bright stays as dark as it was.
+
+1. Select the part to add the glow to, such as **Nebula**. Stars glow
+   too, so choose a part without stars.
+2. Click **Adjustment** in the **Add** row above the layers and choose
+   **Glow**. Choose the part under **Applies to**.
+3. Raise **Amount**. A new step starts at 0, which changes nothing.
+
+The step has three settings:
+
+- **Amount** sets how much light is added. At 1 the blurred copy is
+  added in full.
+- **Radius** sets how far the light spreads, in pixels of the picture,
+  from 1 to 64.
+- **Black point** sets how bright a part must be to glow. Nothing darker
+  than it adds light. Raise it until the sky stays dark.
+
+The glow is never brighter than white: an area that is already white is
+left as it is. In an HDR picture, an area above SDR white is left as it
+is too, and it glows no more than white does.
+
+A view zoomed in on part of the picture shows the glow of what is in
+view. An export has the glow of the whole picture.
+
+A Studio picture on the web has the step as well: select **Final
+picture**, choose **Glow** in the menu beside **Add step**, and click
+**Add step**. The step is added on top of every layer.
 
 ## Crop and rotate a picture
 

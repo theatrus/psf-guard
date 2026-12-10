@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, describe, expect, it } from 'vitest';
 import { formatSliderValue, stepControl } from '../../api/stepControls';
-import type { SliderControl } from '../../api/stepControls';
+import type { ChoiceControl, SliderControl } from '../../api/stepControls';
 import type {
   StudioEditCommand,
   StudioPictureTree,
@@ -21,6 +21,7 @@ const TONE = '11111111-1111-4111-8111-111111111111';
 const TONE_LAYER = '22222222-2222-4222-8222-222222222222';
 const HA_LAYER = '33333333-3333-4333-8333-333333333333';
 const STRETCH = '44444444-4444-4444-8444-444444444444';
+const FIT = '55555555-5555-4555-8555-555555555555';
 const DRAFT_A = 'a'.repeat(64);
 const DRAFT_B = 'b'.repeat(64);
 
@@ -139,6 +140,24 @@ function tree(change: { exposure?: number; opacity?: number; draft?: string; rev
             { id: 'core_compression/amount', value: 0 },
             { id: 'core_compression/scale', value: 8 },
           ],
+          removable: false,
+          in_studio: [],
+        },
+      }),
+      row({
+        row: { input_step: { channel: 'ha', step: FIT } },
+        section: 'inputs',
+        name: 'Linear fit',
+        words: 'SII, Ha, OIII',
+        place: { input: { channel: 'ha', after: FIT } },
+        depth: 1,
+        input: 'ha',
+        on: true,
+        edit: {
+          step: FIT,
+          operation: 'Linear fit',
+          // The server offers the inputs of the step's group alone.
+          controls: [{ id: 'reference', value: 'ha', choices: ['sii', 'ha', 'oiii'] }],
           removable: false,
           in_studio: [],
         },
@@ -320,7 +339,7 @@ describe('StudioPicture', () => {
     // the stack last.
     fireEvent.click(screen.getByRole('button', { name: 'Show the steps of Ha' }));
     expect(rowNames()).toEqual([
-      'Final picture', 'Tone and color', 'Ha in red', 'Ha', 'Stretch', 'Stack',
+      'Final picture', 'Tone and color', 'Ha in red', 'Ha', 'Stretch', 'Linear fit', 'Stack',
     ]);
     expect(screen.getByText('Tool not run: the server runs it before it renders the picture.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Hide the steps of Ha' }));
@@ -357,6 +376,24 @@ describe('StudioPicture', () => {
     const inStudio = screen.getByRole('region', { name: 'Edited in PSF Studio' });
     expect(within(inStudio).getByText(/its color and its place among the layers/)).toBeInTheDocument();
     expect(within(inStudio).getByRole('link', { name: 'Open in PSF Studio' })).toBeInTheDocument();
+  });
+
+  it('offers a choice only the values the server lists for the row', async () => {
+    const asked = serve();
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Show the steps of Ha' }));
+    await selectRow('Linear fit');
+    const controls = screen.getByRole('complementary', { name: 'Controls of Linear fit' });
+    const fitTo = within(controls).getByRole('combobox', { name: 'Fit to' }) as HTMLSelectElement;
+    expect(fitTo.value).toBe('ha');
+    // The schema has R, G and B as well, for a fit of those inputs.
+    expect((stepControl('Linear fit', 'reference') as ChoiceControl).choices).toHaveLength(6);
+    expect(within(fitTo).getAllByRole('option').map((option) => option.textContent)).toEqual(['SII', 'Ha', 'OIII']);
+    fireEvent.change(fitTo, { target: { value: 'oiii' } });
+    await waitFor(() => expect(asked.edits).toHaveLength(1));
+    expect(asked.edits[0].commands).toEqual([
+      { command: 'set_step_setting', step: FIT, path: 'reference', value: 'oiii' },
+    ]);
   });
 
   it('sends an edit once a slider rests, and shows the draft\'s render over the last picture', async () => {

@@ -160,6 +160,67 @@ fn row<'a>(tree: &'a Value, name: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("no row {name}"))
 }
 
+/// A Linear fit's **Fit to** is offered the inputs of the step's own
+/// group, and takes one of them. An input of another group is refused.
+#[tokio::test]
+async fn a_linear_fit_offers_the_inputs_of_its_group_to_fit_to() {
+    let server = Server::new();
+    let roles = [
+        StackColorRole::Ha,
+        StackColorRole::Oiii,
+        StackColorRole::Sii,
+    ];
+    let mut document = psf_studio_core::prepare::new_document("NGC 7000", &roles).unwrap();
+    let inputs: Vec<String> = ["ha", "oiii", "sii"].map(String::from).to_vec();
+    let gold = crate::studio::recipes_for(&inputs)
+        .into_iter()
+        .find(|recipe| recipe.name == "Narrowband with sulfur in gold")
+        .unwrap();
+    assert!(document.use_recipe(gold, &inputs));
+    let id = server.save(&document, Vec::new());
+    let tree = server.tree(&id, TreeQuery::default()).await.unwrap();
+    let fit = tree["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == "Linear fit")
+        .unwrap();
+    assert_eq!(fit["edit"]["operation"], "Linear fit");
+    assert_eq!(
+        fit["edit"]["controls"],
+        json!([{ "id": "reference", "value": "ha", "choices": ["sii", "ha", "oiii"] }])
+    );
+    assert_eq!(fit["edit"]["in_studio"], json!([]));
+    // A choice that offers a row every value it has sends no list.
+    let stretch = tree["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == "Stretch" && row["input"] == "sii")
+        .unwrap();
+    assert_eq!(stretch["edit"]["controls"][0]["id"], "model/type");
+    assert!(stretch["edit"]["controls"][0].get("choices").is_none());
+    let step = fit["edit"]["step"].clone();
+    let set = |value: &str| {
+        server.edit(
+            &id,
+            Base::Revision(1),
+            vec![json!({
+                "command": "set_step_setting", "step": step, "path": "reference", "value": value,
+            })],
+        )
+    };
+    let changed = set("oiii").await.unwrap();
+    let after = changed["tree"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == "Linear fit")
+        .unwrap();
+    assert_eq!(after["edit"]["controls"][0]["value"], "oiii");
+    assert_eq!(code(set("green").await), StatusCode::BAD_REQUEST);
+}
+
 #[tokio::test]
 async fn the_tree_lists_the_rows_the_core_lists_in_its_order() {
     let server = Server::new();

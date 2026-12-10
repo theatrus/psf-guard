@@ -7769,10 +7769,12 @@ Tried on one real set of three lines, 9574 by 6386 pixels:
   [Keep color below 0.8](#keep-color-below-08) and
   [The stretch this method is done with](#the-stretch-this-method-is-done-with).
 
-The palette's Black point belongs to the palette. Choosing a palette
-that gives the layer none removes it, and the same palette chosen again
-keeps the value a person set. A Black point a person added to a layer
-of another palette stays (`gives_black_point` in `palette.rs`).
+The palette's Black point belongs to the palette, and so does the
+Curves step the palette gives the line added as light
+(`PaletteLayer::contrast`). Choosing a palette that gives the layer
+neither removes them, and the same palette chosen again keeps the
+values a person set. A Black point or a Curves step a person added to a
+layer of another palette stays (`entry_of` in `palette.rs`).
 
 #### How it differs from Foraxx
 
@@ -7895,7 +7897,11 @@ the frame is red.
 | Ha and OIII linked, each Automatic midtones; SII Layered, HDR | 0.243, 0.047, 0.059 | 27.4% | brighter red glow, center paler |
 | Linked Layered, HDR, Black point 0.07 on Ha and OIII | 0.086, 0.004, 0.012 | 6.9% | sky nearly black, glow lost |
 | The same, with Multiscale HDR on the part (starts at 0.5) | 0.086, 0.004, 0.012 | 4.0% | detail in the center |
-| Linked Layered, HDR, Black point 0.07 on OIII alone, Multiscale HDR on the part (the recipes now) | 0.161, 0.004, 0.012 | 4.7% | red glow, gold rim, detail in the center |
+| Linked Layered, HDR, Black point 0.07 on OIII alone, Multiscale HDR on the part | 0.161, 0.004, 0.012 | 4.7% | red glow, gold rim, detail in the center |
+| The same, with the stars taken off each line | 0.161, 0.004, 0.012 | 20% | center pale pink, no teal anywhere |
+| The same, with a Linear fit of the lines to Ha before the linked stretch, and Black point 0.15 on OIII | 0.122, 0.008, 0.016 | 4.7% | blue-white center, teal outer shells |
+| The same, with Aqua's Hue at 0.5 in a Color mixer on the part, and Curves 0.5 on SII | 0.122, 0.008, 0.016 | 6.0% | pale blue center, gold kept to the ridges |
+| The whole recipe with RGB stars at a Star stretch of 3 (the recipes now) | 0.133, 0.016, 0.020 | 8.2% | the same, with a restrained star field |
 
 The fourth row reaches the glow by another route: each line's sky is
 read from its darkest pixels (`background_high` written into the
@@ -7915,19 +7921,57 @@ saturation rose from 0.34 to 0.68. The center is still too bright. A
 linked Layered, HDR stretch holds it lower than Automatic midtones does,
 because each input keeps its own core compression.
 
-The last three rows were measured on 2026-12-10. A Black point on both
-base lines takes the faint hydrogen out with oxygen's sky. On oxygen
-alone it leaves the sky red, near where the method's own result has it.
-In the tones from 0.35 to 0.6 the mean saturation is 0.79.
+The rows from the eighth on were measured on 2026-12-10. A Black point
+on both base lines takes the faint hydrogen out with oxygen's sky. On
+oxygen alone it leaves the sky red, near where the method's own result
+has it. In the tones from 0.35 to 0.6 the mean saturation is 0.79.
+
+**Why the fit matters.** The eleventh row is the tenth with star removal
+on, which is how the recipe with RGB stars runs. The center went pale
+and no oxygen showed. A link keeps the two lines as far apart as they
+were captured, and oxygen was captured many times fainter than
+hydrogen, so its layer added almost nothing and a change of its hue
+changed nothing. Linked stretches are worked out from the linked
+inputs' samples together, so the faint oxygen also pulled the curve
+down and hydrogen's sky ended high: 0.30 in red on a second real set.
+A Linear fit of the lines to hydrogen, before the stretch, brings
+oxygen to hydrogen's level. Oxygen then shows where it is the stronger
+line, and the sky ends near the Background.
+
+With the fit, oxygen's sky is at the Background and not at half of it,
+so its Black point is 0.15. At 0.12 the sky kept a teal cast.
+
+**Oxygen's hue.** With the fit the oxygen is there to move. A Color
+mixer on the Nebula part with **Aqua**'s **Hue** at 0.5 gives a clean
+pale blue. At 0 it stays teal, and at 1 the brightest oxygen turns
+violet in patches. The step works after the blend, so hydrogen's red
+is not in the way, as it was for a bluer layer.
+
+**Sulfur's contrast.** A Curves step at 0.5 after sulfur's Black point
+brought the share of gold pixels from 2.17% to 1.65% and left the
+center bluer. At 1.0 the share was 1.22% and the gold was thin.
+
+A second real set of three lines, a field of filaments with one bright
+oxygen shell, gave the same with these values: sky 0.133, 0.008, 0.016,
+the shell blue, and gold on sulfur's filaments.
 
 **Built:**
 
 - One stretch for the two base lines, as a link the gold recipes make
   (`RecipeSteps::LinkedBaseLines`). The link is the recipe's: another
   recipe ends it, unless a person changed which inputs are linked.
-- A Black point of 0.07 on oxygen's layer, as part of the **HOO, SII in
-  gold** palette. Linked with hydrogen, oxygen's sky is at about half of
-  the Background, and this leaves it out.
+- A Linear fit of the lines to hydrogen, which the gold recipes add
+  before the link (`Document::add_linear_fit`). The fit stays when
+  another recipe is chosen: lines stretched apart come out the same with
+  it as without it, which an export of the SHO recipe with and without
+  the fit confirmed to the last digit measured.
+- A Black point of 0.15 on oxygen's layer, as part of the **HOO, SII in
+  gold** palette. Fitted to hydrogen and linked with it, oxygen's sky is
+  at the Background, and this leaves it out.
+- A Curves step at 0.5 on the line added as light, after its Black
+  point, as part of the two gold palettes.
+- A Color mixer step on the Nebula part with **Aqua**'s **Hue** at 0.5,
+  which the gold recipes add.
 - A Multiscale HDR step on the Nebula part, at a new step's values but
   for **Starts at**, which is 0.5. The step has no mask: it compresses
   only what is brighter than where it starts, which in a narrowband
@@ -7936,18 +7980,19 @@ In the tones from 0.35 to 0.6 the mean saturation is 0.79.
   with RGB stars already did. Tried with star removal on 2026-12-10:
   with a Star stretch of 5, the starting value, the stars crowd the
   frame (28.9% of the bright area above 0.8); at 2.5 they do not.
+- A Star stretch that starts at 3 when a recipe puts stars over a part
+  that shows a narrowband stack (`STAR_STRETCH_OVER_NEBULA`). On both
+  real sets 3 gave a restrained star field and 5 covered the nebula. A
+  Star stretch the picture already has keeps its Amount.
 
 **To build:**
 
-1. Sulfur's own stretch with more contrast.
-2. Oxygen moved from teal toward blue. A hue of 195° on the oxygen layer
-   was tried and turned the center violet, because hydrogen's red and
-   that blue add to magenta where both are bright. The method moves the
-   hue after the blend, with less green and more blue in the oxygen-rich
-   tones alone, which needs a Color mixer step with a mask, or a hue
-   that depends on the ratio of the lines.
-3. A lower starting Star stretch for stars over a nebula that fills the
-   frame, or one measured from how crowded the field is.
+1. A starting Star stretch measured from how crowded the field is, in
+   place of the fixed 3.
+2. A hue of 195° on the oxygen layer was tried before the fit and turned
+   the center violet, because hydrogen's red and that blue add to
+   magenta where both are bright. Whether the Color mixer step should
+   be limited to the oxygen-rich tones by a mask is still to try.
 
 **Two faults found and fixed (2026-12-09).** The first try at the
 fifth row gave a canvas that did not match its export, and three exports with
@@ -8087,7 +8132,8 @@ the luminance, and the color lines need none.
 
 ### A high pass under Overlay, and a glow
 
-Proposed. Both need a blurred copy of the picture so far.
+Glow is built (2026-12-10). The high pass is proposed. Both need a
+blurred copy of the picture so far.
 
 - **High pass:** the picture less its blurred copy, around mid gray,
   blended back with Overlay or Soft light. With a small radius it
@@ -8111,9 +8157,57 @@ What Seiza has for them today:
 
 So a High pass step is worth building only if Texture and Clarity prove
 too coarse a choice of scale; the first thing to try is a **Scale**
-setting on them. Glow is new: a step with a Radius, a Black point and an
-Amount, which reads a wide window as Clarity does. Its Radius runs to
-hundreds of pixels, so it cannot use the Unsharp mask's Gaussian.
+setting on them.
+
+**Glow as built.** `seiza_compose::glow::Glow` is a finishing step with
+an Amount, a Radius and a Black point, and Studio's **Glow** step sets
+the three.
+
+- Each channel above the Black point, scaled as a Black point step
+  scales it, is blurred by a Gaussian of Radius pixels and added by a
+  screen blend at the Amount's opacity. A value from 0 to 1 stays there.
+  A value above SDR white is left as it is and gives the glow what white
+  gives it.
+- The Radius is the Gaussian's standard deviation, from 1 to 64 pixels.
+  64 is the widest Gaussian the GPU's window passes read in full at the
+  picture's own size, and its light reaches about 250 pixels. The step
+  uses the Unsharp mask's Gaussian passes, on red, green and blue in
+  place of the luminance.
+- The CPU render reads the Gaussian's reach around each tile, so a
+  pixel is the same in any tiling. The GPU blurs at a half, a quarter
+  or an eighth of the drawn size where the Gaussian is wider in drawn
+  pixels than a pass reads, which happens only zoomed in, and while a
+  canvas redraws during an edit. On a test picture the two differ by
+  less than 0.0007.
+- A view shows the glow of what it draws, as a Multiscale HDR step's
+  windows do. An export has the whole picture's.
+- A new step has an Amount of 0 and changes nothing, as a new Unsharp
+  mask does.
+- It is a picture step, and **Applies to** limits it to a part. The
+  guide says to choose a part without stars.
+
+Tried on one real set of three lines, 9574 by 6386 pixels, on the
+Nebula part the gold recipe makes, under RGB stars:
+
+| Amount | Radius | Black point | Sky (red, green, blue) | Bright area above 0.8 |
+|---|---|---|---|---|
+| 0 | 20 | 0.25 | 0.133, 0.016, 0.020 | 8.2% |
+| 0.3 | 20 | 0.25 | 0.133, 0.016, 0.020 | 19.6% |
+| 0.5 | 64 | 0.5 | 0.133, 0.016, 0.020 | 22.1% |
+| 1.0 | 64 | 0.6 | 0.133, 0.016, 0.020 | 27.0% |
+
+- The sky keeps its level at every setting, and the stars above the
+  part are unchanged. The nebula gains light and its edge softens.
+- Glow adds light, so it works against
+  [Keep color below 0.8](#keep-color-below-08): 0.3 more than doubled
+  the share of the bright area above 0.8. That is why a new step starts
+  at 0 and no recipe adds one.
+- A full-size JPEG export took 37 s with the step at 0 and the same at a
+  Radius of 20. At 64 it took one to one and a half minutes longer,
+  measured while the computer ran other work. The CPU sums every sample
+  of the Gaussian afresh. If that proves too slow, the CPU can blur a
+  reduced copy as the GPU does, at the cost of tiles that no longer
+  match to the bit.
 
 ### A narrowband core in a broadband picture
 
@@ -8153,8 +8247,15 @@ Nebula part above it behind that mask, and the RGB stars on top.
 
 ### Linear fit: which line is the reference
 
-Proposed. The Linear fit step exists and fits to the group's middle
-input.
+The choice is built (2026-12-10): a Linear fit step has a **Fit to**
+setting (`reference` in its settings, `fit_reference` in `flow.rs`). A
+step with none fits to the group's middle input, green or H-alpha, as
+every step did before, so a picture made earlier prepares the same. The
+gold recipes write `ha`. A reference the picture lacks falls back to
+the usual one. The control offers the inputs of the step's own group
+(`Shown::StackGroup`), in the app and on the web, where the server
+sends the values a row is offered. The rest of this section is
+proposed.
 
 - Fitting the lines to one reference while they are linear makes a
   linked stretch of the combined picture keep its balance, so brightness
@@ -8236,14 +8337,15 @@ person can change.
 1. Soft light, Overlay and Black point, in Seiza and Studio. Built.
 2. The palettes and recipes that add a third line as light. Built.
 3. One stretch for the two base lines. Built as
-   [Linked stretches](#linked-stretches). The center and oxygen's black
-   point are built. Sulfur's contrast and oxygen's hue are left: see
+   [Linked stretches](#linked-stretches), with the fit before it, the
+   center, oxygen's black point and hue, and sulfur's contrast: see
    [The stretch this method is done with](#the-stretch-this-method-is-done-with).
 4. The luminance from the lines. Hydrogen alone as luminance is built.
    The sum of the lines as an input of its own is next.
-5. Glow, in Seiza and Studio, and a Scale for Texture and Clarity if a
-   high pass at another scale is wanted.
-6. The reference of the Linear fit, and the fit in Seiza.
+5. Glow, in Seiza and Studio. Built. A Scale for Texture and Clarity
+   is left, for when a high pass at another scale is wanted.
+6. The reference of the Linear fit. Built as **Fit to**. The fit in
+   Seiza, on starless samples that are not saturated, is left.
 7. Stars colored from the lines. Built.
 8. The narrowband core in a broadband picture. Built, with a mask from
    the stretched color picture.
@@ -8266,7 +8368,8 @@ person can change.
 - Whether the luminance from the lines should be made after each line's
   background extraction and noise reduction, or from the stacks as they
   are.
-- Whether Glow belongs with the picture steps or with a Stars part.
+- Whether a recipe should add a Glow step, and at what values. It is a
+  picture step a person adds today.
 
 ## Status and gaps (2026-12-06)
 

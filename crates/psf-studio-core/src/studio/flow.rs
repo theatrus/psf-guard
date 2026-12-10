@@ -692,30 +692,43 @@ pub fn new_tool_step_index(document: &Document, band: &str, operation: &str) -> 
     }
 }
 
-/// The input a Linear fit step for the group `band` fits the group's others
-/// to, among `channels`: the middle of the group's inputs, which is green
-/// for red, green and blue and H-alpha for the lines, or the first the
-/// picture has when it lacks that one. `None` for a band that is no group
-/// of stacks, or with fewer than two of its inputs.
-pub fn fit_reference(band: &str, channels: &[String]) -> Option<String> {
-    let (_, members) = super::stack_groups().find(|(group, _)| *group == band)?;
-    let present: Vec<&str> = members
-        .iter()
-        .copied()
-        .filter(|member| channels.iter().any(|channel| channel == member))
+/// The setting of a Linear fit step that names the input the group's
+/// others are fitted to, by the stack's role: `ha`, or `green`. A step
+/// without it fits to the group's usual reference ([`usual_fit_reference`]).
+pub const FIT_REFERENCE_KEY: &str = "reference";
+
+/// The input a group of stacks is fitted to unless a person chooses
+/// another: the middle of the group's inputs, which is green for red,
+/// green and blue and H-alpha for the lines. `None` for a name that is no
+/// group of stacks.
+pub fn usual_fit_reference(group: &str) -> Option<&'static str> {
+    let (_, members) = super::stack_groups().find(|(name, _)| *name == group)?;
+    Some(members[members.len() / 2])
+}
+
+/// The input a Linear fit step for the group `band` with `settings` fits
+/// the group's others to, among `channels`. It is the input the step's
+/// **Fit to** setting names ([`FIT_REFERENCE_KEY`]) when the picture has
+/// it, or else the group's usual reference ([`usual_fit_reference`]), or
+/// else the first of the group's inputs the picture has. `None` for a band
+/// that is no group of stacks, or with fewer than two of its inputs.
+pub fn fit_reference(band: &str, settings: &Value, channels: &[String]) -> Option<String> {
+    let (group, number) = band.role_and_number();
+    let usual = usual_fit_reference(group)?;
+    let present: Vec<String> = super::input_group_members(band)?
+        .into_iter()
+        .filter(|member| channels.contains(member))
         .collect();
     if present.len() < 2 {
         return None;
     }
-    let middle = members[members.len() / 2];
-    Some(
-        if present.contains(&middle) {
-            middle
-        } else {
-            present[0]
-        }
-        .to_string(),
-    )
+    let chosen = settings[FIT_REFERENCE_KEY].as_str();
+    chosen
+        .into_iter()
+        .chain([usual])
+        .map(|role| super::numbered(role, number))
+        .find(|input| present.contains(input))
+        .or_else(|| present.first().cloned())
 }
 
 /// The name of the channel that holds `channel` after its stretches, for a

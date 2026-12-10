@@ -137,11 +137,29 @@
   **Narrowband with sulfur in gold** and **Narrowband with sulfur in gold
   and RGB stars**. Hydrogen is red, oxygen is teal, and sulfur is added in
   gold where it is bright, so the picture has no green to remove. The
-  recipes link the Stretch steps of hydrogen and oxygen, so hydrogen that
-  fills the frame stays red, and add a **Multiscale HDR** step that keeps
-  detail in a bright center. The same layers are the new palettes **HOO,
-  SII in gold** and **SOO, Ha in gold**. See
+  recipes fit the lines to hydrogen and link the Stretch steps of
+  hydrogen and oxygen, so oxygen shows where it is the stronger line and
+  hydrogen that fills the frame stays red. They add a **Multiscale HDR**
+  step that keeps detail in a bright center, a **Color mixer** step that
+  turns oxygen's teal toward blue, and a **Curves** step that keeps the
+  gold on the brightest sulfur. The same layers are the new palettes
+  **HOO, SII in gold** and **SOO, Ha in gold**. See
   [Add sulfur in gold to a narrowband picture](../../studio/README.md#add-sulfur-in-gold-to-a-narrowband-picture).
+- A **Linear fit** step in PSF Studio has a **Fit to** setting: the input
+  the group's other inputs are brought to the level of. A step you
+  already have keeps fitting to Ha, or to G for red, green and blue. A
+  Studio picture on the web shows the setting too. See
+  [Bring the inputs of a group to one level](../../studio/README.md#bring-the-inputs-of-a-group-to-one-level).
+- PSF Studio has a new **Glow** step, which adds a soft light around the
+  bright parts of a picture. **Amount** sets how much light is added,
+  **Radius** how far it spreads, and **Black point** how bright a part
+  must be to glow. A Studio picture on the web has the step too. See
+  [Add a glow around bright nebula](../../studio/README.md#add-a-glow-around-bright-nebula).
+- In PSF Studio, a recipe that puts stars in color over a narrowband
+  nebula now starts their **Star stretch** at 3, not 5, so the stars of a
+  crowded field do not cover the nebula. A picture you already have
+  keeps its Star stretch. See
+  [Choose a recipe](../../studio/README.md#choose-a-recipe).
 - PSF Studio can color a narrowband picture's stars without red, green
   and blue stacks. The new recipe **Narrowband with stars colored from
   its lines** and the new part **Stars from Ha and OIII** show the stars

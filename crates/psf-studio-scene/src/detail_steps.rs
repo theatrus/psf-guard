@@ -1,13 +1,15 @@
-//! The White balance, Unsharp mask and Compress highlights steps of a
-//! document: adjustment layers Seiza draws. Seiza's [`WhiteBalance`],
-//! [`UnsharpMask`] and [`RollOff`] do the work; this file reads and writes
-//! the steps' settings.
+//! The White balance, Unsharp mask, Glow and Compress highlights steps of
+//! a document: adjustment layers Seiza draws. Seiza's [`WhiteBalance`],
+//! [`UnsharpMask`], [`Glow`] and [`RollOff`] do the work; this file reads
+//! and writes the steps' settings.
 //!
 //! A step's settings are one number per control, keyed by the control's
 //! name in Seiza: `temperature` and `tint` for White balance; `amount`,
-//! `radius`, `threshold` and `masking` for Unsharp mask; `ceiling` and
-//! `knee` for Compress highlights.
+//! `radius`, `threshold` and `masking` for Unsharp mask; `amount`,
+//! `radius` and `black_point` for Glow; `ceiling` and `knee` for Compress
+//! highlights.
 
+use seiza_compose::glow::{self, Glow};
 use seiza_compose::picture::FinishKind;
 use seiza_compose::roll_off::RollOff;
 use seiza_compose::sharpen::{self, UnsharpMask};
@@ -16,6 +18,7 @@ use seiza_compose::white_balance::{self, WhiteBalance};
 /// The names of the steps in a document.
 pub const WHITE_BALANCE: &str = crate::studio_model::step_operations::WHITE_BALANCE;
 pub const UNSHARP_MASK: &str = crate::studio_model::step_operations::UNSHARP_MASK;
+pub const GLOW: &str = crate::studio_model::step_operations::GLOW;
 pub const COMPRESS_HIGHLIGHTS: &str = crate::studio_model::step_operations::COMPRESS_HIGHLIGHTS;
 
 /// One control of a step: its key in the settings, its label, its range,
@@ -80,10 +83,10 @@ impl Control {
     }
 }
 
-/// Whether a step of this name is a White balance, an Unsharp mask or a
-/// Compress highlights step.
+/// Whether a step of this name is a White balance, an Unsharp mask, a
+/// Glow or a Compress highlights step.
 pub fn is_detail_step(operation: &str) -> bool {
-    operation == WHITE_BALANCE || operation == UNSHARP_MASK || operation == COMPRESS_HIGHLIGHTS
+    [WHITE_BALANCE, UNSHARP_MASK, GLOW, COMPRESS_HIGHLIGHTS].contains(&operation)
 }
 
 fn listed<const N: usize>(
@@ -120,6 +123,11 @@ pub fn controls(operation: &str) -> Vec<Control> {
             &sharpen::CONTROL_DEFAULTS,
             &sharpen::CONTROL_STEPS,
         ),
+        GLOW => listed(
+            &glow::CONTROLS,
+            &glow::CONTROL_DEFAULTS,
+            &glow::CONTROL_STEPS,
+        ),
         COMPRESS_HIGHLIGHTS => listed(
             &crate::studio_model::compress_controls(),
             &crate::studio_model::COMPRESS_DEFAULTS,
@@ -135,8 +143,8 @@ pub fn new_settings(operation: &str) -> serde_json::Value {
     crate::studio_model::starting_settings(operation)
 }
 
-/// What the compositor draws for a step, or `None` when it is neither a
-/// White balance nor an Unsharp mask step. A control the settings leave
+/// What the compositor draws for a step, or `None` when it is none of
+/// this file's steps. A control the settings leave
 /// out, or do not give as a number, is at its default.
 pub fn finish_kind(operation: &str, settings: &serde_json::Value) -> Option<FinishKind> {
     let value = |key: &str| {
@@ -155,6 +163,11 @@ pub fn finish_kind(operation: &str, settings: &serde_json::Value) -> Option<Fini
             radius: value("radius"),
             threshold: value("threshold"),
             masking: value("masking"),
+        })),
+        GLOW => Some(FinishKind::Glow(Glow {
+            amount: value("amount"),
+            radius: value("radius"),
+            black_point: value("black_point"),
         })),
         // The range above the knee comes under the level chosen, whatever
         // the picture's peak, which Seiza sets.
@@ -182,6 +195,10 @@ mod tests {
             finish_kind(UNSHARP_MASK, &new_settings(UNSHARP_MASK)),
             Some(FinishKind::Unsharp(UnsharpMask::default()))
         );
+        assert_eq!(
+            finish_kind(GLOW, &new_settings(GLOW)),
+            Some(FinishKind::Glow(Glow::default()))
+        );
         // A new Compress highlights step brings the picture under SDR
         // white from four fifths of it, and its level is a setting.
         let compress = finish_kind(COMPRESS_HIGHLIGHTS, &json!({ "ceiling": 2.5, "knee": 0.5 }));
@@ -197,7 +214,7 @@ mod tests {
                 ceiling: Some(1.0),
             }))
         );
-        for operation in [WHITE_BALANCE, UNSHARP_MASK, COMPRESS_HIGHLIGHTS] {
+        for operation in [WHITE_BALANCE, UNSHARP_MASK, GLOW, COMPRESS_HIGHLIGHTS] {
             let settings = new_settings(operation);
             assert_eq!(
                 settings.as_object().unwrap().len(),
@@ -239,6 +256,25 @@ mod tests {
                 ..UnsharpMask::default()
             }))
         );
+    }
+
+    #[test]
+    fn a_glow_reads_its_three_settings_and_shows_its_radius_in_pixels() {
+        assert_eq!(
+            finish_kind(
+                GLOW,
+                &json!({ "amount": 0.4, "radius": 500.0, "black_point": 0.3 })
+            ),
+            Some(FinishKind::Glow(Glow {
+                amount: 0.4,
+                radius: glow::MAX_RADIUS,
+                black_point: 0.3,
+            }))
+        );
+        let labels: Vec<&str> = controls(GLOW).iter().map(|control| control.label).collect();
+        assert_eq!(labels, ["Amount", "Radius", "Black point"]);
+        assert_eq!(controls(GLOW)[1].labelled(20.0), "Radius 20 px");
+        assert!(is_detail_step(GLOW));
     }
 
     #[test]

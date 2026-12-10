@@ -257,6 +257,11 @@ fn adjustments() -> Vec<(&'static str, &'static str, Value)> {
             json!({ "amount": 2.0, "radius": 3.0, "masking": 0.1, "threshold": 0.0 }),
         ),
         (
+            "Glow",
+            "Glow",
+            json!({ "amount": 0.8, "radius": 4.0, "black_point": 0.1 }),
+        ),
+        (
             "Compress highlights",
             "Compress highlights",
             json!({ "knee": 0.2, "ceiling": 0.6 }),

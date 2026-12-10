@@ -386,7 +386,7 @@ pub const ADJUSTMENT_NAMES: [&str; 5] = [
 
 /// The steps offered on the combined picture, each with the samples it
 /// works on.
-pub const PICTURE_STEPS: [(&str, Accepts); 13] = [
+pub const PICTURE_STEPS: [(&str, Accepts); 14] = [
     (op::OUTPUT_STRETCH, Accepts::Display),
     (own::WHITE_BALANCE, Accepts::Display),
     (own::TONE, Accepts::Display),
@@ -396,6 +396,7 @@ pub const PICTURE_STEPS: [(&str, Accepts); 13] = [
     (own::MULTISCALE_HDR, Accepts::Display),
     (own::HDR_TO_SDR, Accepts::Display),
     (own::UNSHARP_MASK, Accepts::Display),
+    (own::GLOW, Accepts::Display),
     (own::COMPRESS_HIGHLIGHTS, Accepts::Display),
     (own::PIXEL_MATH, Accepts::Display),
     (own::CURVES, Accepts::Display),
@@ -435,7 +436,7 @@ pub const PICTURE_STEP_GROUPS: [(&str, &[&str]); 4] = [
             own::HDR_TO_SDR,
         ],
     ),
-    ("More", &[own::UNSHARP_MASK, own::PIXEL_MATH]),
+    ("More", &[own::UNSHARP_MASK, own::GLOW, own::PIXEL_MATH]),
 ];
 
 /// The steps a person can add to the picture without a canvas tool, in the
@@ -534,6 +535,8 @@ pub enum Shown {
     /// The step is shown from a luminance, red, green or blue input, or for
     /// the whole picture.
     BroadbandInput,
+    /// The step is for this group of stacks: `rgb` or `lines`.
+    StackGroup { group: String },
 }
 
 /// One control: a setting a person sets without a canvas tool.
@@ -1021,17 +1024,14 @@ pub fn step_controls(operation: &str) -> StepControls {
                 .map(|control| Control::seiza(*control).shown_as(2, ""))
                 .collect(),
         ),
-        own::UNSHARP_MASK => Controls(
-            seiza_compose::sharpen::CONTROLS
-                .iter()
-                .zip(seiza_compose::sharpen::CONTROL_STEPS)
-                .map(|(control, step)| {
-                    let decimals = (-step.log10()).round().max(0.0) as u8;
-                    let slider = Control::seiza(*control);
-                    slider.shown_as(decimals, if control.0 == "radius" { "px" } else { "" })
-                })
-                .collect(),
-        ),
+        own::UNSHARP_MASK => Controls(seiza_sliders(
+            &seiza_compose::sharpen::CONTROLS,
+            &seiza_compose::sharpen::CONTROL_STEPS,
+        )),
+        own::GLOW => Controls(seiza_sliders(
+            &seiza_compose::glow::CONTROLS,
+            &seiza_compose::glow::CONTROL_STEPS,
+        )),
         op::STRETCH => Controls(stretch_controls(false)),
         op::OUTPUT_STRETCH => Controls(stretch_controls(true)),
         op::DECONVOLUTION => Controls(
@@ -1073,11 +1073,49 @@ pub fn step_controls(operation: &str) -> StepControls {
         op::CHANNEL_STACK | op::FOLLOW_CHANNELS | op::RC_ASTRO_INPUT | op::OTHER => {
             NoControls(NO_SETTINGS)
         }
-        op::LINEAR_FIT => NoControls(
-            "A linear fit has no settings: it brings each input of its group to the levels of the group's middle input, green or H-alpha.",
-        ),
+        op::LINEAR_FIT => Controls(linear_fit_controls()),
         _ => NoControls("PSF Studio has no controls for this step."),
     }
+}
+
+/// A slider for each of a Seiza step's `controls`, shown with the
+/// decimals of its entry in `steps`, the least change a slider makes. A
+/// Radius is in pixels.
+fn seiza_sliders(
+    controls: &[(&'static str, &'static str, f32, f32)],
+    steps: &[f32],
+) -> Vec<Control> {
+    controls
+        .iter()
+        .zip(steps)
+        .map(|(control, step)| {
+            let decimals = (-step.log10()).round().max(0.0) as u8;
+            let slider = Control::seiza(*control);
+            slider.shown_as(decimals, if control.0 == "radius" { "px" } else { "" })
+        })
+        .collect()
+}
+
+/// The Linear fit step's one control, **Fit to**: the input the group's
+/// others are brought to the levels of. A step shows the inputs of its own
+/// group of stacks. Unset, it shows the group's usual reference, green or
+/// H-alpha, which is what the step then fits to.
+fn linear_fit_controls() -> Vec<Control> {
+    let mut control = Control::choice(super::FIT_REFERENCE_KEY, "Fit to", &[]);
+    if let ControlKind::Choice { choices } = &mut control.kind {
+        for (group, members) in super::stack_groups() {
+            for member in members {
+                choices.push(Choice {
+                    value: member.to_string(),
+                    label: super::input_label(member, None),
+                    shown_when: vec![Shown::StackGroup {
+                        group: group.to_string(),
+                    }],
+                });
+            }
+        }
+    }
+    vec![control]
 }
 
 /// The Color calibration step's setting for the narrowband filters, which
@@ -1232,6 +1270,9 @@ pub struct ControlContext {
     /// (H-alpha, OIII, SII), `Some(false)` for luminance, red, green or
     /// blue, and `None` when it is shown for the whole picture.
     pub line_input: Option<bool>,
+    /// The group of stacks a step is for, `rgb` or `lines`, when its band
+    /// is one, a further set such as `rgb.2` among them.
+    pub stack_group: Option<&'static str>,
 }
 
 impl Default for ControlContext {
@@ -1241,6 +1282,7 @@ impl Default for ControlContext {
             knee: f64::from(DEFAULT_HDR_KNEE),
             first_stretch: true,
             line_input: None,
+            stack_group: None,
         }
     }
 }
@@ -1362,6 +1404,11 @@ pub fn control_value(
                     .filter(|_| settings["narrowband"] == true);
                 return json!(maker.unwrap_or("none"));
             }
+            if operation == op::LINEAR_FIT && settings[&control.path].as_str().is_none() {
+                // Unset, the step fits to its group's usual reference.
+                let usual = context.stack_group.and_then(super::usual_fit_reference);
+                return usual.map_or(Value::Null, |input| json!(input));
+            }
             at_path(settings, &control.path)
                 .and_then(Value::as_str)
                 .map(str::to_string)
@@ -1458,6 +1505,7 @@ fn holds(
         Shown::FirstStretch => context.first_stretch,
         Shown::LineInput => context.line_input != Some(false),
         Shown::BroadbandInput => context.line_input != Some(true),
+        Shown::StackGroup { group } => context.stack_group == Some(group.as_str()),
     })
 }
 
@@ -1758,6 +1806,53 @@ mod tests {
     /// filters, and from luminance, red, green or blue its LRGB filters;
     /// for the whole picture, both. No switch turns the lines on: choosing
     /// their filters does.
+    /// A Linear fit offers the inputs of its own group to fit to, shows
+    /// the group's usual reference while none is chosen, and refuses an
+    /// input of another group.
+    #[test]
+    fn a_linear_fit_offers_the_inputs_of_its_group_to_fit_to() {
+        let offered = |group: &'static str, settings: &Value| -> (Vec<String>, Value) {
+            let context = ControlContext {
+                stack_group: Some(group),
+                ..ControlContext::default()
+            };
+            let shown = shown_controls(op::LINEAR_FIT, settings, &context);
+            assert_eq!(shown.len(), 1);
+            assert_eq!(shown[0].label, "Fit to");
+            let ControlKind::Choice { choices } = &shown[0].kind else {
+                panic!("Fit to is a choice");
+            };
+            (
+                choices.iter().map(|choice| choice.label.clone()).collect(),
+                control_value(op::LINEAR_FIT, settings, &shown[0], &context),
+            )
+        };
+        let unset = json!({});
+        assert_eq!(
+            offered("lines", &unset),
+            (
+                vec!["SII".to_string(), "Ha".to_string(), "OIII".to_string()],
+                json!("ha")
+            )
+        );
+        assert_eq!(
+            offered("rgb", &unset),
+            (
+                vec!["R".to_string(), "G".to_string(), "B".to_string()],
+                json!("green")
+            )
+        );
+        let lines = ControlContext {
+            stack_group: Some("lines"),
+            ..ControlContext::default()
+        };
+        let path = crate::studio::FIT_REFERENCE_KEY;
+        let chosen = set_control(op::LINEAR_FIT, &unset, path, &json!("oiii"), &lines).unwrap();
+        assert_eq!(chosen, json!({ "reference": "oiii" }));
+        assert_eq!(offered("lines", &chosen).1, json!("oiii"));
+        assert!(set_control(op::LINEAR_FIT, &unset, path, &json!("green"), &lines).is_err());
+    }
+
     #[test]
     fn color_calibration_offers_the_filters_of_the_input_it_is_shown_from() {
         let settings = starting_settings(op::COLOR_CALIBRATION);
@@ -2349,13 +2444,20 @@ mod tests {
         assert_eq!(schema["picture"][1]["max"], 4.0);
         assert_eq!(schema["range_mask"][2]["max"], 0.5);
         let steps = schema["picture_steps"].as_array().unwrap();
-        assert_eq!(steps.len(), 15);
+        assert_eq!(steps.len(), 16);
         assert_eq!(steps[0], "Exposure");
         assert_eq!(steps[1], "Black point");
         assert_eq!(steps[5], "Output stretch");
         assert_eq!(steps[6], "White balance");
         assert_eq!(steps[11], "Compress highlights");
         assert_eq!(steps[14], "Unsharp mask");
+        assert_eq!(steps[15], "Glow");
+        let glow = &schema["steps"]["Glow"]["controls"];
+        assert_eq!(glow[0]["label"], "Amount");
+        assert_eq!(glow[1]["label"], "Radius");
+        assert_eq!(glow[1]["unit"], "px");
+        assert_eq!(glow[1]["max"], 64.0);
+        assert_eq!(glow[2]["label"], "Black point");
         let compress = &schema["steps"]["Compress highlights"]["controls"];
         assert_eq!(compress[0]["label"], "Compress to");
         assert_eq!(compress[1]["label"], "Knee");

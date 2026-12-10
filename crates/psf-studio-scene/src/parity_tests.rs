@@ -112,6 +112,10 @@ fn document_with(operation: &str) -> (Document, Uuid, Inputs) {
             on_picture(&mut document, json!({ "temperature": 0.6, "tint": -0.4 }))
         }
         own::UNSHARP_MASK => on_picture(&mut document, json!({ "amount": 2.0, "radius": 2.0 })),
+        own::GLOW => on_picture(
+            &mut document,
+            json!({ "amount": 0.8, "radius": 3.0, "black_point": 0.1 }),
+        ),
         // Under a level the test picture reaches, so the step changes it.
         own::COMPRESS_HIGHLIGHTS => {
             on_picture(&mut document, json!({ "ceiling": 0.6, "knee": 0.3 }))
@@ -707,6 +711,14 @@ fn everything(folder: &Path) -> (Document, PathBuf, PathBuf) {
         None,
         1.0,
     );
+    // A glow of the bright parts, at part strength.
+    on_picture(
+        &mut document,
+        own::GLOW,
+        json!({ "amount": 0.5, "radius": 3.0, "black_point": 0.3 }),
+        None,
+        0.9,
+    );
     // The top of the range brought under a level, at part strength.
     on_picture(
         &mut document,
@@ -1076,12 +1088,12 @@ fn every_part_of_the_document_with_everything_changes_the_picture() {
 /// with each new operation. Take the new digest in a change that adds
 /// only that part, after the old digest passed on the same build, so the
 /// change of pixels is the new part's alone. Compress highlights was added
-/// so on 2026-12-02, and the Soft light and Overlay blends with a Black
-/// point on 2026-12-09. On 2026-12-10 layers' colors moved from Display P3 to Rec. 2020, which made every color layer more saturated.
+/// so on 2026-12-02, the Soft light and Overlay blends with a Black point
+/// on 2026-12-09, and Glow on 2026-12-10.
 const PINNED: [(&str, &str, &str); 1] = [(
     "aarch64",
     "macos",
-    "b01fb2bfb4f0ee97ef6929b76d28cd99a88d13dba6d4fc0c2a9a05a1d33b6f34",
+    "6268e56e0d7bcff6390edca4fc67930729a8df940d37217ba946d96e60b9ff2a",
 )];
 
 /// [`crate::SCENE_VERSION`] and `seiza_compose::OUTPUT_VERSION` when
@@ -1092,10 +1104,10 @@ const PINNED_AT: (&str, &str) = ("6", "0.5.0");
 /// nebula's middle and side, and a place under the file layer's mask.
 /// Every computer checks these within [`EVERYTHING_WITHIN`].
 const EVERYTHING_AT: [((usize, usize), [f32; 3]); 4] = [
-    ((20, 20), [0.5734717, 0.5931578, 0.011162711]),
-    ((190, 140), [0.8355428, 0.8360646, 0.4430804]),
-    ((150, 110), [0.83437383, 0.8698667, 0.0075179427]),
-    ((300, 60), [0.1346863, 0.3112973, 0.01096358]),
+    ((20, 20), [0.6426881, 0.6429106, 0.012119322]),
+    ((190, 140), [0.84063673, 0.8359034, 0.45783123]),
+    ((150, 110), [0.84350455, 0.8731231, 0.0071029398]),
+    ((300, 60), [0.2652759, 0.3914871, 0.010296952]),
 ];
 
 /// How far a pixel of [`EVERYTHING_AT`] may be from its value on a

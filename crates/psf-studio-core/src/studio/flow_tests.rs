@@ -695,3 +695,49 @@ fn a_drop_beside_a_step_skips_other_inputs_steps() {
         .collect();
     assert_eq!(order, [noise_id, sharpen_id, other_id]);
 }
+
+/// A Linear fit fits to the input its Fit to setting names when the
+/// picture has it, to green or H-alpha when it names none, and to the
+/// first input of the group the picture has when it has neither.
+#[test]
+fn a_linear_fit_fits_to_the_input_chosen_or_to_the_group_s_usual_one() {
+    let names = |channels: &[&str]| -> Vec<String> {
+        channels.iter().map(|channel| channel.to_string()).collect()
+    };
+    let lines = names(&["ha", "oiii", "sii"]);
+    let reference =
+        |band: &str, settings: Value, channels: &[String]| fit_reference(band, &settings, channels);
+    assert_eq!(reference("lines", json!({}), &lines).as_deref(), Some("ha"));
+    assert_eq!(
+        reference("lines", Value::Null, &lines).as_deref(),
+        Some("ha")
+    );
+    assert_eq!(
+        reference("lines", json!({ "reference": "oiii" }), &lines).as_deref(),
+        Some("oiii")
+    );
+    assert_eq!(
+        reference("rgb", json!({}), &names(&["red", "green", "blue"])).as_deref(),
+        Some("green")
+    );
+    // An input the picture lacks, or one of another group, is not fitted
+    // to: the usual one is, or the first the picture has.
+    let two = names(&["oiii", "sii"]);
+    assert_eq!(
+        reference("lines", json!({ "reference": "ha" }), &two).as_deref(),
+        Some("sii")
+    );
+    assert_eq!(
+        reference("lines", json!({ "reference": "green" }), &lines).as_deref(),
+        Some("ha")
+    );
+    // A further set of stacks is fitted to its own input of that role.
+    let second = names(&["ha.2", "oiii.2"]);
+    assert_eq!(
+        reference("lines.2", json!({ "reference": "oiii" }), &second).as_deref(),
+        Some("oiii.2")
+    );
+    // One input is nothing to fit, and a single input is no group.
+    assert_eq!(reference("lines", json!({}), &names(&["ha"])), None);
+    assert_eq!(reference("ha", json!({}), &lines), None);
+}

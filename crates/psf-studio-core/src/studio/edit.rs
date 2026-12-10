@@ -174,6 +174,15 @@ impl Document {
             knee: f64::from(self.hdr_knee.unwrap_or(DEFAULT_HDR_KNEE)),
             first_stretch: self.is_first_stretch(step),
             line_input: None,
+            stack_group: self
+                .step(step)
+                .and_then(|(_, step)| step.band.as_deref())
+                .and_then(|band| {
+                    let (group, _) = band.role_and_number();
+                    super::stack_groups()
+                        .map(|(name, _)| name)
+                        .find(|name| band.is_stack() && *name == group)
+                }),
         }
     }
 

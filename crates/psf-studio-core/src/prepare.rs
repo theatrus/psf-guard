@@ -2455,7 +2455,7 @@ pub fn linear_steps<T: DeserializeOwned>(
                 .filter_map(|role| role_name(*role).ok())
                 .collect();
             let fitted = step.band.as_deref().and_then(|band| {
-                let reference = crate::studio::fit_reference(band, &channels)?;
+                let reference = crate::studio::fit_reference(band, settings, &channels)?;
                 Some((members_of(band), role_of(&reference)?))
             });
             if let Some((roles, reference)) = fitted {

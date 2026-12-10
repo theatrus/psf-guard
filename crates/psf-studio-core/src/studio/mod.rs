@@ -108,7 +108,8 @@ pub use flow::{
     input_step_drop_index, is_tool_step, move_input_step_beside, move_linear_step,
     new_tool_step_index, split_tool_chains, star_stretch_members, star_stretch_step, stars_channel,
     stars_follow_star_stretch, stars_layer, step_channel, stretched_channel, tool_of,
-    tool_operation, tool_step, SHIFTED_PASS_KEY, STARS_SHOWN_KEY, TOOL_PROVIDERS,
+    tool_operation, tool_step, usual_fit_reference, FIT_REFERENCE_KEY, SHIFTED_PASS_KEY,
+    STARS_SHOWN_KEY, TOOL_PROVIDERS,
 };
 pub use input_name::{made_input, numbered, InputName, Made};
 pub(crate) use input_scope::InputScope;
