@@ -273,8 +273,8 @@ light frames, and choose afterwards what each file holds.
      channel's input;
    - a stack whose headers record its comet, which becomes its channel's
      comet stack.
-3. Any other file goes on the **Stack files** list in **Setup**, and
-   Setup opens. This covers several files at once, a file whose channel
+3. Any other file goes on the **Stack files** list in **Picture setup**, and
+   Picture setup opens. This covers several files at once, a file whose channel
    Studio cannot read, and a second file of a channel the picture already
    has.
 4. In the file's row, choose its **Channel** if none is selected, and
@@ -386,7 +386,7 @@ When a run does not finish, the page stays and shows the reason under
 **The picture was not made**. Click **Back to the choices** to change the
 folders or the filters, or **Stack again** to run the same choices again.
 
-When you update the stacks of an open picture, **Setup** shows the same
+When you update the stacks of an open picture, **Picture setup** shows the same
 table under **The run under way**; see
 [Add new frames to a picture's stacks](#add-new-frames-to-a-pictures-stacks).
 
@@ -418,7 +418,7 @@ How Studio builds the stacks:
   lights' headers record rotator angles (`ROTATANG` or `ROTATOR`) more than
   10° apart, Studio takes the reference frame from the angle most frames
   share. The stack leaves out the frames taken at the other angles, and
-  Setup shows how many.
+  Picture setup shows how many.
 - The stacks open as a picture the same way stack files do.
 
 Studio leaves out:
@@ -472,7 +472,7 @@ A picture stacked from light frames remembers its folders and how its
 last run went. After a new night:
 
 1. Copy the new frames into the folders the picture reads.
-2. Open the picture and click **Setup**. Under **Light frames**, Setup
+2. Open the picture and click **Picture setup**. Under **Light frames**, Picture setup
    lists the folders and looks at them for changes. A line under the
    folders shows the result:
    - the folders have the frame files the last run read, so the stacks
@@ -484,7 +484,7 @@ last run went. After a new night:
      [change the folders](#change-the-folders-a-picture-is-stacked-from).
 3. Click **Update stacks**.
 
-Setup looks at the folders when you open it, after each run, and when you
+Picture setup looks at the folders when you open it, after each run, and when you
 click **Check the folders again**. It compares the files' names, sizes and
 times with those the last run read, and reads no frame.
 
@@ -509,8 +509,8 @@ Studio keeps the masters whose calibration frames did not change.
 
 ### Choose how a picture is stacked
 
-The start page and Setup show the same stacking choices. On the start
-page they apply to the new picture. In Setup they apply to the open
+The start page and Picture setup show the same stacking choices. On the start
+page they apply to the new picture. In Picture setup they apply to the open
 picture at its next **Update stacks**, which builds again each stack the
 change affects.
 
@@ -524,7 +524,7 @@ pointer on a row's label to read what the choice is for.
 or a selection level holds. A line under each shows its current choices.
 Click **Show** to change them, and **Hide** to collapse them again. When
 the choices are custom, the section is open. Studio keeps each section as
-you last left it, on the start page and in Setup.
+you last left it, on the start page and in Picture setup.
 
 - **Method** sets every choice below to a preset:
   - **Recommended**, Seiza's defaults, with a final pass that removes
@@ -565,12 +565,12 @@ you last left it, on the start page and in Setup.
     that many robust spreads more elongated or larger than the median
     light's: wind, a guiding error, lost focus or poor seeing.
 
-  A filter with fewer than 3 measured lights keeps all of them. Setup
+  A filter with fewer than 3 measured lights keeps all of them. Picture setup
   lists each light left out with the measurement that failed.
 
 ### Read how the stacks were built
 
-Setup keeps the record of the picture's last run, and shows it each time
+Picture setup keeps the record of the picture's last run, and shows it each time
 you open the picture:
 
 - a table with a row for each filter's stack: the frames stacked, the
@@ -591,7 +591,7 @@ you open the picture:
 Use this when you moved the frames, when a new night is in another folder,
 or after you imported the picture's workspace on another computer.
 
-1. Open the picture and click **Setup**.
+1. Open the picture and click **Picture setup**.
 2. Under **Light frames**, click **Add folders…** or **Add frame files…**
    to add an input. Click **Remove** beside a folder to take it off the
    list. A picture keeps at least one folder, so add the new folder before
@@ -625,7 +625,7 @@ splits it into channel stacks and opens them as the picture's inputs.
   lines, such as `C2` or `SII-OIII`.
 
 To choose another mode before the picture opens, click it beside **Split
-into**. To choose another mode for an open picture, open **Setup**.
+into**. To choose another mode for an open picture, open **Picture setup**.
 **One-shot-color stacks** lists the
 stack with its filter and three modes. Click a mode. PSF Studio opens the
 same files as another picture with that mode's inputs, and keeps the
@@ -635,7 +635,7 @@ Open a broadband stack and a dual-band stack of one target together to get
 red, green, blue, H-alpha and OIII in one picture, for **Narrowband with
 RGB stars**. The stacks are registered to the first file.
 
-A picture opened from a PSF Guard server has no mode control in Setup: the
+A picture opened from a PSF Guard server has no mode control in Picture setup: the
 server splits the stack. Choose the mode with **Split into** on the stack's
 card in PSF Guard.
 [One-shot-color processing](../docs/design/osc-processing.md) explains the
@@ -676,7 +676,7 @@ To add stars to a picture that is already open, click **Add input from a
 file…** at the foot of **Inputs** and choose the file. A file whose name
 contains `stars` is added as the stars of its channel's input at once. For
 any other stars file, set its row to **Stars only** under **Stack files**
-in Setup; see
+in Picture setup; see
 [Add stack files to an open picture](#add-stack-files-to-an-open-picture).
 The picture needs an input of the stars' channel and no stars for it yet.
 
@@ -760,9 +760,9 @@ Before you start, build the comet target's stacks in PSF Guard. See
    no such headers. Click **A comet stack** in its row. To add one to a
    picture that is already open, click **Add input from a file…** at the
    foot of **Inputs**, then set the file's row to **A comet stack** under
-   **Stack files** in Setup; see
+   **Stack files** in Picture setup; see
    [Add stack files to an open picture](#add-stack-files-to-an-open-picture).
-4. When the comet stacks are ready, open **Setup**, click **Comet over
+4. When the comet stacks are ready, open **Picture setup**, click **Comet over
    its stars** under **Recipe**, then click **Use this recipe**. PSF
    Studio replaces the picture's layers with the comet's layers, masks
    the stars around the comet and sets the comet's stretches. Until you
@@ -777,7 +777,7 @@ the line the comet drew across the stacks made on the stars, so it masks
 the stars only around the nucleus. Each channel takes one stack made on the
 stars and one made on the comet.
 
-Choose another recipe in **Setup** to process the star stacks alone.
+Choose another recipe in **Picture setup** to process the star stacks alone.
 
 The comet's stretch reaches its brightest head, so the coma keeps its
 gradient to the nucleus, and the comet's red, green and blue share one
@@ -840,18 +840,18 @@ the tool took out, such as **Stars from Ha** or **Line from OIII**.
 An input with no steps shows the same picture on its own row and on
 **Stack**.
 
-### Setup
+### Picture setup
 
-**Setup** stays at the foot of the tree and does not scroll with the rows.
-Setup does not draw anything, so it is not a row of the picture. Click
-**Setup** to show the recipe, where each input goes and the picture's
+**Picture setup** stays at the foot of the tree and does not scroll with the rows.
+Picture setup does not draw anything, so it is not a row of the picture. Click
+**Picture setup** to show the recipe, where each input goes and the picture's
 parts over the canvas. Select any row of the tree to show the canvas
 again.
 
 To start the picture's layers again from a recipe, see
 [Choose a recipe](#choose-a-recipe).
 
-For a picture stacked from light frames, Setup also lists the folders the
+For a picture stacked from light frames, Picture setup also lists the folders the
 picture reads and has **Update stacks**; see
 [Add new frames to a picture's stacks](#add-new-frames-to-a-pictures-stacks).
 
@@ -1436,7 +1436,7 @@ shows when the assistant:
 - added a stack file to the picture, changed what a file holds, or
   prepared the picture again.
 
-While **Setup**, the start page or the page of a stacking run covers the
+While **Picture setup**, the start page or the page of a stacking run covers the
 canvas, the list is at the bottom right corner of that page. The list
 stays when the picture is prepared again, and starts empty when another
 picture opens.
@@ -1471,8 +1471,8 @@ needs no PSF Guard server.
 
 A picture you stacked from light frames also brings its stacking record:
 the folders it reads, your choices, and the record of its last run that
-Setup shows. The workspace holds no light frame, no calibration frame and
-no master, only the stacks. On the other computer, Setup shows how the
+Picture setup shows. The workspace holds no light frame, no calibration frame and
+no master, only the stacks. On the other computer, Picture setup shows how the
 stacks were built. To update the stacks there, copy the frames to that
 computer and
 [change the folders the picture is stacked from](#change-the-folders-a-picture-is-stacked-from).
@@ -1494,8 +1494,8 @@ server built again. A picture you open from the list of recent pictures
 opens as it is, without asking the server. Picture setup shows how such a
 picture's stacks stand, and updates them.
 
-1. Open the picture and click **Setup**. Under **Stacks from the PSF Guard
-   server**, Setup lists each stack with who made it (PSF Guard or WBPP),
+1. Open the picture and click **Picture setup**. Under **Stacks from the PSF Guard
+   server**, Picture setup lists each stack with who made it (PSF Guard or WBPP),
    its frames and its exposure. Studio asks the server for the target's
    stacks now, and **On the server** shows the result for each stack:
    - **Up to date**: the picture has the server's current stack.
@@ -1506,7 +1506,7 @@ picture's stacks stand, and updates them.
    highlighted. Click it. Studio downloads only the stacks that changed and
    prepares the picture from them. Your layers, steps and masks are kept.
 
-Setup asks the server when you open it, after each run, and when you click
+Picture setup asks the server when you open it, after each run, and when you click
 **Check the server again**. When Studio is not connected to the server or
 is signed out of it, the line explains that: click **PSF Guard**, connect,
 then click **Check the server again**.
