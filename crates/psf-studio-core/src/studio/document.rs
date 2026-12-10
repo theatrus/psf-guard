@@ -601,11 +601,17 @@ pub enum BlendMode {
     /// Takes the layer's brightness and keeps the color beneath it: how a
     /// luminance stack goes onto a color image.
     Luminance,
+    /// Adds gentle contrast from the layer: the picture brightens where
+    /// the layer is brighter than mid gray and darkens where it is darker.
+    SoftLight,
+    /// Adds strong contrast from the layer: multiplies where the picture
+    /// beneath is darker than mid gray and screens where it is brighter.
+    Overlay,
 }
 
 impl BlendMode {
     /// Every blend mode, in the order a list shows them.
-    pub const ALL: [BlendMode; 7] = [
+    pub const ALL: [BlendMode; 9] = [
         BlendMode::Normal,
         BlendMode::Screen,
         BlendMode::Add,
@@ -613,8 +619,20 @@ impl BlendMode {
         BlendMode::Lighten,
         BlendMode::Darken,
         BlendMode::Luminance,
+        BlendMode::SoftLight,
+        BlendMode::Overlay,
     ];
 
+    /// The mode's name as a menu shows it: its word, with a space where a
+    /// file has a hyphen.
+    pub fn label(self) -> &'static str {
+        match self {
+            BlendMode::SoftLight => "soft light",
+            other => other.word(),
+        }
+    }
+
+    /// The mode's word in a file and in a command.
     fn word(self) -> &'static str {
         match self {
             BlendMode::Normal => "normal",
@@ -624,6 +642,8 @@ impl BlendMode {
             BlendMode::Lighten => "lighten",
             BlendMode::Darken => "darken",
             BlendMode::Luminance => "luminance",
+            BlendMode::SoftLight => "soft-light",
+            BlendMode::Overlay => "overlay",
         }
     }
 }
@@ -640,7 +660,7 @@ impl FromStr for BlendMode {
     fn from_str(word: &str) -> Result<Self, Self::Err> {
         BlendMode::ALL
             .into_iter()
-            .find(|mode| mode.word() == word)
+            .find(|mode| mode.word() == word || mode.label() == word)
             .ok_or_else(|| StudioError::Document(format!("{word:?} is not a blend mode")))
     }
 }
@@ -2554,7 +2574,7 @@ impl Document {
                 .ok_or_else(|| refuse("the step does not belong to a layer"))?;
             if !can_be_own(&own) {
                 return Err(refuse(
-                    "only an exposure, a curve, a saturation, a green reduction or a tool can be one layer's own",
+                    "only an adjustment, such as an exposure or a black point, or a tool can be one layer's own",
                 ));
             }
         }

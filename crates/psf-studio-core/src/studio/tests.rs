@@ -1199,7 +1199,16 @@ fn a_blend_mode_is_spelled_as_a_word() {
         assert_eq!(mode.to_string().parse::<BlendMode>().unwrap(), mode);
         assert_eq!(serde_json::to_string(&mode).unwrap(), format!("\"{mode}\""));
     }
-    assert!("overlay".parse::<BlendMode>().is_err());
+    assert!("dissolve".parse::<BlendMode>().is_err());
+    // A menu shows a mode's words with a space; a file has a hyphen. A
+    // command may use either.
+    assert_eq!(BlendMode::SoftLight.to_string(), "soft-light");
+    assert_eq!(BlendMode::SoftLight.label(), "soft light");
+    assert_eq!(
+        "soft light".parse::<BlendMode>().unwrap(),
+        BlendMode::SoftLight
+    );
+    assert_eq!(BlendMode::Overlay.label(), "overlay");
 }
 
 #[test]

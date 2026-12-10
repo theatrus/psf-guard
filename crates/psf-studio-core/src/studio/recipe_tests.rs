@@ -44,6 +44,15 @@ fn the_recipes_offered_are_those_the_inputs_can_fill() {
     };
     assert_eq!(
         offered(&["ha", "oiii", "sii"]),
+        [
+            "Narrowband with its own stars",
+            "Narrowband",
+            "Narrowband with sulfur in gold"
+        ]
+    );
+    // The gold recipes need all three lines.
+    assert_eq!(
+        offered(&["ha", "oiii"]),
         ["Narrowband with its own stars", "Narrowband"]
     );
     assert_eq!(
@@ -921,4 +930,139 @@ fn choosing_the_masked_lrgb_recipe_again_keeps_what_the_person_set() {
         .filter(|(band, _)| SHOWN.contains(&band.as_str()))
         .all(|(_, kind)| kind == "masked"));
     assert_eq!(curves_layers(&document).len(), 1);
+}
+
+/// The layers of the picture's one part, bottom first: what each shows,
+/// its blend, and the amount of its own Black point step if it has one.
+fn nebula_layers(document: &Document) -> Vec<(String, BlendMode, Option<f64>)> {
+    document
+        .layers()
+        .iter()
+        .filter_map(|layer| {
+            let LayerSource::Band { band } = &layer.source else {
+                return None;
+            };
+            let black = layer.steps.iter().find_map(|step| match &step.kind {
+                StepKind::Operation {
+                    operation,
+                    settings,
+                    ..
+                } if operation == step_operations::BLACK_POINT => settings[AMOUNT].as_f64(),
+                _ => None,
+            });
+            Some((band.clone(), layer.blend, black))
+        })
+        .collect()
+}
+
+#[test]
+fn the_gold_recipe_screens_sulfur_over_hydrogen_and_oxygen_above_a_black_point() {
+    let channels = ["ha", "oiii", "sii"];
+    let mut document = document(&channels);
+    assert!(document.use_recipe(recipe("Narrowband with sulfur in gold"), &names(&channels)));
+    let part = document.parts()[0].id;
+    assert_eq!(
+        document
+            .palette_in(Some(part))
+            .map(|used| used.name.as_str()),
+        Some(GOLD_PALETTE)
+    );
+    // Hydrogen and oxygen add together beneath; sulfur is screened on top
+    // and is the only layer with a black point.
+    assert_eq!(
+        nebula_layers(&document),
+        [
+            ("oiii".to_string(), BlendMode::Add, None),
+            ("ha".to_string(), BlendMode::Add, None),
+            ("sii".to_string(), BlendMode::Screen, Some(0.25)),
+        ]
+    );
+    // No layer is green: every layer's green is at or under the larger of
+    // its red and blue.
+    for layer in document.layers() {
+        if let Some([red, green, blue]) = layer.color {
+            assert!(
+                green <= red.max(blue) + 1e-6,
+                "{}: {:?}",
+                layer.name,
+                layer.color
+            );
+        }
+    }
+    // The base keeps its full colors: a screened layer is left out of the
+    // balance of the layers that add.
+    let ha = document
+        .layers()
+        .iter()
+        .find(|layer| layer.slot.as_deref() == Some("ha"))
+        .unwrap();
+    assert_eq!(ha.color, Some([1.0, 0.0, 0.0]));
+}
+
+fn set_amount(step: &mut StepRecord, amount: f64) {
+    let StepKind::Operation { settings, .. } = &mut step.kind else {
+        panic!("the step is an operation");
+    };
+    settings[AMOUNT] = serde_json::json!(amount);
+}
+
+#[test]
+fn a_palette_s_black_point_goes_with_the_palette_and_a_person_s_stays() {
+    let channels = ["ha", "oiii", "sii"];
+    let mut document = document(&channels);
+    assert!(document.use_recipe(recipe("Narrowband with sulfur in gold"), &names(&channels)));
+    let part = document.parts()[0].id;
+    let palette = |name: &str| {
+        PALETTES
+            .iter()
+            .find(|palette| palette.name == name)
+            .unwrap()
+    };
+    // A person moves the black point; the same palette again keeps it.
+    let sii = document
+        .layers()
+        .iter()
+        .find(|layer| layer.slot.as_deref() == Some("sii"))
+        .unwrap()
+        .id;
+    set_amount(&mut document.layer_mut(sii).unwrap().steps[0], 0.4);
+    document.apply_palette_in(Some(part), palette(GOLD_PALETTE), &Default::default());
+    assert_eq!(nebula_layers(&document)[2].2, Some(0.4));
+    // Another palette takes the black point with the palette that gave it.
+    document.apply_palette_in(Some(part), palette("SHO"), &Default::default());
+    assert!(nebula_layers(&document)
+        .iter()
+        .all(|(_, blend, black)| *blend == BlendMode::Add && black.is_none()));
+    // A black point a person adds to a layer of a palette that gives none
+    // stays through a change of palette.
+    let ha = document
+        .layers()
+        .iter()
+        .find(|layer| layer.slot.as_deref() == Some("ha"))
+        .unwrap()
+        .id;
+    let mut step = StepRecord::new(StepKind::Operation {
+        operation: step_operations::BLACK_POINT.to_string(),
+        accepts: crate::image_steps::Accepts::Display,
+        settings: starting_settings(step_operations::BLACK_POINT),
+    });
+    set_amount(&mut step, 0.3);
+    document.insert_layer_step(ha, step).unwrap();
+    document.apply_palette_in(Some(part), palette("HSO"), &Default::default());
+    let kept: Vec<_> = nebula_layers(&document)
+        .into_iter()
+        .filter(|(_, _, black)| black.is_some())
+        .collect();
+    assert_eq!(kept, [("ha".to_string(), BlendMode::Add, Some(0.3))]);
+    // The other gold palette puts hydrogen on top, with its own black
+    // point beside none: the person's is the layer's one.
+    document.apply_palette_in(Some(part), palette("SOO, Ha in gold"), &Default::default());
+    assert_eq!(
+        nebula_layers(&document),
+        [
+            ("oiii".to_string(), BlendMode::Add, None),
+            ("sii".to_string(), BlendMode::Add, None),
+            ("ha".to_string(), BlendMode::Screen, Some(0.3)),
+        ]
+    );
 }

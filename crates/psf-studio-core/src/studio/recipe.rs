@@ -149,7 +149,14 @@ pub struct Recipe {
     pub parts: &'static [PartKind],
     /// The steps the recipe changes.
     pub steps: RecipeSteps,
+    /// The palette the Nebula part starts with. `None` is the palette that
+    /// uses the most of the picture's narrowband inputs.
+    pub palette: Option<&'static str>,
 }
+
+/// The palette of the recipes that add sulfur in gold over hydrogen and
+/// oxygen.
+pub const GOLD_PALETTE: &str = "HOO, SII in gold";
 
 /// The Background a Masked stretch gets from a recipe that puts a Curves
 /// layer over the picture. A new Curves layer darkens the tones under mid
@@ -157,60 +164,83 @@ pub struct Recipe {
 /// stretch start the sky.
 pub const MASKED_RECIPE_BACKGROUND: f64 = 0.2;
 
-pub const RECIPES: [Recipe; 9] = [
+pub const RECIPES: [Recipe; 11] = [
     Recipe {
         name: "Narrowband",
         help: "A nebula from your narrowband filters, colored by a palette such as SHO.",
         parts: &[PartKind::Nebula],
         steps: RecipeSteps::Kept,
+        palette: None,
     },
     Recipe {
         name: "Narrowband with RGB stars",
         help: "A narrowband nebula, with stars in their true colors from red, green and blue.",
         parts: &[PartKind::Nebula, PartKind::ColorStars],
         steps: RecipeSteps::Kept,
+        palette: None,
     },
     Recipe {
         name: "Narrowband with its own stars",
         help: "A narrowband nebula. Its stars are taken out and put back on top, so you can adjust them separately.",
         parts: &[PartKind::Nebula, PartKind::Stars],
         steps: RecipeSteps::Kept,
+        palette: None,
+    },
+    Recipe {
+        name: "Narrowband with sulfur in gold",
+        help: "Hydrogen in red and oxygen in teal, with sulfur added on top in gold where it is bright. No green appears, so there is none to remove.",
+        parts: &[PartKind::Nebula],
+        steps: RecipeSteps::Kept,
+        palette: Some(GOLD_PALETTE),
+    },
+    Recipe {
+        name: "Narrowband with sulfur in gold and RGB stars",
+        help: "Hydrogen in red, oxygen in teal and sulfur in gold where it is bright, with stars in their true colors from red, green and blue.",
+        parts: &[PartKind::Nebula, PartKind::ColorStars],
+        steps: RecipeSteps::Kept,
+        palette: Some(GOLD_PALETTE),
     },
     Recipe {
         name: "RGB",
         help: "A color picture from red, green and blue.",
         parts: &[PartKind::Color],
         steps: RecipeSteps::Kept,
+        palette: None,
     },
     Recipe {
         name: "RGB with RGB stars",
         help: "A color picture with its stars on their own layers, so you can stretch the stars and the rest separately.",
         parts: &[PartKind::Color, PartKind::ColorStars],
         steps: RecipeSteps::Kept,
+        palette: None,
     },
     Recipe {
         name: "LRGB",
         help: "A color picture that takes its brightness and detail from luminance.",
         parts: &[PartKind::Color, PartKind::Luminance],
         steps: RecipeSteps::Kept,
+        palette: None,
     },
     Recipe {
         name: "LRGB with a Masked stretch",
         help: "LRGB that keeps the most star color. Bright stars and cores are held below white, so they keep color and detail. A Curves layer adds contrast.",
         parts: &[PartKind::Color, PartKind::Luminance],
         steps: RecipeSteps::MaskedWithCurves,
+        palette: None,
     },
     Recipe {
         name: "RGB with emission lines",
         help: "A color picture with narrowband added on top, each filter in its own color.",
         parts: &[PartKind::Color, PartKind::Lines],
         steps: RecipeSteps::Kept,
+        palette: None,
     },
     Recipe {
         name: "LRGB with emission lines",
         help: "LRGB with narrowband added on top, each filter in its own color.",
         parts: &[PartKind::Color, PartKind::Lines, PartKind::Luminance],
         steps: RecipeSteps::Kept,
+        palette: None,
     },
 ];
 
@@ -222,12 +252,30 @@ pub const COMET_RECIPE: Recipe = Recipe {
     help: "The comet from the stacks that follow it, with sharp stars on top from the stacks that follow the stars.",
     parts: &[PartKind::Comet, PartKind::ColorStars],
     steps: RecipeSteps::Kept,
+    palette: None,
 };
 
 impl Recipe {
     /// Whether the document's inputs can fill every part.
     pub fn fits(&self, inputs: &[String]) -> bool {
-        self.parts.iter().all(|part| part.fits(inputs))
+        self.parts.iter().all(|part| part.fits(inputs)) && self.palette_fits(inputs)
+    }
+
+    /// The palette the recipe names for its Nebula part, if it names one.
+    pub fn named_palette(&self) -> Option<&'static Palette> {
+        let name = self.palette?;
+        PALETTES.iter().find(|palette| palette.name == name)
+    }
+
+    /// Whether the inputs fill the palette the recipe names. A recipe that
+    /// names none takes whichever palette the inputs fill.
+    fn palette_fits(&self, inputs: &[String]) -> bool {
+        self.named_palette().is_none_or(|palette| {
+            palette
+                .slots()
+                .iter()
+                .all(|slot| inputs.iter().any(|input| input == slot))
+        })
     }
 
     /// What choosing the recipe changes besides the layers, as a sentence
@@ -266,7 +314,9 @@ pub fn starting_recipe(inputs: &[String]) -> Option<&'static Recipe> {
     (has_color && has_lines).then(|| {
         RECIPES
             .iter()
-            .find(|recipe| recipe.parts == [PartKind::Nebula, PartKind::ColorStars])
+            .find(|recipe| {
+                recipe.palette.is_none() && recipe.parts == [PartKind::Nebula, PartKind::ColorStars]
+            })
             .expect("the recipe of a narrowband nebula with RGB stars is in the table")
     })
 }
@@ -311,10 +361,11 @@ impl Document {
 
     /// Whether `inputs`, this document's, can fill every part of `recipe`.
     pub fn recipe_fits(&self, recipe: &Recipe, inputs: &[String]) -> bool {
-        recipe
-            .parts
-            .iter()
-            .all(|kind| self.part_fits(*kind, inputs))
+        recipe.palette_fits(inputs)
+            && recipe
+                .parts
+                .iter()
+                .all(|kind| self.part_fits(*kind, inputs))
     }
 
     /// The recipes this document's `inputs` can fill, as [`recipes_for`]
@@ -475,12 +526,26 @@ impl Document {
     /// person sets its opacity or blend to mix it with what is beneath;
     /// Stars and Emission lines are screened, and Luminance sets lightness.
     pub fn add_part(&mut self, kind: PartKind, inputs: &[String]) -> Option<Uuid> {
+        self.add_part_with(kind, inputs, None)
+    }
+
+    /// [`Document::add_part`], with the palette a Nebula part starts with:
+    /// `None` is the palette that uses the most of the narrowband inputs.
+    fn add_part_with(
+        &mut self,
+        kind: PartKind,
+        inputs: &[String],
+        palette: Option<&'static Palette>,
+    ) -> Option<Uuid> {
         if !self.part_fits(kind, inputs) {
             return None;
         }
         let group = match kind {
             PartKind::Nebula => {
-                let palette = default_palette(&narrowband(inputs))?;
+                let palette = match palette {
+                    Some(palette) => palette,
+                    None => default_palette(&narrowband(inputs))?,
+                };
                 let group = self.add_group(kind.label(), BlendMode::Normal);
                 self.apply_palette_in(Some(group), palette, &BTreeMap::new());
                 group
@@ -647,7 +712,7 @@ impl Document {
         let kept = self.layers().len();
         let mut made = 0;
         for kind in &parts {
-            let Some(group) = self.add_part(*kind, inputs) else {
+            let Some(group) = self.add_part_with(*kind, inputs, recipe.named_palette()) else {
                 continue;
             };
             // The part goes beneath the adjustment layers that stayed.

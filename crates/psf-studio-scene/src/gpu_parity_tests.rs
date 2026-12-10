@@ -196,6 +196,7 @@ fn adjustments() -> Vec<(&'static str, &'static str, Value)> {
         ("Exposure", "Exposure", json!({ "amount": 0.5 })),
         ("Curves", "Curves", json!({ "amount": 0.5 })),
         ("Saturation", "Saturation", json!({ "amount": 1.4 })),
+        ("Black point", "Black point", json!({ "amount": 0.3 })),
         (
             "Green reduction",
             "Green reduction",

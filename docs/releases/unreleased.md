@@ -133,3 +133,21 @@
   **Cancel**. The **Recipe** menu above the layers and a Studio picture
   on the web ask the same way. See
   [Choose a recipe](../../studio/README.md#choose-a-recipe).
+- PSF Studio has two new recipes for a picture with Ha, OIII and SII:
+  **Narrowband with sulfur in gold** and **Narrowband with sulfur in gold
+  and RGB stars**. Hydrogen is red, oxygen is teal, and sulfur is added in
+  gold where it is bright, so the picture has no green to remove. The
+  same layers are the new palettes **HOO, SII in gold** and **SOO, Ha in
+  gold**. See
+  [Add sulfur in gold to a narrowband picture](../../studio/README.md#add-sulfur-in-gold-to-a-narrowband-picture).
+- PSF Studio has a new step, **Black point**, for one layer or for the
+  picture. It makes the dark parts black, so a layer adds only its bright
+  parts. See
+  [Set a layer's black point](../../studio/README.md#set-a-layers-black-point).
+- A layer's **Blend** menu in PSF Studio has two new blends, **soft
+  light** and **overlay**, which add contrast from the layer. See
+  [Add contrast with the soft light and overlay blends](../../studio/README.md#add-contrast-with-the-soft-light-and-overlay-blends).
+- Under the histogram of a color picture, PSF Studio shows **Bright**: the
+  share of pixels with a channel above 0.8 and none at white. A pixel that
+  bright has little room left for color, so a large share means the
+  colored parts are stretched too bright.

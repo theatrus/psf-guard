@@ -72,6 +72,8 @@ pub enum Adjustment {
     Saturation,
     /// Green down toward the brighter of red and blue, from 0 to 1.
     GreenReduction,
+    /// The black point raised to the amount, from 0 to under 1.
+    BlackPoint,
 }
 
 /// One entry of a scene's layers: a band, stretched, colored and blended,
@@ -232,6 +234,7 @@ pub fn picture(parts: &SceneParts, stretches: &[Transfer]) -> Picture {
                     Adjustment::GreenReduction => {
                         SeizaAdjustment::GreenReduction(amount.clamp(0.0, 1.0))
                     }
+                    Adjustment::BlackPoint => SeizaAdjustment::BlackPoint(amount.clamp(0.0, 0.9)),
                 }),
                 (Mark::Layer, None) => {
                     let transfer = stretch(row);

@@ -7677,6 +7677,340 @@ report (`PostStackReport::rejection_map` and `support_map`).
   extraction has.
 - Whether PSF Guard keeps rejection maps.
 
+## A third line added as light, blends that add contrast, and a luminance from the lines (2026-12-09, proposed)
+
+This section covers narrowband pictures and a few finishing steps that
+[Masked stretch, star removal after a stretch, and measured starting values](#masked-stretch-star-removal-after-a-stretch-and-measured-starting-values-2026-12-09-proposed)
+leaves out. Each part says whether it is built.
+
+Three rules of practice run through it:
+
+- **Two lines make a picture with no green in it.** Hydrogen as red and
+  oxygen as teal (HOO) need no green reduction. A third line is then
+  added as colored light, only where the third line is bright.
+- **Color needs room under white.** A pixel above about 0.8 has little
+  room left for a hue, whatever the palette. Parts that carry color are
+  stretched to stay below it, and brightness comes from a luminance.
+- **A layer that is screened on adds light.** Screening a bright layer
+  onto a bright picture washes both out, so each part is stretched
+  darker than it would be on its own.
+
+### A third line added as light
+
+**Built**, as the palettes **HOO, SII in gold** and **SOO, Ha in gold**
+and the recipes **Narrowband with sulfur in gold** and **Narrowband with
+sulfur in gold and RGB stars**.
+
+The palette has three layers, bottom first:
+
+| Layer | Hue | Blend | Its own steps |
+|---|---|---|---|
+| Ha | red (0°) | Add | none |
+| OIII | teal (180°) | Add | none |
+| SII | gold (47°), saturation 0.8 | Screen | **Black point** at 0.25 |
+
+- The Black point is above where a stretch puts the sky (0.15). The
+  sulfur's sky and its faintest signal are left out, so the layer adds no
+  color to the picture's sky and the hydrogen stays red where the sulfur
+  is weak.
+- The saturation is under 1 because a fully saturated layer clips one
+  channel at the layer's brightest parts.
+- Gold is a start. The layer's hue is the person's to change, and orange
+  suits a picture whose base is already strongly red.
+- **SOO, Ha in gold** is the same with sulfur as the red and hydrogen as
+  the light. It suits a field where hydrogen is everywhere and the
+  sulfur shows the structure worth marking in red, such as ionization
+  fronts.
+
+A person tunes the result with three controls of the top layer: its
+**Black point** (how bright the line must be to show), an **Exposure**
+step of its own (how bright it is where it shows), and its opacity.
+
+**Soft light** is not a replacement for Screen here. It darkens the
+picture wherever the layer is darker than mid gray, and a layer with a
+Black point is black over the whole sky: on real stacks the sky fell
+from 0.15 to 0.02. Soft light suits a layer limited to the bright area
+by a mask, where it adds contrast that Screen takes away.
+
+Tried on one real set of three lines, 9574 by 6386 pixels:
+
+| Black point | Stretch of each line | What the sulfur layer does |
+|---|---|---|
+| 0.25 | Layered (the start) | Gold on the rim of the bright area; the sky keeps its level |
+| 0.25 | Masked | A thin gold rim; the sky keeps its level |
+| 0.20 | Masked | A clear gold rim and gold filaments; the sky's red rises by 0.004 |
+| 0.15 | Masked | Gold over the whole bright area and into the sky |
+
+- 0.25 stays the start: it holds with the stretch a new picture starts
+  with. The measured start in
+  [Starting values measured from the lines](#starting-values-measured-from-the-lines)
+  replaces it.
+- Screening adds light. With the Layered stretches a picture starts
+  with, 18.5% of the bright area was above 0.8, against 6.8% for the same
+  picture as SHO. With a Masked stretch of each line it was 1.7%. See
+  [Keep color below 0.8](#keep-color-below-08).
+
+The palette's Black point belongs to the palette. Choosing a palette
+that gives the layer none removes it, and the same palette chosen again
+keeps the value a person set. A Black point a person added to a layer
+of another palette stays (`gives_black_point` in `palette.rs`).
+
+#### How it differs from Foraxx
+
+Both make gold and teal with no green to reduce.
+
+- **SHO, Foraxx** changes which line feeds a channel, by masks made from
+  the lines. Red is SII only where OIII is strong and Ha elsewhere, and
+  gold appears where Ha and OIII overlap. The picture has two tones.
+- **HOO, SII in gold** leaves the two-line picture as it is and adds
+  light. Gold appears where the sulfur itself is bright, hydrogen alone
+  stays red, and the picture has three colors.
+- A weak, noisy third line suits the added light better: only its bright
+  parts are added. Foraxx puts the sulfur's noise into red wherever OIII
+  is strong.
+
+#### Deepen the color of a bright center
+
+Not built as a step; it can be done by hand today.
+
+Multiplying a picture by itself darkens it and deepens its color, most
+where it is bright. Limited to a bright center by a mask, it gives the
+center the dense color the fainter outskirts already have. In Studio
+that is a duplicate of the part with the **multiply** blend and a
+painted or range mask. A step that does it with one Amount and a range
+mask is a small addition if the duplicate proves awkward.
+
+### Blends that add contrast: Soft light and Overlay
+
+**Built** in `seiza-compose` (`Blend::SoftLight`, `Blend::Overlay`), on
+the CPU and the GPU, and in Studio's blend menus.
+
+- **Soft light** brightens the picture where the layer is brighter than
+  mid gray and darkens it where the layer is darker, by a gentle curve
+  (the W3C compositing formula).
+- **Overlay** multiplies where the picture beneath is darker than mid
+  gray and screens where it is brighter.
+- A mid-gray layer changes nothing under either.
+- Both shape the values up to SDR white and keep what is above it, as
+  each formula keeps 1. A picture with HDR headroom keeps its
+  highlights.
+
+A file writes the first as `soft-light`. A menu shows **soft light**,
+and a command takes either (`BlendMode::label`).
+
+### Black point
+
+**Built**, as an adjustment with one Amount (`Adjustment::BlackPoint` in
+`seiza-compose`, **Black point** in Studio, under **Tone**).
+
+A value at or beneath the Amount becomes black, and the values between
+it and SDR white spread over the whole range. What is above SDR white
+is kept. The Amount runs from 0 to 0.9.
+
+- On one layer, it leaves only the layer's bright parts in the picture.
+  This is what a layer added as light needs.
+- On the picture, it darkens the sky and adds contrast.
+
+A layer's midtones and white point need no new step: **Exposure** and
+**Curves** on the layer set them.
+
+### Keep color below 0.8
+
+Built: the **Masked** stretch holds bright areas below white, and the
+histogram of a color picture reports the share of bright pixels.
+
+- A stretch in two passes does this on a bright nebula: a plain curve
+  up to a safe value, then a Masked stretch for the rest. In Studio that
+  is two Stretch steps of one input.
+- Under the histogram, beside the shares clipped to black and to white,
+  Studio shows **Bright**: the share of pixels with a channel above 0.8
+  and none above SDR white or clipped (`Histogram::bright`). It is of
+  the place the histogram reads, so of one layer when one is selected.
+  It is a number to read, not a limit: stars and small cores are always
+  among those pixels.
+- **To build:** the same share for the color layers alone when a
+  luminance layer is above them, and a mark on the canvas as the
+  Clipping view marks white and black.
+- A recipe whose color and brightness are separate parts starts its
+  color parts so their 99.5th percentile is under 0.8.
+
+### A luminance made from the lines
+
+Proposed.
+
+A narrowband picture has no luminance stack. One made from its lines
+carries the brightness, so the color parts can stay dark and be
+smoothed more than the detail would allow.
+
+- The luminance is a weighted sum of the lines while they are linear:
+  0.45 Ha + 0.45 OIII + 0.1 SII is a start. A line too noisy to help is
+  left out.
+- **Each line's sky level is subtracted first.** A bright sky in one
+  line, added to the sum, lowers the contrast of every faint feature of
+  the others.
+- The luminance is stretched on its own, brighter than the color, with a
+  Masked stretch or with Multiscale HDR on its bright center.
+- It goes on with the **luminance** blend at an opacity under 1.
+  Raising the color part's Black point at the same time brings back the
+  saturation the brighter picture loses.
+
+In Studio the luminance is an input of its own, made when the store is
+prepared as the stars and line inputs are (`ha+oiii+sii@sum`, shown as
+"Lines"), so it has its own Stretch steps. The recipe **Narrowband with
+a luminance from its lines** is the Nebula part under a Luminance part
+that shows it.
+
+When a line has a luminance of its own this way, deconvolution runs on
+the luminance, and the color lines need none.
+
+### A high pass under Overlay, and a glow
+
+Proposed. Both need a blurred copy of the picture so far.
+
+- **High pass:** the picture less its blurred copy, around mid gray,
+  blended back with Overlay or Soft light. With a small radius it
+  sharpens the finest detail; with a large one it adds local contrast.
+  A range mask keeps it off the sky.
+- **Glow:** the blurred copy, above a black point, screened back on. In
+  a field crowded with stars, a large radius blurs the faint stars away
+  and keeps a halo for each bright one, so the bright stars stand out
+  from the rest. On a starless nebula a little of it softens harsh
+  detail. It belongs on the starless layers: on stars it draws halos
+  everywhere.
+
+What Seiza has for them today:
+
+- **Unsharp mask** reads a Gaussian of up to 8 pixels. That covers a
+  high pass for the finest detail and nothing wider.
+- **Tone's Texture and Clarity** raise contrast against the mean of a
+  square window, at a fine and a wide scale. They are a high pass under
+  a contrast blend in all but name, with the window sizes fixed.
+- **Multiscale HDR** reads the means of a wide and a fine window too.
+
+So a High pass step is worth building only if Texture and Clarity prove
+too coarse a choice of scale; the first thing to try is a **Scale**
+setting on them. Glow is new: a step with a Radius, a Black point and an
+Amount, which reads a wide window as Clarity does. Its Radius runs to
+hundreds of pixels, so it cannot use the Unsharp mask's Gaussian.
+
+### A narrowband core in a broadband picture
+
+Proposed.
+
+A long broadband exposure of a very bright nebula has no detail left in
+its core. Narrowband frames of the same field, which pass far less
+light, still have it.
+
+- The narrowband part is HOO with hues chosen to match the broadband
+  colors of the same gas: hydrogen toward red and pink, oxygen toward
+  blue-green. A third line may be added as light.
+- It shows only in the core, through a mask of where the broadband
+  picture is near white, smoothed widely so no edge shows.
+- Studio already measures where an input is saturated, for continuum
+  subtraction. The same measurement, widened and smoothed, starts the
+  mask. A person paints the rest.
+
+The recipe **Broadband with a narrowband core** is the Color part, a
+Nebula part above it behind that mask, and the RGB stars on top.
+
+### Linear fit: which line is the reference
+
+Proposed. The Linear fit step exists and fits to the group's middle
+input.
+
+- Fitting the lines to one reference while they are linear makes a
+  linked stretch of the combined picture keep its balance, so brightness
+  can be set without changing color.
+- The reference is a choice: the strongest line by default, which is
+  usually Ha, and OIII when it is the stronger.
+- The fit is measured on starless samples that are not saturated. In a
+  flow that removes stars from each input, the fit runs after that
+  removal.
+- A fit is a start for the balance and adds no signal. A weak line
+  brought up to the reference brings its noise up with it.
+
+The fit is PSF Guard's own (`crate::linear_fit`) and moves to Seiza
+with these two changes.
+
+### Stars colored from the lines
+
+Proposed, for a narrowband picture with no red, green and blue.
+
+The stars removed from Ha and OIII make a color picture of the stars:
+red from Ha, blue from OIII, and green from 0.3 Ha + 0.7 OIII. Such
+stars vary in color from one to the next, where the stars of an HOO
+picture are all one pink. A little green reduction and a saturation
+step follow.
+
+In Studio this is a palette for a Stars part, **Stars from Ha and
+OIII**, over the stars of the two inputs.
+
+### Order of steps
+
+These hold for the recipes above and for a person arranging steps by
+hand. Studio's default order already follows the first three.
+
+1. **While linear:** remove stars from each line, fit the lines to the
+   reference, then deconvolve, then reduce noise.
+2. **Deconvolve a line only where it has the signal for it.** A line
+   too faint to sharpen gets noise reduction alone.
+3. **Reduce noise by each line's own noise.** The weakest line takes the
+   most.
+4. **Green reduction comes after the stretch and after noise
+   reduction.** On linear data, or on noisy data, it changes the color
+   balance of the noise and not only the excess green.
+5. **A stretch takes saturation away.** A small Saturation step follows
+   each further stretch of a color part.
+6. **Noise reduction comes before local contrast.** Multiscale HDR, a
+   high pass and Tone's Clarity all raise the noise they find.
+7. **Stars from another file must match the picture's orientation.** A
+   star layer turned 180° against a starless picture is easy to make and
+   hard to see in a crowded field. Studio compares the two plate solves
+   when it has them, and says so when they differ.
+
+### Starting values measured from the lines
+
+Proposed. Each is a value Studio can set when a recipe is chosen, and a
+person can change.
+
+| What | Measured from | Start |
+|---|---|---|
+| Which two lines are the base and which is the light | each line's signal above its sky, and how much of the third line's structure the other two lack | Ha and OIII as the base, unless SII has stronger structure than Ha |
+| The reference of the Linear fit | each line's signal above its sky | the strongest line |
+| The Black point of the line added as light | that line's sky level and noise after its stretch | the sky level plus three times the noise |
+| Noise reduction of each line | each line's noise | more for a noisier line |
+| Whether a line is deconvolved | the line's signal over its noise | off under a floor to be found on real stacks |
+| The weights of the luminance from the lines | each line's signal over its noise | a line leaves the sum when it would lower the sum's signal over noise |
+
+### Order to build these
+
+1. Soft light, Overlay and Black point, in Seiza and Studio. Built.
+2. The palettes and recipes that add a third line as light. Built.
+3. The luminance from the lines, as an input of its own and a recipe.
+4. Glow, in Seiza and Studio, and a Scale for Texture and Clarity if a
+   high pass at another scale is wanted.
+5. The reference of the Linear fit, and the fit in Seiza.
+6. Stars colored from the lines.
+7. The narrowband core in a broadband picture.
+8. The orientation check, and the measured starting values, one row at
+   a time, each tried on real stacks. The share above 0.8 is built.
+
+### Questions still open
+
+- Whether the Black point of a line added as light should follow the
+  line's measured sky from the start, or stay at 0.25 until a person
+  asks.
+- Whether the recipes that add a line as light should also change each
+  line's stretch to Masked, as **LRGB with a Masked stretch** does for
+  its inputs. The measurements favor it, and it replaces stretches a
+  person may have set.
+- Whether deepening a bright center by multiplying needs a step of its
+  own.
+- Whether the luminance from the lines should be made after each line's
+  background extraction and noise reduction, or from the stacks as they
+  are.
+- Whether Glow belongs with the picture steps or with a Stars part.
+
 ## Status and gaps (2026-12-06)
 
 Every item of the 2026-11-27 list is built. This list replaces it as the

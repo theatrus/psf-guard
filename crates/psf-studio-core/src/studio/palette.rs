@@ -7,7 +7,10 @@
 //! saturation, not only to pure red, green or blue.
 
 use super::InputName;
-use super::{BlendMode, Document, LayerRecord, LayerSource, MaskRecord, PaletteUse, SharedMask};
+use super::{
+    BlendMode, Document, LayerRecord, LayerSource, MaskRecord, PaletteUse, SharedMask, StepKind,
+    StepRecord,
+};
 use std::collections::BTreeMap;
 
 /// One layer a palette makes.
@@ -25,6 +28,10 @@ pub struct PaletteLayer {
     /// Where the layer shows, when that follows the inputs' signal. `None`
     /// is everywhere.
     pub mask: Option<PaletteMask>,
+    /// The black point the layer starts with, as a Black point step of its
+    /// own: the layer's values at or beneath it are left out of the
+    /// picture. 0 is none.
+    pub black: f32,
 }
 
 /// A palette layer's mask: the shared mask of these slots, computed at each
@@ -53,8 +60,30 @@ const fn tint(channel: &'static str, hue: f32, saturation: f32) -> PaletteLayer 
         saturation,
         blend: BlendMode::Add,
         mask: None,
+        black: 0.0,
     }
 }
+
+/// A line added as light over the layers beneath it: screened in this hue,
+/// and only where it is brighter than `black`. The layers beneath keep
+/// their colors where the line is faint.
+const fn light(channel: &'static str, hue: f32, saturation: f32, black: f32) -> PaletteLayer {
+    PaletteLayer {
+        channel,
+        hue,
+        saturation,
+        blend: BlendMode::Screen,
+        mask: None,
+        black,
+    }
+}
+
+/// The hue, saturation and black point a third line added as light starts
+/// with. Gold sits between the red and the teal of the two lines beneath
+/// it. A saturation under 1 keeps the line's brightest parts below a
+/// clipped color. The black point is above where a stretch puts the sky
+/// (0.15), so the line's sky adds no color to the picture's.
+const ADDED_LINE: (f32, f32, f32) = (47.0, 0.8, 0.25);
 
 /// A tint that shows where the product of `inputs` is strong, or where it
 /// is weak when `inverted`.
@@ -70,6 +99,7 @@ const fn where_strong(
         saturation: 1.0,
         blend: BlendMode::Add,
         mask: Some(PaletteMask { inputs, inverted }),
+        black: 0.0,
     }
 }
 
@@ -79,11 +109,12 @@ const LUMINANCE: PaletteLayer = PaletteLayer {
     saturation: 0.0,
     blend: BlendMode::Luminance,
     mask: None,
+    black: 0.0,
 };
 
 /// The palettes Studio offers. A document is offered those whose inputs it
 /// has.
-pub const PALETTES: [Palette; 15] = [
+pub const PALETTES: [Palette; 17] = [
     Palette {
         name: "RGB",
         layers: &[
@@ -202,6 +233,28 @@ pub const PALETTES: [Palette; 15] = [
             where_strong("ha", 120.0, &["ha", "oiii"], false),
             where_strong("oiii", 120.0, &["ha", "oiii"], true),
             tint("oiii", 240.0, 1.0),
+        ],
+    },
+    // Two lines as a red and teal picture, and the third added over it as
+    // gold light where the third is bright. Unlike Foraxx, the gold follows
+    // the third line itself, and the two lines beneath keep their colors
+    // everywhere else. No layer is green, so no green is left to reduce.
+    Palette {
+        name: "HOO, SII in gold",
+        layers: &[
+            tint("ha", 0.0, 1.0),
+            tint("oiii", 180.0, 1.0),
+            light("sii", ADDED_LINE.0, ADDED_LINE.1, ADDED_LINE.2),
+        ],
+    },
+    // The same with sulfur as the red: for a field where hydrogen is
+    // everywhere and the sulfur has the structure worth showing in red.
+    Palette {
+        name: "SOO, Ha in gold",
+        layers: &[
+            tint("sii", 0.0, 1.0),
+            tint("oiii", 180.0, 1.0),
+            light("ha", ADDED_LINE.0, ADDED_LINE.1, ADDED_LINE.2),
         ],
     },
 ];
@@ -609,6 +662,11 @@ impl Document {
         let remade = self
             .palette_in(part)
             .is_some_and(|used| used.name == palette.name);
+        // The palette these layers were made from, when it is another one.
+        let before: Option<&'static Palette> = self
+            .palette_in(part)
+            .filter(|_| !remade)
+            .and_then(|used| PALETTES.iter().find(|known| known.name == used.name));
         let mut replaced: Vec<LayerRecord> =
             self.palette_layers(part).into_iter().cloned().collect();
         // Where each replaced layer is in the stack, so a layer the palette
@@ -707,6 +765,19 @@ impl Document {
                     layer.steps = old.steps;
                     layer.clipped = old.clipped;
                     layer.mask = old.mask;
+                    // A black point the palette before this one gave the
+                    // layer's slot belongs to that palette.
+                    if before.is_some_and(|before| gives_black_point(before, old.slot.as_deref())) {
+                        layer.steps.retain(|step| step.kind.name() != BLACK_POINT);
+                    }
+                }
+                if entry.black > 0.0
+                    && !layer
+                        .steps
+                        .iter()
+                        .any(|step| step.kind.name() == BLACK_POINT)
+                {
+                    layer.steps.push(black_point_step(entry.black));
                 }
             }
             // A painted mask, or a shared mask a person chose, is the
@@ -876,6 +947,27 @@ pub(super) fn reverse_additive_runs(layers: &mut [LayerRecord]) {
         layers[start..end].reverse();
         start = end;
     }
+}
+
+const BLACK_POINT: &str = super::step_operations::BLACK_POINT;
+
+/// Whether `palette` gives the layer of `slot` a black point.
+fn gives_black_point(palette: &Palette, slot: Option<&str>) -> bool {
+    palette
+        .layers
+        .iter()
+        .any(|layer| Some(layer.channel) == slot && layer.black > 0.0)
+}
+
+/// A Black point step at `black`, for one layer.
+fn black_point_step(black: f32) -> StepRecord {
+    let mut settings = super::starting_settings(BLACK_POINT);
+    settings[super::AMOUNT] = serde_json::json!((f64::from(black) * 1e4).round() / 1e4);
+    StepRecord::new(StepKind::Operation {
+        operation: BLACK_POINT.to_string(),
+        accepts: crate::image_steps::Accepts::Display,
+        settings,
+    })
 }
 
 pub fn balance_colors(layers: &mut [LayerRecord]) {

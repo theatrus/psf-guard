@@ -11,6 +11,12 @@ pub const FINE_BINS: usize = BINS * 4;
 /// from 0, to black.
 pub const CLIPPED: f32 = 1.0 / 1024.0;
 
+/// A pixel with a channel above this, and none at white, is counted as
+/// bright ([`Histogram::bright`]). Above about 0.8 a pixel has little room
+/// left for color: every channel is close to the others once one is near
+/// white.
+pub const BRIGHT: f32 = 0.8;
+
 /// How a pixel is clipped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Clipping {
@@ -63,6 +69,9 @@ pub struct Histogram {
     /// The share of pixels with a channel above SDR white: an HDR
     /// picture's highlights, below its peak.
     pub above: f32,
+    /// The share of pixels with a channel above [`BRIGHT`] and none above
+    /// SDR white or clipped: where color starts to fade toward white.
+    pub bright: f32,
 }
 
 impl Histogram {
@@ -74,6 +83,7 @@ impl Histogram {
         let peak = peak.max(1.0);
         let mut fine = Box::new([[0_u32; FINE_BINS]; 4]);
         let (mut pixels, mut white, mut black, mut above) = (0_u32, 0_u32, 0_u32, 0_u32);
+        let mut bright = 0_u32;
         let mut sum = 0.0_f64;
         // The bins cover 0 to the picture's peak.
         let range = peak;
@@ -98,6 +108,7 @@ impl Histogram {
                 Some(Clipping::White) => white += 1,
                 Some(Clipping::Black) => black += 1,
                 None if pixel.iter().any(|value| *value > 1.0) => above += 1,
+                None if pixel.iter().any(|value| *value > BRIGHT) => bright += 1,
                 None => {}
             }
         }
@@ -121,6 +132,7 @@ impl Histogram {
             gray: false,
             smoothed: false,
             above: share(above),
+            bright: share(bright),
         }
     }
 
@@ -418,5 +430,23 @@ mod tests {
         assert_eq!((sdr.white, sdr.above), (0.75, 0.0));
         let hdr = Histogram::of(&rgb, 1, 4.0);
         assert_eq!((hdr.white, hdr.above), (0.25, 0.25));
+    }
+
+    #[test]
+    fn a_pixel_with_a_channel_above_0_8_and_none_at_white_is_bright() {
+        // Sky; a colored pixel with one channel above 0.8; a pixel at
+        // white; a pixel just under 0.8.
+        let rgb = [
+            0.15, 0.15, 0.15, 0.85, 0.4, 0.2, 1.0, 0.9, 0.9, 0.79, 0.79, 0.79,
+        ];
+        let sdr = Histogram::of(&rgb, 1, 1.0);
+        assert_eq!((sdr.bright, sdr.white), (0.25, 0.25));
+        // In an HDR picture SDR white is not clipped, and counts as
+        // bright; what is above it is counted apart.
+        let rgb = [
+            0.15, 0.15, 0.15, 1.0, 0.9, 0.9, 2.0, 0.9, 0.9, 4.0, 4.0, 4.0,
+        ];
+        let hdr = Histogram::of(&rgb, 1, 4.0);
+        assert_eq!((hdr.bright, hdr.above, hdr.white), (0.25, 0.25, 0.25));
     }
 }

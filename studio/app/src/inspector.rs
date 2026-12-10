@@ -1773,6 +1773,8 @@ impl Studio {
         };
         let (black, white) = (histogram.black * 100.0, histogram.white * 100.0);
         let above = histogram.above * 100.0;
+        // Of a color picture alone: a gray one has no color to lose.
+        let bright = (!histogram.gray).then_some(histogram.bright * 100.0);
         let empty = histogram.masked && histogram.pixels == 0;
         let log = self.histogram_log;
         let chart = gpui::canvas(
@@ -1861,8 +1863,11 @@ impl Studio {
             } else {
                 format!("Clipped: {black:.2}% to black, {white:.2}% to white")
             }))
+            .children(bright.map(|bright| {
+                Self::note(format!("Bright: {bright:.2}% above 0.8, below white"))
+            }))
             .children(Self::help(
-                "A logarithmic scale draws each bar by the logarithm of its count, so the few bright pixels of a mostly dark picture show beside the sky. Hold the pointer over the chart for a larger one.",
+                "A logarithmic scale draws each bar by the logarithm of its count, so the few bright pixels of a mostly dark picture show beside the sky. Hold the pointer over the chart for a larger one. Bright is the share of pixels with a channel above 0.8: there a pixel has little room left for color. Stars are always among them. When a large area is, stretch the colored parts less.",
             ))
     }
 

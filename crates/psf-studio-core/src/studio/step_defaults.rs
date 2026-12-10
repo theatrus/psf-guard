@@ -60,6 +60,10 @@ pub mod step_operations {
     pub const EXPOSURE: &str = "Exposure";
     pub const CURVES: &str = "Curves";
     pub const SATURATION: &str = "Saturation";
+    /// A raised black point: a value at or beneath the amount becomes
+    /// black, and the values above it spread over the whole range. On one
+    /// layer it leaves only the layer's bright parts in the picture.
+    pub const BLACK_POINT: &str = "Black point";
 }
 use step_operations as own;
 
@@ -115,7 +119,7 @@ pub struct Operation {
 /// operation is added to. Its controls ([`super::step_controls`]) and its
 /// starting settings ([`starting_settings`]) are asked by its name, and a
 /// test fails when either has no answer for a listed operation.
-pub const STEP_OPERATIONS: [Operation; 31] = [
+pub const STEP_OPERATIONS: [Operation; 32] = [
     Operation {
         name: own::TONE,
         source: Source::Seiza,
@@ -183,6 +187,11 @@ pub const STEP_OPERATIONS: [Operation; 31] = [
     },
     Operation {
         name: op::GREEN_REDUCTION,
+        source: Source::Table,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
+        name: own::BLACK_POINT,
         source: Source::Table,
         drawing: Drawing::Drawn,
     },
@@ -279,7 +288,8 @@ pub const STEP_OPERATIONS: [Operation; 31] = [
 /// these amounts as an argument and has no default for it: the canvas's
 /// adjustments are PSF Studio's own, and the Star stretch's 5 is the
 /// amount PSF Guard's RGB stars use.
-const STARTING_AMOUNTS: [(&str, f64); 5] = [
+const STARTING_AMOUNTS: [(&str, f64); 6] = [
+    (own::BLACK_POINT, 0.1),
     (own::EXPOSURE, 0.5),
     (own::CURVES, 0.5),
     (own::SATURATION, 1.4),

@@ -124,6 +124,7 @@ fn document_with(operation: &str) -> (Document, Uuid, Inputs) {
         own::EXPOSURE => on_picture(&mut document, json!({ "amount": 1.0 })),
         own::CURVES => on_picture(&mut document, json!({ "amount": 0.9 })),
         own::SATURATION => on_picture(&mut document, json!({ "amount": 2.0 })),
+        own::BLACK_POINT => on_picture(&mut document, json!({ "amount": 0.3 })),
         op::GREEN_REDUCTION => {
             document = bare(crate::render_tests::document(&COLOR));
             crate::render_tests::stretch_inputs_with(&mut document, "asinh");
@@ -560,6 +561,21 @@ fn everything(folder: &Path) -> (Document, PathBuf, PathBuf) {
     document.layer_mut(again).unwrap().opacity = 0.6;
     let darker = document.add_layer_showing("oiii", None, 200.0, 0.5, BlendMode::Darken);
     document.layer_mut(darker).unwrap().opacity = 0.5;
+    // The two blends that add contrast from a layer, the second above a
+    // black point of its own.
+    let soft = document.add_layer_showing("ha", None, 40.0, 0.6, BlendMode::SoftLight);
+    document.layer_mut(soft).unwrap().opacity = 0.7;
+    let over = document.add_layer_showing("oiii", None, 47.0, 0.8, BlendMode::Overlay);
+    document.layer_mut(over).unwrap().opacity = 0.6;
+    document
+        .insert_layer_step(
+            over,
+            picture_step(
+                own::BLACK_POINT,
+                settings_with(own::BLACK_POINT, json!({ "amount": 0.2 })),
+            ),
+        )
+        .unwrap();
 
     // The picture's steps, in the order they apply.
     let on_picture = |document: &mut Document,
@@ -1060,12 +1076,12 @@ fn every_part_of_the_document_with_everything_changes_the_picture() {
 /// with each new operation. Take the new digest in a change that adds
 /// only that part, after the old digest passed on the same build, so the
 /// change of pixels is the new part's alone. Compress highlights was added
-/// so on 2026-12-02. On 2026-12-10 layers' colors moved from Display P3 to
-/// Rec. 2020, which made every color layer more saturated.
+/// so on 2026-12-02, and the Soft light and Overlay blends with a Black
+/// point on 2026-12-09. On 2026-12-10 layers' colors moved from Display P3 to Rec. 2020, which made every color layer more saturated.
 const PINNED: [(&str, &str, &str); 1] = [(
     "aarch64",
     "macos",
-    "dbc0384ed8f8b4a65ff1d7db2b3a65c0842df4128ec4002c9cb04375ec4913ab",
+    "b01fb2bfb4f0ee97ef6929b76d28cd99a88d13dba6d4fc0c2a9a05a1d33b6f34",
 )];
 
 /// [`crate::SCENE_VERSION`] and `seiza_compose::OUTPUT_VERSION` when
@@ -1076,10 +1092,10 @@ const PINNED_AT: (&str, &str) = ("6", "0.5.0");
 /// nebula's middle and side, and a place under the file layer's mask.
 /// Every computer checks these within [`EVERYTHING_WITHIN`].
 const EVERYTHING_AT: [((usize, usize), [f32; 3]); 4] = [
-    ((20, 20), [0.36123556, 0.45785293, 0.23027608]),
-    ((190, 140), [0.73980165, 0.8139055, 0.6475161]),
-    ((150, 110), [0.4785937, 0.6326547, 0.2536641]),
-    ((300, 60), [0.007956924, 0.100780554, 0.0032681092]),
+    ((20, 20), [0.5734717, 0.5931578, 0.011162711]),
+    ((190, 140), [0.8355428, 0.8360646, 0.4430804]),
+    ((150, 110), [0.83437383, 0.8698667, 0.0075179427]),
+    ((300, 60), [0.1346863, 0.3112973, 0.01096358]),
 ];
 
 /// How far a pixel of [`EVERYTHING_AT`] may be from its value on a

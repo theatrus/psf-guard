@@ -54,6 +54,14 @@
         {
           "label": "luminance",
           "value": "luminance"
+        },
+        {
+          "label": "soft light",
+          "value": "soft-light"
+        },
+        {
+          "label": "overlay",
+          "value": "overlay"
         }
       ],
       "id": "blend",
@@ -109,6 +117,7 @@
   ],
   "picture_steps": [
     "Exposure",
+    "Black point",
     "Curves",
     "Tone curve",
     "Tone and color",
@@ -291,6 +300,22 @@
               "when": "control_is"
             }
           ],
+          "signed": false,
+          "step": 0.01
+        }
+      ]
+    },
+    "Black point": {
+      "controls": [
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "amount",
+          "kind": "slider",
+          "label": "Amount",
+          "max": 0.9,
+          "min": 0.0,
+          "path": "amount",
           "signed": false,
           "step": 0.01
         }

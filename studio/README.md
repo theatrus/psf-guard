@@ -1033,6 +1033,110 @@ Stretch steps stay Masked and the Curves layer stays. To go back, use
 Undo, or choose another kind in each Stretch step and remove the Curves
 layer.
 
+## Add sulfur in gold to a narrowband picture
+
+A picture of hydrogen, oxygen and sulfur can start as two colors with a
+third added on top. Hydrogen is red and oxygen is teal. Sulfur is added
+in gold, only where the sulfur is bright. The picture has no green in
+it, so it needs no Green reduction.
+
+Choose the **Narrowband with sulfur in gold** recipe; see
+[Choose a recipe](#choose-a-recipe). The picture needs Ha, OIII and SII
+inputs. **Narrowband with sulfur in gold and RGB stars** also adds the
+stars in their true colors, and needs red, green and blue inputs as
+well.
+
+The recipe makes three layers in the **Nebula** part:
+
+- **Ha as red** and **OIII as teal**, added together.
+- **SII as gold** on top, with the **screen** blend and a **Black point**
+  step of its own, set to 0.25.
+
+The same layers are the **HOO, SII in gold** palette in the part's
+**Palette** menu. **SOO, Ha in gold** puts sulfur in red and adds
+hydrogen in gold.
+
+### Change how much gold shows
+
+Open the **SII as gold** layer in the tree.
+
+- **Show gold in fainter parts, or only in the brightest.** Select the
+  layer's **Black point** step and move **Amount**. A lower Amount shows
+  gold in fainter sulfur. A higher Amount keeps gold to the brightest
+  sulfur. Below about 0.2 the sulfur's sky starts to tint the picture's
+  sky.
+- **Make the gold brighter.** Give the layer an **Exposure** of its own,
+  as [Set a layer's black point](#set-a-layers-black-point) describes for
+  Black point.
+- **Make the gold weaker everywhere.** Lower the layer's **Opacity**.
+- **Change the color.** Change the layer's **Color**. Orange suits a
+  picture that is already strongly red.
+
+If the bright parts of the picture turn white, the three stretches are
+too bright to add together. Change each input's Stretch step to
+**Masked**; see
+[Hold bright stars and cores below white with a Masked stretch](#hold-bright-stars-and-cores-below-white-with-a-masked-stretch).
+
+To check, select **Final picture** and read the line under the
+histogram that starts with **Bright**. It shows the share of pixels with
+a channel above 0.8 and none at white. Above 0.8 a pixel has little room
+left for color. Stars are always among those pixels, so the number is
+never zero; a large area of nebula among them means the colored parts
+are stretched too bright.
+
+### How this differs from Foraxx
+
+Both palettes make gold and teal with no green.
+
+- **SHO, Foraxx** mixes the lines by their brightness. Gold appears
+  where hydrogen and oxygen overlap. It has no settings.
+- **HOO, SII in gold** keeps the red and teal picture and adds light.
+  Gold appears where the sulfur is bright, and hydrogen alone stays
+  red. You set how much sulfur shows.
+
+Choose the gold palette when the sulfur stack is faint or noisy: only
+its bright parts are added.
+
+## Set a layer's black point
+
+**Black point** makes the dark parts of a layer or of the picture black
+and spreads the rest over the whole range. **Amount** is the brightness
+that becomes black, from 0 to 0.9.
+
+- On one layer, it keeps only the layer's bright parts in the picture.
+- On the picture, it darkens the sky and adds contrast.
+
+To set one layer's black point:
+
+1. Select the layer in the tree.
+2. In the **Add** row above the layers, click **Adjustment** and choose
+   **Black point**. PSF Studio adds the adjustment right above the
+   layer.
+3. Under **Applies to**, choose the layer. The adjustment moves under the
+   layer in the tree and changes that layer alone.
+4. Move **Amount**.
+
+To set the picture's black point, select **Final picture**, then click
+**Adjustment** and choose **Black point**. With no layer selected, PSF
+Studio adds the adjustment on top of every layer.
+
+Brightness above white, in a picture with HDR headroom, is not changed.
+
+## Add contrast with the soft light and overlay blends
+
+A layer's **Blend** menu has two blends that add contrast from the
+layer. Both leave the picture unchanged where the layer is mid gray.
+
+- **soft light** brightens the picture where the layer is brighter than
+  mid gray and darkens it where the layer is darker. The change is
+  gentle.
+- **overlay** does the same more strongly. It darkens the picture's
+  dark parts and brightens its bright parts.
+
+A layer that is black over the sky darkens the whole sky with either
+blend. Give the layer a mask that limits it to the area you want to
+change.
+
 ## Crop and rotate a picture
 
 To turn the picture a quarter turn or upside down without cropping it,

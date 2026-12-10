@@ -126,7 +126,7 @@ pub use place::{
     TreeFolds, TreeRow, TreeSection,
 };
 pub use recipe::{
-    recipes_for, starting_recipe, PartKind, Recipe, RecipeSteps, Route, COMET_RECIPE,
+    recipes_for, starting_recipe, PartKind, Recipe, RecipeSteps, Route, COMET_RECIPE, GOLD_PALETTE,
     MASKED_RECIPE_BACKGROUND, RECIPES,
 };
 pub use row_text::{

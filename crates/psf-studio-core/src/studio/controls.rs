@@ -278,6 +278,7 @@ pub fn amount_range(operation: &str) -> Option<(f32, f32)> {
         own::EXPOSURE => Some((-2.0, 2.0)),
         own::CURVES => Some((-1.0, 1.0)),
         own::SATURATION => Some((0.0, 2.0)),
+        own::BLACK_POINT => Some((0.0, 0.9)),
         op::GREEN_REDUCTION => Some((0.0, 1.0)),
         op::BACKGROUND => Some((0.0, 1.0)),
         op::STAR_STRETCH => Some((0.0, 8.0)),
@@ -375,11 +376,12 @@ pub const COMPRESS_DEFAULTS: [f32; 2] = [1.0, seiza_compose::roll_off::DEFAULT_K
 pub const COMPRESS_STEPS: [f32; 2] = [0.01, 0.01];
 
 /// The canvas's adjustments a person adds above a layer or on the picture.
-pub const ADJUSTMENT_NAMES: [&str; 4] = [
+pub const ADJUSTMENT_NAMES: [&str; 5] = [
     own::EXPOSURE,
     own::CURVES,
     own::SATURATION,
     op::GREEN_REDUCTION,
+    own::BLACK_POINT,
 ];
 
 /// The steps offered on the combined picture, each with the samples it
@@ -408,6 +410,7 @@ pub const PICTURE_STEP_GROUPS: [(&str, &[&str]); 4] = [
         "Tone",
         &[
             own::EXPOSURE,
+            own::BLACK_POINT,
             own::CURVES,
             own::TONE_CURVE,
             own::TONE,
@@ -1155,7 +1158,7 @@ fn color_calibration_controls() -> Vec<Control> {
 pub fn layer_controls() -> Vec<Control> {
     let blends: Vec<(String, String)> = BlendMode::ALL
         .iter()
-        .map(|mode| (mode.to_string(), mode.to_string()))
+        .map(|mode| (mode.to_string(), mode.label().to_string()))
         .collect();
     let blends: Vec<(&str, &str)> = blends
         .iter()
@@ -2346,12 +2349,13 @@ mod tests {
         assert_eq!(schema["picture"][1]["max"], 4.0);
         assert_eq!(schema["range_mask"][2]["max"], 0.5);
         let steps = schema["picture_steps"].as_array().unwrap();
-        assert_eq!(steps.len(), 14);
+        assert_eq!(steps.len(), 15);
         assert_eq!(steps[0], "Exposure");
-        assert_eq!(steps[4], "Output stretch");
-        assert_eq!(steps[5], "White balance");
-        assert_eq!(steps[10], "Compress highlights");
-        assert_eq!(steps[13], "Unsharp mask");
+        assert_eq!(steps[1], "Black point");
+        assert_eq!(steps[5], "Output stretch");
+        assert_eq!(steps[6], "White balance");
+        assert_eq!(steps[11], "Compress highlights");
+        assert_eq!(steps[14], "Unsharp mask");
         let compress = &schema["steps"]["Compress highlights"]["controls"];
         assert_eq!(compress[0]["label"], "Compress to");
         assert_eq!(compress[1]["label"], "Knee");

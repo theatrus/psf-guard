@@ -52,7 +52,7 @@ impl Studio {
             .enumerate()
             .map(|(index, mode)| {
                 Self::pick(
-                    mode.to_string(),
+                    mode.label().to_string(),
                     id(format!("blend-{layer_id}-{index}")),
                     layer.blend == mode,
                     cx,

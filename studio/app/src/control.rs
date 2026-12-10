@@ -2008,6 +2008,8 @@ impl Studio {
                 "clipped_black": histogram.black,
                 "clipped_white": histogram.white,
                 "above_sdr_white": histogram.above,
+                // A channel above 0.8, none above SDR white or clipped.
+                "bright": histogram.bright,
                 "gray": histogram.gray,
                 "smoothed": histogram.smoothed,
                 "median": histogram.median(),

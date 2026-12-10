@@ -437,11 +437,12 @@ impl Scene {
 
 /// The adjustments offered in the Combine stage, for one layer or for the
 /// layers beneath: the name and what the canvas does.
-pub const ADJUSTMENTS: [(&str, Adjustment); 4] = [
+pub const ADJUSTMENTS: [(&str, Adjustment); 5] = [
     (ADJUSTMENT_NAMES[0], Adjustment::Exposure),
     (ADJUSTMENT_NAMES[1], Adjustment::Curves),
     (ADJUSTMENT_NAMES[2], Adjustment::Saturation),
     (ADJUSTMENT_NAMES[3], Adjustment::GreenReduction),
+    (ADJUSTMENT_NAMES[4], Adjustment::BlackPoint),
 ];
 
 use crate::studio_model::{amount_key, ADJUSTMENT_NAMES};
@@ -1504,6 +1505,8 @@ fn blend_of(blend: BlendMode) -> Blend {
         BlendMode::Lighten => Blend::Lighten,
         BlendMode::Darken => Blend::Darken,
         BlendMode::Luminance => Blend::Luminance,
+        BlendMode::SoftLight => Blend::SoftLight,
+        BlendMode::Overlay => Blend::Overlay,
     }
 }
 
