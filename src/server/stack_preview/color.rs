@@ -8153,11 +8153,13 @@ mod tests {
         // the color of the light around it (color composition output 0.5.0,
         // theatrus/seiza#546, and this cache's version 18), and when a
         // stack's reference began to come from the frames that hold the
-        // group's stars (output 0.75.0, theatrus/seiza#566); each
-        // recomposes every color build.
+        // group's stars (output 0.75.0, theatrus/seiza#566), and when a
+        // monolithic stack began to find defects after each calibration it
+        // assigns (output 0.76.0, theatrus/seiza#570); each recomposes every
+        // color build.
         assert_eq!(
             id,
-            "03f195edd24d49ee780df2b49d9c06c5a99768a67831c97b7811822480c7db62"
+            "8e8f0a7fc21e4152022b4d7a0b99b770448c46e81cc917589005a35f3e62f09b"
         );
     }
 
