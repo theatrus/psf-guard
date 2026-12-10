@@ -138,9 +138,27 @@
   and RGB stars**. Hydrogen is red, oxygen is teal, and sulfur is added in
   gold where it is bright, so the picture has no green to remove. The
   recipes link the Stretch steps of hydrogen and oxygen, so hydrogen that
-  fills the frame stays red. The same layers are the new palettes **HOO,
+  fills the frame stays red, and add a **Multiscale HDR** step that keeps
+  detail in a bright center. The same layers are the new palettes **HOO,
   SII in gold** and **SOO, Ha in gold**. See
   [Add sulfur in gold to a narrowband picture](../../studio/README.md#add-sulfur-in-gold-to-a-narrowband-picture).
+- PSF Studio can color a narrowband picture's stars without red, green
+  and blue stacks. The new recipe **Narrowband with stars colored from
+  its lines** and the new part **Stars from Ha and OIII** show the stars
+  of hydrogen and oxygen in color: red from hydrogen, blue from oxygen
+  and green from both. The new palette **HOO, green from both** gives a
+  nebula the same colors. See
+  [Color a narrowband picture's stars from its lines](../../studio/README.md#color-a-narrowband-pictures-stars-from-its-lines).
+- PSF Studio has a new recipe, **Narrowband with hydrogen as luminance**,
+  and a new part, **Luminance from Ha**, for a narrowband picture with no
+  luminance stack. Hydrogen sets most of the brightness and the palette
+  sets the color. See
+  [Use hydrogen as luminance in a narrowband picture](../../studio/README.md#use-hydrogen-as-luminance-in-a-narrowband-picture).
+- PSF Studio has a new recipe, **RGB with a narrowband core**, for a
+  color picture whose bright center has no detail left. Hydrogen and
+  oxygen show only in the center, behind a mask made from where the color
+  picture is near white. See
+  [Fill a burnt-out center from narrowband](../../studio/README.md#fill-a-burnt-out-center-from-narrowband).
 - PSF Studio has a new step, **Black point**, for one layer or for the
   picture. It makes the dark parts black, so a layer adds only its bright
   parts. See

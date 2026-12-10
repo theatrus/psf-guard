@@ -46,6 +46,8 @@ fn the_recipes_offered_are_those_the_inputs_can_fill() {
         offered(&["ha", "oiii", "sii"]),
         [
             "Narrowband with its own stars",
+            "Narrowband with stars colored from its lines",
+            "Narrowband with hydrogen as luminance",
             "Narrowband",
             "Narrowband with sulfur in gold"
         ]
@@ -53,8 +55,16 @@ fn the_recipes_offered_are_those_the_inputs_can_fill() {
     // The gold recipes need all three lines.
     assert_eq!(
         offered(&["ha", "oiii"]),
-        ["Narrowband with its own stars", "Narrowband"]
+        [
+            "Narrowband with its own stars",
+            "Narrowband with stars colored from its lines",
+            "Narrowband with hydrogen as luminance",
+            "Narrowband"
+        ]
     );
+    // Stars colored from the lines need hydrogen and oxygen.
+    assert!(PartKind::LineStars.fits(&names(&["ha", "oiii"])));
+    assert!(!PartKind::LineStars.fits(&names(&["ha", "sii"])));
     assert_eq!(
         offered(&["red", "green", "blue"]),
         ["RGB with RGB stars", "RGB"]
@@ -64,6 +74,12 @@ fn the_recipes_offered_are_those_the_inputs_can_fill() {
     );
     assert!(offered(&["ha", "oiii", "red", "green", "blue"]).contains(&"Narrowband with RGB stars"));
     assert!(!offered(&["ha", "oiii"]).contains(&"Narrowband with RGB stars"));
+    // A narrowband core needs a color picture and a palette's lines.
+    assert!(
+        offered(&["ha", "oiii", "red", "green", "blue"]).contains(&"RGB with a narrowband core")
+    );
+    assert!(!offered(&["red", "green", "blue"]).contains(&"RGB with a narrowband core"));
+    assert!(!offered(&["ha", "oiii"]).contains(&"RGB with a narrowband core"));
 }
 
 #[test]
@@ -967,12 +983,13 @@ fn the_gold_recipe_screens_sulfur_over_hydrogen_and_oxygen_above_a_black_point()
             .map(|used| used.name.as_str()),
         Some(GOLD_PALETTE)
     );
-    // Hydrogen and oxygen add together beneath; sulfur is screened on top
-    // and is the only layer with a black point.
+    // Hydrogen and oxygen add together beneath, oxygen above a low black
+    // point that leaves its sky out; sulfur is screened on top above a
+    // higher one.
     assert_eq!(
         nebula_layers(&document),
         [
-            ("oiii".to_string(), BlendMode::Add, None),
+            ("oiii".to_string(), BlendMode::Add, Some(0.07)),
             ("ha".to_string(), BlendMode::Add, None),
             ("sii".to_string(), BlendMode::Screen, Some(0.25)),
         ]
@@ -1095,6 +1112,284 @@ fn the_gold_recipes_link_hydrogen_and_oxygen_and_keep_the_starting_stretches() {
         assert_eq!(document.stretch_links(), once.stretch_links(), "{name}");
         assert_eq!(stretches(&document), before, "{name}");
     }
+}
+
+/// Hydrogen as luminance: a part over the nebula that blends as luminance
+/// at less than full opacity and shows hydrogen in white.
+#[test]
+fn hydrogen_as_luminance_sets_most_of_the_lightness_of_the_nebula() {
+    let channels = ["ha", "oiii", "sii"];
+    let mut document = document(&channels);
+    let recipe = recipe("Narrowband with hydrogen as luminance");
+    assert!(document.use_recipe(recipe, &names(&channels)));
+    let parts = document.parts();
+    assert_eq!(
+        parts
+            .iter()
+            .map(|part| part.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Nebula", "Luminance from Ha"]
+    );
+    let luminance = parts[1];
+    assert_eq!(luminance.blend, BlendMode::Luminance);
+    assert_eq!(luminance.opacity, 0.7);
+    let shown: Vec<_> = document.group_members(luminance.id).collect();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(
+        shown[0].source,
+        LayerSource::Band {
+            band: "ha".to_string()
+        }
+    );
+    // White: the layer gives lightness and no color.
+    assert_eq!(shown[0].color, Some([1.0, 1.0, 1.0]));
+    // The part needs hydrogen.
+    assert!(!PartKind::LineLuminance.fits(&names(&["oiii", "sii"])));
+}
+
+/// A narrowband core in a color picture: the Nebula part is between the
+/// Color part and the RGB stars, behind a mask made from red, green and
+/// blue. The mask goes when another recipe replaces the parts.
+#[test]
+fn a_narrowband_core_shows_only_where_the_color_picture_is_near_white() {
+    let channels = ["ha", "oiii", "red", "green", "blue"];
+    let mut document = document(&channels);
+    let core = recipe("RGB with a narrowband core");
+    assert!(core
+        .step_changes()
+        .is_some_and(|words| words.contains("Bright core")));
+    assert!(document.use_recipe(core, &names(&channels)));
+    let parts = document.parts();
+    assert_eq!(
+        parts
+            .iter()
+            .map(|part| part.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Color", "Nebula", "RGB stars"]
+    );
+    let nebula = parts[1];
+    assert_eq!(
+        document
+            .palette_in(Some(nebula.id))
+            .map(|used| used.name.as_str()),
+        Some("HOO, red and teal")
+    );
+    let Some(MaskRecord::Shared { mask, inverted }) = nebula.mask else {
+        panic!("{:?}", nebula.mask);
+    };
+    assert!(!inverted);
+    let mask = document.mask(mask).unwrap().clone();
+    assert_eq!(mask.name, "Bright core");
+    assert_eq!(mask.inputs, names(&["red", "green", "blue"]));
+    assert_eq!(mask.shape, MaskShape::Value);
+    // Near white in all three is nearly all of the mask; mid gray is
+    // little of it.
+    assert!(mask.shape.apply(0.9 * 0.9 * 0.9) > 0.7);
+    assert!(mask.shape.apply(0.5 * 0.5 * 0.5) < 0.15);
+    // Only the Nebula part is masked.
+    assert!(parts[0].mask.is_none() && parts[2].mask.is_none());
+    // Another palette for the Nebula part keeps the mask.
+    let sho = PALETTES
+        .iter()
+        .find(|palette| palette.name == "HOO")
+        .unwrap();
+    document.apply_palette_in(Some(nebula.id), sho, &Default::default());
+    assert_eq!(document.masks().len(), 1);
+    assert!(document
+        .layers()
+        .iter()
+        .find(|layer| layer.name == "Nebula")
+        .unwrap()
+        .mask
+        .is_some());
+    // Chosen again, the recipe leaves one mask; another recipe leaves none.
+    assert!(document.use_recipe(core, &names(&channels)));
+    assert_eq!(document.masks().len(), 1);
+    assert!(document.use_recipe(recipe("RGB"), &names(&channels)));
+    assert!(document.masks().is_empty());
+}
+
+/// The bands the document's Star stretch steps are for.
+fn star_stretch_bands(document: &Document) -> Vec<String> {
+    document
+        .stage(StageKind::Stretch)
+        .steps
+        .iter()
+        .filter(|step| step.kind.name() == flow_operations::STAR_STRETCH)
+        .filter_map(|step| step.band.clone())
+        .collect()
+}
+
+/// Stars colored from the lines: the stars of hydrogen and oxygen through
+/// the palette that takes green from both, screened over the nebula, with
+/// one Star stretch for the two.
+#[test]
+fn stars_colored_from_the_lines_show_hydrogen_and_oxygen_s_stars_with_green_from_both() {
+    let channels = ["ha", "oiii", "sii"];
+    let mut document = document(&channels);
+    let lines = recipe("Narrowband with stars colored from its lines");
+    assert!(document.use_recipe(lines, &names(&channels)));
+    let parts = document.parts();
+    let stars = parts.last().unwrap();
+    assert_eq!(stars.name, "Stars from Ha and OIII");
+    assert_eq!(stars.blend, BlendMode::Screen);
+    let colors: Vec<(String, [f32; 3])> = document
+        .group_members(stars.id)
+        .filter_map(|layer| match &layer.source {
+            LayerSource::Band { band } => Some((band.clone(), layer.color.unwrap())),
+            _ => None,
+        })
+        .collect();
+    let color_of = |input: &str| {
+        colors
+            .iter()
+            .find(|(band, _)| band == input)
+            .unwrap_or_else(|| panic!("{input} in {colors:?}"))
+            .1
+    };
+    assert_eq!(colors.len(), 2);
+    let (ha, oiii) = (color_of("ha@stars"), color_of("oiii@stars"));
+    // Red is hydrogen alone and blue oxygen alone; green is 0.3 of
+    // hydrogen and 0.7 of oxygen, so a star equal in both is white.
+    for (at, expected) in [1.0, 0.3, 0.0].into_iter().enumerate() {
+        assert!((ha[at] - expected).abs() < 1e-5, "{ha:?}");
+    }
+    for (at, expected) in [0.0, 0.7, 1.0].into_iter().enumerate() {
+        assert!((oiii[at] - expected).abs() < 1e-5, "{oiii:?}");
+    }
+    for at in 0..3 {
+        assert!((ha[at] + oiii[at] - 1.0).abs() < 1e-5);
+    }
+    // One Star stretch, for the group the two lines' stars are in.
+    let bands = star_stretch_bands(&document);
+    assert_eq!(bands.len(), 1, "{bands:?}");
+    assert!(bands[0].ends_with("@stars"), "{bands:?}");
+    // Another recipe takes the Star stretch with the part it belonged to.
+    assert!(document.use_recipe(recipe("Narrowband"), &names(&channels)));
+    assert!(star_stretch_bands(&document).is_empty());
+}
+
+/// A recipe with RGB stars keeps the Star stretch of red, green and blue,
+/// and takes away the one a part of the lines' stars had.
+#[test]
+fn a_star_stretch_goes_when_its_part_is_not_in_the_new_recipe() {
+    let channels = ["ha", "oiii", "sii", "red", "green", "blue"];
+    let mut document = document(&channels);
+    let lines = recipe("Narrowband with stars colored from its lines");
+    assert!(document.use_recipe(lines, &names(&channels)));
+    let of_lines = star_stretch_bands(&document);
+    assert_eq!(of_lines.len(), 1);
+    assert!(document.use_recipe(recipe("Narrowband with RGB stars"), &names(&channels)));
+    let of_color = star_stretch_bands(&document);
+    assert_eq!(of_color.len(), 1);
+    assert_ne!(of_color, of_lines);
+    // And back: the color stars' stretch goes, the lines' returns.
+    assert!(document.use_recipe(lines, &names(&channels)));
+    assert_eq!(star_stretch_bands(&document), of_lines);
+}
+
+/// The Multiscale HDR steps of a part, as where each starts and its amount.
+fn center_compression(document: &Document, part: Uuid) -> Vec<(f64, f64)> {
+    document
+        .layers()
+        .iter()
+        .find(|layer| layer.id == part)
+        .unwrap()
+        .steps
+        .iter()
+        .filter_map(|step| match &step.kind {
+            StepKind::Operation {
+                operation,
+                settings,
+                ..
+            } if operation == step_operations::MULTISCALE_HDR => Some((
+                settings["starts_at"].as_f64().unwrap(),
+                settings[AMOUNT].as_f64().unwrap(),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A gold recipe gives its Nebula part one Multiscale HDR step, which
+/// starts lower than a new step does: sulfur screened on top brightens the
+/// center. The palette alone gives none.
+#[test]
+fn a_gold_recipe_compresses_the_center_of_its_nebula_part() {
+    let channels = ["ha", "oiii", "sii", "red", "green", "blue"];
+    for name in [
+        "Narrowband with sulfur in gold",
+        "Narrowband with sulfur in gold and RGB stars",
+    ] {
+        let mut document = document(&channels);
+        let gold = recipe(name);
+        assert!(gold
+            .step_changes()
+            .is_some_and(|words| words.contains("Multiscale HDR")));
+        assert!(document.use_recipe(gold, &names(&channels)), "{name}");
+        let nebula = |document: &Document| {
+            document
+                .parts()
+                .iter()
+                .find(|part| part.name == "Nebula")
+                .unwrap()
+                .id
+        };
+        assert_eq!(
+            center_compression(&document, nebula(&document)),
+            [(0.5, 0.5)],
+            "{name}"
+        );
+        // Only the Nebula part gets the step.
+        for part in document.parts() {
+            if part.id != nebula(&document) {
+                assert!(center_compression(&document, part.id).is_empty(), "{name}");
+            }
+        }
+    }
+    // A palette is colors alone: it adds no step to the part.
+    let mut document = document(&["ha", "oiii", "sii"]);
+    assert!(document.use_recipe(recipe("Narrowband"), &names(&["ha", "oiii", "sii"])));
+    let part = document.parts()[0].id;
+    let gold = PALETTES
+        .iter()
+        .find(|palette| palette.name == GOLD_PALETTE)
+        .unwrap();
+    document.apply_palette_in(Some(part), gold, &Default::default());
+    assert!(center_compression(&document, part).is_empty());
+}
+
+/// The link a gold recipe made goes when another recipe replaces it, so
+/// the next palette starts from lines stretched apart. A link a person
+/// widened stays.
+#[test]
+fn the_link_a_gold_recipe_made_ends_with_the_recipe() {
+    let channels = ["ha", "oiii", "sii", "red", "green", "blue"];
+    let gold = recipe("Narrowband with sulfur in gold");
+    let mut document = document(&channels);
+    document.use_starting_stretch();
+    let before = stretches(&document);
+    assert!(document.use_recipe(gold, &names(&channels)));
+    // The other gold recipe keeps the link.
+    let with_stars = recipe("Narrowband with sulfur in gold and RGB stars");
+    assert!(document.use_recipe(with_stars, &names(&channels)));
+    assert_eq!(document.stretch_links(), [names(&["ha", "oiii"])]);
+    // Any other recipe ends it, and each line keeps its kind of stretch.
+    assert!(document.use_recipe(recipe("Narrowband"), &names(&channels)));
+    assert!(document.stretch_links().is_empty());
+    assert_eq!(stretches(&document), before);
+
+    // A link a person widened is not the recipe's.
+    assert!(document.use_recipe(gold, &names(&channels)));
+    assert!(document.link_stretches(&names(&["ha", "oiii", "sii"])));
+    assert!(document.use_recipe(recipe("Narrowband"), &names(&channels)));
+    assert_eq!(document.stretch_links(), [names(&["ha", "oiii", "sii"])]);
+
+    // A link a person made under a recipe that links nothing stays too.
+    assert!(document.unlink_stretch("sii"));
+    assert_eq!(document.stretch_links(), [names(&["ha", "oiii"])]);
+    assert!(document.use_recipe(recipe("Narrowband with RGB stars"), &names(&channels)));
+    assert_eq!(document.stretch_links(), [names(&["ha", "oiii"])]);
 }
 
 /// A person who linked all three lines keeps that link when the recipe is

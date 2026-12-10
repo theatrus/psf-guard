@@ -57,6 +57,7 @@ fn palettes_are_offered_for_the_inputs_a_document_has() {
             "HOO",
             "HOO, red and teal",
             "HOO, orange and blue",
+            "HOO, green from both",
             "HOO, Foraxx"
         ]
     );

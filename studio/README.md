@@ -873,9 +873,13 @@ The **Recipe** menu above the layers offers the same recipes. Pick one,
 then click **Use this recipe** under the menu.
 
 A recipe replaces the layers that show your inputs, and the parts they are
-in. Adjustment layers stay, and so do each input's steps. One recipe also
-changes steps: see
-[Start an LRGB picture with a Masked stretch](#start-an-lrgb-picture-with-a-masked-stretch).
+in. Adjustment layers stay, and so do each input's steps. Some recipes
+also change steps or add a mask; the text under the cards lists those
+changes before you click **Use this recipe**. See
+[Start an LRGB picture with a Masked stretch](#start-an-lrgb-picture-with-a-masked-stretch),
+[Add sulfur in gold to a narrowband picture](#add-sulfur-in-gold-to-a-narrowband-picture)
+and
+[Fill a burnt-out center from narrowband](#fill-a-burnt-out-center-from-narrowband).
 Undo puts the picture back as it was.
 
 A Studio picture on the web works the same way: click **Recipe**, click a
@@ -1091,7 +1095,10 @@ well.
 
 The recipe makes three layers in the **Nebula** part:
 
-- **Ha as red** and **OIII as teal**, added together.
+- **Ha as red** and **OIII as teal**, added together. **OIII as teal**
+  has a **Black point** step of its own, set to 0.07. It leaves oxygen's
+  sky out of the picture, so the sky keeps only the red of faint
+  hydrogen.
 - **SII as gold** on top, with the **screen** blend and a **Black point**
   step of its own, set to 0.25.
 
@@ -1106,9 +1113,14 @@ that fills the frame then stays red against oxygen's darker sky. The
 Stretch step of OIII takes the settings of the Stretch step of Ha, and
 SII keeps a stretch of its own. The palette alone does not link them.
 
-Choosing another recipe afterwards does not undo the link. To stretch
-the two lines apart again, select the Stretch step of Ha and click
-**OIII** under **Link with**.
+The recipe also gives the **Nebula** part a **Multiscale HDR** step; see
+[Show detail in a bright center](#show-detail-in-a-bright-center).
+
+Choosing a recipe other than the two gold recipes ends this link, so the
+next palette starts from lines stretched apart. If you changed which
+inputs are linked, your link stays. To stretch the two lines apart
+yourself, select the Stretch step of Ha and click **OIII** under **Link
+with**.
 
 ### Change how much gold shows
 
@@ -1139,6 +1151,30 @@ left for color. Stars are always among those pixels, so the number is
 never zero; a large area of nebula among them means the colored parts
 are stretched too bright.
 
+### Show detail in a bright center
+
+Three lines added together are brightest where the nebula is brightest,
+and the detail there fades toward white. The gold recipes give the
+**Nebula** part a **Multiscale HDR** step, which darkens large bright
+areas and keeps the fine detail in them.
+
+Select the step under the **Nebula** part to change it:
+
+- **Amount** sets how far bright areas are darkened. 0 turns the step
+  off.
+- **Starts at** sets how bright an area must be before the step darkens
+  it. The recipe starts it at 0.5, lower than a new step's 0.6, because
+  the sulfur added on top brightens the center.
+- **Scale** sets the size of an area, in pixels. Raise it for a large
+  nebula that fills the frame.
+- **Detail** adds contrast to the fine detail in the areas the step
+  darkens.
+
+The palette alone does not add the step. To add it to a part yourself,
+select the part, click **Adjustment** in the **Add** row above the
+layers and choose **Multiscale HDR**, then choose the part under
+**Applies to**.
+
 ### How this differs from Foraxx
 
 Both palettes make gold and teal with no green.
@@ -1151,6 +1187,103 @@ Both palettes make gold and teal with no green.
 
 Choose the gold palette when the sulfur stack is faint or noisy: only
 its bright parts are added.
+
+## Color a narrowband picture's stars from its lines
+
+A narrowband picture with no red, green and blue stacks can still have
+stars in color. The stars of hydrogen and oxygen make a color picture of
+the stars: red from hydrogen, blue from oxygen, and green from both. A
+star that is equally bright in both lines is white, and the others range
+from orange to blue.
+
+Choose the **Narrowband with stars colored from its lines** recipe; see
+[Choose a recipe](#choose-a-recipe). The picture needs Ha and OIII
+inputs, and a star removal tool; see
+[Install catalogs and models](#install-catalogs-and-models).
+
+The recipe makes the **Nebula** part and, above it, the **Stars from Ha
+and OIII** part:
+
+- The part shows the stars the tool removed from Ha and from OIII, with
+  the **screen** blend, so the stars add light and their dark sky adds
+  none.
+- The two layers use the **HOO, green from both** palette. Green is 0.3
+  of hydrogen and 0.7 of oxygen.
+- One **Star stretch** step stretches the stars of the lines together.
+  A star keeps the ratio of its two lines, which is its color. Raise
+  the step's **Amount** for larger and brighter stars.
+
+To add the part to a picture you already have, click **Picture setup**
+at the foot of the tree and choose **Stars from Ha and OIII** in the
+**Add part** menu. The **HOO, green from both** palette
+also works for a nebula: choose it in a **Nebula** part's **Palette**
+menu.
+
+For more color in the stars, add a **Saturation** adjustment and choose
+the part under **Applies to**.
+
+## Use hydrogen as luminance in a narrowband picture
+
+A narrowband picture has no luminance stack. Hydrogen is usually the
+line with the least noise and the most detail, so it can do the same
+job: it sets the brightness, and the palette sets only the color.
+
+Choose the **Narrowband with hydrogen as luminance** recipe; see
+[Choose a recipe](#choose-a-recipe). The picture needs an Ha input.
+
+The recipe makes the **Nebula** part and, above it, the **Luminance from
+Ha** part. The part shows Ha in white with the **luminance** blend, at
+an **Opacity** of 0.7.
+
+- **Opacity** sets how much of the brightness comes from hydrogen. At 1
+  the brightness is hydrogen's alone, and gas that shines only in oxygen
+  or sulfur goes dark. Lower it to keep more of that gas.
+- The colors now matter less for detail. You can reduce noise more
+  strongly on the **Nebula** part than you could without the luminance.
+- If the picture loses color, add a **Saturation** adjustment and
+  choose the **Nebula** part under **Applies to**.
+
+The **Luminance from Ha** part shows Ha as its Stretch step leaves it.
+For a luminance with more contrast than the color, add a **Curves** or
+**Multiscale HDR** adjustment and choose the part under **Applies to**.
+
+To add the part to a picture you already have, click **Picture setup**
+at the foot of the tree and choose **Luminance from Ha** in the **Add
+part** menu.
+
+## Fill a burnt-out center from narrowband
+
+A long exposure of a very bright nebula in red, green and blue can leave
+its center white, with no detail. Narrowband stacks of the same field
+pass far less light and still show the center.
+
+Choose the **RGB with a narrowband core** recipe; see
+[Choose a recipe](#choose-a-recipe). The picture needs red, green and
+blue inputs, and Ha and OIII.
+
+The recipe makes three parts:
+
+- **Color**, the picture from red, green and blue.
+- **Nebula** above it, with the **HOO, red and teal** palette. Its
+  colors are near those the same gas has in red, green and blue.
+- **RGB stars** on top.
+
+The **Nebula** part is behind a mask named **Bright core**. The mask is
+made from red, green and blue: it is white where all three are near
+white and dark everywhere else, and it is smoothed so its edge does not
+show. The narrowband picture therefore shows only in the center.
+
+To change where the narrowband shows, select **Bright core** under
+**Masks** in the tree:
+
+- **Reach** above 1 keeps the narrowband to the very brightest part.
+  Below 1 it spreads further out.
+- **Smoothing** sets how soft the edge is.
+- Paint on the mask to add or remove an area by hand.
+
+Match the two pictures where they meet: change the **Nebula** part's
+**Opacity**, or the stretch of Ha and OIII, until the center does not
+look pasted in.
 
 ## Set a layer's black point
 

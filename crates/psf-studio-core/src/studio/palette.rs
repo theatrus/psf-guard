@@ -85,6 +85,12 @@ const fn light(channel: &'static str, hue: f32, saturation: f32, black: f32) -> 
 /// (0.15), so the line's sky adds no color to the picture's.
 const ADDED_LINE: (f32, f32, f32) = (47.0, 0.8, 0.25);
 
+/// The black point oxygen starts with beneath sulfur added as light. With
+/// its stretch linked to hydrogen's, as the recipes link it, oxygen's sky
+/// is at about half of where a stretch puts the sky (0.15): this is just
+/// above that, so the sky of the picture is hydrogen's red alone.
+const OXYGEN_UNDER_ADDED_LINE: f32 = 0.07;
+
 /// A tint that shows where the product of `inputs` is strong, or where it
 /// is weak when `inverted`.
 const fn where_strong(
@@ -112,9 +118,12 @@ const LUMINANCE: PaletteLayer = PaletteLayer {
     black: 0.0,
 };
 
+/// The palette that takes green from both hydrogen and oxygen.
+pub const STARS_FROM_LINES_PALETTE: &str = "HOO, green from both";
+
 /// The palettes Studio offers. A document is offered those whose inputs it
 /// has.
-pub const PALETTES: [Palette; 17] = [
+pub const PALETTES: [Palette; 18] = [
     Palette {
         name: "RGB",
         layers: &[
@@ -212,6 +221,14 @@ pub const PALETTES: [Palette; 17] = [
         name: "HOO, orange and blue",
         layers: &[tint("ha", 22.0, 1.0), tint("oiii", 212.0, 0.95)],
     },
+    // Red from hydrogen and blue from oxygen, with green from both: 0.3 of
+    // hydrogen and 0.7 of oxygen. Where the two lines are equal the result
+    // is white, so stars of two lines come out near the colors they have
+    // in red, green and blue. The Stars from Ha and OIII part uses it.
+    Palette {
+        name: STARS_FROM_LINES_PALETTE,
+        layers: &[tint("ha", 18.0, 1.0), tint("oiii", 198.0, 1.0)],
+    },
     // The Foraxx palettes mix inputs by their signal at each pixel. Red of
     // SHO is SII where OIII is strong and Ha elsewhere; green is Ha where
     // both Ha and OIII are strong and OIII elsewhere; blue is OIII. They
@@ -239,11 +256,17 @@ pub const PALETTES: [Palette; 17] = [
     // gold light where the third is bright. Unlike Foraxx, the gold follows
     // the third line itself, and the two lines beneath keep their colors
     // everywhere else. No layer is green, so no green is left to reduce.
+    // Oxygen starts above a black point, which leaves its sky out of the
+    // picture; hydrogen has none, so the faint hydrogen around the object
+    // stays.
     Palette {
         name: "HOO, SII in gold",
         layers: &[
             tint("ha", 0.0, 1.0),
-            tint("oiii", 180.0, 1.0),
+            PaletteLayer {
+                black: OXYGEN_UNDER_ADDED_LINE,
+                ..tint("oiii", 180.0, 1.0)
+            },
             light("sii", ADDED_LINE.0, ADDED_LINE.1, ADDED_LINE.2),
         ],
     },

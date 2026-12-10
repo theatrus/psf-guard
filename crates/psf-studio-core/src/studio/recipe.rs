@@ -11,16 +11,18 @@
 //! Setup, the page that shows what goes where, reads [`Document::routes`]
 //! and so shows the layers as they are, however they were made.
 
+use super::step_operations;
 use super::InputName;
 use std::collections::BTreeMap;
 
 use uuid::Uuid;
 
 use super::document::{
-    BlendMode, Document, LayerRecord, LayerSource, StageKind, StepKind, StepRecord,
+    BlendMode, Document, LayerRecord, LayerSource, MaskRecord, MaskShape, SharedMask, StageKind,
+    StepKind, StepRecord,
 };
 use super::flow::{flow_operations, stars_channel};
-use super::palette::{band_layer, default_palette, Palette, PALETTES};
+use super::palette::{band_layer, default_palette, Palette, PALETTES, STARS_FROM_LINES_PALETTE};
 use super::step_target::{InHand, StepTarget};
 
 /// The narrowband inputs PSF Guard knows, with the hue each gets when it is
@@ -41,12 +43,19 @@ pub enum PartKind {
     /// The luminance input, which replaces the lightness of what is
     /// beneath.
     Luminance,
+    /// Hydrogen, which replaces the lightness of what is beneath at
+    /// [`LINE_LUMINANCE_OPACITY`]: the luminance of a picture that has no
+    /// luminance stack.
+    LineLuminance,
     /// The stars the processing tools took out of one input, white,
     /// screened over the picture.
     Stars,
     /// The stars of red, green and blue, in color, screened over the
     /// picture.
     ColorStars,
+    /// The stars of hydrogen and oxygen in color, screened over the
+    /// picture: red from hydrogen, blue from oxygen, green from both.
+    LineStars,
     /// Narrowband inputs screened over a color picture, each in its hue.
     Lines,
     /// Red, green and blue of the set of stacks made on a comet
@@ -57,12 +66,14 @@ pub enum PartKind {
 }
 
 impl PartKind {
-    pub const ALL: [PartKind; 8] = [
+    pub const ALL: [PartKind; 10] = [
         PartKind::Nebula,
         PartKind::Color,
         PartKind::Luminance,
+        PartKind::LineLuminance,
         PartKind::Stars,
         PartKind::ColorStars,
+        PartKind::LineStars,
         PartKind::Lines,
         PartKind::Comet,
         PartKind::Empty,
@@ -74,8 +85,10 @@ impl PartKind {
             PartKind::Nebula => "Nebula",
             PartKind::Color => "Color",
             PartKind::Luminance => "Luminance",
+            PartKind::LineLuminance => "Luminance from Ha",
             PartKind::Stars => "Stars",
             PartKind::ColorStars => "RGB stars",
+            PartKind::LineStars => "Stars from Ha and OIII",
             PartKind::Lines => "Emission lines",
             PartKind::Comet => "Comet",
             PartKind::Empty => "Empty part",
@@ -88,11 +101,17 @@ impl PartKind {
             PartKind::Nebula => "Narrowband inputs through a palette such as SHO or Foraxx.",
             PartKind::Color => "Red, green and blue as a color picture.",
             PartKind::Luminance => "The luminance input sets the lightness of the layers beneath.",
+            PartKind::LineLuminance => {
+                "Hydrogen sets most of the lightness of the layers beneath. For a narrowband picture, which has no luminance stack."
+            }
             PartKind::Stars => {
                 "The stars the processing tools removed from one input, added back over the picture."
             }
             PartKind::ColorStars => {
                 "The stars of red, green and blue, in their colors, over the picture."
+            }
+            PartKind::LineStars => {
+                "The stars of hydrogen and oxygen in color, over the picture: red from hydrogen, blue from oxygen and green from both. For a picture with no red, green and blue stacks."
             }
             PartKind::Lines => "Narrowband inputs added over a color picture, each in its own hue.",
             PartKind::Comet => {
@@ -111,7 +130,9 @@ impl PartKind {
             PartKind::Nebula => default_palette(&narrowband(inputs)).is_some(),
             PartKind::Color | PartKind::ColorStars => COLOR.iter().all(|name| has(name)),
             PartKind::Luminance => has(LUMINANCE),
+            PartKind::LineLuminance => has(LUMINANCE_LINE),
             PartKind::Stars => !inputs.is_empty(),
+            PartKind::LineStars => STAR_LINES.iter().all(|name| has(name)),
             PartKind::Lines => !narrowband(inputs).is_empty(),
             PartKind::Comet => false,
             PartKind::Empty => true,
@@ -137,10 +158,18 @@ pub enum RecipeSteps {
     /// Masked at [`MASKED_RECIPE_BACKGROUND`], and a Curves layer goes on
     /// top of the picture.
     MaskedWithCurves,
-    /// The first Stretch steps of hydrogen and oxygen are linked
-    /// ([`Document::link_stretches`]): the two lines under a third added as
-    /// light are stretched as one image, so hydrogen that fills the frame
-    /// stays brighter than oxygen's empty sky.
+    /// The Nebula part shows only where the color picture beneath is near
+    /// white, through a mask made from red, green and blue
+    /// ([`Document::show_nebula_in_bright_core`]).
+    NebulaInBrightCore,
+    /// The two lines under a third added as light are stretched as one
+    /// image and their bright center is compressed:
+    ///
+    /// - the first Stretch steps of hydrogen and oxygen are linked
+    ///   ([`Document::link_stretches`]), so hydrogen that fills the frame
+    ///   stays brighter than oxygen's empty sky;
+    /// - the Nebula part gets a Multiscale HDR step that starts at
+    ///   [`CENTER_COMPRESSION_STARTS_AT`].
     LinkedBaseLines,
 }
 
@@ -163,13 +192,18 @@ pub struct Recipe {
 /// oxygen.
 pub const GOLD_PALETTE: &str = "HOO, SII in gold";
 
+/// Where the Multiscale HDR step of a part with a line added as light
+/// starts to compress. The step's own start is 0.6; screening a third line
+/// on top brightens the center, so this starts lower.
+pub const CENTER_COMPRESSION_STARTS_AT: f64 = 0.5;
+
 /// The Background a Masked stretch gets from a recipe that puts a Curves
 /// layer over the picture. A new Curves layer darkens the tones under mid
 /// gray, and takes a sky of 0.2 to about 0.15, where the other kinds of
 /// stretch start the sky.
 pub const MASKED_RECIPE_BACKGROUND: f64 = 0.2;
 
-pub const RECIPES: [Recipe; 11] = [
+pub const RECIPES: [Recipe; 14] = [
     Recipe {
         name: "Narrowband",
         help: "A nebula from your narrowband filters, colored by a palette such as SHO.",
@@ -192,6 +226,13 @@ pub const RECIPES: [Recipe; 11] = [
         palette: None,
     },
     Recipe {
+        name: "Narrowband with stars colored from its lines",
+        help: "A narrowband nebula. Its stars are taken out and put back on top in color: red from hydrogen, blue from oxygen. Use it when you have no red, green and blue stacks.",
+        parts: &[PartKind::Nebula, PartKind::LineStars],
+        steps: RecipeSteps::Kept,
+        palette: None,
+    },
+    Recipe {
         name: "Narrowband with sulfur in gold",
         help: "Hydrogen in red and oxygen in teal, with sulfur added on top in gold where it is bright. No green appears, so there is none to remove.",
         parts: &[PartKind::Nebula],
@@ -204,6 +245,13 @@ pub const RECIPES: [Recipe; 11] = [
         parts: &[PartKind::Nebula, PartKind::ColorStars],
         steps: RecipeSteps::LinkedBaseLines,
         palette: Some(GOLD_PALETTE),
+    },
+    Recipe {
+        name: "Narrowband with hydrogen as luminance",
+        help: "A narrowband nebula that takes most of its brightness and detail from hydrogen, usually the cleanest line. Use it when you have no luminance stack.",
+        parts: &[PartKind::Nebula, PartKind::LineLuminance],
+        steps: RecipeSteps::Kept,
+        palette: None,
     },
     Recipe {
         name: "RGB",
@@ -239,6 +287,13 @@ pub const RECIPES: [Recipe; 11] = [
         parts: &[PartKind::Color, PartKind::Lines],
         steps: RecipeSteps::Kept,
         palette: None,
+    },
+    Recipe {
+        name: "RGB with a narrowband core",
+        help: "A color picture whose bright center has lost its detail. Hydrogen and oxygen fill in the center, where the color picture is near white, with RGB stars on top.",
+        parts: &[PartKind::Color, PartKind::Nebula, PartKind::ColorStars],
+        steps: RecipeSteps::NebulaInBrightCore,
+        palette: Some(CORE_PALETTE),
     },
     Recipe {
         name: "LRGB with emission lines",
@@ -291,8 +346,11 @@ impl Recipe {
             RecipeSteps::MaskedWithCurves => Some(
                 "It also changes the first Stretch step of luminance, red, green and blue to Masked, and adds a Curves layer on top.",
             ),
+            RecipeSteps::NebulaInBrightCore => Some(
+                "It also makes a mask named Bright core from red, green and blue, and puts the Nebula part behind it, so the narrowband shows only where the color picture is near white.",
+            ),
             RecipeSteps::LinkedBaseLines => Some(
-                "It also links the first Stretch steps of Ha and OIII, so the two are stretched together: the Stretch step of OIII takes the settings of the Stretch step of Ha.",
+                "It also links the first Stretch steps of Ha and OIII, so the two are stretched together: the Stretch step of OIII takes the settings of the Stretch step of Ha. The Nebula part gets a Multiscale HDR step, which darkens a bright center so its detail shows.",
             ),
         }
     }
@@ -568,6 +626,14 @@ impl Document {
                 self.add_layer_showing(LUMINANCE, Some(group), 0.0, 0.0, BlendMode::Normal);
                 group
             }
+            PartKind::LineLuminance => {
+                let group = self.add_group(kind.label(), BlendMode::Luminance);
+                if let Some(layer) = self.layer_mut(group) {
+                    layer.opacity = LINE_LUMINANCE_OPACITY;
+                }
+                self.add_layer_showing(LUMINANCE_LINE, Some(group), 0.0, 0.0, BlendMode::Normal);
+                group
+            }
             PartKind::Stars => {
                 let group = self.add_group(kind.label(), BlendMode::Screen);
                 // The stars of the first narrowband input, or of the first
@@ -593,9 +659,23 @@ impl Document {
                     .collect();
                 self.apply_palette_in(Some(group), rgb(), &stars);
                 // The stars of the color inputs, stretched together.
-                let band = super::input_group_of(&stars_channel(COLOR[0]))
-                    .map_or_else(|| stars_channel(COLOR[0]), |(band, _)| band);
-                self.add_star_stretch(&band);
+                self.add_star_stretch(&star_band(COLOR[0]));
+                group
+            }
+            PartKind::LineStars => {
+                let group = self.add_group(kind.label(), BlendMode::Screen);
+                let stars: BTreeMap<String, String> = STAR_LINES
+                    .iter()
+                    .map(|name| (name.to_string(), stars_channel(name)))
+                    .collect();
+                let palette = PALETTES
+                    .iter()
+                    .find(|palette| palette.name == STARS_FROM_LINES_PALETTE)
+                    .expect("the palette is in the table");
+                self.apply_palette_in(Some(group), palette, &stars);
+                // The two lines' stars, stretched together, so a star
+                // keeps the ratio of its two lines, which is its color.
+                self.add_star_stretch(&star_band(STAR_LINES[0]));
                 group
             }
             PartKind::Lines => {
@@ -677,34 +757,63 @@ impl Document {
         for id in gone {
             self.remove_layer(id);
         }
+        // The masks a palette or a recipe made for a part go with the
+        // parts.
         let palette_masks: Vec<Uuid> = self
             .masks()
             .iter()
-            .filter(|mask| !mask.slots.is_empty())
+            .filter(|mask| !mask.slots.is_empty() || mask.part.is_some())
             .map(|mask| mask.id)
             .collect();
         for id in palette_masks {
             self.remove_mask(id);
         }
         self.palette = None;
+        // The link a recipe made between hydrogen and oxygen goes with
+        // that recipe. A link a person changed since, such as one that
+        // takes in sulfur, is the person's and stays.
+        let linked_before = self
+            .recipe
+            .as_deref()
+            .and_then(|name| RECIPES.iter().find(|known| known.name == name))
+            .is_some_and(|before| before.steps == RecipeSteps::LinkedBaseLines);
+        if linked_before
+            && recipe.steps != RecipeSteps::LinkedBaseLines
+            && self.stretch_links() == [BASE_LINES.map(str::to_string).to_vec()]
+        {
+            self.unlink_stretch(BASE_LINES[1]);
+        }
         self.recipe = Some(recipe.name.to_string());
-        // The Star stretch belongs to the RGB stars part.
+        // A Star stretch belongs to a part of stars in color: the RGB
+        // stars part, or the Stars from Ha and OIII part. One whose part
+        // the recipe does not make goes.
         let adds_color_stars = recipe.parts.contains(&PartKind::ColorStars)
             || (recipe.parts.contains(&PartKind::Color)
                 && ["red", "green", "blue"]
                     .iter()
                     .all(|name| self.channels().contains(&stars_channel(name))));
-        if !adds_color_stars {
-            let star_stretch: Vec<Uuid> = self
-                .stage(StageKind::Stretch)
-                .steps
-                .iter()
-                .filter(|step| step.kind.name() == flow_operations::STAR_STRETCH)
-                .map(|step| step.id)
-                .collect();
-            for id in star_stretch {
-                self.remove_step(id);
-            }
+        let mut kept_bands = Vec::new();
+        if adds_color_stars {
+            kept_bands.push(star_band(COLOR[0]));
+        }
+        if recipe.parts.contains(&PartKind::LineStars) {
+            kept_bands.push(star_band(STAR_LINES[0]));
+        }
+        let star_stretch: Vec<Uuid> = self
+            .stage(StageKind::Stretch)
+            .steps
+            .iter()
+            .filter(|step| {
+                step.kind.name() == flow_operations::STAR_STRETCH
+                    && !step
+                        .band
+                        .as_ref()
+                        .is_some_and(|band| kept_bands.contains(band))
+            })
+            .map(|step| step.id)
+            .collect();
+        for id in star_stretch {
+            self.remove_step(id);
         }
         // A color picture whose inputs lost their stars to a star removal
         // gets them back: the stars of red, green and blue on top.
@@ -719,10 +828,14 @@ impl Document {
         }
         let kept = self.layers().len();
         let mut made = 0;
+        let mut nebula = None;
         for kind in &parts {
             let Some(group) = self.add_part_with(*kind, inputs, recipe.named_palette()) else {
                 continue;
             };
+            if *kind == PartKind::Nebula {
+                nebula = Some(group);
+            }
             // The part goes beneath the adjustment layers that stayed.
             let members = self.group_members(group).count();
             self.place_layer(group, made, None);
@@ -732,19 +845,63 @@ impl Document {
         match recipe.steps {
             RecipeSteps::Kept => {}
             RecipeSteps::MaskedWithCurves => self.use_masked_stretches(),
-            RecipeSteps::LinkedBaseLines => self.link_base_lines(),
+            RecipeSteps::LinkedBaseLines => self.link_base_lines(nebula),
+            RecipeSteps::NebulaInBrightCore => self.show_nebula_in_bright_core(nebula),
         }
         true
+    }
+
+    /// Puts `part`, the Nebula part a recipe just made, behind a new mask
+    /// of where the color picture is near white.
+    ///
+    /// The mask is the product of the stretched red, green and blue, so it
+    /// is near 1 only where all three are bright: 0.73 where each is 0.9,
+    /// 0.13 where each is 0.5, and next to nothing in the sky. It is
+    /// smoothed as far as the Smoothing slider goes, so the part's edge
+    /// does not show. A person changes its Reach, or paints on it.
+    fn show_nebula_in_bright_core(&mut self, part: Option<Uuid>) {
+        let Some(part) = part else { return };
+        let mask = self.add_mask(SharedMask {
+            name: BRIGHT_CORE_MASK.to_string(),
+            shape: MaskShape::Value,
+            smoothing: BRIGHT_CORE_SMOOTHING,
+            part: Some(part),
+            ..SharedMask::new(COLOR.iter().map(|name| name.to_string()).collect())
+        });
+        if let Some(group) = self.layer_mut(part) {
+            group.mask = Some(MaskRecord::Shared {
+                mask,
+                inverted: false,
+            });
+        }
     }
 
     /// Links the first Stretch steps of hydrogen and oxygen, so oxygen
     /// takes hydrogen's stretch settings and the two are stretched as one
     /// image. Two that are linked with each other already stay as they
     /// are, so choosing the recipe twice changes nothing the second time.
-    fn link_base_lines(&mut self) {
-        let base = ["ha".to_string(), "oiii".to_string()];
+    ///
+    /// `part`, the Nebula part the recipe just made, gets a Multiscale HDR
+    /// step for its bright center.
+    fn link_base_lines(&mut self, part: Option<Uuid>) {
+        let base = BASE_LINES.map(str::to_string);
         if !self.stretch_linked_with(&base[0]).contains(&base[1]) {
             self.link_stretches(&base);
+        }
+        let Some(part) = part else { return };
+        if let Some(group) = self.layer_mut(part)
+            && !group
+                .steps
+                .iter()
+                .any(|step| step.kind.name() == step_operations::MULTISCALE_HDR)
+        {
+            let mut settings = super::starting_settings(step_operations::MULTISCALE_HDR);
+            settings["starts_at"] = serde_json::json!(CENTER_COMPRESSION_STARTS_AT);
+            group.steps.push(StepRecord::new(StepKind::Operation {
+                operation: step_operations::MULTISCALE_HDR.to_string(),
+                accepts: crate::image_steps::Accepts::Display,
+                settings,
+            }));
         }
     }
 
@@ -796,6 +953,42 @@ impl Document {
             let _ = self.add_step(&StepTarget::Beneath(None), step, &InHand::default());
         }
     }
+}
+
+/// The two lines a gold recipe links: the lines under the one added as
+/// light.
+const BASE_LINES: [&str; 2] = ["ha", "oiii"];
+
+/// The line the Luminance from Ha part shows.
+const LUMINANCE_LINE: &str = "ha";
+
+/// The opacity of the Luminance from Ha part. At 1 the picture's lightness
+/// is hydrogen's alone, and gas that shines only in another line goes
+/// dark; under 1 some of the colors' own lightness stays.
+pub const LINE_LUMINANCE_OPACITY: f32 = 0.7;
+
+/// The name of the mask of where the color picture is near white.
+pub const BRIGHT_CORE_MASK: &str = "Bright core";
+
+/// How far the Bright core mask is smoothed, in pixels: as far as the
+/// Smoothing slider goes.
+const BRIGHT_CORE_SMOOTHING: f32 = 32.0;
+
+/// The palette of a narrowband core in a color picture: hydrogen toward
+/// red and oxygen toward blue-green, near the colors the same gas has in
+/// red, green and blue.
+const CORE_PALETTE: &str = "HOO, red and teal";
+
+/// The two lines whose stars the Stars from Ha and OIII part colors.
+const STAR_LINES: [&str; 2] = ["ha", "oiii"];
+
+/// The band of a Star stretch for the stars of `input`: the stars of the
+/// group of stacks `input` is in, such as `rgb@stars`, so the group's
+/// stars are stretched together; the input's own stars when it is in no
+/// group.
+fn star_band(input: &str) -> String {
+    let stars = stars_channel(input);
+    super::input_group_of(&stars).map_or(stars, |(band, _)| band)
 }
 
 fn rgb() -> &'static Palette {

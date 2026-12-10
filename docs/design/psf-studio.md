@@ -7855,9 +7855,11 @@ histogram of a color picture reports the share of bright pixels.
 
 ### The stretch this method is done with
 
-Measured 2026-12-09, on the same real set of three lines. The first
-part, one stretch for the two base lines, is built as
-[Linked stretches](#linked-stretches). The rest is not built.
+Measured 2026-12-09 and 2026-12-10, on the same real set of three
+lines. One stretch for the two base lines is built as
+[Linked stretches](#linked-stretches). The compressed center and
+oxygen's black point are built into the gold recipes. Sulfur's contrast
+and oxygen's hue are not.
 
 The method stretches **hydrogen and oxygen together**, as one color
 image, with a plain midtones stretch, and then compresses the bright
@@ -7891,6 +7893,9 @@ the frame is red.
 | Ha and OIII alone, one Automatic midtones stretch after combining, Background 0.12 | 0.255, 0.075, 0.082 | 33.9% | red glow across the frame, center pale |
 | Ha and OIII linked, each Layered, HDR; SII its own (the recipes now) | 0.176, 0.071, 0.075 | 19.4% | red glow across the frame, gold rim, center pale |
 | Ha and OIII linked, each Automatic midtones; SII Layered, HDR | 0.243, 0.047, 0.059 | 27.4% | brighter red glow, center paler |
+| Linked Layered, HDR, Black point 0.07 on Ha and OIII | 0.086, 0.004, 0.012 | 6.9% | sky nearly black, glow lost |
+| The same, with Multiscale HDR on the part (starts at 0.5) | 0.086, 0.004, 0.012 | 4.0% | detail in the center |
+| Linked Layered, HDR, Black point 0.07 on OIII alone, Multiscale HDR on the part (the recipes now) | 0.161, 0.004, 0.012 | 4.7% | red glow, gold rim, detail in the center |
 
 The fourth row reaches the glow by another route: each line's sky is
 read from its darkest pixels (`background_high` written into the
@@ -7910,23 +7915,39 @@ saturation rose from 0.34 to 0.68. The center is still too bright. A
 linked Layered, HDR stretch holds it lower than Automatic midtones does,
 because each input keeps its own core compression.
 
-**Built:** one stretch for the two base lines, as a link the gold
-recipes make (`RecipeSteps::LinkedBaseLines`).
+The last three rows were measured on 2026-12-10. A Black point on both
+base lines takes the faint hydrogen out with oxygen's sky. On oxygen
+alone it leaves the sky red, near where the method's own result has it.
+In the tones from 0.35 to 0.6 the mean saturation is 0.79.
+
+**Built:**
+
+- One stretch for the two base lines, as a link the gold recipes make
+  (`RecipeSteps::LinkedBaseLines`). The link is the recipe's: another
+  recipe ends it, unless a person changed which inputs are linked.
+- A Black point of 0.07 on oxygen's layer, as part of the **HOO, SII in
+  gold** palette. Linked with hydrogen, oxygen's sky is at about half of
+  the Background, and this leaves it out.
+- A Multiscale HDR step on the Nebula part, at a new step's values but
+  for **Starts at**, which is 0.5. The step has no mask: it compresses
+  only what is brighter than where it starts, which in a narrowband
+  picture is the center.
+- Stars off each line and RGB stars screened on last, which the recipe
+  with RGB stars already did. Tried with star removal on 2026-12-10:
+  with a Star stretch of 5, the starting value, the stars crowd the
+  frame (28.9% of the bright area above 0.8); at 2.5 they do not.
 
 **To build:**
 
-1. *(done: [Linked stretches](#linked-stretches).)*
-2. The center compressed further. Linked Layered, HDR stretches leave
-   19.4% of the bright area above 0.8. The method compresses the color
-   image through a soft mask over the center, which a Multiscale HDR
-   step of the part with a mask would do.
-3. Sulfur's own stretch with more contrast, and a Black point on the
-   base after the blend.
-4. Stars off each line first, and color stars screened on last. The
-   recipe without RGB stars keeps the lines' stars, which are teal and
-   crowd the picture. The recipe with RGB stars was not tried with star
-   removal, because the test build had no star removal model.
-5. Oxygen moved from teal toward blue after the blend.
+1. Sulfur's own stretch with more contrast.
+2. Oxygen moved from teal toward blue. A hue of 195° on the oxygen layer
+   was tried and turned the center violet, because hydrogen's red and
+   that blue add to magenta where both are bright. The method moves the
+   hue after the blend, with less green and more blue in the oxygen-rich
+   tones alone, which needs a Color mixer step with a mask, or a hue
+   that depends on the ratio of the lines.
+3. A lower starting Star stretch for stars over a nebula that fills the
+   frame, or one measured from how crowded the field is.
 
 **Two faults found and fixed (2026-12-09).** The first try at the
 fifth row gave a canvas that did not match its export, and three exports with
@@ -8024,7 +8045,18 @@ in `state`; the MCP server has `studio_link_stretches` and
 
 ### A luminance made from the lines
 
-Proposed.
+The simplest form is built (2026-12-10): hydrogen alone as luminance.
+The weighted sum of the lines as an input of its own is proposed.
+
+**Built:** the part **Luminance from Ha** (`PartKind::LineLuminance`)
+shows Ha in white with the luminance blend at an opacity of 0.7, and the
+recipe **Narrowband with hydrogen as luminance** is the Nebula part
+under it. The part shows Ha as its own Stretch step leaves it, so the
+luminance is as bright as hydrogen's color layer, not brighter. A person
+gives the part an adjustment of its own for more. On the real set of
+three lines under SHO, the share of the bright area above 0.8 went from
+25.4% to 36.5%, and the mean saturation in the tones from 0.35 to 0.6
+from 0.51 to 0.47.
 
 A narrowband picture has no luminance stack. One made from its lines
 carries the brightness, so the color parts can stay dark and be
@@ -8085,7 +8117,23 @@ hundreds of pixels, so it cannot use the Unsharp mask's Gaussian.
 
 ### A narrowband core in a broadband picture
 
-Proposed.
+Built 2026-12-10, with a mask from the stretched color picture. The mask
+from the measured saturation is proposed.
+
+**Built:** the recipe **RGB with a narrowband core**
+(`RecipeSteps::NebulaInBrightCore`) is the Color part, a Nebula part
+with the **HOO, red and teal** palette, and the RGB stars. The Nebula
+part is behind a shared mask named **Bright core**: the product of the
+stretched red, green and blue, with no shaping, smoothed by 32 pixels.
+The mask is 0.73 where each of the three is 0.9 and 0.13 where each is
+0.5. It records the part it was made for and no palette slots, so a
+palette leaves it alone and another recipe removes it.
+
+Tried on a real set of three color stacks and two lines whose center is
+not burnt out, so only the mask was checked: with the Nebula part shown
+and hidden, the picture changed by 0.005 on average where the color
+picture's darkest channel is under 0.3, and by 0.084 where it is between
+0.7 and 0.85. It has not been tried on a picture with a white center.
 
 A long broadband exposure of a very bright nebula has no detail left in
 its core. Narrowband frames of the same field, which pass far less
@@ -8124,7 +8172,18 @@ with these two changes.
 
 ### Stars colored from the lines
 
-Proposed, for a narrowband picture with no red, green and blue.
+Built 2026-12-10, for a narrowband picture with no red, green and blue.
+The green reduction and the saturation step are left to the person.
+
+**Built:** the palette **HOO, green from both** is Ha at a hue of 18°
+and OIII at 198°, both at full saturation, which add to red from Ha,
+blue from OIII and green from 0.3 Ha + 0.7 OIII. The part **Stars from
+Ha and OIII** (`PartKind::LineStars`) applies it to the stars of the two
+inputs, screened, with one Star stretch for the group the two lines'
+stars are in. The recipe **Narrowband with stars colored from its
+lines** is the Nebula part under it. On the real set the stars come out
+mostly white, with some orange and some blue. A Star stretch belongs to
+its part: a recipe removes the Star stretch of a part it does not make.
 
 The stars removed from Ha and OIII make a color picture of the stars:
 red from Ha, blue from OIII, and green from 0.3 Ha + 0.7 OIII. Such
@@ -8177,15 +8236,17 @@ person can change.
 1. Soft light, Overlay and Black point, in Seiza and Studio. Built.
 2. The palettes and recipes that add a third line as light. Built.
 3. One stretch for the two base lines. Built as
-   [Linked stretches](#linked-stretches). The rest of
-   [The stretch this method is done with](#the-stretch-this-method-is-done-with)
-   comes next: the center, sulfur's contrast, the stars and oxygen's hue.
-4. The luminance from the lines, as an input of its own and a recipe.
+   [Linked stretches](#linked-stretches). The center and oxygen's black
+   point are built. Sulfur's contrast and oxygen's hue are left: see
+   [The stretch this method is done with](#the-stretch-this-method-is-done-with).
+4. The luminance from the lines. Hydrogen alone as luminance is built.
+   The sum of the lines as an input of its own is next.
 5. Glow, in Seiza and Studio, and a Scale for Texture and Clarity if a
    high pass at another scale is wanted.
 6. The reference of the Linear fit, and the fit in Seiza.
-7. Stars colored from the lines.
-8. The narrowband core in a broadband picture.
+7. Stars colored from the lines. Built.
+8. The narrowband core in a broadband picture. Built, with a mask from
+   the stretched color picture.
 9. The orientation check, and the measured starting values, one row at
    a time, each tried on real stacks. The share above 0.8 is built.
 

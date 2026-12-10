@@ -220,7 +220,9 @@ pub struct SharedMask {
     /// a mask a person made.
     #[serde(default)]
     pub slots: Vec<String>,
-    /// The group whose palette made the mask, when it was a group's.
+    /// The group whose palette or recipe made the mask, when it was a
+    /// group's. A recipe's mask has no `slots`, so a palette leaves it as
+    /// it is, and it goes with its group when another recipe is used.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part: Option<Uuid>,
     /// For the mask of the stars whose cores saturated in one input's
