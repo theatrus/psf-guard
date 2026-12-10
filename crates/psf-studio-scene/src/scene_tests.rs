@@ -752,7 +752,7 @@ fn a_stars_layer_heals_its_stars_inside_its_group() {
 
 #[test]
 fn a_stretch_beneath_other_layers_is_resolved_from_what_is_beneath_it() {
-    use super::{beneath_other_layers, flow_document, new_stretch, scene, Bands};
+    use super::{flow_document, new_stretch, scene, stretches_sampled_beneath, Bands};
     use crate::canvas::Mark;
     use crate::studio_model::{Place, StepKind, StepRecord};
     use seiza_compose::picture::FinishKind;
@@ -775,14 +775,14 @@ fn a_stretch_beneath_other_layers_is_resolved_from_what_is_beneath_it() {
     let stretch_id = stretch.id;
     document.add_picture_step(stretch);
     // On top, it is resolved from samples of the picture.
-    assert!(beneath_other_layers(&document).is_empty());
+    assert!(stretches_sampled_beneath(&document).is_empty());
     // With a layer above it, from samples of what is beneath it.
     let top = document.layers()[0].clone();
     let mut above = top.clone();
     above.id = uuid::Uuid::new_v4();
     let count = document.layers().len();
     document.insert_layer(count, above).unwrap();
-    assert!(beneath_other_layers(&document).contains(&stretch_id));
+    assert!(stretches_sampled_beneath(&document).contains(&stretch_id));
     let mut bands = Bands::default();
     bands.names = inputs.to_vec();
     bands.tile_band = vec![0, 1];

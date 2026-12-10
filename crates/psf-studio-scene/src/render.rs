@@ -51,7 +51,7 @@
 use crate::derived::{DerivedKey, DerivedKind, DerivedPlane};
 use crate::output_stretch::{ExactPicture, Resolved, ResolvedChains};
 use crate::scene::{
-    awaited, balance_source, beneath_other_layers, needs_picture, sampled_scene, scene,
+    awaited, balance_source, needs_picture, sampled_scene, scene, stretches_sampled_beneath,
     view_reads_picture, Awaited, Scene, SAMPLING_BENEATH,
 };
 use crate::store_tiles::{open_store, BandState, BandStretch, Bands, StoreSource, StoreTiles};
@@ -325,27 +325,51 @@ pub fn file_frame(
     }
 }
 
-/// The output stretches that have other layers above them and are resolved
-/// from samples, bottom first: each one's step, and the view of what is
-/// beneath it, which it is resolved from. In a group that is the group's
-/// members beneath the stretch; outside one, the layers beneath it.
+/// The output stretches resolved from samples of a part of the picture
+/// ([`stretches_sampled_beneath`]), bottom first: each one's step, and the
+/// view of the part it is resolved from.
+///
+/// - An adjustment layer's stretch is resolved from what is beneath the
+///   layer: in a group, the group's members beneath it; outside one, the
+///   layers beneath it.
+/// - A group's own stretch is resolved from the group's members combined,
+///   after the group's own steps before the stretch.
+/// - The own stretch of a layer that shows one input is resolved from that
+///   input in gray, after the layer's own steps before the stretch.
 pub fn beneath_views(document: &Document) -> Vec<(Uuid, View)> {
-    let wanted = beneath_other_layers(document);
+    let wanted = stretches_sampled_beneath(document);
     let layers = document.layers();
+    let needs = |step: &crate::studio_model::StepRecord| match &step.kind {
+        StepKind::Operation { settings, .. } => crate::output_stretch::config_of(settings)
+            .is_some_and(|config| crate::output_stretch::needs_samples(&config)),
+        _ => false,
+    };
     let mut views = Vec::new();
     for (at, layer) in layers.iter().enumerate() {
+        if !layer.visible {
+            continue;
+        }
+        for (place, step) in layer.steps.iter().enumerate() {
+            if !wanted.contains(&step.id) || !needs(step) {
+                continue;
+            }
+            views.push((
+                step.id,
+                View {
+                    subject: Subject::Layer(layer.id),
+                    up_to: UpTo::EndOf(StageKind::Combine),
+                    stretch: DisplayStretch::Document,
+                    own_until: Some(crate::studio_model::OwnUntil {
+                        layer: layer.id,
+                        after: place.checked_sub(1).map(|before| layer.steps[before].id),
+                    }),
+                },
+            ));
+        }
         let Some(step) = layer.source.adjustment_step() else {
             continue;
         };
-        if !wanted.contains(&step.id) {
-            continue;
-        }
-        let needs = match &step.kind {
-            StepKind::Operation { settings, .. } => crate::output_stretch::config_of(settings)
-                .is_some_and(|config| crate::output_stretch::needs_samples(&config)),
-            _ => false,
-        };
-        if !needs {
+        if !wanted.contains(&step.id) || !needs(step) {
             continue;
         }
         // The layer right beneath it, in the same group or at the top.

@@ -104,6 +104,11 @@ pub enum PlannedStretch {
     Document(Vec<Uuid>),
     /// The view stretch.
     Preview,
+    /// No stretch: the channel has no Stretch step that is on, and the
+    /// view draws an Output stretch over its layer, which stretches it
+    /// with the layers it is combined with. The view stretch would stretch
+    /// it a second time, and no export applies the view stretch.
+    Linear,
 }
 
 /// How one channel is drawn.
@@ -215,6 +220,77 @@ fn applied(document: &Document, up_to: UpTo) -> Vec<(StageKind, &StepRecord)> {
         }
     }
     steps
+}
+
+/// Plans no stretch for each channel of `stack` that would be drawn with the
+/// view stretch and has an Output stretch drawn over its layer: an own step
+/// of the layer or of a group it is in, or an adjustment layer above it,
+/// at the top or in one of those groups. Such a channel is stretched once,
+/// by the Output stretch, as it is in an export.
+fn leave_linear_under_output_stretches(
+    layers: &[super::LayerRecord],
+    stack: &[StackEntry],
+    own_steps: &[Uuid],
+    channels: &mut [ChannelPlan],
+) {
+    let find = |id: &Uuid| layers.iter().find(|layer| layer.id == *id);
+    let is_output_stretch = |step: &StepRecord| step.kind.name() == op::OUTPUT_STRETCH;
+    let stretches_itself = |id: &Uuid| {
+        find(id).is_some_and(|layer| {
+            layer
+                .steps
+                .iter()
+                .any(|step| own_steps.contains(&step.id) && is_output_stretch(step))
+        })
+    };
+    // An adjustment layer is on while it is shown.
+    let stretches_beneath = |id: &Uuid| {
+        find(id).is_some_and(|layer| {
+            layer.visible
+                && layer
+                    .source
+                    .adjustment_step()
+                    .is_some_and(is_output_stretch)
+        })
+    };
+    // The groups whose members are being read, outermost first.
+    let mut open: Vec<Uuid> = Vec::new();
+    for (at, entry) in stack.iter().enumerate() {
+        let (layer, channel) = match entry {
+            StackEntry::GroupBegin { group } => {
+                open.push(*group);
+                continue;
+            }
+            StackEntry::GroupEnd { .. } => {
+                open.pop();
+                continue;
+            }
+            StackEntry::Band { layer, channel, .. } => (layer, *channel),
+            StackEntry::Adjustment { .. } | StackEntry::Made { .. } => continue,
+        };
+        if channels[channel].stretch != PlannedStretch::Preview {
+            continue;
+        }
+        let own = stretches_itself(layer) || open.iter().any(stretches_itself);
+        // An adjustment layer changes the layers beneath it in its own
+        // group, so one inside a group this layer is not in does not count.
+        let mut inside_another = 0usize;
+        let above = stack[at + 1..].iter().any(|later| match later {
+            StackEntry::GroupBegin { .. } => {
+                inside_another += 1;
+                false
+            }
+            StackEntry::GroupEnd { .. } => {
+                inside_another = inside_another.saturating_sub(1);
+                false
+            }
+            StackEntry::Adjustment { layer } => inside_another == 0 && stretches_beneath(layer),
+            StackEntry::Band { .. } | StackEntry::Made { .. } => false,
+        });
+        if own || above {
+            channels[channel].stretch = PlannedStretch::Linear;
+        }
+    }
 }
 
 /// The step named `operation` that applies to `channel`, if it is on. The
@@ -482,6 +558,9 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
                 .map(|step| step.id)
         })
         .collect();
+    if view.stretch == DisplayStretch::Document {
+        leave_linear_under_output_stretches(layers, &stack, &own_steps, &mut channels);
+    }
     let layer_name = |id: &Uuid| {
         place(id).map_or_else(
             || "a layer that is gone".to_string(),

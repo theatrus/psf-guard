@@ -2418,7 +2418,7 @@ because the view stops before the stretch.”
 |---|---|---|
 | Show | One tab per channel, and Combined | A channel is drawn on its own, in gray. Combined blends the layers as the Combine stage does |
 | Up to | Start of stage, Selected step, End of stage, Final | The last step the view applies. This is how a person sees an intermediate result. Changing stage moves it to the end of that stage |
-| Stretch | Document's, Preview | The document's stretch is each channel's own Stretch steps. The view stretch is for looking only and is never saved or exported. A channel the view has not stretched yet is drawn with the view stretch, and the sentence says so |
+| Stretch | Document's, Preview | The document's stretch is each channel's own Stretch steps. The view stretch is for looking only and is never saved or exported. A channel the view has not stretched yet is drawn with the view stretch, and the sentence says so. A channel with no Stretch step that is on, under an Output stretch the view draws, is drawn linear: the Output stretch stretches it (`PlannedStretch::Linear`) |
 
 `studio::plan(document, view)` returns what a canvas draws: for each
 channel the background step that applies and the stretch to use, whether
@@ -3964,7 +3964,7 @@ Each pane's label has a marker of the stretch the pane is drawn with
 
 | Marker | When | Look |
 |---|---|---|
-| **Document stretch** | Every input the pane draws has a Stretch step at that place | Quiet |
+| **Document stretch** | Every input the pane draws has a Stretch step at that place, or is under an Output stretch the pane draws | Quiet |
 | **View stretch** | No input the pane draws is stretched there, so each is drawn with the view stretch | Lit; click to open the View stretch panel |
 | **Document + view stretch** | Some inputs are stretched there and some are not | Lit; click to open the View stretch panel |
 
@@ -4269,8 +4269,15 @@ server has `studio_step_targets`, `studio_set_step_target` and
 **Linear combine (2026-12-01).** A picture's inputs are usually stretched
 one by one and then combined. The other order, combining linear inputs and
 stretching the result, needed nothing new to draw: an input with no Stretch
-step that is on stays linear under an Output stretch. Two things make it a
-choice a person can make:
+step that is on stays linear under an Output stretch.
+
+Until 2026-12-09 that held only for an export. The canvas drew such an
+input with the view stretch and then with the Output stretch, and sampled
+it that way for a stretch resolved from the picture; and a group's own
+Output stretch was drawn nowhere, in the canvas or in a file. See
+"The stretch this method is done with".
+
+Two things make it a choice a person can make:
 
 - `Document::set_stretch_after_combining` moves the stretch between the
   two places for a group of layers that shows a whole group of channel
@@ -7876,7 +7883,7 @@ the frame is red.
 | Each line Masked, Background 0.15 | 0.145, 0.149, 0.149 | 1.7% | gray sky, pale center, flat |
 | The same, Black point 0.13 on Ha and OIII | 0.004, 0.016, 0.020 | 1.5% | black sky, no hydrogen glow |
 | Each line Masked, sky read from its darkest tenth, Background 0.10, Black point 0.07 on Ha and OIII | 0.082, 0.051, 0.059 | 1.4% | dark red glow across the frame |
-| Ha and OIII alone, one Automatic midtones stretch after combining, Background 0.25 | canvas only | canvas only | red glow across the frame, center white |
+| Ha and OIII alone, one Automatic midtones stretch after combining, Background 0.12 | 0.255, 0.075, 0.082 | 33.9% | red glow across the frame, center pale |
 
 The fourth row reaches the glow by another route: each line's sky is
 read from its darkest pixels (`background_high` written into the
@@ -7885,8 +7892,8 @@ because it shows the cause, not as the way to build this.
 
 The last row is the method's own order with what Studio has today:
 **Stretch after combining** on a Nebula part that shows hydrogen and
-oxygen and nothing else. It has no numbers, for the reason under
-"A fault found".
+oxygen and nothing else. The sky is red, as the method's is. The
+center is too bright, because nothing compresses it yet.
 
 **To build:**
 
@@ -7896,8 +7903,11 @@ oxygen and nothing else. It has no numbers, for the reason under
    in it stretches all three or none. Either the two base layers form a
    group of their own under the sulfur layer, or the sulfur layer sits
    above the part.
-2. That stretch as **Layered, HDR**, so the center is compressed, tried
-   against Automatic midtones followed by a Multiscale HDR step.
+2. The center compressed after that stretch. A Layered stretch is drawn
+   only as an input's Stretch step, not as a group's stretch
+   (`LAYERED_OUTPUT_STRETCH`), so today this is Automatic midtones
+   followed by a Multiscale HDR step. A Layered stretch of a group needs
+   the group's image, which the canvas does not make.
 3. Sulfur's own stretch with more contrast, and a Black point on the
    base after the blend.
 4. Stars off each line first, and color stars screened on last. The
@@ -7906,14 +7916,23 @@ oxygen and nothing else. It has no numbers, for the reason under
    removal, because the test build had no star removal model.
 5. Oxygen moved from teal toward blue after the blend.
 
-**A fault found.** With **Stretch after combining** on and the group's
-stretch set to Automatic midtones, the canvas first showed the picture
-in the table's last row (median 0.20). After a full-size export the
-canvas and the file both showed a far darker picture (85% of pixels at
-black, sky 0.012, 0.004, 0.004), and three exports with three different
-Background values were the same picture. The quick draw and the
-full-size draw of a group's own automatic stretch do not agree. Not
-diagnosed. It has to be fixed before step 1 can be measured.
+**Two faults found and fixed (2026-12-09).** The first try at the last
+row gave a canvas that did not match its export, and three exports with
+three Background values that were the same picture.
+
+- A group's own Output stretch was drawn nowhere. The scene resolved
+  only the Output stretches of adjustment layers, so the step
+  **Stretch after combining** adds to the group was skipped without a
+  word, and an export was the linear picture. The scene now resolves a
+  layer's or a group's own Output stretch from samples of that layer or
+  of the group's members (`stretches_sampled_beneath`, `beneath_views`).
+- The canvas drew an input with no Stretch step that is on with the
+  view stretch, even under an Output stretch, and sampled it that way
+  for the stretch. The picture was stretched twice on the canvas and
+  once in a file. A view now plans no stretch for such an input
+  (`PlannedStretch::Linear`), and the samples a stretch is resolved
+  from are read with no view stretch. An input alone, or one no Output
+  stretch covers, is still drawn with the view stretch.
 
 ### A luminance made from the lines
 
@@ -8069,8 +8088,7 @@ person can change.
 
 1. Soft light, Overlay and Black point, in Seiza and Studio. Built.
 2. The palettes and recipes that add a third line as light. Built.
-3. One stretch for the two base lines, after the fault in a group's own
-   automatic stretch is fixed. See
+3. One stretch for the two base lines. See
    [The stretch this method is done with](#the-stretch-this-method-is-done-with).
    This comes first, because the recipes give a gray sky without it.
 4. The luminance from the lines, as an input of its own and a recipe.

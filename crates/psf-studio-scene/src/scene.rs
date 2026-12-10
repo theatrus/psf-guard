@@ -999,11 +999,14 @@ pub fn balance_source(
     })
 }
 
-/// The output stretches of adjustment layers that have other layers above
-/// them, by their steps' ids: each changes only what is beneath it, so it
-/// is resolved from samples of that. A stretch with only other steps on the
-/// picture above it is on top.
-pub fn beneath_other_layers(document: &Document) -> std::collections::HashSet<Uuid> {
+/// The output stretches that change only a part of the picture, by their
+/// steps' ids, so each is resolved from samples of that part and not of
+/// the picture. They are the stretches of adjustment layers that have
+/// other layers above them, which change what is beneath them, and the
+/// stretches among a layer's or a group's own steps, which change that
+/// layer or that group's members. A stretch of an adjustment layer with
+/// only other steps on the picture above it is on top.
+pub fn stretches_sampled_beneath(document: &Document) -> std::collections::HashSet<Uuid> {
     let layers = document.layers();
     let mut found = std::collections::HashSet::new();
     let mut above_only_steps = true;
@@ -1013,6 +1016,7 @@ pub fn beneath_other_layers(document: &Document) -> std::collections::HashSet<Uu
         if !layer.visible {
             continue;
         }
+        found.extend(own_output_stretches(layer).map(|step| step.id));
         if let Some(step) = step
             && output_stretch_config(step).is_some()
             && (!above_only_steps || layer.group.is_some())
@@ -1024,6 +1028,14 @@ pub fn beneath_other_layers(document: &Document) -> std::collections::HashSet<Uu
         }
     }
     found
+}
+
+/// The output stretches among a layer's own steps that are on, in order.
+pub fn own_output_stretches(layer: &LayerRecord) -> impl Iterator<Item = &StepRecord> {
+    layer
+        .steps
+        .iter()
+        .filter(|step| step.enabled && output_stretch_config(step).is_some())
 }
 
 /// The steps of the adjustment layers on top of the stack, by their ids: the
@@ -1678,6 +1690,8 @@ fn band_source(
             vec![Stretch::Unstretched]
         }
         PlannedStretch::Preview => view_stretch.iter().cloned().map(Stretch::from).collect(),
+        // An Output stretch over the channel's layer stretches it.
+        PlannedStretch::Linear => Vec::new(),
         PlannedStretch::Document(steps) => steps
             .iter()
             .filter_map(|id| document.step(*id))
@@ -2079,10 +2093,23 @@ fn scene_sampled_at(
     // A stretch with other layers above it is resolved alone, from samples
     // of what is beneath it; the stretches on top, as a chain, from samples
     // of the picture.
-    let beneath_others = beneath_other_layers(document);
-    let (alone, chained): (Vec<&StepRecord>, Vec<&StepRecord>) = stretch_steps
+    let beneath_others = stretches_sampled_beneath(document);
+    let (mut alone, chained): (Vec<&StepRecord>, Vec<&StepRecord>) = stretch_steps
         .into_iter()
         .partition(|step| beneath_others.contains(&step.id));
+    // A layer's or a group's own stretch is resolved alone too, from
+    // samples of the layer or of the group's members. A hidden layer shows
+    // nothing, so its stretch is not resolved.
+    alone.extend(
+        document
+            .layers()
+            .iter()
+            .filter(|layer| layer.visible)
+            .flat_map(own_output_stretches)
+            .filter(|step| {
+                planned.own_steps.contains(&step.id) && is_drawn(StageKind::Finish, step, bands)
+            }),
+    );
     // The picture is sampled beneath the first step on top of the stack
     // that reads the samples: the first stretch of the chain, which is
     // resolved from them. With no chain, beneath the first Tone step whose

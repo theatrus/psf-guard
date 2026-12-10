@@ -2672,6 +2672,68 @@ fn a_group_of_stacks_is_stretched_after_it_is_combined() {
     ));
 }
 
+/// A group's own stretch after combining is drawn: a stronger stretch gives
+/// a brighter picture, and a stretch Seiza resolves from the picture, such
+/// as the automatic midtones stretch, is resolved from the group's members
+/// while they are linear.
+#[test]
+fn a_group_stretched_after_combining_is_drawn_with_its_own_stretch() {
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["red", "green", "blue"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "asinh");
+    let ids: Vec<_> = document.layers().iter().map(|layer| layer.id).collect();
+    let group = document.group_layer(ids[0]).unwrap();
+    for id in &ids[1..] {
+        let under = document
+            .layers()
+            .iter()
+            .position(|layer| layer.id == group)
+            .unwrap();
+        assert!(document.place_layer(*id, under, Some(group)));
+    }
+    assert!(document.set_stretch_after_combining(group, true));
+    let own = document
+        .layers()
+        .iter()
+        .find(|layer| layer.id == group)
+        .unwrap()
+        .steps[0]
+        .id;
+    // The middle value of the picture's green.
+    let mut drawn = |model: serde_json::Value| {
+        assert!(
+            document.set_step_settings(own, json!({ "color_strategy": "linked", "model": model }))
+        );
+        let rendered = render(&document, &store, &Place::Final);
+        assert!(rendered.not_drawn.is_empty(), "{:?}", rendered.not_drawn);
+        let mut green: Vec<f32> = rendered
+            .image
+            .data
+            .chunks(3)
+            .map(|pixel| pixel[1])
+            .collect();
+        green.sort_by(f32::total_cmp);
+        green[green.len() / 2]
+    };
+    let midtones =
+        |median: f64| json!({ "type": "auto-mtf", "target_median": median, "shadows_clip": -2.8 });
+    let (dark, bright) = (drawn(midtones(0.1)), drawn(midtones(0.3)));
+    // The stretch brings the sky near the level it is set to.
+    assert!((0.03..0.2).contains(&dark), "{dark}");
+    assert!((0.2..0.45).contains(&bright), "{bright}");
+    // A stretch with settings of its own, resolved without the picture, is
+    // drawn too.
+    let asinh = |strength: f64| {
+        let mut model = crate::scene::new_stretch("asinh");
+        model["strength"] = json!(strength);
+        model
+    };
+    let (weak, strong) = (drawn(asinh(1.0)), drawn(asinh(200.0)));
+    assert!(strong > weak * 1.5, "{weak} and {strong}");
+}
+
 /// An input's adjustment moved to all of its color group, then to every
 /// input, darkens each input it now applies to, and is drawn.
 #[test]

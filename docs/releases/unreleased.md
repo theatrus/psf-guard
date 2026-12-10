@@ -147,6 +147,11 @@
 - A layer's **Blend** menu in PSF Studio has two new blends, **soft
   light** and **overlay**, which add contrast from the layer. See
   [Add contrast with the soft light and overlay blends](../../studio/README.md#add-contrast-with-the-soft-light-and-overlay-blends).
+- PSF Studio now draws the stretch of a group of layers set to
+  **Stretch**: **After combining**. Before, the canvas and an exported
+  file left the group's stretch out. An input with no Stretch step under
+  an Output stretch is no longer drawn with the View stretch as well, so
+  the canvas matches the exported file.
 - Under the histogram of a color picture, PSF Studio shows **Bright**: the
   share of pixels with a channel above 0.8 and none at white. A pixel that
   bright has little room left for color, so a large share means the
