@@ -387,6 +387,56 @@ fn a_color_is_drawn_where_all_of_its_stacks_have_samples() {
     assert_eq!(at(&without, 80, 5), [0.0; 3], "where OIII has no sample");
 }
 
+/// A picture with the Trimmed crop is cut to the rows and columns where
+/// some pixel has every stack, and a render measures that rectangle for a
+/// store whose record does not have it. PSF Guard's server renders a
+/// picture through the same call.
+#[test]
+fn a_trimmed_picture_is_rendered_and_its_crop_measured_for_an_earlier_store() {
+    use crate::studio_model::CropRecord;
+    use psf_studio_core::prepare::{prepared_record_path, read_trimmed_crop};
+    let (width, height) = (160, 120);
+    let names = ["ha", "oiii", "sii"];
+    let pixel = sky(width, height);
+    // SII has no sample in the left columns and OIII none in the top
+    // rows, so no pixel there has every line. H-alpha lacks one corner of
+    // what is left, which makes that edge not straight.
+    let with_gaps = move |channel: usize, x: usize, y: usize| match names[channel] {
+        "sii" if x < 20 => f32::NAN,
+        "oiii" if y < 15 => f32::NAN,
+        "ha" if x < 50 && y < 40 => f32::NAN,
+        _ => pixel(channel, x, y),
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let store = write_store(folder.path(), width, height, &names, &with_gaps);
+    // The record of a store prepared before the trimmed crop was measured.
+    std::fs::write(prepared_record_path(&store), "{}").unwrap();
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "auto-mtf");
+    document.crop = CropRecord::Whole;
+    let whole = render(&document, &store, &Place::Final);
+    document.crop = CropRecord::Trimmed;
+    assert_eq!(read_trimmed_crop(&store), None);
+    let trimmed = render(&document, &store, &Place::Final);
+    assert!(trimmed.not_drawn.is_empty(), "{:?}", trimmed.not_drawn);
+    assert_eq!(read_trimmed_crop(&store), Some([20, 15, 140, 105]));
+    assert_eq!((trimmed.image.width, trimmed.image.height), (140, 105));
+    // The corner H-alpha lacks stays in the picture, and is black.
+    assert_eq!(at(&trimmed, 5, 5), [0.0; 3]);
+    let lit = at(&trimmed, 100, 80);
+    assert!(lit.iter().all(|channel| *channel > 0.0), "{lit:?}");
+    // The stretches are measured over what the crop keeps, so a pixel is
+    // close to the whole picture's and need not equal it.
+    assert!(
+        close(lit, at(&whole, 120, 95), 0.05),
+        "{lit:?} and {:?}",
+        at(&whole, 120, 95)
+    );
+    // A second render reads the recorded crop and draws the same picture.
+    let again = render(&document, &store, &Place::Final);
+    assert_eq!(bytes(&again), bytes(&trimmed));
+}
+
 /// Red, green and blue that color calibration balanced share one layered
 /// stretch, which reads their luminance, and their mean in the sky: planes
 /// worked out from the whole image before the picture is rendered.
