@@ -54,7 +54,9 @@ use crate::scene::{
     awaited, balance_source, needs_picture, sampled_scene, scene, stretches_sampled_beneath,
     view_reads_picture, Awaited, Scene, SAMPLING_BENEATH,
 };
-use crate::store_tiles::{open_store, BandState, BandStretch, Bands, StoreSource, StoreTiles};
+use crate::store_tiles::{
+    open_store, BandState, BandStretch, Bands, MeasuredCrops, StoreSource, StoreTiles,
+};
 use crate::studio_model::{
     crop_limit, plan, CropFrame, CropRecord, DisplayStretch, Document, LayerFile, LayerSource,
     Place, StageKind, StepKind, Subject, UpTo, View,
@@ -202,19 +204,17 @@ pub struct Rendered {
 }
 
 /// The part of a document a picture keeps, as left, top, right and bottom:
-/// the person's rectangle, the store's automatic crop, or `None` for all
-/// of a frame of `size`.
+/// the person's rectangle, the store's automatic or trimmed crop, or
+/// `None` for all of a frame of `size`. A trimmed crop the store has not
+/// measured is all of the frame.
 ///
 /// For a rotated crop it is the largest upright rectangle of the document
 /// inside the turned frame, about the same centre. The picture's stretches
 /// and its histogram are worked out from this rectangle, which holds only
 /// pixels the picture keeps. The canvas and an export use the turned frame
 /// itself, from [`turned_crop`].
-pub fn crop_rect(
-    crop: CropRecord,
-    automatic: Option<[u32; 4]>,
-    size: (u32, u32),
-) -> Option<[f32; 4]> {
+pub fn crop_rect(crop: CropRecord, crops: MeasuredCrops, size: (u32, u32)) -> Option<[f32; 4]> {
+    let automatic = crops.automatic;
     if let Some(frame) = turned_crop(crop, automatic, size) {
         let within = CropFrame::largest(frame.rect(), frame.angle, None).rect();
         return Some(within.map(|value| value as f32));
@@ -231,6 +231,9 @@ pub fn crop_rect(
     match crop {
         CropRecord::Whole => None,
         CropRecord::Automatic => automatic,
+        CropRecord::Trimmed => crops
+            .trimmed
+            .map(|[x, y, width, height]| rect(x, y, width, height)),
         // A drawn rectangle stays inside what every input covers, even
         // after the store is prepared again.
         CropRecord::Region {
@@ -287,26 +290,26 @@ fn region_of(rect: Option<[f32; 4]>, size: (u32, u32)) -> ReferenceRegion {
 /// picture's crop as [`crop_rect`] gives it, or the whole frame.
 pub fn measured_region(
     crop: CropRecord,
-    automatic: Option<[u32; 4]>,
+    crops: MeasuredCrops,
     size: (u32, u32),
 ) -> ReferenceRegion {
-    region_of(crop_rect(crop, automatic, size), size)
+    region_of(crop_rect(crop, crops, size), size)
 }
 
 /// The picture a layer's file is read for: the frame of `size`, the
 /// document's crop, and where the file was placed before.
 pub fn file_frame(
     crop: CropRecord,
-    automatic: Option<[u32; 4]>,
+    crops: MeasuredCrops,
     size: (u32, u32),
     origin: Option<[u32; 2]>,
     levels: usize,
 ) -> crate::file_layers::Frame {
     // A rotated crop has no corner in the picture's upright frame to
     // place a file of its size at.
-    let rotated_crop = turned_crop(crop, automatic, size)
+    let rotated_crop = turned_crop(crop, crops.automatic, size)
         .map(|frame| (frame.size[0].round() as u32, frame.size[1].round() as u32));
-    let crop = crop_rect(crop, automatic, size)
+    let crop = crop_rect(crop, crops, size)
         .filter(|_| rotated_crop.is_none())
         .map(|[left, top, right, bottom]| {
             [
@@ -650,7 +653,13 @@ pub fn render_view(
     let mut base = bands.with_whole_samples(&whole);
     drop(whole);
     base.store = Some(tiles.clone());
+    // A store prepared before the trimmed crop was recorded has it
+    // measured for a picture that keeps it.
+    if document.crop == CropRecord::Trimmed && base.trimmed_crop.is_none() {
+        base.trimmed_crop = psf_studio_core::prepare::measure_trimmed_crop(store);
+    }
     let automatic = base.automatic_crop;
+    let crops = base.crops();
     let mut work = Work {
         document,
         store: tiles,
@@ -663,7 +672,7 @@ pub fn render_view(
         stop,
     };
     tell(0.02);
-    read_files(&mut work, store, files, late, automatic, size);
+    read_files(&mut work, store, files, late, crops, size);
 
     // The work before the picture's own render is in units no one can
     // count ahead: each takes half of what is left of the first half.
@@ -672,7 +681,7 @@ pub fn render_view(
         *before += (0.5 - *before) / 2.0;
         tell(*before);
     };
-    let measured = measured_region(document.crop, automatic, size);
+    let measured = measured_region(document.crop, crops, size);
 
     // The narrowband balance, from the bands' stretches in the final
     // picture: output stretches do not change it, so it comes first.
@@ -833,7 +842,7 @@ fn read_files(
     store: &Path,
     files: &dyn LayerFiles,
     late: &dyn LateResults,
-    automatic: Option<[u32; 4]>,
+    crops: MeasuredCrops,
     size: (u32, u32),
 ) {
     // A render reads full resolution only, so the planes keep no pyramid.
@@ -862,7 +871,7 @@ fn read_files(
         let Some(path) = files.path(file) else {
             continue;
         };
-        let frame = file_frame(work.document.crop, automatic, size, file.origin, levels);
+        let frame = file_frame(work.document.crop, crops, size, file.origin, levels);
         match crate::file_layers::read_planes(&path, &file.name, layer.id, frame) {
             Ok((planes, _)) => work.planes.extend(planes.into_iter().map(Arc::new)),
             Err(error) => work.not_drawn.push(format!("{} ({error})", layer.name)),

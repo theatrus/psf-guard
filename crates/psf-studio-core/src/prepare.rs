@@ -332,7 +332,7 @@ where
     // The largest rectangle every input covers: what the picture keeps
     // unless a person crops it otherwise. Registration leaves empty edges
     // where the inputs do not overlap.
-    let crop = automatic_crop(&prepared);
+    let (crop, trimmed_crop) = measured_crops(&prepared);
     let comet = placed_comets.first().map(|first| {
         let shape = crate::studio::RegionReader::shape(&prepared);
         crate::stacked_comet::CometMarks::new(
@@ -465,6 +465,9 @@ where
         "display": display,
         "star_stretch": star_stretch,
         "crop": crop,
+        // The smallest rectangle that holds every pixel all inputs cover:
+        // the crop **Trimmed** ([`read_trimmed_crop`]).
+        "trimmed_crop": trimmed_crop,
         // Where a comet picture's comet lies, for the masks that keep
         // its star layer off the comet ([`comet_marks`]).
         "comet": comet,
@@ -2951,11 +2954,18 @@ fn stretch_whole_images(
     added
 }
 
-/// The largest rectangle in which every input, as stacked, covers every
-/// pixel, with Seiza's crop: what PSF Guard's color previews keep with the
-/// crop "Inscribed". As x, y, width and height, or `None` when the inputs
-/// share no such rectangle.
-fn automatic_crop(prepared: &RegisteredChannels) -> Option<[usize; 4]> {
+/// The two rectangles a picture's crop can follow, each as x, y, width
+/// and height, with Seiza's crops. A pixel is covered when every input, as
+/// stacked, has a sample there.
+///
+/// - The automatic crop: the largest rectangle in which every pixel is
+///   covered. PSF Guard's color previews keep it with the crop
+///   "Inscribed".
+/// - The trimmed crop: the smallest rectangle that holds every covered
+///   pixel, Seiza's "Bounds".
+///
+/// Each is `None` when no pixel is covered.
+fn measured_crops(prepared: &RegisteredChannels) -> (Option<[usize; 4]>, Option<[usize; 4]>) {
     let inputs: Vec<(String, LinearImage)> = prepared
         .names
         .iter()
@@ -2966,9 +2976,102 @@ fn automatic_crop(prepared: &RegisteredChannels) -> Option<[usize; 4]> {
         .iter()
         .map(|(name, image)| seiza_compose::ChannelSamples::new(name, image))
         .collect();
-    let report = seiza_compose::crop_report(&samples, seiza_compose::ColorCrop::Inscribed).ok()?;
-    let region = report.region;
-    Some([region.x, region.y, region.width, region.height])
+    let rectangle =
+        |region: seiza_compose::ReferenceRegion| [region.x, region.y, region.width, region.height];
+    let automatic = seiza_compose::crop_report(&samples, seiza_compose::ColorCrop::Inscribed)
+        .ok()
+        .map(|report| rectangle(report.region));
+    let images: Vec<&LinearImage> = inputs.iter().map(|(_, image)| image).collect();
+    let trimmed = seiza_compose::covered_region(&images, seiza_compose::ColorCrop::Bounds)
+        .ok()
+        .map(rectangle);
+    (automatic, trimmed)
+}
+
+/// The trimmed crop the run that prepared the store at `store` recorded,
+/// as x, y, width and height: the smallest rectangle that holds every
+/// pixel all the stacks cover. `None` when the store was prepared before
+/// the crop was measured, or no pixel is covered.
+pub fn read_trimmed_crop(store: &Path) -> Option<[u32; 4]> {
+    let record = read_prepared_record(store)?;
+    serde_json::from_value(record.get("trimmed_crop")?.clone()).ok()
+}
+
+/// The trimmed crop of the store at `store`, measured from its stacks at
+/// full size and written into the store's record, for a store prepared
+/// before the crop was measured ([`read_trimmed_crop`]). A record that
+/// has the crop is left as it is.
+///
+/// The stacks are read a band of rows at a time, so a large mosaic needs
+/// little memory. `None` when the store or its record cannot be read, or
+/// no pixel is covered by every stack.
+pub fn measure_trimmed_crop(store: &Path) -> Option<[u32; 4]> {
+    if let Some(recorded) = read_trimmed_crop(store) {
+        return Some(recorded);
+    }
+    let mut record = read_prepared_record(store)?;
+    let opened = TileStore::open(store).ok()?;
+    let level = opened.level(0).ok()?;
+    let shape = crate::studio::RegionReader::shape(&level);
+    let stacks: Vec<usize> = opened
+        .channel_names()
+        .iter()
+        .enumerate()
+        .filter(|(_, name)| name.is_stack())
+        .map(|(at, _)| at)
+        .collect();
+    if stacks.is_empty() {
+        return None;
+    }
+    // Left, top, right and bottom of the covered pixels found so far.
+    let mut found: Option<[usize; 4]> = None;
+    const ROWS: usize = 512;
+    for top in (0..shape.height).step_by(ROWS) {
+        let rows = ROWS.min(shape.height - top);
+        let band = crate::image_steps::Region {
+            x: 0,
+            y: top,
+            width: shape.width,
+            height: rows,
+        };
+        let images = stacks
+            .iter()
+            .map(|stack| {
+                let samples = level.read_planes(band, &[*stack]).ok()?;
+                LinearImage::new(shape.width, rows, 1, samples).ok()
+            })
+            .collect::<Option<Vec<LinearImage>>>()?;
+        let images: Vec<&LinearImage> = images.iter().collect();
+        // No covered pixel in these rows is not a failure.
+        let Ok(region) = seiza_compose::covered_region(&images, seiza_compose::ColorCrop::Bounds)
+        else {
+            continue;
+        };
+        let here = [
+            region.x,
+            top + region.y,
+            region.x + region.width,
+            top + region.y + region.height,
+        ];
+        found = Some(match found {
+            Some(so_far) => [
+                so_far[0].min(here[0]),
+                so_far[1].min(here[1]),
+                so_far[2].max(here[2]),
+                so_far[3].max(here[3]),
+            ],
+            None => here,
+        });
+    }
+    let [left, top, right, bottom] = found?;
+    let trimmed = [left, top, right - left, bottom - top].map(|value| value as u32);
+    record["trimmed_crop"] = serde_json::json!(trimmed);
+    write_atomically(
+        &prepared_record_path(store),
+        serde_json::to_string(&record).ok()?,
+    )
+    .ok()?;
+    Some(trimmed)
 }
 
 /// Writes a file through a temporary file beside it, renamed over it, so a
@@ -3894,6 +3997,34 @@ mod tests {
         assert!(x + y >= 60, "{x}, {y}");
         assert!(x + crop_width <= 480, "{x} + {crop_width}");
         assert!(crop_width * crop_height > width * height / 2);
+        // The trimmed crop is the smallest rectangle that holds every
+        // pixel with a sample in both stacks. It loses the strip, which
+        // is whole columns, and keeps the corner, which is part of rows
+        // and columns that have samples elsewhere.
+        let trimmed = read_trimmed_crop(&left_out)
+            .unwrap()
+            .map(|value| value as usize);
+        let [left, top, trimmed_width, trimmed_height] = trimmed;
+        assert!(left <= 1 && top <= 1, "{trimmed:?}");
+        assert!(
+            left + trimmed_width <= 480 && left + trimmed_width >= 478,
+            "{trimmed:?}"
+        );
+        assert!(top + trimmed_height >= height - 1, "{trimmed:?}");
+        assert!(left <= x && top <= y, "{trimmed:?}");
+        assert!(left + trimmed_width >= x + crop_width, "{trimmed:?}");
+        assert!(top + trimmed_height >= y + crop_height, "{trimmed:?}");
+        // A store prepared before the crop was recorded has it measured
+        // from its stacks, and its record keeps what was measured.
+        let record_path = prepared_record_path(&left_out);
+        let mut record = read_prepared_record(&left_out).unwrap();
+        record.as_object_mut().unwrap().remove("trimmed_crop");
+        std::fs::write(&record_path, record.to_string()).unwrap();
+        assert_eq!(read_trimmed_crop(&left_out), None);
+        let measured = measure_trimmed_crop(&left_out).unwrap();
+        assert_eq!(measured.map(|value| value as usize), trimmed);
+        assert_eq!(read_trimmed_crop(&left_out), Some(measured));
+        assert_eq!(crop(&left_out), [x, y, crop_width, crop_height]);
         let found = read_empty_edges(&left_out).unwrap();
         let share = cut as f64 / (width * height) as f64;
         assert!((found["ha"] - share).abs() < 1e-9, "{found:?}");

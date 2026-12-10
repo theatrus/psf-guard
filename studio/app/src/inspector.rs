@@ -2148,8 +2148,8 @@ impl Studio {
             .into_any_element()
     }
 
-    /// What the picture keeps: the automatic crop, the whole image, or the
-    /// frame committed with the Crop tool.
+    /// What the picture keeps: the automatic crop, the trimmed crop, the
+    /// whole image, or the frame committed with the Crop tool.
     fn crop_block(&self, cx: &mut Context<Self>) -> gpui::Div {
         let crop = self.document.crop;
         // A picture turned by quarter turns with nothing cut from it has
@@ -2159,7 +2159,11 @@ impl Studio {
         column()
             .child(Self::field(
                 "Crop",
-                Self::segmented()
+                // Four choices do not fit on one line of a narrow panel, so
+                // they wrap, as the export formats do.
+                gpui::div()
+                    .flex()
+                    .flex_wrap()
                     .child(Self::act(
                         "Auto",
                         "crop-auto",
@@ -2171,6 +2175,16 @@ impl Studio {
                             this.canvas.edit(|canvas| canvas.fit());
                         },
                     ))
+                    .child(
+                        Self::button("Trimmed", "crop-trimmed", crop == CropRecord::Trimmed)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_menu = None;
+                                this.choose_trimmed_crop(cx);
+                                this.refresh_canvas();
+                                cx.stop_propagation();
+                                cx.notify();
+                            })),
+                    )
                     .child(Self::act(
                         "Whole",
                         "crop-whole",
@@ -2189,6 +2203,10 @@ impl Studio {
             .when_some(
                 match crop {
                     CropRecord::Region { width, height, .. } => Some((width, height)),
+                    CropRecord::Trimmed => self
+                        .band_info
+                        .trimmed_crop
+                        .map(|[_, _, width, height]| (width, height)),
                     _ => self
                         .band_info
                         .automatic_crop
@@ -2198,7 +2216,7 @@ impl Studio {
                 |block, (width, height)| block.child(Self::note(format!("{width} × {height} pixels"))),
             )
             .children(Self::help(
-                "Auto crops to the largest rectangle every input covers, removing the empty edges left by registration, and keeps a turn of 90° or 180°. Whole shows every pixel, upright. Drawn opens the Crop tool: set its frame, which you can rotate, and commit the crop.",
+                "Auto crops to the largest rectangle every input covers, so the picture has no empty edge, and keeps a turn of 90° or 180°. Trimmed removes only the rows and columns where no pixel has every input, so an edge that is not straight stays, with black where an input is missing. Whole shows every pixel. Trimmed and Whole show the picture upright. Drawn opens the Crop tool: set its frame, which you can rotate, and commit the crop.",
             ))
     }
 

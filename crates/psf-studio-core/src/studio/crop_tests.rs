@@ -376,6 +376,26 @@ fn a_crop_that_is_not_a_rectangle_is_the_limit_and_the_limit_is_the_automatic_cr
 }
 
 #[test]
+fn a_document_keeps_the_trimmed_crop_which_is_upright() {
+    let mut document = Document::new("Mosaic");
+    document.crop = CropRecord::Trimmed;
+    let written = document.to_json();
+    let value: serde_json::Value = serde_json::from_str(&written).unwrap();
+    assert_eq!(value["crop"], serde_json::json!({ "kind": "trimmed" }));
+    let read = Document::from_json(&written).unwrap();
+    assert_eq!(read.crop, CropRecord::Trimmed);
+    assert!(!read.crop.is_automatic());
+    assert_eq!(read.crop.angle(), 0.0);
+    assert_eq!(read.crop.quarter_turns(), 0);
+    // The Crop tool starts from its limit, as it does from a whole
+    // picture: a drawn crop stays inside what every input covers.
+    assert_eq!(
+        CropFrame::of_record(CropRecord::Trimmed, LIMIT).rect(),
+        CropFrame::of_record(CropRecord::Whole, LIMIT).rect()
+    );
+}
+
+#[test]
 fn a_document_keeps_a_crop_s_angle_and_one_saved_without_it_reads_as_upright() {
     // A document as main wrote it: a rectangle with no angle.
     let mut document = Document::new("Iris");

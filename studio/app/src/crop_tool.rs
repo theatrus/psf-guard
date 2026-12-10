@@ -368,9 +368,10 @@ pub(super) struct CropSession {
 /// A picture with nothing cut from it is turned from the whole limit each
 /// time, so the row or column that one quarter turn gives up comes back
 /// with the next, and a picture turned back upright has the automatic
-/// crop again. A picture set to show every pixel is turned as one with
-/// the automatic crop. A crop a person drew is turned as the Crop tool's
-/// own quarter turns turn it, and covers the same part of the picture.
+/// crop again. A picture set to show every pixel, or with the trimmed
+/// crop, is turned as one with the automatic crop. A crop a person drew
+/// is turned as the Crop tool's own quarter turns turn it, and covers the
+/// same part of the picture.
 pub(super) fn turned_record(
     crop: CropRecord,
     limit: [f64; 4],
@@ -381,7 +382,9 @@ pub(super) fn turned_record(
         return None;
     }
     let from = crop.quarter_turns();
-    if crop == CropRecord::Whole || crop == automatic_turned(limit, from) {
+    if matches!(crop, CropRecord::Whole | CropRecord::Trimmed)
+        || crop == automatic_turned(limit, from)
+    {
         return Some(automatic_turned(limit, from + quarters));
     }
     let mut session = CropSession::begin(crop, limit);
@@ -889,6 +892,72 @@ impl Studio {
         automatic_turned(self.crop_limit(), self.document.crop.quarter_turns())
     }
 
+    /// Sets the picture's crop to **Trimmed**. A store prepared before
+    /// PSF Studio recorded that crop has it measured from its stacks
+    /// first, off the window's thread: a mosaic of 90 million pixels
+    /// takes about a second, and the picture shows every pixel until then.
+    pub(super) fn choose_trimmed_crop(&mut self, cx: &mut Context<Self>) {
+        self.document.crop = CropRecord::Trimmed;
+        self.canvas.edit(|canvas| canvas.fit());
+        if self.band_info.trimmed_crop.is_some() {
+            return;
+        }
+        let Some(store) = self.store_path().map(std::path::Path::to_path_buf) else {
+            return;
+        };
+        self.say("Measuring the trimmed crop from the stacks.");
+        cx.spawn(async move |this, cx| {
+            let read = store.clone();
+            let measured = cx
+                .background_executor()
+                .spawn(async move { psf_studio_core::prepare::measure_trimmed_crop(&read) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                // The picture may show another store by now.
+                if this.store_path() != Some(store.as_path()) {
+                    return;
+                }
+                this.set_trimmed_crop(measured);
+                this.refresh_canvas();
+                this.canvas.edit(|canvas| canvas.fit());
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Keeps a trimmed crop measured from the open store, and says what
+    /// was found.
+    pub(super) fn set_trimmed_crop(&mut self, measured: Option<[u32; 4]>) {
+        let with = |bands: &Arc<crate::store_tiles::Bands>| {
+            let mut bands = (**bands).clone();
+            bands.trimmed_crop = measured;
+            Arc::new(bands)
+        };
+        self.base_bands = with(&self.base_bands);
+        self.band_info = with(&self.band_info);
+        match measured {
+            Some([_, _, width, height]) => {
+                self.say(&format!("The trimmed crop is {width} × {height} pixels."))
+            }
+            None => self.say(
+                "The trimmed crop could not be measured from the stacks. The picture shows every pixel.",
+            ),
+        }
+    }
+
+    /// The trimmed crop of the open store, measured now when its record
+    /// lacks it. This waits for the measurement.
+    pub(super) fn measure_trimmed_crop_now(&mut self) {
+        if self.band_info.trimmed_crop.is_some() {
+            return;
+        }
+        let measured = self
+            .store_path()
+            .and_then(psf_studio_core::prepare::measure_trimmed_crop);
+        self.set_trimmed_crop(measured);
+    }
+
     /// Return commits the crop being set and Escape cancels it. Escape
     /// first closes an open menu of the tool. Returns whether the key was
     /// taken.
@@ -1301,13 +1370,23 @@ impl Studio {
         params: &serde_json::Value,
     ) -> Result<serde_json::Value, String> {
         use serde_json::Value;
-        // The document's crop set outright, as the Final picture's Auto
-        // and Whole do.
+        // The document's crop set outright, as the Final picture's Auto,
+        // Trimmed and Whole do.
         match params["set"].as_str() {
             None => {}
             Some("automatic") => self.document.crop = self.automatic_crop_as_turned(),
             Some("whole") => self.document.crop = CropRecord::Whole,
-            Some(other) => return Err(format!("`set` is automatic or whole, not `{other}`")),
+            Some("trimmed") => {
+                self.document.crop = CropRecord::Trimmed;
+                // The answer gives the crop, so it waits for a store
+                // that has not measured it.
+                self.measure_trimmed_crop_now();
+            }
+            Some(other) => {
+                return Err(format!(
+                    "`set` is automatic, trimmed or whole, not `{other}`"
+                ))
+            }
         }
         // A turn of the picture needs no tool in hand.
         match params["turn"].as_str() {
@@ -1545,6 +1624,10 @@ impl Studio {
         json!({
             "tool_in_hand": self.tool == Tool::Crop,
             "document": self.document.crop,
+            // What the picture keeps as left, top, right and bottom, or
+            // null for every pixel. A turned crop gives the largest
+            // upright rectangle inside it.
+            "kept": self.crop_rect(),
             "document_frame": frame(CropFrame::of_record(self.document.crop, self.crop_limit())),
             "setting": self.crop_session.map(|session| json!({
                 "frame": frame(session.frame()),
@@ -1722,6 +1805,8 @@ mod tests {
         // A picture that shows every pixel is turned as one with the
         // automatic crop.
         assert_eq!(turned_record(CropRecord::Whole, LIMIT, 1), Some(right));
+        // So is a picture with the trimmed crop, which is upright only.
+        assert_eq!(turned_record(CropRecord::Trimmed, LIMIT, 1), Some(right));
         // A crop a person drew keeps its part of the picture.
         let drawn = region(100, 100, 300, 200, 0.0);
         let turned = turned_record(drawn, LIMIT, 1).unwrap();

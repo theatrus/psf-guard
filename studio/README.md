@@ -341,7 +341,7 @@ would be wrong: an SHO picture is teal where it has no SII.
 - Inside the automatic crop nothing changes: every stack has a sample at
   every pixel there.
 - Outside it, such a pixel is black. You see this when you set the crop to
-  **Whole** or drag the crop frame past the automatic crop.
+  **Trimmed** or **Whole**.
 - Only the stacks that visible layers show count. When you hide every
   layer of SII, Ha and OIII are drawn wherever both have a sample.
 - A stack alone in its color does not narrow another color. When you add
@@ -1603,6 +1603,33 @@ A Studio picture on the web has the step as well: select **Final
 picture**, choose **Glow** in the menu beside **Add step**, and click
 **Add step**. The step is added on top of every layer.
 
+## Choose what the picture keeps
+
+Stacks rarely cover exactly the same pixels, so a picture has edges that
+some stack does not reach. Select **Final picture** and choose under
+**Crop**:
+
+| Choice | The picture keeps |
+|---|---|
+| **Auto** | The largest rectangle that every stack covers. The picture has no empty edge. A new picture starts with this crop. |
+| **Trimmed** | The smallest rectangle that holds every pixel all the stacks cover. Only rows and columns with no such pixel are removed. |
+| **Whole** | Every pixel. |
+| **Drawn** | The frame you commit with the Crop tool. See [Crop and rotate a picture](#crop-and-rotate-a-picture). |
+
+Choose **Auto** for a clean rectangle. Choose **Trimmed** to keep everything
+the stacks share when their edges are not straight, as in a mosaic: the
+picture keeps its ragged edge, and a pixel that a stack does not reach is
+drawn as [A color's stacks are drawn together](#a-colors-stacks-are-drawn-together)
+describes, which is black for a picture of one color.
+
+- The stretches and the histogram are measured over what the picture keeps.
+- **Trimmed** and **Whole** show the picture upright. A picture with either
+  takes the **Auto** crop when you turn it.
+- A picture prepared before PSF Studio recorded the trimmed crop has it
+  measured from the stacks when you first choose **Trimmed**. A large
+  mosaic takes about a second, and the picture shows every pixel until
+  then. The status line shows the size found.
+
 ## Crop and rotate a picture
 
 To turn the picture a quarter turn or upside down without cropping it,
@@ -1697,12 +1724,12 @@ A turn of 90° gives up one row or one column of pixels when the picture's
 width and height are not both even or both odd, so that each turned pixel
 is one pixel of the picture. A picture with the **Auto** crop has the row
 or column back when you turn it again, and is on **Auto** when it is
-upright. A picture set to **Whole** takes the **Auto** crop when you turn
-it.
+upright. A picture set to **Trimmed** or **Whole** takes the **Auto** crop
+when you turn it.
 
 Under **Crop** in the Final picture's panel, **Auto** keeps the turn: on
 a turned picture it removes a crop you drew and leaves the picture turned.
-**Whole** shows every pixel of the picture, upright.
+**Trimmed** and **Whole** show the picture upright.
 
 While the Crop tool is in hand, the same buttons turn the frame being set,
 and the turn is written when you commit the crop.

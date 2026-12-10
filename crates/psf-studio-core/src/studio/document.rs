@@ -1088,6 +1088,11 @@ pub enum CropRecord {
     Automatic,
     /// The whole image, empty edges included.
     Whole,
+    /// The smallest rectangle that holds every pixel all inputs cover,
+    /// which the store records when it is prepared. The rows and columns
+    /// with no such pixel are cut. An edge that is not straight stays, so
+    /// the picture keeps pixels that some input does not reach.
+    Trimmed,
     /// A rectangle a person set with the Crop tool, in document pixels.
     ///
     /// `x` and `y` are the rectangle's top-left corner before the picture
@@ -1150,7 +1155,7 @@ impl CropRecord {
     pub fn angle(&self) -> f32 {
         match self {
             CropRecord::Region { angle, .. } => *angle,
-            CropRecord::Automatic | CropRecord::Whole => 0.0,
+            CropRecord::Automatic | CropRecord::Whole | CropRecord::Trimmed => 0.0,
         }
     }
 }

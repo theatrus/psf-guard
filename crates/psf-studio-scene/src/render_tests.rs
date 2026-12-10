@@ -297,6 +297,51 @@ fn an_input_stretch_is_resolved_from_the_whole_band() {
 /// color, which is drawn only where every one of them has a sample; a line
 /// no layer shows does not count, and an input viewed alone is whole.
 #[test]
+fn each_crop_keeps_its_rectangle_and_a_trimmed_crop_not_measured_keeps_every_pixel() {
+    use crate::render::{crop_rect, measured_region};
+    use crate::store_tiles::MeasuredCrops;
+    use crate::studio_model::CropRecord;
+    let size = (200, 100);
+    let crops = MeasuredCrops {
+        automatic: Some([20, 10, 150, 80]),
+        trimmed: Some([5, 0, 190, 100]),
+    };
+    assert_eq!(
+        crop_rect(CropRecord::Automatic, crops, size),
+        Some([20.0, 10.0, 170.0, 90.0])
+    );
+    assert_eq!(
+        crop_rect(CropRecord::Trimmed, crops, size),
+        Some([5.0, 0.0, 195.0, 100.0])
+    );
+    assert_eq!(crop_rect(CropRecord::Whole, crops, size), None);
+    // A drawn crop stays inside the automatic crop, not the trimmed one.
+    let drawn = CropRecord::Region {
+        x: 0,
+        y: 0,
+        width: 200,
+        height: 100,
+        angle: 0.0,
+    };
+    assert_eq!(
+        crop_rect(drawn, crops, size),
+        Some([20.0, 10.0, 170.0, 90.0])
+    );
+    // What the picture's stretches are measured over follows the crop.
+    let measured = measured_region(CropRecord::Trimmed, crops, size);
+    assert_eq!(
+        [measured.x, measured.y, measured.width, measured.height],
+        [5, 0, 190, 100]
+    );
+    // A store prepared before the trimmed crop was recorded.
+    let earlier = MeasuredCrops {
+        trimmed: None,
+        ..crops
+    };
+    assert_eq!(crop_rect(CropRecord::Trimmed, earlier, size), None);
+}
+
+#[test]
 fn a_color_is_drawn_where_all_of_its_stacks_have_samples() {
     let (width, height) = (160, 120);
     let names = ["ha", "oiii", "sii"];

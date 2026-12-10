@@ -1095,9 +1095,35 @@ pub struct Bands {
     /// The largest rectangle every input covers, as x, y, width and height,
     /// which the store records when it is prepared.
     pub automatic_crop: Option<[u32; 4]>,
+    /// The smallest rectangle that holds every pixel all inputs cover, as
+    /// x, y, width and height. `None` for a store prepared before this was
+    /// recorded, until it is measured
+    /// (`psf_studio_core::prepare::measure_trimmed_crop`).
+    pub trimmed_crop: Option<[u32; 4]>,
     /// What color calibration did when the store was prepared, in words.
     /// Empty when it was not asked for.
     pub calibration: String,
+}
+
+/// The rectangles a store measured, which a picture's crop can follow:
+/// each as x, y, width and height.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MeasuredCrops {
+    /// The largest rectangle every input covers: the crop **Auto**.
+    pub automatic: Option<[u32; 4]>,
+    /// The smallest rectangle that holds every pixel all inputs cover:
+    /// the crop **Trimmed**.
+    pub trimmed: Option<[u32; 4]>,
+}
+
+impl Bands {
+    /// The rectangles the picture's crop can follow.
+    pub fn crops(&self) -> MeasuredCrops {
+        MeasuredCrops {
+            automatic: self.automatic_crop,
+            trimmed: self.trimmed_crop,
+        }
+    }
 }
 
 /// Whether a stored state is the result of `step`: by its id, or in a
@@ -1173,6 +1199,7 @@ impl Bands {
             let value = |at: usize| Some(values.get(at)?.as_u64()? as u32);
             Some([value(0)?, value(1)?, value(2)?, value(3)?])
         });
+        self.trimmed_crop = serde_json::from_value(record["trimmed_crop"].clone()).ok();
         self.display = record["display"]
             .as_array()
             .map(|planes| {

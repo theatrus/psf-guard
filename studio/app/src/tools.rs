@@ -2145,6 +2145,13 @@ impl Studio {
         self.note_opening();
         self.band_info = Arc::new(bands);
         self.base_bands = self.band_info.clone();
+        // A picture that keeps the trimmed crop, on a store prepared
+        // before that crop was recorded: it is measured as the store is
+        // shown. Choosing Trimmed measures it, so this is a store that
+        // was fetched or prepared elsewhere.
+        if self.document.crop == crate::studio_model::CropRecord::Trimmed {
+            self.measure_trimmed_crop_now();
+        }
         // Planes of the store before are of no use now, the tools' results
         // among them: they are read again for this store.
         self.late = super::late_tools::Late::default();

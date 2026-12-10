@@ -6227,9 +6227,22 @@ button: the page only makes the link.
 (`Document.crop`): **Auto**, the largest rectangle every input covers,
 which the preparation measures with Seiza's `crop_report` (the crop PSF
 Guard's previews call "Inscribed") and records in `<store>.prepared.json`;
-**Whole**, the full grid with the empty edges registration leaves; or the
-frame committed with the **Crop** tool, which stays inside the automatic
-one. Set it on the Final picture, or with the tool.
+**Trimmed**, the smallest rectangle that holds every pixel all inputs
+cover, which the preparation measures with Seiza's `covered_region` (the
+crop "Bounds", PSF Guard's "Trim to covered box") and records as
+`trimmed_crop`; **Whole**, the full grid with the empty edges registration
+leaves; or the frame committed with the **Crop** tool, which stays inside
+the automatic one. Set it on the Final picture, or with the tool.
+
+A store prepared before `trimmed_crop` was recorded has it measured when
+a picture first needs it (`prepare::measure_trimmed_crop`): the stacks are
+read at full size, 512 rows at a time, and the record is rewritten with
+what was found. The app does this off the window's thread when a person
+chooses **Trimmed**, and the CPU render does it for a document that keeps
+the crop. Until then, and when no pixel is covered, **Trimmed** keeps
+every pixel. `CropRecord::Trimmed` is upright, as `Whole` is: turning the
+picture gives it the automatic crop, turned. A document with this crop
+does not open in a version from before it.
 
 A committed frame is `CropRecord::Region`: `x`, `y`, `width`, `height`
 and an `angle` in degrees. The picture is turned clockwise by the angle

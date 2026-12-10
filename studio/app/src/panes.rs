@@ -441,7 +441,7 @@ impl Studio {
     /// itself, from [`Self::turned_crop`].
     pub(super) fn crop_rect(&self) -> Option<[f32; 4]> {
         let size = self.canvas.read(|shared| shared.canvas.document_size);
-        psf_studio_scene::render::crop_rect(self.document.crop, self.band_info.automatic_crop, size)
+        psf_studio_scene::render::crop_rect(self.document.crop, self.band_info.crops(), size)
     }
 
     /// The strokes shown over the image while a brush is in hand: the
