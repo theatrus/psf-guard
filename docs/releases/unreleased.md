@@ -6,6 +6,25 @@
 
 ## Changes
 
+- Color calibration through a filter set's or a color sensor's curves now
+  converts the camera's colors into the picture's color space, so star and
+  nebula colors are closer to what the eye sees: sRGB in PSF Guard's
+  previews, Display P3 in PSF Studio. Narrowband stays false color, and a
+  calibration without curves is unchanged. One-shot-color previews
+  calibrated through their sensor's curves before show as out of date. See
+  [Color space](../STACKING_PREVIEWS.md#color-space).
+- Every color file PSF Studio and PSF Guard write now says which color
+  space it is in. TIFF, PNG and JPEG files carry an ICC profile, FITS and
+  XISF files a `COLORSPC` keyword, and PSF Guard's color previews the sRGB
+  profile. Pictures PSF Guard renders for PSF Studio are now written as
+  PSF Studio writes them, in Display P3 rather than sRGB with no profile.
+- In PSF Studio, the color space of a PNG or JPEG export belongs to each
+  picture: choose **Color space** beside the format in **Export**. **Adobe
+  RGB** joins Display P3, sRGB and Rec. 2020. The setting that applied to
+  every picture under **Settings → Export** is gone, so a picture exports
+  in Display P3 until you choose otherwise. See
+  [Export a picture](../../studio/README.md#export-a-picture).
+
 - Stacks can be drizzled. Under **Settings → Processing → Stacking →
   Stacking method**, **Drizzle** places each frame's pixels on a grid 1 to
   4 times finer than the reference frame's after the final pass, instead

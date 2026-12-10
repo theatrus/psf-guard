@@ -1079,15 +1079,36 @@ for a workspace file alike. The first time, it opens in your Pictures
 folder for a picture and in your Documents folder for a workspace.
 
 To share a picture, choose **JPEG**. A picture that is not HDR is written
-as an 8-bit JPEG. A PNG or a JPEG is written in Display P3 with its color
-profile; to use sRGB or Rec. 2020, open **Settings** and choose it under
-**Export**. For an HDR picture, choose under **JPEG**:
+as an 8-bit JPEG.
+
+A PNG or a JPEG is written in the picture's **Color space**, which appears
+beside the format when you choose PNG or JPEG:
+
+- **Display P3**, the default, for most wide-gamut screens.
+- **sRGB**, for apps and sites that ignore color profiles.
+- **Adobe RGB**, for print.
+- **Rec. 2020**, the full range, which few screens show.
+
+Colors outside the space lose saturation but keep their brightness and
+hue. The picture keeps its choice, and a PSF Guard server that renders the
+picture writes its PNGs and JPEGs in the same space.
+
+Every file says which color space it is in, so other programs show its
+colors as Studio does. A PNG or a JPEG carries its space's ICC profile. A
+TIFF carries the profile of Studio's working space: Rec. 2020's primaries on
+the sRGB curve. A FITS or XISF file names that space in its `COLORSPC`
+keyword, since neither format carries a profile here. An AVIF is Rec. 2020
+with the PQ curve, and says so in its own color tags.
+
+For an HDR picture, choose under **JPEG**:
 
 - **With a gain map** writes an SDR rendition and a gain map in one file.
   Any program shows the SDR rendition. A program that reads gain maps, on
   an HDR display, also shows the brightest areas above SDR white. macOS,
   iOS, Android and Chrome read these files.
-- **SDR only** writes the SDR rendition alone.
+- **SDR only** writes the SDR rendition alone. An HDR JPEG in Adobe RGB
+  is always the SDR rendition alone, because a gain map's base is on the
+  sRGB curve.
 
 The SDR rendition is the picture as it is up to four fifths of SDR white.
 Brighter areas are compressed beneath white, and each pixel keeps its hue.
@@ -1367,7 +1388,7 @@ pictures and settings.
 | `app/` | The GPUI window, canvas, layer tree, inspector and tools for macOS and Windows. |
 | `../crates/psf-studio-scene/` | A document and its tile store as a Seiza picture: the scene, a store's bands and stretches, the planes worked out from the whole image, step settings, and what an export and a late tool need apart from a window. PSF Guard's server builds it too, so it depends on no window toolkit. Its tests run from the repository's root: `cargo nextest run -p psf-studio-scene`. |
 | `../crates/psf-studio-core/` | The document model, the tile store, image steps, frame reading and the processing tools, shared with PSF Guard. |
-| `color/` | ICC profiles for export, plus a macOS test utility that compares the display transform with Little CMS and ColorSync. |
+| `color/` | The display transform from two ICC profiles, plus a macOS test utility that compares it with Little CMS and ColorSync. The profiles an export embeds are built in `crates/psf-studio-scene` (`profile`), which PSF Guard's server shares. |
 | `experiments/crop/` | Seiza deconvolution previewed on a crop, and `store_bench`, which measures PSF Guard's tile store. |
 | `experiments/web/` | The canvas as it was when the web comparison was measured, in WebGPU. |
 | `experiments/results/` | The measurements quoted in the design record. |

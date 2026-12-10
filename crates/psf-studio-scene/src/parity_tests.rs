@@ -1069,7 +1069,7 @@ const PINNED: [(&str, &str, &str); 1] = [(
 
 /// [`crate::SCENE_VERSION`] and `seiza_compose::OUTPUT_VERSION` when
 /// [`PINNED`] was taken.
-const PINNED_AT: (&str, &str) = ("4", "0.5.0");
+const PINNED_AT: (&str, &str) = ("5", "0.5.0");
 
 /// A few pixels of the picture [`everything`] renders to: the sky, the
 /// nebula's middle and side, and a place under the file layer's mask.

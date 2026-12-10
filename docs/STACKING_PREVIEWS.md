@@ -3211,6 +3211,34 @@ Player One's charts; the IMX571, IMX455, IMX533 and IMX294 curves predict
 star colors within 6 mmag of Siril's scans. Player One's current IMX585
 chart differs from the older one Siril scanned by up to 27 mmag.
 
+#### Color space
+
+A calibration through a filter set's or a color sensor's curves also
+converts red, green and blue from the camera's colors into the color space
+the picture is shown in. Seiza fits a matrix that makes the camera's
+channels, through their curves, match the standard observer's as closely
+as three channels can, keeping white white. It applies the matrix after
+the gains. A color outside the space loses saturation but keeps its
+brightness and hue.
+
+- PSF Guard's previews convert into sRGB, the space a browser shows their
+  images in. A color preview carries the sRGB profile to say so.
+- PSF Studio converts into Display P3, the space its red, green and blue
+  layers are colored in. When a step changed some of red, green and blue
+  but not all three, Studio cannot mix them: the channels stay in the
+  camera's colors, and the preparation report says why.
+- A calibration without curves fits only the gains and leaves the camera's
+  colors as they are. Narrowband lines are false color and are never
+  converted.
+
+Filters with flat tops and sharp edges see color differently from the eye,
+so no matrix matches it everywhere. Stars, whose spectra are smooth, come
+out close: through Chroma's RGB filters and an IMX571, a black body's color
+is within 0.013 in chromaticity at 3,000 K and 0.001 at 6,500 K. A
+one-shot-color preview calibrated through its sensor's curves before PSF
+Guard converted colors shows as out of date. A color preview made with a
+filter set before then is not reused: PSF Guard composes it again.
+
 #### Star spectra
 
 A star is modelled as the black body whose BP−RP through Gaia's own

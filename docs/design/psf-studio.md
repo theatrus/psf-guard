@@ -956,12 +956,14 @@ in the server's log.
 
 **Formats.** A preview is an sRGB PNG at 8 bits. An export is FITS or XISF
 as 32-bit floats in the working space, TIFF at 16 bits or as 32-bit floats
-in the working space, PNG at 16 bits, or AVIF as HDR. The server has no
-ICC profiles: PSF Studio builds its own with Little CMS, which the server
-does not link. So the server's TIFF has no profile, and the answer to the
-export says which space its values are in; PSF Studio reads it back as it
-is. The server's PNG is in sRGB, which is what a reader takes a PNG with
-no profile to be, where PSF Studio's is in Display P3 with its profile.
+in the working space, PNG at 16 bits, JPEG at 8 bits, or AVIF as HDR. The
+server writes the file with PSF Studio's writer
+(`psf_studio_scene::export::write_file`), so its files are PSF Studio's: a
+TIFF carries the working space's ICC profile, a PNG or JPEG is in the
+document's `output_space` (Display P3 by default) with its profile, and a
+FITS or XISF names the working space in a `COLORSPC` card. The profiles are
+built with Little CMS in `psf_studio_scene::profile`, from Seiza's matrices
+for each space.
 
 **Cleaning up** (`studio_render/sweep.rs`). Once an hour, on the storage
 budget's timer, and when a document's store is written, the server sweeps

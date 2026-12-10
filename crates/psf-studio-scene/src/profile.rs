@@ -16,6 +16,10 @@ pub fn space_name(space: OutputSpace) -> &'static str {
 /// of 563/256. The primaries are read from Seiza's matrix for the space,
 /// so a profile converts exactly as Seiza does. Little CMS writes the
 /// adaptation to the D50 white ICC profiles are measured against.
+///
+/// A space's profile is the same bytes every time: its creation date is
+/// fixed rather than the time it was built, so two files of one space
+/// carry one profile.
 pub fn profile(space: OutputSpace) -> Result<Vec<u8>, String> {
     let to_xyz = space.to_xyz();
     let primary = |channel: usize| {
@@ -54,7 +58,19 @@ pub fn profile(space: OutputSpace) -> Result<Vec<u8>, String> {
     let mut description = MLU::new(1);
     description.set_text_ascii(name, Locale::none());
     profile.write_tag(TagSignature::ProfileDescriptionTag, Tag::MLU(&description));
-    profile.icc().map_err(|error| error.to_string())
+    let mut icc = profile.icc().map_err(|error| error.to_string())?;
+    if icc.len() < 128 {
+        return Err("Little CMS wrote a profile shorter than its header".to_string());
+    }
+    // The header's creation date and time, as six big-endian numbers, and
+    // the profile ID, a digest that covers the date: zero says it was not
+    // worked out.
+    let created: [u16; 6] = [2026, 12, 10, 0, 0, 0];
+    for (at, value) in created.iter().enumerate() {
+        icc[24 + at * 2..26 + at * 2].copy_from_slice(&value.to_be_bytes());
+    }
+    icc[84..100].fill(0);
+    Ok(icc)
 }
 
 /// A file's colors as a FITS or XISF keyword, `COLORSPC`, which names the
@@ -70,6 +86,17 @@ mod tests {
     /// Every profile converts between spaces as Seiza does: Little CMS,
     /// reading two profiles, and Seiza's own matrices agree on colors in
     /// and out of each space.
+    #[test]
+    fn a_space_s_profile_is_the_same_bytes_every_time() {
+        for space in OutputSpace::ALL {
+            let first = profile(space).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(1100));
+            assert_eq!(profile(space).unwrap(), first, "{space}");
+            // Little CMS still reads it.
+            Profile::new_icc(&first).unwrap();
+        }
+    }
+
     #[test]
     fn a_space_s_profile_converts_as_seiza_does() {
         let profiles: Vec<Profile> = OutputSpace::ALL
