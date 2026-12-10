@@ -547,8 +547,7 @@ impl DisplayStretch {
 
 /// Gives `stretched` no sample wherever `linear`, the samples it was
 /// stretched from, has none. Seiza's stretches write 0 for a sample that
-/// is not finite, which a picture would then draw as black sky and every
-/// later measurement would count as sky.
+/// is not finite, which every later measurement would count as dark sky.
 fn keep_coverage(linear: &[f32], stretched: &mut [f32]) {
     for (sample, from) in stretched.iter_mut().zip(linear) {
         if !from.is_finite() {
