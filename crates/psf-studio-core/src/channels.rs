@@ -18,6 +18,7 @@ use seiza_background::BackgroundFit;
 use seiza_stacking::{GpuOptions, LinearImage};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::rc::Rc;
 
 /// How one channel was placed on the reference channel's grid.
 #[derive(Debug, Clone, PartialEq)]
@@ -121,6 +122,10 @@ pub struct RegisteredChannels {
     /// name ([`crate::empty_edges`]): pixels no measurement reads and the
     /// automatic crop removes.
     pub empty_edges: Vec<(String, crate::empty_edges::EmptyEdges)>,
+    /// The colors some of whose stacks do not reach every pixel the
+    /// others do ([`covered_together`]): those pixels are left out of
+    /// every stack of the color.
+    pub partly_covered: Vec<PartlyCovered>,
 }
 
 /// One sum of a set's narrowband lines to make as an input of its own
@@ -2102,6 +2107,110 @@ impl<'a, 'b, R: LinearTools> Run<'a, 'b, R> {
         Ok(())
     }
 }
+
+/// A color some of whose stacks do not reach every pixel the others do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PartlyCovered {
+    /// The stacks of the color that the picture has, by input.
+    pub inputs: Vec<String>,
+    /// The pixels that some of them have a sample at and others lack.
+    pub partly: usize,
+    /// The pixels of the picture's frame.
+    pub pixels: usize,
+}
+
+impl PartlyCovered {
+    /// The share of the frame that only some of the stacks reach, from 0
+    /// to 1.
+    pub fn share(&self) -> f64 {
+        if self.pixels == 0 {
+            0.0
+        } else {
+            self.partly as f64 / self.pixels as f64
+        }
+    }
+}
+
+/// For each of `names`, the stacks of a picture, where every stack of its
+/// color has a sample in `planes`, the stacks on the picture's frame: red,
+/// green and blue are one color, and the narrowband lines another
+/// ([`crate::studio::input_group_of`]). `None` for a stack that is alone
+/// in its color, and for a color whose stacks all reach the same pixels.
+///
+/// A picture shows a color's stacks together, each in its hue. Where one
+/// of them has no sample, the others would be drawn alone, in the wrong
+/// color: teal where a picture of sulfur, hydrogen and oxygen lacks
+/// sulfur. A stack of another color, such as hydrogen added to red, green
+/// and blue, does not narrow them.
+fn covered_together(
+    names: &[String],
+    planes: &[Vec<f32>],
+) -> (Vec<Option<ColorCover>>, Vec<PartlyCovered>) {
+    let mut covers: Vec<Option<ColorCover>> = vec![None; names.len()];
+    let mut found = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    for name in names {
+        let Some((color, members)) = crate::studio::input_group_of(name) else {
+            continue;
+        };
+        if seen.contains(&color) {
+            continue;
+        }
+        seen.push(color);
+        let stacks: Vec<usize> = members
+            .iter()
+            .filter_map(|member| names.iter().position(|name| name == member))
+            .collect();
+        if stacks.len() < 2 {
+            continue;
+        }
+        let pixels = planes[stacks[0]].len();
+        let mut partly = 0;
+        let cover: Vec<bool> = (0..pixels)
+            .map(|at| {
+                let with_a_sample = stacks
+                    .iter()
+                    .filter(|stack| planes[**stack][at].is_finite())
+                    .count();
+                if with_a_sample > 0 && with_a_sample < stacks.len() {
+                    partly += 1;
+                }
+                with_a_sample == stacks.len()
+            })
+            .collect();
+        if partly == 0 {
+            continue;
+        }
+        let cover = ColorCover(Rc::new(cover));
+        for stack in &stacks {
+            covers[*stack] = Some(cover.clone());
+        }
+        found.push(PartlyCovered {
+            inputs: stacks.iter().map(|stack| names[*stack].clone()).collect(),
+            partly,
+            pixels,
+        });
+    }
+    (covers, found)
+}
+
+/// Where every stack of one color has a sample, pixel by pixel on the
+/// picture's frame. The color's stacks share it.
+#[derive(Clone, Debug)]
+struct ColorCover(Rc<Vec<bool>>);
+
+impl ColorCover {
+    /// Gives `samples` no sample wherever one of the color's stacks has
+    /// none.
+    fn leave_out_of(&self, samples: &mut [f32]) {
+        for (sample, covered) in samples.iter_mut().zip(self.0.iter()) {
+            if !covered {
+                *sample = f32::NAN;
+            }
+        }
+    }
+}
+
 impl RegisteredChannels {
     /// Reads each channel stack, runs the program's steps on the channels
     /// in order, and places every result on the first stack's grid.
@@ -2185,6 +2294,18 @@ impl RegisteredChannels {
         for (name, found) in other.empty_edges {
             if let Some(name) = renamed(&name) {
                 self.empty_edges.push((name, found));
+            }
+        }
+        // A color of the further set that has one of its own stacks. A
+        // stack of the first set it was prepared with keeps its name.
+        for mut partly in other.partly_covered {
+            if partly.inputs.iter().any(|name| renamed(name).is_some()) {
+                for name in &mut partly.inputs {
+                    if let Some(renamed) = renamed(name) {
+                        *name = renamed;
+                    }
+                }
+                self.partly_covered.push(partly);
             }
         }
         for (channel, stars) in other.saturated {
@@ -2439,6 +2560,9 @@ impl RegisteredChannels {
                     }),
             })
             .collect();
+        // Each stack's color cover, once the stacks are on the reference
+        // grid ([`covered_together`]).
+        let together: std::cell::OnceCell<Vec<Option<ColorCover>>> = std::cell::OnceCell::new();
         // Places one channel's image, in the channel's own frame, on the
         // reference grid. An image of another size than the channel's stack
         // is refused: the registration is the stack's.
@@ -2462,16 +2586,20 @@ impl RegisteredChannels {
             if holed[channel] {
                 crate::empty_edges::copy_onto(stack, &mut image);
             }
-            match &registrations[channel] {
-                None => Ok(image.data),
+            let mut placed = match &registrations[channel] {
+                None => image.data,
                 Some(registration) => {
-                    Ok(
-                        place_on_reference(roles[channel], &image, reference, registration, gpu)
-                            .map_err(anyhow::Error::msg)?
-                            .data,
-                    )
+                    place_on_reference(roles[channel], &image, reference, registration, gpu)
+                        .map_err(anyhow::Error::msg)?
+                        .data
                 }
+            };
+            // Whatever is placed for a stack of a color has a sample only
+            // where every stack of the color has one.
+            if let Some(Some(cover)) = together.get().map(|together| &together[channel]) {
+                cover.leave_out_of(&mut placed);
             }
+            Ok(placed)
         };
 
         let channel_names = roles
@@ -2483,6 +2611,17 @@ impl RegisteredChannels {
         for (channel, frame) in frames.iter().enumerate() {
             planes.push(place(channel, frame.image.clone())?);
         }
+        // From here on, every stack of a color has a sample only where
+        // all of them have one, and so has whatever is placed for it.
+        let (covers, partly_covered) = covered_together(&channel_names, &planes);
+        for (plane, cover) in planes.iter_mut().zip(&covers) {
+            if let Some(cover) = cover {
+                cover.leave_out_of(plane);
+            }
+        }
+        together
+            .set(covers)
+            .expect("the colors' cover is worked out once");
         // The stars a star removal took out of each channel, as an input
         // a later step runs on, from when they are taken out, and the
         // stars given in a file of their own, from the start. On the
@@ -2594,6 +2733,7 @@ impl RegisteredChannels {
                 .zip(&found_edges)
                 .filter_map(|(name, found)| Some((name.clone(), (*found)?)))
                 .collect(),
+            partly_covered,
             saturated: BTreeMap::new(),
             states,
             starless,
@@ -3522,6 +3662,7 @@ impl RegisteredChannels {
             continuum: Vec::new(),
             sums: Vec::new(),
             empty_edges: Vec::new(),
+            partly_covered: Vec::new(),
             saturated: BTreeMap::new(),
             states: BTreeMap::new(),
             starless: BTreeMap::new(),
@@ -3625,6 +3766,54 @@ mod tests {
             .data
             .iter()
             .all(|value| *value == 0.4));
+    }
+
+    /// The stacks of one color have a sample only where all of them have
+    /// one. A stack of another color, or one alone in its color, does not
+    /// narrow them and is not narrowed.
+    #[test]
+    fn the_stacks_of_a_color_are_covered_together() {
+        let names: Vec<String> = ["ha", "luminance", "oiii", "red", "sii"]
+            .iter()
+            .map(|name| name.to_string())
+            .collect();
+        let nan = f32::NAN;
+        let planes = vec![
+            vec![1.0, 1.0, 1.0, nan, nan, 1.0],
+            vec![nan, 1.0, 1.0, 1.0, 1.0, nan],
+            vec![1.0, nan, 1.0, 1.0, nan, 1.0],
+            vec![1.0, 1.0, nan, 1.0, 1.0, nan],
+            vec![1.0, 1.0, 1.0, 1.0, nan, 1.0],
+        ];
+        let (covers, partly) = covered_together(&names, &planes);
+        // The three lines share one cover: pixels 0, 2 and 5. Pixel 4 has
+        // none of them, so only pixels 1 and 3 are partly covered.
+        let lines = covers[0].as_ref().unwrap();
+        assert_eq!(*lines.0, [true, false, true, false, false, true]);
+        assert!(Rc::ptr_eq(&lines.0, &covers[2].as_ref().unwrap().0));
+        assert!(Rc::ptr_eq(&lines.0, &covers[4].as_ref().unwrap().0));
+        assert_eq!(
+            partly,
+            [PartlyCovered {
+                inputs: vec!["sii".to_string(), "ha".to_string(), "oiii".to_string()],
+                partly: 2,
+                pixels: 6,
+            }]
+        );
+        assert!((partly[0].share() - 1.0 / 3.0).abs() < 1e-12);
+        // Luminance is no color's stack, and red is alone in its color.
+        assert!(covers[1].is_none() && covers[3].is_none());
+
+        let mut hydrogen = planes[0].clone();
+        lines.leave_out_of(&mut hydrogen);
+        assert!(hydrogen[1].is_nan() && hydrogen[3].is_nan() && hydrogen[4].is_nan());
+        assert_eq!([hydrogen[0], hydrogen[2], hydrogen[5]], [1.0, 1.0, 1.0]);
+
+        // Stacks that reach the same pixels need no cover.
+        let same = vec![planes[0].clone(), planes[0].clone()];
+        let two: Vec<String> = ["ha", "oiii"].iter().map(|name| name.to_string()).collect();
+        let (covers, partly) = covered_together(&two, &same);
+        assert!(covers.iter().all(Option::is_none) && partly.is_empty());
     }
 
     /// A field of stars `offset` pixels across and down from where the
@@ -3866,6 +4055,7 @@ mod tests {
             continuum: Vec::new(),
             sums: Vec::new(),
             empty_edges: Vec::new(),
+            partly_covered: Vec::new(),
             saturated: BTreeMap::new(),
             states: BTreeMap::new(),
             starless: BTreeMap::new(),

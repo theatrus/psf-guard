@@ -8481,6 +8481,17 @@ and the automatic crop kept them.
   of each stack that is empty edge, for the stacks that have any. The
   Stack row of an input shows it. The run's report lists a stack only
   when zeros were changed.
+- **A color's stacks are covered together** (`covered_together` in
+  `channels.rs`). Red, green and blue are one color and the narrowband
+  lines another (`input_group_of`). Once the stacks are on the picture's
+  frame, each stack of a color keeps a sample only where every stack of
+  that color has one, and so does whatever is placed for it later: a
+  tool's result, its stars, a state after a step. A pixel that only some
+  of a color's stacks reach was drawn from those alone, in the wrong
+  color: teal where an SHO picture lacks SII. It is now black. A stack
+  of another color does not narrow a color, so hydrogen added to red,
+  green and blue leaves them whole. The run's report lists each color
+  this changed, with the share of the frame.
 - **Stores prepared earlier.** A record without `empty_edges` is from
   before this change. When such a store has a stack with an empty edge
   of zeros, read from the store at a quarter of its size
@@ -8509,19 +8520,35 @@ sky down.
 - An edge filled with a value other than 0 is not found: a pedestal, or
   the noise that another program's gradient removal leaves there.
 - A solid area of zeros that does not reach the border stays.
-- **A pixel only some stacks cover is still drawn.** The canvas and the
-  export read a missing sample as 0 (`StoreSource::read`, and the tiles
-  the canvas draws), so outside the automatic crop a partly covered
-  pixel is drawn from the stacks that have it, in the wrong color: teal
-  where an SHO picture lacks SII. Seiza's CPU render has the stricter
-  rule, no pixel where any input the picture reads lacks a sample, and
-  Studio does not use it. Two things hold a change back. A stack with a
-  smaller field, such as hydrogen added to a wider color picture, would
-  turn the picture black outside its field. And Seiza's GPU compositor
-  has no coverage of its own, so the canvas would need one from the
-  host. Open question: draw such a pixel black when the missing input
-  is one of a color's channels, and keep it when the input is added
-  light.
+- A stack counts toward its color's cover whether or not a layer shows
+  it, because preparing a store does not read the layers. An unused
+  stack with a smaller field narrows the others of its color.
+- Luminance is in no color, so a pixel with luminance and no color is
+  still drawn. Light added from another color where the
+  picture beneath has none is drawn alone: hydrogen wider than the red,
+  green and blue it is added to shows red there.
+- A store prepared earlier keeps partly covered pixels until it is
+  prepared again. Nothing marks it for a run: the pixels are outside the
+  automatic crop.
+
+### Where the rule lives
+
+Seiza's CPU render has a stricter rule of its own: no pixel where any
+input the picture reads lacks a sample. Studio does not use it. Its
+canvas draws with Seiza's GPU compositor, which has no notion of cover
+and reads the half-float tiles the host gives it, so the host writes 0
+for a missing sample (`StoreSource::read` for the CPU render, the tiles
+for the canvas), and the two renders agree. A missing sample of one
+stack then reads as "this stack adds nothing here", which is right for
+added light and wrong inside a color.
+
+The colors' cover is therefore applied when the store is prepared, in
+the crate PSF Studio and PSF Guard's server share, and both renders and
+every measurement get it from the planes. Moving it into the compositor
+would let it follow the layers, so only the stacks a picture shows
+would count and luminance could follow the color beneath it. That needs
+cover as an input of Seiza's CPU and GPU renders alike, and is not
+started.
 
 ### Proposed, not built
 

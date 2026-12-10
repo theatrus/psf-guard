@@ -848,6 +848,18 @@ where
     for (role, words) in &prepared.continuum {
         report(&format!("  {} continuum: {words}", role.label()));
     }
+    for partly in &prepared.partly_covered {
+        let labels: Vec<String> = partly
+            .inputs
+            .iter()
+            .map(|name| document.input_label(name))
+            .collect();
+        report(&format!(
+            "  {} do not reach the same pixels: {} of the picture has only some of them,              and is left out of all of them",
+            labels.join(", "),
+            share_words(partly.share())
+        ));
+    }
     for (name, found) in &prepared.empty_edges {
         // A stack that had no sample there already is read as before.
         if found.zeros > 0 {
@@ -3870,23 +3882,35 @@ mod tests {
             .find(|line| line.contains("is empty edge"))
             .unwrap_or_else(|| panic!("no line about empty edges in {lines:#?}"));
         assert!(said.contains("Ha:") && said.contains("left out"), "{said}");
+        // Hydrogen and oxygen are one color, so each has a sample only
+        // where both have one: oxygen lacks hydrogen's empty edges, and
+        // hydrogen lacks the few pixels registration left oxygen without.
+        // A picture then draws no pixel from one of the two alone.
         let samples = plane(&left_out, "ha");
+        let oxygen = plane(&left_out, "oiii");
+        let mut beyond_the_edges = 0;
         for y in 0..height {
             for x in 0..width {
-                assert_eq!(samples[y * width + x].is_nan(), empty(x, y), "at {x}, {y}");
+                let at = y * width + x;
+                assert_eq!(samples[at].is_nan(), oxygen[at].is_nan(), "at {x}, {y}");
+                if empty(x, y) {
+                    assert!(samples[at].is_nan(), "at {x}, {y}");
+                } else if samples[at].is_nan() {
+                    beyond_the_edges += 1;
+                }
             }
         }
+        assert!(beyond_the_edges < width * height / 50, "{beyond_the_edges}");
+        let said = lines
+            .iter()
+            .find(|line| line.contains("do not reach the same pixels"))
+            .unwrap_or_else(|| panic!("no line about the color's cover in {lines:#?}"));
+        assert!(said.contains("Ha, OIII"), "{said}");
         // The stretch baked into the store has no sample there either: a
-        // 0 would be drawn as black sky and measured as sky.
+        // 0 would be measured as sky.
         let stretched = plane(&left_out, "ha@stretched");
-        for y in 0..height {
-            for x in 0..width {
-                assert_eq!(
-                    stretched[y * width + x].is_nan(),
-                    empty(x, y),
-                    "at {x}, {y}"
-                );
-            }
+        for (stretched, linear) in stretched.iter().zip(&samples) {
+            assert_eq!(stretched.is_nan(), linear.is_nan());
         }
         // The automatic crop is the largest rectangle with a sample
         // everywhere, so it has neither the corner nor the strip.

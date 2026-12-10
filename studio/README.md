@@ -325,17 +325,33 @@ whichever way the stack records them:
 - The automatic crop removes them. A new picture starts as the largest
   rectangle that every stack covers.
 
-Outside the automatic crop, the picture is drawn from the stacks that
-cover each pixel. A pixel that only some stacks cover gets the wrong
-color: in an SHO picture, for example, it is teal where the SII stack has
-no sample. You see this when you set the crop to **Whole** or drag the
-crop frame past the automatic crop. Keep the crop inside the area that
-every stack covers.
-
 PSF Studio finds zero-filled edges by itself. Pixels at exactly 0 count as
 an empty edge when they form a solid area that reaches the border of the
 stack. Sky that another program clipped to 0 is scattered among brighter
 pixels, so it stays in the picture. Zeros inside the picture stay too.
+
+### A color's stacks are left out together
+
+The stacks of a picture rarely reach exactly the same pixels. Red, green
+and blue make one color, and the narrowband lines Ha, OIII and SII make
+another. PSF Studio leaves a pixel out of every stack of a color when one
+of that color's stacks has no sample there. A color drawn from only some
+of its stacks would be wrong: an SHO picture is teal where it has no SII.
+
+- Inside the automatic crop nothing changes: every stack has a sample at
+  every pixel there.
+- Outside it, such a pixel is black. You see this when you set the crop to
+  **Whole** or drag the crop frame past the automatic crop.
+- A stack of another color does not narrow a color. When you add Ha to a
+  red, green and blue picture, the color picture stays whole, and Ha adds
+  light where it has a sample.
+- Luminance is not part of a color. It does not narrow red, green and
+  blue, and they do not narrow it.
+- A stack counts even when no layer shows it.
+
+When PSF Studio prepares the picture, the run's report lists each color
+whose stacks do not reach the same pixels, with the share of the picture
+left out.
 
 ### Check what PSF Studio found
 
@@ -379,6 +395,10 @@ sky. When you open such a picture, PSF Studio looks at its stacks:
 - When no stack has one, the picture stays as it is. Its **Stack** rows
   show **Not looked for yet** under **Empty edges** until its tools next
   run.
+
+A picture prepared earlier also keeps the pixels that only some of a
+color's stacks reach, in the wrong color outside the automatic crop,
+until its tools next run.
 
 ## Stack light frames into a picture
 
