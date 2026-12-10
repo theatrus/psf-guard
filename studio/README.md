@@ -976,8 +976,8 @@ which lowers the color of bright stars.
 Under a luminance layer, Masked color can show less star color than
 **Layered, HDR** color. The luminance layer brightens each color pixel to
 the luminance's level, and a star held back by Masked can be brightened
-past white. Compare the two kinds on your picture, or hold the
-luminance's stars back as well.
+past white. To keep the most star color, choose Masked for the
+luminance input as well, then add contrast with a Curves step.
 
 ## Crop and rotate a picture
 

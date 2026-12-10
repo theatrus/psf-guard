@@ -7333,39 +7333,47 @@ The CPU and the GPU draw the stage alike: over the test picture of
 
 #### Under a luminance layer
 
-The same picture was given a luminance layer: a copy of the green stack
-opened as luminance, stretched as Layered, HDR. No luminance stack of
-this target was on hand, so this is one field with a stand-in
-luminance.
+Tried on 2026-12-09 on an LRGB picture of the Iris Nebula: luminance,
+red, green and blue masters of 300 s frames, 9463 × 6258 after the
+crop, opened in Studio as files. Three choices of first stretch were
+exported as 32-bit FITS. Saturation is the mean over the pixels in each
+range of brightness; the brightness is the mean of a pixel's three
+channels in the first picture.
 
-| First stretch of red, green and blue | Halo's red, green, blue | Saturation |
-|---|---|---|
-| Masked, following the luminance | 0.79, 0.57, 0.37 | 0.53 |
-| Layered, HDR | 0.81, 0.58, 0.28 | 0.65 |
+| | Layered, HDR on all four | Masked color, Layered, HDR luminance | Masked on all four |
+|---|---|---|---|
+| Saturation, brightness 0.4 to 0.6 | 0.39 | 0.34 | 0.40 |
+| Saturation, 0.6 to 0.8 | 0.39 | 0.33 | 0.42 |
+| Saturation, 0.8 to 0.95 | 0.24 | 0.23 | 0.28 |
+| Saturation, 0.95 and above | 0.05 | 0.06 | 0.13 |
+| Halo saturation of the 300 brightest stars, median | 0.150 | 0.137 | 0.159 |
+| Of those stars, how many keep more color than in the first column | | 13 | 271 |
+| Pixels with a channel at white | 0.22% | 0.40% | 0.02% |
+| Sky | 0.15 | 0.15 | 0.126 |
 
-By brightness, as in the table for the color alone:
+Masked color under a Layered, HDR luminance kept less color than
+Layered, HDR color. A luminance layer scales each color pixel to the
+luminance's brightness. In a star or a bright core the Layered, HDR
+luminance is brighter than the Masked color, which holds them back, so
+the scaled color passes white in a channel, where Studio rolls a color
+off toward white.
 
-| Brightness | Masked | Layered, HDR |
-|---|---|---|
-| 0.4 to 0.6 | 0.36 | 0.48 |
-| 0.6 to 0.8 | 0.34 | 0.43 |
-| 0.8 to 0.95 | 0.22 | 0.23 |
-| 0.95 and above | 0.10 | 0.08 |
+Masked on the luminance as well kept the most color and left a tenth of
+the pixels at white. That picture is darker and has less contrast, as a
+masked stretch gives, and needs a Curves step after it.
 
-Masked color kept less color here. A luminance layer scales each color
-pixel to the luminance's brightness. In a star the Layered, HDR
-luminance is brighter than the Masked color, which holds stars back. In
-the halo the scale was 1.36, and for a third of the halo's pixels the
-scaled red passed white, where Studio rolls a color off toward white.
-Under Layered, HDR color the scale was 0.90.
+An earlier try on the stacks of [On color](#on-color), with a copy of
+the green stack as the luminance, gave the same result: the halo of the
+brightest star had a saturation of 0.53 under Masked color and 0.65
+under Layered, HDR color. There the scale in the halo was 1.36 under
+Masked color and 0.90 under Layered, HDR color.
 
 So Masked color pays off under a luminance that also holds its stars
 below white, and not under the luminance stretch a new picture starts
 with. The **LRGB** recipes keep starting color inputs as Layered, HDR.
 They change when a new picture's luminance starts held at or below 0.8
 (see
-[Starting values measured from the picture](#starting-values-measured-from-the-picture))
-and a real luminance stack shows the color gains from it.
+[Starting values measured from the picture](#starting-values-measured-from-the-picture)).
 
 #### Where a masked stretch is used
 
@@ -7588,8 +7596,9 @@ report (`PostStackReport::rejection_map` and `support_map`).
 
 ### Questions still open
 
-- Whether color inputs start as Masked once a new picture's luminance
-  starts held below white. It needs a real luminance stack; see
+- Whether a recipe should offer Masked on the luminance and the color
+  together, with a Curves step after it, as a second way to start an
+  LRGB picture; see
   [Under a luminance layer](#under-a-luminance-layer).
 - Whether the other plain kinds of stretch on calibrated red, green and
   blue should follow the luminance as Masked does.
