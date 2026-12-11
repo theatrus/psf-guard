@@ -349,6 +349,9 @@
   noise. Click **Signal to noise** in the top bar (Shift-N) to color the
   picture by it. See
   [Show the signal to noise](../../studio/README.md#show-the-signal-to-noise).
+- In PSF Studio, the **Final picture** panel is easier to read: its
+  controls line up, and the **Export…** button stands out below the export
+  settings.
 - The loupe in PSF Studio warns you when a pixel's color is out of the
   picture's **Color space** or out of your screen's gamut. Click **Loupe
   numbers** (Shift-L) to also show brightness, hue, saturation, CIE

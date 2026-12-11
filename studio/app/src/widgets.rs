@@ -6,15 +6,23 @@
 //!   replaces a row of one button per choice.
 //! - A **segmented control** is for two or three choices that are always
 //!   in view.
+//! - **Choices** are more than three, or have longer words: buttons of one
+//!   width in columns, so those of every field line up.
 //! - A **section** folds, so a pane shows the controls in use and the
 //!   titles of the rest.
 //! - **Help** is hidden until a person turns it on in the top bar. A label
 //!   is a word or two; the sentence that explains it is help.
 
-use super::panes::{CONTROL, QUIET, SELECTED};
+use super::panes::{BACKGROUND, CONTROL, QUIET, SELECTED, TEXT};
 use super::Studio;
 use gpui::{div, prelude::*, px, rgb, Context, SharedString};
 use std::sync::atomic::{AtomicBool, Ordering};
+
+/// The width of a field's label: two short words, such as Color space.
+const LABEL: f32 = 72.0;
+
+/// A main action's button under the pointer.
+const MAIN_HOVER: u32 = 0xffffff;
 
 /// Whether help text is shown.
 static HELP: AtomicBool = AtomicBool::new(false);
@@ -239,7 +247,7 @@ impl Studio {
             .child(
                 div()
                     .flex_none()
-                    .w(px(64.0))
+                    .w(px(LABEL))
                     .pt_1()
                     .text_xs()
                     .text_color(rgb(QUIET))
@@ -248,9 +256,58 @@ impl Studio {
             .child(div().min_w_0().flex_1().flex().flex_col().child(control))
     }
 
+    /// One measurement: a label, as a field's, with its value in small text.
+    pub(super) fn reading(label: &'static str, value: String) -> gpui::Div {
+        div()
+            .flex()
+            .gap_2()
+            .text_xs()
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(LABEL))
+                    .text_color(rgb(QUIET))
+                    .child(label),
+            )
+            .child(div().min_w_0().flex_1().child(value))
+    }
+
     /// The frame of two or three choices that are always in view.
     pub(super) fn segmented() -> gpui::Div {
         div().flex().gap_px().rounded_sm().overflow_hidden()
+    }
+
+    /// Choices that are always in view, in `columns` columns of one width.
+    pub(super) fn choices(
+        columns: u16,
+        buttons: impl IntoIterator<Item = gpui::Stateful<gpui::Div>>,
+    ) -> gpui::Div {
+        // Nothing hides what overflows it: a part that does has no least
+        // height, and a panel taller than the window would squash it
+        // instead of scrolling.
+        div().grid().grid_cols(columns).gap(px(2.0)).children(
+            buttons
+                .into_iter()
+                .map(|button| button.min_w_0().px_1().text_center().whitespace_nowrap()),
+        )
+    }
+
+    /// The button for what a block's controls lead to, such as Export. It is
+    /// light, since blue marks a choice in force.
+    pub(super) fn main_action(
+        label: impl Into<SharedString>,
+        id: impl Into<gpui::ElementId>,
+    ) -> gpui::Stateful<gpui::Div> {
+        Self::button(label, id, false)
+            .bg(rgb(TEXT))
+            .text_color(rgb(BACKGROUND))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .hover(|button| button.bg(rgb(MAIN_HOVER)))
+    }
+
+    /// A button as wide as the block it is in.
+    pub(super) fn wide(button: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
+        button.w_full().text_center().whitespace_nowrap()
     }
 
     /// A titled block that folds. `open` is whether it starts open.

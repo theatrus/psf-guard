@@ -113,7 +113,7 @@ pub(super) fn sky_words(sky: [f32; 3]) -> String {
             [((hue / 60.0).round() as usize) % 6];
         format!("leans {name}")
     };
-    format!("Sky {red:.3} {green:.3} {blue:.3}, {cast}")
+    format!("{red:.3} {green:.3} {blue:.3}, {cast}")
 }
 
 impl Studio {
@@ -417,11 +417,11 @@ mod tests {
     fn a_sky_is_neutral_or_leans_to_a_color() {
         assert_eq!(
             sky_words([0.08, 0.082, 0.078]),
-            "Sky 0.080 0.082 0.078, neutral"
+            "0.080 0.082 0.078, neutral"
         );
         assert_eq!(
             sky_words([0.08, 0.1, 0.08]),
-            "Sky 0.080 0.100 0.080, leans green"
+            "0.080 0.100 0.080, leans green"
         );
         assert!(sky_words([0.1, 0.08, 0.098]).ends_with("leans magenta"));
         assert!(sky_words([0.1, 0.08, 0.081]).ends_with("leans red"));

@@ -40,6 +40,11 @@ fn column() -> gpui::Div {
     div().flex().flex_col().gap_1()
 }
 
+/// A column of fields, with room between them.
+fn fields() -> gpui::Div {
+    div().flex().flex_col().gap(px(6.0))
+}
+
 fn wrap() -> gpui::Div {
     div().flex().flex_wrap().gap_1()
 }
@@ -2111,19 +2116,19 @@ impl Studio {
                     if log { "Log" } else { "Linear" }
                 )
             }))
-            .child(Self::note(if above > 0.0 {
-                format!(
-                    "Clipped: {black:.2}% to black, {white:.2}% to white. Above SDR white: {above:.2}%"
-                )
-            } else {
-                format!("Clipped: {black:.2}% to black, {white:.2}% to white")
-            }))
-            .children(bright.map(|bright| {
-                Self::note(format!("Bright: {bright:.2}% above 0.8, below white"))
-            }))
+            .child(Self::reading(
+                "Clipped",
+                format!("{black:.2}% black, {white:.2}% white"),
+            ))
+            .when(above > 0.0, |block| {
+                block.child(Self::reading("Above white", format!("{above:.2}%")))
+            })
+            .children(
+                bright.map(|bright| Self::reading("Bright", format!("{bright:.2}% above 0.8"))),
+            )
             .children(
                 self.picture_sky
-                    .map(|sky| Self::note(super::signal_noise::sky_words(sky))),
+                    .map(|sky| Self::reading("Sky", super::signal_noise::sky_words(sky))),
             )
             .children(self.picture_sky.and_then(|_| {
                 Self::help(
@@ -2139,7 +2144,7 @@ impl Studio {
     /// far.
     fn hdr_block(&self, cx: &mut Context<Self>) -> gpui::Div {
         let headroom = self.document.headroom;
-        let mut block = column().child(Self::field(
+        let mut block = fields().child(Self::field(
             "HDR",
             Self::act(
                 if headroom.is_some() { "On" } else { "Off" },
@@ -2181,7 +2186,7 @@ impl Studio {
     /// peak or rolls them off, and the roll-off's knee.
     fn above_white_block(&self, cx: &mut Context<Self>) -> gpui::Div {
         let roll_off = self.document.roll_off;
-        let mut block = column().child(Self::field(
+        let mut block = fields().child(Self::field(
             "Above white",
             Self::act(
                 if roll_off.is_some() {
@@ -2269,10 +2274,9 @@ impl Studio {
     /// copy's long side in pixels.
     fn export_sizes(&self, cx: &mut Context<Self>) -> gpui::Div {
         let sizes = [None, Some(4096), Some(2560), Some(1600)];
-        gpui::div()
-            .flex()
-            .flex_wrap()
-            .children(sizes.into_iter().enumerate().map(|(index, side)| {
+        Self::choices(
+            2,
+            sizes.into_iter().enumerate().map(|(index, side)| {
                 let label = match side {
                     Some(side) => format!("{side} px"),
                     None => "Full".to_string(),
@@ -2284,7 +2288,8 @@ impl Studio {
                     cx,
                     move |this| this.export_side = side,
                 )
-            }))
+            }),
+        )
     }
 
     /// The Export controls for the picture at `place`.
@@ -2295,26 +2300,11 @@ impl Studio {
     ) -> gpui::Div {
         let running = self.export.clone();
         let of_final = place == crate::studio_model::Place::Final;
-        column()
-            .child(Self::field(
-                "Export",
-                match running {
-                    Some(run) => Self::act("Stop export", "export-stop", false, cx, move |_| {
-                        run.stop()
-                    }),
-                    None => Self::button("Export…", "export", false).on_click(cx.listener(
-                        move |this, _, _, cx| {
-                            this.open_menu = None;
-                            this.pick_export_of(place.clone(), cx);
-                            cx.stop_propagation();
-                            cx.notify();
-                        },
-                    )),
-                },
-            ))
+        fields()
             .child(Self::field(
                 "Format",
-                gpui::div().flex().flex_wrap().children(
+                Self::choices(
+                    3,
                     super::export::EXPORT_FORMATS
                         .iter()
                         .enumerate()
@@ -2339,14 +2329,17 @@ impl Studio {
             .when(self.export_format() == "tif", |block| {
                 block.child(Self::field(
                     "TIFF",
-                    gpui::div()
-                        .flex()
-                        .child(Self::act("16-bit", "tiff-16", !self.tiff_float, cx, |this| {
-                            this.tiff_float = false
-                        }))
-                        .child(Self::act("32-bit float", "tiff-32", self.tiff_float, cx, |this| {
-                            this.tiff_float = true
-                        })),
+                    Self::choices(
+                        2,
+                        [
+                            Self::act("16-bit", "tiff-16", !self.tiff_float, cx, |this| {
+                                this.tiff_float = false
+                            }),
+                            Self::act("32-bit float", "tiff-32", self.tiff_float, cx, |this| {
+                                this.tiff_float = true
+                            }),
+                        ],
+                    ),
                 ))
             })
             .child({
@@ -2354,7 +2347,8 @@ impl Studio {
                 let chosen = self.document.output_space();
                 Self::field(
                     "Color space",
-                    gpui::div().flex().flex_wrap().children(
+                    Self::choices(
+                        2,
                         [
                             OutputSpace::DisplayP3,
                             OutputSpace::Srgb,
@@ -2392,18 +2386,17 @@ impl Studio {
                     let sdr_only = self.jpeg_sdr_only;
                     block.child(Self::field(
                         "JPEG",
-                        gpui::div()
-                            .flex()
-                            .child(Self::act(
-                                "With a gain map",
-                                "jpeg-gain-map",
-                                !sdr_only,
-                                cx,
-                                |this| this.jpeg_sdr_only = false,
-                            ))
-                            .child(Self::act("SDR only", "jpeg-sdr", sdr_only, cx, |this| {
-                                this.jpeg_sdr_only = true
-                            })),
+                        Self::choices(
+                            2,
+                            [
+                                Self::act("Gain map", "jpeg-gain-map", !sdr_only, cx, |this| {
+                                    this.jpeg_sdr_only = false
+                                }),
+                                Self::act("SDR only", "jpeg-sdr", sdr_only, cx, |this| {
+                                    this.jpeg_sdr_only = true
+                                }),
+                            ],
+                        ),
                     ))
                 },
             )
@@ -2421,6 +2414,17 @@ impl Studio {
                     ),
                 ))
             })
+            .child(Self::wide(match running {
+                Some(run) => Self::act("Stop export", "export-stop", false, cx, move |_| run.stop()),
+                None => Self::main_action("Export…", "export").on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.open_menu = None;
+                        this.pick_export_of(place.clone(), cx);
+                        cx.stop_propagation();
+                        cx.notify();
+                    },
+                )),
+            }))
             .when(!self.export_line.is_empty(), |block| {
                 block.child(Self::note(self.export_line.clone()))
             })
@@ -2430,11 +2434,14 @@ impl Studio {
     }
 
     fn inspect_final(&self, cx: &mut Context<Self>) -> AnyElement {
-        column()
+        fields()
             .child(Self::title("Final picture", "Every step of the document."))
             .child(self.hdr_block(cx))
-            .child(self.export_block(cx))
             .child(self.crop_block(cx))
+            .child(Self::divider())
+            .child(Self::heading("Export"))
+            .child(self.export_block(cx))
+            .child(Self::divider())
             .child(self.editor_block(crate::studio_model::Place::Final, cx))
             .child(self.workspace_block(cx))
             .into_any_element()
@@ -2448,65 +2455,58 @@ impl Studio {
         // the automatic crop, which the record keeps as a rectangle.
         let automatic = crop == self.automatic_crop_as_turned();
         let drawn = matches!(crop, CropRecord::Region { .. }) && !automatic;
-        column()
+        let size = match crop {
+            CropRecord::Region { width, height, .. } => Some((width, height)),
+            CropRecord::Trimmed => self
+                .band_info
+                .trimmed_crop
+                .map(|[_, _, width, height]| (width, height)),
+            _ => self
+                .band_info
+                .automatic_crop
+                .filter(|_| crop == CropRecord::Automatic)
+                .map(|[_, _, width, height]| (width, height)),
+        };
+        fields()
             .child(Self::field(
                 "Crop",
-                // Four choices do not fit on one line of a narrow panel, so
-                // they wrap, as the export formats do.
-                gpui::div()
-                    .flex()
-                    .flex_wrap()
-                    .child(Self::act(
-                        "Auto",
-                        "crop-auto",
-                        automatic,
-                        cx,
-                        |this| {
-                            this.document.crop = this.automatic_crop_as_turned();
-                            this.refresh_canvas();
-                            this.canvas.edit(|canvas| canvas.fit());
-                        },
-                    ))
-                    .child(
-                        Self::button("Trimmed", "crop-trimmed", crop == CropRecord::Trimmed)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.open_menu = None;
-                                this.choose_trimmed_crop(cx);
+                column()
+                    .child(Self::choices(
+                        2,
+                        [
+                            Self::act("Auto", "crop-auto", automatic, cx, |this| {
+                                this.document.crop = this.automatic_crop_as_turned();
                                 this.refresh_canvas();
-                                cx.stop_propagation();
-                                cx.notify();
-                            })),
-                    )
-                    .child(Self::act(
-                        "Whole",
-                        "crop-whole",
-                        crop == CropRecord::Whole,
-                        cx,
-                        |this| {
-                            this.document.crop = CropRecord::Whole;
-                            this.refresh_canvas();
-                            this.canvas.edit(|canvas| canvas.fit());
-                        },
+                                this.canvas.edit(|canvas| canvas.fit());
+                            }),
+                            Self::button("Trimmed", "crop-trimmed", crop == CropRecord::Trimmed)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.open_menu = None;
+                                    this.choose_trimmed_crop(cx);
+                                    this.refresh_canvas();
+                                    cx.stop_propagation();
+                                    cx.notify();
+                                })),
+                            Self::act(
+                                "Whole",
+                                "crop-whole",
+                                crop == CropRecord::Whole,
+                                cx,
+                                |this| {
+                                    this.document.crop = CropRecord::Whole;
+                                    this.refresh_canvas();
+                                    this.canvas.edit(|canvas| canvas.fit());
+                                },
+                            ),
+                            Self::act("Drawn", "crop-drawn", drawn, cx, |this| {
+                                this.tool = Tool::Crop;
+                            }),
+                        ],
                     ))
-                    .child(Self::act("Drawn", "crop-drawn", drawn, cx, |this| {
-                        this.tool = Tool::Crop;
+                    .children(size.map(|(width, height)| {
+                        Self::note(format!("{width} × {height} pixels"))
                     })),
             ))
-            .when_some(
-                match crop {
-                    CropRecord::Region { width, height, .. } => Some((width, height)),
-                    CropRecord::Trimmed => self
-                        .band_info
-                        .trimmed_crop
-                        .map(|[_, _, width, height]| (width, height)),
-                    _ => self
-                        .band_info
-                        .automatic_crop
-                        .filter(|_| crop == CropRecord::Automatic)
-                        .map(|[_, _, width, height]| (width, height)),
-                },
-                |block, (width, height)| block.child(Self::note(format!("{width} × {height} pixels"))),
-            )
             .children(Self::help(
                 "Auto crops to the largest rectangle every input covers, so the picture has no empty edge, and keeps a turn of 90° or 180°. Trimmed removes only the rows and columns where no pixel has every input, so an edge that is not straight stays, with black where an input is missing. Whole shows every pixel. Trimmed and Whole show the picture upright. Drawn opens the Crop tool: set its frame, which you can rotate, and commit the crop.",
             ))
@@ -2533,7 +2533,7 @@ impl Studio {
     fn editor_block(&self, place: crate::studio_model::Place, cx: &mut Context<Self>) -> gpui::Div {
         column()
             .child(Self::heading("External editor"))
-            .child(Self::act(
+            .child(Self::wide(Self::act(
                 "Open in external editor",
                 "editor-open",
                 false,
@@ -2543,7 +2543,7 @@ impl Studio {
                         this.tell_export(&reason);
                     }
                 },
-            ))
+            )))
             .children(Self::help(
                 format!(
                     "Writes this picture as a {} beside the document, adds a layer on top of every layer that shows the file, and opens the file in {}. Save it there and the layer shows the edit. The file is the whole frame, without the crop, so the layer lines up with the picture. Hide or remove the layer to go back to Studio's picture. Choose the format and the app under Settings › External editor.",
@@ -2568,8 +2568,9 @@ impl Studio {
         column()
             .child(Self::heading("Workspace"))
             .child(
-                wrap()
-                    .child(
+                Self::choices(
+                    2,
+                    [
                         Self::button("Export workspace…", "workspace-export", false).on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.open_menu = None;
@@ -2578,8 +2579,6 @@ impl Studio {
                                 cx.notify();
                             }),
                         ),
-                    )
-                    .child(
                         Self::button("Import workspace…", "workspace-import", false).on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.open_menu = None;
@@ -2588,7 +2587,8 @@ impl Studio {
                                 cx.notify();
                             }),
                         ),
-                    ),
+                    ],
+                ),
             )
             .children(Self::help(
                 "Export workspace writes one .psfstudio file that contains this picture's document, its history, the files its layers show and the channel stacks it was made from, to open on another computer with no PSF Guard server. Import workspace opens such a file as a new picture and prepares it from its stacks, which runs the picture's tools again.",

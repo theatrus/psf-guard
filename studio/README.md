@@ -2602,7 +2602,7 @@ the same screen.
 
 ## Export a picture
 
-1. Select **Final picture** and click **Export**. To export what another
+1. Select **Final picture** and click **Export…**. To export what another
    row shows, such as one input after a step, select the row and use its
    **Export** section.
 2. Choose a name and a format. Studio renders the document from its store
@@ -2652,7 +2652,7 @@ HDR readers expect, and contains only the colors of the **Color space**.
 
 For an HDR picture, choose under **JPEG**:
 
-- **With a gain map** writes an SDR rendition and a gain map in one file.
+- **Gain map** writes an SDR rendition and a gain map in one file.
   Any program shows the SDR rendition. A program that reads gain maps, on
   an HDR display, also shows the brightest areas above SDR white. macOS,
   iOS, Android and Chrome read these files.
