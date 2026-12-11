@@ -503,7 +503,10 @@ fn a_masked_stretch_of_calibrated_colors_keeps_a_stars_color() {
         r#"{"calibration": {"status": "done", "stars": 12}}"#,
     )
     .unwrap();
-    assert!(planes_wanted(&document, &store).contains(&crate::derived::DerivedKind::Luminance));
+    let wanted = planes_wanted(&document, &store);
+    assert!(wanted.contains(&crate::derived::DerivedKind::Luminance));
+    // Each channel follows the mean of the three in the sky.
+    assert!(wanted.contains(&crate::derived::DerivedKind::Average));
     let rendered = render(&document, &store, &Place::Final);
     assert!(rendered.not_drawn.is_empty(), "{:?}", rendered.not_drawn);
     let star = at(&rendered, x, y);
@@ -520,6 +523,41 @@ fn a_masked_stretch_of_calibrated_colors_keeps_a_stars_color() {
     // passes it in an HDR one.
     assert!(at(&rendered, x - 2, y)[0] <= 1.0);
     assert!(at(&hdr, x - 2, y)[0] > 1.02);
+}
+
+/// A gray sky whose red, green and blue carry noise of their own stays gray
+/// on average under a masked stretch of calibrated colors.
+#[test]
+fn a_masked_stretch_of_calibrated_colors_keeps_a_noisy_sky_gray() {
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["red", "green", "blue"];
+    let (width, height) = (384, 288);
+    // The same stars in every channel, so only the noise differs.
+    let parts = sky_parts(width, height);
+    let store = write_store(
+        folder.path(),
+        width,
+        height,
+        &names,
+        &move |channel, x, y| 200.0 + 60.0 * noise(channel, x, y) + parts(0, x, y).1,
+    );
+    std::fs::write(
+        psf_studio_core::prepare::prepared_record_path(&store),
+        r#"{"calibration": {"status": "done", "stars": 12}}"#,
+    )
+    .unwrap();
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "masked");
+    let rendered = render(&document, &store, &Place::Final);
+    assert!(rendered.not_drawn.is_empty(), "{:?}", rendered.not_drawn);
+    let mut sums = [0.0_f64; 3];
+    for pixel in rendered.image.data.as_chunks::<3>().0 {
+        for (sum, value) in sums.iter_mut().zip(pixel) {
+            *sum += f64::from(*value);
+        }
+    }
+    let lean = (sums[1] - (sums[0] + sums[2]) / 2.0) / sums[1];
+    assert!(lean.abs() < 0.005, "{lean}");
 }
 
 /// The red light within 8 pixels of the star at 140, 180.

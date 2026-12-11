@@ -120,7 +120,7 @@
   it works up to the input's brightest sample. A Studio picture on the
   web offers it too. On red, green and blue that are color calibrated
   together it follows their luminance, so a bright star keeps its
-  color. See
+  color, and a noisy sky stays neutral. See
   [Hold bright stars and cores below white with a Masked stretch](../../studio/README.md#hold-bright-stars-and-cores-below-white-with-a-masked-stretch).
 - PSF Studio has a new recipe, **LRGB with a Masked stretch**, for an
   LRGB picture that keeps the most star color. It starts luminance, red,

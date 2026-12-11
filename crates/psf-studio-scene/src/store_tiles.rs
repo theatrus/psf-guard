@@ -867,13 +867,15 @@ impl BandStretch {
             // color: the curve is resolved from the luminance over the
             // stretch's own range, maps the luminance, and each channel is
             // scaled as the luminance was. Until the plane of the
-            // luminance is done, each channel is stretched by itself.
+            // luminance is done, each channel is stretched by itself. In
+            // the sky each follows the mean of the three, as under a
+            // layered stretch.
             let mut followed = None;
             if let (ResolvedCurve::Masked(_), Some(linked), Some(white)) =
                 (curve, &self.linked, masked_white)
             {
-                let key = DerivedKey {
-                    kind: DerivedKind::Luminance,
+                let key = |kind| DerivedKey {
+                    kind,
                     bands: linked.bands.clone(),
                     states: linked.states.clone(),
                     range,
@@ -882,15 +884,20 @@ impl BandStretch {
                     let plan = config.resolve(&analysis).ok()?;
                     // One sigma of the luminance's noise, from the median
                     // absolute deviation of its samples.
-                    let noise = 1.4826 * analysis.linked_statistics().mad;
-                    Some((plan.curves()[0], noise as f32))
+                    let statistics = analysis.linked_statistics();
+                    let noise = 1.4826 * statistics.mad;
+                    Some((plan.curves()[0], noise as f32, statistics.median as f32))
                 });
-                match (planes(&key), resolved) {
-                    (Some(channel), Some((of_luminance, noise))) => {
+                match (planes(&key(DerivedKind::Luminance)), resolved) {
+                    (Some(channel), Some((of_luminance, noise, median))) => {
                         curve = of_luminance;
-                        followed = Some((channel, noise));
+                        followed = Some((channel, noise, median));
                     }
-                    _ => missing.push(key),
+                    _ => missing.push(key(DerivedKind::Luminance)),
+                }
+                average = planes(&key(DerivedKind::Average));
+                if average.is_none() {
+                    missing.push(key(DerivedKind::Average));
                 }
             }
             // The tail of a masked stretch that is the band's first.
@@ -953,10 +960,12 @@ impl BandStretch {
                         high: peak,
                     },
                 ]);
-            } else if let (Some((luminance, noise)), Some(white)) = (followed, masked_white) {
+            } else if let (Some((luminance, noise, median)), Some(white)) = (followed, masked_white)
+            {
                 let stage = LuminanceCurveStage::new(curve, luminance)
                     .with_tail(masked_tail(curve))
-                    .reading(1.0 / white, noise);
+                    .reading(1.0 / white, noise)
+                    .with_average(average, median);
                 peak = stage.peak();
                 transfer.extend([
                     TransferStage::Scale(1.0 / white),

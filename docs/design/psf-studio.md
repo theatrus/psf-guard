@@ -7260,7 +7260,11 @@ ranges are too fine for a slider.
   bright star keeps its color; see [On color](#on-color). An input that
   is not calibrated with the other two, and a later Masked stretch, are
   mapped by the curve itself. The other plain kinds on calibrated red,
-  green and blue still map each channel by one shared curve.
+  green and blue still map each channel by one shared curve. In the sky
+  each channel follows the plain mean of the three instead, as under a
+  Layered stretch. Luminance weighs green most, so green's noise moves
+  with it while red's and blue's do not, and a gray sky came out with
+  about 2% less green than red and blue, more where a channel is noisier.
 - **It takes no core compression.** The stretch holds bright cores back
   itself, so the core compression controls are hidden for it
   (`takes_core_compression`).
