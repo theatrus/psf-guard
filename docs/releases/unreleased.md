@@ -345,3 +345,28 @@
   dust lanes: beside **Areas**, choose **Dark structure**. A new step
   still starts on **Bright**. See
   [Bring out dark nebulae and dust lanes](../../studio/README.md#bring-out-dark-nebulae-and-dust-lanes).
+- PSF Studio can show where a stack has real light and where it has only
+  noise. Click **Signal to noise** in the top bar (Shift-N) to color the
+  picture by it. See
+  [Show the signal to noise](../../studio/README.md#show-the-signal-to-noise).
+- In PSF Studio, the panel on the right is easier to read. Its controls
+  line up, related controls are grouped together, and a bright edge marks
+  the buttons that do something, such as **Export…**. A bar at the bottom
+  has the buttons that move, copy or remove the selected row. The trash
+  can asks before it removes anything.
+- PSF Studio's Settings, start page, stacking page and **Picture setup**
+  have the same look: each part has a card of its own, and settings and
+  tables line up. To leave a filter out of a new picture, click
+  **Stacked** in its row. The trash can beside a folder or file takes it
+  off the list and deletes nothing.
+- In PSF Studio, **Settings for** on a step of the inputs replaces **Own
+  settings**. Choose **All inputs** to change them together, or one input
+  to change it by itself.
+- In PSF Studio, you can change the opacity, blend and mask of the stars
+  that a **Star removal** layer adds back.
+- The loupe in PSF Studio warns you when a pixel's color is out of the
+  picture's **Color space** or out of your screen's gamut. Click **Loupe
+  numbers** (Shift-L) to also show brightness, hue, saturation, CIE
+  coordinates, and each stack's value and signal to noise. The histogram
+  also shows whether the sky is neutral or leans to a color. See
+  [Read a pixel's numbers](../../studio/README.md#read-a-pixels-numbers).

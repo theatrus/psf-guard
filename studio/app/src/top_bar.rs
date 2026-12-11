@@ -68,12 +68,14 @@ impl Render for Tip {
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(self.name.clone()),
             )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(QUIET))
-                    .child(self.what.clone()),
-            )
+            .when(!self.what.is_empty(), |tip| {
+                tip.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(QUIET))
+                        .child(self.what.clone()),
+                )
+            })
     }
 }
 
@@ -141,6 +143,29 @@ pub(super) fn icon_button(
     name: impl Into<SharedString>,
     what: impl Into<SharedString>,
 ) -> gpui::Stateful<gpui::Div> {
+    let disabled = look == Look::Disabled;
+    let color = if disabled { QUIET } else { TEXT };
+    icon_button_of(id, icon(drawing, color), look, name, what)
+}
+
+/// An icon button whose icon is drawn in `color`.
+pub(super) fn tinted_icon_button(
+    id: impl Into<gpui::ElementId>,
+    drawing: &'static str,
+    color: u32,
+    name: impl Into<SharedString>,
+    what: impl Into<SharedString>,
+) -> gpui::Stateful<gpui::Div> {
+    icon_button_of(id, icon(drawing, color), Look::Action, name, what)
+}
+
+fn icon_button_of(
+    id: impl Into<gpui::ElementId>,
+    icon: gpui::Svg,
+    look: Look,
+    name: impl Into<SharedString>,
+    what: impl Into<SharedString>,
+) -> gpui::Stateful<gpui::Div> {
     let name = name.into();
     let disabled = look == Look::Disabled;
     div()
@@ -162,10 +187,7 @@ pub(super) fn icon_button(
                     button.hover(|button| button.bg(rgb(CONTROL)))
                 })
         })
-        .child(
-            icon(drawing, if disabled { QUIET } else { TEXT })
-                .when(disabled, |icon| icon.opacity(0.45)),
-        )
+        .child(icon.when(disabled, |icon| icon.opacity(0.45)))
         .tooltip(tip(name, what))
 }
 
@@ -798,6 +820,18 @@ impl Studio {
         );
         bar.push(
             Self::icon_act(
+                "signal-map",
+                icons::SIGNAL_MAP,
+                Look::Toggle(self.signal.on),
+                "Signal to noise",
+                "Color the picture by signal to noise (Shift-N)",
+                cx,
+                |this| this.show_signal_map(!this.signal.on),
+            )
+            .into_any_element(),
+        );
+        bar.push(
+            Self::icon_act(
                 "loupe",
                 icons::LOUPE,
                 Look::Toggle(self.loupe_on),
@@ -808,6 +842,21 @@ impl Studio {
             )
             .into_any_element(),
         );
+        // The stacks' numbers, beside the loupe that shows them.
+        if self.loupe_on {
+            bar.push(
+                Self::icon_act(
+                    "loupe-numbers",
+                    icons::LOUPE_NUMBERS,
+                    Look::Toggle(self.loupe_numbers),
+                    "Loupe numbers",
+                    "Show each stack's signal to noise (Shift-L)",
+                    cx,
+                    |this| this.show_loupe_numbers(!this.loupe_numbers),
+                )
+                .into_any_element(),
+            );
+        }
         bar
     }
 

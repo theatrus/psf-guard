@@ -9,6 +9,7 @@
 //! one edit to undo.
 
 use super::panes::{QUIET, TEXT};
+use super::widgets::column;
 use super::{Drag, SliderId, Studio};
 use crate::studio_model::StepKind;
 use crate::tone_curve_step::{
@@ -32,10 +33,6 @@ const SAMPLES: usize = 256;
 const GROUND: u32 = 0x111316;
 const GRID: u32 = 0x2a2e34;
 const DIAGONAL: u32 = 0x3a3f47;
-
-fn column() -> gpui::Div {
-    div().flex().flex_col().gap_1()
-}
 
 impl Studio {
     /// The selected step's curve, when the step is a Tone curve.
@@ -389,7 +386,7 @@ impl Studio {
         block = block.children(Self::help(
             "Shadows end, Darks end and Lights end set the brightness where one region stops and the next starts. Each stays between the two beside it.",
         ));
-        let mut choices = Self::segmented();
+        let mut choices = Self::choice_row();
         for (index, (word, label)) in crate::studio_model::CURVE_CHANNELS.into_iter().enumerate() {
             // The core crate's words are Seiza's names for the two.
             let Ok(channels) = serde_json::from_value::<CurveChannels>(word.into()) else {

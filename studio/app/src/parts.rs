@@ -403,46 +403,24 @@ impl Studio {
                         .child(change.text.clone()),
                 )
         });
-        Some(
+        Some(Self::question(
             div()
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(
-                    div()
-                        .px_2()
-                        .py_1()
-                        .rounded_sm()
-                        .bg(rgb(super::panes::WARNING))
-                        .text_xs()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .children(asked.listed_again.then_some(PARTIAL_LISTED_AGAIN))
-                        .child(partial_recipe_question(recipe))
-                        .children(lines)
-                        .child(partial_recipe_closing(changes)),
-                )
-                .child(
-                    Self::segmented()
-                        .child(Self::act(
-                            "Make these changes",
-                            ("partial-use", place),
-                            true,
-                            cx,
-                            move |this| this.confirm_partial_recipe(recipe),
-                        ))
-                        .child(Self::act(
-                            "Cancel",
-                            ("partial-cancel", place),
-                            false,
-                            cx,
-                            |this| {
-                                this.partial_asked = None;
-                            },
-                        )),
-                ),
-        )
+                .children(asked.listed_again.then_some(PARTIAL_LISTED_AGAIN))
+                .child(partial_recipe_question(recipe))
+                .children(lines)
+                .child(partial_recipe_closing(changes)),
+            (
+                "Make these changes",
+                SharedString::from(format!("partial-use-{place}")),
+            ),
+            false,
+            cx,
+            move |this| this.confirm_partial_recipe(recipe),
+            |this| this.partial_asked = None,
+        ))
     }
 
     /// What is shown once a recipe is clicked: what choosing it replaces,
@@ -461,43 +439,20 @@ impl Studio {
             .recipes_for(&inputs)
             .into_iter()
             .find(|recipe| recipe.name == name)?;
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(
-                    div()
-                        .px_2()
-                        .py_1()
-                        .rounded_sm()
-                        .bg(rgb(super::panes::WARNING))
-                        .text_xs()
-                        .child(recipe_question(recipe)),
-                )
-                .child(
-                    Self::segmented()
-                        .child(Self::act(
-                            "Use this recipe",
-                            ("recipe-use", place),
-                            true,
-                            cx,
-                            move |this| {
-                                this.recipe_asked = None;
-                                this.choose_recipe(recipe);
-                            },
-                        ))
-                        .child(Self::act(
-                            "Cancel",
-                            ("recipe-cancel", place),
-                            false,
-                            cx,
-                            |this| {
-                                this.recipe_asked = None;
-                            },
-                        )),
-                ),
-        )
+        Some(Self::question(
+            recipe_question(recipe),
+            (
+                "Use this recipe",
+                SharedString::from(format!("recipe-use-{place}")),
+            ),
+            false,
+            cx,
+            move |this| {
+                this.recipe_asked = None;
+                this.choose_recipe(recipe);
+            },
+            |this| this.recipe_asked = None,
+        ))
     }
 
     /// Adds a part of `kind` and selects it; a part that shows stars apart

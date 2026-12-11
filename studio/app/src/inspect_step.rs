@@ -1,6 +1,7 @@
 //! The inspector for a step, wherever the document keeps it, and what the
 //! step applies to.
 
+use super::super::top_bar::tip;
 use super::*;
 
 /// Where the document keeps a step the inspector shows.
@@ -41,16 +42,18 @@ impl Studio {
     ) -> Option<gpui::Div> {
         let choices = self.scope_choices(step, channel)?;
         let help = choices.help;
-        let row = choices.choices.into_iter().fold(wrap(), |row, choice| {
-            let on = choice.on;
-            row.child(Self::act(choice.label, choice.id, on, cx, move |this| {
-                this.choose_scope(step, &choice.scope);
-            }))
-        });
+        let row = choices
+            .choices
+            .into_iter()
+            .fold(Self::choice_flow(), |row, choice| {
+                let on = choice.on;
+                row.child(Self::act(choice.label, choice.id, on, cx, move |this| {
+                    this.choose_scope(step, &choice.scope);
+                }))
+            });
         Some(
             column()
-                .child(Self::heading("Applies to"))
-                .child(row)
+                .child(Self::field("Applies to", row))
                 .children(Self::help(help)),
         )
     }
@@ -95,9 +98,8 @@ impl Studio {
     /// the inputs, an adjustment layer, a layer's own step, or a step of
     /// the whole picture. Every one shows the same blocks in the same
     /// order: what it is and what it applies to, its controls, its tool's
-    /// state, **Applies to**, its mask, and last the row's own block:
-    /// its order and what can be done with it, **Remove** at the end
-    /// ([`Self::row_block`]).
+    /// state, **Applies to** and its mask. What can be done with the row as
+    /// a whole is in the bar beneath ([`Self::row_bar`]).
     pub(super) fn inspect_step(&self, at: StepAt, cx: &mut Context<Self>) -> AnyElement {
         let found = match &at {
             StepAt::Input { id, .. } | StepAt::Own { id, .. } => self.document.step(*id),
@@ -143,16 +145,14 @@ impl Studio {
         // Its controls. An adjustment layer shows while it is visible, at
         // its layer's opacity, which are what a step's own switch and
         // opacity are elsewhere; its mask has a block of its own.
-        let controls: Vec<AnyElement> = match &at {
+        let controls = match &at {
             StepAt::Holder(_) if self.selected_step_layer().is_some() => {
                 let mut shown = self
                     .document
                     .step_as_applied(id)
                     .map_or_else(|| step.clone(), |(_, applied)| applied);
                 shown.mask = None;
-                vec![self
-                    .step_controls(StageKind::Finish, &shown, cx)
-                    .into_any_element()]
+                self.step_controls(StageKind::Finish, &shown, cx)
             }
             StepAt::Holder(layer) => {
                 let slider = match &step.kind {
@@ -175,19 +175,17 @@ impl Studio {
                     }),
                     StepKind::Heal { .. } => None,
                 };
-                slider
-                    .into_iter()
-                    .chain([self
-                        .labelled_slider(
-                            format!("{} {:.0}%", opacity_label(), layer.opacity * 100.0),
-                            SliderId::Opacity,
-                            layer.opacity,
-                            cx,
-                        )
-                        .into_any_element()])
-                    .collect()
+                Panel::new()
+                    .group()
+                    .children(slider)
+                    .child(self.labelled_slider(
+                        format!("{} {:.0}%", opacity_label(), layer.opacity * 100.0),
+                        SliderId::Opacity,
+                        layer.opacity,
+                        cx,
+                    ))
             }
-            _ => vec![self.step_controls(stage, step, cx).into_any_element()],
+            _ => self.step_controls(stage, step, cx),
         };
         // A tool's settings and whether it has run.
         let tool_block = tool.then(|| match &at {
@@ -235,96 +233,141 @@ impl Studio {
                 .into_iter()
                 .collect(),
         };
-        let (order, order_help) = match &at {
-            StepAt::Input { channel, .. } => {
-                (self.linear_order_block(step, channel, cx), STEP_ORDER_HELP)
-            }
-            StepAt::Holder(layer) => (Some(self.order_block(layer.id, cx)), LAYER_ORDER_HELP),
-            StepAt::Own { .. } => (None, ""),
+        let order_help = match &at {
+            StepAt::Input { .. } => STEP_ORDER_HELP,
+            StepAt::Holder(_) => LAYER_ORDER_HELP,
+            StepAt::Own { .. } => "",
         };
         // What only a step of the inputs has: a background extraction's
-        // method and protected regions, and, among the row's actions,
-        // settings of its own in place of the ones every input shares.
-        let mut extras: Vec<AnyElement> = Vec::new();
-        let mut actions: Vec<AnyElement> = Vec::new();
+        // method and protected regions, and whose settings these are.
+        let mut protected = None;
+        let mut settings_for = None;
         if let StepAt::Input { channel, .. } = &at {
             if name == flow_operations::BACKGROUND {
-                extras.push(self.background_method_block(id, cx).into_any_element());
-                extras.push(self.protect_block(id, cx).into_any_element());
+                protected = Some(self.protect_block(id, cx));
             }
-            let adds = crate::studio_model::is_input_adjustment(stage, step);
-            if step.band.is_none() && !heal && !adds {
-                let channel = channel.to_string();
-                actions.push(
-                    Self::act(
-                        "Own settings".to_string(),
-                        "own-settings",
-                        false,
-                        cx,
-                        move |this| {
-                            if let Some(own) =
-                                own_step_for_channel(&mut this.document, id, &channel)
-                            {
-                                this.selected = Row::InputStep {
-                                    channel: channel.clone(),
-                                    step: own,
-                                };
-                            }
-                        },
-                    )
-                    .into_any_element(),
-                );
-            }
+            settings_for = self.settings_for_block(stage, step, channel, cx);
         }
-        // Removing it, and the row selected afterwards.
-        let (remove_label, remove_id, holder, after) = match &at {
-            StepAt::Input { channel, .. } => (
-                if step.band.is_none() {
-                    "Remove from every input"
-                } else {
-                    "Remove"
-                },
-                "step-remove",
-                None,
-                Row::Input(channel.to_string()),
-            ),
-            StepAt::Holder(layer) => ("Remove", "layer-remove", Some(layer.id), Row::Final),
-            StepAt::Own { layer, .. } => ("Remove", "step-remove", None, Row::Layer(*layer)),
-        };
-        let remove = Self::act(remove_label, remove_id, false, cx, move |this| {
-            match holder {
-                Some(layer) => {
-                    this.document.remove_layer(layer);
-                }
-                None => {
-                    this.document.remove_step(id);
-                }
-            }
-            this.selected = after.clone();
-        });
-        column()
+        // An adjustment layer's masks are in a group with a name; any other
+        // step's are among its controls.
+        let masks = match &at {
+            StepAt::Holder(_) => Panel::new().named("Mask"),
+            _ => Panel::new().group(),
+        }
+        .children(mask);
+        Panel::new()
             .child(Self::title(title, words))
-            .children(controls)
-            .children(tool_block)
+            .with(controls)
+            .group()
+            .children(protected)
+            .when_some(tool_block, |pane, block| pane.named("Tool").child(block))
+            .group()
             .children(runs)
             .children(applies_to)
             .children(combined)
-            .children(mask)
-            .children(extras)
-            .child(Self::row_block(
-                if matches!(at, StepAt::Holder(_)) {
-                    "Layer"
-                } else {
-                    "Step"
-                },
-                order,
-                actions
-                    .into_iter()
-                    .chain([remove.into_any_element()])
-                    .collect(),
-                order_help,
-            ))
+            .children(settings_for)
+            .with(masks)
+            .group()
+            .children(Self::help(order_help).filter(|_| !order_help.is_empty()))
             .into_any_element()
+    }
+
+    /// Whose settings an input's step has: those every input shares, or the
+    /// input's own. `None` for a step with no shared one behind it.
+    fn settings_for_block(
+        &self,
+        stage: StageKind,
+        step: &StepRecord,
+        channel: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
+        if !crate::studio_model::replaces_shared_step(stage, step) {
+            return None;
+        }
+        let id = step.id;
+        let own = match &step.band {
+            None => false,
+            Some(band) => {
+                crate::studio_model::shared_step_of(&self.document, id)?;
+                if band != channel {
+                    return None;
+                }
+                true
+            }
+        };
+        let input = self.document.input_label(channel);
+        let channel = channel.to_string();
+        Some(
+            column()
+                .child(Self::field(
+                    "Settings for",
+                    Self::choice_row()
+                        .child(
+                            Self::act("All inputs", "settings-shared", !own, cx, move |this| {
+                                if own {
+                                    this.follow_shared_step(id);
+                                }
+                            })
+                            .tooltip(tip("All inputs", "Change them together")),
+                        )
+                        .child(
+                            Self::act(
+                                format!("{input} only"),
+                                "settings-own",
+                                own,
+                                cx,
+                                move |this| {
+                                    if let Some(own) =
+                                        own_step_for_channel(&mut this.document, id, &channel)
+                                    {
+                                        this.select(Row::InputStep {
+                                            channel: channel.clone(),
+                                            step: own,
+                                        });
+                                    }
+                                },
+                            )
+                            .tooltip(tip(
+                                format!("{input} only"),
+                                format!("Change {input} and leave the others"),
+                            )),
+                        ),
+                ))
+                .children(Self::help(
+                    "With All inputs, a change here changes every input that shares this step. Choose one input to give it its own copy, which you can then change by itself.",
+                )),
+        )
+    }
+
+    /// Goes from an input's own step back to the one every input shares.
+    /// The bar under the inspector asks first when that loses settings.
+    fn follow_shared_step(&mut self, own: Uuid) {
+        let Some(shared) = crate::studio_model::shared_step_of(&self.document, own) else {
+            return;
+        };
+        let kind = |id| self.document.step(id).map(|(_, step)| step.kind.clone());
+        if kind(own) == kind(shared) {
+            self.remove_own_step(own, shared);
+        } else {
+            self.confirm_remove = Some(own);
+        }
+    }
+
+    /// Removes an input's own step and selects the shared one that then
+    /// applies to the input.
+    pub(in crate::studio) fn remove_own_step(&mut self, own: Uuid, shared: Uuid) {
+        let Some(channel) = self
+            .document
+            .step(own)
+            .and_then(|(_, step)| step.band.clone())
+        else {
+            return;
+        };
+        self.document.remove_step(own);
+        self.select(Row::InputStep {
+            channel,
+            step: shared,
+        });
     }
 
     /// For a Star removal step: whether it runs before the stretch, on the
@@ -338,22 +381,22 @@ impl Studio {
     ) -> Option<gpui::Div> {
         use crate::studio_model::{StarRemovalRuns, STAR_REMOVAL_RUNS_HELP};
         let now = self.document.star_removal_runs(step)?;
-        // A row that wraps, as Applies to has: the two labels are wider
-        // than a narrow inspector.
-        let choices = StarRemovalRuns::ALL.into_iter().fold(wrap(), |row, runs| {
-            let id = match runs {
-                StarRemovalRuns::BeforeStretch => "runs-before-stretch",
-                StarRemovalRuns::AfterStretch => "runs-after-stretch",
-            };
-            row.child(Self::act(runs.label(), id, runs == now, cx, move |this| {
-                // A refusal is shown in the status line.
-                let _ = this.set_star_removal_runs(step, runs);
-            }))
-        });
+        // A row that wraps, as Applies to has, in a narrow inspector.
+        let choices = StarRemovalRuns::ALL
+            .into_iter()
+            .fold(Self::choice_flow(), |row, runs| {
+                let id = match runs {
+                    StarRemovalRuns::BeforeStretch => "runs-before-stretch",
+                    StarRemovalRuns::AfterStretch => "runs-after-stretch",
+                };
+                row.child(Self::act(runs.label(), id, runs == now, cx, move |this| {
+                    // A refusal is shown in the status line.
+                    let _ = this.set_star_removal_runs(step, runs);
+                }))
+            });
         Some(
             column()
-                .child(Self::heading("Removes stars"))
-                .child(choices)
+                .child(Self::field("Removes stars", choices))
                 .children(Self::help(STAR_REMOVAL_RUNS_HELP)),
         )
     }
@@ -412,7 +455,7 @@ impl Studio {
             column()
                 .child(Self::field(
                     "Works on",
-                    Self::segmented()
+                    Self::choice_row()
                         .child(Self::act(
                             "Each input",
                             "inputs-each",

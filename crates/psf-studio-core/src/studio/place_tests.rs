@@ -233,12 +233,24 @@ fn an_input_lists_its_own_steps_and_the_shared_ones_it_has_not_replaced() {
         .find(|row| document.step(row.id).unwrap().1.kind.name() == op::BACKGROUND)
         .unwrap()
         .id;
-    own_step_for_channel(&mut document, shared, "green").unwrap();
+    assert_eq!(shared_step_of(&document, shared), None);
+    let own = own_step_for_channel(&mut document, shared, "green").unwrap();
+    assert_eq!(shared_step_of(&document, own), Some(shared));
     let after = named(&document, "green");
     assert!(after.contains(&(op::BACKGROUND.to_string(), false)));
     assert!(!after.contains(&(op::BACKGROUND.to_string(), true)));
     // The other inputs still follow the shared step.
     assert!(named(&document, "red").contains(&(op::BACKGROUND.to_string(), true)));
+    // A deconvolution of one input runs as well as the shared one.
+    let tool = StepRecord::new(StepKind::Operation {
+        operation: op::DECONVOLUTION.to_string(),
+        accepts: crate::image_steps::Accepts::Linear,
+        settings: serde_json::Value::Null,
+    });
+    assert!(!replaces_shared_step(StageKind::Linear, &tool));
+    // Without its own step, the input follows the shared one again.
+    document.remove_step(own);
+    assert_eq!(named(&document, "green"), before);
 }
 
 #[test]
@@ -587,6 +599,17 @@ fn a_clipped_layer_is_clipped_to_the_layer_beneath_it() {
     document.layer_mut(ids[2]).unwrap().clipped = true;
     assert_eq!(clip_of(&document, ids[1]), Some(ids[0]));
     assert_eq!(clip_of(&document, ids[2]), Some(ids[0]));
+    let clipped_to = |document: &Document, base: Uuid| -> Vec<Uuid> {
+        crate::studio::layers_clipped_to(document, base)
+            .map(|layer| layer.id)
+            .collect()
+    };
+    assert_eq!(clipped_to(&document, ids[0]), ids[1..3]);
+    // A layer that is not clipped is clipped to none, whatever is beneath it.
+    document.layer_mut(ids[2]).unwrap().clipped = false;
+    assert_eq!(clipped_to(&document, ids[0]), ids[1..2]);
+    assert!(clipped_to(&document, ids[1]).is_empty());
+    document.layer_mut(ids[2]).unwrap().clipped = true;
     // The bottom layer has nothing to be clipped to.
     document.layer_mut(ids[0]).unwrap().clipped = true;
     assert_eq!(clip_of(&document, ids[0]), None);

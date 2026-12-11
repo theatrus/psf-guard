@@ -9,6 +9,7 @@ use super::panes::{
     output_stretch_step, stretch_settings, stretch_step, ADJUSTMENTS, MAX_SKY_FLOOR, PANE,
     STRETCHES,
 };
+use super::widgets::{column, group, Panel};
 use super::{SliderId, Studio, Tool};
 use crate::image_steps::Accepts;
 use crate::studio::MathField;
@@ -34,10 +35,6 @@ fn opacity_label() -> String {
 /// it.
 fn range_label(id: &str) -> String {
     crate::studio_model::control_label(&crate::studio_model::range_mask_controls(), id)
-}
-
-fn column() -> gpui::Div {
-    div().flex().flex_col().gap_1()
 }
 
 fn wrap() -> gpui::Div {
@@ -181,7 +178,7 @@ impl Studio {
     fn inspect_band_layer(&self, layer: &LayerRecord, cx: &mut Context<Self>) -> AnyElement {
         let id = layer.id;
         let LayerSource::Band { band } = &layer.source else {
-            return div().into_any_element();
+            return self.inspect_stars_layer(layer, cx);
         };
         let (hue, saturation, _) = self.layer_tone(layer.color.unwrap_or([1.0; 3]));
         let colored = layer.blend != BlendMode::Luminance;
@@ -208,12 +205,20 @@ impl Studio {
                 )
             })
             .collect::<Vec<_>>();
-        let copy = layer.clone();
-        column()
+        let stars: Vec<gpui::Div> = [
+            self.group_star_stretch_block(layer, cx),
+            self.star_reduction_block(layer, cx),
+            self.star_catalog_color_block(layer, cx),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        Panel::new()
             .child(Self::title(
                 layer.name.clone(),
                 "A layer of the picture: one input, in one color.",
             ))
+            .group()
             .child(self.shows_block(
                 "Only shows this layer's input, in gray, without its color, opacity or blend.",
                 cx,
@@ -224,7 +229,7 @@ impl Studio {
             ))
             .children(self.second_stretch_block(layer, cx))
             .when(colored, |pane| {
-                pane.child(Self::heading("Color"))
+                pane.named("Color")
                     .child(self.color_swatch_button(id, layer.color.unwrap_or([1.0; 3]), cx))
                     .child(self.labelled_slider(
                         format!("Hue {hue:.0}°"),
@@ -239,20 +244,19 @@ impl Studio {
                         cx,
                     ))
             })
+            .named("Blending")
             .child(self.labelled_slider(
                 format!("{} {:.0}%", opacity_label(), layer.opacity * 100.0),
                 SliderId::Opacity,
                 layer.opacity,
                 cx,
             ))
-            .children(self.group_star_stretch_block(layer, cx))
-            .children(self.star_reduction_block(layer, cx))
-            .children(self.star_catalog_color_block(layer, cx))
             .child(self.blend_block(layer, cx))
+            .when(!stars.is_empty(), |pane| pane.named("Stars").children(stars))
+            .named("Mask")
             .child(self.mask_block(layer, cx))
             .child(self.shared_mask_block(layer, cx))
-            .child(Self::heading("Clipping"))
-            .child(Self::act(
+            .child(Self::field("Clipping", Self::act(
                 if layer.clipped {
                     "Clipped to the layer beneath"
                 } else {
@@ -266,11 +270,11 @@ impl Studio {
                         layer.clipped = !layer.clipped;
                     }
                 },
-            ))
+            )))
             .children(Self::help(
                 "A clipped layer shows only inside the mask of the layer beneath it, and not at all while that layer is hidden.",
             ))
-            .child(Self::divider())
+            .named("Add")
             .child(Self::field("Adjust", self.adjustment_menu(
                 "adjust-own",
                 "Add to this",
@@ -301,104 +305,9 @@ impl Studio {
             .children(Self::help(
                 "When the tools run, a tool here runs on this layer alone, after the layer's stretch and the edits before the tool. PSF Studio adds the stars that a star removal removes back right after the tool.",
             ))
-            .child(Self::row_block(
-                "Layer",
-                Some(self.order_block(id, cx)),
-                [Some(Self::act(
-                        "Duplicate",
-                        "layer-copy",
-                        false,
-                        cx,
-                        move |this| {
-                            let mut copy = copy.clone();
-                            copy.id = Uuid::new_v4();
-                            // The copy is a person's layer, not the
-                            // palette's: the palette fills each slot once.
-                            copy.slot = None;
-                            for step in &mut copy.steps {
-                                step.id = Uuid::new_v4();
-                            }
-                            let new = copy.id;
-                            let above = this
-                                .document
-                                .layers()
-                                .iter()
-                                .position(|layer| layer.id == id)
-                                .map_or(usize::MAX, |at| at + 1);
-                            if this.document.insert_layer(above, copy).is_ok() {
-                                this.selected = Row::Layer(new);
-                            }
-                        },
-                    )),
-                    (self.document.ancestors(id).len() < crate::studio_model::MAX_GROUP_DEPTH)
-                        .then(|| Self::act(
-                            "Group",
-                            "layer-group",
-                            false,
-                            cx,
-                            move |this| {
-                                if let Ok(group) = this.document.group_layer(id) {
-                                    this.selected = Row::Layer(group);
-                                }
-                            },
-                        )),
-                    Some(self.remove_act(
-                        id,
-                        "Remove",
-                        "layer-remove",
-                        &self.clipped_to_layer(id),
-                        cx,
-                        move |this| {
-                            this.document.remove_layer(id);
-                            this.selected = Row::Final;
-                        },
-                    ))]
-                .into_iter()
-                .flatten()
-                .map(IntoElement::into_any_element)
-                .collect(),
-                LAYER_ORDER_HELP,
-            ))
-            .children(self.layer_remove_warning(id, cx))
+            .group()
+            .children(Self::help(LAYER_ORDER_HELP))
             .into_any_element()
-    }
-
-    /// Buttons that move a layer, or a group with its members, one place
-    /// up or down the stack, as the list shows it.
-    /// The buttons that move a layer up or down among the layers.
-    fn order_block(&self, id: Uuid, cx: &mut Context<Self>) -> gpui::Div {
-        wrap()
-            .child(Self::act("Move up", "layer-up", false, cx, move |this| {
-                this.document.step_layer(id, true);
-            }))
-            .child(Self::act(
-                "Move down",
-                "layer-down",
-                false,
-                cx,
-                move |this| {
-                    this.document.step_layer(id, false);
-                },
-            ))
-    }
-
-    /// The last block of a row's inspector, the same for every row that
-    /// can be moved or removed: the row's place in its list, then what can
-    /// be done with the row as a whole, with **Remove** last. `order` are
-    /// the buttons that move it, when it can move; `help` explains them.
-    fn row_block(
-        heading: &'static str,
-        order: Option<gpui::Div>,
-        actions: Vec<AnyElement>,
-        help: &'static str,
-    ) -> gpui::Div {
-        let moves = order.is_some();
-        column()
-            .child(Self::divider())
-            .child(Self::heading(heading))
-            .children(order.map(|order| Self::field("Order", order)))
-            .child(wrap().children(actions))
-            .children(Self::help(help).filter(|_| moves))
     }
 
     /// The blend modes, with the layer's own marked.
@@ -416,7 +325,7 @@ impl Studio {
         column()
             .child(Self::field(
                 "Show",
-                Self::segmented()
+                Self::choice_row()
                     .child(Self::act("Stack", "show-stack", !alone, cx, |this| {
                         this.alone = false
                     }))
@@ -425,45 +334,6 @@ impl Studio {
                     })),
             ))
             .children(Self::help(only_help))
-    }
-
-    /// The buttons that move an input's step past the step after or before
-    /// it in the input's list, up or down as the tree lists them, among the steps of its stage: a tool, the
-    /// background extraction or a deconvolution among those, a stretch
-    /// among the stretches. The store runs them in that order.
-    fn linear_order_block(
-        &self,
-        step: &StepRecord,
-        channel: &str,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui::Div> {
-        let listed = crate::studio_model::input_steps(&self.document, channel);
-        let stage = self.document.step(step.id).map(|(stage, _)| stage)?;
-        let in_stage = listed
-            .iter()
-            .filter(|other| {
-                self.document
-                    .step(other.id)
-                    .is_some_and(|(other_stage, _)| other_stage == stage)
-            })
-            .count();
-        // A step alone in its stage has nowhere to go.
-        if in_stage < 2 || !listed.iter().any(|other| other.id == step.id) {
-            return None;
-        }
-        let id = step.id;
-        let mut mover = |label: &'static str, key: &'static str, later: bool| {
-            let channel = channel.to_string();
-            Self::act(label, key, false, cx, move |this| {
-                crate::studio_model::move_linear_step(&mut this.document, id, &channel, later);
-            })
-        };
-        // The tree lists the last step to run on top, so up is later.
-        let (up, down) = (
-            mover("Move up", "linear-later", true),
-            mover("Move down", "linear-earlier", false),
-        );
-        Some(wrap().child(up).child(down))
     }
 
     /// The Star reduction slider, for a layer that shows stars a tool took
@@ -553,7 +423,7 @@ impl Studio {
                 ))
                 .child(Self::field(
                     "Changes",
-                    Self::segmented()
+                    Self::choice_row()
                         .child(choice(StarCatalogChange::Hue, "catalog-change-hue", cx))
                         .child(choice(
                             StarCatalogChange::HueAndBrightness,
@@ -571,13 +441,14 @@ impl Studio {
         let id = layer.id;
         let members = self.document.group_members(id).count();
         let (pass_through, clipped) = (layer.pass_through, layer.clipped);
-        // A group goes into a new group while every layer in it stays
-        // within the depth groups go to.
-        let can_nest = {
-            let mut trial = self.document.clone();
-            trial.group_layer(id).is_ok()
-        };
-        column()
+        let stars: Vec<gpui::Div> = [
+            self.group_star_stretch_block(layer, cx),
+            self.star_reduction_block(layer, cx),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        Panel::new()
             .child(Self::title(
                 layer.name.clone(),
                 format!(
@@ -585,6 +456,7 @@ impl Studio {
                     super::panes::counted(members, "layer")
                 ),
             ))
+            .group()
             .child(self.shows_block(
                 "Only shows the group's layers blended together, in color, without the layers beneath.",
                 cx,
@@ -592,19 +464,55 @@ impl Studio {
             .children(Self::help(
                 "Drag a layer onto the group, or into the gap under one of its layers, to add it. Drag it out to remove it.",
             ))
+            .named("Blending")
             .child(self.labelled_slider(
                 format!("{} {:.0}%", opacity_label(), layer.opacity * 100.0),
                 SliderId::Opacity,
                 layer.opacity,
                 cx,
             ))
-            .children(self.group_star_stretch_block(layer, cx))
-            .children(self.star_reduction_block(layer, cx))
             .child(self.blend_block(layer, cx))
+            .child(Self::field("Its layers", Self::act(
+                if pass_through {
+                    "Pass through"
+                } else {
+                    "Blend together first"
+                },
+                "pass-through",
+                pass_through,
+                cx,
+                move |this| {
+                    if let Some(group) = this.document.layer_mut(id) {
+                        group.pass_through = !pass_through;
+                    }
+                },
+            )))
+            .children(Self::help(
+                "Passing through, each layer blends straight onto the layers beneath the group, as if it were not grouped; the group's opacity and masks still limit each one, and its own adjustments do not apply.",
+            ))
+            .group()
             .child(self.palette_block(Some(id), cx))
+            .children(self.stretch_place_block(layer, cx))
+            .children(self.second_stretch_block(layer, cx))
+            .when(!stars.is_empty(), |pane| pane.named("Stars").children(stars))
+            .named("Mask")
             .child(self.mask_block(layer, cx))
             .child(self.shared_mask_block(layer, cx))
-            .child(Self::divider())
+            .child(Self::field("Clipping", Self::act(
+                if clipped { "Clipped" } else { "Not clipped" },
+                "group-clipped",
+                clipped,
+                cx,
+                move |this| {
+                    if let Some(group) = this.document.layer_mut(id) {
+                        group.clipped = !clipped;
+                    }
+                },
+            )))
+            .children(Self::help(
+                "A clipped group shows only inside the mask of the layer beneath it, and not at all while that layer is hidden.",
+            ))
+            .named("Add")
             .child(Self::field("Adjust", self.adjustment_menu(
                 "adjust-own",
                 "Add to this",
@@ -620,70 +528,8 @@ impl Studio {
                     }
                 },
             )))
-            .child(Self::heading("How its layers blend"))
-            .child(Self::act(
-                if pass_through {
-                    "Layers pass through"
-                } else {
-                    "Layers blend together first"
-                },
-                "pass-through",
-                pass_through,
-                cx,
-                move |this| {
-                    if let Some(group) = this.document.layer_mut(id) {
-                        group.pass_through = !pass_through;
-                    }
-                },
-            ))
-            .children(Self::help(
-                "Passing through, each layer blends straight onto the layers beneath the group, as if it were not grouped; the group's opacity and masks still limit each one, and its own adjustments do not apply.",
-            ))
-            .child(Self::act(
-                if clipped { "Clipped" } else { "Not clipped" },
-                "group-clipped",
-                clipped,
-                cx,
-                move |this| {
-                    if let Some(group) = this.document.layer_mut(id) {
-                        group.clipped = !clipped;
-                    }
-                },
-            ))
-            .children(Self::help(
-                "A clipped group shows only inside the mask of the layer beneath it, and not at all while that layer is hidden.",
-            ))
-            .children(self.stretch_place_block(layer, cx))
-            .children(self.second_stretch_block(layer, cx))
-            .child(Self::row_block(
-                "Group",
-                Some(self.order_block(id, cx)),
-                [
-                    Some(Self::act("Ungroup", "ungroup", false, cx, move |this| {
-                        this.document.ungroup(id);
-                        this.selected = Row::Final;
-                    })),
-                    can_nest.then(|| {
-                        Self::act("Group", "group-group", false, cx, move |this| {
-                            if let Ok(group) = this.document.group_layer(id) {
-                                this.selected = Row::Layer(group);
-                            }
-                        })
-                    }),
-                    Some(Self::act(
-                        "Remove with its layers",
-                        "part-delete",
-                        false,
-                        cx,
-                        move |this| this.remove_part(id),
-                    )),
-                ]
-                .into_iter()
-                .flatten()
-                .map(IntoElement::into_any_element)
-                .collect(),
-                LAYER_ORDER_HELP,
-            ))
+            .group()
+            .children(Self::help(LAYER_ORDER_HELP))
             .children(Self::help(
                 "Ungrouping keeps the layers where they are and removes the group's own mask and adjustments.",
             ))
@@ -726,7 +572,7 @@ impl Studio {
                 "Use",
                 self.menu("layer-mask", "None", masks, cx),
             ))
-            .child(Self::field("", Self::act(
+            .child(Self::field("", Self::actions().child(Self::act(
                 "New mask for this layer",
                 "layer-mask-new",
                 false,
@@ -739,7 +585,7 @@ impl Studio {
                     this.document.set_layer_shared_mask(id, Some((mask, false)));
                     this.selected = Row::Mask(mask);
                 },
-            )))
+            ))))
             .children(Self::help(
                 "Use chooses one of the picture's computed masks for this layer. New mask for this layer adds a computed mask, puts this layer behind it, and selects the mask so you can edit its pixel math. To add a mask that no layer uses yet, click New mask under Masks in the left panel. Several layers can use the same mask, or its inverse.",
             ))
@@ -755,7 +601,7 @@ impl Studio {
                 };
                 pane.child(Self::field(
                     "Shows where",
-                    Self::segmented()
+                    Self::choice_row()
                         .child(Self::act(
                             "Strong",
                             "mask-strong",
@@ -773,9 +619,9 @@ impl Studio {
                 ))
                 .child(Self::field(
                     "",
-                    Self::act("Edit mask", "mask-edit", false, cx, move |this| {
+                    Self::actions().child(Self::act("Edit mask", "mask-edit", false, cx, move |this| {
                         this.selected = Row::Mask(mask)
-                    }),
+                    })),
                 ))
                 .children(Self::help(
                     "Strong shows this layer where the mask is white. Weak uses the inverse, and shows the layer where the mask is black. Edit mask selects the mask, where you can change its pixel math and touch it up.",
@@ -795,7 +641,7 @@ impl Studio {
                 },
             )
             .when(layer.mask.is_some(), |pane| {
-                pane.child(Self::act(
+                pane.child(Self::actions().child(Self::act(
                     "Remove mask",
                     "layer-unmask",
                     false,
@@ -805,110 +651,19 @@ impl Studio {
                             layer.mask = None;
                         }
                     },
-                ))
+                )))
                 .children(Self::help(
                     "Remove mask takes this layer out from behind its mask, so the layer applies everywhere. A computed mask stays in the picture for other layers.",
                 ))
             })
     }
 
-    /// A Remove button for the mask or the layer `id`. With no `users` the
-    /// click removes it at once. Otherwise the click only asks: the
-    /// inspector then shows [`Self::remove_warning`], and nothing is
-    /// removed until Remove anyway.
-    fn remove_act(
-        &self,
-        id: Uuid,
-        label: &'static str,
-        element: &'static str,
-        users: &[String],
-        cx: &mut Context<Self>,
-        remove: impl Fn(&mut Self) + 'static,
-    ) -> gpui::Stateful<gpui::Div> {
-        if users.is_empty() {
-            return Self::act(label, element, false, cx, remove);
-        }
-        let asked = self.confirm_remove == Some(id);
-        Self::act(label, element, asked, cx, move |this| {
-            this.confirm_remove = (!asked).then_some(id);
-        })
-    }
-
-    /// What is shown once Remove is clicked on the mask or the layer `id`
-    /// while `users` use it: `warning`, which lists them and what happens
-    /// to them, with Remove anyway and Cancel. `None` until Remove is
-    /// clicked.
-    fn remove_warning(
-        &self,
-        id: Uuid,
-        users: &[String],
-        warning: String,
-        cx: &mut Context<Self>,
-        remove: impl Fn(&mut Self) + 'static,
-    ) -> Option<gpui::Div> {
-        (!users.is_empty() && self.confirm_remove == Some(id)).then(|| {
-            column()
-                .child(
-                    div()
-                        .px_2()
-                        .py_1()
-                        .rounded_sm()
-                        .bg(rgb(super::panes::WARNING))
-                        .text_xs()
-                        .child(warning),
-                )
-                .child(
-                    Self::segmented()
-                        .child(Self::act(
-                            "Remove anyway",
-                            "remove-anyway",
-                            false,
-                            cx,
-                            move |this| {
-                                this.confirm_remove = None;
-                                remove(this);
-                            },
-                        ))
-                        .child(Self::act("Cancel", "remove-cancel", false, cx, |this| {
-                            this.confirm_remove = None;
-                        })),
-                )
-        })
-    }
-
     /// The layers clipped to the layer `id`, by name: they show only inside
     /// its mask.
-    fn clipped_to_layer(&self, id: Uuid) -> Vec<String> {
-        self.document
-            .layers()
-            .iter()
-            .filter(|other| {
-                crate::studio_model::clip_base(&self.document, other.id)
-                    .is_some_and(|base| base.id == id)
-            })
+    pub(super) fn clipped_to_layer(&self, id: Uuid) -> Vec<String> {
+        crate::studio_model::layers_clipped_to(&self.document, id)
             .map(|other| other.name.clone())
             .collect()
-    }
-
-    /// The warning for removing the layer `id` while layers are clipped to
-    /// it, once Remove is clicked.
-    fn layer_remove_warning(&self, id: Uuid, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let users = self.clipped_to_layer(id);
-        self.remove_warning(id, &users, Self::clipped_warning(&users), cx, move |this| {
-            this.document.remove_layer(id);
-            this.selected = Row::Final;
-        })
-    }
-
-    /// What Remove shows before it removes a layer that others are clipped
-    /// to.
-    fn clipped_warning(users: &[String]) -> String {
-        format!(
-            "{} clipped to this layer: {}. If you remove this layer, {} no longer limited by its mask.",
-            if users.len() == 1 { "One layer is" } else { "These layers are" },
-            users.join(", "),
-            if users.len() == 1 { "that layer is" } else { "those layers are" },
-        )
     }
 
     /// A shared mask as pixel math: the expression, which a click turns
@@ -1247,13 +1002,7 @@ impl Studio {
             .child(editing)
             .children(offers)
             .children(edit.problem.clone().map(|problem| {
-                div()
-                    .px_2()
-                    .py_1()
-                    .rounded_sm()
-                    .bg(rgb(super::panes::WARNING))
-                    .text_xs()
-                    .child(problem)
+                Self::warning(problem)
             }))
             .child(Self::note(
                 "Press Return to apply or Esc to cancel. Press Shift-Return to start a new line, and Tab to accept the highlighted suggestion. Click in the text to move the cursor, and drag to select text. Undo and Redo apply to the text until you press Return.".to_string(),
@@ -1281,7 +1030,7 @@ impl Studio {
             this.mask_math = None;
         };
         let mut block = column().child(
-            Self::segmented()
+            Self::choice_row()
                 .child(Self::act(
                     "One for RGB",
                     "math-one",
@@ -1316,7 +1065,7 @@ impl Studio {
         let templates = self.document.pixel_math_templates();
         block = block
             .child(Self::heading("Templates"))
-            .child(wrap().children(templates.into_iter().enumerate().map(
+            .child(Self::actions().children(templates.into_iter().enumerate().map(
                 |(at, template)| {
                     let name = template.name;
                     Self::act(name, ("math-template", at), false, cx, move |this| {
@@ -1338,16 +1087,15 @@ impl Studio {
             }
         };
         block = block
-            .child(Self::heading("Result"))
-            .child(
-                Self::segmented()
+            .child(Self::field("Result",
+                Self::choice_row()
                     .child(Self::act("As computed", "math-computed", !rescales, cx, move |this| {
                         result(this, false)
                     }))
                     .child(Self::act("Rescale", "math-rescale", rescales, cx, move |this| {
                         result(this, true)
                     })),
-            )
+            ))
             .children(Self::help(
                 "As computed keeps each value the expression produces. In an HDR picture, values above white use the headroom. PSF Studio clips values above the picture's peak (white in an SDR picture) when it finishes the picture. Rescale scales a result that goes outside that range back into it, in proportion. To do this, PSF Studio measures the lowest and highest values over the whole picture. The measurement takes a few seconds after each change to this layer or to the layers beneath it, and the canvas shows the unscaled result until the measurement finishes. Rescale does not change a result that is already within the range.",
             ));
@@ -1556,7 +1304,7 @@ impl Studio {
                 mask.expression = None;
             }
         };
-        column()
+        Panel::new()
             .child(Self::title(
                 format!("Mask: {}", mask.name),
                 if placed {
@@ -1565,9 +1313,8 @@ impl Studio {
                     "A mask computed from inputs at each pixel. Any layer can use this mask or its inverse."
                 },
             ))
-            .child(Self::heading("View"))
-            .child(
-                Self::segmented()
+            .group()
+            .child(Self::field("View", Self::choice_row()
                     .child(Self::act(
                         "Mask",
                         "mask-view-mask",
@@ -1581,13 +1328,12 @@ impl Studio {
                         self.mask_shows_picture,
                         cx,
                         |this| this.mask_shows_picture = true,
-                    )),
-            )
+                    ))))
             .children(Self::help(
                 "The Selected row and final picture layout shows the mask and the final picture side by side.",
             ))
             .when_some(measured.clone(), |pane, (count, label)| {
-                pane.child(Self::heading("1 · Measured"))
+                pane.named("1 · Measured")
                     .child(Self::field(
                         "Stars",
                         div().text_xs().child(super::panes::counted(count, "star")),
@@ -1596,15 +1342,16 @@ impl Studio {
                         "Each run measures the stars that saturated in the {label} stack and covers each with a disc. Continuum subtraction leaves out the stars under this mask when it fits how much of each stack lies under a line. Paint with Adds to leave out more stars, or with Removes to keep a star in the fit; the next run keeps your strokes."
                     )))
             })
+            .when(placed && measured.is_none(), |pane| pane.named("1 · Catalog objects"))
             .children(object_block)
             // 1. What the mask is computed from.
             .when(!placed, |pane| pane
-            .child(Self::heading("1 · Computed from"))
+            .named("1 · Computed from")
             .child(Self::field("Pixel math", self.mask_math_field(id, cx)))
-            .child(Self::field("Inputs", wrap().children(inputs)))
+            .child(Self::field("Inputs", Self::choice_flow().children(inputs)))
             .child(Self::field(
                 "Shape",
-                Self::segmented()
+                Self::choice_row()
                     .child(Self::act(
                         "Lift faint",
                         "mask-lift",
@@ -1657,7 +1404,7 @@ impl Studio {
                 ))
             })
             // 2. How the computed mask is adjusted.
-            .child(Self::heading("2 · Adjust"))
+            .named("2 · Adjust")
             .child(self.labelled_slider(
                 format!("Reach {reach:.2}"),
                 SliderId::Reach,
@@ -1684,7 +1431,7 @@ impl Studio {
                 "Reach below 1 extends the mask into faint signal; above 1 limits it to strong signal. Grow widens the white parts of the mask by a number of pixels, so a mask of stars also covers their halos. Drag left of the middle to shrink the mask instead, which keeps it away from the edges of what it covers. Smoothing then blurs the mask so that noise in the inputs does not show as speckle in the layers behind it; at 0 the mask is not blurred. Grow first, then smooth, for a star mask with soft edges.",
             )))
             // 3. Strokes painted over the computed mask.
-            .child(Self::heading(numbered(3, "Touch up by hand")))
+            .named(numbered(3, "Touch up by hand"))
             .child(Self::field(
                 "Painted",
                 div().text_xs().child(if touch_ups == 0 {
@@ -1695,7 +1442,7 @@ impl Studio {
             ))
             .child(Self::field(
                 "Brush",
-                Self::segmented()
+                Self::choice_row()
                     .child(Self::act("Adds", "brush-adds", !removes, cx, |this| {
                         this.brush_removes = false
                     }))
@@ -1706,45 +1453,23 @@ impl Studio {
             .when(touch_ups > 0, |pane| {
                 pane.child(Self::field(
                     "",
-                    Self::act("Clear touch-ups", "mask-clear", false, cx, move |this| {
+                    Self::actions().child(Self::act("Clear touch-ups", "mask-clear", false, cx, move |this| {
                         if let Some(mask) = this.document.mask_mut(id) {
                             mask.touch_ups.clear();
                         }
-                    }),
+                    })),
                 ))
             })
             .children(Self::help(
                 "Choose the mask brush in the tool strip and paint on the picture. Adds sets the mask to white under a stroke, so layers behind the mask show there. Removes sets it to black. The strokes apply after Reach, Grow and Smoothing.",
             ))
             // 4. Which layers the mask limits.
-            .child(Self::heading(numbered(4, "Used by")))
+            .named(numbered(4, "Used by"))
             .child(div().text_xs().child(if users.is_empty() {
                 "No layer yet. Select a layer and choose this mask under Mask, Computed from inputs.".to_string()
             } else {
                 users.join(", ")
             }))
-            .child(self.remove_act(id, "Remove mask", "mask-remove", &users, cx, move |this| {
-                this.document.remove_mask(id);
-                this.selected = Row::Final;
-            }))
-            .children(self.remove_warning(
-                id,
-                &users,
-                format!(
-                    "{} this mask: {}. If you remove the mask, {} everywhere.",
-                    if users.len() == 1 { "One layer uses" } else { "These layers use" },
-                    users.join(", "),
-                    if users.len() == 1 { "that layer shows" } else { "those layers show" },
-                ),
-                cx,
-                move |this| {
-                    this.document.remove_mask(id);
-                    this.selected = Row::Final;
-                },
-            ))
-            .children(Self::help(
-                "Remove mask deletes this mask. If layers use it, PSF Studio lists them and asks you to confirm, because those layers then show everywhere.",
-            ))
             .into_any_element()
     }
 
@@ -1795,7 +1520,7 @@ impl Studio {
                         ))
                     })
             }
-            None => column().child(Self::act(
+            None => column().child(Self::actions().child(Self::act(
                 "Mask by brightness",
                 "range-add",
                 false,
@@ -1809,14 +1534,13 @@ impl Studio {
                         });
                     }
                 },
-            )),
+            ))),
             Some(_) => column(),
         }
     }
 
     fn mask_block(&self, layer: &LayerRecord, _: &mut Context<Self>) -> gpui::Div {
         column()
-            .child(Self::heading("Mask"))
             .child(
                 div()
                     .text_xs()
@@ -1871,7 +1595,7 @@ impl Studio {
             column()
                 .child(Self::field(
                     "Stretch",
-                    Self::segmented()
+                    Self::choice_row()
                         .child(Self::act(
                             "Each input",
                             "stretch-each",
@@ -1925,7 +1649,7 @@ impl Studio {
             column()
                 .child(Self::field(
                     "Input shown",
-                    Self::segmented()
+                    Self::choice_row()
                         .child(Self::act(
                             "After stretch",
                             "input-after-stretch",
@@ -1949,11 +1673,11 @@ impl Studio {
                 .when(can_match, |block| {
                     block
                         .child(if matching == Some(id) {
-                            Self::act("Stop matching", "edge-match-stop", true, cx, |this| {
+                            Self::actions().child(Self::act("Stop matching", "edge-match-stop", true, cx, |this| {
                                 this.stop_edge_match()
-                            })
+                            }))
                         } else {
-                            Self::act(
+                            Self::actions().child(Self::act(
                                 "Match at the edge",
                                 "edge-match",
                                 false,
@@ -1963,7 +1687,7 @@ impl Studio {
                                         this.edge_match_line = reason;
                                     }
                                 },
-                            )
+                            ))
                         })
                         .children(Self::help(
                             "Sets the Background of this layer's Masked stretch so that the layer is as bright as the picture beneath it where the mask fades out. The join then does not show as a ring. Measuring a large picture takes several seconds. Match again after you change the mask or the first stretch.",
@@ -2111,15 +1835,24 @@ impl Studio {
                     if log { "Log" } else { "Linear" }
                 )
             }))
-            .child(Self::note(if above > 0.0 {
-                format!(
-                    "Clipped: {black:.2}% to black, {white:.2}% to white. Above SDR white: {above:.2}%"
+            .child(Self::reading(
+                "Clipped",
+                format!("{black:.2}% black, {white:.2}% white"),
+            ))
+            .when(above > 0.0, |block| {
+                block.child(Self::reading("Above white", format!("{above:.2}%")))
+            })
+            .children(
+                bright.map(|bright| Self::reading("Bright", format!("{bright:.2}% above 0.8"))),
+            )
+            .children(
+                self.picture_sky
+                    .map(|sky| Self::reading("Sky", super::signal_noise::sky_words(sky))),
+            )
+            .children(self.picture_sky.and_then(|_| {
+                Self::help(
+                    "Sky is the red, green and blue of the darkest part of the picture. When the three are about equal, the sky is gray and the colors above it are balanced. In a picture that nebulosity fills there is no empty sky, so its faintest part is measured instead and may rightly have a color.",
                 )
-            } else {
-                format!("Clipped: {black:.2}% to black, {white:.2}% to white")
-            }))
-            .children(bright.map(|bright| {
-                Self::note(format!("Bright: {bright:.2}% above 0.8, below white"))
             }))
             .children(Self::help(
                 "A logarithmic scale draws each bar by the logarithm of its count, so the few bright pixels of a mostly dark picture show beside the sky. Hold the pointer over the chart for a larger one. Bright is the share of pixels with a channel above 0.8: there a pixel has little room left for color. Stars are always among them. When a large area is, stretch the colored parts less.",
@@ -2132,13 +1865,9 @@ impl Studio {
         let headroom = self.document.headroom;
         let mut block = column().child(Self::field(
             "HDR",
-            Self::act(
-                if headroom.is_some() { "On" } else { "Off" },
-                "picture-hdr",
-                headroom.is_some(),
-                cx,
-                move |this| this.set_hdr(headroom.is_none()),
-            ),
+            Self::on_off("picture-hdr", headroom.is_some(), cx, |this, on| {
+                this.set_hdr(on)
+            }),
         ));
         if let Some(headroom) = headroom {
             let (_, label, low, high) = crate::tone_step::HEADROOM;
@@ -2152,15 +1881,7 @@ impl Studio {
                 .child(self.knee_slider(cx));
         }
         if let Some(warning) = self.hdr_warning() {
-            block = block.child(
-                div()
-                    .px_2()
-                    .py_1()
-                    .rounded_sm()
-                    .bg(rgb(super::panes::WARNING))
-                    .text_xs()
-                    .child(warning),
-            );
+            block = block.child(Self::warning(warning));
         }
         block = block.child(self.above_white_block(cx));
         block.children(Self::help(
@@ -2260,10 +1981,9 @@ impl Studio {
     /// copy's long side in pixels.
     fn export_sizes(&self, cx: &mut Context<Self>) -> gpui::Div {
         let sizes = [None, Some(4096), Some(2560), Some(1600)];
-        gpui::div()
-            .flex()
-            .flex_wrap()
-            .children(sizes.into_iter().enumerate().map(|(index, side)| {
+        Self::choices(
+            2,
+            sizes.into_iter().enumerate().map(|(index, side)| {
                 let label = match side {
                     Some(side) => format!("{side} px"),
                     None => "Full".to_string(),
@@ -2275,7 +1995,8 @@ impl Studio {
                     cx,
                     move |this| this.export_side = side,
                 )
-            }))
+            }),
+        )
     }
 
     /// The Export controls for the picture at `place`.
@@ -2288,24 +2009,9 @@ impl Studio {
         let of_final = place == crate::studio_model::Place::Final;
         column()
             .child(Self::field(
-                "Export",
-                match running {
-                    Some(run) => Self::act("Stop export", "export-stop", false, cx, move |_| {
-                        run.stop()
-                    }),
-                    None => Self::button("Export…", "export", false).on_click(cx.listener(
-                        move |this, _, _, cx| {
-                            this.open_menu = None;
-                            this.pick_export_of(place.clone(), cx);
-                            cx.stop_propagation();
-                            cx.notify();
-                        },
-                    )),
-                },
-            ))
-            .child(Self::field(
                 "Format",
-                gpui::div().flex().flex_wrap().children(
+                Self::choices(
+                    3,
                     super::export::EXPORT_FORMATS
                         .iter()
                         .enumerate()
@@ -2330,14 +2036,17 @@ impl Studio {
             .when(self.export_format() == "tif", |block| {
                 block.child(Self::field(
                     "TIFF",
-                    gpui::div()
-                        .flex()
-                        .child(Self::act("16-bit", "tiff-16", !self.tiff_float, cx, |this| {
-                            this.tiff_float = false
-                        }))
-                        .child(Self::act("32-bit float", "tiff-32", self.tiff_float, cx, |this| {
-                            this.tiff_float = true
-                        })),
+                    Self::choices(
+                        2,
+                        [
+                            Self::act("16-bit", "tiff-16", !self.tiff_float, cx, |this| {
+                                this.tiff_float = false
+                            }),
+                            Self::act("32-bit float", "tiff-32", self.tiff_float, cx, |this| {
+                                this.tiff_float = true
+                            }),
+                        ],
+                    ),
                 ))
             })
             .child({
@@ -2345,7 +2054,8 @@ impl Studio {
                 let chosen = self.document.output_space();
                 Self::field(
                     "Color space",
-                    gpui::div().flex().flex_wrap().children(
+                    Self::choices(
+                        2,
                         [
                             OutputSpace::DisplayP3,
                             OutputSpace::Srgb,
@@ -2383,18 +2093,17 @@ impl Studio {
                     let sdr_only = self.jpeg_sdr_only;
                     block.child(Self::field(
                         "JPEG",
-                        gpui::div()
-                            .flex()
-                            .child(Self::act(
-                                "With a gain map",
-                                "jpeg-gain-map",
-                                !sdr_only,
-                                cx,
-                                |this| this.jpeg_sdr_only = false,
-                            ))
-                            .child(Self::act("SDR only", "jpeg-sdr", sdr_only, cx, |this| {
-                                this.jpeg_sdr_only = true
-                            })),
+                        Self::choices(
+                            2,
+                            [
+                                Self::act("Gain map", "jpeg-gain-map", !sdr_only, cx, |this| {
+                                    this.jpeg_sdr_only = false
+                                }),
+                                Self::act("SDR only", "jpeg-sdr", sdr_only, cx, |this| {
+                                    this.jpeg_sdr_only = true
+                                }),
+                            ],
+                        ),
                     ))
                 },
             )
@@ -2412,6 +2121,17 @@ impl Studio {
                     ),
                 ))
             })
+            .child(Self::actions().child(match running {
+                Some(run) => Self::act("Stop export", "export-stop", false, cx, move |_| run.stop()),
+                None => Self::button("Export…", "export", false).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.open_menu = None;
+                        this.pick_export_of(place.clone(), cx);
+                        cx.stop_propagation();
+                        cx.notify();
+                    },
+                )),
+            }))
             .when(!self.export_line.is_empty(), |block| {
                 block.child(Self::note(self.export_line.clone()))
             })
@@ -2421,12 +2141,16 @@ impl Studio {
     }
 
     fn inspect_final(&self, cx: &mut Context<Self>) -> AnyElement {
-        column()
+        Panel::new()
             .child(Self::title("Final picture", "Every step of the document."))
+            .group()
             .child(self.hdr_block(cx))
-            .child(self.export_block(cx))
             .child(self.crop_block(cx))
+            .named("Export")
+            .child(self.export_block(cx))
+            .group()
             .child(self.editor_block(crate::studio_model::Place::Final, cx))
+            .group()
             .child(self.workspace_block(cx))
             .into_any_element()
     }
@@ -2439,65 +2163,58 @@ impl Studio {
         // the automatic crop, which the record keeps as a rectangle.
         let automatic = crop == self.automatic_crop_as_turned();
         let drawn = matches!(crop, CropRecord::Region { .. }) && !automatic;
+        let size = match crop {
+            CropRecord::Region { width, height, .. } => Some((width, height)),
+            CropRecord::Trimmed => self
+                .band_info
+                .trimmed_crop
+                .map(|[_, _, width, height]| (width, height)),
+            _ => self
+                .band_info
+                .automatic_crop
+                .filter(|_| crop == CropRecord::Automatic)
+                .map(|[_, _, width, height]| (width, height)),
+        };
         column()
             .child(Self::field(
                 "Crop",
-                // Four choices do not fit on one line of a narrow panel, so
-                // they wrap, as the export formats do.
-                gpui::div()
-                    .flex()
-                    .flex_wrap()
-                    .child(Self::act(
-                        "Auto",
-                        "crop-auto",
-                        automatic,
-                        cx,
-                        |this| {
-                            this.document.crop = this.automatic_crop_as_turned();
-                            this.refresh_canvas();
-                            this.canvas.edit(|canvas| canvas.fit());
-                        },
-                    ))
-                    .child(
-                        Self::button("Trimmed", "crop-trimmed", crop == CropRecord::Trimmed)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.open_menu = None;
-                                this.choose_trimmed_crop(cx);
+                column()
+                    .child(Self::choices(
+                        2,
+                        [
+                            Self::act("Auto", "crop-auto", automatic, cx, |this| {
+                                this.document.crop = this.automatic_crop_as_turned();
                                 this.refresh_canvas();
-                                cx.stop_propagation();
-                                cx.notify();
-                            })),
-                    )
-                    .child(Self::act(
-                        "Whole",
-                        "crop-whole",
-                        crop == CropRecord::Whole,
-                        cx,
-                        |this| {
-                            this.document.crop = CropRecord::Whole;
-                            this.refresh_canvas();
-                            this.canvas.edit(|canvas| canvas.fit());
-                        },
+                                this.canvas.edit(|canvas| canvas.fit());
+                            }),
+                            Self::button("Trimmed", "crop-trimmed", crop == CropRecord::Trimmed)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.open_menu = None;
+                                    this.choose_trimmed_crop(cx);
+                                    this.refresh_canvas();
+                                    cx.stop_propagation();
+                                    cx.notify();
+                                })),
+                            Self::act(
+                                "Whole",
+                                "crop-whole",
+                                crop == CropRecord::Whole,
+                                cx,
+                                |this| {
+                                    this.document.crop = CropRecord::Whole;
+                                    this.refresh_canvas();
+                                    this.canvas.edit(|canvas| canvas.fit());
+                                },
+                            ),
+                            Self::act("Drawn", "crop-drawn", drawn, cx, |this| {
+                                this.tool = Tool::Crop;
+                            }),
+                        ],
                     ))
-                    .child(Self::act("Drawn", "crop-drawn", drawn, cx, |this| {
-                        this.tool = Tool::Crop;
+                    .children(size.map(|(width, height)| {
+                        Self::note(format!("{width} × {height} pixels"))
                     })),
             ))
-            .when_some(
-                match crop {
-                    CropRecord::Region { width, height, .. } => Some((width, height)),
-                    CropRecord::Trimmed => self
-                        .band_info
-                        .trimmed_crop
-                        .map(|[_, _, width, height]| (width, height)),
-                    _ => self
-                        .band_info
-                        .automatic_crop
-                        .filter(|_| crop == CropRecord::Automatic)
-                        .map(|[_, _, width, height]| (width, height)),
-                },
-                |block, (width, height)| block.child(Self::note(format!("{width} × {height} pixels"))),
-            )
             .children(Self::help(
                 "Auto crops to the largest rectangle every input covers, so the picture has no empty edge, and keeps a turn of 90° or 180°. Trimmed removes only the rows and columns where no pixel has every input, so an edge that is not straight stays, with black where an input is missing. Whole shows every pixel. Trimmed and Whole show the picture upright. Drawn opens the Crop tool: set its frame, which you can rotate, and commit the crop.",
             ))
@@ -2511,11 +2228,10 @@ impl Studio {
     fn zoom_notes(&self, _channel: &str) -> gpui::Div {
         let zoom = self.canvas.read(|shared| shared.canvas.view.zoom);
         let level = level_for_zoom(zoom, self.levels);
-        column().child(Self::heading("Zoom")).child(
-            div()
-                .text_xs()
-                .child(format!("Zoom {:.0}%, pyramid level {level}", zoom * 100.0)),
-        )
+        column().child(Self::reading(
+            "Zoom",
+            format!("{:.0}%, pyramid level {level}", zoom * 100.0),
+        ))
     }
 
     /// The round trip to another editor for the picture at `place`: the
@@ -2523,8 +2239,8 @@ impl Studio {
     /// and opens the file in the editor chosen in Settings.
     fn editor_block(&self, place: crate::studio_model::Place, cx: &mut Context<Self>) -> gpui::Div {
         column()
-            .child(Self::heading("External editor"))
-            .child(Self::act(
+            .child(Self::group_name("External editor"))
+            .child(Self::actions().child(Self::act(
                 "Open in external editor",
                 "editor-open",
                 false,
@@ -2534,7 +2250,7 @@ impl Studio {
                         this.tell_export(&reason);
                     }
                 },
-            ))
+            )))
             .children(Self::help(
                 format!(
                     "Writes this picture as a {} beside the document, adds a layer on top of every layer that shows the file, and opens the file in {}. Save it there and the layer shows the edit. The file is the whole frame, without the crop, so the layer lines up with the picture. Hide or remove the layer to go back to Studio's picture. Choose the format and the app under Settings › External editor.",
@@ -2550,17 +2266,17 @@ impl Studio {
         // While a workspace is written or read, the one button stops it.
         if let Some(task) = self.workspace_task() {
             return column()
-                .child(Self::heading("Workspace"))
+                .child(Self::group_name("Workspace"))
                 .child(Self::note(task.describe()))
                 .child(Self::act("Stop", "workspace-stop", false, cx, |this| {
                     this.stop_workspace()
                 }));
         }
         column()
-            .child(Self::heading("Workspace"))
+            .child(Self::group_name("Workspace"))
             .child(
-                wrap()
-                    .child(
+                Self::actions().children(
+                    [
                         Self::button("Export workspace…", "workspace-export", false).on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.open_menu = None;
@@ -2569,8 +2285,6 @@ impl Studio {
                                 cx.notify();
                             }),
                         ),
-                    )
-                    .child(
                         Self::button("Import workspace…", "workspace-import", false).on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.open_menu = None;
@@ -2579,7 +2293,8 @@ impl Studio {
                                 cx.notify();
                             }),
                         ),
-                    ),
+                    ],
+                ),
             )
             .children(Self::help(
                 "Export workspace writes one .psfstudio file that contains this picture's document, its history, the files its layers show and the channel stacks it was made from, to open on another computer with no PSF Guard server. Import workspace opens such a file as a new picture and prepares it from its stacks, which runs the picture's tools again.",
@@ -2600,20 +2315,21 @@ impl Studio {
             .as_ref()
             .filter(|_| self.follows_file(id))
             .map(|path| format!("Follows {}", path.display()));
-        column()
+        Panel::new()
             .child(Self::title(
                 layer.name.clone(),
                 "A layer that shows an image file.",
             ))
+            .group()
             .child(self.shows_block(
                 "Only shows this layer's file, without its opacity or blend, and without the layers beneath.",
                 cx,
             ))
-            .child(Self::heading("File"))
+            .named("File")
             .child(Self::note(file.name.clone()))
             .children(follows.map(Self::note))
             .children(self.file_layer_state(id).map(Self::note))
-            .child(Self::act(
+            .child(Self::actions().child(Self::act(
                 "Open in external editor",
                 "layer-editor-open",
                 false,
@@ -2623,10 +2339,37 @@ impl Studio {
                         this.say(&reason);
                     }
                 },
-            ))
+            )))
             .children(Self::help(
                 "The picture keeps its own copy of the file. While the file it was added from is still there, the layer follows it: save the file in another app and the layer shows the new content. Open in external editor opens that file in the app chosen under Settings › External editor. The file's values are read as display values in the picture's working space; a color profile in the file is not read.",
             ))
+            .with(self.layer_groups(layer, cx))
+            .into_any_element()
+    }
+
+    /// The layer of the stars a tool took out of the picture: the controls
+    /// every layer has.
+    fn inspect_stars_layer(&self, layer: &LayerRecord, cx: &mut Context<Self>) -> AnyElement {
+        Panel::new()
+            .child(Self::title(
+                layer.name.clone(),
+                "The stars a Star removal took out, added back over the picture.",
+            ))
+            .group()
+            .child(self.shows_block(
+                "Only shows this layer, without its opacity or blend, and without the layers beneath.",
+                cx,
+            ))
+            .with(self.layer_groups(layer, cx))
+            .into_any_element()
+    }
+
+    /// The groups of controls every layer has: its opacity and blend, its
+    /// masks, what can be added to it, and its place among the layers.
+    fn layer_groups(&self, layer: &LayerRecord, cx: &mut Context<Self>) -> Panel {
+        let id = layer.id;
+        Panel::new()
+            .named("Blending")
             .child(self.labelled_slider(
                 format!("{} {:.0}%", opacity_label(), layer.opacity * 100.0),
                 SliderId::Opacity,
@@ -2634,14 +2377,13 @@ impl Studio {
                 cx,
             ))
             .child(self.blend_block(layer, cx))
+            .named("Mask")
             .child(self.mask_block(layer, cx))
             .child(self.shared_mask_block(layer, cx))
-            .child(Self::divider())
-            .child(Self::field("Adjust", self.adjustment_menu(
-                "adjust-own",
-                "Add to this",
-                cx,
-                move |this, name| {
+            .named("Add")
+            .child(Self::field(
+                "Adjust",
+                self.adjustment_menu("adjust-own", "Add to this", cx, move |this, name| {
                     let step = operation(name, Accepts::Display);
                     let step_id = step.id;
                     if this.document.insert_layer_step(id, step).is_ok() {
@@ -2650,28 +2392,10 @@ impl Studio {
                             step: step_id,
                         };
                     }
-                },
-            )))
-            .child(Self::row_block(
-                "Layer",
-                Some(self.order_block(id, cx)),
-                vec![self
-                    .remove_act(
-                        id,
-                        "Remove",
-                        "layer-remove",
-                        &self.clipped_to_layer(id),
-                        cx,
-                        move |this| {
-                            this.document.remove_layer(id);
-                            this.selected = Row::Final;
-                        },
-                    )
-                    .into_any_element()],
-                LAYER_ORDER_HELP,
+                }),
             ))
-            .children(self.layer_remove_warning(id, cx))
-            .into_any_element()
+            .group()
+            .children(Self::help(LAYER_ORDER_HELP))
     }
 
     /// Where a heal stroke goes, for the selected row.
@@ -2751,7 +2475,7 @@ impl Studio {
             column()
                 .child(Self::field(
                     "Source",
-                    Self::segmented()
+                    Self::actions()
                         .when(measured, |row| {
                             row.child(Self::act(
                                 "Choose again",
@@ -2776,7 +2500,7 @@ impl Studio {
                 .when(measured, |pane| {
                     pane.child(Self::field(
                         "Copy",
-                        Self::segmented()
+                        Self::choice_row()
                             .child(Self::act(
                                 "Matched",
                                 "heal-step-matched",
@@ -2831,40 +2555,63 @@ impl Studio {
         };
         let brushing = self.tool == Tool::Brush;
         let gradients_first = self.tool == Tool::Gradient;
-        div()
+        let controls = div()
             .id("inspector")
-            .flex_none()
-            .w(px(self.panel_width))
-            .h_full()
+            .flex_1()
+            .min_h_0()
             .overflow_y_scroll()
             .flex()
             .flex_col()
             .gap_2()
-            .p_3()
+            .p_2()
             .bg(rgb(PANE))
             // The tool in hand's settings are in the bar above the canvas.
             // The row's painted mask is the row's, so it is here: first
             // while the mask brush is in hand, where a person looks while
             // painting, and after the row's other controls otherwise.
-            .children(self.histogram_section(cx))
-            .when(brushing, |pane| pane.children(self.painted_mask_block(cx)))
+            .children(self.histogram_section(cx).map(|block| group().child(block)))
+            .when(brushing, |pane| {
+                pane.children(
+                    self.painted_mask_block(cx)
+                        .map(|block| group().child(block)),
+                )
+            })
             .when(gradients_first, |pane| {
-                pane.children(self.gradient_block(cx))
+                pane.children(self.gradient_block(cx).map(|block| group().child(block)))
             })
             .child(controls)
-            .when(!brushing, |pane| pane.children(self.painted_mask_block(cx)))
-            .when(!gradients_first, |pane| {
-                pane.children(self.gradient_block(cx))
-            })
-            .children(self.export_row_section(cx))
-            .child(div().flex_1())
-            .child(self.section("readout", "Canvas", false, cx, |this, _| {
-                column().children(
-                    this.readout()
-                        .into_iter()
-                        .map(|line| div().text_xs().child(line)),
+            .when(!brushing, |pane| {
+                pane.children(
+                    self.painted_mask_block(cx)
+                        .map(|block| group().child(block)),
                 )
-            }))
+            })
+            .when(!gradients_first, |pane| {
+                pane.children(self.gradient_block(cx).map(|block| group().child(block)))
+            })
+            .children(
+                self.export_row_section(cx)
+                    .map(|block| group().child(block)),
+            )
+            .child(div().flex_1())
+            .child(
+                group().child(self.section("readout", "Canvas", false, cx, |this, _| {
+                    column().children(
+                        this.readout()
+                            .into_iter()
+                            .map(|line| div().text_xs().child(line)),
+                    )
+                })),
+            );
+        div()
+            .flex_none()
+            .w(px(self.panel_width))
+            .h_full()
+            .flex()
+            .flex_col()
+            .bg(rgb(PANE))
+            .child(controls)
+            .children(self.row_bar(cx))
     }
 }
 

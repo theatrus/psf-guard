@@ -2149,6 +2149,8 @@ impl Studio {
         self.note_opening();
         self.band_info = Arc::new(bands);
         self.base_bands = self.band_info.clone();
+        let bands = self.base_bands.clone();
+        self.measure_noise(&bands);
         // A picture that keeps the trimmed crop, on a store prepared
         // before that crop was recorded: it is measured as the store is
         // shown. Choosing Trimmed measures it, so this is a store that
@@ -2213,11 +2215,7 @@ impl Studio {
         let label = self.document.input_label(channel);
         let chain = self.shown_chain(channel);
         let chosen: Vec<&str> = chain.iter().map(Self::provider_of).collect();
-        let mut block = div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(Self::heading("Tools"));
+        let mut block = super::widgets::column();
         let _ = label;
         if let Some(why) = self.cannot_run() {
             block = block.child(Self::note(why));
@@ -2284,9 +2282,7 @@ impl Studio {
                 .any(|problem| super::settings::settings_installs(problem))
             {
                 block = block.child(
-                    div()
-                        .flex()
-                        .child(Self::open_settings_button(("tool-settings", at), cx)),
+                    Self::actions().child(Self::open_settings_button(("tool-settings", at), cx)),
                 );
             }
             // Star removal runs on this input alone or on its color group.
@@ -2362,13 +2358,7 @@ impl Studio {
                     let on = crate::studio_model::shifted_pass(step);
                     let (channel, key) = (channel.to_string(), provider.clone());
                     block = block
-                        .child(Self::act(
-                            format!("Second pass, shifted: {}", if on { "on" } else { "off" }),
-                            ("tool-shifted", index),
-                            on,
-                            cx,
-                            move |this| this.set_shifted_pass(&channel, &key, !on),
-                        ))
+                        .child(Self::field("Second pass, shifted", Self::on_off(("tool-shifted", index), on, cx, move |this, on| this.set_shifted_pass(&channel, &key, on))))
                         .children(Self::help(
                             "Runs the tool a second time on the input moved by half a tile, and averages the two, so the seams between BlurXTerminator's tiles fall in different places. On the Cat's Eye it took about 80% of the seams' pattern out. It doubles the tool's time.",
                         ));
@@ -2397,12 +2387,11 @@ impl Studio {
                 SettingKind::Bool { .. } => {
                     let now = value.as_bool().unwrap_or(false);
                     let (channel, name) = (channel.to_string(), setting.name.clone());
-                    block.child(Self::act(
-                        format!("{}: {}", setting.label, if now { "on" } else { "off" }),
-                        ("tool-switch", index),
-                        now,
-                        cx,
-                        move |this| this.set_tool_value(&channel, &provider, &name, (!now).into()),
+                    block.child(Self::field(
+                        setting.label.clone(),
+                        Self::on_off(("tool-switch", index), now, cx, move |this, on| {
+                            this.set_tool_value(&channel, &provider, &name, on.into())
+                        }),
                     ))
                 }
                 SettingKind::Other => block,
@@ -2419,13 +2408,13 @@ impl Studio {
                 (true, true) => "Runs again after this run",
             };
             block = block
-                .child(Self::act(
+                .child(Self::actions().child(Self::act(
                     label,
                     "tools-run",
                     self.tools.queued,
                     cx,
                     |this| this.run_tools(),
-                ))
+                )))
                 .children(Self::help(
                     "Runs every input's tools and prepares the store again. A tool that ran with these settings before is not run again. During a run, it runs once more when the run ends, with the steps as they are then.",
                 ));
@@ -2433,7 +2422,7 @@ impl Studio {
             block = block
                 .child(Self::field(
                     "Runs",
-                    Self::segmented()
+                    Self::choice_row()
                         .child(Self::act(
                             "Automatically",
                             "tools-run-automatic",
@@ -2580,7 +2569,7 @@ impl Studio {
             flow_operations::STAR_REMOVAL => STARS,
             _ => "",
         };
-        let mut block = div().flex().flex_col().gap_1().child(Self::heading("Tool"));
+        let mut block = super::widgets::column();
         if let Some(why) = self.cannot_run() {
             block = block.child(Self::note(why));
         }
@@ -2694,12 +2683,15 @@ impl Studio {
                 }
                 SettingKind::Bool { .. } => {
                     let now = value.as_bool().unwrap_or(false);
-                    block.child(Self::act(
-                        format!("{}: {}", setting.label, if now { "on" } else { "off" }),
-                        ("late-switch", index),
-                        now,
-                        cx,
-                        toggle(setting.name.clone(), now),
+                    block.child(Self::field(
+                        setting.label.clone(),
+                        Self::act(
+                            if now { "On" } else { "Off" },
+                            ("late-switch", index),
+                            now,
+                            cx,
+                            toggle(setting.name.clone(), now),
+                        ),
                     ))
                 }
                 SettingKind::Other => block,
@@ -2721,13 +2713,13 @@ impl Studio {
         if category == "sharpen" && psf_studio_core::tools::steps::is_rc_astro(&provider) {
             let on = crate::studio_model::shifted_pass(&tool);
             block = block
-                .child(Self::act(
-                    format!("Second pass, shifted: {}", if on { "on" } else { "off" }),
+                .child(Self::field("Second pass, shifted", Self::act(
+                    if on { "On" } else { "Off" },
                     "late-shifted",
                     on,
                     cx,
                     flag(crate::studio_model::SHIFTED_PASS_KEY, on),
-                ))
+                )))
                 .children(Self::help(
                     "Runs the tool a second time on the image moved, and averages the two, so the seams between BlurXTerminator's tiles fall in different places. Studio measures how far apart the seams are from the two passes, and when the move was not half that, runs once more moved by half of it.",
                 ));
@@ -2761,13 +2753,13 @@ impl Studio {
         }
         if self.cannot_run().is_none() {
             let running = self.is_running();
-            block = block.child(Self::act(
+            block = block.child(Self::actions().child(Self::act(
                 if running { "Running…" } else { "Run tools" },
                 "late-run",
                 running,
                 cx,
                 |this| this.run_tools(),
-            ));
+            )));
         }
         block
     }

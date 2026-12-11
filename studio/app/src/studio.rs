@@ -83,7 +83,7 @@ impl Default for Options {
     }
 }
 
-const PANEL_WIDTH: f32 = 320.0;
+const PANEL_WIDTH: f32 = 348.0;
 const STEPS_WIDTH: f32 = 300.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -165,6 +165,8 @@ enum SliderId {
     /// One setting of the selected stretch step, by its place in the list
     /// of that stretch's settings.
     StretchParam(usize),
+    /// How much of the picture the map of signal to noise covers.
+    SignalMap,
     /// The selected layer's opacity.
     Opacity,
     /// The selected layer's hue.
@@ -377,6 +379,11 @@ pub struct CanvasState {
     pub screen_intent: psf_studio_render::Intent,
     /// The pixels the loupe wants read, while it follows the pointer.
     pub loupe: Option<loupe::LoupeRequest>,
+    /// The stacks the loupe reads beside the picture, while it shows their
+    /// numbers.
+    pub loupe_stacks: Option<Arc<signal_noise::LoupeStacks>>,
+    /// The map of a stack's signal to noise drawn over each pane.
+    pub signal_map: Option<Arc<signal_noise::SignalMap>>,
     /// Set to measure the GPU's cost of the next frame with no display.
     pub measure_gpu: bool,
     pub gpu_frame_ms: Option<f32>,
@@ -485,6 +492,8 @@ impl CanvasState {
             proof: None,
             screen_intent: Default::default(),
             loupe: None,
+            loupe_stacks: None,
+            signal_map: None,
             measure_gpu: false,
             gpu_frame_ms: None,
             probe: None,
@@ -680,14 +689,23 @@ impl CanvasState {
     /// stretch of each layer's band, with the background placed where the
     /// scene says.
     /// Each scene packed for the GPU, with its picture's peak.
-    fn gpu_scenes(&self) -> Vec<(GpuScene, f32)> {
+    /// With `map`, the map of a stack's signal to noise is drawn over
+    /// each, when one is shown.
+    fn gpu_scenes(&self, map: bool) -> Vec<(GpuScene, f32)> {
+        let map = self.signal_map.as_ref().filter(|_| map);
         self.scenes
             .iter()
             .map(|scene| {
-                let picture = scene.picture(&self.nudges());
+                let mut picture = scene.picture(&self.nudges());
+                picture.finish.extend(map.map(|map| map.step.clone()));
                 (GpuScene::new(&picture, &self.inputs), picture.peak())
             })
             .collect()
+    }
+
+    /// What tells the map drawn from any other, or from none.
+    fn map_version(&self) -> Option<u64> {
+        self.signal_map.as_ref().map(|map| map.version)
     }
 
     /// What the benchmark adds to each band's background target, to time a
@@ -1091,6 +1109,9 @@ fn render_thread(
         .then(|| Bench::new(options.bench_frames));
     let mut last_frame: Option<Instant> = None;
     let mut gpu_scenes: Vec<(GpuScene, f32)> = Vec::new();
+    // The scenes without the map drawn over them, which the loupe reads,
+    // while a map is shown.
+    let mut unmapped_scenes: Option<Vec<(GpuScene, f32)>> = None;
     let mut stretched_for = None;
     let mut stretches_version = 0u64;
     let mut animate = true;
@@ -1228,6 +1249,8 @@ fn render_thread(
             canvas.proof = shared.canvas.proof;
             canvas.screen_intent = shared.canvas.screen_intent;
             canvas.loupe = shared.canvas.loupe;
+            canvas.loupe_stacks = shared.canvas.loupe_stacks.clone();
+            canvas.signal_map = shared.canvas.signal_map.clone();
             canvas.control_capture = shared.canvas.control_capture.take();
             if !shared.canvas.fitted && canvas.surface_size.0 > 1 {
                 canvas.fit();
@@ -1262,6 +1285,7 @@ fn render_thread(
                 second.turn = canvas.turn;
                 second.proof = canvas.proof;
                 second.screen_intent = canvas.screen_intent;
+                second.signal_map = canvas.signal_map.clone();
                 if let Some(state) = shared.second.as_mut() {
                     second.surface_size = state.surface_size;
                     second.scenes = state.scenes.clone();
@@ -1337,9 +1361,10 @@ fn render_thread(
                 second.sliders,
                 second.scenes.first().map_or(0, |scene| scene.version),
                 second.scenes.len(),
+                second.map_version(),
             );
             if second_packed_for != Some(packed_for) {
-                second_scenes = second.gpu_scenes();
+                second_scenes = second.gpu_scenes(true);
                 second_packed_for = Some(packed_for);
                 second_version += 1;
             }
@@ -1410,11 +1435,12 @@ fn render_thread(
         }
         // The scenes are packed again when a slider or the scenes change.
         let version = canvas.scenes.first().map_or(0, |scene| scene.version);
-        let stretch_inputs = (canvas.sliders, version);
+        let stretch_inputs = (canvas.sliders, version, canvas.map_version());
         let repacked = stretched_for != Some(stretch_inputs);
         if repacked {
             let packing = Instant::now();
-            gpu_scenes = canvas.gpu_scenes();
+            gpu_scenes = canvas.gpu_scenes(true);
+            unmapped_scenes = None;
             lock.lock().expect("canvas state").gpu_left_out = canvas
                 .scenes
                 .iter()
@@ -1656,9 +1682,15 @@ fn render_thread(
         // The pixels under the pointer, for the loupe: a square of the
         // pane's own scene at full resolution, read again when the pointer,
         // the scene or a slider moves.
+        // The loupe reads the picture, not the map drawn over it.
+        let loupe_scenes = if canvas.loupe.is_some() && canvas.signal_map.is_some() {
+            &*unmapped_scenes.get_or_insert_with(|| canvas.gpu_scenes(false))
+        } else {
+            &gpu_scenes
+        };
         match canvas
             .loupe
-            .and_then(|request| Some((request, gpu_scenes.get(request.pane)?)))
+            .and_then(|request| Some((request, loupe_scenes.get(request.pane)?)))
         {
             None => {
                 // A reading the pointer left before it was complete is
@@ -1682,6 +1714,12 @@ fn render_thread(
                     use std::hash::{Hash, Hasher};
                     let mut hasher = std::collections::hash_map::DefaultHasher::new();
                     (request, stretches_version).hash(&mut hasher);
+                    // Read again when the stacks' numbers are shown.
+                    canvas
+                        .loupe_stacks
+                        .as_ref()
+                        .map(Arc::as_ptr)
+                        .hash(&mut hasher);
                     canvas
                         .crop
                         .map(|crop| crop.map(f32::to_bits))
@@ -1707,6 +1745,14 @@ fn render_thread(
                         Sampled::Ready(drawn) => {
                             loupe_read = Some(id);
                             let rgb = loupe::cut(&drawn, drawn_origin, drawn_size, origin, size);
+                            let stacks = canvas.loupe_stacks.as_ref().map_or(Vec::new(), |read| {
+                                psf_studio_scene::signal_map::read_squares(
+                                    &read.store,
+                                    &read.stacks,
+                                    origin,
+                                    size,
+                                )
+                            });
                             let mut shared = lock.lock().expect("canvas state");
                             shared.loupe = rgb.map(|rgb| {
                                 Arc::new(loupe::LoupePixels {
@@ -1714,6 +1760,7 @@ fn render_thread(
                                     origin,
                                     size,
                                     rgb,
+                                    stacks,
                                     peak: *peak,
                                     crop: canvas.crop,
                                     turn: canvas.turn,
@@ -1933,6 +1980,14 @@ pub struct Studio {
     tool: Tool,
     /// Whether the loupe follows the pointer over the canvas.
     loupe_on: bool,
+    /// Whether the loupe shows the stacks' numbers too.
+    loupe_numbers: bool,
+    /// The map of a stack's signal to noise, as a person chose it.
+    signal: signal_noise::SignalView,
+    /// The measuring of the open store's stacks, or its result.
+    noise: Option<Arc<signal_noise::NoiseTask>>,
+    /// Whether the canvas has that result.
+    noise_shown: bool,
     /// Where the pointer is while it is over a pane's picture and the
     /// loupe is on.
     loupe_at: Option<Point<Pixels>>,
@@ -2134,6 +2189,9 @@ pub struct Studio {
     /// id of the sampling, and the id of the sampling asked for.
     final_samples: Option<(u64, Arc<Vec<f32>>)>,
     final_wanted: Option<u64>,
+    /// The red, green and blue of the sky in the picture the histogram is
+    /// of.
+    picture_sky: Option<[f32; 3]>,
     /// The brightest value the final picture asked for shows.
     final_peak: f32,
     /// The export of the final picture under way, if any.
@@ -2180,9 +2238,8 @@ pub struct Studio {
     /// far, and what is wrong with the text they last tried to apply.
     pub(crate) mask_math: Option<math_editor::MathEdit>,
     mask_math_focus: Option<gpui::FocusHandle>,
-    /// The mask or the layer a person clicked Remove on while other
-    /// layers use it: the inspector shows who uses it and waits for
-    /// Remove anyway or Cancel.
+    /// The layer, the mask or the step whose trash can a person clicked:
+    /// the bar under the inspector asks and waits for Remove or Cancel.
     confirm_remove: Option<uuid::Uuid>,
     /// The recipe a person clicked, by name: Picture setup and the layers
     /// list show what it replaces and wait for Use this recipe or Cancel.
@@ -2679,6 +2736,7 @@ impl Studio {
                 // the picture's samples are taken in only for that one.
                 this.follow_scenes();
                 this.follow_picture();
+                this.follow_noise();
                 this.follow_exact_resolve();
                 this.follow_export();
                 this.follow_edge_match();
@@ -2750,6 +2808,10 @@ impl Studio {
             curve_press: 0,
             tool: Tool::Pan,
             loupe_on: false,
+            loupe_numbers: false,
+            signal: Default::default(),
+            noise: None,
+            noise_shown: false,
             loupe_at: None,
             drag: None,
             drag_pane: None,
@@ -2831,6 +2893,7 @@ impl Studio {
             exact: Default::default(),
             histogram: None,
             final_samples: None,
+            picture_sky: None,
             final_wanted: None,
             final_peak: 1.0,
             export: None,
@@ -3889,6 +3952,8 @@ mod late_tools;
 mod local_tools;
 #[path = "loupe.rs"]
 mod loupe;
+#[path = "loupe_panel.rs"]
+mod loupe_panel;
 #[path = "mask_view.rs"]
 mod mask_view;
 #[path = "math_editor.rs"]
@@ -3899,6 +3964,8 @@ mod mcp_feed;
 mod new_picture;
 #[path = "open.rs"]
 mod open;
+#[path = "page.rs"]
+mod page;
 #[path = "panes.rs"]
 mod panes;
 #[path = "parts.rs"]
@@ -3907,6 +3974,8 @@ mod parts;
 mod problems;
 #[path = "protect.rs"]
 mod protect;
+#[path = "row_bar.rs"]
+mod row_bar;
 #[path = "scene_worker.rs"]
 mod scene_worker;
 #[path = "scope.rs"]
@@ -3929,6 +3998,8 @@ mod settings;
 mod setup;
 #[path = "shortcuts.rs"]
 mod shortcuts;
+#[path = "signal_noise.rs"]
+mod signal_noise;
 #[path = "sky_objects.rs"]
 mod sky_objects;
 #[path = "sliders.rs"]

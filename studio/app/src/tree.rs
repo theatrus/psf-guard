@@ -902,12 +902,22 @@ impl Studio {
         )
     }
 
+    /// Adds a copy of a mask and selects it.
+    pub(super) fn duplicate_mask(&mut self, id: Uuid) {
+        let Some(mut copy) = self.document.mask(id).cloned() else {
+            return;
+        };
+        copy.id = Uuid::new_v4();
+        copy.name = format!("{} copy", copy.name);
+        self.selected = Row::Mask(self.document.add_mask(copy));
+    }
+
     /// The menu of a mask's row: its label, and each item's words, id and
     /// action. `None` for a row that is not a mask's.
     ///
     /// A computed mask is duplicated or removed. A mask that layers use is
-    /// not removed from the menu: the item opens the inspector's warning,
-    /// which lists those layers. A layer's mask row switches the layer
+    /// not removed from the menu: the bar under the inspector then asks, and
+    /// lists those layers. A layer's mask row switches the layer
     /// between a computed mask and its inverse, takes the layer out from
     /// behind its mask, or selects the layer.
     fn mask_menu(&self, row: &Row) -> Option<(String, Vec<MenuItem>)> {
@@ -922,12 +932,7 @@ impl Studio {
                     "Duplicate".to_string(),
                     "mask-menu-duplicate",
                     Box::new(move |this| {
-                        let Some(mut copy) = this.document.mask(id).cloned() else {
-                            return;
-                        };
-                        copy.id = Uuid::new_v4();
-                        copy.name = format!("{} copy", copy.name);
-                        this.selected = Row::Mask(this.document.add_mask(copy));
+                        this.duplicate_mask(id);
                     }),
                 ));
                 items.push((
@@ -940,6 +945,7 @@ impl Studio {
                     "mask-menu-remove",
                     Box::new(move |this| {
                         if used {
+                            this.select(Row::Mask(id));
                             this.confirm_remove = Some(id);
                         } else {
                             this.document.remove_mask(id);

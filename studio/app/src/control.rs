@@ -11,6 +11,7 @@
 //! clicks are; a capture or a sample is finished on a thread of its own and
 //! answered when it is done.
 
+use super::color_picker::space_name;
 use super::panes::scene;
 use super::Studio;
 use crate::store_tiles::StoreSource;
@@ -526,6 +527,10 @@ impl Studio {
             // `panel` opens or closes the Proof panel. Answers with all of
             // them, and with `screen`, the screen's own space.
             "color_space" => self.control_color_space(params),
+            // The map of a stack's signal to noise over the picture, and the
+            // stacks' numbers in the loupe, as Signal to noise and Loupe
+            // numbers in the top bar show them.
+            "signal_map" => self.control_signal(params),
             // Marks what of an HDR picture is brighter than SDR white, as
             // In HDR range in the top bar does.
             "show_hdr_range" => {
@@ -2330,8 +2335,11 @@ impl Studio {
                 "mean": histogram.mean,
                 "pixels": histogram.pixels,
                 "masked": histogram.masked,
+                // Null for a gray picture.
+                "sky": self.picture_sky,
             })
         });
+        let (output, screen) = (self.document.output_space(), self.screen_space());
         // The loupe's last reading, when it answers what is asked for.
         let loupe = self.canvas.read(|shared| {
             let asked = shared.canvas.loupe?;
@@ -2349,6 +2357,41 @@ impl Studio {
                 "size": pixels.size,
                 "clipped_white": white,
                 "clipped_black": black,
+                // CIE 1931 x, y and Y, and L*, a* and b*, for D65 white.
+                "cie": pixels.pointed().and_then(psf_studio_scene::pixel_color::cie).map(|cie| json!({
+                    "x": cie.xy[0],
+                    "y": cie.xy[1],
+                    "luminance": cie.luminance,
+                    "lab": cie.lab,
+                })),
+                // How far past the gamut of the picture's Color space and
+                // of the screen the pixel's color is, as a share of the
+                // way from gray to its edge, or null for inside; and how
+                // many of the pixels read the Color space lacks.
+                "gamut": {
+                    "output": space_name(output),
+                    "past_output": pixels.pointed().and_then(|color| pixels.past(color, output)),
+                    "screen": space_name(screen),
+                    "past_screen": pixels.pointed().and_then(|color| pixels.past(color, screen)),
+                    "out_of_output": pixels.out_of_gamut(output),
+                },
+                // Each stack's sample at the pixel with its signal to
+                // noise, and that of the mean of the square, while the
+                // loupe shows the stacks' numbers.
+                "stacks": pixels
+                    .stacks
+                    .iter()
+                    .map(|square| {
+                        let [sample, mean] = pixels.stack_samples(square);
+                        let ratio = |sample| square.stack.measured.ratio(sample);
+                        json!({
+                            "input": square.stack.input,
+                            "sample": sample,
+                            "snr": sample.map(ratio),
+                            "snr_around": mean.map(ratio),
+                        })
+                    })
+                    .collect::<Vec<_>>(),
             }))
         });
         json!({

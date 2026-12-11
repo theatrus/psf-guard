@@ -20,7 +20,7 @@ pub const EXPORT_FORMATS: [(&str, &str); 6] = [
     ("tif", "TIFF"),
     ("png", "PNG"),
     ("jpg", "JPEG"),
-    ("avif", "AVIF, HDR"),
+    ("avif", "AVIF"),
     ("fits", "FITS"),
     ("xisf", "XISF"),
 ];

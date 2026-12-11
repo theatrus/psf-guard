@@ -5,12 +5,15 @@
 //! The render thread reads the pixels from the scene of the pane the
 //! pointer is over, at full resolution, so the values are the picture's
 //! and not the screen's, at any zoom. It draws a wider square than the
-//! loupe shows, so a step that reads other pixels has them to read.
+//! loupe shows, so a step that reads other pixels has them to read. How the
+//! loupe is drawn is in `loupe_panel.rs`.
 
-use super::panes::{PANE, QUIET, TEXT};
 use super::Studio;
 use crate::histogram::{clipping, Clipping};
-use gpui::{div, prelude::*, px, rgb, AnyElement, Pixels, Point};
+use gpui::{Pixels, Point};
+use psf_studio_scene::pixel_color::past_gamut;
+use psf_studio_scene::signal_map::StackSquare;
+use seiza_compose::space::OutputSpace;
 
 /// The pixels across and down the loupe. Odd, so one is in the middle.
 pub(super) const LOUPE_PIXELS: u32 = 11;
@@ -20,12 +23,6 @@ pub(super) const LOUPE_PIXELS: u32 = 11;
 /// 128 pixels on each side. A heal that copies from further away than that
 /// reads as not healed.
 pub(super) const DRAWN_PIXELS: u32 = 257;
-/// The width and height each pixel is drawn at.
-const CELL: f32 = 12.0;
-/// How far from the pointer the loupe is drawn.
-const AWAY: f32 = 18.0;
-/// The width of the values beside the pixels.
-const VALUES: f32 = 112.0;
 /// The color of a pixel clipped to white, as the Clipping view marks it.
 pub(super) const CLIPPED_WHITE: u32 = 0xff1414;
 /// The color of a pixel clipped to black, as the Clipping view marks it.
@@ -51,6 +48,9 @@ pub struct LoupePixels {
     /// Each pixel's red, green and blue, row after row, in the working
     /// space, as the pane draws them.
     pub rgb: Vec<f32>,
+    /// The samples of each of the picture's stacks over the square, while
+    /// the loupe shows their numbers.
+    pub stacks: Vec<StackSquare>,
     /// The brightest value the pane's picture shows: 1 for SDR.
     pub peak: f32,
     /// The part of the document the picture keeps, as left, top, right and
@@ -160,6 +160,63 @@ impl LoupePixels {
         self.at(self.request.pixel[0], self.request.pixel[1])
     }
 
+    /// A stack's sample at the pixel under the pointer, and the mean of its
+    /// samples over the part of the square the picture keeps.
+    pub(super) fn stack_samples(&self, square: &StackSquare) -> [Option<f32>; 2] {
+        let size = self.size as usize;
+        let place = |at: usize| {
+            [
+                self.origin[0] + (at % size) as u32,
+                self.origin[1] + (at / size) as u32,
+            ]
+        };
+        [
+            square.mean(|at| place(at) == self.request.pixel),
+            square.mean(|at| {
+                let [x, y] = place(at);
+                self.at(x, y).is_some()
+            }),
+        ]
+    }
+
+    /// The mean luminance of the pixels read that the picture keeps, and
+    /// how far they spread about it, as a standard deviation.
+    pub(super) fn spread(&self) -> Option<(f32, f32)> {
+        let lights: Vec<f64> = (0..self.size)
+            .flat_map(|row| (0..self.size).map(move |column| (column, row)))
+            .filter_map(|(column, row)| self.at(self.origin[0] + column, self.origin[1] + row))
+            .map(|pixel| f64::from(crate::canvas::WORKING_SPACE.luma(pixel)))
+            .filter(|light| light.is_finite())
+            .collect();
+        if lights.is_empty() {
+            return None;
+        }
+        let count = lights.len() as f64;
+        let mean = lights.iter().sum::<f64>() / count;
+        let variance = lights
+            .iter()
+            .map(|light| (light - mean).powi(2))
+            .sum::<f64>()
+            / count;
+        Some((mean as f32, variance.sqrt() as f32))
+    }
+
+    /// How far the pixel `color` is past the gamut of `space`, as the
+    /// canvas shows it: no brighter than the pane's peak.
+    pub(super) fn past(&self, color: [f32; 3], space: OutputSpace) -> Option<f32> {
+        past_gamut(color.map(|value| value.min(self.peak)), space)
+    }
+
+    /// How many of the pixels read that the picture keeps have a color
+    /// `space` lacks.
+    pub(super) fn out_of_gamut(&self, space: OutputSpace) -> usize {
+        (0..self.size)
+            .flat_map(|row| (0..self.size).map(move |column| (column, row)))
+            .filter_map(|(column, row)| self.at(self.origin[0] + column, self.origin[1] + row))
+            .filter(|pixel| self.past(*pixel, space).is_some())
+            .count()
+    }
+
     /// How many of the pixels read are clipped to white and to black.
     pub(super) fn clipped(&self) -> (usize, usize) {
         let (mut white, mut black) = (0, 0);
@@ -177,9 +234,16 @@ impl LoupePixels {
     }
 }
 
+/// A pixel's hue in degrees and its saturation from 0 to 1. `None` for one
+/// so near gray that its hue says nothing.
+pub(super) fn hue_and_saturation(pixel: [f32; 3]) -> Option<(f32, f32)> {
+    let (hue, saturation, _) = crate::studio_model::hue_of(pixel);
+    (saturation > 0.005).then_some((hue, saturation))
+}
+
 /// A working-space pixel as an sRGB color for a swatch, with what is above
 /// SDR white drawn as white.
-fn swatch(pixel: [f32; 3]) -> u32 {
+pub(super) fn swatch(pixel: [f32; 3]) -> u32 {
     let shown = crate::canvas::WORKING_SPACE
         .map_to_display(pixel, seiza_compose::space::WorkingSpace::Srgb)
         .map(|value| (value.clamp(0.0, 1.0) * 255.0).round() as u32);
@@ -228,120 +292,6 @@ impl Studio {
         self.loupe_at = request.is_some().then_some(position);
         self.ask_loupe(request);
     }
-
-    /// The loupe, beside the pointer: the pixels last read, each a square
-    /// with a red edge when it is clipped to white and a blue one when it
-    /// is clipped to black, and the values of the pixel under the pointer.
-    pub(super) fn loupe_panel(&self) -> Option<AnyElement> {
-        if !self.loupe_on {
-            return None;
-        }
-        let asked = self.canvas.read(|shared| shared.canvas.loupe)?;
-        let pixels = self
-            .canvas
-            .read(|shared| shared.loupe.clone())
-            .filter(|pixels| pixels.request.pane == asked.pane)?;
-        let bounds = self.canvas_bounds.get();
-        let side = CELL * pixels.size as f32;
-        let (width, height) = (side + VALUES + 20.0, side.max(108.0) + 10.0);
-        // Below and right of the pointer, or on its other side where the
-        // canvas ends. A loupe set by the control socket has no pointer and
-        // is drawn in the canvas's bottom left corner.
-        let (left, top) = match self.loupe_at {
-            Some(at) => {
-                let x = f32::from(at.x - bounds.origin.x);
-                let y = f32::from(at.y - bounds.origin.y);
-                let fits = |from: f32, length: f32, room: f32| {
-                    if from + AWAY + length <= room {
-                        from + AWAY
-                    } else {
-                        (from - AWAY - length).max(0.0)
-                    }
-                };
-                (
-                    fits(x, width, f32::from(bounds.size.width)),
-                    fits(y, height, f32::from(bounds.size.height)),
-                )
-            }
-            None => (6.0, (f32::from(bounds.size.height) - height - 6.0).max(0.0)),
-        };
-        let [x, y] = pixels.request.pixel;
-        let rows = (0..pixels.size).map(|row| {
-            div().flex().children((0..pixels.size).map(|column| {
-                let (cell_x, cell_y) = (pixels.origin[0] + column, pixels.origin[1] + row);
-                let value = pixels.at(cell_x, cell_y);
-                let pointed = (cell_x, cell_y) == (x, y);
-                let edge = match value.and_then(|value| clipping(value, pixels.peak)) {
-                    Some(Clipping::White) => Some(CLIPPED_WHITE),
-                    Some(Clipping::Black) => Some(CLIPPED_BLACK),
-                    None => pointed.then_some(TEXT),
-                };
-                div()
-                    .w(px(CELL))
-                    .h(px(CELL))
-                    .bg(rgb(value.map_or(PANE, swatch)))
-                    .when_some(edge, |cell, edge| {
-                        cell.border_color(rgb(edge))
-                            .when(pointed, |cell| cell.border_2())
-                            .when(!pointed, |cell| cell.border_1())
-                    })
-            }))
-        });
-        let pointed = pixels.pointed();
-        let values = pointed.into_iter().flat_map(|value| {
-            ["R", "G", "B"].into_iter().zip(value).map(|(name, value)| {
-                let color = if value >= pixels.peak * (1.0 - crate::histogram::CLIPPED) {
-                    CLIPPED_WHITE
-                } else if value <= crate::histogram::CLIPPED {
-                    CLIPPED_BLACK
-                } else {
-                    TEXT
-                };
-                div()
-                    .text_color(rgb(color))
-                    .child(format!("{name} {value:.4}"))
-            })
-        });
-        let verdict = match pointed.and_then(|value| clipping(value, pixels.peak)) {
-            Some(Clipping::White) => Some(("Clipped to white", CLIPPED_WHITE)),
-            Some(Clipping::Black) => Some(("Clipped to black", CLIPPED_BLACK)),
-            None => pointed
-                .filter(|value| value.iter().any(|channel| *channel > 1.0))
-                .map(|_| ("Above SDR white", QUIET)),
-        };
-        let (white, black) = pixels.clipped();
-        Some(
-            div()
-                .absolute()
-                .left(px(left))
-                .top(px(top))
-                .w(px(width))
-                .flex()
-                .gap_2()
-                .p(px(4.0))
-                .rounded_sm()
-                .border_1()
-                .border_color(rgb(QUIET))
-                .bg(gpui::rgba(0x16181cf0))
-                .text_xs()
-                .child(div().flex_none().flex().flex_col().children(rows))
-                .child(
-                    div()
-                        .w(px(VALUES))
-                        .flex()
-                        .flex_col()
-                        .child(format!("x {x}  y {y}"))
-                        .children(values)
-                        .children(
-                            verdict.map(|(words, color)| div().text_color(rgb(color)).child(words)),
-                        )
-                        .child(Self::note(format!(
-                            "Clipped here: {white} white, {black} black"
-                        ))),
-                )
-                .into_any_element(),
-        )
-    }
 }
 
 #[cfg(test)]
@@ -374,6 +324,7 @@ mod tests {
             origin: [10, 20],
             size: 3,
             rgb,
+            stacks: Vec::new(),
             peak: 1.0,
             crop,
             turn: 0.0,
@@ -443,6 +394,60 @@ mod tests {
         assert_eq!(read.clipped(), (0, 1));
         read.rgb[6] = 4.0;
         assert_eq!(read.clipped(), (1, 1));
+    }
+
+    #[test]
+    fn the_numbers_are_of_the_pixel_and_of_the_square() {
+        use psf_studio_core::signal_noise::SkyNoise;
+        let mut read = pixels(None);
+        let square = StackSquare {
+            stack: psf_studio_scene::signal_map::StackNoise {
+                input: "ha".to_string(),
+                plane: 0,
+                measured: SkyNoise {
+                    sky: 1.0,
+                    noise: 0.5,
+                },
+                shares: [0.0; 2],
+            },
+            samples: vec![1.0, 2.0, 6.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0],
+        };
+        // The pointer is at the third pixel of the first row.
+        assert_eq!(read.stack_samples(&square), [Some(6.0), Some(2.0)]);
+        // The mean is of what a crop keeps: here the last column.
+        read.crop = Some([12.0, 20.0, 40.0, 40.0]);
+        assert_eq!(read.stack_samples(&square), [Some(6.0), Some(3.0)]);
+        let (mean, spread) = read.spread().expect("pixels");
+        assert!((mean - 0.5).abs() < 0.1 && spread < 0.1, "{mean} {spread}");
+    }
+
+    #[test]
+    fn a_pixel_out_of_gamut_is_counted_as_the_gamut_view_marks_it() {
+        let mut read = pixels(None);
+        assert_eq!(read.out_of_gamut(OutputSpace::DisplayP3), 0);
+        // The pixel under the pointer, pure Rec. 2020 red.
+        read.rgb[6..9].copy_from_slice(&[0.8, 0.0, 0.0]);
+        assert_eq!(read.out_of_gamut(OutputSpace::DisplayP3), 1);
+        assert_eq!(read.out_of_gamut(OutputSpace::Rec2020), 0);
+        // Not of a pixel the crop leaves out.
+        read.crop = Some([10.0, 20.0, 12.0, 40.0]);
+        assert_eq!(read.out_of_gamut(OutputSpace::DisplayP3), 0);
+        // The loupe's limits are the view's.
+        let view = include_str!("../../render/src/present.wgsl");
+        assert!(view.contains("const OUT_OF_GAMUT: f32 = 1.0 / 512.0;"));
+        assert!(view.contains("const GAMUT_FLOOR: f32 = 1.0 / 2048.0;"));
+        assert_eq!(psf_studio_scene::pixel_color::OUT_OF_GAMUT, 1.0 / 512.0);
+        assert_eq!(psf_studio_scene::pixel_color::GAMUT_FLOOR, 1.0 / 2048.0);
+    }
+
+    #[test]
+    fn a_pixel_s_hue_is_its_place_on_the_color_wheel() {
+        assert_eq!(hue_and_saturation([0.5, 0.5, 0.5]), None);
+        assert_eq!(hue_and_saturation([0.0, 0.0, 0.0]), None);
+        assert_eq!(hue_and_saturation([1.0, 0.0, 0.0]), Some((0.0, 1.0)));
+        assert_eq!(hue_and_saturation([0.0, 0.8, 0.0]), Some((120.0, 1.0)));
+        let (hue, saturation) = hue_and_saturation([0.8, 0.4, 0.8]).expect("a color");
+        assert!((hue - 300.0).abs() < 0.01 && (saturation - 0.5).abs() < 1e-5);
     }
 
     #[test]

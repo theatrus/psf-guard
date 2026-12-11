@@ -246,7 +246,7 @@ The Tools controls explain why a tool cannot run, such as a missing license.
      A file whose name has `stars` in it is **Stars only**, and a stack
      whose headers record its comet is **A comet stack**. Studio shows
      that as text, and you cannot change it.
-   - **Remove** takes the file off the list. The file itself is not
+   - The trash can takes the file off the list. The file itself is not
      changed.
 4. Click **Open picture**.
 
@@ -421,8 +421,8 @@ are stacked without calibration.
    files…** adds single frames. Each time you add or remove a folder,
    Studio reads the frames' headers again.
 3. Check the list of folders. Under each folder, Studio shows how many
-   light frames and calibration frames it found there. **Remove** takes a
-   folder off the list.
+   light frames and calibration frames it found there. Click the trash can
+   to take a folder off the list. Its files are not deleted.
 4. When the frames are of more than one target, choose what the picture
    is of beside **Picture of**:
    - **One target**: click the target to stack beside **Target**. The
@@ -436,8 +436,9 @@ are stacked without calibration.
      have calibration frames that match them: **All**, **None**, or a
      count such as **30 of 45**. Add the folder with the missing
      calibration frames to raise a count.
-   - **Stack** and **Leave out** choose whether the picture gets a stack
-     of that filter.
+   - **Stacked**, at the end of a row, shows that the picture gets a stack
+     of that filter. Click it to leave the filter out, and click **Left
+     out** to stack the filter again.
 6. Choose the **Calibration**:
    - **Automatic** applies every master Studio can build from the matching
      frames. A flat with no bias or dark master is applied only when Studio
@@ -617,7 +618,7 @@ pointer on a row's label to read what the choice is for.
 
 **Method details** and **Selection limits** are collapsed while a preset
 or a selection level holds. A line under each shows its current choices.
-Click **Show** to change them, and **Hide** to collapse them again. When
+Click the section's name to open it, and again to collapse it. When
 the choices are custom, the section is open. Studio keeps each section as
 you last left it, on the start page and in Picture setup.
 
@@ -688,7 +689,7 @@ or after you imported the picture's workspace on another computer.
 
 1. Open the picture and click **Picture setup**.
 2. Under **Light frames**, click **Add folders…** or **Add frame files…**
-   to add an input. Click **Remove** beside a folder to take it off the
+   to add an input. Click the trash can beside a folder to take it off the
    list. A picture keeps at least one folder, so add the new folder before
    you remove the last old one.
 3. Click **Update stacks**. Nothing is stacked until you do.
@@ -1575,7 +1576,8 @@ with**.
 The Linear fit stays when you choose another recipe. Lines that are
 stretched apart look almost the same with it as without it. To remove
 it, select **Linear fit** under one of the lines in the **Inputs**
-section and click **Remove**.
+section, click the trash can at the bottom of the panel on the right, and
+click **Remove**.
 
 ### Make the sky red or neutral
 
@@ -2496,6 +2498,74 @@ and marks each pixel whose color is out of gamut:
 **Clipping** and **HDR range** turn **Gamut** off, and **Gamut** turns them
 off.
 
+### Show the signal to noise
+
+Signal to noise tells you where a stack has real light and where it has
+only noise. Use it to decide where a stretch can be stronger, where noise
+reduction is needed, and whether a target needs more exposure.
+
+Click **Signal to noise** in the top bar or press Shift-N. The canvas
+colors the picture by the signal to noise of one stack:
+
+| Signal to noise | Color | What it means |
+|---|---|---|
+| Under 1 | Dark | The pixel cannot be told from noise |
+| About 3 | Blue | Faint, but real |
+| About 10 | Teal | Clear, and can take strong contrast |
+| 30 and more | Green to yellow | Bright, with little noise to see |
+
+In the panel at the bottom left of the canvas, choose the stack and how
+strongly the colors cover the picture. The panel also shows how much of the
+picture is above 3 and above 10, and the stack's sky and noise.
+
+For each pixel, Studio subtracts the sky from the stack and divides by the
+noise of the sky. It measures the stack before noise reduction and every
+other step except background extraction, so the numbers show what you
+captured. A bright pixel has more noise than the sky has, so its true
+signal to noise is lower than the one shown. Zoomed out, each pixel on the
+screen is the average of several, which has less noise.
+
+The colors are never in an export. **Clipping**, **HDR range** and **Gamut**
+turn **Signal to noise** off, and **Signal to noise** turns them off.
+
+### Read a pixel's numbers
+
+Click **Loupe** in the top bar or press L, then move the pointer over the
+picture. The loupe shows the pixels under the pointer enlarged, with the
+red, green and blue of the one in the middle.
+
+The loupe also warns you about colors out of gamut:
+
+- **Out of Display P3 by 8%**, in green: the pixel's color is 8% more
+  saturated than the picture's **Color space** holds, so an export shows it
+  less saturated. The warning shows the name of your **Color space**.
+- **Out of screen by 8%**, in yellow: your screen shows the color less
+  saturated. It appears only when the screen's color space is not the
+  picture's.
+- **Out of gamut** counts the pixels in the loupe that are outside the
+  **Color space**. Each has a green edge. A yellow edge marks a pixel only
+  your screen cannot show.
+
+Click **Loupe numbers** beside it, or press Shift-L, to add:
+
+- The pixel's hue and saturation.
+- The pixel's color in CIE coordinates: the 1931 **x** and **y** with the
+  luminance **Y**, then **L\***, **a\*** and **b\***. A neutral gray is at
+  x 0.3127, y 0.3290, with a\* and b\* at 0. White is at Y 1 and L\* 100.
+- **Pixel**, **Average** and **Spread**: the pixel's brightness, the average
+  of the 11 by 11 pixels in the loupe, and how much they differ from it.
+  Over plain sky, the spread is the noise you see.
+- For each stack, its **Value** at the pixel, the pixel's **SNR** (signal
+  to noise), and **Avg. SNR**, the average of the 11 by 11 pixels. The average is
+  the steadier number where the signal is faint.
+
+### Check the sky's color
+
+The line under the histogram that begins with **Sky** shows the red, green
+and blue of the darkest part of the picture, and whether it is neutral or
+leans to a color. When nebulosity fills the picture there is no empty sky,
+so its faintest part is measured instead, and may rightly have a color.
+
 ### Proof an export's colors
 
 Proof shows the picture on the canvas in the colors an exported file will
@@ -2503,8 +2573,8 @@ have, before you export it.
 
 1. Click **Proof** in the top bar, beside **View stretch**. A panel opens
    under the button.
-2. Next to **Proof**, choose **On**. You can also press Shift-S, with the
-   panel open or closed.
+2. Click **Off** next to **Proof** to turn it on. You can also press
+   Shift-S, with the panel open or closed.
 3. Choose a **Proof intent** and watch the canvas. This is the same choice
    as **Intent** under **Export**, so it changes the exported file too.
 
@@ -2534,7 +2604,7 @@ the same screen.
 
 ## Export a picture
 
-1. Select **Final picture** and click **Export**. To export what another
+1. Select **Final picture** and click **Export…**. To export what another
    row shows, such as one input after a step, select the row and use its
    **Export** section.
 2. Choose a name and a format. Studio renders the document from its store
@@ -2584,7 +2654,7 @@ HDR readers expect, and contains only the colors of the **Color space**.
 
 For an HDR picture, choose under **JPEG**:
 
-- **With a gain map** writes an SDR rendition and a gain map in one file.
+- **Gain map** writes an SDR rendition and a gain map in one file.
   Any program shows the SDR rendition. A program that reads gain maps, on
   an HDR display, also shows the brightest areas above SDR white. macOS,
   iOS, Android and Chrome read these files.

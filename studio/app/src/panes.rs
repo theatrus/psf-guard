@@ -41,6 +41,9 @@ const PICTURE_SAMPLINGS_KEPT: usize = 4;
 
 pub(super) const BACKGROUND: u32 = 0x16181c;
 pub(super) const PANE: u32 = 0x1e2126;
+/// The ground of a group of related controls in the inspector: darker
+/// than the pane, so the controls on it stand out.
+pub(super) const GROUP: u32 = 0x181a1f;
 pub(super) const CONTROL: u32 = 0x2a2e34;
 pub(super) const SELECTED: u32 = 0x3b6ea8;
 pub(super) const TEXT: u32 = 0xd8dee6;
@@ -501,6 +504,7 @@ impl Studio {
         // as Esc ends it.
         if self.selected != row {
             self.mask_math = None;
+            self.confirm_remove = None;
         }
         self.selected = row;
         // A slider value being typed for the row selected before is not
@@ -655,6 +659,11 @@ impl Studio {
         histogram.gray = self.histogram_place().is_some_and(|place| {
             place.is_input() || crate::studio_model::plan(&self.document, &place.view()).gray
         });
+        // The sky is the whole picture's, whatever the mask's area is.
+        let side = (pixels.len() / PICTURE_PATCHES).isqrt();
+        self.picture_sky = (!histogram.gray)
+            .then(|| psf_studio_core::signal_noise::patch_sky(&samples, side))
+            .flatten();
         self.histogram = Some(Arc::new(histogram));
     }
 
@@ -1369,6 +1378,10 @@ impl Studio {
             SliderId::BrushFeather => {
                 self.brush_feather = position.clamp(0.0, 1.0);
             }
+            SliderId::SignalMap => {
+                self.signal.strength = position;
+                self.refresh_signal();
+            }
             SliderId::BrushOpacity => {
                 // Down to 1%: at none, a stroke would paint nothing.
                 self.brush_opacity = position.clamp(0.01, 1.0);
@@ -1611,13 +1624,7 @@ impl Studio {
         }))
     }
 
-    /// A thin line across the inspector that sets a block apart from the
-    /// controls above it: the controls that add to a row, and the row's
-    /// own block of order and actions.
-    pub(super) fn divider() -> gpui::Div {
-        div().mt_2().h(px(1.0)).w_full().bg(rgb(CONTROL))
-    }
-
+    /// The name of a few controls.
     pub(super) fn heading(text: impl Into<SharedString>) -> gpui::Div {
         div()
             .pt_2()
@@ -1986,25 +1993,7 @@ impl Studio {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .w(px(120.0))
-                                    .h(px(6.0))
-                                    .rounded_sm()
-                                    .bg(rgb(CONTROL))
-                                    .child(
-                                        div()
-                                            .h_full()
-                                            .rounded_sm()
-                                            .bg(rgb(SELECTED))
-                                            // Without a share, the bar fills
-                                            // and empties each second.
-                                            .w(relative(share.unwrap_or(
-                                                (elapsed.as_millis() % 1000) as f32 / 1000.0,
-                                            ))),
-                                    ),
-                            )
+                            .child(Self::progress_bar(120.0, share, elapsed))
                             .child(format!("{}:{:02}", seconds / 60, seconds % 60))
                             .child(div().overflow_hidden().child(what))
                     })
@@ -2426,6 +2415,7 @@ impl Render for Studio {
                                                         )
                                                         .children(highlight_labels)
                                                         .children(self.pane_labels(cx))
+                                                        .children(self.signal_legend(cx))
                                                         .children(self.loupe_panel())
                                                         .children(self.canvas_progress())
                                                         .children(self.mcp_feed_panel(

@@ -2438,8 +2438,8 @@ Channels are not assumed to share settings:
 - **A channel's own step decides for that channel, on or off.** Turning
   it off turns the step off for that channel; the channel does not fall
   back to the shared step.
-- **Give a channel its own settings** copies a shared step for the viewed
-  channel, right after the shared one. The shared step's row then says
+- **Settings for**, with the channel's name, copies a shared step for the
+  viewed channel, right after the shared one. The shared step's row then says
   “every channel, except this one: it has its own.”
 - **Stretch is per channel from the start.** Each channel's slider writes
   that channel's own Stretch step.
@@ -3829,7 +3829,7 @@ groups, left to right, with a line between them
 | History | Undo and Redo |
 | View | The four pane layouts, **View stretch** and **Proof** |
 | HDR | The HDR switch, and the stops of headroom while it is on |
-| Inspection | Clipping and the Loupe |
+| Inspection | Clipping, Signal to noise and the Loupe |
 | Run, at the right end | The run's progress, **Stop**, the tools to run with **Run tools**, and Help |
 
 A control's look says what kind it is:
@@ -3837,14 +3837,16 @@ A control's look says what kind it is:
 - **A mode** is one of a joined set on a dark ground, of which exactly one
   is lit: the pane layouts, and the tools.
 - **A toggle** is a button of its own, lit while it is on: Open, PSF
-  Guard, View stretch, Proof, HDR, Clipping, the Loupe and Help.
+  Guard, View stretch, Proof, HDR, Clipping, Signal to noise, the Loupe
+  and Help.
 - **An action** has no ground until the pointer is over it: Undo, Redo,
   and the plus and minus of the headroom. One that cannot be used now is
   dimmed.
 
 Controls a person learns once are icons: Undo, Redo, the pane layouts,
-HDR, Clipping, the Loupe, Help and the tools. Each has a tooltip with its
-name and what it does; a pane layout's says what each pane shows. Words
+HDR, Clipping, Signal to noise, the Loupe, Help and the tools. Each has a
+tooltip with its name and what it does; a pane layout's says what each pane
+shows. Words
 stay where an icon would not be understood: the picture's name, Open, PSF
 Guard, View stretch, Stop and Run tools. The icons are line drawings made
 for Studio on a 20 by 20 grid (`studio/app/src/icons.rs`), built into the
@@ -4230,7 +4232,7 @@ choice (`InputScope`, `input_scope.rs`):
 |---|---|---|---|
 | Adjustment (Exposure, Curves…) after the stretch | Yes | Color group, or a group's stars (`rgb@stars`) | Yes, stars and lines too |
 | Tool, Deconvolution | Yes, stars too | Color group or a group's stars: a tool runs on the inputs combined | Yes: on each input alone, stars too |
-| Stretch, Background extraction, others | Their own choice: **Own settings** | No | No |
+| Stretch, Background extraction, others | Their own choice: **Settings for** | No | No |
 
 Decided on 2026-12-01: the stars and lines a tool took out are inputs like
 any other, and differ only in where their samples come from. The stars a
@@ -5351,7 +5353,7 @@ setup, which has that shape. That fixed order is gone.
   on color” step is split into one tool step per tool, in its place and in
   the chain's order. The first keeps the old step's id. PSF Guard's color
   tools, which had no band, take the color group they run on.
-- **Order.** **Move up** and **Move down** on a tool, a
+- **Order.** The up and down arrows on a tool, a
   deconvolution or a background extraction move it past the step before or
   after it in the input's list. A step shared by every input, such as
   Background extraction, moves for every input. A new tool goes after the
@@ -5962,6 +5964,25 @@ In the spike app (`parts.rs`, `widgets.rs`), all in the workspace:
   place of rows of buttons, segmented controls for two or three choices,
   folding sections, and help text hidden until “?” is on. The processing
   tools use the same fields and menus.
+
+### Building a panel or a page (2026-12-11)
+
+Build a new panel or page from these, rather than from bare `div`s, so it
+looks like the rest:
+
+| For | Use | In |
+|---|---|---|
+| A row's inspector | `Panel`: `.group()` or `.named(…)` begins a group | `widgets.rs` |
+| Settings, the start page, a run, Picture setup | `Page`: `.card(…)` begins a card, `.end(…)` adds a button beside the title. A block of a page returns a `Panel::of_cards()` | `page.rs` |
+| A label and its control | `field` in the inspector, `SettingRow` on a page | both |
+| On or off | `on_off`, which is one button; `SettingRow::switch` on a page | both |
+| Choices | `choice_row` for two or three, `choice_flow` for more, `menu` for many | `widgets.rs` |
+| Buttons that do something | `actions` in the inspector, `action_line` on a page, with `main_action` for the one a person came for and `unavailable` for one that cannot be used yet | both |
+| A list of files or folders | `ListRow`, with `trash` at its end | both |
+| A table | `Table`, whose number columns line up at their right | `page.rs` |
+| A question before a change | `question` | `widgets.rs` |
+| A warning, a progress bar, a section that folds | `warning`, `progress_bar`, `fold` | `widgets.rs` |
+| What can be done with a layer as a whole | `layer_bar` | `row_bar.rs` |
 
 Tried on the Sh2-157 Ha, OIII and SII stacks (recipe “Narrowband with its
 own stars”, then Ha added to the Nebula part) and on the RGB stacks.
@@ -6587,7 +6608,7 @@ A picture stacked from lights has a folder beside its tile store, named
 
 | Path | Contents |
 |---|---|
-| `workspace.json` | The request: the folders, the target, the filters left out, the calibration mode. Setup's **Add folders…** and **Remove** rewrite it. |
+| `workspace.json` | The request: the folders, the target, the filters left out, the calibration mode. Setup's **Add folders…** and the trash can beside a folder rewrite it. |
 | `index.sqlite` | The calibration frames of the folders, in PSF Guard's calibration schema, and the lights' ids. |
 | `masters/` | The masters built from the calibration frames. |
 | `stacks/` | One FITS stack for each filter, named `Target_Filter.fits`. |
@@ -6694,7 +6715,7 @@ of inputs, and each change reads the headers again. The block then shows:
   `LibrarySnapshot::select`, the selection a run starts from. No master is
   built, so a count can be higher than what a run applies when a master
   cannot be built from the matched frames;
-- **Stack** and **Leave out** for each filter (`Request::leave_out`). A
+- **Stacked** or **Left out** for each filter (`Request::leave_out`). A
   filter left out has no stack, and a stack an earlier run built for it is
   removed. The filters left out are part of the picture's name: a picture
   without a filter has other inputs than the picture with it;
@@ -6936,6 +6957,27 @@ is within 1/1024 of 0.
   from further away reads as not healed, and a step with a Scale above
   128 reads what there is. They are what the canvas draws; an export
   draws on the CPU and can differ from the GPU in the third decimal place.
+  A pixel whose color the picture's Color space lacks has a green edge and
+  one only the screen lacks a yellow edge, by the Gamut view's rule
+  (`psf-studio-scene`'s `pixel_color.rs`), and the pointed pixel's warning
+  says how far past the gamut's edge it is.
+  **Loupe numbers** adds the pixel's brightness, hue and saturation, its
+  CIE 1931 x, y and Y and CIE 1976 L*, a* and b* for D65 white, the
+  square's mean and spread, and a line for each stack with its sample and
+  its signal to noise, which the render thread reads from the store's
+  full-resolution file.
+- **Signal to noise** draws a map of one stack's signal to noise over the
+  picture in false color. The ratio is the sample less the sky, over the
+  noise of one pixel: Seiza's `frame_noise` of the middle of 64 squares,
+  and Seiza's `sky_level` of the quarter-resolution plane. Both are of the
+  stack before any tool, or after background extraction when that comes
+  first; noise reduction lowers the noise that can be measured and adds no
+  light. A thread of its own measures them when a store opens. The map is a
+  Pixel math step of Seiza's compositor that reads the stack's plane
+  (`psf-studio-scene`'s `signal_map.rs`), so it follows the zoom, crop and
+  turn. The canvas adds it to the picture it packs for the GPU and to
+  nothing else: the document, the histogram, the loupe's own colors and
+  exports do not have it. The loupe reads a second packing without it.
 
 An assistant working on Studio needs to see what Studio shows, not what a
 screenshot of a covered window or an SDR capture leaves of it. Each window
@@ -6953,8 +6995,8 @@ standard input and output that forwards its tools to these sockets.
   prepared; the histogram's clipping; the loupe's last reading; and what
   Studio is still busy with.
 - **View.** Move the view to a document pixel and a zoom, turn the
-  Clipping view on or off, and read the pixels around a document pixel
-  with the loupe.
+  Clipping view or the map of signal to noise on or off, and read the
+  pixels around a document pixel with the loupe.
 - **Edits.** Select a row, divide the canvas, merge settings into a step
   or a layer, run the tools. In a merge a `null` removes its key, and a
   stretch switched to another kind starts from that kind's settings. Edits go through the document as a person's
@@ -7135,7 +7177,7 @@ Gaps to fix, roughly in the order they got in the way:
   the canvas, not the tree, with the recipes that fit (the one the layers
   started from marked), each input's tools and where it goes (with **Add
   to**), and a card per top-level part with its blend, palette slots,
-  **Move up**, **Move down** and **Remove part**, then **Add part**. It
+  and the inspector's bottom bar to move or remove it, then **Add part**. It
   stores nothing: every line is read from the layers and every control
   edits them, so Undo covers it. Any other row of the tree shows the canvas
   again (`studio/app/src/setup.rs`).

@@ -393,11 +393,8 @@ impl Studio {
         let target = self.mask_target();
         let shown = self.mask_shown;
         Some(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(Self::heading(if can_mask {
+            super::widgets::column()
+                .child(Self::group_name(if can_mask {
                     "Painted mask"
                 } else {
                     "Stroke"
@@ -418,26 +415,23 @@ impl Studio {
                 })
                 .child(Self::field(
                     "Overlay",
-                    Self::segmented()
-                        .child(Self::act("On", "mask-shown", shown, cx, |this| {
-                            this.mask_shown = true
-                        }))
-                        .child(Self::act("Off", "mask-hidden", !shown, cx, |this| {
-                            this.mask_shown = false
-                        })),
+                    Self::on_off("mask-shown", shown, cx, |this, on| this.mask_shown = on),
                 ))
                 .children(Self::help(
                     "The overlay marks on the picture where the selected row's mask is painted. Turning it off does not change the mask.",
                 ))
                 .when(self.can_undo_stroke(), |block| {
-                    block.child(Self::field(
-                        "",
-                        Self::act("Undo stroke", "undo-stroke", false, cx, move |this| {
+                    block.child(Self::actions().child(Self::act(
+                        "Undo stroke",
+                        "undo-stroke",
+                        false,
+                        cx,
+                        move |this| {
                             if let Some(target) = target {
                                 this.document.remove_last_stroke(target);
                             }
-                        }),
-                    ))
+                        },
+                    )))
                 }),
         )
     }

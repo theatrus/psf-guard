@@ -11,6 +11,8 @@
 //! | Shift-G | Shows or hides what is out of gamut |
 //! | Shift-S | Proof on or off |
 //! | L | The loupe |
+//! | Shift-L | The loupe with the stacks' numbers |
+//! | Shift-N | The map of signal to noise |
 //! | H | HDR on or off |
 //! | , and . | Less and more headroom |
 //! | D | The selected row beside the final picture |
@@ -52,6 +54,10 @@ pub(super) enum Shortcut {
     /// The colors an export has.
     Proof,
     Loupe,
+    /// The stacks' numbers in the loupe.
+    LoupeNumbers,
+    /// The map of signal to noise.
+    SignalMap,
     Hdr,
     /// Half a stop less (`false`) or more headroom.
     Headroom(bool),
@@ -103,6 +109,8 @@ pub(super) fn shortcut(keystroke: &Keystroke) -> Option<Shortcut> {
             "j" => Some(Shortcut::HdrRange),
             "g" => Some(Shortcut::Gamut),
             "s" => Some(Shortcut::Proof),
+            "l" => Some(Shortcut::LoupeNumbers),
+            "n" => Some(Shortcut::SignalMap),
             // Shift-/ is the question mark.
             "/" | "?" => Some(Shortcut::Help),
             _ => None,
@@ -208,6 +216,12 @@ impl Studio {
             Shortcut::Gamut => self.toggle_gamut(),
             Shortcut::Proof => self.toggle_proof(),
             Shortcut::Loupe => self.set_loupe(!self.loupe_on),
+            Shortcut::LoupeNumbers => {
+                // With the loupe off, its numbers are not on screen.
+                let shown = self.loupe_on && self.loupe_numbers;
+                self.show_loupe_numbers(!shown);
+            }
+            Shortcut::SignalMap => self.show_signal_map(!self.signal.on),
             Shortcut::Hdr => self.set_hdr(self.document.headroom.is_none()),
             Shortcut::Wipe => self.toggle_split(Split::Wipe),
             Shortcut::SideBySide => self.toggle_split(Split::BeforeAndAfter),
@@ -349,6 +363,8 @@ mod tests {
         assert_eq!(key("."), Some(Shortcut::Headroom(true)));
         assert_eq!(key("shift-j"), Some(Shortcut::HdrRange));
         assert_eq!(key("l"), Some(Shortcut::Loupe));
+        assert_eq!(key("shift-l"), Some(Shortcut::LoupeNumbers));
+        assert_eq!(key("shift-n"), Some(Shortcut::SignalMap));
         // Command-S and Command-P are not the view's keys.
         assert_eq!(key("cmd-s"), None);
         assert_eq!(key("cmd-p"), None);

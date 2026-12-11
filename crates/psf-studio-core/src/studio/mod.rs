@@ -130,7 +130,7 @@ pub use input_scope::{
     stack_groups,
 };
 pub use junction::{open_in_editor_command, size_and_time, FileStamp, Junction, JunctionState};
-pub use layer_masks::{clip_base, layer_masks, ClipPart, LayerMask, MaskParts};
+pub use layer_masks::{clip_base, layer_masks, layers_clipped_to, ClipPart, LayerMask, MaskParts};
 pub use palette::{
     balance_colors, band_layer, channel_label, color_from_hue, color_word, default_palette, hue_of,
     input_label, input_stack_label, layer_name, layer_name_of, outside_gamut, palettes_for,
@@ -171,6 +171,6 @@ pub use stretch_defaults::{
 };
 pub use stroke::{GradientShape, Heal, HealSurface, MaskGradient, PaintedMask, Stroke, StrokeMode};
 pub use view::{
-    own_step_for_channel, plan, step_shown_for, ChannelPlan, DisplayStretch, OwnUntil,
-    PlannedStretch, StackEntry, Subject, UpTo, View, ViewPlan,
+    own_step_for_channel, plan, replaces_shared_step, shared_step_of, step_shown_for, ChannelPlan,
+    DisplayStretch, OwnUntil, PlannedStretch, StackEntry, Subject, UpTo, View, ViewPlan,
 };

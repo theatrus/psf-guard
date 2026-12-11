@@ -225,15 +225,12 @@ impl Studio {
                 .into_any_element()
             })
             .collect();
-        let mut rows = vec![
-            Self::heading("1 · Catalog objects").into_any_element(),
-            div()
-                .flex()
-                .flex_wrap()
-                .gap_1()
-                .children(choices)
-                .into_any_element(),
-        ];
+        let mut rows = vec![div()
+            .flex()
+            .flex_wrap()
+            .gap_1()
+            .children(choices)
+            .into_any_element()];
         if hidden > 0 {
             rows.push(
                 Self::act(

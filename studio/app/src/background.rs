@@ -393,30 +393,24 @@ impl Studio {
             )
         };
         let control = match background_method::reference(settings) {
-            None => div().flex().gap_1().child(choose("Choose…", cx)),
-            Some(file) => div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap_1()
-                .child(Self::note(file.name))
-                .child(choose("Change…", cx))
-                .child(Self::act(
-                    "Remove",
-                    ("background-reference-remove", 0usize),
-                    false,
-                    cx,
-                    move |this| {
-                        if let Err(why) = this.set_background_reference(step, None) {
-                            this.say(&why);
-                        }
-                    },
-                )),
+            None => div().child(Self::actions().child(choose("Choose…", cx))),
+            Some(file) => super::widgets::column().child(Self::note(file.name)).child(
+                Self::actions()
+                    .child(choose("Change…", cx))
+                    .child(Self::act(
+                        "Remove",
+                        ("background-reference-remove", 0usize),
+                        false,
+                        cx,
+                        move |this| {
+                            if let Err(why) = this.set_background_reference(step, None) {
+                                this.say(&why);
+                            }
+                        },
+                    )),
+            ),
         };
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
+        super::widgets::column()
             .child(Self::field("Reference image", control))
             .children(Self::help(REFERENCE_HELP))
     }
@@ -434,7 +428,7 @@ impl Studio {
         let correction = [("Subtraction", false), ("Division", true)]
             .into_iter()
             .enumerate()
-            .fold(Self::segmented(), |row, (index, (label, divides))| {
+            .fold(Self::choice_row(), |row, (index, (label, divides))| {
                 row.child(Self::act(
                     label,
                     ("background-correction", index),
@@ -447,10 +441,7 @@ impl Studio {
                     },
                 ))
             });
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
+        super::widgets::column()
             .children(
                 self.tool_problem(graxpert::KEY)
                     .map(|why| Self::note(format!("GraXpert cannot run on this computer. {why}"))),
@@ -473,7 +464,7 @@ impl Studio {
             Method::ALL
                 .iter()
                 .enumerate()
-                .fold(Self::segmented(), |row, (index, &choice)| {
+                .fold(Self::choice_row(), |row, (index, &choice)| {
                     row.child(Self::act(
                         choice.label(),
                         ("background-method", index),
@@ -486,11 +477,7 @@ impl Studio {
                         },
                     ))
                 });
-        let block = div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(Self::field("Method", choices));
+        let block = super::widgets::column().child(Self::field("Method", choices));
         let block = match method {
             Method::Surface => block.children(Self::help(SURFACE_HELP)),
             Method::Multiscale => block

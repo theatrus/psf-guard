@@ -221,6 +221,14 @@ pub fn clip_base(document: &Document, id: Uuid) -> Option<&LayerRecord> {
         .find(|other| !other.clipped && !other.source.is_adjustment())
 }
 
+/// The layers and groups clipped to the layer or group `id`: they show
+/// only inside its mask.
+pub fn layers_clipped_to(document: &Document, id: Uuid) -> impl Iterator<Item = &LayerRecord> {
+    document.layers().iter().filter(move |layer| {
+        layer.clipped && clip_base(document, layer.id).is_some_and(|base| base.id == id)
+    })
+}
+
 /// Every layer and group that a mask limits, top of the stack first, as
 /// the tree lists layers.
 pub fn layer_masks(document: &Document) -> Vec<LayerMask> {

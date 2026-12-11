@@ -24,6 +24,8 @@
 //! - `noise_model` (with the `noise-model` feature): Seiza's learned
 //!   models, the noise model and the sharpen model, as processing tools,
 //!   through ONNX Runtime.
+//! - [`signal_noise`]: how far a stack's pixels are above its sky, in units
+//!   of the sky's noise.
 //! - [`studio_frames`]: a frame on disk as a region reader for a store.
 //! - `workspace` (with the `workspace` feature): a picture as one file,
 //!   to open on another computer with no server.
@@ -61,6 +63,7 @@ pub mod release_notice;
 pub mod run_download;
 pub mod saturated_stars;
 pub mod short_exposures;
+pub mod signal_noise;
 pub mod sky_objects;
 pub mod stacked_comet;
 pub mod studio;

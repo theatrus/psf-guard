@@ -193,31 +193,25 @@ impl Studio {
                 strength_of(gradient),
                 cx,
             );
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
+            super::widgets::column()
                 .child(buttons)
                 .child(strength)
                 .children(feather)
         });
         Some(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(Self::heading("Gradients"))
+            super::widgets::column()
+                .child(Self::group_name("Gradients"))
                 .when(gradients.is_empty(), |block| {
                     block.child(Self::note("None drawn."))
                 })
                 .children(rows)
-                .child(Self::act(
+                .child(Self::actions().child(Self::act(
                     "Draw a gradient",
                     "gradient-draw",
                     self.tool == Tool::Gradient,
                     cx,
                     |this| this.pick_tool(Tool::Gradient),
-                ))
+                )))
                 .children(Self::help(
                     "A gradient limits where this row applies, as a painted stroke does, and is drawn beneath the strokes: paint or erase over a gradient to refine it. A linear gradient applies the row in full past its end line and not at all before its start line. A radial gradient applies it inside an ellipse; Feather is how much of the ellipse the fall to its edge takes. Strength is how strongly a gradient applies where it is full: at 40%, a gradient that adds raises the mask to 40% there, and one that subtracts lowers it to 60%. Invert exchanges where a gradient applies and where it does not.",
                 )),

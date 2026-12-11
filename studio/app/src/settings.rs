@@ -25,10 +25,11 @@
 //! ONNX Runtime into the noise model folder PSF Guard uses, so a PSF Guard
 //! on this computer reads what Studio installed.
 
-use super::panes::{BACKGROUND, CONTROL, PANE, QUIET, SELECTED};
+use super::page::{ListRow, Page};
+use super::panes::{QUIET, SELECTED};
 use super::servers::{self, Client, Failure, ServedFile, ServedFiles};
 use super::Studio;
-use gpui::{div, prelude::*, px, relative, rgb, AnyElement, Context, SharedString};
+use gpui::{div, prelude::*, px, rgb, AnyElement, Context, SharedString};
 use psf_studio_core::calibration::{catalog_files, standard_catalog_folder, GaiaSource};
 use psf_studio_core::catalog_install::Dataset;
 use psf_studio_core::noise_model as model;
@@ -1413,15 +1414,6 @@ impl Studio {
 
     /// The top bar's Settings button and the start page's lead to this.
     pub(super) fn settings_page(&self, cx: &mut Context<Self>) -> AnyElement {
-        let block = || {
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .p_4()
-                .rounded_md()
-                .bg(rgb(PANE))
-        };
         let rows: Vec<AnyElement> = self
             .settings
             .rows
@@ -1465,104 +1457,45 @@ impl Studio {
             );
         }
         let has_picture = self.has_picture();
-        div()
-            .id("settings")
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .overflow_y_scroll()
-            .bg(rgb(BACKGROUND))
-            // The page covers the picture: the mouse goes no further.
-            .occlude()
-            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .flex()
-            .justify_center()
-            // The column keeps its own height, so a page taller than the
-            // window scrolls; stretched to the window, it would not.
-            .items_start()
-            .child(
-                div()
-                    .w(px(760.0))
-                    .max_w_full()
-                    .flex_none()
-                    .py_6()
-                    .px_4()
-                    .flex()
-                    .flex_col()
-                    .gap_4()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .text_xl()
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .child("Settings"),
-                            )
-                            .child(Self::act(
-                                if has_picture {
-                                    "Back to the picture"
-                                } else {
-                                    "Back"
-                                },
-                                "settings-back",
-                                false,
-                                cx,
-                                |this| this.show_settings(false),
-                            )),
-                    )
-                    .children(self.update_settings_block(cx))
-                    .child(
-                        block()
-                            .child(
-                                div()
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .child("Catalogs and models"),
-                            )
-                            .child(Self::note(
-                                "Studio uses local catalogs to solve images and calibrate color. The Seiza models sharpen detail and reduce noise. Click Install or Download to get missing files.",
-                            ))
-                            .children(rows),
-                    )
-                    .child(self.canvas_settings_block(cx))
-                    .child(self.color_settings_block(cx))
-                    .child(self.editor_settings_block(cx))
-                    .child(
-                        block()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .child(Self::heading("About PSF Studio"))
-                                    .child(Self::seiza_badge()),
-                            )
-                            .child(Self::note("Created by Yann Ramin (@theatrus)."))
-                            .child(Self::note("Open source under the Apache License 2.0 or the MIT License."))
-                            .child(Self::note(build_words()))
-                            .child(self.update_check_field(cx)),
-                    )
-                    .child(
-                        block()
-                            .child(Self::heading("PSF Guard servers"))
-                            .children(servers.into_iter().map(Self::note)),
-                    )
-                    .child(
-                        block()
-                            .child(Self::heading("Where Studio installs"))
-                            .child(Self::note(format!(
-                                "Catalogs: {}. The noise model, the sharpen model and ONNX Runtime: {}. PSF Guard on this computer reads the same folders.",
-                                standard_catalog_folder().display(),
-                                own_noise_config().folder.display()
-                            )))
-                            .child(Self::note(
-                                "Studio calibrates color when it prepares a picture. To use a new catalog in the open picture, select an input. Under Tools, click Run tools.",
-                            )),
-                    ),
-            )
+        Page::new("settings", "Settings")
+            .width(760.0)
+            .end(Self::action(Self::act(
+                if has_picture {
+                    "Back to the picture"
+                } else {
+                    "Back"
+                },
+                "settings-back",
+                false,
+                cx,
+                |this| this.show_settings(false),
+            )))
+            .with_all(self.update_settings_block(cx))
+            .card("Catalogs and models")
+            .child(Self::note(
+                "Studio uses local catalogs to solve images and calibrate color. The Seiza models sharpen detail and reduce noise. Click Install or Download to get missing files.",
+            ))
+            .children(rows)
+            .card("Where Studio installs")
+            .child(Self::note(format!(
+                "Catalogs: {}. The noise model, the sharpen model and ONNX Runtime: {}. PSF Guard on this computer reads the same folders.",
+                standard_catalog_folder().display(),
+                own_noise_config().folder.display()
+            )))
+            .child(Self::note(
+                "Studio calibrates color when it prepares a picture. To use a new catalog in the open picture, select an input. Under Tools, click Run tools.",
+            ))
+            .card("PSF Guard servers")
+            .children(servers.into_iter().map(Self::note))
+            .with(self.canvas_settings_block(cx))
+            .with(self.color_settings_block(cx))
+            .with(self.editor_settings_block(cx))
+            .card("About PSF Studio")
+            .card_end(Self::seiza_badge())
+            .child(Self::note("Created by Yann Ramin (@theatrus)."))
+            .child(Self::note("Open source under the Apache License 2.0 or the MIT License."))
+            .child(Self::note(build_words()))
+            .child(self.update_check_field(cx))
             .into_any_element()
     }
 
@@ -1612,26 +1545,23 @@ impl Studio {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(px(160.0))
-                            .h(px(6.0))
-                            .rounded_sm()
-                            .bg(rgb(CONTROL))
-                            .child(
-                                div()
-                                    .h_full()
-                                    .rounded_sm()
-                                    .bg(rgb(SELECTED))
-                                    .w(relative(share.unwrap_or(1.0).clamp(0.0, 1.0))),
-                            ),
-                    )
+                    // Without a share the bar stays full.
+                    .child(Self::progress_bar(
+                        160.0,
+                        Some(share.unwrap_or(1.0)),
+                        Duration::ZERO,
+                    ))
                     .child(div().flex_1().text_xs().child(words))
                     .child(
-                        Self::act("Stop", ("settings-stop", index), false, cx, move |this| {
-                            this.stop_install(Some(item));
-                        })
+                        Self::action(Self::act(
+                            "Stop",
+                            ("settings-stop", index),
+                            false,
+                            cx,
+                            move |this| {
+                                this.stop_install(Some(item));
+                            },
+                        ))
                         .flex_none(),
                     )
                     .into_any_element(),
@@ -1652,27 +1582,37 @@ impl Studio {
             }
             for (at, offer) in row.offers.iter().enumerate() {
                 let source = offer.source.clone();
+                let install = Self::act(
+                    offer.label.clone(),
+                    ("settings-install", index * 10 + at),
+                    false,
+                    cx,
+                    move |this| {
+                        if let Err(error) = this.start_install(item, source.clone()) {
+                            this.say(&error);
+                        }
+                    },
+                )
+                .flex_none()
+                .min_w(px(96.0))
+                .text_center();
                 lines.push(
                     div()
                         .flex()
                         .items_center()
                         .gap_2()
+                        // The source Studio prefers is the first.
+                        .child(if at == 0 {
+                            Self::action(Self::main_action(install))
+                        } else {
+                            Self::action(install)
+                        })
                         .child(
-                            Self::act(
-                                offer.label.clone(),
-                                ("settings-install", index * 10 + at),
-                                // The source Studio prefers is the lit one.
-                                at == 0,
-                                cx,
-                                move |this| {
-                                    if let Err(error) = this.start_install(item, source.clone()) {
-                                        this.say(&error);
-                                    }
-                                },
-                            )
-                            .flex_none(),
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(Self::note(offer.note.clone())),
                         )
-                        .child(Self::note(offer.note.clone()))
                         .into_any_element(),
                 );
             }
@@ -1680,32 +1620,15 @@ impl Studio {
                 lines.push(Self::note(why.clone()).into_any_element());
             }
         }
-        div()
-            .py_2()
-            .border_t_1()
-            .border_color(rgb(CONTROL))
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(
+        ListRow::new(item.name())
+            .strong()
+            .note(item.used_for())
+            .end(
                 div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        div()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(item.name()),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(if row.found.is_some() { QUIET } else { 0xd8dee6 }))
-                            .child(SharedString::from(state)),
-                    ),
+                    .text_xs()
+                    .when(row.found.is_some(), |state| state.text_color(rgb(QUIET)))
+                    .child(SharedString::from(state)),
             )
-            .child(Self::note(item.used_for()))
             .children(lines)
             .into_any_element()
     }

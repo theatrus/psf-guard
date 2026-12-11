@@ -25,7 +25,7 @@ use crate::studio_model::Row;
 use gpui::{div, prelude::*, px, rgb, Context, Pixels, SharedString};
 
 /// The widths of a slider row's name and value columns.
-const NAME_COLUMN: f32 = 108.0;
+const NAME_COLUMN: f32 = super::widgets::LABEL;
 const VALUE_COLUMN: f32 = 54.0;
 /// The room a row keeps at its end for an eyedropper.
 const PICK_SLOT: f32 = 26.0;
@@ -389,6 +389,7 @@ impl Studio {
                     .flex_none()
                     .w(px(NAME_COLUMN))
                     .text_xs()
+                    .text_color(rgb(super::panes::QUIET))
                     .truncate()
                     .child(name),
             )

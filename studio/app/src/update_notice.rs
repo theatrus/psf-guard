@@ -13,8 +13,10 @@
 //! top bar's button until a newer release, or turn the check off.
 //! `PSF_STUDIO_UPDATE_NOTICE=off` turns it off for one start.
 
-use super::panes::{PANE, QUIET, SELECTED, TEXT, WARNING};
+use super::page::SettingRow;
+use super::panes::{SELECTED, TEXT, WARNING};
 use super::settings::BUILD_VERSION;
+use super::widgets::Panel;
 use super::{servers, Studio};
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context};
 use psf_studio_core::release_notice::{self, ReleaseNotice, NOTICE_URLS};
@@ -351,7 +353,7 @@ impl Studio {
     }
 
     /// The Settings block about a newer release, while there is one.
-    pub(super) fn update_settings_block(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+    pub(super) fn update_settings_block(&self, cx: &mut Context<Self>) -> Option<Panel> {
         let notice = self.update_check.offer()?.clone();
         let required = notice.requires_update_from(BUILD_VERSION);
         let how = if self.update_check.with_psf_guard {
@@ -365,23 +367,10 @@ impl Studio {
         };
         let url = notice.release_url.clone();
         Some(
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .p_4()
-                .rounded_md()
-                .bg(rgb(PANE))
-                .border_1()
-                .border_color(rgb(if required { WARNING } else { SELECTED }))
-                .child(
-                    div()
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child(format!("PSF Studio {} is available", notice.version)),
-                )
-                .when_some(notice.summary.clone(), |block, summary| {
-                    block.child(Self::note(summary))
-                })
+            Panel::of_cards()
+                .named(format!("PSF Studio {} is available", notice.version))
+                .edge(if required { WARNING } else { SELECTED })
+                .children(notice.summary.clone().map(Self::note))
                 .child(Self::note(
                     format!(
                         "This is PSF Studio {BUILD_VERSION}. {}",
@@ -398,31 +387,29 @@ impl Studio {
                 ))
                 .child(Self::note(how))
                 .child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .child(Self::act(
+                    Self::action_line()
+                        .child(Self::main_action(Self::act(
                             "Open the release page",
                             "update-release-page",
-                            true,
+                            false,
                             cx,
                             move |_| super::server_panel::open_in_browser(&url),
-                        ))
-                        .when(self.update_check.shows_button() && !required, |row| {
-                            row.child(Self::act(
+                        )))
+                        .children((self.update_check.shows_button() && !required).then(|| {
+                            Self::act(
                                 "Hide until the next release",
                                 "update-hide",
                                 false,
                                 cx,
                                 |this| this.hide_update_button(),
-                            ))
-                        }),
+                            )
+                        })),
                 ),
         )
     }
 
     /// The About block's switch for the check, and what it last found.
-    pub(super) fn update_check_field(&self, cx: &mut Context<Self>) -> gpui::Div {
+    pub(super) fn update_check_field(&self, cx: &mut Context<Self>) -> SettingRow {
         let check = &self.update_check;
         let on = check.kept.check;
         let state = if check.off_for_this_start {
@@ -450,27 +437,12 @@ impl Studio {
                 (None, false) => "Not checked yet.".to_string(),
             }
         };
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(Self::field(
-                "Check for new versions",
-                Self::segmented()
-                    .child(Self::act("On", "update-check-on", on, cx, |this| {
-                        this.set_update_check(true)
-                    }))
-                    .child(Self::act("Off", "update-check-off", !on, cx, |this| {
-                        this.set_update_check(false)
-                    })),
-            ))
-            .child(Self::note(state.trim_end().to_string()))
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(QUIET))
-                    .child("Studio checks updates.psf-guard.com and GitHub once a day. It sends only the app version and your operating system. You choose when to download and install an update."),
-            )
+        SettingRow::switch(
+            "Check for new versions",
+            Self::on_off("update-check-on", on, cx, |this, on| this.set_update_check(on)),
+        )
+        .note(state.trim_end().to_string())
+        .note("Studio checks updates.psf-guard.com and GitHub once a day. It sends only the app version and your operating system. You choose when to download and install an update.")
     }
 }
 

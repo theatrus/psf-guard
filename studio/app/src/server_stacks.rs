@@ -9,14 +9,15 @@
 //! other maker's stacks.
 
 use super::open::TargetLink;
-use super::panes::{CONTROL, QUIET, WARNING};
+use super::page::{SettingRow, Table, TableColumn, TableRow};
 use super::server_documents::ServerLink;
 use super::servers::{kept_token, Client};
 use super::target_open::{
     kept_stack_lines, opened_from_wbpp, server_stacks, ServerStacks, StackLine, StackState,
 };
+use super::widgets::{column, Panel};
 use super::Studio;
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, SharedString};
+use gpui::{div, prelude::*, Context, SharedString};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -59,9 +60,6 @@ pub(super) struct ServerStacksState {
     /// Counts the changes Setup draws.
     changes: usize,
 }
-
-const COLUMNS: [&str; 5] = ["Filter", "Made by", "Frames", "Exposure", "On the server"];
-const COLUMN_WIDTHS: [f32; 5] = [90.0, 100.0, 70.0, 110.0, 220.0];
 
 /// A stack's state in the table's last column.
 fn state_words(state: StackState) -> &'static str {
@@ -359,7 +357,7 @@ impl Studio {
     /// Setup's block for a picture whose stacks a PSF Guard server sent:
     /// each stack and how it stands against the server's list, with the
     /// buttons that update the stacks and choose their maker.
-    pub(super) fn setup_server_stacks_block(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn setup_server_stacks_block(&self, cx: &mut Context<Self>) -> Option<Panel> {
         let shown = self
             .server_stacks
             .shown
@@ -370,39 +368,19 @@ impl Studio {
             .as_ref()
             .and_then(|answer| answer.as_ref().ok());
         let lines = answered.map_or(&shown.kept, |stacks| &stacks.lines);
-        let row = |cells: [String; 5], muted: bool| {
-            let mut line = div().flex().gap_3();
-            if muted {
-                line = line.text_color(rgb(QUIET));
-            }
-            line.children(cells.into_iter().zip(COLUMN_WIDTHS).map(|(cell, width)| {
-                div()
-                    .w(px(width))
-                    .flex_none()
-                    .child(SharedString::from(cell))
-            }))
-        };
-        let table = div()
-            .flex()
-            .flex_col()
-            .py_1()
-            .child(
-                row(COLUMNS.map(str::to_string), true)
-                    .pb_1()
-                    .border_b_1()
-                    .border_color(rgb(CONTROL)),
-            )
-            .children(lines.iter().map(|line| {
-                row(cells(line), false)
-                    .py_2()
-                    .border_b_1()
-                    .border_color(rgb(CONTROL))
-            }));
+        let table = Table::new([
+            TableColumn::text("Filter", 90.0),
+            TableColumn::text("Made by", 100.0),
+            TableColumn::number("Frames", 60.0),
+            TableColumn::number("Exposure", 110.0),
+            TableColumn::rest("On the server"),
+        ])
+        .rows(lines.iter().map(|line| TableRow::new(cells(line))));
         let (status, wants_update) = status_line(&shown.link.server, shown.answer.as_ref());
         let reframed = answered
             .filter(|stacks| stacks.reframed)
             .map(|_| {
-                div().text_color(rgb(WARNING)).child(
+                Self::warning(
                     "The stacks built again are registered to another frame or have another size. Masks, heals and the crop are in the old stacks' pixels, so they may fall in the wrong place.",
                 )
             });
@@ -420,50 +398,45 @@ impl Studio {
                     }
                 })
             };
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .pt_1()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(Self::note("Opened from"))
+            column()
+                .child(SettingRow::new(
+                    "Opened from",
+                    Self::choice_row()
                         .child(maker(false, "Stacks PSF Guard made", "setup-maker-guard"))
                         .child(maker(true, "Stacks WBPP made", "setup-maker-wbpp")),
-                )
+                ))
                 .child(Self::note(
                     "Choosing the other downloads its stacks and prepares the picture again. The other stacks can have another size: masks, heals and the crop may then fall in the wrong place.",
                 ))
         });
         Some(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(Self::heading(SharedString::from(format!(
+            Panel::of_cards()
+                .named(format!(
                     "Stacks from the PSF Guard server {}",
                     shown.link.server
-                ))))
+                ))
                 .child(table)
-                .child(div().child(SharedString::from(status)))
+                .child(div().text_sm().child(SharedString::from(status)))
                 .children(reframed)
+                .children(makers)
                 .child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .pt_1()
-                        .child(Self::act(
-                            "Update stacks",
-                            "setup-server-update",
-                            wants_update,
-                            cx,
-                            |this| {
-                                this.update_server_stacks(None);
-                            },
-                        ))
+                    Self::action_line()
+                        .child({
+                            let update = Self::act(
+                                "Update stacks",
+                                "setup-server-update",
+                                false,
+                                cx,
+                                |this| {
+                                    this.update_server_stacks(None);
+                                },
+                            );
+                            if wants_update {
+                                Self::main_action(update)
+                            } else {
+                                update
+                            }
+                        })
                         .child(Self::act(
                             "Check the server again",
                             "setup-server-check",
@@ -474,9 +447,7 @@ impl Studio {
                 )
                 .child(Self::note(
                     "Update stacks downloads the stacks the server built again and prepares the picture from them. It keeps your edits.",
-                ))
-                .children(makers)
-                .into_any_element(),
+                )),
         )
     }
 }

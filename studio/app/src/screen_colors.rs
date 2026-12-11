@@ -78,17 +78,18 @@ impl Studio {
         pick: fn(&mut Self, Intent),
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        Intent::ALL
-            .into_iter()
-            .fold(Self::segmented(), |row, intent| {
-                row.child(Self::act(
+        Self::choices(
+            2,
+            Intent::ALL.into_iter().map(|intent| {
+                Self::act(
                     intent_name(intent),
                     format!("{id}-{}", intent.as_word()),
                     intent == chosen,
                     cx,
                     move |this| pick(this, intent),
-                ))
-            })
+                )
+            }),
+        )
     }
 
     /// The Export settings' choice of intent.
@@ -130,13 +131,7 @@ impl Studio {
             )
             .child(Self::field(
                 "Proof",
-                Self::segmented()
-                    .child(Self::act("Off", "proof-off", !self.proof, cx, |this| {
-                        this.proof = false
-                    }))
-                    .child(Self::act("On", "proof-on", self.proof, cx, |this| {
-                        this.proof = true
-                    })),
+                Self::on_off("proof-on", self.proof, cx, |this, on| this.proof = on),
             ))
             .child(Self::field(
                 "Proof intent",

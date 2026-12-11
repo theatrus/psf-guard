@@ -17,9 +17,11 @@
 //! free name, such as `Iris.edit-2.tif`.
 
 use super::file_layers::{file_name, Then};
+use super::page::SettingRow;
+use super::widgets::{column, Panel};
 use super::Studio;
 use crate::studio_model::{open_in_editor_command, Place};
-use gpui::{div, prelude::*, rgb, Context, PathPromptOptions};
+use gpui::{div, prelude::*, Context, PathPromptOptions};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
@@ -328,9 +330,9 @@ impl Studio {
 
     /// The Settings page's External editor block: the format a picture is
     /// written in for an editor, and the app that opens it.
-    pub(super) fn editor_settings_block(&self, cx: &mut Context<Self>) -> gpui::Div {
+    pub(super) fn editor_settings_block(&self, cx: &mut Context<Self>) -> Panel {
         let chosen = self.canvas_settings.editor_format;
-        let mut formats = Self::segmented();
+        let mut formats = Self::choice_row();
         for (index, format) in EditorFormat::ALL.into_iter().enumerate() {
             formats = formats.child(Self::act(
                 format.label(),
@@ -341,10 +343,7 @@ impl Studio {
             ));
         }
         let app = self.canvas_settings.editor_app.clone();
-        let apps = div()
-            .flex()
-            .flex_col()
-            .gap_1()
+        let apps = column()
             .child(div().text_sm().child(match &app {
                 Some(app) => app_name(app),
                 None => "The file's default app".to_string(),
@@ -354,9 +353,7 @@ impl Studio {
                     .map(|app| Self::note(app.display().to_string())),
             )
             .child(
-                div()
-                    .flex()
-                    .gap_1()
+                Self::action_line()
                     .child(
                         Self::button("Choose app…", "editor-app-choose", false).on_click(
                             cx.listener(|this, _, _, cx| {
@@ -373,26 +370,16 @@ impl Studio {
                     })),
             )
             .children(self.editor_line.clone().map(Self::note));
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_4()
-            .rounded_md()
-            .bg(rgb(super::panes::PANE))
-            .child(
-                div()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child("External editor"),
-            )
-            .child(Self::field("File format", formats))
+        Panel::of_cards()
+            .named("External editor")
+            .child(SettingRow::new("File format", formats))
             .child(Self::note(
                 "16-bit TIFF opens in most editors, including Photoshop and Affinity Photo. It clips values above white. Choose 32-bit TIFF to keep HDR highlights. XISF and FITS also keep 32-bit floats. XISF is native to PixInsight. Most astronomy apps read FITS. Save in the same format to update the layer.",
             ))
-            .child(Self::field("Open with", apps))
-            .child(Self::note(
-                "Choose an editor or use your system’s default app for this file type.",
-            ))
+            .child(
+                SettingRow::new("Open with", apps)
+                    .note("Choose an editor or use your system’s default app for this file type."),
+            )
     }
 }
 

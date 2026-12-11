@@ -9,11 +9,11 @@
 //!   picture. While another picture opens, the canvas shows that picture's
 //!   progress instead of the picture before it.
 
-use super::panes::{CONTROL, PANE, QUIET, SELECTED, TEXT, WARNING};
+use super::panes::{CONTROL, PANE, QUIET, TEXT, WARNING};
 use super::server_documents::SaveState;
 use super::top_bar::tip;
 use super::Studio;
-use gpui::{div, prelude::*, px, relative, rgb, AnyElement, Context};
+use gpui::{div, prelude::*, px, rgb, AnyElement, Context};
 
 /// One thing Studio could not do, and why or what to do.
 #[derive(Debug, Clone, PartialEq)]
@@ -58,20 +58,6 @@ fn calibration_problem(note: &str) -> Option<Problem> {
 /// A share from 0 to 1 as a whole percent, for a line.
 fn percent(share: f32) -> String {
     format!("{:.0}%", share.clamp(0.0, 1.0) * 100.0)
-}
-
-/// A bar `width` wide filled to `share`; without a share it fills and
-/// empties each second, as the top bar's does.
-fn progress_bar(width: f32, share: Option<f32>, elapsed: std::time::Duration) -> gpui::Div {
-    div()
-        .flex_none()
-        .w(px(width))
-        .h(px(6.0))
-        .rounded_sm()
-        .bg(rgb(CONTROL))
-        .child(div().h_full().rounded_sm().bg(rgb(SELECTED)).w(relative(
-            share.unwrap_or((elapsed.as_millis() % 1000) as f32 / 1000.0),
-        )))
 }
 
 impl Studio {
@@ -231,7 +217,7 @@ impl Studio {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(progress_bar(120.0, share, elapsed))
+                    .child(Studio::progress_bar(120.0, share, elapsed))
                     .when_some(share, |row, share| row.child(percent(share)))
                     .child(div().text_xs().child(what)),
             );
@@ -300,7 +286,7 @@ impl Studio {
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .child("Opening another picture"),
                     )
-                    .child(progress_bar(260.0, share, elapsed))
+                    .child(Studio::progress_bar(260.0, share, elapsed))
                     .child(
                         div()
                             .max_w(px(520.0))
@@ -335,7 +321,7 @@ impl Studio {
                             .border_1()
                             .border_color(rgb(CONTROL))
                             .text_xs()
-                            .child(progress_bar(140.0, share, elapsed))
+                            .child(Studio::progress_bar(140.0, share, elapsed))
                             .child(match share {
                                 Some(share) => format!("{what} ({})", percent(share)),
                                 None => what,
