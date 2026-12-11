@@ -457,6 +457,25 @@ impl StackColorCalibration {
         .then_some("the camera's sensor is not known; choose it under Sensor")
     }
 
+    /// Why red, green and blue are calibrated without curves, and so stay
+    /// in the camera's colors rather than being converted into the
+    /// picture's space: no filter set is chosen, or the sensor is not
+    /// known. `None` when the curves are used.
+    pub fn rgb_curves_missing(&self) -> Option<&'static str> {
+        if self.uses_curves() {
+            return None;
+        }
+        if self.filters == CalibrationFilters::None {
+            return Some(if self.sensor.curve().is_some() {
+                "no LRGB filters are chosen; choose them under LRGB filters"
+            } else {
+                "no LRGB filters are chosen and the camera's sensor is not known; \
+                 choose the LRGB filters, or a color camera's sensor, under Color calibration"
+            });
+        }
+        self.curves_unavailable()
+    }
+
     /// The settings as Seiza takes them, for red, green and blue.
     pub fn options(&self) -> ColorCalibrationOptions {
         self.options_for([
@@ -669,8 +688,10 @@ pub struct StackColorCalibrationReport {
     /// because a star removal ran on the channels before calibration.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub measured_before_star_removal: bool,
-    /// Why a filter set's curves were not used, when one was chosen: the
-    /// stars' colors were then fitted without them.
+    /// Why the filters' and sensor's curves were not used: no filter set
+    /// was chosen, or the sensor is not known. The stars' colors were then
+    /// fitted without them, and red, green and blue stay in the camera's
+    /// colors.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub without_curves: Option<String>,
     /// Measured stars whose colors their fetched Gaia XP spectra predicted,
@@ -842,7 +863,13 @@ pub fn calibrate_roles(
     );
     let mut outcome: StackColorCalibrationOutcome = outcome.into();
     if let StackColorCalibrationOutcome::Calibrated(report) = &mut outcome {
-        report.without_curves = settings.curves_unavailable().map(str::to_string);
+        let narrowband = roles.iter().all(|role| line_nm(*role).is_some());
+        report.without_curves = if narrowband {
+            settings.curves_unavailable()
+        } else {
+            settings.rgb_curves_missing()
+        }
+        .map(str::to_string);
     }
     if outcome.is_calibrated() {
         recolor_clipped(&mut rgb, clipped);
@@ -1428,7 +1455,15 @@ pub fn calibrate_colors(
                     .space
                     .zip(report.matrix)
                     .map(|(space, matrix)| IntoSpace { space, matrix });
-                Ok((gains, report.stars_used, report.stars_with_spectra, into))
+                // Without a matrix, the reason the curves were not used.
+                let kept = into.is_none().then_some(report.without_curves).flatten();
+                Ok((
+                    gains,
+                    report.stars_used,
+                    report.stars_with_spectra,
+                    into,
+                    kept,
+                ))
             }
             (StackColorCalibrationOutcome::Skipped(skip), _) => Err(skip.detail),
             (StackColorCalibrationOutcome::Calibrated(_), None) => {
@@ -1447,7 +1482,7 @@ pub fn calibrate_colors(
         (roles, measured)
     });
     let line_calibration = match &lines {
-        Some((roles, Ok((gains, stars, _, _)))) => {
+        Some((roles, Ok((gains, stars, _, _, _)))) => {
             let mut applied = Vec::new();
             for (role, gain) in roles.iter().zip(gains) {
                 // OIII measured twice is scaled once.
@@ -1464,7 +1499,7 @@ pub fn calibrate_colors(
         _ => None,
     };
     match rgb {
-        Some(Ok((gains, stars, with_spectra, into))) => {
+        Some(Ok((gains, stars, with_spectra, into, kept))) => {
             for (role, gain) in RGB.into_iter().zip(gains) {
                 prepared.scale_channel(role, gain);
             }
@@ -1472,7 +1507,7 @@ pub fn calibrate_colors(
             // needs the same state of the others.
             let (into, camera_channels) = match into.map(|_| prepared.rgb_states_match()) {
                 Some(Err(why)) => (None, Some(why)),
-                _ => (into, None),
+                _ => (into, kept),
             };
             Calibration::Done {
                 neutral_sky: settings.neutralize_background,
@@ -1884,6 +1919,39 @@ mod tests {
         // A mono camera without a filter set has no curves.
         let mono = StackColorCalibration::default().for_camera(Some("ZWO ASI2600MM Pro"));
         assert!(mono.options().spectral.is_none());
+    }
+
+    #[test]
+    fn red_green_and_blue_without_filters_or_sensor_say_what_to_choose() {
+        use CalibrationSensor::{SonyImx455, SonyImx571Color};
+        let defaults = StackColorCalibration::default();
+        assert!(defaults
+            .rgb_curves_missing()
+            .is_some_and(|why| why.contains("camera's sensor is not known")));
+        // The ASI6200MM's sensor is known; only the filters are missing.
+        let mono = defaults.for_camera(Some("ZWO ASI6200MM Pro"));
+        assert_eq!(mono.sensor, SonyImx455);
+        assert_eq!(
+            mono.rgb_curves_missing(),
+            Some("no LRGB filters are chosen; choose them under LRGB filters")
+        );
+        let chroma = StackColorCalibration {
+            filters: CalibrationFilters::Chroma,
+            ..mono
+        };
+        assert_eq!(chroma.rgb_curves_missing(), None);
+        // A color camera's pixels are its own passbands: no filters needed.
+        let color = StackColorCalibration {
+            sensor: SonyImx571Color,
+            ..defaults
+        };
+        assert_eq!(color.rgb_curves_missing(), None);
+        // Filters without a known sensor give the sensor's reason.
+        let unknown = StackColorCalibration {
+            filters: CalibrationFilters::Chroma,
+            ..defaults
+        };
+        assert_eq!(unknown.rgb_curves_missing(), unknown.curves_unavailable());
     }
 
     #[test]

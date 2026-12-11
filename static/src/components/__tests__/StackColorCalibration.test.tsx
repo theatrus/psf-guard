@@ -115,11 +115,28 @@ describe('Color calibration switch', () => {
   });
 });
 
+describe('Color calibration switch of a mono camera’s channels', () => {
+  it('says the colors stay the camera’s until LRGB filters are chosen', () => {
+    const hint = /Without LRGB filters, the colors stay as the camera recorded them/;
+    const { rerender } = render(
+      <ColorCalibrationSwitch calibration={null} disabled={false} onChange={vi.fn()} />,
+    );
+    expect(screen.getByText(hint)).toBeInTheDocument();
+    rerender(<ColorCalibrationSwitch
+      calibration={{ enabled: true, neutralize_background: true, white_reference: 'solar', filters: 'chroma' }}
+      disabled={false}
+      onChange={vi.fn()}
+    />);
+    expect(screen.queryByText(hint)).not.toBeInTheDocument();
+  });
+});
+
 describe('Color calibration switch of a one-shot-color stack', () => {
   it('offers the color sensors and no filters', async () => {
     const onChange = vi.fn();
     render(<ColorCalibrationSwitch oneShotColor calibration={null} disabled={false} onChange={onChange} />);
     expect(screen.queryByLabelText('LRGB filters')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Without LRGB filters/)).not.toBeInTheDocument();
     const sensor = screen.getByLabelText('Sensor');
     expect(sensor).toHaveValue('auto');
     expect(screen.getByRole('option', { name: 'IMX571 color' })).toBeInTheDocument();
@@ -184,8 +201,9 @@ describe('StackColorCalibrationLine', () => {
     render(<StackColorCalibrationLine outcome={{
       ...calibrated, without_curves: 'the camera\u2019s sensor is not known; choose it under Sensor',
     }} />);
-    expect(screen.getByText(/without the filter curves: the camera’s sensor is not known/))
-      .toBeInTheDocument();
+    expect(screen.getByText(
+      /colors kept as the camera recorded them: the camera’s sensor is not known/,
+    )).toBeInTheDocument();
   });
 
   it('says when channels stretched one by one undid the balance', () => {

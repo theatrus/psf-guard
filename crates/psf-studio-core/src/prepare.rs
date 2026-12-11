@@ -90,8 +90,9 @@ pub enum Calibration {
         /// curves.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         into: Option<IntoSpace>,
-        /// Why red, green and blue stay in the camera's channels although
-        /// the calibration found a matrix for them.
+        /// Why red, green and blue stay in the camera's colors: no filter
+        /// set or sensor was chosen, so the calibration had no matrix, or
+        /// it found one that could not be applied.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         camera_channels: Option<String>,
     },

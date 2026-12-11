@@ -13,6 +13,12 @@
   calibration without curves is unchanged. One-shot-color previews
   calibrated through their sensor's curves before show as out of date. See
   [Color space](../STACKING_PREVIEWS.md#color-space).
+- When no LRGB filters are chosen, or the camera's sensor is not known,
+  PSF Guard and PSF Studio now say that the colors stay as the camera
+  recorded them, and which setting to choose. The calibration line under a
+  color preview, the hint under **LRGB filters**, Studio's problems list
+  and the preparation report all show it. `psf-guard studio-sources` now
+  finds the sensor from the camera, as PSF Studio does.
 - Every color file PSF Studio and PSF Guard write now says which color
   space it is in. TIFF, PNG and JPEG files carry an ICC profile, FITS and
   XISF files a `COLORSPC` keyword, and PSF Guard's color previews the sRGB

@@ -1026,6 +1026,13 @@ impl Bands {
                         _ => String::new(),
                     }
                 );
+                // Red, green and blue not converted into the picture's
+                // space, as without a filter set: Studio lists the reason
+                // as a problem.
+                let rgb = match record["camera_channels"].as_str() {
+                    Some(why) => format!("{rgb}. {CAMERA_COLORS}: {why}"),
+                    None => rgb,
+                };
                 match line_words(&record["lines"]) {
                     Some(lines) => format!("{rgb}. {lines}"),
                     None => rgb,
@@ -2251,6 +2258,33 @@ mod tests {
         )
     }
 
+    /// A calibration that kept the camera's colors, as without LRGB
+    /// filters, says so and why in its note.
+    #[test]
+    fn a_calibration_in_the_camera_s_colors_says_why() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = folder.path().join("picture.pgtiles");
+        std::fs::write(
+            psf_studio_core::prepare::prepared_record_path(&store),
+            serde_json::json!({
+                "calibration": {
+                    "status": "done", "gains": [1.2, 1.0, 0.9], "stars": 40,
+                    "camera_channels": "no LRGB filters are chosen; choose them under LRGB filters"
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let mut bands = Bands::of_samples(vec![vec![1.0; 16]; 3]);
+        bands.names = ["red", "green", "blue"].map(str::to_string).to_vec();
+        bands.read_calibration(&store);
+        assert_eq!(
+            bands.calibration,
+            "Calibrated on 40 Gaia stars. Colors kept as the camera recorded them: \
+             no LRGB filters are chosen; choose them under LRGB filters"
+        );
+    }
+
     /// Once color calibration has balanced them, every set's red, green and
     /// blue share one stretch range: a comet set's channels too, which
     /// take the first set's gains. Each channel on its own range would be
@@ -2843,6 +2877,10 @@ mod tests {
             .any(|stage| matches!(stage, TransferStage::Curve(_))));
     }
 }
+
+/// How the calibration note begins the reason red, green and blue were not
+/// converted from the camera's colors into the picture's space.
+pub const CAMERA_COLORS: &str = "Colors kept as the camera recorded them";
 
 /// What a record's narrowband calibration says: the lines' gains, H-alpha's
 /// 1, so lines of equal flux come out equal. `None` without one.

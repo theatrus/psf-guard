@@ -88,7 +88,7 @@ pub async fn studio_sources(options: StudioSourcesOptions) -> Result<()> {
                 write_solve(&folder, &stacks[0], &solution)?;
                 println!(
                     "Plate solve of the reference frame: {} stars, {:.2} arcsec RMS",
-                    solution.matched_stars, solution.rms_arcsec
+                    solution.solution.matched_stars, solution.solution.rms_arcsec
                 );
             }
             Ok(None) => {

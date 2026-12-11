@@ -3231,8 +3231,13 @@ brightness and hue.
   the channels stay in the camera's colors, and the preparation report
   says why.
 - A calibration without curves fits only the gains and leaves the camera's
-  colors as they are. Narrowband lines are false color and are never
-  converted.
+  colors as they are. PSF Guard's calibration line under a color preview,
+  Studio's problems list and the preparation report then say "Colors kept
+  as the camera recorded them" with the reason: no **LRGB filters** are
+  chosen, or the camera's sensor is not known. Under **LRGB filters**,
+  **None** also shows this as a hint before the preview is made. Choose the
+  filters, and the sensor when **From camera** does not find it, to convert
+  the colors. Narrowband lines are false color and are never converted.
 
 Filters with flat tops and sharp edges see color differently from the eye,
 so no matrix matches it everywhere. Stars, whose spectra are smooth, come
