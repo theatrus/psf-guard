@@ -203,6 +203,16 @@
   luminance stack gets **RGB with a synthetic luminance**, which adds
   the three colors together the same way. See
   [Use a super luminance in an LRGB picture](../../studio/README.md#use-a-super-luminance-in-an-lrgb-picture).
+- PSF Studio can add one thing to a picture without starting it again.
+  Under **Add to this picture**, in **Picture setup** and in the
+  **Recipe** menu, choices such as **Super luminance**, **RGB stars**,
+  **Emission lines** and **Masked stretch with a Curves layer** change
+  only what they are for and keep your other parts, layers, masks and
+  steps. PSF Studio lists each change before it makes any, marks the
+  changes that remove or replace something, and waits for **Make these
+  changes**. One undo takes all of them back. A Studio picture on the
+  web has the same choices in its **Recipe** dialog. See
+  [Add one thing to a picture without starting again](../../studio/README.md#add-one-thing-to-a-picture-without-starting-again).
 - A PSF Studio mask computed from inputs can select one color. Select
   the mask, click **Select a color**, and choose a **Hue**, its
   **Width**, and ranges of **Saturation** and **Brightness**. Put a

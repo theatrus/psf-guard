@@ -8970,25 +8970,104 @@ comparison:
 
 ### Partial recipes
 
-Choosing a recipe today replaces the picture's parts. A partial recipe
-adds one setup to the picture as it is, or changes some of its steps,
-and leaves the rest.
+Choosing a recipe replaces the picture's parts. A partial recipe adds
+one setup to the picture as it is, or changes some of its steps, and
+leaves the rest. Built on 2026-12-10 (`partial_recipe.rs`); the guide's
+section is "Add one thing to a picture without starting again".
 
-- **Adds a setup:** the super luminance, with its input, its steps and
-  its luminance part. A synthetic luminance for a narrowband picture.
-  Short exposures joined into a core. A high pass under Overlay with
-  its mask.
-- **Changes steps:** the stretches of an LRGB picture to Masked, as
-  **LRGB with a Masked stretch** does for a new picture. Star removal
-  moved after the stretch. A narrowband picture's stars replaced by RGB
-  stars.
-- A partial recipe asks before it changes a step a person has set, and
-  one undo takes all of it back.
-- A person's own steps saved as a partial recipe, to use on another
-  picture, follow once the built-in ones exist.
+**The ten that are built**, each offered only to a picture that can
+take it (`Document::partial_recipe_fits`):
 
-Not designed yet. The super luminance is built as a part and a recipe
-of the present kind, and becomes the first partial recipe.
+| Partial recipe | Change |
+|---|---|
+| Super luminance, Luminance, Synthetic luminance from RGB, Synthetic luminance, Hydrogen as luminance | `PartialChange::Luminance`: the picture's luminance becomes that input. |
+| RGB stars, Stars from Ha and OIII, Stars on a layer of their own | `PartialChange::Stars`: the picture's stars become that part. |
+| Emission lines | `PartialChange::Lines`: the lines are screened over the color. |
+| Masked stretch with a Curves layer | `PartialChange::MaskedStretches`: the change the **LRGB with a Masked stretch** recipe makes to steps. |
+
+**The rules they follow.**
+
+- A picture that has a luminance part keeps the part, and the part's
+  layer shows the new input. The part's place, blend, mask and steps
+  stay. The part takes the new kind's name and starting opacity only
+  while it still has the old kind's; a name or an opacity a person set
+  stays.
+- A sum that is new takes the settings of the first Stretch step of
+  the stack it is named for, when the part showed that stack. A super
+  luminance is fitted to the luminance stack, so with that stack's
+  stretch the picture keeps its brightness.
+- A sum that no layer shows and no mask reads after the change is
+  removed with its steps, as a recipe removes one.
+- A new luminance part goes right above the topmost part that is not a
+  part of stars. A new stars part goes above every other part.
+  **Emission lines** goes beneath the luminance part. Adjustment layers
+  that were above the parts stay above them.
+- A stars part replaces the parts that showed only stars. A Star
+  stretch step for stars no layer shows any more is removed, and a
+  layer of the stars a Star removal step put back after the stretch is
+  hidden.
+
+**Asking first.** `Document::use_partial_recipe` returns each change
+it made as a sentence, with whether the change removes or replaces
+something the picture had. `Document::partial_recipe_changes` runs the
+same code on a copy of the document, so the list a person reads is the
+list of changes that follow; a test checks this for every partial
+recipe on six pictures. The app shows the list when a card or a menu
+entry is clicked, with the removing and replacing changes in bold, and
+changes nothing until **Make these changes**. The app keeps the list
+it showed. When the picture has changed by the time of the click, and
+the partial recipe would now make other changes, the click changes
+nothing and the question lists the changes again
+(`Studio::confirm_partial_recipe`). The whole change is one edit, so
+one undo takes it back.
+
+The record first said a partial recipe "asks before it changes a step
+a person has set". The document does not record who set a step, and
+recipes and a new picture's setup write step settings too, so a step a
+person changed cannot be told from one PSF Studio set. The list
+therefore marks every change that removes or replaces something,
+whoever set it.
+
+**Where they are offered.** Picture setup, under **Add to this
+picture**; the **Recipe** menu, under the same heading; the web's
+**Recipe** dialog, without the stars choices when their stars are not
+inputs yet, because the page cannot run a star removal tool; the
+control socket's `use_recipe` and the MCP server's `studio_use_recipe`,
+which also take `preview` (the changes, and nothing changes) and `ask`
+(the window shows the question and the person answers there); and the
+`choose_recipe` edit command.
+
+**Tried on one real field** of luminance, red, green and blue, in a
+scratch build, on an LRGB picture whose luminance Stretch step had been
+set to Masked at a Background of 0.17:
+
+- **Super luminance** changed the luminance part in place and copied
+  that stretch. Two full-size exports, before and after: the picture's
+  median went from 0.1724 to 0.1728 and its 99th percentile from 0.507
+  to 0.518; in the six darkest of the sampled tiles the noise after was
+  0.66 to 0.91 of the noise before. Single tiles moved by up to 0.025
+  in level, because the sum weights each stack by its noise and is not
+  the luminance stack with less noise.
+- **Emission lines** went beneath the Super luminance part, **Masked
+  stretch with a Curves layer** changed red, green and blue and left
+  the two stretches that were Masked already, **Luminance** put the
+  stack back and removed the sum, and one undo brought the sum back
+  with nothing left to run.
+
+**Limits and what is not built.**
+
+- A picture whose luminance part has several layers that show inputs
+  is treated as having no luminance part, and gets a second one above
+  it.
+- The stars choices do not look at how a Star removal step that runs
+  after the stretch is set up beyond hiding its stars layer.
+- A partial recipe does not change the recipe the picture is recorded
+  as using, so Picture setup still shows that recipe as **In use**.
+- Not built: short exposures joined into a core, a high pass under
+  Overlay with its mask, a setup that uses the mask by color (weak
+  color saturated, blue kept under added hydrogen), star removal moved
+  after the stretch as one choice (it is one click on each step
+  today), and a person's own steps saved as a partial recipe.
 
 ### Order to build the gaps
 
@@ -8997,7 +9076,8 @@ of the present kind, and becomes the first partial recipe.
 2. The mask by hue and saturation, and grow and shrink for masks. Both
    are needed by three of the setups above. Built; they were moved
    ahead of partial recipes on 2026-12-10.
-3. Partial recipes, with the super luminance as the first.
+3. Partial recipes, with the super luminance as the first. Built,
+   with ten partial recipes.
 4. The second curve under a mask.
 5. A Scale for Texture and Clarity, or the High pass step, and
    Multiscale HDR on dark structure.

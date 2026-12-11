@@ -78,7 +78,8 @@ pub enum EditCommand {
     SetHeadroom { stops: f64 },
     /// Sets an HDR picture's knee.
     SetKnee { knee: f64 },
-    /// Replaces the layers that show inputs with a recipe's parts.
+    /// Replaces the layers that show inputs with a recipe's parts, or
+    /// makes a partial recipe's changes to the picture as it is.
     ChooseRecipe { name: String },
     /// Replaces the layers a palette made with another palette's.
     ChoosePalette { name: String },
@@ -490,22 +491,29 @@ impl Document {
             EditCommand::ChooseRecipe { name } => {
                 let inputs = self.inputs();
                 let fitting = self.recipes_for(&inputs);
-                let Some(recipe) = fitting.iter().find(|recipe| recipe.name == name) else {
-                    let names: Vec<&str> = fitting.iter().map(|recipe| recipe.name).collect();
+                let partial = self.partial_recipes_for(&inputs);
+                if let Some(recipe) = fitting.iter().find(|recipe| recipe.name == name) {
+                    self.use_recipe(recipe, &inputs);
+                } else if let Some(recipe) = partial.iter().find(|recipe| recipe.name == name) {
+                    if self.use_partial_recipe(recipe, &inputs).is_empty() {
+                        return Err(refused(format!(
+                            "The picture already has what `{name}` adds, so it changes nothing."
+                        )));
+                    }
+                } else {
+                    let names: Vec<&str> = fitting
+                        .iter()
+                        .map(|recipe| recipe.name)
+                        .chain(partial.iter().map(|recipe| recipe.name))
+                        .collect();
                     return Err(refused(format!(
                         "No recipe `{name}` fits this picture's inputs. These do: {}.",
                         names.join(", ")
                     )));
-                };
-                self.use_recipe(recipe, &inputs);
+                }
                 // PSF Studio adds a star removal tool to each input a
                 // recipe shows the stars of, and runs it.
-                let channels = self.channels();
-                let without_stars = self.layers().iter().any(|layer| {
-                    matches!(&layer.source, LayerSource::Band { band }
-                        if !band.is_stack() && !channels.contains(band))
-                });
-                if without_stars {
+                if self.shows_inputs_no_tool_has_made() {
                     return Err(refused(format!(
                         "The recipe `{name}` shows the stars a star removal tool takes out, and this picture has not had them taken out. Choose the recipe in PSF Studio, which adds the tool and runs it."
                     )));
@@ -548,6 +556,17 @@ impl Document {
             .into_iter()
             .filter(|channel| channel.is_stack())
             .collect()
+    }
+
+    /// Whether a layer shows an input a tool makes, such as the stars of
+    /// one stack, that the picture does not have yet. PSF Studio adds the
+    /// tool and runs it; a page that cannot run tools refuses the change.
+    pub fn shows_inputs_no_tool_has_made(&self) -> bool {
+        let channels = self.channels();
+        self.layers().iter().any(|layer| {
+            matches!(&layer.source, LayerSource::Band { band }
+                if !band.is_stack() && !channels.contains(band))
+        })
     }
 }
 

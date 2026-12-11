@@ -551,8 +551,8 @@ fn tools() -> Value {
         },
         {
             "name": "studio_use_recipe",
-            "description": "Makes the picture from a recipe, as the Recipe menu does, such as \"LRGB\" or \"Narrowband with RGB stars\". A recipe that shows stars apart has them separated, which runs the tools.",
-            "inputSchema": object(json!({ "instance": instance, "name": { "type": "string" } }), &["name"]),
+            "description": "Uses a recipe from the Recipe menu, by its name there. A recipe under \"Start again from a recipe\", such as \"LRGB\" or \"Narrowband with RGB stars\", makes the picture's parts again. A recipe under \"Add to this picture\", such as \"Super luminance\", \"RGB stars\", \"Emission lines\" or \"Masked stretch with a Curves layer\", changes only what it is for and returns each change as `changes`: `text`, and `replaces` true when the change removes or replaces something the picture had. With `preview` true nothing changes, and the answer is what the recipe would change. With `ask` true nothing changes either: the window shows the recipe's question, with its changes, and the person confirms or cancels there. A name that does not fit the picture is refused with the names that do. A recipe that shows stars apart has them separated, which runs the tools.",
+            "inputSchema": object(json!({ "instance": instance, "name": { "type": "string" }, "preview": { "type": "boolean" }, "ask": { "type": "boolean" } }), &["name"]),
         },
         {
             "name": "studio_add_part",
@@ -1022,7 +1022,7 @@ impl Server {
             "studio_use_recipe" => forward(
                 self.instance(arguments)?,
                 "use_recipe",
-                json!({ "name": arguments["name"] }),
+                json!({ "name": arguments["name"], "preview": arguments["preview"], "ask": arguments["ask"] }),
             ),
             "studio_add_part" => forward(
                 self.instance(arguments)?,

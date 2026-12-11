@@ -190,6 +190,43 @@ test('a recipe is used only after it is clicked and confirmed', async ({ page })
   await expect(dialog.getByRole('button', { name: 'Narrowband', exact: true })).toContainText('In use');
 });
 
+test('a partial recipe lists its changes and makes them only after Make these changes', async ({ page }) => {
+  let edits = 0;
+  page.on('request', (sent) => {
+    if (sent.method() === 'POST' && /\/studio-documents\/[^/]+\/edit/.test(sent.url())) edits += 1;
+  });
+  await page.goto(pictureUrl('&revision=1'));
+  await expect(page.getByTestId('studio-picture-tree')).toBeVisible();
+
+  // A narrowband picture can take hydrogen as its luminance.
+  await page.getByRole('button', { name: 'Recipe', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Narrowband', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Use this recipe' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => edits).toBe(1);
+
+  await page.getByRole('button', { name: 'Recipe', exact: true }).click();
+  await expect(dialog.getByRole('heading', { name: 'Add to this picture' })).toBeVisible();
+  const partial = dialog.getByRole('button', { name: 'Hydrogen as luminance', exact: true });
+  await partial.click();
+  await expect(partial).toHaveAttribute('aria-pressed', 'true');
+  const question = dialog.getByRole('status');
+  await expect(question).toContainText('Add Hydrogen as luminance to this picture?');
+  await expect(question.getByRole('listitem')).toHaveCount(1);
+  await expect(question).toContainText('Everything else stays.');
+  expect(edits).toBe(1);
+
+  await dialog.getByRole('button', { name: 'Make these changes' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => edits).toBe(2);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  // The picture has it now, so it cannot be chosen again.
+  await page.getByRole('button', { name: 'Recipe', exact: true }).click();
+  await expect(partial).toBeDisabled();
+  await expect(partial).toContainText('In the picture');
+});
+
 test('the tree keeps its place when an edit refreshes it', async ({ page }) => {
   await page.goto(pictureUrl('&revision=1'));
   const tree = page.getByTestId('studio-picture-tree');

@@ -644,6 +644,47 @@ fn a_recipe_and_a_palette_are_chosen_from_the_ones_that_fit() {
         },
     );
     assert!(stars.contains("PSF Studio"), "{stars}");
+
+    // A partial recipe is chosen by the same command. It changes only
+    // what it is for: the Nebula part stays, and a luminance part joins
+    // it.
+    let partial = edited(
+        &recipe,
+        EditCommand::ChooseRecipe {
+            name: "Hydrogen as luminance".to_string(),
+        },
+    )
+    .unwrap();
+    assert_eq!(partial.recipe.as_deref(), Some("Narrowband"));
+    assert_eq!(partial.parts().len(), 2);
+    assert_eq!(partial.parts()[0].id, recipe.parts()[0].id);
+    // One the picture has already is refused, and so is one that shows
+    // stars no tool has taken out.
+    let twice = refusal(
+        &partial,
+        EditCommand::ChooseRecipe {
+            name: "Hydrogen as luminance".to_string(),
+        },
+    );
+    assert!(twice.contains("already has"), "{twice}");
+    let stars = refusal(
+        &recipe,
+        EditCommand::ChooseRecipe {
+            name: "Stars from Ha and OIII".to_string(),
+        },
+    );
+    assert!(stars.contains("PSF Studio"), "{stars}");
+    // The names of both kinds are listed for a name that fits neither.
+    let no_fit = refusal(
+        &recipe,
+        EditCommand::ChooseRecipe {
+            name: "LRGB".to_string(),
+        },
+    );
+    assert!(
+        no_fit.contains("Narrowband") && no_fit.contains("Hydrogen as luminance"),
+        "{no_fit}"
+    );
 }
 
 #[test]

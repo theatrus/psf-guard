@@ -808,6 +808,17 @@ is. A recipe replaces the layers that show your inputs, and every group,
 with its layers. Adjustment layers stay. The recipe the picture uses
 shows **In use**.
 
+To add one thing and keep the rest of the picture, click a choice under
+**Add to this picture** in the same dialog, such as **Hydrogen as
+luminance** or **Masked stretch with a Curves layer**. The dialog lists
+each change the choice would make to this picture; a change in bold
+removes or replaces something the picture has. Then click **Make these
+changes**. A choice the picture already has shows **In the picture**. A
+choice that puts stars on layers of their own is listed only when a star
+removal tool has already taken those stars out: PSF Studio runs that
+tool, and this page cannot. See
+[Add one thing to a picture without starting again](../studio/README.md#add-one-thing-to-a-picture-without-starting-again).
+
 What you can change on the page:
 
 | Row | Controls |

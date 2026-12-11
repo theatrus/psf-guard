@@ -318,10 +318,80 @@ impl Studio {
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.open_menu = None;
+                        this.partial_asked = None;
                         this.recipe_asked = (!asked).then_some(recipe.name);
                         cx.stop_propagation();
                         cx.notify();
                     }))
+                    .into_any_element()
+            })
+            .collect();
+
+        // The partial recipes the picture can take. The whole card is the
+        // control, as a recipe's is; one the picture has already is not.
+        let partial: Vec<AnyElement> = self
+            .document
+            .partial_recipes_for(&inputs)
+            .into_iter()
+            .enumerate()
+            .map(|(index, recipe)| {
+                let has = self.document.has_partial_recipe(recipe, &inputs);
+                let asked = self
+                    .partial_asked
+                    .as_ref()
+                    .is_some_and(|asked| asked.name == recipe.name);
+                div()
+                    .id(("setup-partial", index))
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .w(px(230.0))
+                    .p_2()
+                    .rounded_md()
+                    .border_2()
+                    .border_color(rgb(if asked { SELECTED } else { QUIET }))
+                    .bg(rgb(CONTROL))
+                    .when(!has, |card| {
+                        card.cursor_pointer()
+                            .hover(|card| card.border_color(rgb(TEXT)))
+                    })
+                    .child(
+                        div()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(recipe.name),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_xs()
+                            .text_color(rgb(QUIET))
+                            .child(recipe.help),
+                    )
+                    .child(
+                        div()
+                            .mt_1()
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .text_xs()
+                            .bg(rgb(PANE))
+                            .when(has, |line| line.text_color(rgb(QUIET)))
+                            .child(if asked {
+                                "Chosen. Confirm below."
+                            } else if has {
+                                "In the picture"
+                            } else {
+                                "Choose"
+                            }),
+                    )
+                    .when(!has, |card| {
+                        card.on_click(cx.listener(move |this, _, _, cx| {
+                            this.open_menu = None;
+                            this.ask_partial_recipe(recipe);
+                            cx.stop_propagation();
+                            cx.notify();
+                        }))
+                    })
                     .into_any_element()
             })
             .collect();
@@ -419,6 +489,15 @@ impl Studio {
                 ),
                 None => "Click a recipe to choose it. PSF Studio shows what the recipe replaces and asks before it changes the picture.".to_string(),
             }))
+            .when(!partial.is_empty(), |setup| {
+                setup
+                    .child(Self::heading(super::parts::PARTIAL_RECIPES_HEADING))
+                    .child(div().flex().flex_wrap().gap_2().children(partial))
+                    .children(self.partial_recipe_confirmation(0, cx))
+                    .child(Self::note(
+                        "Each of these adds one thing to the picture, or changes some of its steps. The rest of the picture stays as it is. Click one to read what it changes; PSF Studio asks before it changes the picture.",
+                    ))
+            })
             .children(self.setup_stacking_block(cx))
             .children(self.setup_server_stacks_block(cx))
             .children(self.setup_files_block(cx))

@@ -946,7 +946,9 @@ parts over the canvas. Select any row of the tree to show the canvas
 again.
 
 To start the picture's layers again from a recipe, see
-[Choose a recipe](#choose-a-recipe).
+[Choose a recipe](#choose-a-recipe). To add one thing and keep the rest,
+see
+[Add one thing to a picture without starting again](#add-one-thing-to-a-picture-without-starting-again).
 
 For a picture stacked from light frames, Picture setup also lists the folders the
 picture reads and has **Update stacks**; see
@@ -988,6 +990,75 @@ stretch the picture already has keeps its Amount.
 
 A Studio picture on the web works the same way: click **Recipe**, click a
 recipe, then click **Use this recipe**.
+
+### Add one thing to a picture without starting again
+
+A recipe makes the picture's parts again. To add one thing and keep the
+rest of the picture, use a recipe under **Add to this picture**. PSF
+Studio changes only what that recipe is for. Your other parts, layers,
+masks and steps stay.
+
+1. Click **Picture setup** at the foot of the tree. Under **Add to this
+   picture**, each card shows what it adds. A card that shows **In the
+   picture** is already part of the picture.
+2. Click anywhere on a card. Under the cards, PSF Studio lists each
+   change it would make to this picture. A change in bold removes or
+   replaces something the picture has. The picture has not changed yet.
+3. Click **Make these changes**. To keep the picture as it is, click
+   **Cancel**.
+
+If you change the picture after step 2, the list can be out of date.
+When it is, a click on **Make these changes** changes nothing: PSF
+Studio lists the changes again for the picture as it is now, and waits
+for another click.
+
+The **Recipe** menu above the layers lists the same choices under **Add
+to this picture**. One **Undo** takes all of the changes back.
+
+PSF Studio lists only the choices the picture can take.
+
+| Choice | What it changes |
+|---|---|
+| **Super luminance** | The part that shows your luminance stack shows the sum of luminance, red, green and blue instead. The part keeps its place, opacity, mask and steps. The new **Super luminance** input starts with the settings of the luminance stack's Stretch step, so the picture keeps its brightness. See [Use a super luminance in an LRGB picture](#use-a-super-luminance-in-an-lrgb-picture). |
+| **Luminance** | The luminance part shows your luminance stack by itself again. A sum that no layer and no mask uses is removed with its steps. |
+| **Synthetic luminance from RGB** | For a picture with no luminance stack. Adds a part above **Color** that shows red, green and blue added together. See [Make a luminance when you have no luminance stack](#make-a-luminance-when-you-have-no-luminance-stack). |
+| **Synthetic luminance** | For a narrowband picture. Adds a part above **Nebula** that shows Ha, OIII and SII added together, at 70% opacity. See [Make a synthetic luminance for a narrowband picture](#make-a-synthetic-luminance-for-a-narrowband-picture). |
+| **Hydrogen as luminance** | For a narrowband picture. Adds a part above **Nebula** that shows Ha, at 70% opacity. See [Use hydrogen as luminance in a narrowband picture](#use-hydrogen-as-luminance-in-a-narrowband-picture). |
+| **RGB stars** | Puts the stars of red, green and blue on layers of their own over the picture's other parts, with a **Star stretch** step. |
+| **Stars from Ha and OIII** | The same with the stars of Ha and OIII in color. See [Color a narrowband picture's stars from Ha and OIII](#color-a-narrowband-pictures-stars-from-ha-and-oiii). |
+| **Stars on a layer of their own** | Puts the stars of one input on top in white. |
+| **Emission lines** | Adds your narrowband stacks over the color, each in its own color, at 50% opacity. |
+| **Masked stretch with a Curves layer** | Replaces the first Stretch step of luminance, red, green and blue with a **Masked** stretch at a **Background** of 0.20, and adds a **Curves** layer on top unless the picture has one. A super luminance's Stretch step changes too. The settings those Stretch steps had are not kept. See [Hold bright stars and cores below white with a Masked stretch](#hold-bright-stars-and-cores-below-white-with-a-masked-stretch). |
+
+Where a new part goes:
+
+- A luminance part goes above the color or the nebula, and beneath the
+  stars. When the picture already has a luminance part, that part stays
+  and shows the new input.
+- A stars part goes above the picture's other parts. Adjustment layers
+  that were on top stay on top.
+- **Emission lines** goes beneath the luminance part, or above
+  **Color** when the picture has none.
+
+A choice that puts stars on layers of their own replaces the stars the
+picture showed before:
+
+- A part that showed only stars is removed with its layers.
+- A **Star stretch** step for stars that no layer shows any more is
+  removed.
+- A **Stars it took out** layer from a Star removal step that runs
+  after the stretch is hidden.
+
+PSF Studio then adds a star removal tool to the inputs that have none
+and runs it, as it does for a recipe.
+
+A part you renamed keeps its name. A luminance part whose opacity you
+changed keeps that opacity.
+
+A Studio picture on the web has the same choices in its **Recipe**
+dialog, except the three that put stars on layers of their own when
+their stars have not been removed yet: the web page cannot run a star
+removal tool.
 
 ## Extract the background
 
@@ -1136,6 +1207,11 @@ layer and move **Amount**.
 A Stretch step that is already Masked keeps its settings. A picture that
 already has a Curves layer outside every part gets no second one.
 
+In a picture you have already worked on, **Masked stretch with a Curves
+layer** under **Add to this picture** makes the same two changes and
+keeps your layers; see
+[Add one thing to a picture without starting again](#add-one-thing-to-a-picture-without-starting-again).
+
 Choosing another recipe afterwards does not undo these changes: the four
 Stretch steps stay Masked and the Curves layer stays. To go back, use
 Undo, or choose another kind in each Stretch step and remove the Curves
@@ -1151,6 +1227,11 @@ PSF Studio gives it to you as an input named **Super luminance**.
 Choose the **LRGB with a super luminance** recipe; see
 [Choose a recipe](#choose-a-recipe). The picture needs a luminance
 input and at least one of red, green and blue.
+
+In an LRGB picture you have already worked on, choose **Super
+luminance** under **Add to this picture** instead. Your parts, layers
+and steps stay, and the luminance part shows the new input; see
+[Add one thing to a picture without starting again](#add-one-thing-to-a-picture-without-starting-again).
 
 The recipe makes the **Color** part and, above it, the **Super
 luminance** part, which shows the new input in white with the

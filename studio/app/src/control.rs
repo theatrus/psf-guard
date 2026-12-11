@@ -1453,18 +1453,92 @@ impl Studio {
             }
             "use_recipe" => {
                 let name = params["name"].as_str().unwrap_or_default();
-                match self.document.recipes_for(&self.inputs())
+                let inputs = self.inputs();
+                let listed = |changes: &[crate::studio_model::RecipeChange]| -> Vec<Value> {
+                    changes
+                        .iter()
+                        .map(|change| json!({ "text": change.text, "replaces": change.replaces }))
+                        .collect()
+                };
+                // A partial recipe changes the picture as it is; `preview`
+                // returns its changes and makes none. `ask` shows the
+                // question in the window, as a click on the recipe does,
+                // and leaves the answer to the person.
+                let preview = params["preview"].as_bool() == Some(true);
+                let ask = params["ask"].as_bool() == Some(true);
+                let partial = self
+                    .document
+                    .partial_recipes_for(&inputs)
                     .into_iter()
-                    .find(|recipe| recipe.name == name)
-                {
-                    Some(recipe) => {
+                    .find(|recipe| recipe.name == name);
+                let recipe = self
+                    .document
+                    .recipes_for(&inputs)
+                    .into_iter()
+                    .find(|recipe| recipe.name == name);
+                match (partial, recipe) {
+                    (Some(partial), _) if ask => {
+                        self.partial_asked = None;
+                        self.ask_partial_recipe(partial);
+                        let changes = self
+                            .partial_asked
+                            .as_ref()
+                            .map(|asked| listed(&asked.changes))
+                            .unwrap_or_default();
+                        Ok(json!({
+                            "recipe": partial.name,
+                            "partial": true,
+                            "asked": !changes.is_empty(),
+                            "changes": changes,
+                        }))
+                    }
+                    (None, Some(recipe)) if ask => {
+                        self.partial_asked = None;
+                        self.recipe_asked = Some(recipe.name);
+                        Ok(json!({
+                            "recipe": recipe.name,
+                            "partial": false,
+                            "asked": true,
+                            "question": super::parts::recipe_question(recipe),
+                        }))
+                    }
+                    (Some(partial), _) if preview => {
+                        let changes = self.document.partial_recipe_changes(partial, &inputs);
+                        Ok(json!({
+                            "recipe": partial.name,
+                            "partial": true,
+                            "preview": true,
+                            "changes": listed(&changes),
+                        }))
+                    }
+                    (Some(partial), _) => {
+                        let changes = self.choose_partial_recipe(partial);
+                        self.refresh_canvas();
+                        Ok(json!({
+                            "recipe": partial.name,
+                            "partial": true,
+                            "changes": listed(&changes),
+                            "status": self.run_status(),
+                        }))
+                    }
+                    (None, Some(recipe)) if preview => Ok(json!({
+                        "recipe": recipe.name,
+                        "partial": false,
+                        "preview": true,
+                        "question": super::parts::recipe_question(recipe),
+                    })),
+                    (None, Some(recipe)) => {
                         self.choose_recipe(recipe);
                         self.refresh_canvas();
                         Ok(json!({ "recipe": recipe.name, "status": self.run_status() }))
                     }
-                    None => Err(format!(
-                        "no recipe `{name}` fits these inputs; these do: {:?}",
-                        self.document.recipes_for(&self.inputs())
+                    (None, None) => Err(format!(
+                        "no recipe `{name}` fits this picture; these make the picture again: {:?}; these add to the picture as it is: {:?}",
+                        self.document.recipes_for(&inputs)
+                            .iter()
+                            .map(|recipe| recipe.name)
+                            .collect::<Vec<_>>(),
+                        self.document.partial_recipes_for(&inputs)
                             .iter()
                             .map(|recipe| recipe.name)
                             .collect::<Vec<_>>()

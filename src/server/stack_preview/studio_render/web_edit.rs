@@ -158,6 +158,25 @@ pub struct Offered {
     pub chosen: bool,
 }
 
+/// A partial recipe the picture can take on this page: one thing added to
+/// the picture as it is, or some of its steps changed.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct OfferedPartial {
+    pub name: String,
+    pub help: String,
+    /// What choosing it changes in this picture, in the order the changes
+    /// are made. Empty when the picture already has what it adds.
+    pub changes: Vec<OfferedChange>,
+}
+
+/// One change a partial recipe makes, as a sentence.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct OfferedChange {
+    pub text: String,
+    /// Whether the change removes or replaces something the picture has.
+    pub replaces: bool,
+}
+
 /// Which document a tree is of.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -184,6 +203,10 @@ pub struct TreeAnswer {
     pub source: Base,
     pub rows: Vec<TreeRowAnswer>,
     pub recipes: Vec<Offered>,
+    /// The partial recipes the picture can take. One that shows stars no
+    /// tool has taken out yet is left out: PSF Studio adds the tool and
+    /// runs it, and this page cannot.
+    pub partial_recipes: Vec<OfferedPartial>,
     pub palettes: Vec<Offered>,
     /// Why the rows have no notes on the tools, when the server could not
     /// look at the picture's stacks.
@@ -519,6 +542,25 @@ fn tree_of(
                 help: Some(recipe.help.to_string()),
                 changes: recipe.step_changes().map(str::to_string),
                 chosen: document.recipe.as_deref() == Some(recipe.name),
+            })
+            .collect(),
+        partial_recipes: document
+            .partial_recipes_for(&inputs)
+            .into_iter()
+            .filter_map(|recipe| {
+                let mut changed = document.clone();
+                let changes = changed.use_partial_recipe(recipe, &inputs);
+                (!changed.shows_inputs_no_tool_has_made()).then(|| OfferedPartial {
+                    name: recipe.name.to_string(),
+                    help: recipe.help.to_string(),
+                    changes: changes
+                        .into_iter()
+                        .map(|change| OfferedChange {
+                            text: change.text,
+                            replaces: change.replaces,
+                        })
+                        .collect(),
+                })
             })
             .collect(),
         palettes: palettes_for(&inputs)

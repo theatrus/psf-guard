@@ -27,11 +27,12 @@ use super::step_target::{InHand, StepTarget};
 
 /// The narrowband inputs PSF Guard knows, with the hue each gets when it is
 /// added to a color picture.
-const LINES: [(&str, f32); 4] = [("ha", 0.0), ("nii", 12.0), ("sii", 350.0), ("oiii", 185.0)];
+pub(super) const LINES: [(&str, f32); 4] =
+    [("ha", 0.0), ("nii", 12.0), ("sii", 350.0), ("oiii", 185.0)];
 
-const COLOR: [&str; 3] = ["red", "green", "blue"];
+pub(super) const COLOR: [&str; 3] = ["red", "green", "blue"];
 
-const LUMINANCE: &str = "luminance";
+pub(super) const LUMINANCE: &str = "luminance";
 
 /// A kind of part [`Document::add_part`] makes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -194,7 +195,7 @@ impl PartKind {
 }
 
 /// The narrowband inputs among `inputs`.
-fn narrowband(inputs: &[String]) -> Vec<String> {
+pub(super) fn narrowband(inputs: &[String]) -> Vec<String> {
     inputs
         .iter()
         .filter(|input| LINES.iter().any(|(line, _)| line == input))
@@ -709,7 +710,7 @@ impl Document {
 
     /// [`Document::add_part`], with the palette a Nebula part starts with:
     /// `None` is the palette that uses the most of the narrowband inputs.
-    fn add_part_with(
+    pub(super) fn add_part_with(
         &mut self,
         kind: PartKind,
         inputs: &[String],
@@ -846,7 +847,7 @@ impl Document {
 
     /// Whether a part of the picture shows narrowband stacks through a
     /// palette, as a Nebula part does.
-    fn has_nebula_part(&self) -> bool {
+    pub(super) fn has_nebula_part(&self) -> bool {
         self.parts().iter().any(|part| {
             part.palette.as_ref().is_some_and(|used| {
                 used.inputs
@@ -999,7 +1000,9 @@ impl Document {
         }
         match recipe.steps {
             RecipeSteps::Kept => {}
-            RecipeSteps::MaskedWithCurves => self.use_masked_stretches(),
+            RecipeSteps::MaskedWithCurves => {
+                self.use_masked_stretches();
+            }
             RecipeSteps::LinkedBaseLines => self.link_base_lines(nebula),
             RecipeSteps::NebulaInBrightCore => self.show_nebula_in_bright_core(nebula),
         }
@@ -1112,23 +1115,27 @@ impl Document {
 
     /// Makes the first Stretch step of luminance, red, green and blue a
     /// Masked stretch at [`MASKED_RECIPE_BACKGROUND`], and puts a Curves
-    /// layer on top of the picture.
+    /// layer on top of the picture. A sum of those stacks that the picture
+    /// has as an input, such as a super luminance, gets the same stretch.
+    /// Returns the inputs whose stretch changed and whether a Curves layer
+    /// was added.
     ///
     /// A first stretch that is Masked already keeps its settings, an input
     /// with no Stretch step gets none, and a picture that has a Curves
     /// layer in no group gets no second one. So choosing the recipe twice
     /// changes nothing the second time.
-    fn use_masked_stretches(&mut self) {
+    pub(super) fn use_masked_stretches(&mut self) -> (Vec<String>, bool) {
         let mut masked = super::starting_stretch("masked");
         masked["target_background"] = serde_json::json!(MASKED_RECIPE_BACKGROUND);
-        for band in std::iter::once(LUMINANCE).chain(COLOR) {
+        let mut changed = Vec::new();
+        for band in masked_stretch_inputs() {
             let first = self
                 .stage(StageKind::Stretch)
                 .steps
                 .iter()
                 .find(|step| {
                     step.kind.name() == flow_operations::STRETCH
-                        && step.band.as_deref() == Some(band)
+                        && step.band.as_deref() == Some(band.as_str())
                 })
                 .and_then(|step| match &step.kind {
                     StepKind::Operation { settings, .. } => Some((step.id, settings.clone())),
@@ -1139,14 +1146,12 @@ impl Document {
             {
                 settings["model"] = masked.clone();
                 self.set_step_settings(id, settings);
+                changed.push(band);
             }
         }
-        let curves = super::step_operations::CURVES;
-        let has_curves = self.layers().iter().any(|layer| {
-            layer.group.is_none()
-                && matches!(&layer.source, LayerSource::Adjust { step } if step.kind.name() == curves)
-        });
+        let has_curves = self.has_curves_on_top();
         if !has_curves {
+            let curves = super::step_operations::CURVES;
             let step = StepRecord::new(StepKind::Operation {
                 operation: curves.to_string(),
                 accepts: crate::image_steps::Accepts::Display,
@@ -1157,7 +1162,30 @@ impl Document {
             // stretches, and the person adds the contrast.
             let _ = self.add_step(&StepTarget::Beneath(None), step, &InHand::default());
         }
+        (changed, !has_curves && self.has_curves_on_top())
     }
+
+    /// Whether the picture has a Curves layer in no group.
+    pub(super) fn has_curves_on_top(&self) -> bool {
+        let curves = super::step_operations::CURVES;
+        self.layers().iter().any(|layer| {
+            layer.group.is_none()
+                && matches!(&layer.source, LayerSource::Adjust { step } if step.kind.name() == curves)
+        })
+    }
+}
+
+/// The inputs whose first Stretch step a Masked recipe changes: luminance,
+/// red, green and blue, and the sums named for luminance and for red.
+pub(super) fn masked_stretch_inputs() -> Vec<String> {
+    std::iter::once(LUMINANCE)
+        .chain(COLOR)
+        .map(str::to_string)
+        .chain([
+            super::sum_input(super::SUPER_LUMINANCE_LEVEL, 1),
+            super::sum_input(super::COLOR_SUM_LEVEL, 1),
+        ])
+        .collect()
 }
 
 /// The two lines a gold recipe links: the lines under the one added as
@@ -1165,7 +1193,7 @@ impl Document {
 const BASE_LINES: [&str; 2] = ["ha", "oiii"];
 
 /// The line the Luminance from Ha part shows.
-const LUMINANCE_LINE: &str = "ha";
+pub(super) const LUMINANCE_LINE: &str = "ha";
 
 /// The opacity of the Luminance from Ha part and of the Synthetic
 /// luminance part. At 1 the picture's lightness is hydrogen's alone, or the
@@ -1186,13 +1214,13 @@ const BRIGHT_CORE_SMOOTHING: f32 = 32.0;
 const CORE_PALETTE: &str = "HOO, red and teal";
 
 /// The two lines whose stars the Stars from Ha and OIII part colors.
-const STAR_LINES: [&str; 2] = ["ha", "oiii"];
+pub(super) const STAR_LINES: [&str; 2] = ["ha", "oiii"];
 
 /// The band of a Star stretch for the stars of `input`: the stars of the
 /// group of stacks `input` is in, such as `rgb@stars`, so the group's
 /// stars are stretched together; the input's own stars when it is in no
 /// group.
-fn star_band(input: &str) -> String {
+pub(super) fn star_band(input: &str) -> String {
     let stars = stars_channel(input);
     super::input_group_of(&stars).map_or(stars, |(band, _)| band)
 }

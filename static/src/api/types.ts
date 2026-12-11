@@ -642,6 +642,23 @@ export interface StudioOffered {
   chosen: boolean;
 }
 
+/** One change a partial recipe makes to a picture, as a sentence. */
+export interface StudioRecipeChange {
+  text: string;
+  /** Whether the change removes or replaces something the picture has. */
+  replaces: boolean;
+}
+
+/** A partial recipe: one thing added to the picture as it is, or some of
+ *  its steps changed. */
+export interface StudioOfferedPartial {
+  name: string;
+  help: string;
+  /** What choosing it changes in this picture, in order. Empty when the
+   *  picture already has what it adds. */
+  changes: StudioRecipeChange[];
+}
+
 /** Which document a tree is of. */
 export type StudioPictureSource = { revision: number } | { draft: string };
 
@@ -659,6 +676,7 @@ export interface StudioPictureTree {
   source: StudioPictureSource;
   rows: StudioTreeRow[];
   recipes: StudioOffered[];
+  partial_recipes: StudioOfferedPartial[];
   palettes: StudioOffered[];
   stacks_note?: string;
 }

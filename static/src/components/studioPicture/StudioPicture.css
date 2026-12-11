@@ -402,6 +402,33 @@ span.studio-picture-tree-fold {
   font-size: 0.85rem;
 }
 
+.studio-picture-recipe:disabled {
+  cursor: default;
+}
+
+.studio-picture-recipe:disabled:hover {
+  background: transparent;
+}
+
+.studio-picture-recipe-heading {
+  margin: 1rem 0 0.25rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.studio-picture-recipe-heading:first-child {
+  margin-top: 0;
+}
+
 .studio-picture-recipe-question {
   margin-top: 0.75rem;
+}
+
+.studio-picture-recipe-changes {
+  margin: 0.25rem 0;
+  padding-left: 1.25rem;
+}
+
+.studio-picture-recipe-replaces {
+  font-weight: 600;
 }

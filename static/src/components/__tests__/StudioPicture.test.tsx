@@ -56,6 +56,17 @@ function tree(change: { exposure?: number; opacity?: number; draft?: string; rev
     saved_from: 'Observatory Mac',
     source: change.draft ? { draft: change.draft } : { revision },
     recipes: [{ name: 'Narrowband', help: 'The narrowband inputs through a palette.', chosen: true }],
+    partial_recipes: [
+      {
+        name: 'Hydrogen as luminance',
+        help: 'Uses hydrogen for most of the brightness and detail.',
+        changes: [
+          { text: 'Adds the part Luminance from Ha above the part Nebula.', replaces: false },
+          { text: 'Removes the part Stars with its layers.', replaces: true },
+        ],
+      },
+      { name: 'Synthetic luminance', help: 'Adds Ha, OIII and SII together.', changes: [] },
+    ],
     palettes: [{ name: 'SHO', chosen: true }, { name: 'HOO', chosen: false }],
     rows: [
       row({
@@ -830,6 +841,42 @@ describe('StudioPicture', () => {
 
     fireEvent.click(use);
     await waitFor(() => expect(asked.edits).toHaveLength(1));
+  });
+
+  it('lists a partial recipe\'s changes, and makes them only after Make these changes', async () => {
+    const asked = serve();
+    show();
+    await screen.findByTestId('studio-picture-tree');
+    fireEvent.click(screen.getByRole('button', { name: 'Recipe' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByRole('heading', { name: 'Start again from a recipe' })).toBeInTheDocument();
+    expect(dialog.getByRole('heading', { name: 'Add to this picture' })).toBeInTheDocument();
+
+    // One the picture already has cannot be chosen.
+    const has = dialog.getByRole('button', { name: 'Synthetic luminance' });
+    expect(has).toBeDisabled();
+    expect(has.textContent).toContain('In the picture');
+
+    const partial = dialog.getByRole('button', { name: 'Hydrogen as luminance' });
+    expect(partial).toHaveAccessibleDescription('Uses hydrogen for most of the brightness and detail.');
+    fireEvent.click(partial);
+    expect(partial).toHaveAttribute('aria-pressed', 'true');
+    const question = dialog.getByRole('status');
+    expect(question.textContent).toContain('Add Hydrogen as luminance to this picture?');
+    const changes = within(question).getAllByRole('listitem');
+    expect(changes.map((change) => change.textContent)).toEqual([
+      'Adds the part Luminance from Ha above the part Nebula.',
+      'Removes the part Stars with its layers.',
+    ]);
+    expect(changes[0]).not.toHaveClass('studio-picture-recipe-replaces');
+    expect(changes[1]).toHaveClass('studio-picture-recipe-replaces');
+    expect(question.textContent).toContain('The changes in bold remove or replace something in the picture.');
+    expect(question.textContent).toContain('Everything else stays.');
+    expect(asked.edits).toEqual([]);
+
+    fireEvent.click(dialog.getByRole('button', { name: 'Make these changes' }));
+    await waitFor(() => expect(asked.edits).toHaveLength(1));
+    expect(asked.edits[0].commands).toEqual([{ command: 'choose_recipe', name: 'Hydrogen as luminance' }]);
   });
 
   it('closes the recipe dialog on Cancel without changing the picture', async () => {

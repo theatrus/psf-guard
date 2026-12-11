@@ -32,6 +32,7 @@ mod junction;
 pub mod layer_color;
 mod layer_masks;
 mod palette;
+mod partial_recipe;
 mod pipeline;
 mod place;
 mod recipe;
@@ -57,6 +58,8 @@ mod edit_tests;
 mod flow_tests;
 #[cfg(test)]
 mod input_scope_tests;
+#[cfg(test)]
+mod partial_recipe_tests;
 #[cfg(test)]
 mod place_tests;
 #[cfg(test)]
@@ -129,6 +132,7 @@ pub use palette::{
     input_label, input_stack_label, layer_name, layer_name_of, outside_gamut, palettes_for,
     stack_label, within_gamut, Palette, PaletteLayer, PaletteMask, PALETTES,
 };
+pub use partial_recipe::{PartialChange, PartialRecipe, RecipeChange, PARTIAL_RECIPES};
 pub use pipeline::{level_for_zoom, Pipeline, PreviewChain};
 pub use place::{
     input_steps, nesting_group, panes, tree_rows, InputStep, Place, Row, Split, StretchShown,

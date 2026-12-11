@@ -2136,6 +2136,9 @@ pub struct Studio {
     /// The recipe a person clicked, by name: Picture setup and the layers
     /// list show what it replaces and wait for Use this recipe or Cancel.
     pub(crate) recipe_asked: Option<&'static str>,
+    /// The partial recipe a person clicked, with the changes it would make
+    /// to the picture, until they confirm or cancel.
+    pub(crate) partial_asked: Option<parts::PartialAsked>,
     /// Whether a TIFF export holds 32-bit floats, in place of 16 bits.
     tiff_float: bool,
     /// Whether a JPEG of an HDR picture is exported as its SDR rendition
@@ -2775,6 +2778,7 @@ impl Studio {
             mask_math_focus: None,
             confirm_remove: None,
             recipe_asked: None,
+            partial_asked: None,
             tiff_float: false,
             jpeg_sdr_only: false,
             export_format: None,
