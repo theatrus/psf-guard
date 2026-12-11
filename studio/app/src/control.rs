@@ -1322,6 +1322,107 @@ impl Studio {
                 self.refresh_canvas();
                 Ok(json!({ "inputs": self.document.mask(mask).map(|mask| mask.inputs.clone()) }))
             }),
+            // Adds a shared mask computed from `inputs`, as New mask does,
+            // and puts `layer` behind it when one is given; `inverted`
+            // puts the layer behind the mask's inverse. Answers with the
+            // mask's id.
+            "add_mask" => {
+                match serde_json::from_value::<Vec<String>>(params["inputs"].clone()) {
+                    Ok(inputs) if !inputs.is_empty() => {
+                        let channels = self.document.channels();
+                        match inputs.iter().find(|input| !channels.contains(input)) {
+                            Some(unknown) => Err(format!(
+                                "there is no input `{unknown}`; the inputs are {}",
+                                channels.join(", ")
+                            )),
+                            None => {
+                                let mask = self
+                                    .document
+                                    .add_mask(crate::studio_model::SharedMask::new(inputs));
+                                if let Ok(layer) = uuid_param(params, "layer") {
+                                    let inverted = params["inverted"].as_bool().unwrap_or(false);
+                                    self.document
+                                        .set_layer_shared_mask(layer, Some((mask, inverted)));
+                                }
+                                self.refresh_canvas();
+                                Ok(json!({ "mask": mask }))
+                            }
+                        }
+                    }
+                    _ => Err("`inputs` must list at least one input by name".to_string()),
+                }
+            }
+            // Sets a shared mask's adjustments: `mask`, its id, and any of
+            // `reach`, `grow` (pixels; below 0 shrinks) and `smoothing`
+            // (pixels). Answers with the three as they then are.
+            "set_mask" => uuid_param(params, "mask").and_then(|id| {
+                let mask = self
+                    .document
+                    .mask_mut(id)
+                    .ok_or("the picture has no such mask")?;
+                if let Some(reach) = params["reach"].as_f64() {
+                    mask.reach = (reach as f32).clamp(0.25, 4.0);
+                }
+                if let Some(grow) = params["grow"].as_f64() {
+                    let most = crate::studio_model::SharedMask::MOST_GROW;
+                    mask.grow = (grow as f32).clamp(-most, most);
+                }
+                if let Some(smoothing) = params["smoothing"].as_f64() {
+                    mask.smoothing = (smoothing as f32).clamp(0.0, 32.0);
+                }
+                let answer = json!({
+                    "reach": mask.reach,
+                    "grow": mask.grow,
+                    "smoothing": mask.smoothing,
+                });
+                self.refresh_canvas();
+                Ok(answer)
+            }),
+            // Makes a shared mask select a range of color, as Select a
+            // color does: `mask`, its id, and any of `hue` and `width`
+            // (degrees), `saturation` and `brightness` (the least and the
+            // greatest of each), `softness` (0 to 1) and `inputs` (the three inputs read as
+            // red, green and blue). What is not given stays as the mask
+            // has it, or as a new range starts. Answers with the range and
+            // the pixel math written from it.
+            "set_mask_color" => uuid_param(params, "mask").and_then(|id| {
+                let mut range = self
+                    .document
+                    .mask(id)
+                    .ok_or("the picture has no such mask")?
+                    .color_range()
+                    .cloned()
+                    .or_else(|| self.document.starting_color_range())
+                    .ok_or("the picture has fewer than two inputs, so no color to select")?;
+                if let Some(hue) = params["hue"].as_f64() {
+                    range.hue = hue as f32;
+                }
+                if let Some(width) = params["width"].as_f64() {
+                    range.width = width as f32;
+                }
+                if let Some(softness) = params["softness"].as_f64() {
+                    range.softness = softness as f32;
+                }
+                if !params["saturation"].is_null() {
+                    range.saturation = serde_json::from_value(params["saturation"].clone())
+                        .map_err(|error| format!("`saturation` is not two numbers: {error}"))?;
+                }
+                if !params["brightness"].is_null() {
+                    range.brightness = serde_json::from_value(params["brightness"].clone())
+                        .map_err(|error| format!("`brightness` is not two numbers: {error}"))?;
+                }
+                if !params["inputs"].is_null() {
+                    range.inputs = serde_json::from_value(params["inputs"].clone())
+                        .map_err(|error| format!("`inputs` is not three input names: {error}"))?;
+                }
+                self.document.set_mask_color(id, range)?;
+                self.refresh_canvas();
+                let mask = self.document.mask(id);
+                Ok(json!({
+                    "range": mask.and_then(|mask| mask.color_range()),
+                    "expression": mask.map(|mask| mask.pixel_math()),
+                }))
+            }),
             // Writes one channel of a Pixel math step: `step`, its id,
             // `channel` (red, green or blue) and `expression`.
             "set_pixel_math" => uuid_param(params, "step").and_then(|step| {
@@ -2153,6 +2254,11 @@ impl Studio {
                 .map(|mask| json!({
                     "row": Row::Mask(mask.id),
                     "name": mask.name,
+                    "pixel_math": mask.pixel_math(),
+                    "reach": mask.reach,
+                    "grow": mask.grow,
+                    "smoothing": mask.smoothing,
+                    "color": mask.color_range(),
                     "touch_ups": mask.touch_ups.len(),
                 }))
                 .collect::<Vec<Value>>(),

@@ -350,6 +350,131 @@ fn a_mask_is_written_as_pixel_math() {
     );
 }
 
+/// A mask selects a range of color: the range is written as the mask's
+/// pixel math, which reads the three inputs the range reads as red, green
+/// and blue. The range stays the mask's until its pixel math is written
+/// by hand. A mask is grown by a number of pixels, which a picture saved
+/// before masks could be grown reads as none.
+#[test]
+fn a_mask_selects_a_range_of_color_and_is_grown() {
+    let names =
+        |names: &[&str]| -> Vec<String> { names.iter().map(|name| name.to_string()).collect() };
+    // The inputs a range starts with: red, green and blue; else the SHO
+    // palette's; else Ha and OIII; else the first three.
+    let starts = |channels: &[&str]| {
+        document(channels)
+            .starting_color_range()
+            .map(|range| range.inputs.to_vec())
+    };
+    assert_eq!(
+        starts(&["luminance", "red", "green", "blue"]),
+        Some(names(&["red", "green", "blue"]))
+    );
+    assert_eq!(
+        starts(&["ha", "oiii", "sii"]),
+        Some(names(&["sii", "ha", "oiii"]))
+    );
+    assert_eq!(
+        starts(&["oiii", "ha"]),
+        Some(names(&["ha", "oiii", "oiii"]))
+    );
+    assert_eq!(starts(&["ha", "sii"]), Some(names(&["ha", "sii", "sii"])));
+    assert_eq!(starts(&["luminance"]), None);
+
+    let mut document = document(&["luminance", "red", "green", "blue", "ha"]);
+    let id = document.add_mask(SharedMask::new(names(&["luminance"])));
+    let range = document.starting_color_range().unwrap();
+    document.set_mask_color(id, range.clone()).unwrap();
+    let mask = document.mask(id).unwrap();
+    assert_eq!(
+        mask.pixel_math(),
+        "near_hue(hue(red, green, blue), 240, 60, 15.0) * \
+         within(saturation(red, green, blue), 0.15, 1.00, 0.075) * \
+         within(max(red, green, blue), 0.25, 1.00, 0.050)"
+    );
+    assert_eq!(mask.inputs, names(&["red", "green", "blue"]));
+    assert_eq!(mask.color_range(), Some(&range));
+    // A name made from the inputs follows the range, and a name a person
+    // gave stays.
+    assert_eq!(mask.name, "Blue colors");
+    let reds = ColorRange {
+        hue: 350.0,
+        width: 400.0,
+        saturation: [0.9, 0.3],
+        brightness: [0.0, f32::NAN],
+        softness: 2.0,
+        ..range.clone()
+    };
+    document.set_mask_color(id, reds).unwrap();
+    let mask = document.mask(id).unwrap();
+    // Every hue leaves the hue out, and the values are kept in range.
+    assert_eq!(
+        mask.pixel_math(),
+        "within(saturation(red, green, blue), 0.30, 0.90, 0.300) * \
+         within(max(red, green, blue), 0.00, 1.00, 0.200)"
+    );
+    assert_eq!(mask.name, "Colors by saturation");
+    document.mask_mut(id).unwrap().name = "Background".to_string();
+    document
+        .set_mask_color(
+            id,
+            ColorRange {
+                hue: 28.0,
+                inputs: ["ha", "green", "blue"].map(str::to_string),
+                ..range.clone()
+            },
+        )
+        .unwrap();
+    let mask = document.mask(id).unwrap();
+    assert_eq!(mask.name, "Background");
+    assert_eq!(mask.inputs, names(&["ha", "green", "blue"]));
+    assert_eq!(ColorRange::hue_name(28.0), "Orange");
+    assert_eq!(ColorRange::hue_name(340.0), "Red");
+    assert_eq!(ColorRange::hue_name(200.0), "Cyan");
+
+    // Saved and read back, with its grow.
+    document.mask_mut(id).unwrap().grow = -3.5;
+    let read = Document::from_json(&document.to_json()).unwrap();
+    assert_eq!(read.mask(id), document.mask(id));
+    assert!(read.mask(id).unwrap().color_range().is_some());
+
+    // Pixel math written by hand, or inputs chosen, take the range's
+    // place.
+    let by_hand = document
+        .mask(id)
+        .unwrap()
+        .pixel_math()
+        .replace("240", "200");
+    document.set_mask_expression(id, &by_hand).unwrap();
+    assert_eq!(document.mask(id).unwrap().color_range(), None);
+    document.set_mask_color(id, range.clone()).unwrap();
+    document.mask_mut(id).unwrap().expression = None;
+    assert_eq!(document.mask(id).unwrap().color_range(), None);
+
+    // A range that names something that is not an input is refused, and
+    // the mask stays as it was.
+    let before = document.mask(id).unwrap().clone();
+    let refused = document
+        .set_mask_color(
+            id,
+            ColorRange {
+                inputs: ["red", "nii", "blue"].map(str::to_string),
+                ..range
+            },
+        )
+        .unwrap_err();
+    assert!(refused.starts_with("There is no input `nii`."), "{refused}");
+    assert_eq!(document.mask(id), Some(&before));
+
+    // A mask that is not grown is saved as it always was, and a picture
+    // saved before masks could be grown reads with none.
+    let plain = SharedMask::new(names(&["ha"]));
+    let saved = serde_json::to_value(&plain).unwrap();
+    assert!(saved.get("grow").is_none() && saved.get("by_color").is_none());
+    let read: SharedMask = serde_json::from_value(saved).unwrap();
+    assert_eq!((read.grow, read.by_color), (0.0, None));
+}
+
 /// Every pixel math template reads, names only the inputs it lists, and
 /// is offered only to a document that has them.
 #[test]

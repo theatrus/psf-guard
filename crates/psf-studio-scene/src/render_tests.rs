@@ -1483,6 +1483,86 @@ fn a_mask_of_three_chosen_inputs_is_drawn() {
     }
 }
 
+/// A mask by color and a mask that is grown or shrunk are drawn. A layer
+/// behind a mask that is grown shows in more of the picture than behind
+/// the mask as computed, and behind one that is shrunk in less.
+#[test]
+fn a_mask_by_color_and_a_grown_mask_are_drawn() {
+    use crate::studio_model::{MaskRecord, SharedMask};
+    let folder = tempfile::tempdir().unwrap();
+    const SHO: [&str; 3] = ["ha", "oiii", "sii"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &SHO, &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&SHO));
+    stretch_inputs_with(&mut document, "asinh");
+    let unmasked = render(&document, &store, &Place::Final);
+    let mask = document.add_mask(SharedMask::new(vec!["ha".to_string()]));
+    let layer = document.layers()[0].id;
+    document.layer_mut(layer).unwrap().mask = Some(MaskRecord::Shared {
+        mask,
+        inverted: false,
+    });
+
+    // By color: every hue the inputs make, of any saturation, is the
+    // whole picture; a narrow range of hue is part of it.
+    let range = document.starting_color_range().unwrap();
+    assert_eq!(range.inputs, ["sii", "ha", "oiii"].map(str::to_string));
+    let mut drawn = Vec::new();
+    for (hue, width) in [(0.0, 60.0), (120.0, 90.0), (240.0, 60.0)] {
+        let range = crate::studio_model::ColorRange {
+            hue,
+            width,
+            saturation: [0.0, 1.0],
+            brightness: [0.0, 1.0],
+            ..range.clone()
+        };
+        document.set_mask_color(mask, range).unwrap();
+        let by_color = render(&document, &store, &Place::Final);
+        assert!(by_color.not_drawn.is_empty(), "{:?}", by_color.not_drawn);
+        assert_ne!(bytes(&by_color), bytes(&unmasked), "{hue}");
+        drawn.push(bytes(&by_color));
+    }
+    // The three ranges select different pixels.
+    assert!(drawn[0] != drawn[1] && drawn[1] != drawn[2] && drawn[0] != drawn[2]);
+
+    // Grown and shrunk: a mask with a hard edge, not smoothed.
+    document.set_mask_expression(mask, "Ha > 0.5").unwrap();
+    document.mask_mut(mask).unwrap().smoothing = 0.0;
+    let light = |document: &Document| -> f64 {
+        let picture = render(document, &store, &Place::Final);
+        assert!(picture.not_drawn.is_empty(), "{:?}", picture.not_drawn);
+        picture
+            .image
+            .data
+            .iter()
+            .filter(|value| value.is_finite())
+            .map(|value| f64::from(*value))
+            .sum()
+    };
+    let as_computed = light(&document);
+    document.mask_mut(mask).unwrap().grow = 6.0;
+    let grown = light(&document);
+    document.mask_mut(mask).unwrap().grow = -6.0;
+    let shrunk = light(&document);
+    assert!(
+        shrunk < as_computed && as_computed < grown,
+        "{shrunk} {as_computed} {grown}"
+    );
+    // Grown a little, then smoothed, is drawn too, and is neither the
+    // mask grown alone nor the mask smoothed alone. Grown by 6 pixels,
+    // this mask of noise covers the whole picture.
+    let mut totals = Vec::new();
+    for (grow, smoothing) in [(1.0, 0.0), (0.0, 3.0), (1.0, 3.0)] {
+        let record = document.mask_mut(mask).unwrap();
+        record.grow = grow;
+        record.smoothing = smoothing;
+        totals.push(light(&document));
+    }
+    assert!(
+        totals[2] != totals[0] && totals[2] != totals[1] && totals[2] > as_computed,
+        "{totals:?}"
+    );
+}
+
 /// A mask and a Pixel math step each read six inputs, and one that names
 /// nine is refused.
 #[test]

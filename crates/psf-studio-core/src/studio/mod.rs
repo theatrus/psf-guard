@@ -97,8 +97,8 @@ pub use describe::describe_edit;
 pub(crate) use document::StepScope;
 pub use document::{
     can_be_own, is_generated_name, layer_files_folder, pixel_math_expressions, pixel_math_is_split,
-    pixel_math_rescales, shown_name, stored_file_name, BlendMode, CropRecord, Document, LayerFile,
-    LayerRecord, LayerSource, MaskRecord, MaskShape, PaletteUse, PixelMathTemplate,
+    pixel_math_rescales, shown_name, stored_file_name, BlendMode, ColorRange, CropRecord, Document,
+    LayerFile, LayerRecord, LayerSource, MaskRecord, MaskShape, PaletteUse, PixelMathTemplate,
     SaturatedStarsMask, SharedMask, Stage, StageKind, StarCatalogChange, StepKind, StepRecord,
     TemplateExpressions, DOCUMENT_VERSION, EDITED_LAYER_NAME, MAX_GROUP_DEPTH, PIXEL_MATH_CHANNELS,
     PIXEL_MATH_RGB, PIXEL_MATH_TEMPLATES, STAR_CATALOG_COLOR_MOST, UNTITLED_PICTURE,

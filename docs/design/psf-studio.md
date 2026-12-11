@@ -8823,8 +8823,8 @@ clicks. Each is a candidate for a
 | **High pass under Overlay** | The picture less a blurred copy, blended back with Overlay or Soft light under a mask. The radius sets the size of the detail it raises. | **Unsharp mask** up to 8 pixels. Tone's **Texture** and **Clarity** at two fixed sizes. | A **Scale** for Texture and Clarity, or a High pass step. Proposed on 2026-12-09, not built. |
 | **Deepen by multiplying** | The picture multiplied by itself, or by a smoothed copy, under a mask. It darkens dust lanes and gives a bright center depth. | The **Multiply** blend, and a Pixel math layer that can multiply the picture so far. | A step with one Amount and a mask, and a place in a recipe. Open question since 2026-12-09. |
 | **Contrast in dark structure** | Multiscale HDR applied to the inverted picture, or a step that darkens small dark features, to bring out dust against a bright background. | **Multiscale HDR** compresses bright structure only. | An **Applies to dark structure** choice on Multiscale HDR, which inverts, compresses and inverts back. |
-| **Emission lines in a broadband picture** | Hydrogen less its continuum, colored red and screened onto the color picture. Oxygen the same in teal. | Built: **Subtract continuum**, **RGB with emission lines** and **LRGB with emission lines**. | A mask by color, so blue regions keep their color under the red; see [Masks](#masks-not-built). The result has not been compared with a reference picture. |
-| **Star halos and color fringes** | The halo of a bright star made smaller or less saturated, and a blue or magenta fringe removed, without changing the rest. | Stars are a part of their own with their own stretch, saturation and green reduction. **Star reduction** shrinks stars. | A mask of the stars grown past their halos, and a mask by hue; see [Masks](#masks-not-built). Whether BlurXTerminator's halo setting is offered in Studio was not checked. |
+| **Emission lines in a broadband picture** | Hydrogen less its continuum, colored red and screened onto the color picture. Oxygen the same in teal. | Built: **Subtract continuum**, **RGB with emission lines** and **LRGB with emission lines**. | The mask by color was built on 2026-12-10, so blue regions can keep their color under the red; see [Masks](#masks-for-the-setups). No recipe uses it yet. The result has not been compared with a reference picture. |
+| **Star halos and color fringes** | The halo of a bright star made smaller or less saturated, and a blue or magenta fringe removed, without changing the rest. | Stars are a part of their own with their own stretch, saturation and green reduction. **Star reduction** shrinks stars. | The mask of the stars grown past their halos and the mask by hue were built on 2026-12-10; see [Masks](#masks-for-the-setups). No recipe or step uses them for halos yet. Whether BlurXTerminator's halo setting is offered in Studio was not checked. |
 
 ### Single steps not built
 
@@ -8840,25 +8840,82 @@ clicks. Each is a candidate for a
 | **Object names over the picture** | Catalog names and outlines drawn on an export. | PSF Guard draws sky overlays on a frame. | Not in Studio. Low priority. |
 | **Export at a chosen size** | A smaller copy for the web, sharpened a little after it is reduced. | Export writes the picture's own size. | Not built. |
 
-### Masks not built
+### Masks for the setups
 
 Studio has painted masks, range masks, gradient masks, masks of the
 saturated stars, and shared masks computed from inputs by pixel math.
+Two of the four gaps listed here on 2026-12-10 were built the same day.
 
-- **A mask by hue and saturation.** It selects one color, or the
-  pixels of low saturation. People use it to saturate weak color and
-  leave strong color alone, to keep blue regions under added hydrogen,
-  and to take a fringe off blue stars. The **Color mixer** changes one
-  range of hue, but no step can be limited to one.
-- **A star mask that can be grown and blurred.** A mask of the stars
-  made larger than the stars, so it covers their halos, then softened.
-  Whether a shared mask can read an input's removed stars was not
-  checked. No mask can be grown.
-- **Grow and shrink for any mask.** Shared masks are smoothed. No mask
-  can be made larger or smaller by a number of pixels.
-- **A mask from the catalog object's outline.** An ellipse placed from
-  the plate solve and the catalog's size for the object, as a starting
-  mask for the object or for its core.
+- **A mask by hue and saturation.** Built on 2026-12-10; see
+  [A mask by color, and a mask that is grown](#a-mask-by-color-and-a-mask-that-is-grown).
+- **A star mask that can be grown and blurred.** Built on 2026-12-10 as
+  a shared mask of an input's removed stars, with **Grow by** and
+  **Smoothing**.
+- **Grow and shrink for any mask.** Built on 2026-12-10 for shared
+  masks. Painted masks and range masks are not grown.
+- **A mask from the catalog object's outline.** Not built. An ellipse
+  placed from the plate solve and the catalog's size for the object, as
+  a starting mask for the object or for its core.
+
+#### A mask by color, and a mask that is grown
+
+Both are settings of a shared mask, and Seiza's compositor does the
+work in its CPU render and its GPU twin.
+
+**By color.** Seiza's pixel math has `hue(r, g, b)`, in degrees on the
+color wheel; `saturation(r, g, b)`, the spread of the three primaries
+over the greatest; `near_hue(h, center, width, feather)`; and
+`within(x, low, high, feather)`. A shared mask stores a `ColorRange`:
+three inputs read as red, green and blue, a hue and a width, a range of
+saturation, a range of brightness, and a softness. **Select a color**
+writes the mask's pixel math from the range, so the scene, the server's
+render and saved pictures read a mask by color as they read any mask.
+The range stays with the mask while the pixel math is still the range's;
+pixel math written by hand, or inputs or a shape chosen later, turn the
+color controls off.
+
+The brightness range was added after the first trial on one real field
+of red, green and blue stacks. A range of hue and saturation alone
+selected large areas of dark sky: there the three inputs differ only by
+their noise, so their hue is random and their saturation is high. With
+brightness from 0.25, above that picture's stretched sky, the mask of
+red selected the nebula and the red stars, the starting mask of blue
+selected a few blue stars and no sky, and a mask of weak color
+(saturation up to 0.25, brightness from 0.30) selected the white cores
+of the stars. A new range therefore starts with brightness from 0.25.
+That value is fixed, not measured from the picture.
+
+Limits:
+
+- The mask reads the color of three inputs after their own stretches,
+  not the finished picture. Color steps that run after the inputs are
+  combined do not move it. A computed mask has no picture beneath it to
+  read.
+- Hue and saturation are those of the hexagonal color wheel (HSV), not
+  the OKLab hue the **Color mixer** changes. A range of hue here and a
+  range in the mixer do not select exactly the same pixels.
+- The mask is computed at the size the canvas draws. A view zoomed out
+  reads averaged pixels, which have less noise, so the mask there is
+  cleaner than the export's.
+
+**Grow by.** `SharedMask::grow` is a number of pixels, positive to grow
+and negative to shrink, up to 32 either way. Seiza takes the greatest
+(or the least) value of the mask within an octagon of that radius, in
+four passes along lines, before the mask is smoothed. A pixel that no
+input covers does not count. The CPU and the GPU make the same passes;
+on the test field they agree to a mean difference of 3–6 × 10⁻⁵ of the
+mask's range. The octagon shows around single points at large radii.
+
+Tried on the same field with a mask of the stars removed from
+luminance, through the CPU render of a 512-pixel square: the mask's
+median was 0.04 as computed, 0.40 grown by 4 pixels, 0.85 grown by 8,
+and 0.03 shrunk by 2. That field is crowded with stars, so 8 pixels
+covers most of it.
+
+Not done: a web control for shared masks (the web has none for any
+shared mask), a tool in PSF Studio's MCP server for these settings (the
+app's control socket has `add_mask`, `set_mask` and `set_mask_color`),
+and a brightness floor measured from the picture's sky.
 
 ### Starting values and checks
 
@@ -8937,9 +8994,10 @@ of the present kind, and becomes the first partial recipe.
 
 1. Super luminance, and the synthetic luminance from red, green and
    blue. Built.
-2. Partial recipes, with the super luminance as the first.
-3. The mask by hue and saturation, and grow and shrink for masks. Both
-   are needed by three of the setups above.
+2. The mask by hue and saturation, and grow and shrink for masks. Both
+   are needed by three of the setups above. Built; they were moved
+   ahead of partial recipes on 2026-12-10.
+3. Partial recipes, with the super luminance as the first.
 4. The second curve under a mask.
 5. A Scale for Texture and Clarity, or the High pass step, and
    Multiscale HDR on dark structure.

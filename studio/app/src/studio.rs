@@ -246,6 +246,23 @@ enum SliderId {
     Reach,
     /// How far the selected shared mask is smoothed.
     Smoothing,
+    /// How far the selected shared mask is grown, or shrunk.
+    MaskGrow,
+    /// The hue in the middle of the range of color the selected shared
+    /// mask selects.
+    ColorHue,
+    /// How many degrees of hue that range covers.
+    ColorWidth,
+    /// The least saturation that range selects.
+    ColorSaturationLow,
+    /// The greatest.
+    ColorSaturationHigh,
+    /// The least brightness that range selects.
+    ColorBrightnessLow,
+    /// The greatest.
+    ColorBrightnessHigh,
+    /// How gradually the mask ends past that range.
+    ColorSoftness,
     /// The brush's size on screen.
     BrushSize,
     /// The share of the brush's radius over which its edge fades.

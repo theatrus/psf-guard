@@ -203,6 +203,20 @@
   luminance stack gets **RGB with a synthetic luminance**, which adds
   the three colors together the same way. See
   [Use a super luminance in an LRGB picture](../../studio/README.md#use-a-super-luminance-in-an-lrgb-picture).
+- A PSF Studio mask computed from inputs can select one color. Select
+  the mask, click **Select a color**, and choose a **Hue**, its
+  **Width**, and ranges of **Saturation** and **Brightness**. Put a
+  layer or an adjustment behind the mask to change only that color, such
+  as the blue parts or everything with weak color. The mask reads the
+  color of three inputs after their stretches, not of the finished
+  picture. Pixel math gains `hue`, `saturation`, `near_hue` and `within`
+  for writing such a mask by hand. See
+  [Limit a layer to one color with a mask](../../studio/README.md#limit-a-layer-to-one-color-with-a-mask).
+- A PSF Studio mask computed from inputs can be grown or shrunk by up to
+  32 pixels with **Grow by**, before it is smoothed. A mask of an
+  input's removed stars, grown and smoothed, covers the stars and their
+  halos. See
+  [Grow or shrink a mask](../../studio/README.md#grow-or-shrink-a-mask).
 - PSF Studio can make a synthetic luminance for a narrowband picture.
   The new recipes **Narrowband with a synthetic luminance** and
   **Narrowband with a synthetic luminance and RGB stars** add an input

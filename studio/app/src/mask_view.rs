@@ -261,7 +261,7 @@ impl Studio {
                             )),
                     ))
                     .children(Self::help(
-                        "Strong uses the mask as it is. Weak uses its inverse, 1 - the mask, after the mask's Reach, Smoothing and touch-ups. The inverse is this layer's setting and is not written in the pixel math, so two layers that use one mask, one Strong and one Weak, always cover the picture between them.",
+                        "Strong uses the mask as it is. Weak uses its inverse, 1 - the mask, after the mask's Reach, Grow, Smoothing and touch-ups. The inverse is this layer's setting and is not written in the pixel math, so two layers that use one mask, one Strong and one Weak, always cover the picture between them.",
                     ))
                     .child(Self::heading(format!("{name} · pixel math")))
                     .child(self.mask_math_field(mask, cx))
@@ -278,7 +278,7 @@ impl Studio {
                         move |this| this.selected = Row::Mask(mask),
                     ))
                     .children(Self::help(
-                        "Edit selects the mask itself, where you can also set its Reach and Smoothing and touch it up by hand.",
+                        "Edit selects the mask itself, where you can also set its Reach, Grow and Smoothing and touch it up by hand.",
                     ))
             })
             .child(Self::act(

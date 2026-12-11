@@ -1797,6 +1797,125 @@ A Studio picture on the web has the step as well: select **Final
 picture**, choose **Glow** in the menu beside **Add step**, and click
 **Add step**. The step is added on top of every layer.
 
+## Limit a layer to one color with a mask
+
+A mask can select one color of the picture: the blue parts, the red
+nebula, or everything with little color. A layer or an adjustment behind
+the mask then applies only there. Use it to raise the saturation of weak
+color and leave strong color alone, to keep a blue area as it is when
+you add hydrogen, or to change only the stars of one color.
+
+1. Select the layer or the adjustment to limit. In the inspector, under
+   **Mask**, **Computed from inputs**, click **New mask for this layer**.
+   PSF Studio adds a mask, puts the layer behind it and selects the
+   mask.
+2. Under **1 · Computed from**, click **Select a color**. The mask
+   starts with blue.
+3. Choose the color: click a name beside **Hue**, such as **Red**, or
+   drag the **Hue** slider.
+4. Set **Width**, which is how much of the color wheel around that hue
+   the mask includes. 60° is one color. At 360° the mask includes every
+   hue, and only saturation and brightness select.
+5. Set **Saturation from** and **Saturation to**, which is how strong
+   the color must be. 0 is gray and 1 is a pure color. For weak color
+   only, set **Saturation to** to about 0.25.
+6. Set **Brightness from** above the sky. Dark sky has no real color,
+   only noise, so a mask that includes it is speckled. Raise
+   **Brightness from** until the sky is black in the mask.
+7. **Soft edge** fades the mask out past these limits. At 0% the edges
+   are hard.
+
+The canvas shows the mask beside the picture while the mask is
+selected. White is where the layer applies.
+
+To use the inverse of the mask, select the layer and choose **Weak**
+under its mask. The layer then applies everywhere except that color.
+
+**Select a color** writes the mask's **Pixel math** for you. If you edit
+the pixel math yourself, or choose **Inputs** or a **Shape**, the color
+controls turn off and the mask follows what you chose. Click **Select a
+color** again to start over from blue.
+
+### Which color the mask reads
+
+The color at each pixel is made of three inputs, each after its own
+Stretch step:
+
+- red, green and blue, when the picture has them;
+- otherwise SII, Ha and OIII, read as red, green and blue, as the SHO
+  palette colors them;
+- otherwise Ha as red, and OIII as green and blue.
+
+Change them with **Red from**, **Green from** and **Blue from**.
+
+This is the color of those inputs, not of the finished picture. Steps
+that change color after the inputs are combined, such as a color
+calibration, **Color mixer** or **Saturation**, do not move the mask.
+When the picture's color differs much from its inputs' color, check the
+mask against the picture before you rely on it.
+
+### Write a color mask as pixel math
+
+Pixel math has four functions for color:
+
+- `hue(r, g, b)` is the color's place on the color wheel in degrees:
+  red at 0, yellow at 60, green at 120, cyan at 180, blue at 240 and
+  magenta at 300. A gray pixel gives 0.
+- `saturation(r, g, b)` is how far the color is from gray, from 0 to 1.
+- `near_hue(h, center, width, feather)` is 1 where the hue `h` is within
+  half of `width` degrees of `center`, and fades to 0 over `feather`
+  degrees past that. It measures the short way around the wheel, so a
+  range around red works.
+- `within(x, low, high, feather)` is 1 where `x` is between `low` and
+  `high`, and fades to 0 over `feather` past each.
+
+For example, `near_hue(hue(red, green, blue), 240, 60, 15) *
+within(max(red, green, blue), 0.25, 1, 0.05)` selects blue pixels
+brighter than 0.25.
+
+## Grow or shrink a mask
+
+A mask computed from inputs can be made larger or smaller by a number
+of pixels. Select the mask under **Masks** in the tree and drag **Grow
+by** under **2 · Adjust**:
+
+- To the right of the middle, the white parts of the mask grow by up to
+  32 pixels. A mask of stars then also covers their halos.
+- To the left of the middle, the label changes to **Shrink by** and the
+  white parts shrink. The mask then stays clear of the edges of what it
+  covers.
+
+PSF Studio applies the settings in this order: **Reach**, then **Grow
+by**, then **Smoothing**, then the strokes you paint. To get a larger
+mask with a soft edge, grow it first and then raise **Smoothing**.
+
+A mask grown by many pixels has eight-sided shapes around single
+points, because PSF Studio grows the mask along eight directions. Raise
+**Smoothing** to round them.
+
+Painted masks and masks by brightness cannot be grown.
+
+### Make a mask of the stars
+
+1. Remove the stars from one input, such as luminance, with a star
+   removal tool; see
+   [Install catalogs and models](#install-catalogs-and-models). After
+   the tool runs, the tree has a row for the removed stars, such as
+   **L stars**.
+2. Click **New mask** under **Masks**. Under **Inputs**, choose the
+   stars row and turn off the other input.
+3. Choose **As stretched** under **Shape**, so that faint stars stay
+   faint in the mask.
+4. Raise **Grow by** until the mask covers the stars' halos, then raise
+   **Smoothing** for a soft edge.
+
+Put a layer behind this mask to change only the stars, or choose
+**Weak** on the layer to change everything except the stars.
+
+In a field crowded with stars, a mask grown by more than a few pixels
+covers most of the picture. To keep only the bright stars, write the
+mask as pixel math with a threshold, such as `luminance@stars > 0.3`.
+
 ## Choose what the picture keeps
 
 Stacks rarely cover exactly the same pixels, so a picture has edges that

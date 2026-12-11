@@ -21,8 +21,9 @@ use crate::studio_model::InputName;
 use crate::image_steps::Accepts;
 use crate::store_tiles::{BandState, BandStretch};
 use crate::studio_model::{
-    flow_operations, layer_name, panes, LayerRecord, LayerSource, MaskRecord, Place, Row,
-    SharedMask, Split, StageKind, StepKind, StepRecord, Stroke, StrokeMode,
+    color_from_hue, flow_operations, hue_of, layer_name, panes, ColorRange, LayerRecord,
+    LayerSource, MaskRecord, Place, Row, SharedMask, Split, StageKind, StepKind, StepRecord,
+    Stroke, StrokeMode,
 };
 use crate::{color_steps, detail_steps, multiscale_step, tone_curve_step, tone_step};
 use gpui::{
@@ -124,6 +125,27 @@ impl Studio {
     /// The selected step: an input's, a layer's own, or a Finish step.
     /// The mask the range controls change: the selected step's (an
     /// adjustment layer's step's is its layer's), or the selected layer's.
+    /// Changes the range of color the selected shared mask selects, and
+    /// writes the mask's pixel math from the changed range. Does nothing
+    /// for a mask that selects no range of color.
+    pub(super) fn change_mask_color(&mut self, change: impl FnOnce(&mut ColorRange)) {
+        let Row::Mask(id) = &self.selected else {
+            return;
+        };
+        let id = *id;
+        let Some(mut range) = self
+            .document
+            .mask(id)
+            .and_then(|mask| mask.color_range().cloned())
+        else {
+            return;
+        };
+        change(&mut range);
+        if let Err(problem) = self.document.set_mask_color(id, range) {
+            self.say(&problem);
+        }
+    }
+
     pub(super) fn range_mask_mut(&mut self) -> Option<&mut Option<MaskRecord>> {
         if let Some(step) = self.selected_step() {
             return self.document.step_mask_mut(step);
@@ -1369,6 +1391,42 @@ impl Studio {
                 {
                     mask.smoothing = position * 32.0;
                 }
+            }
+            SliderId::MaskGrow => {
+                // The slider's middle is the mask as computed; its ends
+                // shrink and grow the mask by the most, in half pixels.
+                if let Row::Mask(id) = &self.selected
+                    && let Some(mask) = self.document.mask_mut(*id)
+                {
+                    let most = SharedMask::MOST_GROW;
+                    mask.grow = ((position * 2.0 - 1.0) * most * 2.0).round() / 2.0;
+                }
+            }
+            SliderId::ColorHue => {
+                // A whole turn of the color wheel, in degrees.
+                self.change_mask_color(|range| range.hue = (position * 360.0).round() % 360.0);
+            }
+            SliderId::ColorWidth => {
+                self.change_mask_color(|range| range.width = (1.0 + position * 359.0).round());
+            }
+            SliderId::ColorSaturationLow => self.change_mask_color(|range| {
+                let low = (position * 100.0).round() / 100.0;
+                range.saturation = [low, range.saturation[1].max(low)];
+            }),
+            SliderId::ColorSaturationHigh => self.change_mask_color(|range| {
+                let high = (position * 100.0).round() / 100.0;
+                range.saturation = [range.saturation[0].min(high), high];
+            }),
+            SliderId::ColorBrightnessLow => self.change_mask_color(|range| {
+                let low = (position * 100.0).round() / 100.0;
+                range.brightness = [low, range.brightness[1].max(low)];
+            }),
+            SliderId::ColorBrightnessHigh => self.change_mask_color(|range| {
+                let high = (position * 100.0).round() / 100.0;
+                range.brightness = [range.brightness[0].min(high), high];
+            }),
+            SliderId::ColorSoftness => {
+                self.change_mask_color(|range| range.softness = (position * 100.0).round() / 100.0);
             }
             SliderId::StarStretch => {
                 if let Some((id, _, _)) = self.star_stretch() {

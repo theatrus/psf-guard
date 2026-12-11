@@ -3483,6 +3483,7 @@ fn scene_sampled_at(
                 MaskShape::Value => false,
             },
             reach: shared.reach,
+            grow: shared.grow,
             smoothing: shared.smoothing,
             added,
             removed,

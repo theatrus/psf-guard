@@ -206,11 +206,24 @@ pub struct SharedMask {
     /// The power the shaped mask is raised to. 1 leaves it as it is; below
     /// 1 the mask reaches further into faint signal, above 1 less far.
     pub reach: f32,
+    /// How far the mask is grown before it is smoothed, in document
+    /// pixels: each pixel takes the greatest value within that radius, so
+    /// a mask of stars covers their halos. Below 0 the mask is shrunk by
+    /// that much. 0 is neither, and [`SharedMask::MOST_GROW`] either way
+    /// is the most.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub grow: f32,
     /// How far the mask is smoothed: the standard deviation of a Gaussian
     /// blur, in document pixels. 0 leaves the mask as computed, noise and
     /// all.
     #[serde(default = "SharedMask::default_smoothing")]
     pub smoothing: f32,
+    /// The range of color the mask selects, when its pixel math was
+    /// written from one ([`Document::set_mask_color`]). Read it through
+    /// [`SharedMask::color_range`], which gives none once the pixel math
+    /// is no longer the range's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_color: Option<ColorRange>,
     /// Strokes painted over the computed mask: an adding stroke sets the
     /// mask to 1 under it, a subtracting stroke to 0.
     #[serde(default)]
@@ -231,6 +244,146 @@ pub struct SharedMask {
     /// away, and the run reads them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub saturated_stars: Option<SaturatedStarsMask>,
+}
+
+/// A range of color a mask selects: the pixels whose hue is near one hue,
+/// whose saturation is between two values, and whose brightness is
+/// between two values.
+///
+/// The brightness matters as much as the color. In dark sky the three
+/// inputs differ only by their noise, so the hue and the saturation there
+/// are random; a range that starts above the sky's brightness leaves the
+/// sky out.
+///
+/// The color of a pixel is made of three inputs, each after its own
+/// Stretch step, read as red, green and blue. It is the color of those
+/// inputs and not of the finished picture: steps that change the
+/// picture's color after the inputs are combined do not move the mask.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ColorRange {
+    /// The inputs read as red, green and blue, by PSF Guard's role names.
+    pub inputs: [String; 3],
+    /// The hue in the middle of the range, in degrees on the color wheel:
+    /// red at 0, yellow at 60, green at 120, cyan at 180, blue at 240 and
+    /// magenta at 300.
+    pub hue: f32,
+    /// How many degrees of hue the range covers, half to each side of
+    /// `hue`. 360 is every hue.
+    pub width: f32,
+    /// The least and the greatest saturation selected, from 0 for gray to
+    /// 1 for a color with none of one primary.
+    pub saturation: [f32; 2],
+    /// The least and the greatest brightness selected, from 0 to 1: the
+    /// brightness of a pixel is the greatest of its three inputs.
+    pub brightness: [f32; 2],
+    /// How gradually the mask ends past the range, from 0 for a hard edge
+    /// to 1: the share of [`ColorRange::SOFTEST_HUE`] degrees of hue, of
+    /// [`ColorRange::SOFTEST_SATURATION`] of saturation and of
+    /// [`ColorRange::SOFTEST_BRIGHTNESS`] of brightness over which the
+    /// mask falls to 0.
+    pub softness: f32,
+}
+
+impl ColorRange {
+    /// The degrees of hue over which the softest range ends.
+    pub const SOFTEST_HUE: f32 = 60.0;
+    /// The saturation over which the softest range ends.
+    pub const SOFTEST_SATURATION: f32 = 0.3;
+    /// The brightness over which the softest range ends.
+    pub const SOFTEST_BRIGHTNESS: f32 = 0.2;
+
+    /// The hues a person chooses by name, around the color wheel.
+    pub const HUES: [(&'static str, f32); 7] = [
+        ("Red", 0.0),
+        ("Orange", 30.0),
+        ("Yellow", 60.0),
+        ("Green", 120.0),
+        ("Cyan", 180.0),
+        ("Blue", 240.0),
+        ("Magenta", 300.0),
+    ];
+
+    /// The range a mask by color starts with: blues that are clearly not
+    /// gray and brighter than a stretched sky usually is, with a soft
+    /// edge.
+    pub fn of(inputs: [String; 3]) -> Self {
+        Self {
+            inputs,
+            hue: 240.0,
+            width: 60.0,
+            saturation: [0.15, 1.0],
+            brightness: [0.25, 1.0],
+            softness: 0.25,
+        }
+    }
+
+    /// The range with every value within what the pixel math reads: the
+    /// hue from 0 up to 360, the width from 1 to 360, the saturations
+    /// and the brightnesses from 0 to 1 in order, and the softness from 0
+    /// to 1.
+    pub fn within_limits(mut self) -> Self {
+        let number = |value: f32, otherwise: f32| if value.is_finite() { value } else { otherwise };
+        let ordered = |[low, high]: [f32; 2]| {
+            let (low, high) = (
+                number(low, 0.0).clamp(0.0, 1.0),
+                number(high, 1.0).clamp(0.0, 1.0),
+            );
+            [low.min(high), low.max(high)]
+        };
+        self.hue = number(self.hue, 0.0).rem_euclid(360.0);
+        self.width = number(self.width, 360.0).clamp(1.0, 360.0);
+        self.saturation = ordered(self.saturation);
+        self.brightness = ordered(self.brightness);
+        self.softness = number(self.softness, 0.0).clamp(0.0, 1.0);
+        self
+    }
+
+    /// The name of the hue nearest to `hue` degrees: "Blue".
+    pub fn hue_name(hue: f32) -> &'static str {
+        let apart = |other: f32| ((hue - other + 180.0).rem_euclid(360.0) - 180.0).abs();
+        Self::HUES
+            .iter()
+            .min_by(|a, b| apart(a.1).total_cmp(&apart(b.1)))
+            .map_or("Red", |(name, _)| name)
+    }
+
+    /// The name a mask of this range gets: "Blue colors", or "Colors by
+    /// saturation" for a range of every hue.
+    pub fn name(&self) -> String {
+        if self.width >= 360.0 {
+            "Colors by saturation".to_string()
+        } else {
+            format!("{} colors", Self::hue_name(self.hue))
+        }
+    }
+
+    /// The range as the pixel math a mask runs: how near each pixel's hue
+    /// is to the range's, times how far its saturation is within the
+    /// range's, times how far its brightness is. A range of every hue
+    /// leaves the hue out.
+    pub fn pixel_math(&self) -> String {
+        let range = self.clone().within_limits();
+        let [red, green, blue] = &range.inputs;
+        let color = format!("{red}, {green}, {blue}");
+        let rest = format!(
+            "within(saturation({color}), {:.2}, {:.2}, {:.3}) * within(max({color}), {:.2}, {:.2}, {:.3})",
+            range.saturation[0],
+            range.saturation[1],
+            range.softness * Self::SOFTEST_SATURATION,
+            range.brightness[0],
+            range.brightness[1],
+            range.softness * Self::SOFTEST_BRIGHTNESS,
+        );
+        if range.width >= 360.0 {
+            return rest;
+        }
+        format!(
+            "near_hue(hue({color}), {:.0}, {:.0}, {:.1}) * {rest}",
+            range.hue,
+            range.width,
+            range.softness * Self::SOFTEST_HUE,
+        )
+    }
 }
 
 /// The stars of one input's stack whose cores saturated, as a mask
@@ -256,7 +409,9 @@ impl SharedMask {
             expression: None,
             shape: MaskShape::PowerOfInverse,
             reach: 1.0,
+            grow: 0.0,
             smoothing: Self::default_smoothing(),
+            by_color: None,
             touch_ups: Vec::new(),
             slots: Vec::new(),
             part: None,
@@ -293,6 +448,19 @@ impl SharedMask {
     /// The most inputs a mask written as pixel math reads: as many as
     /// Seiza's GPU compositor draws for one mask.
     pub const MAX_INPUTS: usize = 8;
+
+    /// The most pixels a mask is grown or shrunk by: as far as Seiza's
+    /// compositor grows one.
+    pub const MOST_GROW: f32 = seiza_compose::grow::MOST_GROW;
+
+    /// The range of color the mask selects, when its pixel math is still
+    /// the one written from that range. Pixel math a person wrote, or
+    /// inputs or a shape chosen since, take the range's place.
+    pub fn color_range(&self) -> Option<&ColorRange> {
+        self.by_color
+            .as_ref()
+            .filter(|range| self.expression.as_deref() == Some(range.pixel_math().as_str()))
+    }
 
     /// The mask as pixel math: its expression, or the expression that
     /// gives the same mask as its inputs' product and its shape do.
@@ -1317,14 +1485,66 @@ impl Document {
         let Some(mask) = self.mask_mut(id) else {
             return Err("The picture has no such mask.".to_string());
         };
-        // A name made from the inputs follows them.
-        if mask.name == SharedMask::name_for(&mask.inputs) {
+        // A name made from the inputs, or from a range of color, follows
+        // the inputs.
+        let named_for_color = mask
+            .by_color
+            .as_ref()
+            .is_some_and(|range| range.name() == mask.name);
+        if named_for_color || mask.name == SharedMask::name_for(&mask.inputs) {
             mask.name = SharedMask::name_for(&inputs);
         }
         mask.expression = Some(source.trim().to_string());
         mask.inputs = inputs;
+        mask.by_color = None;
         // A mask a person changed is theirs: a palette no longer remakes it.
         mask.slots.clear();
+        Ok(())
+    }
+
+    /// The range of color a mask by color starts with in this document:
+    /// its red, green and blue inputs when it has them; otherwise its
+    /// SII, Ha and OIII, as the SHO palette colors them; otherwise Ha
+    /// as red and OIII as green and blue; otherwise its first three
+    /// inputs. None for a document with fewer than two inputs, which has
+    /// no color to select.
+    pub fn starting_color_range(&self) -> Option<ColorRange> {
+        let channels = self.channels();
+        let all = |names: [&str; 3]| {
+            names
+                .iter()
+                .all(|name| channels.iter().any(|channel| channel == name))
+                .then(|| names.map(str::to_string))
+        };
+        let inputs = all(["red", "green", "blue"])
+            .or_else(|| all(["sii", "ha", "oiii"]))
+            .or_else(|| all(["ha", "oiii", "oiii"]))
+            .or_else(|| match channels.as_slice() {
+                [first, second] => Some([first.clone(), second.clone(), second.clone()]),
+                [first, second, third, ..] => Some([first.clone(), second.clone(), third.clone()]),
+                _ => None,
+            })?;
+        Some(ColorRange::of(inputs))
+    }
+
+    /// Makes the shared mask `id` a mask by color: it selects `range`,
+    /// and its pixel math is written from the range. Refused, with what
+    /// is wrong, when the range names something that is not an input.
+    pub fn set_mask_color(&mut self, id: Uuid, range: ColorRange) -> Result<(), String> {
+        let range = range.within_limits();
+        let named = self.mask(id).is_some_and(|mask| {
+            mask.name == SharedMask::name_for(&mask.inputs)
+                || mask
+                    .by_color
+                    .as_ref()
+                    .is_some_and(|range| range.name() == mask.name)
+        });
+        self.set_mask_expression(id, &range.pixel_math())?;
+        let mask = self.mask_mut(id).expect("the mask was just written");
+        if named || mask.name == SharedMask::name_for(&mask.inputs) {
+            mask.name = range.name();
+        }
+        mask.by_color = Some(range);
         Ok(())
     }
 

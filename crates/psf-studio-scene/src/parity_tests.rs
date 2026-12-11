@@ -748,6 +748,7 @@ fn everything(folder: &Path) -> (Document, PathBuf, PathBuf) {
     let mut both = SharedMask::new(vec!["ha".to_string(), "oiii".to_string()]);
     both.shape = MaskShape::Value;
     both.reach = 0.7;
+    both.grow = 3.0;
     both.smoothing = 2.0;
     let both = document.add_mask(both);
     {
@@ -1089,11 +1090,12 @@ fn every_part_of_the_document_with_everything_changes_the_picture() {
 /// only that part, after the old digest passed on the same build, so the
 /// change of pixels is the new part's alone. Compress highlights was added
 /// so on 2026-12-02, the Soft light and Overlay blends with a Black point
-/// on 2026-12-09, and Glow on 2026-12-10.
+/// on 2026-12-09, and Glow and a shared mask grown by 3 pixels on
+/// 2026-12-10.
 const PINNED: [(&str, &str, &str); 1] = [(
     "aarch64",
     "macos",
-    "6268e56e0d7bcff6390edca4fc67930729a8df940d37217ba946d96e60b9ff2a",
+    "486476c94ad5a6a8c7b0e70b5a1550ed16a1219968b4def92b632bbbe3a094c7",
 )];
 
 /// [`crate::SCENE_VERSION`] and `seiza_compose::OUTPUT_VERSION` when
@@ -1104,10 +1106,10 @@ const PINNED_AT: (&str, &str) = ("6", "0.5.0");
 /// nebula's middle and side, and a place under the file layer's mask.
 /// Every computer checks these within [`EVERYTHING_WITHIN`].
 const EVERYTHING_AT: [((usize, usize), [f32; 3]); 4] = [
-    ((20, 20), [0.6426881, 0.6429106, 0.012119322]),
-    ((190, 140), [0.84063673, 0.8359034, 0.45783123]),
-    ((150, 110), [0.84350455, 0.8731231, 0.0071029398]),
-    ((300, 60), [0.2652759, 0.3914871, 0.010296952]),
+    ((20, 20), [0.64273757, 0.6429082, 0.01211364]),
+    ((190, 140), [0.8477415, 0.8577124, 0.47829473]),
+    ((150, 110), [0.84745806, 0.88551915, 0.0072725406]),
+    ((300, 60), [0.2672993, 0.40026283, 0.010665997]),
 ];
 
 /// How far a pixel of [`EVERYTHING_AT`] may be from its value on a

@@ -14,9 +14,9 @@ use crate::image_steps::Accepts;
 use crate::studio::MathField;
 use crate::studio_model::InputName;
 use crate::studio_model::{
-    flow_operations, input_steps, layer_name, level_for_zoom, own_step_for_channel, BlendMode,
-    CropRecord, LayerRecord, LayerSource, MaskRecord, MaskShape, Row, SharedMask, StageKind,
-    StepKind, StepRecord,
+    flow_operations, hue_of, input_steps, layer_name, level_for_zoom, own_step_for_channel,
+    BlendMode, ColorRange, CropRecord, LayerRecord, LayerSource, MaskRecord, MaskShape, Row,
+    SharedMask, StageKind, StepKind, StepRecord,
 };
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, SharedString};
 use uuid::Uuid;
@@ -919,7 +919,7 @@ impl Studio {
             MathField::Mask(id),
             "mask-math",
             mask.pixel_math(),
-            Some("This expression sets the mask at each pixel, from 0 to 1, before Reach and Smoothing apply. Enter an input by its name, such as Ha or OIII. ~x means 1 - x, and ^ raises a value to a power. You can use min, max, mean, iif(condition, then, otherwise), rescale(x, low, high) and mtf(midtones, x). To reuse part of an expression, name it on a line of its own, such as m = OIII ^ ~OIII, and then enter the name on a later line. A mask can read up to eight inputs."),
+            Some("This expression sets the mask at each pixel, from 0 to 1, before Reach, Grow and Smoothing apply. Enter an input by its name, such as Ha or OIII. ~x means 1 - x, and ^ raises a value to a power. You can use min, max, mean, iif(condition, then, otherwise), rescale(x, low, high) and mtf(midtones, x). For a mask by color, hue(r, g, b) is a color's place on the color wheel in degrees and saturation(r, g, b) is how far it is from gray; near_hue(h, center, width, feather) and within(x, low, high, feather) are 1 inside a range and fade to 0 past it. To reuse part of an expression, name it on a line of its own, such as m = OIII ^ ~OIII, and then enter the name on a later line. A mask can read up to eight inputs."),
             cx,
         )
     }
@@ -1428,6 +1428,124 @@ impl Studio {
             )
         };
         let smoothing = mask.smoothing;
+        let grow = mask.grow;
+        // The range of color the mask selects, with its controls.
+        let color = mask.color_range().cloned();
+        let starting_color = self.document.starting_color_range();
+        let mut by_color: Vec<AnyElement> = Vec::new();
+        if let Some(range) = &color {
+            let hues = ColorRange::HUES
+                .iter()
+                .enumerate()
+                .map(|(index, (name, hue))| {
+                    let hue = *hue;
+                    Self::act(
+                        *name,
+                        ("mask-hue", index),
+                        range.width < 360.0 && range.hue == hue,
+                        cx,
+                        move |this| this.change_mask_color(|range| range.hue = hue),
+                    )
+                })
+                .collect::<Vec<_>>();
+            by_color.push(Self::field("Hue", wrap().children(hues)).into_any_element());
+            by_color.push(
+                self.labelled_slider(
+                    format!(
+                        "Hue {:.0}° ({})",
+                        range.hue,
+                        ColorRange::hue_name(range.hue).to_lowercase()
+                    ),
+                    SliderId::ColorHue,
+                    range.hue / 360.0,
+                    cx,
+                )
+                .into_any_element(),
+            );
+            by_color.push(
+                self.labelled_slider(
+                    if range.width >= 360.0 {
+                        "Every hue: width 360°".to_string()
+                    } else {
+                        format!("Width {:.0}°", range.width)
+                    },
+                    SliderId::ColorWidth,
+                    (range.width - 1.0) / 359.0,
+                    cx,
+                )
+                .into_any_element(),
+            );
+            by_color.push(
+                self.labelled_slider(
+                    format!("Saturation from {:.2}", range.saturation[0]),
+                    SliderId::ColorSaturationLow,
+                    range.saturation[0],
+                    cx,
+                )
+                .into_any_element(),
+            );
+            by_color.push(
+                self.labelled_slider(
+                    format!("Saturation to {:.2}", range.saturation[1]),
+                    SliderId::ColorSaturationHigh,
+                    range.saturation[1],
+                    cx,
+                )
+                .into_any_element(),
+            );
+            by_color.push(
+                self.labelled_slider(
+                    format!("Brightness from {:.2}", range.brightness[0]),
+                    SliderId::ColorBrightnessLow,
+                    range.brightness[0],
+                    cx,
+                )
+                .into_any_element(),
+            );
+            by_color.push(
+                self.labelled_slider(
+                    format!("Brightness to {:.2}", range.brightness[1]),
+                    SliderId::ColorBrightnessHigh,
+                    range.brightness[1],
+                    cx,
+                )
+                .into_any_element(),
+            );
+            by_color.push(
+                self.labelled_slider(
+                    format!("Soft edge {:.0}%", range.softness * 100.0),
+                    SliderId::ColorSoftness,
+                    range.softness,
+                    cx,
+                )
+                .into_any_element(),
+            );
+            // The input read as each primary of the color.
+            for (place, label) in ["Red from", "Green from", "Blue from"]
+                .into_iter()
+                .enumerate()
+            {
+                let choices = self
+                    .document
+                    .channels()
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, channel)| {
+                        Self::act(
+                            self.document.input_label(&channel),
+                            ("mask-color-input", place * 64 + index),
+                            range.inputs[place] == channel,
+                            cx,
+                            move |this| {
+                                let channel = channel.clone();
+                                this.change_mask_color(|range| range.inputs[place] = channel);
+                            },
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                by_color.push(Self::field(label, wrap().children(choices)).into_any_element());
+            }
+        }
         let removes = self.brush_removes;
         let set_shape = move |this: &mut Self, shape| {
             if let Some(mask) = this.document.mask_mut(id) {
@@ -1497,6 +1615,39 @@ impl Studio {
             .children(Self::help(
                 "Pixel math is the full definition of the mask. Inputs and Shape are a shortcut: if you choose inputs or a shape, PSF Studio replaces the pixel math with the product of those inputs, lifted for faint signal or as stretched. You can choose up to eight inputs; a ninth replaces the input you chose first. The mask reads each input after its own Stretch step, so the mask follows the inputs.",
             ))
+            .when_some(starting_color, |pane, starting| {
+                let on = color.is_some();
+                pane.child(Self::field(
+                    "By color",
+                    Self::act("Select a color", "mask-by-color", on, cx, move |this| {
+                        let result = if on {
+                            // Back to the product of the mask's inputs.
+                            if let Some(mask) = this.document.mask_mut(id) {
+                                // A name a person gave the mask stays.
+                                if mask
+                                    .by_color
+                                    .as_ref()
+                                    .is_some_and(|range| range.name() == mask.name)
+                                {
+                                    mask.name = SharedMask::name_for(&mask.inputs);
+                                }
+                                mask.expression = None;
+                                mask.by_color = None;
+                            }
+                            Ok(())
+                        } else {
+                            this.document.set_mask_color(id, starting.clone())
+                        };
+                        if let Err(problem) = result {
+                            this.say(&problem);
+                        }
+                    }),
+                ))
+                .children(by_color)
+                .children(Self::help(
+                    "Select a color makes the mask white where the picture has one color, and replaces the pixel math above. Choose the color with Hue, and how much of the color wheel around it to include with Width; at 360° the mask includes every hue. Saturation from and to choose how strong the color must be: 0 is gray, 1 is a pure color. Brightness from and to choose how bright a pixel must be. Dark sky has no real color, only noise, so keep Brightness from above the sky: raise it until the sky is black in the mask. Soft edge fades the mask out past all of these limits; at 0% the edges are hard. The color at each pixel is made of three inputs, each after its own Stretch step. It is the color of those inputs, not of the finished picture, so later color steps do not move the mask.",
+                ))
+            })
             // 2. How the computed mask is adjusted.
             .child(Self::heading("2 · Adjust"))
             .child(self.labelled_slider(
@@ -1506,13 +1657,23 @@ impl Studio {
                 cx,
             ))
             .child(self.labelled_slider(
+                if grow < 0.0 {
+                    format!("Shrink by {:.1} px", -grow)
+                } else {
+                    format!("Grow by {grow:.1} px")
+                },
+                SliderId::MaskGrow,
+                grow / (2.0 * SharedMask::MOST_GROW) + 0.5,
+                cx,
+            ))
+            .child(self.labelled_slider(
                 format!("Smoothing {smoothing:.1} px"),
                 SliderId::Smoothing,
                 smoothing / 32.0,
                 cx,
             ))
             .children(Self::help(
-                "Reach below 1 extends the mask into faint signal; above 1 limits it to strong signal. Smoothing blurs the mask so that noise in the inputs does not show as speckle in the layers behind it; at 0 the mask is not blurred.",
+                "Reach below 1 extends the mask into faint signal; above 1 limits it to strong signal. Grow widens the white parts of the mask by a number of pixels, so a mask of stars also covers their halos. Drag left of the middle to shrink the mask instead, which keeps it away from the edges of what it covers. Smoothing then blurs the mask so that noise in the inputs does not show as speckle in the layers behind it; at 0 the mask is not blurred. Grow first, then smooth, for a star mask with soft edges.",
             )))
             // 3. Strokes painted over the computed mask.
             .child(Self::heading(numbered(3, "Touch up by hand")))
@@ -1545,7 +1706,7 @@ impl Studio {
                 ))
             })
             .children(Self::help(
-                "Choose the mask brush in the tool strip and paint on the picture. Adds sets the mask to white under a stroke, so layers behind the mask show there. Removes sets it to black. The strokes apply after Reach and Smoothing.",
+                "Choose the mask brush in the tool strip and paint on the picture. Adds sets the mask to white under a stroke, so layers behind the mask show there. Removes sets it to black. The strokes apply after Reach, Grow and Smoothing.",
             ))
             // 4. Which layers the mask limits.
             .child(Self::heading(numbered(4, "Used by")))
