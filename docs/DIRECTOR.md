@@ -111,7 +111,7 @@ review. Incomplete calibration also requires review when the export policy allow
 those lights. Starfront must enable file collection for the project, and the
 telescope credential must have a Discord owner.
 Raw automation queues new exposures and changed source revisions without hashing
-old frames on every scan. Held and cancelled transfers stay reserved; use
+old frames on every scan. Held and canceled transfers stay reserved; use
 **Review and retry** for exceptions. A new upload request cannot bypass an existing
 review hold on the same images.
 
@@ -158,7 +158,7 @@ and remote rig name, then continue. PSF Guard offers browser sign-in or a pairin
 code according to the server's capabilities.
 For browser sign-in, open its approval page, approve there, then choose
 **Check sign-in**. Registration does not join a project or enable acquisition;
-configure this rig's filters, exposure lengths, binning and colour mode, then
+configure this rig's filters, exposure lengths, binning, and color mode, then
 choose **Finish setup**. You can close the wizard and resume with
 **Continue setup** without enrolling a second agent. Optics come from the rig's
 commissioned setup, not a second telescope profile.
@@ -320,7 +320,7 @@ changes:
   reports it received;
 - frames in reports lose their protection: removing rejects and deleting the
   project in the Library can then remove them;
-- file transfers for it that have not finished are cancelled;
+- file transfers for it that have not finished are canceled;
 - nightly intake stops importing the project. When the project was the only
   one a rig's intake listed, **Pull tonight automatically** turns off.
 
@@ -330,11 +330,11 @@ show a warning for it: the plan's assignments there stay open, though PSF
 Guard no longer counts frames toward them. Register the database again in
 Settings, then activate the plan; activation ends them.
 
-The dialog also names the rigs signed in to the coordinator and those that
+The dialog also lists the rigs signed in to the coordinator and those that
 are not. Click **Leave collaboration**. PSF Guard then declines the plan's
 tasks at the coordinator with each signed-in rig's saved sign-in, so the
-coordinator stops assigning that work to those rigs. The result says
-whether all, some or none of the tasks were declined; for any that were
+coordinator stops assigning that work to those rigs. The result reports
+whether all, some, or none of the tasks were declined; for any that were
 not, leave or decline the project on the coordinator's site too. When the
 dialog closes, the Activation section shows what leaving did.
 
@@ -769,7 +769,7 @@ operator's and nothing is imported again. The meta store's `draft_import`
 table records which project a plan came from and the revisions the import
 saved; plans imported before schema 26 are marked when both drafts are still
 the import's (revision 1, saved together) and nothing activated them. The
-targets are measured in the plane of the mosaic's centre, where N.I.N.A.
+targets are measured in the plane of the mosaic's center, where N.I.N.A.
 lays panels out, so a mosaic far from the equator still reads as its grid.
 
 A project row without a GUID is skipped until it gets one. Target
@@ -1132,9 +1132,9 @@ prefix above). Listing returns an array of `client_id`, `catalog_id`, `rig_id`,
 `profile_id`, `client_name`, `created_at_ms` records; revocation returns
 `{"revoked":true}` or `false` if absent. The limit is 256 clients per rig; revoke
 unused records before issuing more. Every authenticated request rechecks the
-credential and current catalog-rig binding. Invalid credentials, profile or route
-scope return 401; disabled management returns 403, and a write that waited its
-full turn for the metadata store answers 503.
+credential and current catalog-rig binding. Invalid credentials, profile, or route scope return HTTP 401; disabled
+management returns HTTP 403, and a write that timed out waiting for the
+metadata store returns HTTP 503.
 
 Metadata schema 11 stores only SHA-256 hashes of random 256-bit secrets in separate
 Director tables. Code consumption and client creation commit together. A failed
@@ -1373,7 +1373,7 @@ of the set for a wide view in a fraction of a second (decoded tiles stay in
 memory between renders, and a wide view takes the small versions of each
 tile). Over it sit constellation figures and names once the view is wide
 enough, and an equatorial grid whose spacing follows the zoom, with
-declination labelled down the left edge and right ascension along the top;
+declination labeled down the left edge and right ascension along the top;
 drawn stars and the Milky Way band stand in only until a picture is up.
 Marks show what is in the field. When the server holds the Seiza object
 catalog (the same one the astrometry uses, see `astrometry.objects` in the
@@ -1431,9 +1431,9 @@ mosaic grid are drawn in the browser with the same tangent-plane geometry the
 server applies when it activates, so they follow the pointer at once; a
 fixture shared between the core's tests and the browser's keeps the two in
 step. Chips on the sky switch the layer:
-the DSS2 colour plates N.I.N.A. starts from, and the narrowband surveys
+the DSS2 color plates N.I.N.A. starts from, and the narrowband surveys
 (Finkbeiner H-alpha and the Northern Sky Narrowband Survey's H-alpha, O III,
-SHO and colour layers); the **Survey** list under View holds every layer.
+SHO, and color layers); the **Survey** list under View contains every layer.
 The layer is how the sky is shown, not part of the framing: picking one is
 never an unsaved change, and this browser keeps it for every plan.
 On a narrow stage, such as a phone's, the chips fold behind one chip that
@@ -1445,10 +1445,10 @@ panel size. Drag the rectangle to move the target, drag its handle
 to turn it, and drag the sky to look around; scroll to zoom. The camera angle
 also takes a number, quarter turns, or the rig's fixed camera angle.
 **Mosaic panels** lays out the shared framing's panels (see
-[Mosaic panels](#mosaic-panels)); every panel is drawn and labelled.
+[Mosaic panels](#mosaic-panels)); every panel is drawn and labeled.
 Coordinates show five decimals of a degree and angles two;
 the draft keeps every digit. **Rigs** has one card per rig, this plan's rigs
-first. Each card shows a swatch in the colour of the rig's outline on the
+first. Each card shows a swatch in the color of the rig's outline on the
 sky, its field and pixel scale, and its part: **Sets panel size**, **Shared
 framing** or **Separate framing** with its grid and angle. On the planning
 page, each rig has an **On** switch: rigs that shoot the plan are listed under
@@ -1468,13 +1468,13 @@ when the rig's field has changed since it was picked. When the rig that
 sets the size is turned off, here or elsewhere, the first rig that is on,
 knows its optics and shoots the shared framing takes over, one with the same
 field first; with none, or when it would give a mosaic of more than one panel
-another size, the size stays and the line says its rig is off. **Outline** draws its field on the sky, labelled
+another size, the size stays and the line notes that its rig is off. **Outline** draws its field on the sky, labeled
 in small text. A locked shot panel is drawn where and how its frames were taken, whatever rig frames the plan.
 So on a plan page, while the shared framing has one, every rig that is on and did not shoot it is outlined
 without being ticked by hand: at the shot center and angle, where activation keeps the target. Unticking its
 **Outline** box hides it until you leave the page; nothing is saved. **Frame separately** gives it panels, a camera angle and a panel size of its own, edited
 in its card: while the card's editor is open, **Mosaic panels** and the sky work on its
-panels with the same tools as the shared framing's, in the rig's colour, and the shared
+panels with the same tools as the shared framing's, in the rig's color, and the shared
 framing stays in sight, plain. A separate framing follows the shared center until it is dragged,
 typed or moved to the view center; **Shared center** puts it back in step.
 **Use shared** drops it. The separate framing of a rig that is off, or no
@@ -1537,11 +1537,11 @@ instead** offers to start again.
   lattice. New panels go in at the minimum overlap or the overlap set beside
   the pad, against a shot panel's real edges.
 - **Choose a panel** by clicking it on the sky or in the list. A + on each
-  side and corner adds a panel there, and its overlaps with its neighbours
+  side and corner adds a panel there, and its overlaps with its neighbors
   are shaded with their share. The panel editor gives its camera angle here.
 - **Turn a panel** on its own by dragging the handle past its top edge,
   with `[` and `]`, or by typing a **Turn**; **Framing angle** puts it back.
-  A turn settles on the framing's angle, a neighbour's, or a shot panel's
+  A turn settles on the framing's angle, a neighbor's, or a shot panel's
   within 2°. A turn that leaves the overlap short springs back like a drop;
   Alt, or **Turn anyway** in the note, turns it anyway. Planning always sets each panel's angle, whatever turns
   the rig's camera: a rotator, a camera turned by hand, or a fixed one. How
@@ -1555,9 +1555,9 @@ instead** offers to start again.
   the panel there. Turn **Snap** off beside the drag modes to drag and turn
   freely: the panel stays where you drop it, and the mosaic lists any overlap
   problems. Such a panel is dashed in the
-  warning colour and listed under the panels. A locked panel does not move;
-  dragging it looks around. One finger or pen drags at a time; a cancelled
-  touch, Escape or a lost release puts the panel back. On a phone or a small
+  warning color and listed under the panels. A locked panel does not move;
+  dragging it looks around. One finger or pen drags at a time; a canceled
+  touch, Escape, or a lost release puts the panel back. On a phone or a small
   stage the handles are drawn larger and take a press within a fingertip.
 - **Keys**, with a panel chosen and the sky focused: arrows nudge it 1% of a
   panel (Shift, 10%), `[` and `]` turn it a degree (Shift, 10°), L locks or
@@ -1592,15 +1592,15 @@ target an activation wrote, or, for a rig no activation reached, a target of
 its linked Target Scheduler project: a plan taken in from Target Scheduler
 that already matches it is never activated and still shows its stacks. For
 each panel the view finds the stacks the Sky page and the stack preview jobs
-publish for that target, one per colour composition and one per filter, and
+publish for that target, one per color composition and one per filter, and
 lays the chosen one on the sky where its plate solve puts it: the stack's
-reference frame solve carried through the stack's orientation, so a colour
+reference frame solve carried through the stack's orientation, so a color
 or mono stack lands on its true position, not where the plan hoped.
 
 The **Finished stacks** button among the sky layers, or the **Stacks** box
 under the sky, turns the layer on and off; the setting is kept in this
 browser. **Stack shown** picks which stack: **Best per panel** takes a
-current colour stack first, then the mono stack with the most integration;
+current color stack first, then the mono stack with the most integration;
 a composition or a filter shows that stack on every panel that has one, and
 is kept for the plan in this browser. The list under the picker gives every
 panel with its rig, frames accepted against desired, and why its stack is
@@ -1626,7 +1626,7 @@ and the single panels. The choice sets `mosaic=1` next to `db` and
   Each panel's first group carries its heading (`r1c2 · M31 Panel 2`), and
   the grouping mode still splits frames within each panel. Arrow keys,
   Space and Shift selection run across panels as across any groups.
-- **Sequence** lists every panel's frames in capture order, each card labelled
+- **Sequence** lists every panel's frames in capture order, each card labeled
   with its panel, with a filter choice and a button that opens each panel's
   own sequence. Quality scores stay per panel.
 - **Stacks** shows each panel's latest stack in the mosaic's grid, and a sky
@@ -1670,14 +1670,14 @@ whether a target, or the sky around it, is within reach. The overlay is
 on until you switch it off.
 
 - Sky in view on every night counted shows as it is. Sky in view on fewer
-  nights is covered with grey, more heavily the fewer the nights. Sky
+  nights is covered with gray, more heavily the fewer the nights. Sky
   never in view is covered whole and hatched with diagonal stripes. The
-  survey picture, the stars and the names stay visible under the cover,
+  survey picture, the stars, and the names stay visible under the cover,
   dimmed.
 - A solid line marks the edge of the sky in view every night, and a
   dashed line the edge of the sky in view on at least one night. Short
   marks on each line point into the sky in view, so the lines can be read
-  without the cover or its colour.
+  without the cover or its color.
 - **Year** is different, because over a year only the sky round the pole
   is in view every night. In **Year** the clear sky is the sky in view on
   at least 7 nights of the year, in total and not in a row: the sky the
@@ -1868,7 +1868,7 @@ as framing. Feasibility by night and activation into rig databases follow.
 Filter names map to bandpasses in the shared core: `L`, `Lum` and `Clear` are
 `luminance`; `Ha`, `H-alpha` and `Ha 3nm` are `h_alpha`; `OIII` and `O3` are
 `oiii`; a name the core does not know becomes its own bandpass rather than
-being folded into a neighbour. Default exposures also come from the core:
+being folded into a neighbor. Default exposures also come from the core:
 120 s broadband and 300 s narrowband at f/5 under Bortle 4 to 5 skies, longer
 for slower optics and darker skies, shorter under bright skies, rounded to a
 common length. Typed models: [bandpass](../crates/director-core/src/bandpass.rs)
@@ -1925,7 +1925,7 @@ A plan named for a comet is a comet plan:
   keeps the nucleus within a pixel. A rig needs its optics in Rig setup for
   this check.
 
-Positions are as seen from Earth's centre. From a site, a comet half an
+Positions are as seen from Earth's center. From a site, a comet half an
 astronomical unit away sits up to about 18 arcseconds off, which slew and
 center corrects. A target that is not named for a comet can still be marked
 as one on the Stacks page for stacking; activation does not treat it as a
@@ -2156,10 +2156,10 @@ afterwards (row, target, template, filter, gain, offset, exposure, desired
 and acquired frames, the objectives it serves, and whether it is turned on).
 
 What a preview turns off is never folded away: the **Turns off** block is
-open and in the warning colour, with "To keep one, take Target Scheduler's
+open and in the warning color, with "To keep one, take Target Scheduler's
 values or add it to the plan." The rig's line counts it ("Turns off 1 plan",
 "Turns on 1 plan"), and when turning plans off is all an activation would
-do there, the bar says so: "Needs activating: turns off 1 plan in
+do there, the banner notes this: "Needs activating: turns off 1 plan in
 ultracat131".
 
 A plan an earlier activation made that nothing plans now is turned off
@@ -2499,8 +2499,8 @@ timings, not individual central receipts. The Sky
 places a rig from `pointing`, `{ "ra_degrees": …, "dec_degrees": … }` in
 ICRS (J2000) degrees with right ascension 0–360, when the plugin sends it:
 the mount's position now, whatever it is doing. Without it the Sky uses the
-centre of the Target Scheduler target in the report, looked up by name
-among that rig's own plan targets, and draws that place dotted and labelled
+center of the Target Scheduler target in the report, looked up by name
+among that rig's own plan targets, and draws that place dotted and labeled
 "at target", since it is a guess from the plan rather than a report. A rig
 with neither is listed beside the map but not drawn. The phases `exposing`,
 `imaging` and `capturing` count as exposing. The rest of the payload is
@@ -2621,7 +2621,7 @@ Each cell is one rig's night, from dusk to dawn:
 - the night's mark: ✕ not available, ◐ limited, ✓ marked clear;
 - a pin on a Director rig's night that has overrides;
 - the Moon, lit percentage;
-- a dot for each plan the rig would shoot that night, in that plan's colour;
+- a dot for each plan the rig would shoot that night, in that plan's color;
 - the hours it would shoot, or **all done** once every plan has its frames.
 
 The grid groups rigs whose sites lie within a degree of each other in
@@ -3066,7 +3066,7 @@ in place and under the same revisions. Typed models:
 
 N.I.N.A. publishes its framing assistant's whole-sky caches for download:
 the DSS plates (3.3 GB), and the Northern Sky Narrowband Survey in SHO
-colour with stars (1.4 GB) and starless (0.5 GB). Each is a folder of 5°
+color with stars (1.4 GB) and starless (0.5 GB). Each is a folder of 5°
 tiles with a `CacheInfo.xml` index, the same format N.I.N.A. keeps under
 `%LOCALAPPDATA%\NINA\FramingAssistantCache`. PSF Guard reads such folders
 from its offline sky maps folder and offers each as a survey layer, called
@@ -3077,7 +3077,7 @@ in) and cached like a fetched cutout. Nothing leaves the machine.
 ### Install a map
 
 Open **Settings › Storage & backups › Offline sky maps**. The page lists
-the three sets with their download size and licence, and shows which are
+the three sets with their download size and license, and shows which are
 installed.
 
 1. Click **Install** beside a set. PSF Guard downloads it from
@@ -3129,13 +3129,13 @@ psf-guard sky-maps list
 It also takes a zip URL, which has no recorded size or hash to check
 against. A folder copied from a rig's own framing cache works as well: put
 it in the offline sky maps folder. A running server offers a new folder
-within half a minute. The maps carry their own licences (the NSNS sets are
+within half a minute. The maps carry their own licenses (the NSNS sets are
 CC BY-NC-SA); the attribution line under the framing view shows it.
 
 ### How Framing uses a map
 
 An offline map is preferred wherever it can stand in for an online survey:
-the DSS set for the DSS2 colour plates and the SHO set with stars for the
+the DSS set for the DSS2 color plates and the SHO set with stars for the
 online NSNS SHO layer (`stands_in_for` on the survey listing gives the
 pair). A plan whose framing was saved on the online layer opens on the
 offline map; the online layer stays a click away on its chip, and a layer

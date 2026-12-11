@@ -23,7 +23,7 @@ export default function CalibratedCopiesControls({ dbId, canManage }: { dbId: st
   ].filter(Boolean);
   return (
     <div className="quality-backfill-option">
-      <label title="A calibrated or registered copy of a light is recorded with that light instead of being catalogued as a second frame. A calibrated copy with no raw frame becomes the light until the raw arrives.">
+      <label title="A calibrated or registered copy of a light is recorded with that light instead of being cataloged as a second frame. A calibrated copy with no raw frame becomes the light until the raw arrives.">
         <input
           type="checkbox"
           checked={data.pair}

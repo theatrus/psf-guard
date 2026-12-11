@@ -513,9 +513,8 @@ you come first, then running work, then queued builds, then waiting work.
 Each build shows its target and channel and how far it has got. The build
 line is one line for both headings, since an automatic refresh's build can
 wait ahead of yours, so a waiting build says its place in the whole line
-and how many are ahead of it, as `queued · 4 · 3 ahead`. Waiting automatic
-work is drawn muted, since it is normal; only a row that needs you, such as
-a transfer to review, takes the warning colour.
+and how many are ahead of it, as `queued · 4 · 3 ahead`. Waiting automatic work is drawn muted, since it is normal; only a row that
+needs attention, such as a transfer to review, uses the warning color.
 Catalog refreshes,
 quality scans and WBPP runs share the same chip. Click what a row works on to
 go there: a build or WBPP run opens its target's stacks, a quality scan the
@@ -528,7 +527,7 @@ the bar keeps moving through the final pass instead of sitting at 100%. While
 that pass runs the build's line reads, for example, `Rejecting transients ·
 pass 2/2 · frame 4/14`. The final pass keeps each frame it reads in a scratch
 file below the stack folder, `stack-scratch`, four bytes per sample per frame
-(twelve per pixel in colour), until it ends. When its disk lacks the room, or
+(twelve per pixel in color), until it ends. When its disk lacks the room, or
 a scratch file cannot be written, the pass reads every frame on each of three
 passes instead, and the progress line counts three passes.
 
@@ -1009,7 +1008,7 @@ the mode of the project that remains.
 A target with a broadband set and a dual-band set has red, green, blue,
 H-alpha and OIII channel stacks. Color builds treat them as a mono setup's:
 narrowband with RGB stars, and continuum subtraction, become available.
-Each channel is labelled with the filter it came from, such as
+Each channel is labeled with the filter it came from, such as
 `Ha (from L-eXtreme)`.
 
 The split runs as the last step of each build of the stack, and as a job
@@ -1249,7 +1248,7 @@ the ratio and flatter the early frames. Each depth keeps the signal it
 measured, which is worth seeing when it drifts: that is normalization moving,
 not the sky.
 
-Everything past the curve is prediction, and is labelled as such. For equal,
+Everything past the curve is prediction, and is labeled as such. For equal,
 known exposures, the fitted exponent, how far short of the ideal the run falls,
 where the returns flattened, and how many more frames a further five or ten
 percent would take all come from a least-squares fit through the deeper part of
@@ -1936,7 +1935,7 @@ To measure the stack, turn on **Value** or **RA/Dec** under the zoom buttons,
 or press **M** or **R**, then point at the stack. A box beside the pointer
 shows the pixel's position and its linear value in the FITS on screen: the
 processed image after deconvolution or RC-Astro, and one value for each
-channel of a colour stack. RA/Dec comes from the stack's own solve once there
+channel of a color stack. RA/Dec comes from the stack's own solve once there
 is one, and until then from the plate solution of its reference frame, or of
 any integrated frame, carried onto the stack's grid. When neither the stack
 nor any integrated frame is solved, RA/Dec is disabled. The image viewer uses
@@ -2398,12 +2397,12 @@ point from 6 robust sigmas below the median at 0 to 1.5 at 1. **Contrast
 recovery** (0–1) keeps more local contrast on bright structure, which the
 global curve would otherwise flatten; **Scale (px)** sets the size, in stack
 pixels, that separates structure from detail. **Dynamic range compression**
-(0–1) lowers star cores without dimming broad nebulosity. Colour follows
-luminance, so the stage shows no **Color** choice and keeps the stack's colour
-balance: calibrate colour first, or a cast stays in the result. On colour
-stages, **Saturation** lifts colour without changing hue or brightness;
-**Saturation boost** favours weakly coloured pixels, and **Lightness mask**
-keeps dark background noise from gaining colour.
+(0–1) lowers star cores without dimming broad nebulosity. Color follows
+luminance, so the stage shows no **Color** choice and keeps the stack's color
+balance: calibrate color first, or a cast stays in the result. On color
+stages, **Saturation** boosts color without changing hue or brightness;
+**Saturation boost** favors weakly colored pixels, and **Lightness mask**
+keeps dark background noise from gaining color.
 
 **Layered, HDR** is the layered stretch with a compression of bright cores
 in place of **Dynamic range compression**. **Background** (0.15 to start)
@@ -2418,7 +2417,7 @@ from, σ** (100 to start) is how far above the sky the compression starts,
 in robust sigmas of the sky's noise. **Core size, px** (12 to start) is the
 size of the structure that is compressed: about a third of the bright
 object's radius. **Sky floor** (0–0.5) is the stretched level drawn as
-black; 0 keeps every level. Colour follows luminance, as for Layered, so
+black; 0 keeps every level. Color follows luminance, as for Layered, so
 the stage shows no **Color** choice.
 
 PSF Guard's previews and color builds are SDR pictures. PSF Studio draws
@@ -2671,7 +2670,7 @@ the view, sets how wide the stack and color cards are, from 300 to
 1600&nbsp;px. Until you choose one, the cards fill the row: one to a row, or
 two on a screen wider than about 2000&nbsp;px. A size you choose stays in this
 browser and in the address; **Fit** goes back to filling the row. As many
-cards fit to a row as the window allows, the rows sit centred, and a card
+cards fit to a row as the window allows, the rows sit centered, and a card
 never grows past the window. Below 980&nbsp;px wide the cards take one
 full-width column whatever the size. A
 collapsed panel
@@ -2994,7 +2993,7 @@ stars and objects smaller than about half of **Scale** out of the model.
 | Setting | Range | Default | What it changes |
 |---|---|---|---|
 | Scale (fraction of frame) | 0.0157 to 0.5 (1/64 to 1/2 of the stack's longer side) | 0.125 | The smallest structure the model follows. A smaller value follows more local gradients and removes more of an extended object. |
-| Smoothness | 0 to 1 | 0.5 | How much each scale is evened across its neighbours. |
+| Smoothness | 0 to 1 | 0.5 | How much each scale is evened across its neighbors. |
 | Object protection | 0 to 1 | 1 | How far a region the size of Scale is held to its surroundings, so the model passes under an object that size. Lower it if a real gradient that size is left in. |
 
 The sample settings (Samples per axis, Sample radius, Search steps, Noise
@@ -3202,14 +3201,14 @@ each star's colors:
   one-shot-color camera images through. A color camera PSF Guard does not
   know is fitted without curves.
 
-Chroma publishes measured curves, for its 3, 5 and 8 nm narrowband filters
-too. Antlia, Astronomik and Baader publish charts, which Seiza digitized;
-their narrowband filters are modelled from the stated centre and width. Sony publishes its sensor curves only as
-graphs. Checked against Siril's SPCC database, the Antlia, IMX585 and IMX571
-curves agree within about 1 % in the gains they give. Astronomik's and
-Baader's current charts differ from the older curves Siril holds by 4 to 6 nm
-at some edges, which moves the gains by 7 to 12 %; the charts match the
-makers' stated passbands. The color sensors' curves are digitized from
+Chroma publishes measured curves, for its 3, 5, and 8 nm narrowband filters
+too. Antlia, Astronomik, and Baader publish charts, which Seiza digitized;
+their narrowband filters are modeled from the stated center and width. Sony
+publishes its sensor curves only as graphs. Checked against Siril's SPCC
+database, the Antlia, IMX585, and IMX571 curves agree within about 1% in the
+resulting gains. Astronomik's and Baader's current charts differ from the older
+curves in Siril by 4 to 6 nm at some edges, which shifts gains by 7 to 12%;
+the charts match the makers' stated passbands. The color sensors' curves are digitized from
 Player One's charts; the IMX571, IMX455, IMX533 and IMX294 curves predict
 star colors within 6 mmag of Siril's scans. Player One's current IMX585
 chart differs from the older one Siril scanned by up to 27 mmag.
@@ -3252,8 +3251,8 @@ filter set before then is not reused: PSF Guard composes it again.
 
 #### Star spectra
 
-A star is modelled as the black body whose BP−RP through Gaia's own
-passbands is the star's: it has the star's measured slope across the
+A star is modeled as the black body whose BP−RP through Gaia's own
+passbands matches the star's: it has the star's measured slope across the
 filters. On a field of 530 stars through Chroma RGB and an IMX571, this
 cuts the scatter of the stars about the fit by more than a third (red 0.039
 to 0.024 magnitudes, blue 0.034 to 0.022), compared with the black body at

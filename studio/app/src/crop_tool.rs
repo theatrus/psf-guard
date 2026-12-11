@@ -127,7 +127,7 @@ impl Overlay {
             Overlay::Diagonals => "Diagonals",
             Overlay::GoldenRatio => "Golden ratio",
             Overlay::GoldenSpiral => "Golden spiral",
-            Overlay::CentreCross => "Centre cross",
+            Overlay::CentreCross => "Center cross",
         }
     }
 
@@ -160,7 +160,7 @@ impl Overlay {
             Overlay::Diagonals => "Diagonals and 45° corner lines",
             Overlay::GoldenRatio => "Lines at 0.382 and 0.618",
             Overlay::GoldenSpiral => "A spiral fitted to the frame",
-            Overlay::CentreCross => "Lines through the frame's centre",
+            Overlay::CentreCross => "Lines through the frame's center",
         }
     }
 }
@@ -686,7 +686,7 @@ impl Studio {
                 ));
             }
             CropEnd::Unchanged if !commit && changed => {
-                self.say("The crop was cancelled. The picture keeps the crop it had.");
+                self.say("The crop was canceled. The picture keeps its previous crop.");
             }
             CropEnd::Unchanged => {}
         }
@@ -1829,7 +1829,7 @@ mod tests {
                 "Diagonals",
                 "Golden ratio",
                 "Golden spiral",
-                "Centre cross"
+                "Center cross"
             ]
         );
         for overlay in OVERLAYS {

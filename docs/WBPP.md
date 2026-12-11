@@ -26,8 +26,9 @@ before WBPP builds its pipeline. The settings PSF Guard offers:
 | Autocrop | WBPP's default (on), On, Off | Crop the masters to the area every frame covers. |
 | Light rejection | WBPP's default (automatic), or an algorithm | The pixel rejection for the light integration. |
 
-Pick them in the export dialog when the layout is WBPP, and in the run
-dialog. **Settings → Exports & integrations → Export defaults** holds the defaults both start from.
+Choose them in the export dialog when the layout is WBPP, and in the run
+dialog. **Settings → Exports & integrations → Export defaults** stores the
+defaults for both.
 A headless run starts from WBPP's own defaults, not from what its dialog
 last saved, so the settings above are the whole story.
 
@@ -62,10 +63,9 @@ would. Lights of one night that take different flats get a session each,
 `SESSION_<night>-<digest>`, so WBPP builds each its own master. A light a
 stack would give flats corrected across a change gets the flats as shot,
 in a `SESSION_<night>-across-<key>` folder of its own, because WBPP cannot
-apply the correction. The runner names each change in force, and the
-runner, the export summary, the run dialog and a `FLATS-ACROSS-A-CHANGE.txt`
-beside a downloaded export list those lights and any light whose flats
-may not match.
+apply the correction. The runner lists each active change, and the runner, the export summary, the
+run dialog, and a `FLATS-ACROSS-A-CHANGE.txt` file beside a downloaded export
+list those lights and any light whose flats may not match.
 
 ## Export a WBPP tree and run it yourself
 
@@ -100,11 +100,11 @@ grant; without the grant a run may use a folder inside the runs folder only, and
 
 1. Tell PSF Guard where PixInsight is, once, under **Settings → Exports & integrations → PixInsight**. Leave the path empty to look in the standard places
    (`/opt/PixInsight`, `~/PixInsight`, the macOS application folder, or
-   Program Files). The panel says what it found, which WBPP version, and
-   whether the server has a display: a Linux server without one needs
-   `xvfb-run` (the `xvfb` package), and the panel says so. PixInsight's
-   licence must already be activated for the account the server runs as;
-   activation itself needs the real GUI once.
+   Program Files). The panel shows what it found, the WBPP version, and
+   whether the server has a display. A Linux server without a display needs
+   `xvfb-run` (the `xvfb` package), and the panel notes when it is missing.
+   PixInsight's license must already be activated for the account the server
+   runs as; activation itself needs the real GUI once.
 2. Open **Stack in WBPP** on a project. Choose whether ungraded lights
    count (rejects never do), the settings above, and any extra parameters.
 3. **Start stacking.** PSF Guard plans the frames as an export would,
@@ -154,11 +154,11 @@ output. Files remain in the run folder until the WBPP storage policy removes
 them; PixInsight can open retained files directly. A run that wrote no master
 is reported as failed, with the last error WBPP logged.
 
-The Library shows every database's run under way, just finished, or in
-line, in whichever browser or tab you open it from: one row per job above
-the metrics, coloured by state, and the project's own **Stack in WBPP**
-action reads *Stacking in WBPP…*, *Queued for WBPP*, *WBPP masters ready*
-or *WBPP failed* until the next run. Either reopens the dialog. **×** on a
+The Library shows every database's run under way, just finished, or queued, in
+whichever browser or tab you open it from: one row per job above the metrics,
+colored by state, and the project's **Stack in WBPP** action shows *Stacking in
+WBPP…*, *Queued for WBPP*, *WBPP masters ready*, or *WBPP failed* until the
+next run. Either reopens the dialog. **×** on a
 finished run's row clears it from view everywhere; the run folder and its
 files remain subject to the storage policy. The run's state lives in the server
 process, so a server restart forgets a finished run's progress and results too.
@@ -245,8 +245,8 @@ integrates the targets together.
 - **Frames not found.** The run reads each frame from its full path on the
   server. A catalog row whose file is not below the database's image
   folders is left out and counted in the dialog.
-- **Fewer calibration frames than the library holds.** Frames the
-  calibration library keeps out, graded poor or kept out by hand, stay out
+- **Fewer calibration frames than the library contains.** Frames the
+  calibration library keeps out, graded poor or excluded manually, stay out
   of the run, and the dialog counts them. See
   [frame grades](CALIBRATION_LIBRARY.md#frame-grades).
 - **WBPP wrote no master.** Read WBPP's log from the dialog; the usual

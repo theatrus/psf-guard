@@ -52,12 +52,12 @@ also offers its own worker controls under **Workers**.
   Runtime and each Seiza model when you click **Download**, and stores the
   path of an ONNX Runtime you installed. See [Seiza's noise
   model](STACKING_PREVIEWS.md#seizas-noise-model) and [Seiza's sharpen
-  model](STACKING_PREVIEWS.md#seizas-sharpen-model). **Check license** asks
-  RC-Astro for this server's account and license state; see [Check a
-  worker's RC-Astro license](REMOTE_WORKERS.md#check-a-workers-rc-astro-license).
-- **Where work runs** under **Performance → Workers** now reads
-  **Processing steps** where it read **RC-Astro tools**. It keeps your
-  choice, and covers every provider.
+  model](STACKING_PREVIEWS.md#seizas-sharpen-model). **Check license** verifies this server's account and license status with
+RC-Astro; see [Check a
+worker's RC-Astro license](REMOTE_WORKERS.md#check-a-workers-rc-astro-license).
+- **Where work runs** under **Performance → Workers** is now labeled
+  **Processing steps** instead of **RC-Astro tools**. It keeps your
+  choice and covers every provider.
 
 ## Open a database
 
@@ -107,7 +107,7 @@ control. The selected page includes the database name.
     filter named `H-alpha`.
 - **Database & files** contains database paths, image folders and maintenance.
   Click **Edit database** to change the name and paths. **PSF Studio
-  files**, in the same form, shows the folder that holds this database's
+  files**, in the same form, shows the folder that stores this database's
   PSF Studio pictures and exports, and moves them to another folder; see
   [Where the server keeps PSF Studio files](STACKING_PREVIEWS.md#where-the-server-keeps-psf-studio-files).
 - **Import** contains editable scan rules, automatic-import settings and

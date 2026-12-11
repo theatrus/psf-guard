@@ -245,7 +245,7 @@ the next one is drawn.
 ### Pictures
 
 Each kind is drawn to show what can go wrong with it. A flat is divided by
-its own median, per CFA site on a colour sensor, and shown as a window
+its own median, per CFA site on a color sensor, and shown as a window
 around that level: **Wide** ±50%, **Normal** ±15%, **Tight** ±3%. Bias,
 darks and dark-flats are shown as a window around their median of ±30, ±6
 or ±2 noise sigmas, so banding shows as stripes and hot pixels as white
@@ -679,15 +679,15 @@ set of tracked sky flats is not mistaken for a drying window. A frame that depar
 response at a fifth of those pixels (never fewer than sixteen, never more
 than one in two hundred thousand of the sensor) was not looking at the same
 window. A dust shadow or a dead cluster is a feature too, but one every
-frame shows the same way, and it stays. On a colour camera the smooth
+frame shows the same way, and it stays. On a color camera the smooth
 response is judged per CFA phase.
 
 - When the frames that disagree are a minority, the master rebuilds from the
-  rest and the stack card says how many were left out.
+  rest and the stack card shows how many were left out.
 - When the set as a whole disagrees with itself, the next-nearest flat set
   takes its place and the card shows both.
-- When there is no other set, the master serves and the card says the set
-  was unstable and needs retaking.
+- When there is no other set, the master serves and the card warns that the
+  set was unstable and needs retaking.
 
 The check runs once per build, before the master is published, so nothing
 else can pick up a master that is about to be set aside. The master's record
@@ -796,20 +796,20 @@ as a starting point:
    at 101.3°, 102.2° and 104.0° are one cluster; flats at 82° and 104° are
    two. A wider match tolerance lets a light reach further for flats; it
    does not make two angles one.
-2. Each session is compared with its neighbours in time in every other
+2. Each session is compared with its neighbors in time in every other
    cluster of its filter, as well as within its own.
 3. Two clusters join into one **response family** when some pair of their
-   sessions shot within one flat session window, or neighbours in time,
+   sessions shot within one flat session window, or neighbors in time,
    measure alike, and no pair shot within one window measures apart.
    Clusters never measured alike stay apart.
-4. Flats that record no angle join the family one of whose neighbours in
+4. Flats that record no angle join the family one of whose neighbors in
    time they measure alike with, when exactly one does and every other
    was measured and is unlike. Alike with none, or with several, they keep
    to themselves at no angle.
 
 A family's **measured angle range** is the recorded angles of its
 clusters: `100.1–104.4°`, or `72.6° & 82.2°` for two angles whose flats
-measure alike. Frames names each family by it.
+measure alike. Frames labels each family by it.
 
 ### Groups and changes
 
@@ -1018,12 +1018,12 @@ Flat):
 
 - Each flat session in the list carries its group, such as **Group 3 ·
   09-07 → 09-16, 4 nights**, numbered from the oldest within its filter
-  and angle, with a coloured band down its row's edge. Neighbouring
-  groups take neighbouring colours. A session too small to measure, or
-  not measured yet, says so.
+  and angle, with a colored band down its row's edge. Neighboring
+  groups use distinct neighboring colors. A session too small to measure, or
+  not measured yet, shows that status.
 - A **split** between two groups of one filter and angle is a line in the
-  list above the newest session of the older group. It names the filter
-  and angle and says why, with the values and the limits: *the light
+  list above the newest session of the older group. It identifies the filter
+  and angle and explains why, with the values and the limits: *the light
   pattern changed by 2.6% (limit 2%)*.
 - A **change** on the camera side reaches every filter and angle of the
   rig, so it shows once, as one row above the newest flat shot before it:
@@ -1034,7 +1034,7 @@ Flat):
 - **Compare**, on a split or a change, opens the ratio of the two
   sessions above the session view: later ÷ earlier, at ±3%, ±1% or
   ±0.5%, with new shadows and departed ones circled. Stars draw at
-  neutral grey. **Compare** again, or **Close**, closes it.
+  neutral gray. **Compare** again, or **Close**, closes it.
 - Above the list, a line for each rig in view gives its limits and how
   much its flats depend on the rotator angle, counts the sessions not
   measured, shows `Measuring flats · 12 of 40 sessions` while the job
@@ -1064,7 +1064,7 @@ The Groups list holds one entry per group, by rig and by family (one
 filter at one angle, named from the measured sessions: **G · 3.2°**, with
 the night it begins when two families share that name). Groups run newest
 first, so the list reads as a timeline, and the split between two
-neighbours sits between them with its reason: **Change · new dust 1.6%**,
+neighbors sits between them with its reason: **Change · new dust 1.6%**,
 **Split · pattern 2.6%**. Each entry is marked:
 
 - **Current**: the family's newest group, the one a light shot now takes.
@@ -1082,8 +1082,8 @@ Choosing a group shows it in the main column the way a session is shown:
 its name, then its flats in the same image browser, the strip of small
 pictures with the chosen one large beside its numbers. The strip holds
 every flat of the group's nights, oldest first, and marks where each
-night begins with its date and how many flats it holds, in the group's
-colour. ← and → step from flat to flat across the nights while ↑ and ↓
+night begins with its date and how many flats it contains, in the group's
+color. ← and → step from flat to flat across the nights while ↑ and ↓
 keep moving between groups; the chosen flat lives in the address as
 `calFrame`, beside `calGroup`. Choosing another group starts at its
 first flat, and a group none of whose flats the filters keep shows no
@@ -1153,7 +1153,7 @@ lights outside the group. If the group no longer exists, the grid shows
 fails, the grid explains the error and retries with longer waits between attempts.
 
 With a project selected, Groups lists the groups that contain the project's
-sessions and their neighbours on either side. Neighbours appear dimmed with
+sessions and their neighbors on either side. Neighbors appear dimmed with
 **Neighbour** labels, so you can compare flats across a group boundary. A
 group used only to measure a correction map, whose flats none of the project's
 lights use, appears dimmed with **Correction map** once every light in the

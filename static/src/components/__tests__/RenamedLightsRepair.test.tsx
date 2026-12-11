@@ -50,7 +50,7 @@ describe('renamed light repair', () => {
     expect(merge).toHaveBeenCalledTimes(1);
   });
 
-  it('says when the first light was catalogued more than once', async () => {
+  it('reports when the first light was cataloged more than once', async () => {
     const copied = {
       kept: light(71, '/capture/Tree_LIGHT_SII_Session_2026-10-27_0071.fits'),
       twin: light(813, '/capture/Tree_LIGHT_SII_Session_2026-10-27B_0071.fits'),
@@ -60,8 +60,8 @@ describe('renamed light repair', () => {
     };
     mount(true, { pairs: [copied], held: [] });
     const note = await screen.findByRole('note', { name: 'Renamed lights in Veil' });
-    expect(note).toHaveTextContent('Tree_LIGHT_SII_Session_2026-10-27_0071.fits (catalogued 2 times) → Tree_LIGHT_SII_Session_2026-10-27B_0071.fits');
-    expect(note).toHaveTextContent("When a light is catalogued more than once, one copy stays, Target Scheduler's if there is one, and the others are removed.");
+    expect(note).toHaveTextContent('Tree_LIGHT_SII_Session_2026-10-27_0071.fits (cataloged 2 times) → Tree_LIGHT_SII_Session_2026-10-27B_0071.fits');
+    expect(note).toHaveTextContent("When a light is cataloged more than once, one copy stays, Target Scheduler's if there is one, and the others are removed.");
   });
 
   it('points a viewer at the command line instead', async () => {
