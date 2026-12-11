@@ -17,6 +17,13 @@ pub const GITHUB_NOTICE_URL: &str =
 /// Both notices, in the order to read them.
 pub const NOTICE_URLS: [&str; 2] = [WEBSITE_NOTICE_URL, GITHUB_NOTICE_URL];
 
+/// The User-Agent of a request for an update: the program, its version and
+/// the operating system it runs on, such as `psf-guard/0.15.5 (macos)`. The
+/// system is `macos`, `windows` or `linux` on the systems a release is for.
+pub fn user_agent(program: &str, version: &str) -> String {
+    format!("{program}/{version} ({})", std::env::consts::OS)
+}
+
 /// One release's notice.
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 pub struct ReleaseNotice {
@@ -174,6 +181,21 @@ mod tests {
         assert_eq!(odd.urgency, "normal");
         assert_eq!(odd.minimum_supported_version, None);
         assert_eq!(odd.published_at, None);
+    }
+
+    #[test]
+    fn an_update_request_names_the_operating_system() {
+        let system = if cfg!(target_os = "macos") {
+            "macos"
+        } else if cfg!(windows) {
+            "windows"
+        } else {
+            "linux"
+        };
+        assert_eq!(
+            user_agent("psf-guard", "0.15.5"),
+            format!("psf-guard/0.15.5 ({system})")
+        );
     }
 
     #[test]
