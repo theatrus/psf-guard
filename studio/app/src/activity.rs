@@ -262,6 +262,9 @@ impl Studio {
         if self.export.is_some() {
             busy.push(self.export_line.clone());
         }
+        if self.history_writer.busy() {
+            busy.push("saving the history".to_string());
+        }
         // A sampling that stopped is not under way: see
         // `sampling_failures`.
         if self.picture_wanted.is_some()

@@ -203,7 +203,12 @@ opened again had nothing to undo. It is now kept in a file beside the
 document, `NAME.history.gz`: the edits to undo, the edits to redo and the
 document they lead to, compressed (a dozen edits of a 12 kB document are
 about 2.5 kB). Studio writes it a second after the last edit and as it
-quits, and reads it when the picture opens. When the document has changed
+quits, and reads it when the picture opens. Each edit keeps the whole
+document, so 108 edits of a 22 kB document are 2.4 MB of text before it is
+compressed. A thread of its own writes the file a second after the last
+edit, and the activity list shows “saving the history” while it does.
+Quitting and exporting a workspace write it at once, after any write under
+way. When the document has changed
 where no history was kept, such as on another computer, the document the
 history led to becomes one more edit to undo, "Changed outside this
 history", and nothing is left to redo.
@@ -4932,6 +4937,32 @@ scene on the UI thread, once per click. Each scene records the place it was
 built for, and a pane's label names that place, so the label matches the
 picture while a newer scene is built; a line under it names the place on
 its way (“Drawing OIII · after Processing tools on color…”).
+
+Once the canvas has the scenes, the scene thread lists the planes they
+read and wait for, such as a luminance or reduced stars. Listing them
+resolves every band's stretch again: 70–180 ms for a picture with four
+inputs and seventeen layers. The scene thread reports “building scenes”
+until the list is ready, and a newer edit that arrives first skips it.
+Until 2026-12-11 the UI thread made this list while it drew the window,
+which stopped the window for up to a third of a second when a row was
+selected.
+
+A row selected again draws with what it had before, so it is built once.
+The UI keeps the last four samplings of the combined picture, and the
+scene thread draws with the one whose id the new scenes ask for. A plane
+worked out from the whole image that no scene reads any more stays for ten
+minutes after it was last read, the most recently read first, as long as
+those planes together take no more than 1 GiB. Before, both were dropped
+when another row was selected. A layer whose linked stretch reads the
+luminance of red, green and blue was then built three times on every
+visit, and took about 1.2 s to settle instead of 0.24 s.
+
+The UI takes in what runs off its thread at a tick: built scenes, a
+sampling of the picture, a plane worked out. The tick runs every 250 ms,
+and at once when one of those has results (`TickWake`). Until 2026-12-11
+it ran only at its beat, so a row switch waited about 120 ms for the tick
+after its scenes were drawn, and an edit waited too: 40 Tone curve edits
+in a row settled in 24.5 s, now in 14.5 s.
 
 A store a tool run prepared opens on a thread of its own as well, with
 **Opening the store** in the status line. The canvas shows the picture it

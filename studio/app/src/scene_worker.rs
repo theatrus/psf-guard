@@ -11,7 +11,7 @@
 use super::panes::{
     balance_source, needs_picture, sampled_scene, scene, stretches_sampled_beneath,
 };
-use super::{picture_patches, CanvasHandle, PictureRequest, Scene};
+use super::{picture_patches, CanvasHandle, PictureRequest, Scene, TickWake};
 use crate::output_stretch::ResolvedChains;
 use crate::store_tiles::{BandState, BandStretch, Bands};
 use crate::studio_model::{Document, Place};
@@ -33,6 +33,9 @@ pub(super) struct SceneJob {
     pub second_places: Vec<Place>,
     pub view_stretch: Vec<StretchModel>,
     pub picture_samples: Option<(u64, Arc<Vec<f32>>)>,
+    /// The last few samplings the UI read, newest first: the one of the
+    /// picture the scenes ask for is drawn with at once.
+    pub kept_samples: Vec<(u64, Arc<Vec<f32>>)>,
     pub scene_version: u64,
     /// The place the histogram counts: what the selected row's pane shows.
     /// `None` for a row with no histogram, such as a mask.
@@ -48,7 +51,7 @@ pub(super) struct SceneJob {
 }
 
 /// What the UI thread needs to know about the scenes last built.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct SceneOutcome {
     /// The sampling of the combined picture the scenes ask for, if any.
     pub picture_wanted: Option<u64>,
@@ -56,6 +59,9 @@ pub(super) struct SceneOutcome {
     pub final_wanted: Option<u64>,
     /// The brightest value the final picture shows.
     pub final_peak: f32,
+    /// The planes the scenes wait for and read. `None` when a newer
+    /// request came before they were listed: its scenes list them.
+    pub planes: Option<Arc<super::tools::ScenePlanes>>,
 }
 
 #[derive(Default)]
@@ -92,11 +98,12 @@ type ExactSlot = Arc<Mutex<Option<Arc<crate::output_stretch::ExactPicture>>>>;
 /// Samples of the picture beneath output stretches that have other layers
 /// above them, rendered on the CPU at the patches the canvas samples, one
 /// sampling at a time on a thread of its own.
-#[derive(Default)]
 struct BeneathSampler {
     state: Mutex<BeneathState>,
     /// Set when a sampling is done, until the UI rebuilds the scenes.
     fresh: std::sync::atomic::AtomicBool,
+    /// Runs the window's tick when a sampling is done.
+    wake: TickWake,
 }
 
 /// How many samplings the sampler keeps after the scenes have taken them,
@@ -140,6 +147,7 @@ impl BeneathSampler {
         state.ready.insert(0, (id, Arc::new(samples)));
         state.ready.truncate(SAMPLINGS_KEPT);
         self.fresh.store(true, std::sync::atomic::Ordering::Release);
+        self.wake.wake();
     }
 
     /// Starts sampling `job`, or keeps it to start next: the newest asked
@@ -192,10 +200,16 @@ impl BeneathSampler {
 }
 
 impl SceneWorker {
-    pub fn start(canvas: CanvasHandle) -> Self {
+    /// Starts the worker. `wake` runs the window's tick when scenes are
+    /// built, so the UI takes what they ask for at once.
+    pub fn start(canvas: CanvasHandle, wake: TickWake) -> Self {
         let shared = Arc::new((Mutex::new(Pending::default()), Condvar::new()));
         let worker = shared.clone();
-        let beneath = Arc::new(BeneathSampler::default());
+        let beneath = Arc::new(BeneathSampler {
+            state: Mutex::default(),
+            fresh: std::sync::atomic::AtomicBool::default(),
+            wake: wake.clone(),
+        });
         let published = Arc::new(Mutex::new(crate::output_stretch::Resolved::default()));
         let exact = ExactSlot::default();
         std::thread::Builder::new()
@@ -204,7 +218,7 @@ impl SceneWorker {
                 let beneath = beneath.clone();
                 let published = published.clone();
                 let exact = exact.clone();
-                move || run(&worker, &canvas, &beneath, &published, &exact)
+                move || run(&worker, &canvas, &beneath, &published, &exact, &wake)
             })
             .expect("spawning the scene worker");
         Self {
@@ -314,6 +328,7 @@ fn run(
     beneath: &Arc<BeneathSampler>,
     published: &Mutex<crate::output_stretch::Resolved>,
     exact: &ExactSlot,
+    wake: &TickWake,
 ) {
     let mut caches = Caches {
         final_peak: 1.0,
@@ -352,6 +367,8 @@ fn run(
         if let Some(outcome) = outcome {
             pending.outcome = Some(outcome);
         }
+        drop(pending);
+        wake.wake();
     }
 }
 
@@ -520,11 +537,16 @@ fn build(
     canvas: &CanvasHandle,
     superseded: &dyn Fn() -> bool,
 ) -> Option<SceneOutcome> {
-    let samples = job
-        .picture_samples
-        .as_ref()
-        .map(|(id, samples)| (*id, samples.as_slice()));
     let probe = picture_request(job, caches);
+    // A sampling of the picture asked for that was read before, as when a
+    // row is selected again, is drawn with now. Otherwise the last sampling
+    // stands in until the new one is read.
+    let samples = job
+        .kept_samples
+        .iter()
+        .find(|(id, _)| Some(*id) == caches.picture_wanted)
+        .or(job.picture_samples.as_ref())
+        .map(|(id, samples)| (*id, samples.as_slice()));
     let mut chains = std::mem::take(&mut caches.chains);
     let mut scene_of = |place: &Place| {
         let (mut scene, states) = scene(
@@ -610,7 +632,7 @@ fn build(
         caches.final_wanted = None;
         return None;
     }
-    canvas.edit_scenes(job.scene_version, |state, second| {
+    let drawn = canvas.edit_scenes(job.scene_version, |state, second| {
         if let Some(second) = second.filter(|_| !second_scenes.is_empty()) {
             // After its window was divided another way, or shows
             // something else, the picture is fitted to a pane again, now
@@ -628,11 +650,32 @@ fn build(
             state.final_probe = final_probe;
         }
         state.scenes = scenes;
+        (
+            state.scenes.clone(),
+            [state.probe.clone(), state.final_probe.clone()],
+        )
+    });
+    // The planes the scenes read are listed once the canvas has the
+    // scenes, so listing them does not hold up drawing them.
+    let planes = (!superseded()).then(|| {
+        let started = Instant::now();
+        let planes = super::tools::ScenePlanes::list(
+            &drawn.0,
+            drawn.1.iter().flatten().map(|probe| &probe.scene),
+        );
+        if super::timing() {
+            eprintln!(
+                "scenes: listed the planes they read in {:.1} ms",
+                started.elapsed().as_secs_f64() * 1e3
+            );
+        }
+        Arc::new(planes)
     });
     Some(SceneOutcome {
         picture_wanted: caches.picture_wanted,
         final_wanted: caches.final_wanted,
         final_peak: caches.final_peak,
+        planes,
     })
 }
 
@@ -712,7 +755,11 @@ mod tests {
         let steps: Vec<(uuid::Uuid, u64)> = (0..SAMPLINGS_KEPT as u64 + 4)
             .map(|id| (uuid::Uuid::new_v4(), 100 + id))
             .collect();
-        let sampler = BeneathSampler::default();
+        let sampler = BeneathSampler {
+            state: Mutex::default(),
+            fresh: std::sync::atomic::AtomicBool::default(),
+            wake: TickWake::new().0,
+        };
         let mut chains = ResolvedChains::default();
         let mut sampled = 0;
         let mut settled = false;

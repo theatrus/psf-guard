@@ -125,6 +125,14 @@ pub struct DerivedPlane {
 }
 
 impl DerivedPlane {
+    /// The memory the plane's samples take, every level counted.
+    pub fn bytes(&self) -> usize {
+        self.levels
+            .iter()
+            .map(|(_, _, samples)| samples.len() * std::mem::size_of::<f32>())
+            .sum()
+    }
+
     /// The plane's samples over `rect` at full resolution, kept within 0
     /// and the plane's scale as the canvas's tiles are. A missing sample is
     /// not a number, which Seiza's render leaves the plane's layer out by.

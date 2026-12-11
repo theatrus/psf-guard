@@ -35,6 +35,10 @@ use seiza_stretch::StretchModel;
 use std::sync::Arc;
 use uuid::Uuid;
 
+/// How many samplings of the combined picture are kept, so returning to a
+/// row draws with its samples at once.
+const PICTURE_SAMPLINGS_KEPT: usize = 4;
+
 pub(super) const BACKGROUND: u32 = 0x16181c;
 pub(super) const PANE: u32 = 0x1e2126;
 pub(super) const CONTROL: u32 = 0x2a2e34;
@@ -694,6 +698,9 @@ impl Studio {
             return;
         }
         self.picture_samples = Some((id, samples.values.clone()));
+        self.picture_kept.retain(|(known, _)| *known != id);
+        self.picture_kept.insert(0, (id, samples.values.clone()));
+        self.picture_kept.truncate(PICTURE_SAMPLINGS_KEPT);
         self.refresh_canvas();
     }
 
@@ -800,6 +807,7 @@ impl Studio {
             second_places: self.second_places(),
             view_stretch: self.view_stretch_stages(),
             picture_samples: self.picture_samples.clone(),
+            kept_samples: self.picture_kept.clone(),
             scene_version: self.scene_version,
             histogram_place: self.histogram_place(),
             parity_wanted: self.parity_report.is_some() && self.band_info.store.is_some(),
@@ -900,10 +908,21 @@ impl Studio {
         let Some(outcome) = self.scene_worker.take_outcome() else {
             return;
         };
+        if let Some(planes) = outcome.planes {
+            self.scene_planes = planes;
+        }
         if outcome.picture_wanted.is_none() {
             self.picture_samples = None;
         }
         self.picture_wanted = outcome.picture_wanted;
+        // A sampling read before, as when a row is selected again, is the
+        // one the scenes were built with: it is not read again.
+        if let Some(id) = outcome.picture_wanted
+            && self.picture_samples.as_ref().map(|(known, _)| *known) != Some(id)
+            && let Some(kept) = self.picture_kept.iter().find(|(known, _)| *known == id)
+        {
+            self.picture_samples = Some(kept.clone());
+        }
         if outcome.final_wanted.is_none() {
             self.histogram = None;
         }
