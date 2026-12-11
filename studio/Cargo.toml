@@ -33,19 +33,19 @@ debug = 1
 # Seiza crate is taken from the same commit so they agree with seiza-compose
 # on their types. Remove this once a Seiza release has both.
 [patch.crates-io]
-seiza = { git = "https://github.com/theatrus/seiza", rev = "4a0221ac859261e06bac239ae2acacff6ae8de82" }
-seiza-background = { git = "https://github.com/theatrus/seiza", rev = "4a0221ac859261e06bac239ae2acacff6ae8de82" }
-seiza-calibration = { git = "https://github.com/theatrus/seiza", rev = "4a0221ac859261e06bac239ae2acacff6ae8de82" }
-seiza-compose = { git = "https://github.com/theatrus/seiza", rev = "4a0221ac859261e06bac239ae2acacff6ae8de82" }
-seiza-core = { git = "https://github.com/theatrus/seiza", rev = "4a0221ac859261e06bac239ae2acacff6ae8de82" }
-seiza-deconvolution = { git = "https://github.com/theatrus/seiza", rev = "4a0221ac859261e06bac239ae2acacff6ae8de82" }
-seiza-download = { git = "https://github.com/theatrus/seiza", rev = "4a0221ac859261e06bac239ae2acacff6ae8de82" }
-seiza-fits = { git = "https://github.com/theatrus/seiza", rev = "4a0221ac859261e06bac239ae2acacff6ae8de82" }
-seiza-image-io = { git = "https://github.com/theatrus/seiza", rev = "4a0221ac859261e06bac239ae2acacff6ae8de82" }
-seiza-imgproc = { git = "https://github.com/theatrus/seiza", rev = "4a0221ac859261e06bac239ae2acacff6ae8de82" }
-seiza-model = { git = "https://github.com/theatrus/seiza", rev = "4a0221ac859261e06bac239ae2acacff6ae8de82" }
-seiza-stacking = { git = "https://github.com/theatrus/seiza", rev = "4a0221ac859261e06bac239ae2acacff6ae8de82" }
-seiza-stars = { git = "https://github.com/theatrus/seiza", rev = "4a0221ac859261e06bac239ae2acacff6ae8de82" }
-seiza-stats = { git = "https://github.com/theatrus/seiza", rev = "4a0221ac859261e06bac239ae2acacff6ae8de82" }
-seiza-stretch = { git = "https://github.com/theatrus/seiza", rev = "4a0221ac859261e06bac239ae2acacff6ae8de82" }
-seiza-xisf = { git = "https://github.com/theatrus/seiza", rev = "4a0221ac859261e06bac239ae2acacff6ae8de82" }
+seiza = { git = "https://github.com/theatrus/seiza", rev = "783ff0e4301b3e1f2e13534c33ec50b0616d056b" }
+seiza-background = { git = "https://github.com/theatrus/seiza", rev = "783ff0e4301b3e1f2e13534c33ec50b0616d056b" }
+seiza-calibration = { git = "https://github.com/theatrus/seiza", rev = "783ff0e4301b3e1f2e13534c33ec50b0616d056b" }
+seiza-compose = { git = "https://github.com/theatrus/seiza", rev = "783ff0e4301b3e1f2e13534c33ec50b0616d056b" }
+seiza-core = { git = "https://github.com/theatrus/seiza", rev = "783ff0e4301b3e1f2e13534c33ec50b0616d056b" }
+seiza-deconvolution = { git = "https://github.com/theatrus/seiza", rev = "783ff0e4301b3e1f2e13534c33ec50b0616d056b" }
+seiza-download = { git = "https://github.com/theatrus/seiza", rev = "783ff0e4301b3e1f2e13534c33ec50b0616d056b" }
+seiza-fits = { git = "https://github.com/theatrus/seiza", rev = "783ff0e4301b3e1f2e13534c33ec50b0616d056b" }
+seiza-image-io = { git = "https://github.com/theatrus/seiza", rev = "783ff0e4301b3e1f2e13534c33ec50b0616d056b" }
+seiza-imgproc = { git = "https://github.com/theatrus/seiza", rev = "783ff0e4301b3e1f2e13534c33ec50b0616d056b" }
+seiza-model = { git = "https://github.com/theatrus/seiza", rev = "783ff0e4301b3e1f2e13534c33ec50b0616d056b" }
+seiza-stacking = { git = "https://github.com/theatrus/seiza", rev = "783ff0e4301b3e1f2e13534c33ec50b0616d056b" }
+seiza-stars = { git = "https://github.com/theatrus/seiza", rev = "783ff0e4301b3e1f2e13534c33ec50b0616d056b" }
+seiza-stats = { git = "https://github.com/theatrus/seiza", rev = "783ff0e4301b3e1f2e13534c33ec50b0616d056b" }
+seiza-stretch = { git = "https://github.com/theatrus/seiza", rev = "783ff0e4301b3e1f2e13534c33ec50b0616d056b" }
+seiza-xisf = { git = "https://github.com/theatrus/seiza", rev = "783ff0e4301b3e1f2e13534c33ec50b0616d056b" }
