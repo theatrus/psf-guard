@@ -964,7 +964,7 @@ impl Studio {
                 .gap_3()
                 .pt_1()
                 .child(if ready {
-                    open.on_click(cx.listener(|this, _, _, cx| {
+                    Self::action(open).on_click(cx.listener(|this, _, _, cx| {
                         // When a run is under way the top bar gives the
                         // reason this one did not start.
                         this.open_chosen_stacks();

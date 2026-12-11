@@ -464,14 +464,16 @@ impl Studio {
             .collect();
         let has_picture = self.has_picture();
         let button = |label: &'static str, id: &'static str| {
-            div()
-                .id(id)
-                .px_3()
-                .py_2()
-                .rounded_sm()
-                .bg(rgb(CONTROL))
-                .cursor_pointer()
-                .child(label)
+            Self::action(
+                div()
+                    .id(id)
+                    .px_3()
+                    .py_2()
+                    .rounded_sm()
+                    .bg(rgb(CONTROL))
+                    .cursor_pointer()
+                    .child(label),
+            )
         };
         let block = || {
             div()

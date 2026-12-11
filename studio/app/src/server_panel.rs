@@ -1827,13 +1827,12 @@ impl Studio {
                         cx,
                         |this, _, _| this.save_picture_to_chosen(),
                     ))
-                    .child(Self::panel_button(
-                        "Open",
-                        "servers-open",
-                        can_open,
-                        cx,
-                        |this, _, _| this.open_chosen_target(),
-                    )),
+                    .child(
+                        Self::panel_button("Open", "servers-open", can_open, cx, |this, _, _| {
+                            this.open_chosen_target()
+                        })
+                        .when(can_open, Self::action),
+                    ),
             )
             .into_any_element()
     }

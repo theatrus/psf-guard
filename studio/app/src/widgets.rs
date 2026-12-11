@@ -13,7 +13,7 @@
 //! - **Help** is hidden until a person turns it on in the top bar. A label
 //!   is a word or two; the sentence that explains it is help.
 
-use super::panes::{BACKGROUND, CONTROL, QUIET, SELECTED, TEXT};
+use super::panes::{CONTROL, QUIET, SELECTED};
 use super::Studio;
 use gpui::{div, prelude::*, px, rgb, Context, SharedString};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,8 +21,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// The width of a field's label: two short words, such as Color space.
 const LABEL: f32 = 72.0;
 
-/// A main action's button under the pointer.
-const MAIN_HOVER: u32 = 0xffffff;
+/// The edge of an action's button.
+const ACTION_EDGE: u32 = 0x5b9be0;
+/// Such a button under the pointer.
+const ACTION_HOVER: u32 = 0x343c47;
 
 /// Whether help text is shown.
 static HELP: AtomicBool = AtomicBool::new(false);
@@ -292,17 +294,13 @@ impl Studio {
         )
     }
 
-    /// The button for what a block's controls lead to, such as Export. It is
-    /// light, since blue marks a choice in force.
-    pub(super) fn main_action(
-        label: impl Into<SharedString>,
-        id: impl Into<gpui::ElementId>,
-    ) -> gpui::Stateful<gpui::Div> {
-        Self::button(label, id, false)
-            .bg(rgb(TEXT))
-            .text_color(rgb(BACKGROUND))
-            .font_weight(gpui::FontWeight::SEMIBOLD)
-            .hover(|button| button.bg(rgb(MAIN_HOVER)))
+    /// A button that does something, such as Export or Open, marked by a
+    /// bright edge. A choice has none, and a blue fill while in force.
+    pub(super) fn action(button: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
+        button
+            .border_1()
+            .border_color(rgb(ACTION_EDGE))
+            .hover(|button| button.bg(rgb(ACTION_HOVER)))
     }
 
     /// A button as wide as the block it is in.

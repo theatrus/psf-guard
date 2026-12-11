@@ -2416,7 +2416,7 @@ impl Studio {
             })
             .child(Self::wide(match running {
                 Some(run) => Self::act("Stop export", "export-stop", false, cx, move |_| run.stop()),
-                None => Self::main_action("Export…", "export").on_click(cx.listener(
+                None => Self::action(Self::button("Export…", "export", false)).on_click(cx.listener(
                     move |this, _, _, cx| {
                         this.open_menu = None;
                         this.pick_export_of(place.clone(), cx);
@@ -2533,7 +2533,7 @@ impl Studio {
     fn editor_block(&self, place: crate::studio_model::Place, cx: &mut Context<Self>) -> gpui::Div {
         column()
             .child(Self::heading("External editor"))
-            .child(Self::wide(Self::act(
+            .child(Self::wide(Self::action(Self::act(
                 "Open in external editor",
                 "editor-open",
                 false,
@@ -2543,7 +2543,7 @@ impl Studio {
                         this.tell_export(&reason);
                     }
                 },
-            )))
+            ))))
             .children(Self::help(
                 format!(
                     "Writes this picture as a {} beside the document, adds a layer on top of every layer that shows the file, and opens the file in {}. Save it there and the layer shows the edit. The file is the whole frame, without the crop, so the layer lines up with the picture. Hide or remove the layer to go back to Studio's picture. Choose the format and the app under Settings › External editor.",
@@ -2571,7 +2571,7 @@ impl Studio {
                 Self::choices(
                     2,
                     [
-                        Self::button("Export workspace…", "workspace-export", false).on_click(
+                        Self::action(Self::button("Export workspace…", "workspace-export", false)).on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.open_menu = None;
                                 this.pick_export_workspace(cx);
@@ -2579,7 +2579,7 @@ impl Studio {
                                 cx.notify();
                             }),
                         ),
-                        Self::button("Import workspace…", "workspace-import", false).on_click(
+                        Self::action(Self::button("Import workspace…", "workspace-import", false)).on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.open_menu = None;
                                 this.pick_import_workspace(cx);
@@ -2622,7 +2622,7 @@ impl Studio {
             .child(Self::note(file.name.clone()))
             .children(follows.map(Self::note))
             .children(self.file_layer_state(id).map(Self::note))
-            .child(Self::act(
+            .child(Self::wide(Self::action(Self::act(
                 "Open in external editor",
                 "layer-editor-open",
                 false,
@@ -2632,7 +2632,7 @@ impl Studio {
                         this.say(&reason);
                     }
                 },
-            ))
+            ))))
             .children(Self::help(
                 "The picture keeps its own copy of the file. While the file it was added from is still there, the layer follows it: save the file in another app and the layer shows the new content. Open in external editor opens that file in the app chosen under Settings › External editor. The file's values are read as display values in the picture's working space; a color profile in the file is not read.",
             ))
