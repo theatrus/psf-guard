@@ -79,7 +79,7 @@ pub fn patch_sky(rgb: &[f32], side: usize) -> Option<[f32; 3]> {
                 let mut sum = [0.0_f32; 3];
                 for y in row * BLOCK..(row + 1) * BLOCK {
                     let start = (y * side + column * BLOCK) * 3;
-                    for pixel in patch[start..start + BLOCK * 3].chunks_exact(3) {
+                    for pixel in patch[start..start + BLOCK * 3].as_chunks::<3>().0 {
                         for (sum, value) in sum.iter_mut().zip(pixel) {
                             *sum += value;
                         }
