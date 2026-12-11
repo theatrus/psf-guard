@@ -3,6 +3,9 @@
 
 use super::Studio;
 use crate::studio_model::{Document, Row};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Changes of one continuing edit closer together than this are one edit,
@@ -267,7 +270,12 @@ impl History {
     /// The history as its file holds it: the edits and the document they
     /// lead to, compressed, since each edit is the whole document.
     pub(super) fn to_file(&self) -> Vec<u8> {
-        use std::io::Write;
+        self.kept().bytes()
+    }
+
+    /// What the history's file holds, to be written later
+    /// ([`HistoryFile::bytes`]).
+    pub(super) fn kept(&self) -> HistoryFile {
         let keep = |edits: &[Edit]| -> Vec<KeptEdit> {
             edits
                 .iter()
@@ -278,15 +286,12 @@ impl History {
                 })
                 .collect()
         };
-        let kept = Kept {
+        HistoryFile(Kept {
             version: 1,
             current: self.current.clone(),
             undo: keep(&self.undo),
             redo: keep(&self.redo),
-        };
-        let mut packed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-        let _ = packed.write_all(&serde_json::to_vec(&kept).unwrap_or_default());
-        packed.finish().unwrap_or_default()
+        })
     }
 
     /// Takes in the edits a history file holds, for the document as it is
@@ -377,6 +382,125 @@ impl History {
     }
 }
 
+/// A history as its file holds it, not yet written as text and compressed.
+pub(super) struct HistoryFile(Kept);
+
+impl HistoryFile {
+    /// The file's bytes. With up to [`DEPTH`] copies of the document this
+    /// is slow, so it is done on the history writer's thread
+    /// ([`HistoryWriter`]).
+    pub(super) fn bytes(&self) -> Vec<u8> {
+        use std::io::Write;
+        let mut packed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        let _ = packed.write_all(&serde_json::to_vec(&self.0).unwrap_or_default());
+        packed.finish().unwrap_or_default()
+    }
+
+    /// Writes the file at `path`, through a temporary file renamed over
+    /// it.
+    fn write(&self, path: &Path) -> std::io::Result<()> {
+        let temporary = path.with_extension("gz.saving");
+        let written = std::fs::write(&temporary, self.bytes())
+            .and_then(|()| std::fs::rename(&temporary, path));
+        if written.is_err() {
+            let _ = std::fs::remove_file(&temporary);
+        }
+        written
+    }
+}
+
+/// Writes history files on a thread of its own, so the window is not held
+/// up while a long history is compressed. The thread runs while files
+/// wait to be written.
+#[derive(Clone, Default)]
+pub(super) struct HistoryWriter(Arc<WriterShared>);
+
+#[derive(Default)]
+struct WriterShared {
+    /// The files waiting to be written: the newest for each path.
+    waiting: Mutex<Vec<(PathBuf, HistoryFile)>>,
+    /// Held while a file is written. A file is taken from `waiting` only
+    /// while this is held, so an older file of a path is never written
+    /// after a newer one.
+    writing: Mutex<()>,
+    /// Whether the thread is running.
+    running: AtomicBool,
+}
+
+impl HistoryWriter {
+    /// Writes `file` at `path` on the writer's thread. A file of the same
+    /// path that is still waiting is dropped for it.
+    pub(super) fn write_later(&self, path: PathBuf, file: HistoryFile) {
+        {
+            let mut waiting = self.0.waiting.lock().expect("history writer");
+            waiting.retain(|(at, _)| *at != path);
+            waiting.push((path, file));
+        }
+        if self.0.running.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let shared = self.0.clone();
+        let started = std::thread::Builder::new()
+            .name("history".into())
+            .spawn(move || shared.run());
+        if started.is_err() {
+            // With no thread, the files are written here.
+            self.0.running.store(false, Ordering::Release);
+            self.0.write_waiting();
+        }
+    }
+
+    /// Writes `file` at `path` now, after a write under way. A file of the
+    /// same path that is still waiting is dropped, since `file` is newer.
+    pub(super) fn write_now(&self, path: &Path, file: &HistoryFile) -> std::io::Result<()> {
+        let _writing = self.0.writing.lock().expect("history writer");
+        self.0
+            .waiting
+            .lock()
+            .expect("history writer")
+            .retain(|(at, _)| at != path);
+        file.write(path)
+    }
+
+    /// Whether a file is waiting or being written.
+    pub(super) fn busy(&self) -> bool {
+        self.0.running.load(Ordering::Acquire)
+            || !self.0.waiting.lock().expect("history writer").is_empty()
+    }
+}
+
+impl WriterShared {
+    fn run(&self) {
+        loop {
+            self.write_waiting();
+            self.running.store(false, Ordering::Release);
+            // A file that came after the list was found empty, but before
+            // `running` was cleared, found the thread running: it is
+            // written now.
+            let more = !self.waiting.lock().expect("history writer").is_empty();
+            if !more || self.running.swap(true, Ordering::AcqRel) {
+                return;
+            }
+        }
+    }
+
+    /// Writes the files waiting, oldest first. A file that could not be
+    /// written is tried again with the next edit's.
+    fn write_waiting(&self) {
+        loop {
+            let _writing = self.writing.lock().expect("history writer");
+            let next = {
+                let mut waiting = self.waiting.lock().expect("history writer");
+                (!waiting.is_empty()).then(|| waiting.remove(0))
+            };
+            let Some((path, file)) = next else {
+                return;
+            };
+            let _ = file.write(&path);
+        }
+    }
+}
+
 /// A document's text as this build reads it and writes it again, or the
 /// text as it is when it is not a document.
 fn as_read(text: &str) -> String {
@@ -405,7 +529,8 @@ impl Studio {
     }
 
     /// Writes the history beside the document when it has changed, a
-    /// moment after the last edit, so a slider's drag is written once.
+    /// moment after the last edit, so a slider's drag is written once. The
+    /// history writer's thread writes it.
     pub(super) fn keep_history(&mut self) {
         if self
             .history
@@ -414,29 +539,33 @@ impl Studio {
         {
             return;
         }
-        self.keep_history_now();
+        if let Some((path, file)) = self.history_to_keep() {
+            self.history_writer.write_later(path, file);
+        }
     }
 
     /// Writes the history beside the document now, when it has changed:
-    /// as Studio quits, however soon after the last edit.
+    /// as Studio quits, however soon after the last edit, and before a
+    /// workspace export reads the picture's files.
     pub(super) fn keep_history_now(&mut self) {
+        if let Some((path, file)) = self.history_to_keep() {
+            let _ = self.history_writer.write_now(&path, &file);
+        }
+    }
+
+    /// The history file to write, and where, when the history changed
+    /// since it was last written.
+    fn history_to_keep(&mut self) -> Option<(PathBuf, HistoryFile)> {
         // The edit under way is part of what is kept.
         self.note_edit();
         if self.history.changes() == self.history_kept {
-            return;
+            return None;
         }
-        let Some(path) = self.history_path() else {
-            return;
-        };
-        let temporary = path.with_extension("gz.saving");
-        let written = std::fs::write(&temporary, self.history.to_file())
-            .and_then(|()| std::fs::rename(&temporary, &path));
-        if written.is_err() {
-            let _ = std::fs::remove_file(&temporary);
-        }
+        let path = self.history_path()?;
         // A file that could not be written is tried again after the next
         // edit, not four times a second.
         self.history_kept = self.history.changes();
+        Some((path, self.history.kept()))
     }
 
     /// Whether the document as it is now, as an edit to undo or redo has
@@ -610,6 +739,37 @@ pub(super) fn history_file(document: &std::path::Path) -> std::path::PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_writer_leaves_the_newest_history_in_the_file() {
+        let folder =
+            std::env::temp_dir().join(format!("psf-studio-history-writer-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("picture.history.gz");
+        let start = Instant::now();
+        let mut history = History::default();
+        history.reset("a".to_string());
+        let writer = HistoryWriter::default();
+        for (at, text) in ["b", "c", "d"].into_iter().enumerate() {
+            history.note_plain(text.to_string(), start + MERGE * (at as u32 + 1));
+            writer.write_later(path.clone(), history.kept());
+        }
+        history.note_plain("e".to_string(), start + MERGE * 5);
+        // Written now, after any file under way, and not overwritten by a
+        // file that was waiting.
+        writer.write_now(&path, &history.kept()).unwrap();
+        let wait = Instant::now();
+        while writer.busy() && wait.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!writer.busy());
+        let mut read = History::default();
+        read.reset("e".to_string());
+        assert!(read.restore_file(&std::fs::read(&path).unwrap()));
+        assert_eq!(read.undo.len(), 4);
+        assert!(!folder.join("picture.history.gz.saving").exists());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 
     #[test]
     fn edits_undo_and_redo_in_turn_and_a_drag_is_one_edit() {

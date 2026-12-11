@@ -900,6 +900,9 @@ impl Studio {
         let Some(outcome) = self.scene_worker.take_outcome() else {
             return;
         };
+        if let Some(planes) = outcome.planes {
+            self.scene_planes = planes;
+        }
         if outcome.picture_wanted.is_none() {
             self.picture_samples = None;
         }

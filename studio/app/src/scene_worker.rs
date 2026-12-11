@@ -48,7 +48,7 @@ pub(super) struct SceneJob {
 }
 
 /// What the UI thread needs to know about the scenes last built.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct SceneOutcome {
     /// The sampling of the combined picture the scenes ask for, if any.
     pub picture_wanted: Option<u64>,
@@ -56,6 +56,9 @@ pub(super) struct SceneOutcome {
     pub final_wanted: Option<u64>,
     /// The brightest value the final picture shows.
     pub final_peak: f32,
+    /// The planes the scenes wait for and read. `None` when a newer
+    /// request came before they were listed: its scenes list them.
+    pub planes: Option<Arc<super::tools::ScenePlanes>>,
 }
 
 #[derive(Default)]
@@ -610,7 +613,7 @@ fn build(
         caches.final_wanted = None;
         return None;
     }
-    canvas.edit_scenes(job.scene_version, |state, second| {
+    let drawn = canvas.edit_scenes(job.scene_version, |state, second| {
         if let Some(second) = second.filter(|_| !second_scenes.is_empty()) {
             // After its window was divided another way, or shows
             // something else, the picture is fitted to a pane again, now
@@ -628,11 +631,32 @@ fn build(
             state.final_probe = final_probe;
         }
         state.scenes = scenes;
+        (
+            state.scenes.clone(),
+            [state.probe.clone(), state.final_probe.clone()],
+        )
+    });
+    // The planes the scenes read are listed once the canvas has the
+    // scenes, so listing them does not hold up drawing them.
+    let planes = (!superseded()).then(|| {
+        let started = Instant::now();
+        let planes = super::tools::ScenePlanes::list(
+            &drawn.0,
+            drawn.1.iter().flatten().map(|probe| &probe.scene),
+        );
+        if super::timing() {
+            eprintln!(
+                "scenes: listed the planes they read in {:.1} ms",
+                started.elapsed().as_secs_f64() * 1e3
+            );
+        }
+        Arc::new(planes)
     });
     Some(SceneOutcome {
         picture_wanted: caches.picture_wanted,
         final_wanted: caches.final_wanted,
         final_peak: caches.final_peak,
+        planes,
     })
 }
 

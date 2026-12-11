@@ -1928,9 +1928,9 @@ pub struct Studio {
     /// had it drawn ([`Studio::shown_mark`]), and when that was.
     tick_mark: u64,
     tick_drawn: Instant,
-    /// The planes the canvas's scenes wait for and read, kept for the
-    /// scenes they were listed from ([`Studio::scene_planes`]).
-    scene_planes: std::cell::RefCell<Option<std::rc::Rc<tools::ScenePlanes>>>,
+    /// The planes the canvas's scenes wait for and read, as the scene
+    /// worker last listed them ([`Studio::scene_planes`]).
+    scene_planes: Arc<tools::ScenePlanes>,
     /// How many measures of a layered stretch's white the store had ended
     /// when the scenes were last built for them
     /// (`StoreTiles::highlights_measured`).
@@ -2236,6 +2236,8 @@ pub struct Studio {
     history: history::History,
     /// The history's changes the file beside the document holds.
     history_kept: u64,
+    /// Writes the history's file off the UI thread.
+    history_writer: history::HistoryWriter,
     /// Where the tree's rows are scrolled to.
     tree_scroll: gpui::ScrollHandle,
     /// Who is editing the document now: a program through the MCP server
@@ -2836,6 +2838,7 @@ impl Studio {
             tools,
             history: history::History::default(),
             history_kept: 0,
+            history_writer: history::HistoryWriter::default(),
             tree_scroll: gpui::ScrollHandle::new(),
             editing: history::Maker::Person,
             mcp_feed: mcp_feed::McpFeed::default(),

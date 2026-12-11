@@ -6,6 +6,9 @@
 
 ## Changes
 
+- PSF Studio no longer stops responding for up to a third of a second when
+  you select a row in a large picture. Saving the picture's undo history
+  after an edit no longer pauses the window either.
 - Color calibration through a filter set's or a color sensor's curves now
   converts the camera's colors into the picture's color space, so star and
   nebula colors are closer to what the eye sees: sRGB in PSF Guard's

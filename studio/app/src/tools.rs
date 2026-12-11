@@ -242,17 +242,47 @@ impl Tools {
     }
 }
 
-/// The planes the canvas's scenes wait for and read
+/// The planes the canvas's scenes wait for and read, with those its
+/// probes read. The scene worker lists them for the scenes it built last
 /// ([`Studio::scene_planes`]).
+#[derive(Debug, Default)]
 pub(super) struct ScenePlanes {
-    /// What tells the scenes these were listed from apart from others.
-    marks: Vec<[usize; 5]>,
     /// The request each of the canvas's scenes was built for.
     pub versions: Vec<u64>,
     /// The planes the canvas's scenes wait for, each once.
     pub missing: Vec<crate::derived::DerivedKey>,
     /// The planes the canvas's scenes and its probes read.
     pub read: Vec<crate::derived::DerivedKey>,
+}
+
+impl ScenePlanes {
+    /// Lists the planes of `scenes`, and those `probes` read. This
+    /// resolves every band's stretch, which is slow on a picture with many
+    /// inputs, so the scene worker does it.
+    pub fn list<'a>(
+        scenes: &[super::Scene],
+        probes: impl IntoIterator<Item = &'a super::Scene>,
+    ) -> Self {
+        let mut missing: Vec<crate::derived::DerivedKey> = Vec::new();
+        let mut read = Vec::new();
+        for scene in scenes {
+            let used = scene.plane_use();
+            for key in used.missing {
+                if !missing.contains(&key) {
+                    missing.push(key);
+                }
+            }
+            read.extend(used.read);
+        }
+        for scene in probes {
+            read.extend(scene.planes_read());
+        }
+        Self {
+            versions: scenes.iter().map(|scene| scene.version).collect(),
+            missing,
+            read,
+        }
+    }
 }
 
 impl Studio {
@@ -1488,7 +1518,6 @@ impl Studio {
             let measured = store.highlights_measured();
             if measured != self.whites_measured {
                 self.whites_measured = measured;
-                *self.scene_planes.borrow_mut() = None;
                 self.refresh_canvas();
             }
         }
@@ -1616,81 +1645,9 @@ impl Studio {
     }
 
     /// The planes the canvas's scenes wait for and read, with those its
-    /// probes read. Listing them resolves every band's stretch into the
-    /// curve the canvas draws, which is long for a picture with many
-    /// inputs, and the window asks each time it is drawn and at each tick.
-    /// So the list is kept for the scenes it was made from, and made again
-    /// only when the canvas has other scenes.
-    pub(super) fn scene_planes(&self) -> std::rc::Rc<ScenePlanes> {
-        // What tells one built scene from another: its request, and the
-        // stretches and planes it was given, which arrive after it.
-        let mark = |scene: &super::Scene| -> [usize; 5] {
-            [
-                scene.version as usize,
-                std::sync::Arc::as_ptr(&scene.stretches) as usize,
-                std::sync::Arc::as_ptr(&scene.planes) as usize,
-                scene.wanted_planes.len(),
-                scene.found_planes.len(),
-            ]
-        };
-        let marks: Vec<[usize; 5]> = self.canvas.read(|shared| {
-            shared
-                .canvas
-                .scenes
-                .iter()
-                .chain(
-                    [&shared.canvas.probe, &shared.canvas.final_probe]
-                        .into_iter()
-                        .flatten()
-                        .map(|probe| &probe.scene),
-                )
-                .map(mark)
-                .collect()
-        });
-        if let Some(known) = &*self.scene_planes.borrow()
-            && known.marks == marks
-        {
-            return known.clone();
-        }
-        let (scenes, probes) = self.canvas.read(|shared| {
-            (
-                shared.canvas.scenes.clone(),
-                [
-                    shared.canvas.probe.clone(),
-                    shared.canvas.final_probe.clone(),
-                ],
-            )
-        });
-        let mut missing: Vec<crate::derived::DerivedKey> = Vec::new();
-        for key in scenes.iter().flat_map(|scene| scene.missing_planes()) {
-            if !missing.contains(&key) {
-                missing.push(key);
-            }
-        }
-        let read = scenes
-            .iter()
-            .flat_map(|scene| scene.planes_read())
-            .chain(
-                probes
-                    .iter()
-                    .flatten()
-                    .flat_map(|probe| probe.scene.planes_read()),
-            )
-            .collect();
-        // The marks of what was read, which may be newer than `marks`.
-        let marks = scenes
-            .iter()
-            .chain(probes.iter().flatten().map(|probe| &probe.scene))
-            .map(mark)
-            .collect();
-        let listed = std::rc::Rc::new(ScenePlanes {
-            marks,
-            versions: scenes.iter().map(|scene| scene.version).collect(),
-            missing,
-            read,
-        });
-        *self.scene_planes.borrow_mut() = Some(listed.clone());
-        listed
+    /// probes read, as the scene worker last listed them.
+    pub(super) fn scene_planes(&self) -> Arc<ScenePlanes> {
+        self.scene_planes.clone()
     }
 
     /// Whether a plane the scenes wait for failed to be worked out, so

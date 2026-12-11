@@ -126,6 +126,17 @@ pub struct Scene {
     pub place: Option<crate::studio_model::Place>,
 }
 
+/// The planes worked out from the whole image that a scene uses
+/// ([`Scene::plane_use`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlaneUse {
+    /// Those its stretches read that are not done yet
+    /// ([`Scene::missing_planes`]).
+    pub missing: Vec<DerivedKey>,
+    /// Those it keeps ([`Scene::planes_read`]).
+    pub read: Vec<DerivedKey>,
+}
+
 impl Scene {
     /// The scene's stretches as Seiza transfers, in order, with `nudges`
     /// added to each band's background target. A stretch whose band has
@@ -149,7 +160,16 @@ impl Scene {
     /// plane again if it were dropped, and the tool's next run renders its
     /// image from it.
     pub fn planes_read(&self) -> Vec<crate::derived::DerivedKey> {
-        let inputs = self.picture(&[]).inputs();
+        self.plane_use().read
+    }
+
+    /// [`Self::missing_planes`] and [`Self::planes_read`] together. Each
+    /// resolves every band's stretch, which is slow on a large picture;
+    /// this resolves them once.
+    pub fn plane_use(&self) -> PlaneUse {
+        let mut missing = self.wanted_planes.clone();
+        let transfers = self.transfers_missing(&[], &mut missing);
+        let inputs = self.picture_of(&transfers).inputs();
         let mut read: Vec<_> = self
             .planes
             .iter()
@@ -161,8 +181,8 @@ impl Scene {
                 read.push(key.clone());
             }
         }
-        read.extend(self.missing_planes());
-        read
+        read.extend(missing.iter().cloned());
+        PlaneUse { missing, read }
     }
 
     /// Adds to what the scene leaves out each stretch Seiza refuses with
@@ -276,7 +296,12 @@ impl Scene {
     /// The scene as the Seiza picture the canvas draws, with each band's
     /// stretch moved by `nudges`.
     pub fn picture(&self, nudges: &[f64]) -> Picture {
-        let mut picture = self.picture_unmeasured(nudges);
+        self.picture_of(&self.transfers(nudges))
+    }
+
+    /// [`Self::picture`] with the stretches already resolved.
+    fn picture_of(&self, transfers: &[Transfer]) -> Picture {
+        let mut picture = self.picture_unmeasured(transfers);
         // Each Pixel math step that rescales takes its measured range.
         let rescaling = Self::rescaling_steps(&picture);
         if !rescaling.is_empty() {
@@ -387,7 +412,7 @@ impl Scene {
     /// picture to measure: the scene's up to the step, with the step's
     /// result as computed ([`crate::math_range::unscaled_up_to`]).
     pub fn ranges_wanted(&self) -> Vec<(u64, Picture)> {
-        let picture = self.picture_unmeasured(&[]);
+        let picture = self.picture_unmeasured(&self.transfers(&[]));
         let measured = self
             .ranges
             .lock()
@@ -405,7 +430,7 @@ impl Scene {
     }
 
     /// The scene as a Seiza picture before the ranges and the roll-off.
-    fn picture_unmeasured(&self, nudges: &[f64]) -> Picture {
+    fn picture_unmeasured(&self, transfers: &[Transfer]) -> Picture {
         Picture {
             headroom: self.headroom,
             ..crate::canvas::picture(
@@ -419,7 +444,7 @@ impl Scene {
                     math: &self.math,
                     together: &self.together,
                 },
-                &self.transfers(nudges),
+                transfers,
             )
         }
     }
