@@ -247,6 +247,19 @@ fn adjustments() -> Vec<(&'static str, &'static str, Value)> {
             json!({ "amount": 1.0, "detail": 1.0, "scale": 16.0, "starts_at": 0.05 }),
         ),
         (
+            "Multiscale HDR on dark structure",
+            "Multiscale HDR",
+            json!({ "mode": "dark", "amount": 1.0, "scale": 16.0, "protect_below": 0.0 }),
+        ),
+        (
+            "Tone and color, with scales for Texture and Clarity",
+            "Tone and color",
+            json!({
+                "texture": 0.6, "texture_scale": 8.0, "clarity": 0.7, "clarity_scale": 90.0,
+                "shadows": 0.2,
+            }),
+        ),
+        (
             "HDR to SDR",
             "HDR to SDR",
             json!({ "detail": 1.0, "scale": 16.0, "starts_at": 0.05 }),

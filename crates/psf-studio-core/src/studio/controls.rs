@@ -272,6 +272,59 @@ pub const DECONVOLUTION_SETTINGS: [(&str, &str, f64, f64); 5] = [
     ("max_correction", "Max change", 1.0, 5.0),
 ];
 
+/// What a Multiscale HDR step works on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MultiscaleOf {
+    /// Bright areas, such as a core pressed against white.
+    BrightAreas,
+    /// What is darker than its surroundings, such as a dark nebula.
+    DarkStructure,
+}
+
+impl MultiscaleOf {
+    /// Seiza's word for it, which the step's settings hold.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::BrightAreas => "hdr",
+            Self::DarkStructure => "dark",
+        }
+    }
+
+    /// What the step works on by its settings. A step that does not say
+    /// works on bright areas, as every one did before it was a choice.
+    pub fn of(settings: &Value) -> Self {
+        if settings[MULTISCALE_MODE].as_str() == Some(Self::DarkStructure.word()) {
+            Self::DarkStructure
+        } else {
+            Self::BrightAreas
+        }
+    }
+
+    /// Whether the step reads the control `key` while it works on this.
+    pub fn reads(self, key: &str) -> bool {
+        match key {
+            "amount" | "scale" => true,
+            "protect_below" => self == Self::DarkStructure,
+            _ => self == Self::BrightAreas,
+        }
+    }
+}
+
+/// The key of a Multiscale HDR step's setting that says what it works on,
+/// its label, and what there is to choose, with labels.
+pub const MULTISCALE_MODE: &str = "mode";
+pub const MULTISCALE_MODE_LABEL: &str = "Areas";
+pub const MULTISCALE_MODES: [(MultiscaleOf, &str); 2] = [
+    (MultiscaleOf::BrightAreas, "Bright"),
+    (MultiscaleOf::DarkStructure, "Dark structure"),
+];
+
+/// The settings an HDR to SDR step reads.
+pub const HDR_TO_SDR_KEYS: [&str; 3] = ["starts_at", "scale", "detail"];
+
+/// The settings of a Tone and color step that are a length in pixels.
+pub const TONE_SCALES: [&str; 2] = ["texture_scale", "clarity_scale"];
+
 /// The range of an operation's amount, for the operations with one.
 pub fn amount_range(operation: &str) -> Option<(f32, f32)> {
     match operation {
@@ -877,21 +930,44 @@ fn color_controls(grading: bool) -> Vec<Control> {
     controls
 }
 
-/// The controls of a Multiscale HDR or an HDR to SDR step. HDR to SDR has
-/// no Amount and no Into headroom.
+/// The controls of a Multiscale HDR or an HDR to SDR step: what Multiscale
+/// HDR applies to, then Seiza's sliders, of which HDR to SDR has
+/// [`HDR_TO_SDR_KEYS`].
 fn multiscale_controls(to_sdr: bool) -> Vec<Control> {
-    seiza_compose::multiscale::CONTROLS
+    let mode = (!to_sdr).then(|| {
+        Control::choice(
+            MULTISCALE_MODE,
+            MULTISCALE_MODE_LABEL,
+            &MULTISCALE_MODES.map(|(mode, label)| (mode.word(), label)),
+        )
+    });
+    let sliders = seiza_compose::multiscale::CONTROLS
         .iter()
-        .filter(|(key, ..)| !(to_sdr && matches!(*key, "amount" | "into_headroom")))
+        .filter(|(key, ..)| !to_sdr || HDR_TO_SDR_KEYS.contains(key))
         .map(|control| {
+            let key = control.0;
             let slider = Control::seiza(*control);
-            if control.0 == "scale" {
+            let slider = if key == "scale" {
                 slider.shown_as(0, "px")
             } else {
                 slider.shown_as(2, "")
+            };
+            // A control only one of the two modes reads is shown for it.
+            let readers: Vec<String> = MULTISCALE_MODES
+                .into_iter()
+                .filter(|(mode, _)| mode.reads(key))
+                .map(|(mode, _)| mode.word().to_string())
+                .collect();
+            if to_sdr || readers.len() == MULTISCALE_MODES.len() {
+                slider
+            } else {
+                slider.when(Shown::ControlIs {
+                    id: MULTISCALE_MODE.to_string(),
+                    any_of: readers,
+                })
             }
-        })
-        .collect()
+        });
+    mode.into_iter().chain(sliders).collect()
 }
 
 /// The controls of a Tone curve step: its regions, where they meet, and
@@ -996,9 +1072,13 @@ pub fn step_controls(operation: &str) -> StepControls {
                 .iter()
                 .enumerate()
                 .map(|(at, control)| {
-                    let slider = Control::seiza(*control);
+                    let mut slider = Control::seiza(*control);
+                    if TONE_SCALES.contains(&control.0) {
+                        slider = slider.shown_as(0, "px");
+                    }
                     // Camera Raw's Presence group: Texture, Clarity and
-                    // Dehaze, then Vibrance and Saturation.
+                    // Dehaze, then Vibrance and Saturation. Texture and
+                    // Clarity are each followed by their scale.
                     if at >= 6 {
                         slider.under("Presence")
                     } else {
@@ -2516,9 +2596,70 @@ mod tests {
             );
         }
         assert_eq!(controls(own::HDR_TO_SDR).len(), 3);
-        assert_eq!(controls(own::MULTISCALE_HDR).len(), 5);
-        assert_eq!(controls(own::TONE).len(), 11);
-        assert_eq!(controls(own::TONE)[6].heading.as_deref(), Some("Presence"));
+        assert_eq!(controls(own::MULTISCALE_HDR).len(), 7);
+        let tone = controls(own::TONE);
+        assert_eq!(tone.len(), 13);
+        assert_eq!(tone[6].heading.as_deref(), Some("Presence"));
+        assert_eq!(
+            (tone[7].label.as_str(), tone[9].label.as_str()),
+            ("Texture scale", "Clarity scale")
+        );
+        assert_eq!(tone[9].range(), Some((8.0, 256.0)));
+    }
+
+    /// Multiscale HDR shows the controls of what it applies to, and a step
+    /// that does not say applies to bright areas.
+    #[test]
+    fn multiscale_hdr_shows_the_controls_of_what_it_applies_to() {
+        let context = ControlContext::default();
+        let shown = |settings: &Value| -> Vec<String> {
+            shown_controls(own::MULTISCALE_HDR, settings, &context)
+                .into_iter()
+                .map(|control| control.label)
+                .collect()
+        };
+        let bright = [
+            "Areas",
+            "Amount",
+            "Starts at",
+            "Scale",
+            "Detail",
+            "Into headroom",
+        ];
+        assert_eq!(shown(&json!({ "amount": 0.4 })), bright);
+        let settings = starting_settings(own::MULTISCALE_HDR);
+        assert_eq!(shown(&settings), bright);
+        // A new step works on bright areas: dark structure is chosen.
+        assert_eq!(MultiscaleOf::of(&settings), MultiscaleOf::BrightAreas);
+        assert_eq!(MultiscaleOf::of(&json!({})), MultiscaleOf::BrightAreas);
+        let dark = set_control(
+            own::MULTISCALE_HDR,
+            &settings,
+            MULTISCALE_MODE,
+            &json!("dark"),
+            &context,
+        )
+        .unwrap();
+        assert_eq!(MultiscaleOf::of(&dark), MultiscaleOf::DarkStructure);
+        assert_eq!(shown(&dark), ["Areas", "Amount", "Scale", "Protect below"]);
+        // HDR to SDR is not one of them.
+        assert!(set_control(
+            own::MULTISCALE_HDR,
+            &settings,
+            MULTISCALE_MODE,
+            &json!("to_sdr"),
+            &context,
+        )
+        .is_err());
+        // Seiza reads each word as what it stands for.
+        let mode = |settings: &Value| {
+            serde_json::from_value::<seiza_compose::multiscale::Multiscale>(settings.clone())
+                .unwrap()
+                .mode
+        };
+        use seiza_compose::multiscale::MultiscaleMode;
+        assert_eq!(mode(&settings), MultiscaleMode::Hdr);
+        assert_eq!(mode(&dark), MultiscaleMode::Dark);
     }
 
     #[test]

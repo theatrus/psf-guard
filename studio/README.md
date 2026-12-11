@@ -1962,6 +1962,58 @@ A Studio picture on the web has the step as well: select **Final
 picture**, choose **Glow** in the menu beside **Add step**, and click
 **Add step**. The step is added on top of every layer.
 
+## Add contrast to detail of one size
+
+Two sliders of a **Tone and color** step raise the contrast of detail:
+**Texture** for fine detail and **Clarity** for larger structure. The
+slider under each one sets how large that detail is, in pixels of the
+picture.
+
+1. Select the part to change, such as **Nebula**.
+2. Click **Adjustment** in the **Add** row above the layers and choose
+   **Tone and color**. Choose the part under **Applies to**.
+3. Raise **Clarity** or **Texture**.
+4. Change the scale under the slider you raised. **Clarity scale** runs
+   from 8 to 256 pixels and starts at 48: lower it for fine dust lanes
+   and raise it for broad clouds. **Texture scale** runs from 1 to 12
+   pixels and starts at 3.
+
+A scale changes nothing while the slider above it is at 0.
+
+Texture and Clarity also change the sky's noise. To keep the sky as it
+is, give the step a mask.
+
+## Bring out dark nebulae and dust lanes
+
+A **Multiscale HDR** step can darken areas that are darker than their
+surroundings, so a dark nebula or a dust lane stands out from what is
+behind it. Areas as bright as their surroundings, or brighter, stay as
+they are.
+
+1. Select the part to change, such as **Nebula**.
+2. Click **Adjustment** in the **Add** row above the layers and choose
+   **Multiscale HDR**. Choose the part under **Applies to**.
+3. Beside **Areas**, choose **Dark structure**. A new step starts on
+   **Bright**, which changes bright areas instead; see
+   [Show detail in a bright center](#show-detail-in-a-bright-center).
+
+The step then has three settings:
+
+- **Amount** sets how much darker the dark areas get. At 0 the step
+  changes nothing.
+- **Scale** sets the size, in pixels of the picture, of the surroundings
+  each area is compared with. Raise it for a broad cloud and lower it
+  for a thin lane.
+- **Protect below** keeps the darkest sky as it is. The step changes
+  nothing where the surroundings are darker than this. Raise it if the
+  empty sky turns blotchy. To set it from the picture, click the
+  eyedropper beside it, then click the sky.
+
+To change one cloud and nothing else, paint a mask on the step.
+
+You can use both kinds in one picture: add one Multiscale HDR step for
+the bright center and another for the dark structure.
+
 ## Limit a layer to one color with a mask
 
 A mask can select one color of the picture: the blue parts, the red

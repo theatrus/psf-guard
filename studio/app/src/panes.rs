@@ -1216,7 +1216,12 @@ impl Studio {
                     if !settings.is_object() {
                         settings = tone_step::new_settings();
                     }
-                    settings[key] = f64::from(low + (high - low) * position).into();
+                    let value = f64::from(low + (high - low) * position);
+                    settings[key] = if crate::studio_model::TONE_SCALES.contains(&key) {
+                        value.round().into()
+                    } else {
+                        value.into()
+                    };
                 }
                 self.document.set_step_settings(id, settings);
             }

@@ -432,18 +432,20 @@ impl Studio {
             // document pixel `x`, `y`, as its eyedropper and a click do:
             // `setting` is a stretch setting's key, such as
             // `symmetry_point`, `starts_at` for a Multiscale HDR or an HDR
-            // to SDR step, or `range_low` or `range_high`.
+            // to SDR step, `protect_below` for a Multiscale HDR step on dark
+            // structure, or `range_low` or `range_high`.
             "pick" => {
                 let slider = match params["setting"].as_str() {
                     Some("range_low") => Some(super::SliderId::RangeLow),
                     Some("range_high") => Some(super::SliderId::RangeHigh),
-                    Some(crate::multiscale_step::STARTS_AT) => self
+                    Some(key) if crate::multiscale_step::BRIGHTNESSES.contains(&key) => self
                         .selected_step()
                         .and_then(|step| self.document.step(step))
                         .and_then(|(_, step)| {
-                            crate::multiscale_step::starts_at_index(step.kind.name())
+                            crate::multiscale_step::brightness(step.kind.name(), &settings_of(step))
                         })
-                        .map(super::SliderId::FinishParam),
+                        .filter(|(_, control)| control.key == key)
+                        .map(|(index, _)| super::SliderId::FinishParam(index)),
                     Some(key) => self
                         .selected_step()
                         .and_then(|step| self.document.step(step))

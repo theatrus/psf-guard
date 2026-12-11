@@ -2825,9 +2825,12 @@ CPU.
 **Multiscale HDR** and **HDR to SDR** (2026-11-29) are adjustment layers
 that change the large-scale brightness of the picture and keep its fine
 detail. Seiza's `seiza_compose::multiscale` does the work on the CPU and
-the GPU as one operator with two modes; Studio keeps each control as one
+the GPU as one operator; Studio keeps each control as one
 number in the step's settings (`amount`, `starts_at`, `scale`, `detail`,
-`into_headroom`), in `crates/psf-studio-scene/src/multiscale_step.rs`.
+`into_headroom`, `protect_below`), in
+`crates/psf-studio-scene/src/multiscale_step.rs`. Multiscale HDR's `mode`
+setting chooses bright areas or, since 2026-12-10, dark structure; see
+[Dark structure and the size of detail](#dark-structure-and-the-size-of-detail).
 
 - **Multiscale HDR:** where the large-scale brightness is above **Starts
   at** (0 to 0.98, default 0.6), it moves by **Amount** (0 to 1, default
@@ -4741,7 +4744,9 @@ controls, in its order:
 | Whites | −1 to +1 | Moves the white point: up clips more of the brightest tones to white. |
 | Blacks | −1 to +1 | Moves the black point: down clips more of the darkest tones to black. |
 | Texture | −1 to +1 | Raises or lowers fine detail, over a few pixels. |
+| Texture scale | 1 to 12 px | How large the detail is that Texture changes. Starts at 3. |
 | Clarity | −1 to +1 | Raises or lowers the contrast of larger structures, most in the midtones. |
+| Clarity scale | 8 to 256 px | How large the structure is that Clarity changes. Starts at 48. |
 | Dehaze | −1 to +1 | Takes away a gray veil such as sky glow, keeping colored nebulae; negative adds one. |
 | Vibrance | −1 to +1 | Saturation that changes muted colors more than vivid ones. |
 | Saturation | −1 to +1 | Saturation of every color alike. |
@@ -4751,9 +4756,9 @@ export. Each pixel's luminance changes with its color kept, scaled by one
 factor and kept in gamut. Highlights, Shadows, Texture, Clarity and Dehaze
 read the pixel's neighborhood, 97 pixels across for the area and 7 for
 fine detail, through an edge-preserving base, so a star gets no halo; see
-Seiza's compositor design record. On the canvas the windows are measured in
-screen pixels, so zoomed out they cover the same part of the picture at the
-canvas's resolution.
+Seiza's compositor design record. Texture scale and Clarity scale change the
+size of those two controls' neighborhoods alone. The sizes are in pixels of
+the picture, at any zoom.
 
 **HDR.** HDR belongs to the whole picture: the top bar and the Final
 picture's inspector have an HDR switch and a Headroom, 0 to 4 stops (2 to
@@ -6897,7 +6902,8 @@ is within 1/1024 of 0.
   follow a slider as it moves. It draws 257 pixels across and keeps the
   middle 11, so a step that reads other pixels, such as a heal or
   Clarity, has 128 pixels around the loupe to read; a heal that copies
-  from further away reads as not healed. They are what the canvas draws; an export
+  from further away reads as not healed, and a step with a Scale above
+  128 reads what there is. They are what the canvas draws; an export
   draws on the CPU and can differ from the GPU in the third decimal place.
 
 An assistant working on Studio needs to see what Studio shows, not what a
@@ -8464,8 +8470,8 @@ and 3.97.
 
 ### A high pass under Overlay, and a glow
 
-Glow is built (2026-12-10). The high pass is proposed. Both need a
-blurred copy of the picture so far.
+Glow is built (2026-12-10), and so is a scale for Texture and Clarity in
+place of the high pass. Both need a blurred copy of the picture so far.
 
 - **High pass:** the picture less its blurred copy, around mid gray,
   blended back with Overlay or Soft light. With a small radius it
@@ -8484,12 +8490,15 @@ What Seiza has for them today:
   high pass for the finest detail and nothing wider.
 - **Tone's Texture and Clarity** raise contrast against the mean of a
   square window, at a fine and a wide scale. They are a high pass under
-  a contrast blend in all but name, with the window sizes fixed.
+  a contrast blend in all but name. Their window sizes were fixed when
+  this was written.
 - **Multiscale HDR** reads the means of a wide and a fine window too.
 
 So a High pass step is worth building only if Texture and Clarity prove
-too coarse a choice of scale; the first thing to try is a **Scale**
-setting on them.
+too coarse a choice of scale. The first thing to try was a **Scale**
+setting on them, and that is built; see
+[Dark structure and the size of detail](#dark-structure-and-the-size-of-detail).
+The High pass step is not.
 
 **Glow as built.** `seiza_compose::glow::Glow` is a finishing step with
 an Amount, a Radius and a Black point, and Studio's **Glow** step sets
@@ -8732,8 +8741,8 @@ person can change.
 4. The luminance from the lines. Built: hydrogen alone as luminance,
    and the weighted sum of the lines as an input of its own, the
    synthetic luminance.
-5. Glow, in Seiza and Studio. Built. A Scale for Texture and Clarity
-   is left, for when a high pass at another scale is wanted.
+5. Glow, in Seiza and Studio. Built, as is a scale for Texture and
+   Clarity.
 6. The reference of the Linear fit. Built as **Fit to**. The fit in
    Seiza, on starless samples that are not saturated, is left.
 7. Stars colored from the lines. Built.
@@ -8927,9 +8936,9 @@ clicks. Each is a candidate for a
 | **A luminance built from several stretches** | One input stretched two or three ways, such as one stretch for faint outer parts and one for the core, joined under masks into one image. | An input has one chain of stretches. **Multiscale HDR** and **Core compression** hold a core within one stretch. | **Built on 2026-12-10** for two stretches: a layer that shows the input before its stretch has a second stretch of its own, joined to the first under the layer's mask; see [A second curve under a mask](#a-second-curve-under-a-mask). A third stretch is a third such layer, added by hand. |
 | **Stretch under a mask** | A further stretch that a painted or range mask keeps off the core, or off the sky, with no step at the mask's edge. | A display step takes a mask. A Stretch step of an input does not. | **Built on 2026-12-10** as a layer that shows its input before the input's stretch, with **Match at the edge**; see [A second curve under a mask](#a-second-curve-under-a-mask). |
 | **Short exposures for a saturated core** | A stack of short exposures replaces a long stack where the long one is saturated, while both are linear. | Several stacks of one filter open as separate inputs. Studio measures where a stack is saturated. **RGB with a narrowband core** fills a core from narrowband. | A step that joins two stacks of one filter by the measured saturation, scaled to each other by their exposure. |
-| **High pass under Overlay** | The picture less a blurred copy, blended back with Overlay or Soft light under a mask. The radius sets the size of the detail it raises. | **Unsharp mask** up to 8 pixels. Tone's **Texture** and **Clarity** at two fixed sizes. | A **Scale** for Texture and Clarity, or a High pass step. Proposed on 2026-12-09, not built. |
+| **High pass under Overlay** | The picture less a blurred copy, blended back with Overlay or Soft light under a mask. The radius sets the size of the detail it raises. | **Unsharp mask** up to 8 pixels. Tone's **Texture** and **Clarity**. | **Built on 2026-12-10** as **Texture scale** and **Clarity scale**, in place of a High pass step; see [Dark structure and the size of detail](#dark-structure-and-the-size-of-detail). |
 | **Deepen by multiplying** | The picture multiplied by itself, or by a smoothed copy, under a mask. It darkens dust lanes and gives a bright center depth. | The **Multiply** blend, and a Pixel math layer that can multiply the picture so far. | A step with one Amount and a mask, and a place in a recipe. Open question since 2026-12-09. |
-| **Contrast in dark structure** | Multiscale HDR applied to the inverted picture, or a step that darkens small dark features, to bring out dust against a bright background. | **Multiscale HDR** compresses bright structure only. | An **Applies to dark structure** choice on Multiscale HDR, which inverts, compresses and inverts back. |
+| **Contrast in dark structure** | Multiscale HDR applied to the inverted picture, or a step that darkens small dark features, to bring out dust against a bright background. | **Multiscale HDR** compressed bright structure only. | **Built on 2026-12-10** as **Dark structure** under **Areas** on Multiscale HDR, by darkening; inverting was tried and left out. See [Dark structure and the size of detail](#dark-structure-and-the-size-of-detail). |
 | **Emission lines in a broadband picture** | Hydrogen less its continuum, colored red and screened onto the color picture. Oxygen the same in teal. | Built: **Subtract continuum**, **RGB with emission lines** and **LRGB with emission lines**. | The mask by color was built on 2026-12-10, so blue regions can keep their color under the red; see [Masks](#masks-for-the-setups). No recipe uses it yet. The result has not been compared with a reference picture. |
 | **Star halos and color fringes** | The halo of a bright star made smaller or less saturated, and a blue or magenta fringe removed, without changing the rest. | Stars are a part of their own with their own stretch, saturation and green reduction. **Star reduction** shrinks stars. | The mask of the stars grown past their halos and the mask by hue were built on 2026-12-10; see [Masks](#masks-for-the-setups). No recipe or step uses them for halos yet. Whether BlurXTerminator's halo setting is offered in Studio was not checked. |
 
@@ -9171,11 +9180,44 @@ set to Masked at a Background of 0.17:
   after the stretch is set up beyond hiding its stars layer.
 - A partial recipe does not change the recipe the picture is recorded
   as using, so Picture setup still shows that recipe as **In use**.
-- Not built: short exposures joined into a core, a high pass under
-  Overlay with its mask, a setup that uses the mask by color (weak
+- Not built: short exposures joined into a core, a setup that uses the mask by color (weak
   color saturated, blue kept under added hydrogen), star removal moved
   after the stretch as one choice (it is one click on each step
   today), and a person's own steps saved as a partial recipe.
+
+### Dark structure and the size of detail
+
+Built on 2026-12-10 in Seiza (`seiza_compose::tone` and
+`seiza_compose::multiscale`) and shown by Studio and the web.
+
+**Texture scale and Clarity scale.** They set the half-width of the window
+each control reads, in pixels of the picture. A step saved without them
+draws as it did, at 3 and 48 pixels.
+
+- Clarity's scale is apart from the area that Highlights, Shadows and
+  Dehaze read, so changing it leaves those three as they are.
+- A wide Texture window drew a dark square around each star, because the
+  star's light raises the mean of the window. Above 3 pixels the mean is
+  now drawn toward the pixel where the window holds a star, and the
+  squares are gone on the one real field tried. At 3 pixels Texture
+  draws as it always has.
+
+**Dark structure.** Multiscale HDR's **Areas** choice is **Bright** or
+**Dark structure**. A new step, and every step saved before the choice,
+is on Bright.
+
+- Two ways were tried on one real field of 59 megapixels. Inverting the
+  picture and compressing it lifted the sky to a gray haze and
+  flattened the dark clouds. Darkening what is darker than its
+  surroundings kept the sky and brought the clouds out, and is the one
+  built.
+- A pixel is multiplied by the share of its surroundings' brightness
+  that it has, to a power of two and a half at full Amount. It is never
+  made brighter, and its color is scaled whole.
+- **Protect below** starts at 0.15. The sky of that field is 0.146 in
+  the median. At full Amount and a Scale of 128, the step took it to
+  0.135 and left it uneven with Protect below at 0.1, and to 0.144 and
+  smooth at 0.15. Fields with a darker or brighter sky were not tried.
 
 ### Order to build the gaps
 
@@ -9184,13 +9226,14 @@ set to Masked at a Background of 0.17:
 2. The mask by hue and saturation, and grow and shrink for masks. Both
    are needed by three of the setups above. Built; they were moved
    ahead of partial recipes on 2026-12-10.
-3. Partial recipes, with the super luminance as the first. Built,
-   with ten partial recipes.
+3. Partial recipes, with the super luminance as the first. Built;
+   there are eleven with item 4's.
 4. The second curve under a mask. Built, as a layer that shows its
    input before the input's stretch, with Match at the edge and an
    eleventh partial recipe.
 5. A Scale for Texture and Clarity, or the High pass step, and
-   Multiscale HDR on dark structure.
+   Multiscale HDR on dark structure. Built: the scales, and dark
+   structure.
 6. Measured starting values, one at a time, each tried on real stacks.
 7. The checks, then the rejection maps.
 8. Local histogram equalization and color noise reduction, in Seiza

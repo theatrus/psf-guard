@@ -124,45 +124,56 @@ async fn json_request(
     (status, json)
 }
 
+/// The progress of the database's import job, as the API gives it.
+async fn import_progress(state: &Arc<AppState>, slug: &str) -> Value {
+    let (status, body) = json_request(
+        build_app(state.clone()),
+        "GET",
+        &format!("/api/db/{slug}/import"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    body["data"]["progress"].clone()
+}
+
+/// Whether the progress is that of a finished run. A database that has run
+/// no import since it was opened has an empty stage.
+fn is_finished(progress: &Value) -> bool {
+    progress["running"] == Value::Bool(false) && progress["stage"] != ""
+}
+
 async fn wait_for_import(state: &Arc<AppState>, slug: &str) -> Value {
     let mut last = Value::Null;
     for _ in 0..300 {
-        let (status, body) = json_request(
-            build_app(state.clone()),
-            "GET",
-            &format!("/api/db/{slug}/import"),
-            None,
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK);
-        let progress = &body["data"]["progress"];
-        if progress["running"] == Value::Bool(false) && progress["stage"] != "" {
-            return progress.clone();
+        let progress = import_progress(state, slug).await;
+        if is_finished(&progress) {
+            return progress;
         }
-        last = body;
+        last = progress;
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     // Show where the import stopped: the stage and counts tell a stuck
     // job apart from a slow one.
-    panic!("import job did not finish in 30 s; last status: {last}");
+    panic!("import job did not finish in 30 s; last progress: {last}");
 }
 
 /// Tick at `now` until a run other than `before` has finished, and return
 /// its progress. A tick that lands while the last run still holds the
 /// import lock starts nothing, and a slow runner may not have started the
-/// run when the status is first read, so one tick and a short sleep can
-/// return the previous run.
+/// run when the status is first read, so after one tick and a short sleep
+/// there can be the previous run, or no run at all, to read.
 async fn tick_until_new_run(
     state: &Arc<AppState>,
     slug: &str,
     now: Instant,
     before: &Value,
 ) -> Value {
-    for _ in 0..100 {
+    for _ in 0..600 {
         autoimport::tick(state, now).await;
         tokio::time::sleep(Duration::from_millis(50)).await;
-        let progress = wait_for_import(state, slug).await;
-        if progress != *before {
+        let progress = import_progress(state, slug).await;
+        if is_finished(&progress) && progress != *before {
             return progress;
         }
     }
@@ -257,8 +268,8 @@ async fn on_open_then_schedule_imports_only_what_is_new() {
 
     // First sight of the enabled database: the on-open run.
     let opened = Instant::now();
-    autoimport::tick(&state, opened).await;
-    let progress = wait_for_import(&state, &slug).await;
+    let before = import_progress(&state, &slug).await;
+    let progress = tick_until_new_run(&state, &slug, opened, &before).await;
     assert_eq!(progress["trigger"], "automatic", "{progress}");
     assert_eq!(progress["stage"], "complete", "{progress}");
     assert_eq!(progress["outcome"]["imported"], 2, "{progress}");

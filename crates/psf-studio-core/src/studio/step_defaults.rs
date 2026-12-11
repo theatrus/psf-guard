@@ -455,16 +455,18 @@ fn by_group_and_name(settings: Value) -> Value {
     Value::Object(flat)
 }
 
-/// The controls of a multiscale step: Seiza's settings without the mode,
-/// which the step's name gives, and the peak, which the picture sets when
-/// it draws the step. HDR to SDR does not read Amount or Into headroom.
+/// The controls of a multiscale step: Seiza's settings without the peak,
+/// which the picture sets when it draws the step. Multiscale HDR's mode
+/// says whether it works on bright areas or on dark structure; HDR to SDR
+/// has one mode, which the step's name gives, and reads
+/// [`super::controls::HDR_TO_SDR_KEYS`] alone.
 fn multiscale_controls(step: Multiscale) -> Value {
+    let hdr = step.mode == MultiscaleMode::Hdr;
     let keys: Vec<&str> = seiza_compose::multiscale::CONTROLS
         .iter()
         .map(|(key, ..)| *key)
-        .filter(|key| {
-            step.mode == MultiscaleMode::Hdr || !matches!(*key, "amount" | "into_headroom")
-        })
+        .filter(|key| hdr || super::controls::HDR_TO_SDR_KEYS.contains(key))
+        .chain(hdr.then_some(super::controls::MULTISCALE_MODE))
         .collect();
     only(written(step), &keys)
 }

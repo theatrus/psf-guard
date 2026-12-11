@@ -116,7 +116,7 @@ impl Studio {
                 settings,
                 ..
             } if crate::multiscale_step::is_multiscale(operation) => {
-                Some(self.multiscale_controls(operation, settings, cx))
+                Some(self.multiscale_controls(id, operation, settings, cx))
             }
             StepKind::Operation {
                 operation,
@@ -825,19 +825,30 @@ impl Studio {
             tone.whites,
             tone.blacks,
             tone.texture,
+            tone.texture_scale,
             tone.clarity,
+            tone.clarity_scale,
             tone.dehaze,
             tone.vibrance,
             tone.saturation,
         ];
         let mut block = column();
-        for (index, ((_, label, low, high), value)) in
+        for (index, ((key, label, low, high), value)) in
             seiza_compose::tone::CONTROLS.iter().zip(values).enumerate()
         {
             // Camera Raw's Presence group: Texture, Clarity and Dehaze, then
             // Vibrance and Saturation.
             if index == 6 {
                 block = block.child(Self::heading("Presence"));
+            }
+            if crate::studio_model::TONE_SCALES.contains(key) {
+                block = block.child(self.labelled_slider(
+                    format!("{label} {value:.0} px"),
+                    SliderId::FinishParam(index),
+                    (value - low) / (high - low),
+                    cx,
+                ));
+                continue;
             }
             block = block.child(self.value_slider(
                 label.to_string(),
@@ -851,7 +862,7 @@ impl Studio {
             ));
         }
         block.children(Self::help(
-            "Exposure, Contrast, Highlights, Shadows, Whites and Blacks change the brightness and keep each pixel's color. Whites up and Blacks down clip more of the picture to white and to black. Highlights and Shadows move the tones of each area and keep the detail in it, so a star stays as bright above a lifted sky. Texture raises or lowers fine detail, Clarity the contrast of larger structures in the midtones, and Dehaze takes away a gray veil such as sky glow while keeping colored nebulae. When the picture is HDR (turn on HDR in the top bar or under Final picture), the brightest areas keep their place above SDR white instead of clipping; raise Exposure or Whites to put more there.",
+            "Exposure, Contrast, Highlights, Shadows, Whites and Blacks change the brightness and keep each pixel's color. Whites up and Blacks down clip more of the picture to white and to black. Highlights and Shadows move the tones of each area and keep the detail in it, so a star stays as bright above a lifted sky. Texture raises or lowers fine detail, and Clarity the contrast of larger structures in the midtones. Texture scale and Clarity scale set how large that detail is, in pixels of the picture: for example, lower Clarity scale for fine dust lanes and raise it for broad clouds. Dehaze takes away a gray veil such as sky glow while keeping colored nebulae. When the picture is HDR (turn on HDR in the top bar or under Final picture), the brightest areas keep their place above SDR white instead of clipping; raise Exposure or Whites to put more there.",
         ))
     }
 
@@ -958,24 +969,53 @@ impl Studio {
         }))
     }
 
-    /// A Multiscale HDR or HDR to SDR step's controls: a slider each, with
-    /// an eyedropper on Starts at, which is a brightness of the picture.
+    /// A Multiscale HDR or HDR to SDR step's controls: what Multiscale HDR
+    /// works on, then a slider each, with an eyedropper on the one that is a
+    /// brightness of the picture.
     pub(super) fn multiscale_controls(
         &self,
+        id: Uuid,
         operation: &str,
         settings: &serde_json::Value,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        use crate::multiscale_step::{controls, STARTS_AT, TO_SDR};
+        use crate::multiscale_step::{shown, BRIGHTNESSES, TO_SDR};
+        use crate::studio_model::{
+            MultiscaleOf, MULTISCALE_MODE, MULTISCALE_MODES, MULTISCALE_MODE_LABEL,
+        };
         let to_sdr = operation == TO_SDR;
         let hdr = self.document.headroom.is_some();
+        let works_on = MultiscaleOf::of(settings);
         let mut block = column();
-        for (index, control) in controls(operation).into_iter().enumerate() {
+        if !to_sdr {
+            let mut choices = Self::segmented();
+            for (index, (choice, label)) in MULTISCALE_MODES.into_iter().enumerate() {
+                let operation = operation.to_string();
+                let settings = settings.clone();
+                choices = choices.child(Self::act(
+                    label,
+                    ("multiscale-mode", index),
+                    choice == works_on,
+                    cx,
+                    move |this| {
+                        let mut settings = if settings.is_object() {
+                            settings.clone()
+                        } else {
+                            crate::multiscale_step::new_settings(&operation)
+                        };
+                        settings[MULTISCALE_MODE] = choice.word().into();
+                        this.document.set_step_settings(id, settings);
+                    },
+                ));
+            }
+            block = block.child(Self::field(MULTISCALE_MODE_LABEL, choices));
+        }
+        for (index, control) in shown(operation, settings) {
             let value = control.value(settings);
             let slider = SliderId::FinishParam(index);
             let row =
                 self.labelled_slider(control.labelled(value), slider, control.position(value), cx);
-            block = block.child(if control.key == STARTS_AT {
+            block = block.child(if BRIGHTNESSES.contains(&control.key) {
                 row.children(self.pick_in_row(slider, 300 + index, cx))
             } else {
                 row
@@ -992,6 +1032,11 @@ impl Studio {
                     "Brings the areas of an HDR picture that are brighter than white back under white and keeps the fine detail in them, where clipping at white would flatten it. Starts at is the brightness, beneath white, where compression begins: darker areas stay as they are. Scale is the size, in pixels of the picture, above which structure counts as large-scale; smaller structure is detail and is kept. Detail strengthens the detail in the compressed areas; at 0 the detail keeps the contrast it had. Nothing beneath this layer is brighter than white after it. The eyedropper sets Starts at from a click on the picture.",
                 ));
         }
+        if works_on == MultiscaleOf::DarkStructure {
+            return block.children(Self::help(
+                "Makes areas darker than their surroundings darker still, so a dark nebula or a dust lane stands out from what is behind it. Areas as bright as their surroundings, and brighter ones, stay as they are. Amount sets how much darker; at 0 the step changes nothing. Scale is the size, in pixels of the picture, of the surroundings each area is compared with: raise it for broad clouds and lower it for thin lanes. Protect below keeps the darkest sky as it is: the step changes nothing where the surroundings are darker than this, so raise it if the empty sky turns blotchy. The eyedropper sets Protect below from a click on the picture. To limit the step to one cloud, paint a mask on it.",
+            ));
+        }
         block
             .when(!hdr, |block| {
                 block.child(Self::note(
@@ -999,7 +1044,7 @@ impl Studio {
                 ))
             })
             .children(Self::help(
-                "Changes the large-scale brightness of the bright areas of the picture, such as a nebula's or a galaxy's core, and keeps the fine detail in them. Amount sets how far the brightness moves; at 0 the step changes nothing. Starts at is the brightness where the step begins: darker areas stay as they are. Scale is the size, in pixels of the picture, above which structure counts as large-scale; smaller structure is detail and is kept. Detail strengthens the detail where the brightness moved; at 0 the detail keeps the contrast it had. Into headroom chooses where the change goes: at 0 the bright areas are compressed beneath white; at 1 they rise above white into the HDR headroom; between, some of each. The eyedropper sets Starts at from a click on the picture.",
+                "Changes the large-scale brightness of the bright areas of the picture, such as a nebula's or a galaxy's core, and keeps the fine detail in them. To bring out a dark nebula or a dust lane instead, choose Dark structure beside Areas. Amount sets how far the brightness moves; at 0 the step changes nothing. Starts at is the brightness where the step begins: darker areas stay as they are. Scale is the size, in pixels of the picture, above which structure counts as large-scale; smaller structure is detail and is kept. Detail strengthens the detail where the brightness moved; at 0 the detail keeps the contrast it had. Into headroom chooses where the change goes: at 0 the bright areas are compressed beneath white; at 1 they rise above white into the HDR headroom; between, some of each. The eyedropper sets Starts at from a click on the picture.",
             ))
     }
 

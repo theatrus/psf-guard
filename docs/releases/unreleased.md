@@ -303,3 +303,13 @@
 - PSF Studio is smoother with a Layered or Layered, HDR stretch on a
   large picture: panning, zooming and selecting a layer or a mask no
   longer lag when two panes are open.
+- A **Tone and color** step in PSF Studio has two new sliders, **Texture
+  scale** and **Clarity scale**, which set how large the detail is that
+  **Texture** and **Clarity** change, such as fine dust lanes or broad
+  clouds. They start at the sizes used before, so your pictures stay
+  the same. See
+  [Add contrast to detail of one size](../../studio/README.md#add-contrast-to-detail-of-one-size).
+- A **Multiscale HDR** step in PSF Studio can bring out dark nebulae and
+  dust lanes: beside **Areas**, choose **Dark structure**. A new step
+  still starts on **Bright**. See
+  [Bring out dark nebulae and dust lanes](../../studio/README.md#bring-out-dark-nebulae-and-dust-lanes).

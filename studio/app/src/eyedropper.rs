@@ -99,8 +99,12 @@ impl Studio {
             }
             SliderId::FinishParam(index) => {
                 let (_, step) = self.document.step(self.selected_step()?)?;
-                (crate::multiscale_step::starts_at_index(step.kind.name()) == Some(index))
-                    .then_some("Starts at")
+                let StepKind::Operation { settings, .. } = &step.kind else {
+                    return None;
+                };
+                crate::multiscale_step::brightness(step.kind.name(), settings)
+                    .filter(|(at, _)| *at == index)
+                    .map(|(_, control)| control.label)
             }
             SliderId::RangeLow => Some("From"),
             SliderId::RangeHigh => Some("To"),

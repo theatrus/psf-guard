@@ -1300,6 +1300,22 @@
     "Multiscale HDR": {
       "controls": [
         {
+          "choices": [
+            {
+              "label": "Bright",
+              "value": "hdr"
+            },
+            {
+              "label": "Dark structure",
+              "value": "dark"
+            }
+          ],
+          "id": "mode",
+          "kind": "choice",
+          "label": "Areas",
+          "path": "mode"
+        },
+        {
           "by_ratio": false,
           "decimals": 2,
           "id": "amount",
@@ -1320,6 +1336,15 @@
           "max": 0.98,
           "min": 0.0,
           "path": "starts_at",
+          "shown_when": [
+            {
+              "any_of": [
+                "hdr"
+              ],
+              "id": "mode",
+              "when": "control_is"
+            }
+          ],
           "signed": false,
           "step": 0.01
         },
@@ -1345,6 +1370,15 @@
           "max": 1.0,
           "min": 0.0,
           "path": "detail",
+          "shown_when": [
+            {
+              "any_of": [
+                "hdr"
+              ],
+              "id": "mode",
+              "when": "control_is"
+            }
+          ],
           "signed": false,
           "step": 0.01
         },
@@ -1357,6 +1391,36 @@
           "max": 1.0,
           "min": 0.0,
           "path": "into_headroom",
+          "shown_when": [
+            {
+              "any_of": [
+                "hdr"
+              ],
+              "id": "mode",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "protect_below",
+          "kind": "slider",
+          "label": "Protect below",
+          "max": 0.5,
+          "min": 0.0,
+          "path": "protect_below",
+          "shown_when": [
+            {
+              "any_of": [
+                "dark"
+              ],
+              "id": "mode",
+              "when": "control_is"
+            }
+          ],
           "signed": false,
           "step": 0.01
         }
@@ -3464,6 +3528,20 @@
         },
         {
           "by_ratio": false,
+          "decimals": 0,
+          "heading": "Presence",
+          "id": "texture_scale",
+          "kind": "slider",
+          "label": "Texture scale",
+          "max": 12.0,
+          "min": 1.0,
+          "path": "texture_scale",
+          "signed": false,
+          "step": 1.0,
+          "unit": "px"
+        },
+        {
+          "by_ratio": false,
           "decimals": 2,
           "heading": "Presence",
           "id": "clarity",
@@ -3474,6 +3552,20 @@
           "path": "clarity",
           "signed": true,
           "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 0,
+          "heading": "Presence",
+          "id": "clarity_scale",
+          "kind": "slider",
+          "label": "Clarity scale",
+          "max": 256.0,
+          "min": 8.0,
+          "path": "clarity_scale",
+          "signed": false,
+          "step": 1.0,
+          "unit": "px"
         },
         {
           "by_ratio": false,
