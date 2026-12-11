@@ -4957,6 +4957,13 @@ when another row was selected. A layer whose linked stretch reads the
 luminance of red, green and blue was then built three times on every
 visit, and took about 1.2 s to settle instead of 0.24 s.
 
+The UI takes in what runs off its thread at a tick: built scenes, a
+sampling of the picture, a plane worked out. The tick runs every 250 ms,
+and at once when one of those has results (`TickWake`). Until 2026-12-11
+it ran only at its beat, so a row switch waited about 120 ms for the tick
+after its scenes were drawn, and an edit waited too: 40 Tone curve edits
+in a row settled in 24.5 s, now in 14.5 s.
+
 A store a tool run prepared opens on a thread of its own as well, with
 **Opening the store** in the status line. The canvas shows the picture it
 had until the store is open, then the new document and store together. A

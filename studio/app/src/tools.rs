@@ -1667,6 +1667,7 @@ impl Studio {
                 key,
                 reads,
                 kept,
+                self.canvas.read(|shared| shared.tick_wake.clone()),
             ));
         }
     }

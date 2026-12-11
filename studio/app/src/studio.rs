@@ -709,6 +709,38 @@ pub(super) fn timing() -> bool {
     *ON.get_or_init(|| std::env::var_os("PSF_STUDIO_TIMING").is_some())
 }
 
+/// How often the window's tick runs when nothing wakes it sooner: it
+/// follows work that runs off the UI thread, saves the document and draws
+/// the window again when what it shows has changed.
+const TICK_BEAT: Duration = Duration::from_millis(250);
+
+/// Runs the window's tick at once, rather than at its next beat, when work
+/// off the UI thread has results for it: scenes built, a sampling of the
+/// picture read, a plane worked out. Wakes that come before the tick runs
+/// are one.
+#[derive(Clone)]
+pub(crate) struct TickWake(async_channel::Sender<()>);
+
+impl TickWake {
+    fn new() -> (Self, async_channel::Receiver<()>) {
+        let (sender, receiver) = async_channel::bounded(1);
+        (Self(sender), receiver)
+    }
+
+    pub(crate) fn wake(&self) {
+        let _ = self.0.try_send(());
+    }
+
+    /// Wakes the tick for its beat. False once the window's tick has
+    /// ended.
+    fn beat(&self) -> bool {
+        !matches!(
+            self.0.try_send(()),
+            Err(async_channel::TrySendError::Closed(()))
+        )
+    }
+}
+
 /// How long the render thread waits before it tries the surface again
 /// while the surface has no texture, as when the window is covered.
 ///
@@ -846,6 +878,8 @@ struct Shared {
     /// What the GPU could not draw of each pane's scene, as Seiza words it,
     /// with the scene's version: set by the render thread, read by the UI.
     gpu_left_out: Vec<(u64, Vec<String>)>,
+    /// Runs the window's tick when the render thread has read a sampling.
+    tick_wake: TickWake,
 }
 
 enum SecondCanvasTarget {
@@ -1602,8 +1636,9 @@ fn render_thread(
             match result {
                 Sampled::Ready(samples) => {
                     final_sampled = Some(request.id);
-                    lock.lock().expect("canvas state").final_picture =
-                        Some((request.id, Arc::new(samples)));
+                    let mut shared = lock.lock().expect("canvas state");
+                    shared.final_picture = Some((request.id, Arc::new(samples)));
+                    shared.tick_wake.wake();
                 }
                 Sampled::Pending { done, of } => {
                     histogram_patches = Some((done, of));
@@ -1722,11 +1757,13 @@ fn render_thread(
             ) {
                 Sampled::Ready(samples) => {
                     sampled = Some(request.id);
-                    lock.lock().expect("canvas state").picture = Some(Arc::new(PictureSamples {
+                    let mut shared = lock.lock().expect("canvas state");
+                    shared.picture = Some(Arc::new(PictureSamples {
                         request,
                         nudges: *nudges,
                         values: Arc::new(samples),
                     }));
+                    shared.tick_wake.wake();
                 }
                 Sampled::Pending { .. } => animate = true,
                 // Nothing more is drawn for it. The window says that the
@@ -2336,8 +2373,10 @@ impl Studio {
         #[cfg(target_os = "macos")]
         native_view.set_background(rgb(0x08080a), cx);
 
+        let (tick_wake, woken) = TickWake::new();
         let canvas = CanvasHandle(Arc::new((
             Mutex::new(Shared {
+                tick_wake: tick_wake.clone(),
                 canvas: CanvasState::new(),
                 new_source: None,
                 float_tiles_wanted: None,
@@ -2616,10 +2655,20 @@ impl Studio {
         .detach();
 
         // The render thread draws on its own; the panel's numbers follow it.
+        // The tick runs at each beat, and at once when work off the UI
+        // thread wakes it.
+        let beat = tick_wake.clone();
+        cx.spawn(async move |_, cx| loop {
+            cx.background_executor().timer(TICK_BEAT).await;
+            if !beat.beat() {
+                break;
+            }
+        })
+        .detach();
         cx.spawn(async move |this, cx| loop {
-            cx.background_executor()
-                .timer(Duration::from_millis(250))
-                .await;
+            if woken.recv().await.is_err() {
+                break;
+            }
             let updated = this.update(cx, |this, cx| {
                 this.follow_tools();
                 this.follow_stack_facts();
@@ -2684,7 +2733,7 @@ impl Studio {
         let was_opened = opened.is_some();
         let mut document = opened.unwrap_or_else(|| panes::flow_document(&band_info.names));
         adopt(&mut document);
-        let scene_worker = scene_worker::SceneWorker::start(canvas.clone());
+        let scene_worker = scene_worker::SceneWorker::start(canvas.clone(), tick_wake.clone());
         let mut studio = Self {
             #[cfg(target_os = "macos")]
             native_view,

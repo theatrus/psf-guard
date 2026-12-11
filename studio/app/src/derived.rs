@@ -108,12 +108,13 @@ impl DeriveTask {
     ///
     /// With `kept`, the file the plane is kept in between sessions, the
     /// plane is read from it when it is there, and kept there once it is
-    /// worked out.
+    /// worked out. `wake` runs the window's tick once the task is done.
     pub fn start(
         store: Arc<StoreTiles>,
         key: DerivedKey,
         reads: Vec<BandRead>,
         kept: Option<std::path::PathBuf>,
+        wake: super::studio::TickWake,
     ) -> Self {
         let progress = Arc::new(AtomicU32::new(0));
         let stop = Arc::new(AtomicBool::new(false));
@@ -144,6 +145,7 @@ impl DeriveTask {
                     }
                 };
                 *done.lock().expect("derived plane") = Some(result);
+                wake.wake();
             })
             .expect("spawning a task");
         task
