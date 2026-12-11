@@ -547,6 +547,9 @@ fn tree_of(
         partial_recipes: document
             .partial_recipes_for(&inputs)
             .into_iter()
+            // Its stretch is matched to the picture in PSF Studio, which
+            // the page cannot do.
+            .filter(|recipe| recipe.change != crate::studio::PartialChange::CoreStretch)
             .filter_map(|recipe| {
                 let mut changed = document.clone();
                 let changes = changed.use_partial_recipe(recipe, &inputs);

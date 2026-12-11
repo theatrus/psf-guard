@@ -125,6 +125,12 @@ pub struct ChannelPlan {
     /// as the last of them left it.
     pub linear: Vec<Uuid>,
     pub stretch: PlannedStretch,
+    /// Whether the channel's layer shows the input before the input's
+    /// stretch ([`super::LayerRecord::before_stretch`]): the channel's
+    /// Stretch steps are left out of `stretch`, and the input's steps
+    /// after its stretch are not drawn on the layer. The Output stretch
+    /// of the layer or of its group draws the channel.
+    pub before_stretch: bool,
     /// The heals of this channel alone that the view applies, in order.
     /// They change the channel's samples before its stretch.
     pub heals: Vec<Uuid>,
@@ -174,6 +180,10 @@ pub struct ViewPlan {
     /// Whether the view shows one input's layer on its own. Such a layer
     /// is drawn in gray at full strength, as its input is, without its
     /// color, opacity or blend mode. A group on its own keeps its colors.
+    /// A view that ends at one of the layer's own edits
+    /// ([`View::own_until`]) is drawn without the layer's mask too: the
+    /// scene leaves it out, because each own edit works on all of the
+    /// layer.
     pub gray: bool,
     /// The drawn layers' own edits that the view applies: those that are
     /// on, up to the view's limit for a layer that has one.
@@ -293,6 +303,48 @@ fn leave_linear_under_output_stretches(
     }
 }
 
+/// Plans each channel of `stack` without its Stretch steps where its layer,
+/// or a group the layer is in, shows its inputs before their stretch
+/// ([`super::LayerRecord::before_stretch`]) and has an Output stretch of
+/// its own that is on.
+///
+/// The layer's own stretch counts wherever the view ends. A view that
+/// ends before that stretch, as the one its samples are read from does,
+/// shows the input before every stretch, which is what the layer's
+/// stretch is worked out from.
+fn show_before_stretch(
+    layers: &[super::LayerRecord],
+    stack: &[StackEntry],
+    channels: &mut [ChannelPlan],
+) {
+    let shown_before = |id: &Uuid| {
+        layers.iter().any(|layer| {
+            layer.id == *id
+                && layer.before_stretch
+                && layer
+                    .steps
+                    .iter()
+                    .any(|step| step.enabled && step.kind.name() == op::OUTPUT_STRETCH)
+        })
+    };
+    let mut open: Vec<Uuid> = Vec::new();
+    for entry in stack {
+        match entry {
+            StackEntry::GroupBegin { group } => open.push(*group),
+            StackEntry::GroupEnd { .. } => {
+                open.pop();
+            }
+            StackEntry::Band { layer, channel, .. }
+                if shown_before(layer) || open.iter().any(shown_before) =>
+            {
+                channels[*channel].before_stretch = true;
+                channels[*channel].stretch = PlannedStretch::Preview;
+            }
+            StackEntry::Band { .. } | StackEntry::Adjustment { .. } | StackEntry::Made { .. } => {}
+        }
+    }
+}
+
 /// The step named `operation` that applies to `channel`, if it is on. The
 /// channel's own step decides when it has one, on or off: a channel whose
 /// own step is off gets none, and does not fall back to the shared step.
@@ -377,6 +429,7 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
             } else {
                 PlannedStretch::Preview
             },
+            before_stretch: false,
             heals: steps
                 .iter()
                 .filter(|(stage, step)| {
@@ -558,6 +611,7 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
                 .map(|step| step.id)
         })
         .collect();
+    show_before_stretch(layers, &stack, &mut channels);
     if view.stretch == DisplayStretch::Document {
         leave_linear_under_output_stretches(layers, &stack, &own_steps, &mut channels);
     }

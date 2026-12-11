@@ -37,6 +37,7 @@ mod pipeline;
 mod place;
 mod recipe;
 mod row_text;
+mod second_stretch;
 mod source;
 mod star_removal_place;
 #[cfg(test)]
@@ -145,6 +146,9 @@ pub use recipe::{
 pub use row_text::{
     clipped_to, counted, group_applies_to, input_step_applies_to, layer_words, mask_words,
     stack_words,
+};
+pub use second_stretch::{
+    CoreStretch, SecondStretch, SECOND_STRETCH_BACKGROUND, SECOND_STRETCH_BACKGROUNDS,
 };
 pub use source::{MemoryImage, RegionReader};
 pub use star_removal_place::{StarRemovalRuns, STAR_REMOVAL_RUNS_HELP};

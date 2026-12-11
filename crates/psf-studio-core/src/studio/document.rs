@@ -1054,6 +1054,16 @@ pub struct LayerRecord {
     /// inside that layer's mask, and not at all while that layer is hidden.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub clipped: bool,
+    /// For a layer that shows an input, or a group of such layers: whether
+    /// the layer shows each input as it is before the input's Stretch
+    /// steps, while the layer or the group has an Output stretch of its
+    /// own that is on. That stretch is then the only one the layer is
+    /// drawn with, so one input can be stretched two ways and the two
+    /// joined under a mask. The input's steps after its stretch do not
+    /// apply to the layer either. Off, or with no stretch of its own, the
+    /// layer shows the input after its Stretch steps.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub before_stretch: bool,
     /// The palette slot the layer fills, when a palette made it. A palette
     /// replaces only such layers, so one a person added beside them stays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1140,6 +1150,7 @@ impl LayerRecord {
             painted_too: None,
             group: None,
             pass_through: false,
+            before_stretch: false,
             clipped: false,
             slot: None,
             palette: None,

@@ -179,6 +179,9 @@ pub fn layer_words(document: &Document, layer: &LayerRecord) -> String {
     if let Some(base) = clipped_to(document, layer.id) {
         words.push(format!("clipped to {}", base.name));
     }
+    if document.second_stretch(layer.id).is_some() {
+        words.push("before the input's stretch".to_string());
+    }
     words.extend(mask_words(document, &layer.mask));
     words.join(" · ")
 }

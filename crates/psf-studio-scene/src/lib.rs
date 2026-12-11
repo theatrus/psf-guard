@@ -35,6 +35,10 @@ pub mod derived;
 /// The White balance, Unsharp mask, Glow and Compress highlights steps'
 /// settings.
 pub mod detail_steps;
+/// Match at the edge, for a layer's second stretch.
+pub mod edge_match;
+#[cfg(test)]
+mod edge_match_tests;
 /// What an export is made with apart from the render: its region, name,
 /// file and preview.
 pub mod export;

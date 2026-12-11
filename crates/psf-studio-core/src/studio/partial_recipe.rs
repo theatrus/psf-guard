@@ -20,6 +20,7 @@ use super::recipe::{
     masked_stretch_inputs, narrowband, star_band, PartKind, COLOR, LINES, LINE_LUMINANCE_OPACITY,
     LUMINANCE, LUMINANCE_LINE, MASKED_RECIPE_BACKGROUND, STAR_LINES,
 };
+use super::second_stretch::SECOND_STRETCH_BACKGROUND;
 use super::InputName;
 
 /// What a partial recipe changes.
@@ -39,6 +40,9 @@ pub enum PartialChange {
     /// The first Stretch steps of luminance, red, green and blue become
     /// Masked, and a Curves layer goes on top of the picture.
     MaskedStretches,
+    /// The picture's luminance gets a second stretch, shown only in the
+    /// bright core ([`Document::add_core_stretch`]).
+    CoreStretch,
 }
 
 /// One setup to add to a picture, or one set of steps to change.
@@ -77,7 +81,7 @@ impl RecipeChange {
     }
 }
 
-pub const PARTIAL_RECIPES: [PartialRecipe; 10] = [
+pub const PARTIAL_RECIPES: [PartialRecipe; 11] = [
     PartialRecipe {
         name: "Super luminance",
         help: "Adds your luminance, red, green and blue stacks together and uses the sum as the picture's luminance. The sum has less noise than the luminance stack alone.",
@@ -127,6 +131,11 @@ pub const PARTIAL_RECIPES: [PartialRecipe; 10] = [
         name: "Masked stretch with a Curves layer",
         help: "Holds bright stars and cores below white, so they keep color and detail. A Curves layer adds contrast.",
         change: PartialChange::MaskedStretches,
+    },
+    PartialRecipe {
+        name: "Second stretch for a bright core",
+        help: "Stretches the luminance a second time, more gently, and shows that stretch only in the bright core, through a soft mask. A galaxy's core or the middle of a bright nebula keeps the detail that one stretch turns white. The rest of the picture does not change.",
+        change: PartialChange::CoreStretch,
     },
 ];
 
@@ -209,9 +218,11 @@ impl Document {
     }
 
     /// The picture's luminance part: the topmost group in no group that
-    /// has the luminance blend and one layer that shows an input. Returns
-    /// the group, that layer and the input.
-    fn luminance_part(&self) -> Option<(Uuid, Uuid, String)> {
+    /// has the luminance blend and one layer that shows an input. A layer
+    /// that is a second stretch of that input, for a bright core, is not
+    /// counted ([`LayerRecord::before_stretch`]). Returns the group, that
+    /// layer and the input.
+    pub(super) fn luminance_part(&self) -> Option<(Uuid, Uuid, String)> {
         let parts: Vec<&LayerRecord> = self.top_parts().map(|(_, part)| part).collect();
         parts.into_iter().rev().find_map(|part| {
             if part.blend != BlendMode::Luminance {
@@ -219,6 +230,7 @@ impl Document {
             }
             let mut shown = self
                 .group_members(part.id)
+                .filter(|layer| !layer.before_stretch)
                 .filter_map(|layer| match &layer.source {
                     LayerSource::Band { band } => Some((layer.id, band.clone())),
                     _ => None,
@@ -336,6 +348,7 @@ impl Document {
                         .iter()
                         .any(|input| self.first_stretch(input).is_some())
             }
+            PartialChange::CoreStretch => self.core_stretch_place().is_some(),
         }
     }
 
@@ -366,6 +379,7 @@ impl Document {
                             .is_none_or(|(_, settings)| settings["model"]["type"] == "masked")
                     })
             }
+            PartialChange::CoreStretch => self.has_core_stretch(),
         }
     }
 
@@ -412,6 +426,7 @@ impl Document {
             PartialChange::Stars(kind) => self.use_stars(kind, inputs),
             PartialChange::Lines => self.add_lines(inputs),
             PartialChange::MaskedStretches => self.mask_stretches(),
+            PartialChange::CoreStretch => self.stretch_core(),
         }
     }
 
@@ -522,6 +537,14 @@ impl Document {
         }
         swap.push_str(" Its place, mask and steps stay.");
         changes.push(RecipeChange::replaces(swap));
+        // A second stretch of the old input, for a bright core, follows.
+        let moved = self.move_core_stretches(part, &old, &wanted);
+        if !moved.is_empty() {
+            changes.push(RecipeChange::replaces(format!(
+                "The layer {} and its mask show {new_label} in place of {old_label}. Click Match at the edge on that layer afterwards, because the brightness where the mask fades out may have changed.",
+                listed(&moved)
+            )));
+        }
 
         // A sum that nothing reads any more goes, with its steps.
         if old.is_sum() && !self.uses_input(&old) && self.remove_sum(&old) {
@@ -708,6 +731,45 @@ impl Document {
             percent(opacity),
             listed(&labels)
         ))]
+    }
+
+    /// Gives the luminance a second stretch for a bright core.
+    fn stretch_core(&mut self) -> Vec<RecipeChange> {
+        let Some(added) = self.add_core_stretch() else {
+            return Vec::new();
+        };
+        let name = |id: Uuid| {
+            self.layers()
+                .iter()
+                .find(|known| known.id == id)
+                .map(|known| known.name.clone())
+                .unwrap_or_default()
+        };
+        let part = self
+            .layers()
+            .iter()
+            .find(|known| known.id == added.layer)
+            .and_then(|known| known.group)
+            .map(name)
+            .unwrap_or_default();
+        let label = self.input_label(&added.input);
+        let mask = self
+            .mask(added.mask)
+            .map(|mask| mask.name.clone())
+            .unwrap_or_default();
+        vec![
+            RecipeChange::adds(format!(
+                "Adds the layer {} to the part {part}, over the layer {}. It shows {label} before its Stretch steps, and has a Masked stretch of its own that holds bright areas below white.",
+                name(added.layer),
+                name(added.over)
+            )),
+            RecipeChange::adds(format!(
+                "Adds the mask {mask}. It shows the new layer where the first stretch of {label} is near white, and fades out over a wide edge."
+            )),
+            RecipeChange::adds(format!(
+                "The new stretch starts at a Background of {SECOND_STRETCH_BACKGROUND:.2}. Match at the edge, on the new layer, then sets the Background so that the two stretches are equally bright where the mask fades out."
+            )),
+        ]
     }
 
     /// Makes the first stretches Masked under a Curves layer.

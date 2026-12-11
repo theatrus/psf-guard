@@ -2090,6 +2090,9 @@ pub struct Studio {
     final_peak: f32,
     /// The export of the final picture under way, if any.
     export: Option<Arc<export::ExportRun>>,
+    /// Match at the edge under way, if any, and what the last one said.
+    edge_match: Option<Arc<edge_match::EdgeMatching>>,
+    edge_match_line: String,
     /// The file layers' planes the canvas has, and the files being added,
     /// copied and read for them.
     file_layers: file_layers::FileLayers,
@@ -2610,6 +2613,7 @@ impl Studio {
                 this.follow_picture();
                 this.follow_exact_resolve();
                 this.follow_export();
+                this.follow_edge_match();
                 this.follow_file_layers();
                 this.follow_heal_matches();
                 this.follow_workspace();
@@ -2760,6 +2764,8 @@ impl Studio {
             final_wanted: None,
             final_peak: 1.0,
             export: None,
+            edge_match: None,
+            edge_match_line: String::new(),
             file_layers: Default::default(),
             heal_matching: Vec::new(),
             workspace_task: None,
@@ -3778,6 +3784,8 @@ mod control;
 mod crop_tool;
 #[path = "curve_editor.rs"]
 mod curve_editor;
+#[path = "edge_match.rs"]
+mod edge_match;
 #[path = "editor.rs"]
 mod editor;
 #[path = "exact_resolve.rs"]

@@ -253,6 +253,24 @@ fn tools() -> Value {
             }), &["step", "runs"]),
         },
         {
+            "name": "studio_set_before_stretch",
+            "description": "For a layer that shows an input, or a group, with an Output stretch of its own that is on: `before` true makes it show its input before the input's Stretch steps, so its own Output stretch is the only stretch it has. One input can then be stretched a second way on such a layer, for a bright core, behind a mask over the layer that has the first stretch. `before` false shows the input after its Stretch steps again. Returns the picture's second stretches. The partial recipe \"Second stretch for a bright core\" (studio_use_recipe) sets all of this up in the luminance part.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "layer": { "type": "string" },
+                "before": { "type": "boolean" }
+            }), &["layer", "before"]),
+        },
+        {
+            "name": "studio_match_edge",
+            "description": "Starts Match at the edge for `layer`, a layer that shows its input before the input's stretch, has a Masked stretch as its own Output stretch, and has a mask. Studio measures the picture up to the layer and sets the Masked stretch's Background so that the layer is as bright as the picture beneath it where the mask is between 5% and 25%, so the join does not show as a ring. It runs in the background: call studio_wait_idle, then read `edge_match.status` in studio_state for what was set, or why nothing was. `stop` true stops the match under way and changes nothing.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "layer": { "type": "string" },
+                "stop": { "type": "boolean" }
+            }), &[]),
+        },
+        {
             "name": "studio_set_stretch_place",
             "description": "For a group of layers that shows a whole group of channel stacks and nothing else (R, G and B, or the narrowband lines): `after` true stretches the group after its linear inputs are combined (each input's Stretch step is turned off and the group gets an Output stretch of its own); false stretches each input first. The group's Stretch choice in the inspector.",
             "inputSchema": object(json!({
@@ -739,6 +757,19 @@ impl Server {
                 "set_star_removal_runs",
                 json!({ "step": arguments["step"], "runs": arguments["runs"] }),
             ),
+            "studio_set_before_stretch" => forward(
+                self.instance(arguments)?,
+                "set_before_stretch",
+                json!({ "layer": arguments["layer"], "before": arguments["before"] }),
+            ),
+            "studio_match_edge" => {
+                let pid = self.instance(arguments)?;
+                if arguments["stop"].as_bool().unwrap_or(false) {
+                    forward(pid, "stop_match_edge", json!({}))
+                } else {
+                    forward(pid, "match_edge", json!({ "layer": arguments["layer"] }))
+                }
+            }
             "studio_set_stretch_place" => forward(
                 self.instance(arguments)?,
                 "set_stretch_place",

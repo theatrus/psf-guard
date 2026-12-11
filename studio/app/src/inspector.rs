@@ -222,6 +222,7 @@ impl Studio {
                 "Input",
                 self.menu("layer-input", "Input", inputs, cx),
             ))
+            .children(self.second_stretch_block(layer, cx))
             .when(colored, |pane| {
                 pane.child(Self::heading("Color"))
                     .child(self.color_swatch_button(id, layer.color.unwrap_or([1.0; 3]), cx))
@@ -653,6 +654,7 @@ impl Studio {
                 "A clipped group shows only inside the mask of the layer beneath it, and not at all while that layer is hidden.",
             ))
             .children(self.stretch_place_block(layer, cx))
+            .children(self.second_stretch_block(layer, cx))
             .child(Self::row_block(
                 "Group",
                 Some(self.order_block(id, cx)),
@@ -1884,6 +1886,92 @@ impl Studio {
                         )),
                 ))
                 .children(Self::help(help)),
+        )
+    }
+
+    /// For a layer or group with an Output stretch of its own: whether it
+    /// shows its input before or after the input's stretch, and Match at
+    /// the edge for one that shows it before, behind a mask. `None` for a
+    /// layer the choice is not offered to.
+    fn second_stretch_block(
+        &self,
+        layer: &LayerRecord,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
+        let id = layer.id;
+        let before = layer.before_stretch;
+        if !before && !self.document.offers_before_stretch(id) {
+            return None;
+        }
+        let is_group = layer.source == LayerSource::Group;
+        let help = match (before, is_group) {
+            (true, false) => "This layer shows its input before the input's Stretch steps, so its own Output stretch is the only stretch it has. Use it to stretch one input a second way: a gentler stretch for a bright core, shown through a mask over the layer that has the first stretch. The input's steps after its stretch do not change this layer.",
+            (true, true) => "The layers of this group show their inputs before the inputs' Stretch steps, so the group's own Output stretch is the only stretch they have. Use it to stretch the same inputs a second way, shown through a mask. The inputs' steps after their stretch do not change this group.",
+            (false, false) => "This layer shows its input after the input's Stretch steps, and its own Output stretch then stretches it again. Before stretch makes this layer's own stretch the only one, so the same input can have a second stretch here.",
+            (false, true) => "The layers of this group show their inputs after the inputs' Stretch steps, and the group's own Output stretch then stretches them again. Before stretch makes the group's own stretch the only one.",
+        };
+        let second = self.document.second_stretch(id);
+        let matching = self.edge_matching();
+        let can_match = second
+            .as_ref()
+            .is_some_and(|second| second.background.is_some() && second.masked);
+        Some(
+            column()
+                .child(Self::field(
+                    "Input shown",
+                    Self::segmented()
+                        .child(Self::act(
+                            "After stretch",
+                            "input-after-stretch",
+                            !before,
+                            cx,
+                            move |this| {
+                                this.document.set_before_stretch(id, false);
+                            },
+                        ))
+                        .child(Self::act(
+                            "Before stretch",
+                            "input-before-stretch",
+                            before,
+                            cx,
+                            move |this| {
+                                this.document.set_before_stretch(id, true);
+                            },
+                        )),
+                ))
+                .children(Self::help(help))
+                .when(can_match, |block| {
+                    block
+                        .child(if matching == Some(id) {
+                            Self::act("Stop matching", "edge-match-stop", true, cx, |this| {
+                                this.stop_edge_match()
+                            })
+                        } else {
+                            Self::act(
+                                "Match at the edge",
+                                "edge-match",
+                                false,
+                                cx,
+                                move |this| {
+                                    if let Err(reason) = this.start_edge_match(id) {
+                                        this.edge_match_line = reason;
+                                    }
+                                },
+                            )
+                        })
+                        .children(Self::help(
+                            "Sets the Background of this layer's Masked stretch so that the layer is as bright as the picture beneath it where the mask fades out. The join then does not show as a ring. Measuring a large picture takes several seconds. Match again after you change the mask or the first stretch.",
+                        ))
+                })
+                .when(
+                    can_match && !self.edge_match_line.is_empty(),
+                    |block| block.child(Self::note(self.edge_match_line.clone())),
+                )
+                .when(before && second.is_some() && !can_match, |block| {
+                    block.children(Self::help(
+                        "Match at the edge is offered when this layer has a mask and its Output stretch is a Masked stretch.",
+                    ))
+                }),
         )
     }
 

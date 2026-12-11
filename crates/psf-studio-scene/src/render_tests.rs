@@ -3030,6 +3030,96 @@ fn a_group_stretched_after_combining_is_drawn_with_its_own_stretch() {
     assert!(strong > weak * 1.5, "{weak} and {strong}");
 }
 
+/// A layer that shows its input before the input's Stretch steps is drawn
+/// by its own stretch alone: the same picture as when the input has no
+/// stretch that is on. Without the choice, the layer's stretch is a second
+/// stretch of the stretched input.
+#[test]
+fn a_layer_shows_its_input_before_the_stretch_and_stretches_it_itself() {
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["luminance"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &sky(SIZE.0, SIZE.1));
+    let asinh = |strength: f64| {
+        let mut model = crate::scene::new_stretch("asinh");
+        model["strength"] = json!(strength);
+        json!({ "color_strategy": "linked", "model": model })
+    };
+    let middle = |document: &Document| {
+        let rendered = render(document, &store, &Place::Final);
+        assert!(rendered.not_drawn.is_empty(), "{:?}", rendered.not_drawn);
+        let mut values: Vec<f32> = rendered
+            .image
+            .data
+            .chunks(3)
+            .map(|pixel| pixel[1])
+            .collect();
+        values.sort_by(f32::total_cmp);
+        values[values.len() / 2]
+    };
+    let mut document = bare(document(&names));
+    let first = document
+        .stage(StageKind::Stretch)
+        .steps
+        .iter()
+        .find(|step| step.kind.name() == flow_operations::STRETCH)
+        .unwrap()
+        .id;
+    assert!(document.set_step_settings(first, asinh(20.0)));
+    let beneath = middle(&document);
+
+    // A second layer of the input, over the first, with a stretch of its
+    // own.
+    let second = document.add_layer_showing(
+        "luminance",
+        None,
+        0.0,
+        0.0,
+        crate::studio_model::BlendMode::Normal,
+    );
+    // The new layer covers the first, and shows the input in gray.
+    let stretched_once = middle(&document);
+    document
+        .insert_layer_step(
+            second,
+            picture_step(flow_operations::OUTPUT_STRETCH, asinh(50.0)),
+        )
+        .unwrap();
+    // It stretches the stretched input.
+    let twice = middle(&document);
+    assert!(twice > stretched_once * 1.2, "{stretched_once} and {twice}");
+
+    // What the layer's stretch gives of the input with no other stretch.
+    let mut unstretched = document.clone();
+    assert!(unstretched.set_step_enabled(first, false));
+    let alone = middle(&unstretched);
+    assert!((alone - twice).abs() > 0.02, "{alone} and {twice}");
+
+    // Shown before the input's stretch, the layer is drawn so, while the
+    // input keeps its stretch.
+    document.layer_mut(second).unwrap().before_stretch = true;
+    let before = middle(&document);
+    assert!((before - alone).abs() < 1e-4, "{before} and {alone}");
+    // The layer beneath still shows the input after its own stretch.
+    document.layer_mut(second).unwrap().visible = false;
+    assert!((middle(&document) - beneath).abs() < 1e-4);
+    // With its own stretch off, nothing else stretches the layer, so it
+    // shows the input after its Stretch steps as any layer does.
+    document.layer_mut(second).unwrap().visible = true;
+    let own = document
+        .layers()
+        .iter()
+        .find(|layer| layer.id == second)
+        .unwrap()
+        .steps[0]
+        .id;
+    assert!(document.set_step_enabled(own, false));
+    let off = middle(&document);
+    assert!(
+        (off - stretched_once).abs() < 1e-4,
+        "{off} and {stretched_once}"
+    );
+}
+
 /// Two inputs whose first stretches are linked are resolved from their
 /// samples together: an input that is brighter everywhere, as hydrogen is
 /// in a frame it fills, stays brighter. Each stretched on its own, the two

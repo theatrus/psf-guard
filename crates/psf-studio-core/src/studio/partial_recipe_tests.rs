@@ -161,6 +161,7 @@ fn the_partial_recipes_offered_fit_the_picture() {
             ("RGB stars", false),
             ("Stars on a layer of their own", false),
             ("Masked stretch with a Curves layer", false),
+            ("Second stretch for a bright core", false),
         ]
     );
 
@@ -605,4 +606,227 @@ fn the_changes_a_person_reads_are_the_changes_made() {
         }
     }
     assert!(tried >= 20, "{tried}");
+}
+
+/// How the view of the whole picture stretches the channel `layer` shows,
+/// and whether it shows the channel before its stretch.
+fn planned_stretch(document: &Document, layer: Uuid) -> (PlannedStretch, bool) {
+    planned_stretch_in(document, layer, &Place::Final.view())
+}
+
+fn planned_stretch_in(document: &Document, layer: Uuid, view: &View) -> (PlannedStretch, bool) {
+    let plan = plan(document, view);
+    plan.stack
+        .iter()
+        .find_map(|entry| match entry {
+            StackEntry::Band {
+                layer: shown,
+                channel,
+                ..
+            } if *shown == layer => Some((
+                plan.channels[*channel].stretch.clone(),
+                plan.channels[*channel].before_stretch,
+            )),
+            _ => None,
+        })
+        .unwrap()
+}
+
+/// A second stretch for a bright core adds one layer and one mask to the
+/// luminance part. The layer shows luminance before its Stretch steps,
+/// behind the mask, and no stretch the picture had changes.
+#[test]
+fn a_second_stretch_for_a_bright_core_is_a_layer_behind_a_mask() {
+    let lrgb = ["luminance", "red", "green", "blue"];
+    let inputs = names(&lrgb);
+    let before = document(&lrgb, "LRGB");
+    let core = partial("Second stretch for a bright core");
+    let mut picture = before.clone();
+    let made = picture.use_partial_recipe(core, &inputs);
+    assert_eq!(made.len(), 3, "{made:?}");
+    assert!(made.iter().all(|change| !change.replaces));
+    assert!(texts(&made)[0].starts_with(
+        "Adds the layer L, bright core to the part Luminance, over the layer L as gray."
+    ));
+    assert!(texts(&made)[1].starts_with("Adds the mask Bright core of L."));
+
+    // One layer more, in the luminance part, right above the layer it
+    // covers.
+    assert_eq!(picture.layers().len(), before.layers().len() + 1);
+    assert_eq!(
+        parts(&picture).last().unwrap(),
+        &(
+            "Luminance".to_string(),
+            vec!["luminance".to_string(), "luminance".to_string()]
+        )
+    );
+    let second = picture.second_stretches();
+    assert_eq!(second.len(), 1);
+    assert_eq!(second[0].background, Some(SECOND_STRETCH_BACKGROUND));
+    assert!(second[0].masked);
+    let layer = picture
+        .layers()
+        .iter()
+        .find(|layer| layer.id == second[0].layer)
+        .unwrap()
+        .clone();
+    let (part, first, _) = picture.luminance_part().unwrap();
+    assert_eq!(layer.group, Some(part));
+    let place = |id: Uuid| picture.layers().iter().position(|layer| layer.id == id);
+    assert_eq!(place(layer.id), place(first).map(|at| at + 1));
+    let Some(MaskRecord::Shared { mask, inverted }) = layer.mask else {
+        panic!("the layer has no shared mask");
+    };
+    let mask = picture.mask(mask).unwrap();
+    assert!(!inverted);
+    assert_eq!(mask.inputs, ["luminance"]);
+    assert_eq!((mask.shape, mask.reach), (MaskShape::Value, 3.0));
+
+    // The stretches the picture had are as they were, and the new layer
+    // is drawn without luminance's.
+    assert_eq!(
+        serde_json::to_value(picture.stage(StageKind::Stretch)).unwrap(),
+        serde_json::to_value(before.stage(StageKind::Stretch)).unwrap()
+    );
+    assert!(matches!(
+        planned_stretch(&picture, first),
+        (PlannedStretch::Document(_), false)
+    ));
+    assert_eq!(
+        planned_stretch(&picture, layer.id),
+        (PlannedStretch::Linear, true)
+    );
+    // The view the layer's stretch is worked out from ends before that
+    // stretch, and shows luminance before every stretch too.
+    let sampled = View {
+        subject: Subject::Layer(layer.id),
+        up_to: UpTo::EndOf(StageKind::Combine),
+        stretch: DisplayStretch::Document,
+        own_until: Some(OwnUntil {
+            layer: layer.id,
+            after: None,
+        }),
+    };
+    assert_eq!(
+        planned_stretch_in(&picture, layer.id, &sampled),
+        (PlannedStretch::Preview, true)
+    );
+    assert_eq!(
+        layer_words(&picture, &layer),
+        "normal · 100% · before the input's stretch · where Bright core of L is strong"
+    );
+
+    // The picture still has its luminance, and now the second stretch.
+    let now = offered(&picture, &lrgb);
+    assert!(now.contains(&("Luminance", true)));
+    assert!(now.contains(&("Second stretch for a bright core", true)));
+    assert!(picture.use_partial_recipe(core, &inputs).is_empty());
+
+    // Match at the edge sets the Background within the slider's range.
+    assert!(picture.set_second_stretch_background(layer.id, 0.9));
+    assert_eq!(
+        picture.second_stretch(layer.id).unwrap().background,
+        Some(SECOND_STRETCH_BACKGROUNDS.1)
+    );
+    assert!(!picture.set_second_stretch_background(first, 0.2));
+
+    // With its own stretch off the layer shows luminance after its
+    // Stretch steps, as any layer does, and has no second stretch.
+    let mut off = picture.clone();
+    assert!(off.set_step_enabled(second[0].step, false));
+    assert_eq!(off.second_stretch(layer.id), None);
+    assert!(matches!(
+        planned_stretch(&off, layer.id),
+        (PlannedStretch::Document(_), false)
+    ));
+    // And the choice is not offered to a layer with no stretch of its own.
+    assert!(!off.offers_before_stretch(layer.id));
+    assert!(!off.set_before_stretch(first, true));
+    assert!(off.set_before_stretch(layer.id, false));
+
+    // A super luminance afterwards takes the second stretch with it.
+    let moved = picture.use_partial_recipe(partial("Super luminance"), &inputs);
+    assert!(
+        texts(&moved)
+            .iter()
+            .any(|text| text.starts_with(
+                "The layer Super luminance, bright core and its mask show Super luminance in place of L."
+            )),
+        "{moved:?}"
+    );
+    let sum = PartKind::SuperLuminance.sum().unwrap();
+    let layer = picture
+        .layers()
+        .iter()
+        .find(|known| known.id == layer.id)
+        .unwrap();
+    assert_eq!(layer.source, LayerSource::Band { band: sum.clone() });
+    assert_eq!(layer.name, "Super luminance, bright core");
+    let Some(MaskRecord::Shared { mask, .. }) = layer.mask else {
+        panic!("the layer has no shared mask");
+    };
+    let mask = picture.mask(mask).unwrap();
+    assert_eq!(mask.inputs, [sum]);
+    assert_eq!(mask.name, "Bright core of Super luminance");
+    assert!(offered(&picture, &lrgb).contains(&("Second stretch for a bright core", true)));
+}
+
+/// A group with an Output stretch of its own shows every input in it
+/// before the input's Stretch steps, when it is set to.
+#[test]
+fn a_group_shows_its_inputs_before_their_stretches() {
+    let mut picture = document(&["red", "green", "blue"], "RGB");
+    let color = picture
+        .layers()
+        .iter()
+        .find(|layer| layer.source == LayerSource::Group)
+        .unwrap()
+        .id;
+    let shown: Vec<Uuid> = picture
+        .layers()
+        .iter()
+        .filter(|layer| layer.group == Some(color))
+        .map(|layer| layer.id)
+        .collect();
+    assert_eq!(shown.len(), 3);
+    // With no stretch of its own the group is not offered the choice.
+    assert!(!picture.set_before_stretch(color, true));
+    let mut masked = starting_stretch("masked");
+    masked["target_background"] = 0.2.into();
+    picture
+        .insert_layer_step(
+            color,
+            StepRecord::new(StepKind::Operation {
+                operation: flow_operations::OUTPUT_STRETCH.to_string(),
+                accepts: crate::image_steps::Accepts::Display,
+                settings: filled_settings(
+                    flow_operations::OUTPUT_STRETCH,
+                    &serde_json::json!({ "model": masked }),
+                ),
+            }),
+        )
+        .unwrap();
+    assert!(picture.set_before_stretch(color, true));
+    for layer in shown {
+        assert_eq!(
+            planned_stretch(&picture, layer),
+            (PlannedStretch::Linear, true)
+        );
+    }
+}
+
+/// A picture with no luminance part has no place for a second stretch of
+/// a bright core.
+#[test]
+fn a_second_stretch_needs_a_luminance_part() {
+    let rgb = ["red", "green", "blue"];
+    let mut picture = document(&rgb, "RGB");
+    let core = partial("Second stretch for a bright core");
+    assert!(!picture.partial_recipe_fits(core, &names(&rgb)));
+    assert_eq!(picture.add_core_stretch(), None);
+    // A synthetic luminance gives it one.
+    assert!(!picture
+        .use_partial_recipe(partial("Synthetic luminance from RGB"), &names(&rgb))
+        .is_empty());
+    assert!(picture.partial_recipe_fits(core, &names(&rgb)));
 }

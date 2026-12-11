@@ -282,6 +282,42 @@ async fn the_tree_offers_the_partial_recipes_the_page_can_apply() {
     );
 }
 
+/// The second stretch for a bright core is not offered: the page cannot
+/// match it to the picture. A picture that has one is listed as any other.
+#[tokio::test]
+async fn the_tree_leaves_out_the_second_stretch_for_a_bright_core() {
+    let server = Server::new();
+    let roles = [
+        StackColorRole::Luminance,
+        StackColorRole::Red,
+        StackColorRole::Green,
+        StackColorRole::Blue,
+    ];
+    let mut document = psf_studio_core::prepare::new_document("M 42", &roles).unwrap();
+    let inputs: Vec<String> = ["luminance", "red", "green", "blue"]
+        .map(String::from)
+        .to_vec();
+    let recipe = crate::studio::recipes_for(&inputs)
+        .into_iter()
+        .find(|recipe| recipe.name == "LRGB")
+        .unwrap();
+    assert!(document.use_recipe(recipe, &inputs));
+    assert!(document.clone().add_core_stretch().is_some());
+    let id = server.save(&document, Vec::new());
+    let tree = server.tree(&id, TreeQuery::default()).await.unwrap();
+    let names: Vec<&str> = tree["partial_recipes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|offered| offered["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"Super luminance"), "{names:?}");
+    assert!(
+        !names.contains(&"Second stretch for a bright core"),
+        "{names:?}"
+    );
+}
+
 /// A Weighted sum's weights are measured until a person chooses to set them
 /// by hand. Each line's weight is offered only then, and takes a number
 /// from 0 to 1.

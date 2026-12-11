@@ -282,3 +282,24 @@
   is nearly empty, such as oxygen, could end with its sky above the sky
   of an input that fills the frame, such as hydrogen. A picture with a
   Linear fit is fitted again the next time its tools run.
+- PSF Studio can give a bright core a second, gentler stretch. Under
+  **Add to this picture**, choose **Second stretch for a bright core**:
+  a new layer stretches the luminance a second time and a soft mask
+  shows it only in the core, so a galaxy's core or the middle of a
+  bright nebula keeps its detail. **Match at the edge** on that layer
+  then sets the stretch so the join does not show as a ring. See
+  [Give a bright core a second stretch](../../studio/README.md#give-a-bright-core-a-second-stretch).
+- A layer or group in PSF Studio that has an Output stretch of its own
+  has a new choice, **Input shown**: **After stretch** or **Before
+  stretch**. With **Before stretch**, the layer's own stretch is the
+  only one it has, so one input can be stretched in two ways on two
+  layers.
+- When you select one of a layer's own steps in PSF Studio, the pane
+  now shows all of the layer, without its mask. An Output stretch of a
+  masked layer is now worked out from all of the layer; before, it was
+  worked out from the layer with the masked area black, which made the
+  stretch too strong. A picture with such a layer can look different
+  after this update.
+- PSF Studio is smoother with a Layered or Layered, HDR stretch on a
+  large picture: panning, zooming and selecting a layer or a mask no
+  longer lag when two panes are open.

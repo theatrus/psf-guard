@@ -7485,32 +7485,138 @@ floor.
 #### A second curve under a mask
 
 A core needs two stretches of the same linear input, joined through a
-soft mask: the ordinary stretch outside the core and the masked stretch
-inside it. A Stretch step today is one curve for the whole input.
+soft mask: the ordinary stretch outside the core and a gentler stretch
+inside it. Built on 2026-12-10 as a layer, not as a second curve in the
+Stretch step (`second_stretch.rs` in `psf-studio-core`, `edge_match.rs`
+in `psf-studio-scene`). The guide's section is "Give a bright core a
+second stretch".
 
-- A Stretch step gains an optional **second curve** and a mask. The
-  step draws `(1 − w) · first(x) + w · second(x)`, where `w` is the
-  mask's value at the pixel. Both curves read the same linear sample, so
-  the canvas draws the step from two rows of the stretch table and the
-  mask.
-- The mask is one of the masks a step can already take: a range mask of
-  the input, a gradient mask or a painted mask. A core mask needs a
-  wide, smooth edge, or a ring shows where the curves meet.
-- **Match at the edge.** The two curves must draw the same brightness
-  where the mask fades out. Done by hand, this is trial and error: the
-  masked stretch's target background is raised until the edge
-  disappears, often to two or three times its starting value. Studio solves it instead:
-  with **Match at the edge** on, the second curve's `target_background`
-  is the value that makes the two curves agree on the median of the
-  samples near the mask's outer edge (to start with, where the mask is
-  between 0.05 and 0.25). The setting holds a number the person can
-  change.
+**A layer shows its input before the input's stretch.** A layer that
+shows an input, or a group, has the setting **Input shown**
+(`LayerRecord::before_stretch`). With **Before stretch**, and an
+Output stretch of its own that is on, the layer is drawn with that
+stretch alone:
 
-Open: whether this is a second curve in one Stretch step, as written, or
-a second stretch chain of the input that a layer shows through a mask.
-The first keeps one input and one layer. The second fits
-[Inputs made from inputs](#inputs-made-from-inputs) but doubles
-everything after the stretch.
+- The plan marks the layer's channel (`ChannelPlan::before_stretch`)
+  and leaves the input's Stretch steps out of it. The layer's own
+  Output stretch then stretches the linear channel, as a group
+  stretched after combining is stretched.
+- The input's steps after its stretch are not drawn on the layer. They
+  were set for the first stretch.
+- With the layer's own stretch off, nothing would stretch the layer, so
+  it shows the input after its Stretch steps as any layer does, and the
+  setting is not offered.
+
+A picture's layers already hold one plan for each layer, so two layers
+of one input can be stretched differently with no second copy of the
+input.
+
+**The second stretch is the layer's own Output stretch, and the join is
+the layer's mask.** The layer lies over the layer that shows the input
+after its first stretch. The compositor mixes the two as
+`(1 − w) · first + w · second`, where `w` is the layer's mask: any mask
+a layer can have. The partial recipe **Second stretch for a bright
+core** (`Document::add_core_stretch`) sets this up in the luminance
+part:
+
+- a layer right above the luminance layer, named for the input with
+  "bright core", that shows the same input before its stretch;
+- on it, an Output stretch that is a Masked stretch at a Background of
+  0.125;
+- a shared mask named "Bright core of" the input: the input as its
+  first stretch draws it, at a Reach of 3, smoothed by 32 pixels. It is
+  0.73 where the first stretch gives 0.9 and 0.13 where it gives 0.5.
+
+A picture with no luminance part is not offered the recipe. The setting
+works on a group too, so red, green and blue can be given a second
+stretch by hand: a group of three layers with **Before stretch**
+and an Output stretch of its own. No recipe makes that group yet.
+
+When another partial recipe changes the luminance to another input, the
+bright core layer and its mask change to that input with it.
+
+**Match at the edge.** The two stretches must be equally bright where
+the mask fades out, or the join shows as a ring. `match_at_edge` finds
+the Background of the layer's Masked stretch at which they are:
+
+1. It finds where the layer's mask is between 0.05 and 0.25. Smoothing
+   the mask at full size would be most of the work, so it first renders
+   the mask with no smoothing, shrinks it eight times, smooths that,
+   and picks the 16 tiles of 256 pixels that look to have the most of
+   the edge. It then renders the mask in those tiles as it is drawn,
+   and keeps the pixels of the edge. It needs 64.
+2. It renders those tiles of the picture up to the layer, with the
+   layer at no opacity: the picture beneath. It takes the median
+   brightness of the pixels it found.
+3. It renders the same tiles with the layer over all of the picture, at
+   one Background, and takes the median brightness of the same pixels.
+   A higher Background gives a brighter layer, so the search narrows
+   between a Background that was too dark and one that was too bright. It stops when the two medians are within 1/255 of each
+   other, after eight Backgrounds, or at an end of the Background slider
+   (0.05 to 0.50).
+
+The stack is read and every stretch is resolved from the whole image, as
+for an export, so the result does not depend on what the canvas shows.
+That is done once for all the Backgrounds: a Background changes nothing
+else that is resolved. A picture that is open in PSF Studio has most of
+the stack read already, and the match starts from that
+(`match_at_edge_of_open_picture`). The function changes nothing. PSF
+Studio runs it only when a person or an assistant asks for it, on a
+thread from a copy of the document, and sets the Background when it
+ends; the line under the button shows the Background
+and the brightness at the edge, or explains which way the layer still
+differs when no Background in the slider's range matches. The control
+socket has `set_before_stretch`, `match_edge` and `stop_match_edge`,
+and `state` lists `second_stretches` and `edge_match`; the MCP server
+has `studio_set_before_stretch` and `studio_match_edge`.
+
+**A view of a layer's own step shows the layer without its mask.** The
+samples a layer's own Output stretch is resolved from are read through
+a view that ends at that step. That view used to apply the layer's
+mask, so a masked layer's stretch was worked out from an image that was
+black wherever the mask hid the layer. The scene now leaves the mask of
+the layer out of any view that ends at one of the layer's own steps
+(`without_the_mask_of_the_layer_edited`). This also changes what a
+person sees when they select a layer's own step: all of the layer.
+
+**Why a layer and not a second curve in the Stretch step.** The open
+question was whether the second curve belongs in the Stretch step or in
+a second stretch of the input that a layer shows through a mask. The
+layer was chosen because:
+
+- every kind of mask a layer can have joins the two stretches, with
+  the mask's own controls and its own row in the tree;
+- both stretches keep all of their settings, and each can be any kind;
+- it needed no change to Seiza or to how a store is prepared;
+- the first stretch, and everything that reads it, is unchanged.
+
+What it costs: the input's steps after its stretch do not apply to the
+second stretch, so a person adds the ones they want to the layer.
+
+On one real field, an LRGB picture of 59 megapixels, Match at the edge
+set a Background of 0.163, with the layer and the picture beneath both at
+0.38. The middle of the core went from 0.82 to 0.77. From 300 pixels out,
+the median brightness of each ring moved by less than 0.001, and no ring
+shows. The match took 119 seconds when each Background was a full export,
+and takes 3 seconds as it is now.
+
+**The canvas had to become faster first.** A Layered stretch reads maps
+at a quarter of the picture's resolution, about 30 MB each for a picture
+of that size. Seiza's GPU compositor copied every map a scene reads
+whenever the scene differed from the one drawn last. With two panes open
+that was every map of both panes for every frame, and preparing a frame
+took 33 to 51 ms. The maps now stay on the GPU while a scene reads them,
+and preparing a frame takes under 2 ms.
+
+**Limits.**
+
+- The web page does not offer the recipe, because Match at the edge is
+  in PSF Studio only. A picture that has the layer is drawn the same
+  on the web.
+- Match at the edge sets one number, so the two stretches agree at one
+  brightness. Across a wide edge they can still differ a little on
+  either side of it.
+- No recipe gives red, green and blue a second stretch as a group.
 
 ### Star removal before or after the stretch
 
@@ -7748,8 +7854,9 @@ report (`PostStackReport::rejection_map` and `support_map`).
   gives an LRGB picture.
 - Whether the other plain kinds of stretch on calibrated red, green and
   blue should follow the luminance as Masked does.
-- Whether a second curve belongs in the Stretch step or in a second
-  stretch chain of the input.
+- Settled on 2026-12-10: a second stretch is a layer that shows the
+  input before its stretch; see
+  [A second curve under a mask](#a-second-curve-under-a-mask).
 - Whether Seiza's star removal model and each outside tool can return
   unscreened stars. Studio computes them for now.
 - How Seiza's stretches are given a sky level in place of the image's
@@ -8817,8 +8924,8 @@ clicks. Each is a candidate for a
 |---|---|---|---|
 | **Super luminance** | The luminance, red, green and blue stacks added into one image, each scaled to the luminance and weighted by its signal over noise. It has less noise than the luminance stack alone. Narrowband stacks are left out. It becomes the luminance of an LRGB picture. | The **Weighted sum** step makes it, as it makes the synthetic luminance of a narrowband picture. PSF Guard's previews make a super luminance through Seiza's `combine_lrgb`. | **Built on 2026-12-10**: the recipe **LRGB with a super luminance**; see [A super luminance, and a luminance from red, green and blue](#a-super-luminance-and-a-luminance-from-red-green-and-blue). |
 | **Synthetic luminance from red, green and blue** | For a picture with no luminance stack: the three colors added into one image, which is sharpened, compressed and denoised as a luminance and put back over the color. | The **Weighted sum** step makes it. The other **RGB** recipes process the three colors as color only. | **Built on 2026-12-10**: the recipe **RGB with a synthetic luminance**. Not tried on real stacks. |
-| **A luminance built from several stretches** | One input stretched two or three ways, such as one stretch for faint outer parts and one for the core, joined under masks into one image. | An input has one chain of stretches. **Multiscale HDR** and **Core compression** hold a core within one stretch. | A second stretch of the same input as a layer of its own, so two stretches can be joined under a mask. The [second curve under a mask](#masked-stretch-star-removal-after-a-stretch-and-measured-starting-values-2026-12-09-proposed) covers the common case and is not built. |
-| **Stretch under a mask** | A further stretch that a painted or range mask keeps off the core, or off the sky, with no step at the mask's edge. | A display step takes a mask. A Stretch step of an input does not. | The second curve under a mask, with **Match at the edge**. Proposed on 2026-12-09, not built. |
+| **A luminance built from several stretches** | One input stretched two or three ways, such as one stretch for faint outer parts and one for the core, joined under masks into one image. | An input has one chain of stretches. **Multiscale HDR** and **Core compression** hold a core within one stretch. | **Built on 2026-12-10** for two stretches: a layer that shows the input before its stretch has a second stretch of its own, joined to the first under the layer's mask; see [A second curve under a mask](#a-second-curve-under-a-mask). A third stretch is a third such layer, added by hand. |
+| **Stretch under a mask** | A further stretch that a painted or range mask keeps off the core, or off the sky, with no step at the mask's edge. | A display step takes a mask. A Stretch step of an input does not. | **Built on 2026-12-10** as a layer that shows its input before the input's stretch, with **Match at the edge**; see [A second curve under a mask](#a-second-curve-under-a-mask). |
 | **Short exposures for a saturated core** | A stack of short exposures replaces a long stack where the long one is saturated, while both are linear. | Several stacks of one filter open as separate inputs. Studio measures where a stack is saturated. **RGB with a narrowband core** fills a core from narrowband. | A step that joins two stacks of one filter by the measured saturation, scaled to each other by their exposure. |
 | **High pass under Overlay** | The picture less a blurred copy, blended back with Overlay or Soft light under a mask. The radius sets the size of the detail it raises. | **Unsharp mask** up to 8 pixels. Tone's **Texture** and **Clarity** at two fixed sizes. | A **Scale** for Texture and Clarity, or a High pass step. Proposed on 2026-12-09, not built. |
 | **Deepen by multiplying** | The picture multiplied by itself, or by a smoothed copy, under a mask. It darkens dust lanes and gives a bright center depth. | The **Multiply** blend, and a Pixel math layer that can multiply the picture so far. | A step with one Amount and a mask, and a place in a recipe. Open question since 2026-12-09. |
@@ -8975,7 +9082,7 @@ one setup to the picture as it is, or changes some of its steps, and
 leaves the rest. Built on 2026-12-10 (`partial_recipe.rs`); the guide's
 section is "Add one thing to a picture without starting again".
 
-**The ten that are built**, each offered only to a picture that can
+**The eleven that are built**, each offered only to a picture that can
 take it (`Document::partial_recipe_fits`):
 
 | Partial recipe | Change |
@@ -8984,6 +9091,7 @@ take it (`Document::partial_recipe_fits`):
 | RGB stars, Stars from Ha and OIII, Stars on a layer of their own | `PartialChange::Stars`: the picture's stars become that part. |
 | Emission lines | `PartialChange::Lines`: the lines are screened over the color. |
 | Masked stretch with a Curves layer | `PartialChange::MaskedStretches`: the change the **LRGB with a Masked stretch** recipe makes to steps. |
+| Second stretch for a bright core | `PartialChange::CoreStretch`: a layer in the luminance part that shows the luminance before its stretch, with a Masked stretch of its own, behind a mask of the bright core. Added on 2026-12-10 with [A second curve under a mask](#a-second-curve-under-a-mask). |
 
 **The rules they follow.**
 
@@ -9078,7 +9186,9 @@ set to Masked at a Background of 0.17:
    ahead of partial recipes on 2026-12-10.
 3. Partial recipes, with the super luminance as the first. Built,
    with ten partial recipes.
-4. The second curve under a mask.
+4. The second curve under a mask. Built, as a layer that shows its
+   input before the input's stretch, with Match at the edge and an
+   eleventh partial recipe.
 5. A Scale for Texture and Clarity, or the High pass step, and
    Multiscale HDR on dark structure.
 6. Measured starting values, one at a time, each tried on real stacks.

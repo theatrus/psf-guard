@@ -902,6 +902,34 @@ impl Studio {
                 self.refresh_canvas();
                 Ok(json!({ "after": self.document.stretches_after_combining(layer) }))
             }),
+            // Sets whether the layer or group `layer` shows its input
+            // before the input's stretch, as its Input shown choice does.
+            "set_before_stretch" => uuid_param(params, "layer").and_then(|layer| {
+                let before = params["before"]
+                    .as_bool()
+                    .ok_or_else(|| "`before` (true or false) is needed".to_string())?;
+                if !self.document.set_before_stretch(layer, before) {
+                    return Err(
+                        "that layer has no Output stretch of its own that is on, so nothing would stretch it"
+                            .to_string(),
+                    );
+                }
+                self.refresh_canvas();
+                Ok(json!({ "second_stretches": self.control_second_stretches() }))
+            }),
+            // Starts Match at the edge for `layer`, as the layer's button
+            // does. It ends on its own: `state` lists it under
+            // `edge_match` and in `busy` while it runs, and its `status`
+            // then says what was set.
+            "match_edge" => uuid_param(params, "layer").and_then(|layer| {
+                self.start_edge_match(layer)?;
+                Ok(json!({ "started": true, "status": self.edge_match_line }))
+            }),
+            "stop_match_edge" => {
+                let running = self.edge_matching().is_some();
+                self.stop_edge_match();
+                Ok(json!({ "was_running": running }))
+            }
             // Links the first stretches of `inputs`, so they are worked
             // out from those inputs together and share their settings: the
             // settings of the first input given.
@@ -2343,6 +2371,13 @@ impl Studio {
                 "status": self.export_line,
                 "format": self.export_format(),
             },
+            // The layers that show their input before the input's
+            // stretch, and Match at the edge.
+            "second_stretches": self.control_second_stretches(),
+            "edge_match": {
+                "running": self.edge_matching(),
+                "status": self.edge_match_line,
+            },
             "progress": self.run_progress().map(|(what, share, elapsed)| json!({
                 "what": what, "share": share, "seconds": elapsed.as_secs_f32(),
             })),
@@ -2450,6 +2485,24 @@ impl Studio {
 
     /// Merges `patch` into a layer, as the document stores it: opacity,
     /// visible, blend, color and the rest. The layer keeps its id.
+    /// Each layer that shows its input before the input's stretch: the
+    /// layer, its own Output stretch, that stretch's Background when it
+    /// is a Masked stretch, and whether the layer has a mask.
+    fn control_second_stretches(&self) -> Vec<Value> {
+        self.document
+            .second_stretches()
+            .into_iter()
+            .map(|second| {
+                json!({
+                    "layer": second.layer,
+                    "step": second.step,
+                    "background": second.background,
+                    "masked": second.masked,
+                })
+            })
+            .collect()
+    }
+
     fn control_set_layer(&mut self, params: &Value) -> Result<Value, String> {
         let id = uuid_param(params, "layer")?;
         let layer = self.document.layer_mut(id).ok_or("no layer has that id")?;

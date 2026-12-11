@@ -2046,8 +2046,9 @@ pub fn scene(
     chains: &mut output_stretch::ResolvedChains,
     view_stretch: &[StretchModel],
 ) -> (Scene, Vec<BandState>) {
+    let unmasked = without_the_mask_of_the_layer_edited(document, view);
     let (scene, states, _) = scene_sampled_at(
-        document,
+        unmasked.as_ref().unwrap_or(document),
         bands,
         view,
         version,
@@ -2056,6 +2057,29 @@ pub fn scene(
         view_stretch,
     );
     (scene, states)
+}
+
+/// `document` with no mask on the layer or group whose own edits `view`
+/// ends in, when it has one: `None` for any other view.
+///
+/// A mask limits where the finished layer shows. Each of the layer's own
+/// edits works on all of the layer, so a view that ends at one shows all
+/// of it. The samples a layer's own Output stretch is resolved from are
+/// read through such a view ([`crate::render::beneath_views`]): read
+/// through the mask, they would be black wherever the mask hides the
+/// layer, and the stretch would be worked out from the wrong image.
+fn without_the_mask_of_the_layer_edited(document: &Document, view: &View) -> Option<Document> {
+    let edited = view.own_until?.layer;
+    let layer = document.layers().iter().find(|layer| layer.id == edited)?;
+    if layer.mask.is_none() && layer.painted_too.is_none() && !layer.clipped {
+        return None;
+    }
+    let mut unmasked = document.clone();
+    let layer = unmasked.layer_mut(edited)?;
+    layer.mask = None;
+    layer.painted_too = None;
+    layer.clipped = false;
+    Some(unmasked)
 }
 
 /// The scene of the final picture that the canvas samples for the steps on
@@ -2822,6 +2846,11 @@ fn scene_sampled_at(
         let drawn_here = |step: &&StepRecord| {
             !step.combined || on_group.is_none() || step.band.as_ref() != on_group
         };
+        //
+        // A layer that shows the input before its stretch has none of
+        // them: they come after the stretch the layer leaves out.
+        let after_stretch = !channel.before_stretch;
+        let drawn_here = |step: &&StepRecord| after_stretch && drawn_here(step);
         let mut input_adjusted = input_adjustments(document, view.up_to, &channel.channel, true);
         input_adjusted.retain(drawn_here);
         // And its steps that work on the whole image, which run over the

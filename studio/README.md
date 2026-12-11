@@ -1029,6 +1029,7 @@ PSF Studio lists only the choices the picture can take.
 | **Stars on a layer of their own** | Puts the stars of one input on top in white. |
 | **Emission lines** | Adds your narrowband stacks over the color, each in its own color, at 50% opacity. |
 | **Masked stretch with a Curves layer** | Replaces the first Stretch step of luminance, red, green and blue with a **Masked** stretch at a **Background** of 0.20, and adds a **Curves** layer on top unless the picture has one. A super luminance's Stretch step changes too. The settings those Stretch steps had are not kept. See [Hold bright stars and cores below white with a Masked stretch](#hold-bright-stars-and-cores-below-white-with-a-masked-stretch). |
+| **Second stretch for a bright core** | For a picture with a luminance part. Adds a layer to that part that stretches the luminance a second time, more gently, and a mask that shows the layer only in the bright core. Nothing else changes. See [Give a bright core a second stretch](#give-a-bright-core-a-second-stretch). |
 
 Where a new part goes:
 
@@ -1056,9 +1057,13 @@ A part you renamed keeps its name. A luminance part whose opacity you
 changed keeps that opacity.
 
 A Studio picture on the web has the same choices in its **Recipe**
-dialog, except the three that put stars on layers of their own when
-their stars have not been removed yet: the web page cannot run a star
-removal tool.
+dialog, with two exceptions:
+
+- The three that put stars on layers of their own are left out when
+  their stars have not been removed yet, because the web page cannot
+  run a star removal tool.
+- **Second stretch for a bright core** is left out, because **Match at
+  the edge** is in PSF Studio only.
 
 ## Extract the background
 
@@ -1216,6 +1221,85 @@ Choosing another recipe afterwards does not undo these changes: the four
 Stretch steps stay Masked and the Curves layer stays. To go back, use
 Undo, or choose another kind in each Stretch step and remove the Curves
 layer.
+
+### Give a bright core a second stretch
+
+A stretch that shows faint nebula often turns a galaxy's core, or the
+middle of a bright nebula, white. PSF Studio can stretch the luminance a
+second time, more gently, and show that stretch only in the core. The
+rest of the picture keeps the first stretch.
+
+The picture needs a luminance part. For a picture of red, green and
+blue alone, add one first with **Synthetic luminance from RGB**; see
+[Add one thing to a picture without starting again](#add-one-thing-to-a-picture-without-starting-again).
+
+1. Click **Picture setup** at the foot of the tree. Under **Add to this
+   picture**, click **Second stretch for a bright core**, then click
+   **Make these changes**.
+2. In the luminance part, select the new layer. Its name ends in
+   **bright core**.
+3. Click **Match at the edge**. PSF Studio measures the picture, which
+   takes a few seconds for a large one, then sets the **Background**
+   of the layer's stretch.
+
+The recipe adds two things:
+
+- A layer over the luminance layer, in the same part. It shows the same
+  input **Before stretch**, and has an **Output stretch** step of
+  its own, a **Masked** stretch. That step is the only stretch the
+  layer has, and it holds bright areas below white.
+- A mask named **Bright core of** the input. The mask is the input as
+  its first stretch draws it, raised to a **Reach** of 3 and smoothed by
+  32 pixels. It shows the new layer where the first stretch is near
+  white, and fades out over a wide edge.
+
+The first stretch and every other step stay as they are. Outside the
+mask the picture does not change.
+
+**Match at the edge** makes the join between the two stretches
+invisible. Where the mask is between 5% and 25%, PSF Studio compares
+the brightness of the new layer with the picture beneath it, and looks
+for the **Background** at which the two are the same. Without the
+match, a layer that is darker or brighter there shows as a ring around
+the core. Under the button, PSF Studio shows the Background it set and
+the brightness at the edge.
+
+When no Background from 0.05 to 0.50 makes the two the same, PSF Studio
+sets the closest one and explains which way the layer still differs,
+with what to change.
+
+To change the result:
+
+- To make the core brighter or flatter, change the layer's **Opacity**,
+  or select the layer's **Output stretch** step and change its
+  settings.
+- To change where the second stretch shows, select the mask under
+  **Masks**. A higher **Reach** keeps the mask to the brightest part of
+  the core. You can also paint on the mask.
+- Click **Match at the edge** again after you change the mask or the
+  first stretch, because the brightness at the edge has changed. PSF
+  Studio measures only when you click.
+
+#### Show an input before its stretch on any layer
+
+A layer usually shows its input after the input's Stretch steps. A layer
+or a group that has an **Output stretch** step of its own, turned on,
+also has an **Input shown** choice:
+
+- **After stretch**: the layer's Output stretch stretches the
+  stretched input a second time.
+- **Before stretch**: the layer's Output stretch is the only
+  stretch the layer has. Use this to stretch one input in two ways on
+  two layers, and join them with a mask.
+
+A layer that shows its input before its stretch does not take the
+input's steps that come after the stretch. Add those steps to the layer
+itself when you want them there.
+
+When you select one of a layer's own steps, the pane shows all of the
+layer, without its mask. The step works on all of the layer, and a
+stretch that PSF Studio works out from the layer is worked out from all
+of it.
 
 ## Use a super luminance in an LRGB picture
 

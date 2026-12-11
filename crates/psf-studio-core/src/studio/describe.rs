@@ -347,6 +347,16 @@ fn layer_changes(before: &Document, after: &Document, changes: &mut Vec<String>)
                 }
             ));
         }
+        if was.before_stretch != layer.before_stretch {
+            changes.push(format!(
+                "{name}: shows its input {} the input's stretch",
+                if layer.before_stretch {
+                    "before"
+                } else {
+                    "after"
+                }
+            ));
+        }
         if was.clipped != layer.clipped {
             changes.push(format!(
                 "{} {name}",
