@@ -796,11 +796,12 @@ impl Studio {
             Self::icon_act(
                 "show-gamut",
                 icons::GAMUT,
-                Look::Toggle(self.canvas.read(|shared| shared.canvas.show_gamut.is_some())),
-                "Gamut",
-                format!(
-                    "Green: out of {output}. Yellow: out of screen ({screen}). Shift-G."
+                Look::Toggle(
+                    self.canvas
+                        .read(|shared| shared.canvas.show_gamut.is_some()),
                 ),
+                "Gamut",
+                format!("Green: out of {output}. Yellow: out of screen ({screen}). Shift-G."),
                 cx,
                 |this| this.toggle_gamut(),
             )
