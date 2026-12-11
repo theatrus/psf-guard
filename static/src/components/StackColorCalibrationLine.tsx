@@ -32,7 +32,8 @@ export default function StackColorCalibrationLine({
         {(outcome.stars_with_spectra ?? 0) > 0
           && ` · ${outcome.stars_with_spectra} stars from their Gaia spectra`}
         {outcome.measured_before_star_removal && ' · measured before star removal'}
-        {outcome.without_curves && ` · without the filter curves: ${outcome.without_curves}`}
+        {outcome.without_curves
+          && ` · colors kept as the camera recorded them: ${outcome.without_curves}`}
         {outcome.stretched_separately && ' · channels stretched separately'}
       </div>
     );

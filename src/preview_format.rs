@@ -112,7 +112,8 @@ impl PreviewEncoding {
         self.format.extension()
     }
 
-    /// Write one already-rendered 8-bit image.
+    /// Write one already-rendered 8-bit image. A color image is sRGB, and
+    /// carries the sRGB profile to say so.
     ///
     /// PNG keeps its best compression: the cost is CPU at generation time,
     /// paid once, against bytes on disk kept for as long as the cache lives.
@@ -127,17 +128,37 @@ impl PreviewEncoding {
         let file = File::create(path)
             .with_context(|| format!("Failed to create output file: {}", path.display()))?;
         let writer = BufWriter::new(file);
+        let profile = match color {
+            ColorType::Rgb8 => Some(srgb_profile()?),
+            _ => None,
+        };
+        let tagged = |encoder: &mut dyn image::ImageEncoder| {
+            if let Some(profile) = &profile {
+                encoder
+                    .set_icc_profile(profile.clone())
+                    .map_err(|error| anyhow::anyhow!("the sRGB profile: {error}"))?;
+            }
+            Ok::<_, anyhow::Error>(())
+        };
         match self.format {
             PreviewFormat::Png => {
                 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
-                PngEncoder::new_with_quality(writer, CompressionType::Best, FilterType::Adaptive)
+                let mut encoder = PngEncoder::new_with_quality(
+                    writer,
+                    CompressionType::Best,
+                    FilterType::Adaptive,
+                );
+                tagged(&mut encoder)?;
+                encoder
                     .write_image(samples, width, height, color.into())
                     .with_context(|| format!("Failed to write PNG {}", path.display()))
             }
             PreviewFormat::Jpeg => {
                 // JPEG has no greyscale-with-alpha or 16-bit form; everything
                 // reaching here is L8 or RGB8, which it does have.
-                JpegEncoder::new_with_quality(writer, self.jpeg_quality)
+                let mut encoder = JpegEncoder::new_with_quality(writer, self.jpeg_quality);
+                tagged(&mut encoder)?;
+                encoder
                     .write_image(samples, width, height, color.into())
                     .with_context(|| format!("Failed to write JPEG {}", path.display()))
             }
@@ -145,9 +166,48 @@ impl PreviewEncoding {
     }
 }
 
+/// The sRGB ICC profile, built once.
+fn srgb_profile() -> Result<Vec<u8>> {
+    static PROFILE: std::sync::OnceLock<Result<Vec<u8>, String>> = std::sync::OnceLock::new();
+    PROFILE
+        .get_or_init(|| psf_studio_scene::profile::profile(seiza_compose::space::OutputSpace::Srgb))
+        .clone()
+        .map_err(|error| anyhow::anyhow!("the sRGB profile: {error}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_color_preview_carries_the_srgb_profile() {
+        let folder = tempfile::tempdir().unwrap();
+        let profile = srgb_profile().unwrap();
+        for encoding in [PreviewEncoding::png(), PreviewEncoding::jpeg(90)] {
+            let path = folder
+                .path()
+                .join(format!("color.{}", encoding.extension()));
+            encoding
+                .write(&path, &[200, 100, 50, 20, 40, 60], 2, 1, ColorType::Rgb8)
+                .unwrap();
+            let mut decoder = image::ImageReader::open(&path)
+                .unwrap()
+                .into_decoder()
+                .unwrap();
+            use image::ImageDecoder;
+            assert_eq!(decoder.icc_profile().unwrap(), Some(profile.clone()));
+            // A gray preview has no color to say the space of.
+            let gray = folder.path().join(format!("gray.{}", encoding.extension()));
+            encoding
+                .write(&gray, &[10, 200], 2, 1, ColorType::L8)
+                .unwrap();
+            let mut decoder = image::ImageReader::open(&gray)
+                .unwrap()
+                .into_decoder()
+                .unwrap();
+            assert_eq!(decoder.icc_profile().unwrap(), None);
+        }
+    }
 
     #[test]
     fn a_configured_name_is_read_generously_and_refused_clearly() {

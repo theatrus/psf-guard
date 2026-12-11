@@ -42,13 +42,17 @@ fn run_problem(status: &str) -> Option<Problem> {
 }
 
 /// The problem the calibration note reports, when the colors were not
-/// calibrated, or calibrated without the filters' curves.
+/// calibrated, or were calibrated but kept as the camera recorded them, as
+/// when no LRGB filters are chosen.
 fn calibration_problem(note: &str) -> Option<Problem> {
     if let Some(why) = note.strip_prefix("Not calibrated: ") {
         return Some(Problem::new("Colors not calibrated", why));
     }
-    note.contains("without the filter curves")
-        .then(|| Problem::new("Colors calibrated without the filter curves", note))
+    let marker = format!("{}: ", crate::store_tiles::CAMERA_COLORS);
+    let (_, rest) = note.split_once(&marker)?;
+    // The reason runs to the end of its sentence; narrowband lines may follow.
+    let why = rest.split(". ").next().unwrap_or(rest);
+    Some(Problem::new(crate::store_tiles::CAMERA_COLORS, why))
 }
 
 /// A share from 0 to 1 as a whole percent, for a line.
@@ -123,28 +127,22 @@ impl Studio {
             (
                 Some(WARNING),
                 "Problems",
-                format!(
-                    "{} {}. Click to list {} and what is under way.",
-                    problems.len(),
-                    if problems.len() == 1 {
-                        "problem"
-                    } else {
-                        "problems"
-                    },
-                    if problems.len() == 1 { "it" } else { "them" },
-                ),
+                match problems.len() {
+                    1 => "Click to see it".to_string(),
+                    count => format!("Click to see all {count}"),
+                },
             )
         } else if busy {
             (
                 Some(CONTROL),
                 "Under way",
-                "Click to list what Studio is doing.".to_string(),
+                "Click to see what Studio is doing".to_string(),
             )
         } else {
             (
                 None,
                 "No problems",
-                "Click to list problems and what is under way.".to_string(),
+                "Click to see what Studio is doing".to_string(),
             )
         };
         let count = problems.len();
@@ -375,6 +373,17 @@ mod tests {
             ))
         );
         assert_eq!(calibration_problem("Calibrated on 143 Gaia stars"), None);
+        assert_eq!(
+            calibration_problem(
+                "Calibrated on 143 Gaia stars. Colors kept as the camera recorded them: \
+                 no LRGB filters are chosen; choose them under LRGB filters. \
+                 Narrowband lines calibrated: OIII x1.2"
+            ),
+            Some(Problem::new(
+                "Colors kept as the camera recorded them",
+                "no LRGB filters are chosen; choose them under LRGB filters"
+            ))
+        );
         assert_eq!(percent(0.456), "46%");
     }
 }

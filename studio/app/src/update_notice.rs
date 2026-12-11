@@ -323,10 +323,7 @@ impl Studio {
         } else {
             "Update available"
         };
-        let what = format!(
-            "PSF Studio {} is out; this is {BUILD_VERSION}. Click to open Settings, which shows the new version and how to install it.",
-            notice.version
-        );
+        let what = format!("Version {} is out", notice.version);
         Some(
             div()
                 .id("update-available")

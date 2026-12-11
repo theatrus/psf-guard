@@ -10,8 +10,10 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use uuid::Uuid;
 
-/// The version of the document format this build writes.
-pub const DOCUMENT_VERSION: u32 = 1;
+/// The version of the document format this build writes. Format 2 keeps
+/// a layer's color in the working space, Rec. 2020; format 1 kept it in
+/// Display P3 ([`Document::adopt_working_space_colors`]).
+pub const DOCUMENT_VERSION: u32 = 2;
 
 /// The name of the layer a picture edited in another app becomes when a
 /// document written before file layers is opened.
@@ -357,7 +359,7 @@ pub const PIXEL_MATH_RGB: &str = "rgb";
 pub struct PixelMathTemplate {
     /// The template's name, as a person reads it.
     pub name: &'static str,
-    /// What it does, as a sentence.
+    /// What it does, in a few words.
     pub does: &'static str,
     /// The expressions of red, green and blue, or the one expression for
     /// all three.
@@ -379,19 +381,19 @@ pub enum TemplateExpressions {
 pub const PIXEL_MATH_TEMPLATES: [PixelMathTemplate; 11] = [
     PixelMathTemplate {
         name: "Exposure",
-        does: "Brightens the picture by half a stop, exactly as the Exposure adjustment does at 0.5. Change 0.5 to set the stops; a negative number darkens.",
+        does: "Brighten by half a stop",
         expressions: TemplateExpressions::Rgb("t * 2 ^ 0.5"),
         needs: &[],
     },
     PixelMathTemplate {
         name: "Midtones",
-        does: "Brightens the midtones and leaves black and white where they are. Lower the first number to brighten more; a number above 0.5 darkens.",
+        does: "Brighten the midtones",
         expressions: TemplateExpressions::Rgb("mtf(0.4, t)"),
         needs: &[],
     },
     PixelMathTemplate {
         name: "Contrast curve",
-        does: "Applies an S curve: values below one half become darker, and values above it brighter.",
+        does: "Darker shadows, brighter highlights",
         expressions: TemplateExpressions::Rgb(
             "x = range(t, 0, 1); iif(x < 0.5, 2 * x ^ 2, 1 - 2 * (1 - x) ^ 2)",
         ),
@@ -399,31 +401,31 @@ pub const PIXEL_MATH_TEMPLATES: [PixelMathTemplate; 11] = [
     },
     PixelMathTemplate {
         name: "Saturation",
-        does: "Strengthens color exactly as the Saturation adjustment does at 1.4: each channel moves away from the pixel's luminance, l. Change 1.4 to set the amount; a number below 1 weakens color, and 0 gives gray.",
+        does: "Strengthen color",
         expressions: TemplateExpressions::Rgb("max(l + (t - l) * 1.4, 0)"),
         needs: &[],
     },
     PixelMathTemplate {
         name: "White balance",
-        does: "Multiplies each channel by its own number. As written, red goes up and blue down by a tenth, which warms the picture.",
+        does: "Scale each channel",
         expressions: TemplateExpressions::Split(["r * 1.1", "g", "b * 0.9"]),
         needs: &[],
     },
     PixelMathTemplate {
         name: "Green reduction",
-        does: "Limits green to the brighter of red and blue, which removes a green cast from a narrowband palette.",
+        does: "Remove a green cast",
         expressions: TemplateExpressions::Split(["r", "min(g, max(r, b))", "b"]),
         needs: &[],
     },
     PixelMathTemplate {
         name: "Invert",
-        does: "Inverts the picture: white becomes black, and black becomes white.",
+        does: "Swap black and white",
         expressions: TemplateExpressions::Rgb("~t"),
         needs: &[],
     },
     PixelMathTemplate {
         name: "Foraxx, SHO",
-        does: "Builds the dynamic SHO palette from the inputs. Red is SII where OIII is strong and Ha elsewhere. Green is Ha where Ha and OIII are both strong and OIII elsewhere. Blue is OIII. This replaces the picture beneath the layer.",
+        does: "Dynamic SHO palette",
         expressions: TemplateExpressions::Split([
             "m = OIII ^ ~OIII; m * SII + ~m * Ha",
             "p = Ha * OIII; m = p ^ ~p; m * Ha + ~m * OIII",
@@ -433,7 +435,7 @@ pub const PIXEL_MATH_TEMPLATES: [PixelMathTemplate; 11] = [
     },
     PixelMathTemplate {
         name: "Foraxx, HOO",
-        does: "Builds the dynamic HOO palette from the inputs. Red is Ha. Green is Ha where Ha and OIII are both strong and OIII elsewhere. Blue is OIII. This replaces the picture beneath the layer.",
+        does: "Dynamic HOO palette",
         expressions: TemplateExpressions::Split([
             "Ha",
             "p = Ha * OIII; m = p ^ ~p; m * Ha + ~m * OIII",
@@ -443,13 +445,13 @@ pub const PIXEL_MATH_TEMPLATES: [PixelMathTemplate; 11] = [
     },
     PixelMathTemplate {
         name: "Ha into red",
-        does: "Sets red to H-alpha wherever H-alpha is brighter, which adds the nebula to a broadband picture.",
+        does: "Add H-alpha to red",
         expressions: TemplateExpressions::Split(["max(r, Ha)", "g", "b"]),
         needs: &["ha"],
     },
     PixelMathTemplate {
         name: "OIII into green and blue",
-        does: "Sets green and blue to OIII wherever OIII is brighter.",
+        does: "Add OIII to green and blue",
         expressions: TemplateExpressions::Split(["r", "max(g, OIII)", "max(b, OIII)"]),
         needs: &["oiii"],
     },
@@ -830,7 +832,9 @@ pub struct LayerRecord {
     pub opacity: f32,
     /// How the layer combines with the layers beneath it.
     pub blend: BlendMode,
-    /// The color a mono layer is given. `None` keeps the source's own color.
+    /// The color a mono layer is given, in the working space: Rec. 2020's
+    /// primaries, multiplying the layer's stretched samples. `None` keeps
+    /// the source's own color.
     pub color: Option<[f32; 3]>,
     /// Adjustments to this layer alone, in order.
     pub steps: Vec<StepRecord>,
@@ -1033,6 +1037,16 @@ pub struct Document {
     /// after every layer and step.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub roll_off: Option<f32>,
+    /// The color space every exported file of the picture is written in, by
+    /// PSF Studio and by PSF Guard's server alike. `None` is Display P3. An
+    /// HDR AVIF is tagged Rec. 2020 with the PQ curve, with every color
+    /// brought inside this space.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_space: Option<seiza_compose::space::OutputSpace>,
+    /// How a color outside [`Self::output_space`] is brought inside it in
+    /// an exported file. `None` is relative colorimetric.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_intent: Option<seiza_compose::space::Intent>,
 }
 
 /// What part of the image a picture keeps.
@@ -1162,6 +1176,8 @@ impl Document {
             headroom: None,
             hdr_knee: None,
             roll_off: None,
+            output_space: None,
+            output_intent: None,
         }
     }
 
@@ -3347,6 +3363,11 @@ impl Document {
         document.name_star_stretch_stars();
         // And from before the comet set's stacks were named for the comet.
         document.name_comet_layers();
+        // And from before layers' colors were in the working space.
+        if document.version < 2 {
+            document.adopt_working_space_colors();
+        }
+        document.version = DOCUMENT_VERSION;
         document.upgraded = Upgraded(document != read);
         Ok(document)
     }

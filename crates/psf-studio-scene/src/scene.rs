@@ -516,7 +516,13 @@ pub fn flow_document(inputs: &[String]) -> Document {
         let LayerSource::Band { band } = &layer.source else {
             continue;
         };
-        let fresh = band_layer(band, 360.0 * at as f32 / count, 0.8, BlendMode::Add);
+        let fresh = band_layer(
+            band,
+            360.0 * at as f32 / count,
+            0.8,
+            BlendMode::Add,
+            seiza_compose::space::OutputSpace::Rec2020,
+        );
         layer.name = fresh.name;
         layer.blend = fresh.blend;
         layer.color = fresh.color.map(|color| color.map(|part| part / count));

@@ -14,9 +14,9 @@ use crate::image_steps::Accepts;
 use crate::studio::MathField;
 use crate::studio_model::InputName;
 use crate::studio_model::{
-    flow_operations, hue_of, input_steps, layer_name, level_for_zoom, own_step_for_channel,
-    BlendMode, CropRecord, LayerRecord, LayerSource, MaskRecord, MaskShape, Row, SharedMask,
-    StageKind, StepKind, StepRecord,
+    flow_operations, input_steps, layer_name, level_for_zoom, own_step_for_channel, BlendMode,
+    CropRecord, LayerRecord, LayerSource, MaskRecord, MaskShape, Row, SharedMask, StageKind,
+    StepKind, StepRecord,
 };
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, SharedString};
 use uuid::Uuid;
@@ -183,7 +183,7 @@ impl Studio {
         let LayerSource::Band { band } = &layer.source else {
             return div().into_any_element();
         };
-        let (hue, saturation, _) = hue_of(layer.color.unwrap_or([1.0; 3]));
+        let (hue, saturation, _) = self.layer_tone(layer.color.unwrap_or([1.0; 3]));
         let colored = layer.blend != BlendMode::Luminance;
         let inputs = self
             .showable()
@@ -224,6 +224,7 @@ impl Studio {
             ))
             .when(colored, |pane| {
                 pane.child(Self::heading("Color"))
+                    .child(self.color_swatch_button(id, layer.color.unwrap_or([1.0; 3]), cx))
                     .child(self.labelled_slider(
                         format!("Hue {hue:.0}°"),
                         SliderId::Hue,
@@ -2051,6 +2052,43 @@ impl Studio {
                         })),
                 ))
             })
+            .child({
+                use seiza_compose::space::OutputSpace;
+                let chosen = self.document.output_space();
+                Self::field(
+                    "Color space",
+                    gpui::div().flex().flex_wrap().children(
+                        [
+                            OutputSpace::DisplayP3,
+                            OutputSpace::Srgb,
+                            OutputSpace::AdobeRgb,
+                            OutputSpace::Rec2020,
+                        ]
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, space)| {
+                            Self::act(
+                                psf_studio_core::color::space_name(space),
+                                ("export-space", index),
+                                space == chosen,
+                                cx,
+                                move |this| this.document.set_output_space(space),
+                            )
+                        }),
+                    ),
+                )
+            })
+            // Rec. 2020 holds every color of the picture, so there is
+            // nothing to bring inside it.
+            .when(
+                self.document.output_space() != seiza_compose::space::OutputSpace::Rec2020,
+                |block| {
+                    block.child(Self::field(
+                        "Intent",
+                        self.output_intent_choices("export-intent", cx),
+                    ))
+                },
+            )
             .when(
                 self.export_format() == "jpg" && self.document.headroom.is_some(),
                 |block| {
@@ -2090,7 +2128,7 @@ impl Studio {
                 block.child(Self::note(self.export_line.clone()))
             })
             .children(Self::help(
-                "Saves the picture as the canvas shows it, cropped, at full resolution: TIFF at 16 bits per channel or as 32-bit floats, PNG at 16 bits, JPEG at 8 bits, FITS or XISF as 32-bit floats, or AVIF as HDR (PQ, Rec. 2020), which keeps an HDR picture's brightest areas above SDR white. A JPEG of an HDR picture holds an SDR rendition, which any program shows, and with a gain map an HDR display shows the brightest areas above SDR white too; SDR only leaves the gain map out. The SDR rendition is the picture as it is up to four fifths of SDR white, with what is brighter compressed beneath white. Format sets the file's extension; an HDR picture starts as AVIF. A 32-bit float TIFF also keeps values above SDR white as they are. An extension typed in the name wins. A TIFF carries the working space's color profile. A PNG or a JPEG is written in the color space chosen in Settings, under Export, with its profile: Display P3 unless you change it. For a picture on a PSF Guard server, Also save to the project uploads the file to the project as well, with the document revision it came from.",
+                "Saves the picture as the canvas shows it, cropped, at full resolution: TIFF at 16 bits per channel or as 32-bit floats, PNG at 16 bits, JPEG at 8 bits, FITS or XISF as 32-bit floats, or AVIF as HDR (PQ, Rec. 2020), which keeps an HDR picture's brightest areas above SDR white. A JPEG of an HDR picture holds an SDR rendition, which any program shows, and with a gain map an HDR display shows the brightest areas above SDR white too; SDR only leaves the gain map out. The SDR rendition is the picture as it is up to four fifths of SDR white, with what is brighter compressed beneath white. Format sets the file's extension; an HDR picture starts as AVIF. A 32-bit float TIFF also keeps values above SDR white as they are. An extension typed in the name wins. Every format is written in the picture's Color space: Display P3, for most wide-gamut screens; sRGB, for apps and sites that ignore profiles; Adobe RGB, for print; or Rec. 2020, the full range, which few screens show. Colors outside the space lose saturation but keep their brightness and hue. Intent chooses how: Relative keeps every color inside the space exactly and moves each color outside it to the edge, so some colors that differed look the same; Perceptual also reduces the saturation of colors near the edge, so differences between saturated colors stay visible. Proof in the top bar shows the result on the canvas. A TIFF, PNG or JPEG carries the space's color profile, and a FITS or XISF names the space in its COLORSPC keyword. An AVIF is tagged Rec. 2020, as HDR readers expect, and holds only the colors of the Color space. The picture keeps both choices, and PSF Guard's server uses them too. An HDR JPEG in Adobe RGB is its SDR rendition alone. For a picture on a PSF Guard server, Also save to the project uploads the file to the project as well, with the document revision it came from.",
             ))
     }
 

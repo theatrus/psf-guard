@@ -370,9 +370,9 @@ impl Studio {
             .tooltip(super::top_bar::tip(
                 name,
                 if shown {
-                    "Hides it. It stays in the document, and the picture is drawn without it."
+                    "Stays in the document"
                 } else {
-                    "Shows it again."
+                    "Draws it again"
                 },
             ))
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -1777,7 +1777,7 @@ impl Studio {
                 })
                 .tooltip(super::top_bar::tip(
                     "New mask",
-                    "Adds a computed mask that no layer uses yet, and selects it. Edit its pixel math in the inspector, then select a layer and choose the mask under Mask, Computed from inputs. To add a mask for one layer directly, select the layer and click New mask for this layer.",
+                    "A mask computed from the inputs",
                 ))
             }))
             .into_any_element()];
@@ -1908,21 +1908,17 @@ impl Studio {
         }
         // A new input, beside what is added to the selected one.
         div().flex().flex_col().gap_1().child(row).child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap_1()
-                .child(
-                    Self::button("Add input from a file…", "inputs-add-file", false)
-                        .tooltip(super::top_bar::tip(
-                            "Add input from a file",
-                            "Adds a stack of a new channel as an input. Any other file goes to Stack files in Picture setup, where you choose what it holds: a stack, stars only, or a comet stack.",
-                        ))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.pick_picture_files(cx);
-                            cx.stop_propagation();
-                        })),
-                ),
+            div().flex().flex_wrap().gap_1().child(
+                Self::button("Add input from a file…", "inputs-add-file", false)
+                    .tooltip(super::top_bar::tip(
+                        "Add input from a file",
+                        "A stack, stars or comet file",
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.pick_picture_files(cx);
+                        cx.stop_propagation();
+                    })),
+            ),
         )
     }
 
@@ -2099,7 +2095,7 @@ impl Studio {
                         &adjustment_menu,
                         "Adjustment",
                         "Add adjustment",
-                        "Adds an adjustment after the input's stretch: it changes the input wherever it is shown, before each layer's own steps.",
+                        "After the input's stretch",
                         false,
                         cx,
                     ))
@@ -2108,7 +2104,7 @@ impl Studio {
                             &tool_menu,
                             "Tool",
                             "Add tool",
-                            "Adds a processing tool to the input: it runs on the input as its earlier steps leave it, when the picture is prepared.",
+                            "Run a tool on the input",
                             false,
                             cx,
                         ))
@@ -2118,16 +2114,20 @@ impl Studio {
                         "Step",
                         "Add step",
                         if takes_tools {
-                            "Adds a Stretch after the input's stretches, or a Deconvolution before its tools."
+                            "A Stretch or a Deconvolution"
                         } else {
-                            "Adds a Stretch of its own."
+                            "A Stretch of its own"
                         },
                         false,
                         cx,
                     )),
             )
             .children(self.menu_picks(&adjustment_menu, adjustments))
-            .children(takes_tools.then(|| self.menu_picks(&tool_menu, tools)).flatten())
+            .children(
+                takes_tools
+                    .then(|| self.menu_picks(&tool_menu, tools))
+                    .flatten(),
+            )
             .children(self.menu_picks(&step_menu, steps))
     }
 

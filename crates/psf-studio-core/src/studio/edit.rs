@@ -213,6 +213,41 @@ impl Document {
         self.hdr_knee = Some(knee.clamp(low, high));
     }
 
+    /// Sets the space every exported file of the picture is written in;
+    /// Display P3, the default, is kept as `None`.
+    pub fn set_output_space(&mut self, space: seiza_compose::space::OutputSpace) {
+        self.output_space =
+            (space != seiza_compose::space::OutputSpace::DisplayP3).then_some(space);
+    }
+
+    /// The space every exported file of the picture is written in.
+    pub fn output_space(&self) -> seiza_compose::space::OutputSpace {
+        self.output_space
+            .unwrap_or(seiza_compose::space::OutputSpace::DisplayP3)
+    }
+
+    /// Sets how a color outside the picture's output space is brought
+    /// inside it in an exported file; relative colorimetric, the default,
+    /// is kept as `None`.
+    pub fn set_output_intent(&mut self, intent: seiza_compose::space::Intent) {
+        self.output_intent = (intent != seiza_compose::space::Intent::Relative).then_some(intent);
+    }
+
+    /// How a color outside the picture's output space is brought inside it
+    /// in an exported file.
+    pub fn output_intent(&self) -> seiza_compose::space::Intent {
+        self.output_intent.unwrap_or_default()
+    }
+
+    /// The colors an exported file of the picture has, for the canvas to
+    /// show before the file is written.
+    pub fn proof(&self) -> seiza_compose::space::Proof {
+        seiza_compose::space::Proof {
+            space: self.output_space(),
+            intent: self.output_intent(),
+        }
+    }
+
     /// Sets what the finished picture does with values above its peak:
     /// a roll-off from `knee`, held to the knee control's range, or a clip
     /// at the peak with `None`.

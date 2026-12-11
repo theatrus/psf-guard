@@ -25,6 +25,17 @@ pub fn is_job_id(job_id: &str) -> bool {
     job_id.len() == 64 && job_id.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
+/// A frame's plate solve as a sources folder keeps it: the solution, with
+/// the camera its FITS file names (`INSTRUME`), which
+/// `psf_studio_core::calibration::KeptSolve` reads to find the sensor.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct FrameSolve {
+    #[serde(flatten)]
+    pub solution: crate::astrometry::AstrometrySolutionResponse,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub camera: Option<String>,
+}
+
 /// One database on a PSF Guard server.
 pub struct Server {
     client: reqwest::Client,
@@ -51,12 +62,9 @@ impl Server {
     }
 
     /// The plate solve of one frame: the one the server has, or a new one
-    /// when it has none. `None` when the frame cannot be solved; the reason
-    /// is the server's.
-    pub async fn frame_solve(
-        &self,
-        image_id: i32,
-    ) -> Result<Option<crate::astrometry::AstrometrySolutionResponse>> {
+    /// when it has none, with the camera the frame's file names. `None`
+    /// when the frame cannot be solved; the reason is the server's.
+    pub async fn frame_solve(&self, image_id: i32) -> Result<Option<FrameSolve>> {
         let url = format!("{}/images/{image_id}/astrometry", self.database_url);
         let known: serde_json::Value = self.data(url.clone()).await?;
         // Only a solve of the pixels shows where the stars are; a WCS from
@@ -85,9 +93,15 @@ impl Server {
         if analysis["solution"].is_null() {
             return Ok(None);
         }
-        serde_json::from_value(analysis["solution"].clone())
-            .map(Some)
-            .context("reading the frame's plate solve")
+        let solution = serde_json::from_value(analysis["solution"].clone())
+            .context("reading the frame's plate solve")?;
+        // Color calibration finds an automatic sensor from the camera, as
+        // PSF Studio's kept solve has it.
+        let camera = analysis["camera"]
+            .as_str()
+            .filter(|camera| !camera.is_empty())
+            .map(str::to_string);
+        Ok(Some(FrameSolve { solution, camera }))
     }
 
     /// Reads the `data` of the server's reply to a GET.

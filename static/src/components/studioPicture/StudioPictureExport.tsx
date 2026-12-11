@@ -232,7 +232,6 @@ export default function StudioPictureExport({
       {status?.state === 'ready' && status.not_drawn.length > 0 && (
         <p className="studio-picture-note">Not drawn on the server: {status.not_drawn.join(', ')}</p>
       )}
-      {status?.note && status.state === 'ready' && <p className="muted">{status.note}</p>}
       {(error || status?.state === 'error') && (
         <p className="status-message error" role="alert">{error || status?.error}</p>
       )}

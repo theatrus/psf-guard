@@ -778,6 +778,10 @@ pub fn api_router(state: Arc<AppState>) -> Router {
             get(handlers::get_image_astrometry).post(handlers::solve_image_astrometry),
         )
         .route(
+            "/images/{image_id}/rig",
+            get(calibration_settings::get_image_rig),
+        )
+        .route(
             "/images/{image_id}/satellites",
             get(handlers::get_image_satellites).post(handlers::predict_image_satellites),
         )
@@ -963,6 +967,10 @@ pub fn api_router(state: Arc<AppState>) -> Router {
             "/settings/calibration/rigs/{rig_uuid}/overscan",
             put(calibration_settings::update_rig_overscan)
                 .delete(calibration_settings::delete_rig_overscan),
+        )
+        .route(
+            "/settings/calibration/rigs/{rig_uuid}/filters",
+            put(calibration_settings::update_rig_filters),
         )
         .route(
             "/settings/processing",

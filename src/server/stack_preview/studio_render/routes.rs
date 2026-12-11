@@ -555,10 +555,6 @@ pub struct ExportAnswer {
     #[serde(flatten)]
     pub status: RenderStatus,
     pub format: ExportFormat,
-    /// What a person should know of the file's colors, when the file
-    /// differs from the one PSF Studio exports in this format.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub note: Option<&'static str>,
 }
 
 fn export_answer(status: RenderStatus, format: ExportFormat) -> Response {
@@ -569,11 +565,7 @@ fn export_answer(status: RenderStatus, format: ExportFormat) -> Response {
     (
         code,
         [(header::CACHE_CONTROL, "no-store")],
-        Json(ApiResponse::success(ExportAnswer {
-            status,
-            format,
-            note: format.note(),
-        })),
+        Json(ApiResponse::success(ExportAnswer { status, format })),
     )
         .into_response()
 }

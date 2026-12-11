@@ -74,11 +74,13 @@ Display and turn on **Use HDR**. SDR white on the canvas follows the **SDR
 content brightness** setting on that page, so the canvas matches the panels
 around it.
 
-When the display is in HDR mode and shows Display P3's colors or more, the
-canvas maps the picture into Display P3. Otherwise it maps the picture into
-sRGB. Windows converts the canvas's colors for the display only in HDR
-mode, so a wide-gamut display in SDR mode gets sRGB, as the rest of the
-window does.
+When the display shows Display P3's colors or more, and Windows converts
+colors for it, the canvas maps the picture into Display P3. Windows
+converts colors in HDR mode, and in SDR mode when **Automatically manage
+color for apps** is on for the display, in Windows Settings › System ›
+Display. Otherwise the canvas maps the picture into sRGB,
+as the rest of the window is drawn. Display P3 in SDR mode has not yet
+been checked on a Windows display.
 
 The HDR canvas needs a GPU with DirectX 12. Without one, or when started
 with `--output srgb8`, Studio draws the canvas in SDR sRGB and prints the
@@ -188,6 +190,10 @@ Open a picture in any of six ways:
   A picture you open again reads the stacks it was first opened from. To
   change that later, see
   [Update a picture's stacks from the server](#update-a-pictures-stacks-from-the-server).
+  A new picture's **Color calibration** step starts with the filters set
+  for its rig in PSF Guard; see
+  [Filters](../docs/CALIBRATION_LIBRARY.md#filters). A picture made from
+  stack files starts with the filters the files record.
 - In PSF Studio, click **Open**, then **Add stack files…**, and add one
   stack file per channel, FITS or XISF; see
   [Start a picture from stack files](#start-a-picture-from-stack-files).
@@ -1066,6 +1072,121 @@ above 1 for an HDR picture. Studio does not read a color profile from the
 file, so a file in another color space shows the wrong colors. A TIFF
 exported from Studio is in the working space.
 
+## Pick a layer's color
+
+1. Select a layer and click **Pick color** under **Color**.
+2. Drag in the field: hue across, saturation up. The layer's color changes
+   on the canvas as you drag.
+3. Click **Done**, click outside the picker or press Escape.
+
+Studio keeps layer colors in Rec. 2020, which holds more saturated colors
+than most screens and files. The picker's field covers the colors inside
+the picture's **Color space**, which **Export** sets for every format. A
+layer whose color is outside it, such as a red layer of Rec. 2020's pure
+red, keeps that color until you drag in the field. To pick from all of
+Rec. 2020, see [Choose the colors Studio offers](#choose-the-colors-studio-offers).
+The picker shows where the colors stop:
+
+- With **Picker** set to **Rec. 2020**, hatched cells are out of gamut:
+  outside the picture's **Color space**.
+- A dotted line marks the edge of your screen's gamut when the screen
+  shows fewer colors than the **Color space**.
+- The **Output** and **Screen** lines say whether the layer's color is in
+  gamut. The **Pick color** button shows **Out of gamut** or
+  **Off screen** beside it.
+
+A color out of gamut is not an error. The canvas and every export bring
+each finished pixel into gamut: they lower the pixel's saturation toward
+the gray of its own brightness until the screen or file holds it, which
+keeps its brightness and roughly its hue. A layer's color is only one part
+of each pixel, so a saturated layer color often leaves every pixel of the
+picture in gamut.
+
+**Fit output** and **Fit screen** lower the layer's color to the
+saturation that the output or screen shows it at. The canvas can still
+change a little, for two reasons:
+
+- A pixel that mixes several layers was in gamut with the full color, and
+  now gets the paler one.
+- A layer's color multiplies the stretched brightness, so a faint pixel
+  is not a dimmer copy of a bright one. A paler color shifts more in faint
+  parts than the pixel-by-pixel mapping did.
+
+On a sample narrowband picture, with the red layer shown alone, the canvas
+changed by at most 8 of 255 levels after **Fit output**; with the green and
+blue layers shown too, by up to 107.
+
+### Choose the colors Studio offers
+
+Open **Settings** and find **Colors**. Each choice is **Color space**,
+the picture's export **Color space**, or **Rec. 2020**:
+
+- **New RGB** sets the primaries that new red, green and blue layers get,
+  from a recipe or **Add to this picture**. **Rec. 2020**, the default,
+  gives each layer Rec. 2020's pure primary. Studio adds the layers up in
+  Rec. 2020, so red, green and blue keep their full saturation, and a pixel
+  outside the **Color space** is brought into it when the canvas or an
+  export shows it. **Color space** gives that space's primaries instead,
+  scaled so the three add up to white. Every layer color stays inside the
+  **Color space**, but the primaries overlap when Studio adds them up in
+  Rec. 2020, so the picture looks less saturated. Layers you already have
+  keep their colors.
+- **Picker** sets the colors the picker's field covers. **Color space**,
+  the default, covers only the colors inside the picture's **Color
+  space**. **Rec. 2020** covers all of Rec. 2020 and hatches the colors
+  outside the **Color space**.
+
+Studio keeps both choices for every picture on this computer.
+
+### Show the colors out of gamut
+
+Click **Gamut** in the top bar or press Shift-G. The canvas turns gray
+and marks each pixel whose color is out of gamut:
+
+- Green: outside the picture's **Color space**. An export shows the
+  pixel less saturated.
+- Yellow: inside the **Color space** but outside your screen's gamut. The
+  canvas shows the pixel less saturated, but an export keeps it.
+
+**Clipping** and **HDR range** turn **Gamut** off, and **Gamut** turns them
+off.
+
+### Proof an export's colors
+
+Proof shows the picture on the canvas in the colors an exported file will
+have, before you export it.
+
+1. Click **Proof** in the top bar, beside **View stretch**. A panel opens
+   under the button.
+2. Next to **Proof**, choose **On**. You can also press Shift-S, with the
+   panel open or closed.
+3. Choose a **Proof intent** and watch the canvas. This is the same choice
+   as **Intent** under **Export**, so it changes the exported file too.
+
+To proof another color space, select **Final picture** and choose a
+**Color space** under **Export**. The button next to **Color space** in the
+panel selects **Final picture** for you.
+
+**Screen intent** changes only the canvas, with Proof on or off. It sets
+how a color your screen cannot show is brought inside the screen's range.
+Studio keeps the choice for every picture on this computer.
+
+Both intents have the same two values:
+
+- **Relative**, the default, keeps every color inside the range as it is
+  and moves each color outside it to the edge. Colors outside the range
+  that differed only in saturation can end up the same.
+- **Perceptual** also reduces the saturation of colors near the edge, so
+  differences between saturated colors stay visible.
+
+Both keep each color's brightness and roughly its hue, and leave colors
+well inside the range unchanged. A picture with no color near the edge
+looks the same with either.
+
+Proof shows only the colors your screen can show. A file in a wider color
+space than the screen looks on the canvas as it would in another program on
+the same screen.
+
 ## Export a picture
 
 1. Select **Final picture** and click **Export**. To export what another
@@ -1079,15 +1200,47 @@ for a workspace file alike. The first time, it opens in your Pictures
 folder for a picture and in your Documents folder for a workspace.
 
 To share a picture, choose **JPEG**. A picture that is not HDR is written
-as an 8-bit JPEG. A PNG or a JPEG is written in Display P3 with its color
-profile; to use sRGB or Rec. 2020, open **Settings** and choose it under
-**Export**. For an HDR picture, choose under **JPEG**:
+as an 8-bit JPEG.
+
+Every format is written in the picture's **Color space**:
+
+- **Display P3**, the default, for most wide-gamut screens.
+- **sRGB**, for apps and sites that ignore color profiles.
+- **Adobe RGB**, for print.
+- **Rec. 2020**, the full range, which few screens show.
+
+Colors outside the space lose saturation but keep their brightness and
+hue. **Intent** sets how: see [Proof an export's
+colors](#proof-an-exports-colors), which also shows the result before you
+export. **Intent** does not appear for **Rec. 2020**, which holds every
+color of the picture. The picture keeps both choices, and a PSF Guard
+server that exports the picture uses them too.
+
+Studio keeps every color in Rec. 2020, wider than any display shows: the
+layers' colors, the calibrated red, green and blue, and each step's
+result. Colors lose saturation only when the canvas maps the picture to
+your screen or an export maps it to the file's space. A picture saved by an
+earlier release keeps its layers' colors, except that a red, green or blue
+layer of pure red, green or blue takes Rec. 2020's, to match color
+calibration. The picture is saved in the new form, and earlier releases
+cannot open it after that.
+
+Every file says which color space it is in, so other programs show its
+colors as Studio does. A TIFF, PNG or JPEG carries its space's ICC profile.
+A FITS or XISF file names the space in its `COLORSPC` keyword, since
+neither format carries a profile here. An AVIF is tagged Rec. 2020 with the
+PQ curve, as HDR readers expect, and holds only the colors of the
+**Color space**.
+
+For an HDR picture, choose under **JPEG**:
 
 - **With a gain map** writes an SDR rendition and a gain map in one file.
   Any program shows the SDR rendition. A program that reads gain maps, on
   an HDR display, also shows the brightest areas above SDR white. macOS,
   iOS, Android and Chrome read these files.
-- **SDR only** writes the SDR rendition alone.
+- **SDR only** writes the SDR rendition alone. An HDR JPEG in Adobe RGB
+  is always the SDR rendition alone, because a gain map's base is on the
+  sRGB curve.
 
 The SDR rendition is the picture as it is up to four fifths of SDR white.
 Brighter areas are compressed beneath white, and each pixel keeps its hue.
@@ -1367,7 +1520,7 @@ pictures and settings.
 | `app/` | The GPUI window, canvas, layer tree, inspector and tools for macOS and Windows. |
 | `../crates/psf-studio-scene/` | A document and its tile store as a Seiza picture: the scene, a store's bands and stretches, the planes worked out from the whole image, step settings, and what an export and a late tool need apart from a window. PSF Guard's server builds it too, so it depends on no window toolkit. Its tests run from the repository's root: `cargo nextest run -p psf-studio-scene`. |
 | `../crates/psf-studio-core/` | The document model, the tile store, image steps, frame reading and the processing tools, shared with PSF Guard. |
-| `color/` | ICC profiles for export, plus a macOS test utility that compares the display transform with Little CMS and ColorSync. |
+| `color/` | The display transform from two ICC profiles, plus a macOS test utility that compares it with Little CMS and ColorSync. The profiles an export embeds are built in `crates/psf-studio-scene` (`profile`), which PSF Guard's server shares. |
 | `experiments/crop/` | Seiza deconvolution previewed on a crop, and `store_bench`, which measures PSF Guard's tile store. |
 | `experiments/web/` | The canvas as it was when the web comparison was measured, in WebGPU. |
 | `experiments/results/` | The measurements quoted in the design record. |

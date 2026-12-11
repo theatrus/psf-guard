@@ -152,6 +152,10 @@ fn server() -> Server {
             put(calibration_settings::update_rig_calibration_settings)
                 .delete(calibration_settings::delete_rig_calibration_settings),
         )
+        .route(
+            "/settings/calibration/rigs/{rig_uuid}/filters",
+            put(calibration_settings::update_rig_filters),
+        )
         .layer(middleware::from_fn_with_state(
             Arc::clone(&state),
             auth::authorize_api,
@@ -512,6 +516,55 @@ async fn a_rigs_values_are_kept_beside_the_global_ones_and_put_in_force() {
 /// A save that fails changes nothing in force: the settings go into force
 /// only once the registry holds them, so a restart cannot take them back.
 #[cfg(unix)]
+#[tokio::test]
+async fn a_rigs_filters_are_kept_and_checked_and_removed() {
+    let _turn = TURN.lock().await;
+    let server = server();
+    let editor = login(&server.app, "editor", "editor-secret").await;
+    let viewer = login(&server.app, "viewer", "viewer-secret").await;
+    let path = format!("{}/filters", rig_path(&server.rig_uuid));
+    let light = server.dir.path().join("flat-0.fits");
+    let in_force = || psf_guard::calibration::rig_filters::for_path(&light);
+    let put = |cookie: String, body: Value| {
+        let (app, path) = (server.app.clone(), path.clone());
+        async move { send(&app, Method::PUT, &path, &cookie, Some(body)).await }
+    };
+
+    let chroma = json!({ "lrgb": "chroma", "narrowband": "chroma_3nm" });
+    let (status, _) = put(viewer, chroma.clone()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, body) = put(editor.clone(), chroma.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["rigs"][0]["filters"], chroma);
+    // The panel is told what it may offer.
+    assert_eq!(
+        body["data"]["filter_choices"]["lrgb"][0],
+        json!({ "value": "chroma", "label": "Chroma LRGB" })
+    );
+    // The rig's frames have them at once, and the registry keeps them.
+    let sets = in_force().expect("filters in force");
+    assert_eq!(sets.lrgb.as_deref(), Some("chroma"));
+    let saved: Value = serde_json::from_str(
+        &std::fs::read_to_string(server.dir.path().join("config.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        saved["calibration"]["filters"][&server.rig_uuid], chroma,
+        "{saved}"
+    );
+
+    let (status, body) = put(editor.clone(), json!({ "lrgb": "cellophane" })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body.to_string().contains("cellophane"), "{body}");
+    assert!(in_force().is_some());
+
+    let (status, body) = put(editor, json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["data"]["rigs"][0]["filters"].is_null(), "{body}");
+    assert_eq!(in_force(), None);
+    reset();
+}
+
 #[tokio::test]
 async fn a_change_the_registry_could_not_save_is_not_put_in_force() {
     use std::os::unix::fs::PermissionsExt;

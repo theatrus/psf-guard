@@ -247,6 +247,7 @@ mod tests {
             calibration,
             flat_star_masking: false,
             overscan: None,
+            filters: None,
             frames: vec![PreparedFrame {
                 image_id: 1,
                 target_id: 1,

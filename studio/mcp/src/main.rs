@@ -143,7 +143,7 @@ fn tools() -> Value {
         },
         {
             "name": "studio_set_layer",
-            "description": "Changes a layer: `patch` is merged into the layer as the document stores it, such as {\"opacity\": 0.5}, {\"visible\": false}, {\"blend\": \"screen\"} or {\"star_reduction\": 0.5}. On a layer that shows the stars of one input, {\"star_catalog_color\": 1} draws each star in the color the Gaia catalog measured, from 0 (off) to 2. {\"star_catalog_change\": \"hue_and_brightness\"} lets the color darken a red or blue star; the default, \"hue\", keeps each star's brightness. A null removes its key.",
+            "description": "Changes a layer: `patch` is merged into the layer as the document stores it, such as {\"opacity\": 0.5}, {\"visible\": false}, {\"blend\": \"screen\"} or {\"star_reduction\": 0.5}. A mono layer's {\"color\": [1, 0.5, 0]} is red, green and blue in Rec. 2020, the working space, so it may be wider than a display shows. On a layer that shows the stars of one input, {\"star_catalog_color\": 1} draws each star in the color the Gaia catalog measured, from 0 (off) to 2. {\"star_catalog_change\": \"hue_and_brightness\"} lets the color darken a red or blue star; the default, \"hue\", keeps each star's brightness. A null removes its key.",
             "inputSchema": object(json!({
                 "instance": instance,
                 "layer": { "type": "string" },
@@ -295,6 +295,17 @@ fn tools() -> Value {
             "name": "studio_set_headroom",
             "description": "Makes the picture HDR with this many stops of headroom above SDR white (0 to 4), or SDR with 0, as the Final picture's HDR setting does. `knee`, from 0.3 to 0.95, sets where every stretch but the HDR layered one continues into the headroom, as the stretch's output (0.75 when never set).",
             "inputSchema": object(json!({ "instance": instance, "stops": { "type": "number" }, "knee": { "type": "number" } }), &["stops"]),
+        },
+        {
+            "name": "studio_color_space",
+            "description": "Reads or sets the colors an export of the picture has, as Color space and Intent under Export do, and whether the canvas shows them, as Proof in the top bar does. `space` is \"display_p3\", \"srgb\", \"adobe_rgb\" or \"rec2020\". `intent` is how a color outside the space is brought inside it: \"relative\" keeps every color inside the space and moves each one outside to its edge, and \"perceptual\" compresses saturation near the edge, so saturated colors stay apart. `proof` true shows the canvas, and captures of it, in those colors. `screen_intent`, with the same two values, is how the canvas brings a color inside the screen's gamut; no export uses it. With no arguments it only reads. Answers with all of them, and with `screen`, the screen's space.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "space": { "type": "string" },
+                "intent": { "type": "string" },
+                "screen_intent": { "type": "string" },
+                "proof": { "type": "boolean" }
+            }), &[]),
         },
         {
             "name": "studio_export",
@@ -765,6 +776,16 @@ impl Server {
                 self.instance(arguments)?,
                 "set_headroom",
                 json!({ "stops": arguments["stops"], "knee": arguments["knee"] }),
+            ),
+            "studio_color_space" => forward(
+                self.instance(arguments)?,
+                "color_space",
+                json!({
+                    "space": arguments["space"],
+                    "intent": arguments["intent"],
+                    "screen_intent": arguments["screen_intent"],
+                    "proof": arguments["proof"],
+                }),
             ),
             "studio_export" => forward(self.instance(arguments)?, "export", arguments.clone()),
             "studio_add_file_layer" => forward(

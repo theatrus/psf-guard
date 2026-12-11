@@ -691,6 +691,7 @@ mod tests {
                 mosaic_panels: Vec::new(),
                 flat_star_masking: false,
                 overscan: None,
+                filters: None,
                 index: 0,
                 calibration: crate::calibration::CalibrationMode::Off,
                 frames,

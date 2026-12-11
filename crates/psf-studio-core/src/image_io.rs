@@ -360,6 +360,22 @@ pub fn header_text<'a>(headers: &'a [(String, HeaderValue)], wanted: &str) -> Op
         })
 }
 
+/// The camera a frame's or a stack's header names, as FITS writers spell
+/// it: `INSTRUME`, or another program's keyword for it. The pixels are not
+/// read. `None` when the header names none or cannot be read.
+pub fn camera_of(path: &Path) -> Option<String> {
+    camera_in(&seiza_image_io::read_header(path).ok()?.cards)
+}
+
+/// The camera these header cards name: see [`camera_of`].
+pub fn camera_in(headers: &[(String, HeaderValue)]) -> Option<String> {
+    ["INSTRUME", "CAMERA", "DETECTOR", "CCD_NAME", "CCDNAME"]
+        .iter()
+        .find_map(|keyword| header_text(headers, keyword))
+        .map(|camera| camera.trim().to_string())
+        .filter(|camera| !camera.is_empty())
+}
+
 fn has_integration_card(headers: &[(String, HeaderValue)]) -> bool {
     let has_card = |wanted: &str| {
         headers
@@ -859,6 +875,7 @@ mod tests {
                 WriteHeaderCard::new("OBJECT", HeaderValue::String("M31".into())),
                 WriteHeaderCard::new("FILTER", HeaderValue::String("Ha".into())),
                 WriteHeaderCard::new("EXPTIME", HeaderValue::Float(300.0)),
+                WriteHeaderCard::new("INSTRUME", HeaderValue::String("ZWO ASI6200MM Pro".into())),
             ],
         )
         .expect("sample XISF should write");
@@ -881,6 +898,19 @@ mod tests {
         assert!(
             matches!(image.pixels, seiza_fits::Pixels::F32(ref samples) if samples.len() == 12)
         );
+    }
+
+    #[test]
+    fn a_stack_file_s_camera_is_read_from_its_header() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = write_sample_xisf(directory.path(), "stack.xisf");
+        let camera = camera_of(&path).expect("the header names a camera");
+        assert_eq!(
+            crate::calibration::sensor_of_camera(&camera),
+            Some(crate::calibration::CalibrationSensor::SonyImx455),
+            "{camera}"
+        );
+        assert_eq!(camera_of(&directory.path().join("missing.xisf")), None);
     }
 
     #[test]

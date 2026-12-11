@@ -352,6 +352,10 @@ pub struct PreparedGroup {
     /// raw light is trimmed to its optical area and levelled as it is read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overscan: Option<seiza_stacking::Overscan>,
+    /// The filters set for the lights' rig, which the stack's header
+    /// records. They change no pixel, so the cache key leaves them out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filters: Option<psf_studio_core::filter_sets::FilterSets>,
     pub frames: Vec<PreparedFrame>,
     /// The comet this channel stacks on, for a comet target's second stack
     /// of the channel.

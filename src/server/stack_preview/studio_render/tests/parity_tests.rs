@@ -50,7 +50,7 @@ fn kept_file(server: &Server) -> LayerFile {
             [0.9 - 0.3 * across, 0.7, 0.5 + 0.3 * across]
         })
         .collect();
-    psf_studio_scene::export::save(&written, WIDTH, HEIGHT, &rgb, None).unwrap();
+    psf_studio_scene::export::save(&written, WIDTH, HEIGHT, &rgb, None, &[]).unwrap();
     let bytes = std::fs::read(&written).unwrap();
     let sha256: String = sha2::Sha256::digest(&bytes)
         .iter()

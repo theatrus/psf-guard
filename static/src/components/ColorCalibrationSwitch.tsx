@@ -92,6 +92,12 @@ export default function ColorCalibrationSwitch({
             </select>
           </label>
           )}
+          {!oneShotColor && filters === 'none' && (
+            <p className="processing-setups-hint">
+              Without LRGB filters, the colors stay as the camera recorded them. Choose the
+              filters to convert them to sRGB.
+            </p>
+          )}
           {(oneShotColor || filters !== 'none') && (
             <label className="stack-stretch-field">
               <span>Sensor</span>

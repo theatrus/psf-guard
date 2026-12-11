@@ -733,20 +733,30 @@ impl BandStretch {
             let range = self.domain.input_range();
             let mut quarter = self.quarter.as_ref();
             let mut luminance = None;
+            let mut average = None;
             if let (ResolvedCurve::Layered(_), Some(linked), 0) = (curve, &self.linked, at) {
-                let key = DerivedKey {
-                    kind: DerivedKind::Luminance,
+                let key = |kind| DerivedKey {
+                    kind,
                     bands: linked.bands.clone(),
                     states: linked.states.clone(),
                     range,
                 };
-                match (planes(&key), config.resolve(&linked.analysis)) {
+                match (
+                    planes(&key(DerivedKind::Luminance)),
+                    config.resolve(&linked.analysis),
+                ) {
                     (Some(channel), Ok(plan)) => {
                         curve = plan.curves()[0];
                         quarter = linked.quarter.as_ref();
                         luminance = Some(channel);
                     }
-                    _ => missing.push(key),
+                    _ => missing.push(key(DerivedKind::Luminance)),
+                }
+                // In the sky each channel reads the mean of the three, so
+                // the sky's noise stays neutral.
+                average = planes(&key(DerivedKind::Average));
+                if average.is_none() {
+                    missing.push(key(DerivedKind::Average));
                 }
             }
             // A layered stretch reads maps of the whole band, so it is
@@ -779,7 +789,9 @@ impl BandStretch {
                     }
                     channel
                 });
-                let stage = LayeredStage::new(layered, maps).with_guides(luminance, fine.flatten());
+                let stage = LayeredStage::new(layered, maps)
+                    .with_guides(luminance, fine.flatten())
+                    .with_average(average.filter(|_| luminance.is_some()));
                 peak = stage.peak();
                 transfer.extend([
                     TransferStage::Layered(stage),
@@ -1026,12 +1038,29 @@ impl Bands {
                         _ => String::new(),
                     }
                 );
-                match line_words(&record["lines"]) {
-                    Some(lines) => format!("{rgb}. {lines}"),
+                // Red, green and blue not converted into the picture's
+                // space, as without a filter set: Studio lists the reason
+                // as a problem.
+                let rgb = match record["camera_channels"].as_str() {
+                    Some(why) => format!("{rgb}. {CAMERA_COLORS}: {why}"),
                     None => rgb,
+                };
+                match (
+                    line_words(&record["lines"]),
+                    record["lines_skipped"].as_str(),
+                ) {
+                    (Some(lines), _) => format!("{rgb}. {lines}"),
+                    (None, Some(why)) => format!("{rgb}. Narrowband not calibrated: {why}"),
+                    (None, None) => rgb,
                 }
             }
-            Some("lines") => line_words(record).unwrap_or_default(),
+            Some("lines") => {
+                let lines = line_words(record).unwrap_or_default();
+                match record["rgb_skipped"].as_str() {
+                    Some(why) => format!("{lines}. RGB not calibrated: {why}"),
+                    None => lines,
+                }
+            }
             Some("skipped") => format!(
                 "Not calibrated: {}",
                 record["why"].as_str().unwrap_or("no reason given")
@@ -2251,6 +2280,68 @@ mod tests {
         )
     }
 
+    /// A calibration that kept the camera's colors, as without LRGB
+    /// filters, says so and why in its note.
+    #[test]
+    fn a_calibration_in_the_camera_s_colors_says_why() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = folder.path().join("picture.pgtiles");
+        std::fs::write(
+            psf_studio_core::prepare::prepared_record_path(&store),
+            serde_json::json!({
+                "calibration": {
+                    "status": "done", "gains": [1.2, 1.0, 0.9], "stars": 40,
+                    "camera_channels": "no LRGB filters are chosen; choose them under LRGB filters"
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let mut bands = Bands::of_samples(vec![vec![1.0; 16]; 3]);
+        bands.names = ["red", "green", "blue"].map(str::to_string).to_vec();
+        bands.read_calibration(&store);
+        assert_eq!(
+            bands.calibration,
+            "Calibrated on 40 Gaia stars. Colors kept as the camera recorded them: \
+             no LRGB filters are chosen; choose them under LRGB filters"
+        );
+    }
+
+    /// Where a picture's colors and its lines are both calibrated and one
+    /// of the two cannot be, the note says which and why.
+    #[test]
+    fn a_calibration_of_colors_and_lines_says_which_was_left_out() {
+        let note = |calibration: serde_json::Value| {
+            let folder = tempfile::tempdir().unwrap();
+            let store = folder.path().join("picture.pgtiles");
+            std::fs::write(
+                psf_studio_core::prepare::prepared_record_path(&store),
+                serde_json::json!({ "calibration": calibration }).to_string(),
+            )
+            .unwrap();
+            let mut bands = Bands::of_samples(vec![vec![1.0; 16]; 3]);
+            bands.names = ["red", "green", "blue"].map(str::to_string).to_vec();
+            bands.read_calibration(&store);
+            bands.calibration
+        };
+        let no_lines = note(serde_json::json!({
+            "status": "done", "gains": [1.2, 1.0, 0.9], "stars": 40,
+            "lines_skipped": "too few stars"
+        }));
+        assert_eq!(
+            no_lines,
+            "Calibrated on 40 Gaia stars. Narrowband not calibrated: too few stars"
+        );
+        let no_rgb = note(serde_json::json!({
+            "status": "lines", "gains": [["ha", 1.0], ["oiii", 1.3]], "stars": 12,
+            "rgb_skipped": "too few stars"
+        }));
+        assert!(
+            no_rgb.ends_with(". RGB not calibrated: too few stars"),
+            "{no_rgb}"
+        );
+    }
+
     /// Once color calibration has balanced them, every set's red, green and
     /// blue share one stretch range: a comet set's channels too, which
     /// take the first set's gains. Each channel on its own range would be
@@ -2843,6 +2934,10 @@ mod tests {
             .any(|stage| matches!(stage, TransferStage::Curve(_))));
     }
 }
+
+/// How the calibration note begins the reason red, green and blue were not
+/// converted from the camera's colors into the picture's space.
+pub const CAMERA_COLORS: &str = "Colors kept as the camera recorded them";
 
 /// What a record's narrowband calibration says: the lines' gains, H-alpha's
 /// 1, so lines of equal flux come out equal. `None` without one.

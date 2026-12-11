@@ -1946,9 +1946,12 @@ the same settings.
 
 Choose **Download linear FITS** on the card or in the inspector to retrieve the
 full-resolution floating-point integration from the cache. The FITS is
-unstretched and contains the stack's WCS plus Seiza's accepted/rejected frame
-counters, making it suitable for inspection or as an input to a separate
-processing workflow.
+unstretched and contains the stack's WCS, Seiza's accepted/rejected frame
+counters, the reference frame's camera (`INSTRUME`) and the
+[filters set for its rig](CALIBRATION_LIBRARY.md#filters) (`LRGBFILT` and
+`NBFILT`), making it suitable for inspection or as an input to a separate
+processing workflow. A stack built before PSF Guard recorded the camera and
+the filters gains them when you rebuild it.
 
 Processing results have compact **Download … FITS** controls with a download
 icon. Each label identifies the processed image, starless image, stars, or
@@ -3210,6 +3213,42 @@ makers' stated passbands. The color sensors' curves are digitized from
 Player One's charts; the IMX571, IMX455, IMX533 and IMX294 curves predict
 star colors within 6 mmag of Siril's scans. Player One's current IMX585
 chart differs from the older one Siril scanned by up to 27 mmag.
+
+#### Color space
+
+A calibration through a filter set's or a color sensor's curves also
+converts red, green and blue from the camera's colors into the color space
+the picture is shown in. Seiza fits a matrix that makes the camera's
+channels, through their curves, match the standard observer's as closely
+as three channels can, keeping white white. It applies the matrix after
+the gains. A color outside the space loses saturation but keeps its
+brightness and hue.
+
+- PSF Guard's previews convert into sRGB, the space a browser shows their
+  images in. A color preview carries the sRGB profile to say so.
+- PSF Studio converts into Rec. 2020, the space it composes pictures in,
+  and its red, green and blue layers are colored with Rec. 2020's
+  primaries. A color keeps its full saturation until the canvas or an
+  export maps it to a display's or a file's space. When a step changed
+  some of red, green and blue but not all three, Studio cannot mix them:
+  the channels stay in the camera's colors, and the preparation report
+  says why.
+- A calibration without curves fits only the gains and leaves the camera's
+  colors as they are. PSF Guard's calibration line under a color preview,
+  Studio's problems list and the preparation report then say "Colors kept
+  as the camera recorded them" with the reason: no **LRGB filters** are
+  chosen, or the camera's sensor is not known. Under **LRGB filters**,
+  **None** also shows this as a hint before the preview is made. Choose the
+  filters, and the sensor when **From camera** does not find it, to convert
+  the colors. Narrowband lines are false color and are never converted.
+
+Filters with flat tops and sharp edges see color differently from the eye,
+so no matrix matches it everywhere. Stars, whose spectra are smooth, come
+out close: through Chroma's RGB filters and an IMX571, a black body's color
+is within 0.013 in chromaticity at 3,000 K and 0.001 at 6,500 K. A
+one-shot-color preview calibrated through its sensor's curves before PSF
+Guard converted colors shows as out of date. A color preview made with a
+filter set before then is not reused: PSF Guard composes it again.
 
 #### Star spectra
 

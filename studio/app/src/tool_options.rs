@@ -45,9 +45,21 @@ fn panel_left(button: f32, width: f32, window: f32) -> f32 {
     button.min(window - width - GAP).max(GAP)
 }
 
+/// A panel under one of the top bar's buttons: see [`Studio::panel_under`].
+pub(super) struct ButtonPanel {
+    pub id: &'static str,
+    /// The element that closes it.
+    pub close_id: &'static str,
+    pub title: &'static str,
+    /// Where its button is in the window.
+    pub button: gpui::Bounds<gpui::Pixels>,
+    /// Closes it.
+    pub close: fn(&mut Studio),
+}
+
 impl Studio {
     /// One setting of the tool options bar: its label with the value, then
-    /// its slider. `what` is the tooltip's sentence.
+    /// its slider. `what` is the tooltip's words.
     #[allow(clippy::too_many_arguments)]
     fn bar_slider(
         &self,
@@ -113,20 +125,16 @@ impl Studio {
     fn heal_source_words(&self) -> String {
         let key = if cfg!(windows) { "Alt" } else { "Option" };
         if self.heal_pick == Some(HealPick::Next) {
-            "Click the picture where the next stroke should copy from.".to_string()
+            "Click the picture to choose".to_string()
         } else if self.heal_source.is_some() {
-            "The next stroke copies from the cross on the picture. Later strokes copy from the same distance and direction.".to_string()
+            "Copies from the cross".to_string()
         } else if let Some(offset) = self.heal_offset {
             match offset_words(offset) {
-                Some(words) => format!(
-                    "Strokes copy from {words} of the brush. The second circle at the pointer shows where."
-                ),
-                None => "Strokes copy from the healed pixels themselves.".to_string(),
+                Some(words) => format!("Copies from {words} of the brush"),
+                None => "Copies from the healed pixels".to_string(),
             }
         } else {
-            format!(
-                "Studio chooses where each stroke copies from: a nearby area like the stroke's surroundings, with no star in it. To choose the source yourself, click Pick a point and then the picture, or {key}-click the picture."
-            )
+            format!("A clean area nearby, or {key}-click to choose")
         }
     }
 
@@ -141,7 +149,7 @@ impl Studio {
                 70.0,
                 SliderId::BrushSize,
                 super::brush::size_position(self.brush_size),
-                "The brush's radius on screen, so the brush covers more of the picture when the view is zoomed out. Press [ or ] to change it.",
+                "Radius on screen ([ and ])",
                 cx,
             ),
             self.bar_slider(
@@ -151,7 +159,7 @@ impl Studio {
                 84.0,
                 SliderId::BrushFeather,
                 feather,
-                "The share of the brush's radius over which a stroke's edge fades. The inner circle at the pointer marks where the fade starts. Press Shift with [ or ] to change it.",
+                "Softness of the edge (Shift-[ and Shift-])",
                 cx,
             ),
         ]
@@ -192,7 +200,7 @@ impl Studio {
             Self::bar_choice(
                 "tool-heal-copy",
                 "Copy",
-                "Matched: the copy keeps the source's grain, and PSF Studio adjusts it to the brightness and color around the stroke, along its whole length. Exact: the copy is the source unchanged, as with a clone brush.",
+                "Match the surroundings, or copy exactly",
                 Self::segmented()
                     .child(Self::act(
                         "Matched",
@@ -201,9 +209,13 @@ impl Studio {
                         cx,
                         |this| this.heal_matches = true,
                     ))
-                    .child(Self::act("Exact", "heal-copy-exact", !matches, cx, |this| {
-                        this.heal_matches = false
-                    })),
+                    .child(Self::act(
+                        "Exact",
+                        "heal-copy-exact",
+                        !matches,
+                        cx,
+                        |this| this.heal_matches = false,
+                    )),
             ),
         ]
     }
@@ -216,7 +228,7 @@ impl Studio {
             Self::bar_choice(
                 "tool-brush-mode",
                 "Stroke",
-                "Paint raises the mask, so what the mask limits applies there. Erase lowers it.",
+                "Add to the mask, or take away",
                 Self::segmented()
                     .child(Self::act("Paint", "brush-paints", !removes, cx, |this| {
                         this.brush_removes = false
@@ -233,9 +245,9 @@ impl Studio {
                 SliderId::BrushOpacity,
                 self.brush_opacity,
                 if removes {
-                    "How far a stroke lowers the mask: at 100% to none, at 40% to 60% at most. A stroke is that strong along its whole length, and a second stroke at the same Opacity over it changes nothing more."
+                    "How much a stroke takes away"
                 } else {
-                    "The level a stroke raises the mask to: at 40%, what is behind the mask applies at 40% there. A stroke is that strong along its whole length, and it lowers nothing that is fuller already."
+                    "How strong a stroke is"
                 },
                 cx,
             ),
@@ -250,7 +262,7 @@ impl Studio {
             Self::bar_choice(
                 "tool-gradient-shape",
                 "Shape",
-                "Linear covers the picture past a line. Radial covers the inside of an ellipse.",
+                "Past a line, or inside an ellipse",
                 Self::segmented()
                     .child(Self::act(
                         "Linear",
@@ -266,7 +278,7 @@ impl Studio {
             Self::bar_choice(
                 "tool-gradient-mode",
                 "Gradient",
-                "Add raises the mask, so what the mask limits applies there. Subtract lowers it.",
+                "Add to the mask, or take away",
                 Self::segmented()
                     .child(Self::act("Add", "gradient-adds", !removes, cx, |this| {
                         this.gradient_removes = false
@@ -287,9 +299,9 @@ impl Studio {
                 SliderId::NewGradientStrength,
                 self.gradient_strength,
                 if removes {
-                    "How far the next gradient lowers the mask where it is full: at 100% to none, at 40% to 60% at most. Each gradient's own Strength is in the inspector."
+                    "How much the next gradient takes away"
                 } else {
-                    "The level the next gradient raises the mask to where it is full: at 40%, what is behind the mask applies at 40% there. Each gradient's own Strength is in the inspector."
+                    "How strong the next gradient is"
                 },
                 cx,
             ),
@@ -327,14 +339,10 @@ impl Studio {
                 vec![Self::note(tool.what()).into_any_element()]
             }
         };
-        // What the tool does and, for the heal brush, what its strokes
+        // What the tool does or, for the heal brush, what its strokes
         // become steps of.
         let in_hand = match tool {
-            Tool::Heal => format!(
-                "{} Each stroke becomes a Heal step of {}.",
-                tool.what(),
-                self.heal_target()
-            ),
+            Tool::Heal => format!("Heals {}", self.heal_target()),
             _ => tool.what().to_string(),
         };
         div()
@@ -464,7 +472,9 @@ impl Studio {
         Some(if of_view {
             marker
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.view_stretch_open = true;
+                    if !this.view_stretch_open {
+                        this.toggle_view_stretch();
+                    }
                     cx.stop_propagation();
                     cx.notify();
                 }))
@@ -625,44 +635,29 @@ impl Studio {
             .size_full()
     }
 
-    /// The View stretch panel, floating under its button: the stretch the
-    /// panes draw a row with while nothing in the document stretches it.
-    /// `None` while it is closed.
-    pub(super) fn view_stretch_panel(
+    /// A panel floating under its button in the top bar, with a title and
+    /// a button that closes it.
+    pub(super) fn panel_under(
         &self,
+        panel: ButtonPanel,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        if !self.view_stretch_open || self.start_shown() || self.settings_shown() {
-            return None;
-        }
-        let button = self.view_stretch_button.get();
+    ) -> gpui::Stateful<gpui::Div> {
+        let ButtonPanel {
+            id,
+            close_id,
+            title,
+            button,
+            close,
+        } = panel;
         let left = panel_left(
             f32::from(button.origin.x),
             PANEL,
             f32::from(window.viewport_size().width),
         );
         let top = f32::from(button.origin.y + button.size.height) + GAP;
-        let kind = self.view_stretch["type"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        let kinds = STRETCHES
-            .iter()
-            .enumerate()
-            .map(|(index, (name, label))| {
-                let name = *name;
-                Self::pick(
-                    *label,
-                    ("view-stretch-kind", index),
-                    name == kind,
-                    cx,
-                    move |this| this.view_stretch = new_stretch(name),
-                )
-            })
-            .collect::<Vec<_>>();
-        let mut panel = div()
-            .id("view-stretch-panel")
+        div()
+            .id(id)
             .absolute()
             .left(px(left))
             .top(px(top))
@@ -684,33 +679,70 @@ impl Studio {
                     .flex()
                     .items_center()
                     .justify_between()
+                    .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(title))
                     .child(
                         div()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child("View stretch"),
-                    )
-                    .child(
-                        div()
-                            .id("view-stretch-close")
+                            .id(close_id)
                             .px_2()
                             .rounded_sm()
                             .cursor_pointer()
                             .text_color(rgb(QUIET))
                             .hover(|button| button.bg(rgb(CONTROL)))
                             .role(gpui::Role::Button)
-                            .aria_label("Close View stretch")
+                            .aria_label(format!("Close {title}"))
                             .child("✕")
-                            .tooltip(tip("Close", "Closes this panel. Escape closes it too."))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.view_stretch_open = false;
+                            .tooltip(tip("Close", "Escape closes it too"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                close(this);
                                 cx.stop_propagation();
                                 cx.notify();
                             })),
                     ),
             )
-            .child(Self::note(
-                "For looking only. It is not saved with the picture or exported.",
-            ))
+    }
+
+    /// The View stretch panel, floating under its button: the stretch the
+    /// panes draw a row with while nothing in the document stretches it.
+    /// `None` while it is closed.
+    pub(super) fn view_stretch_panel(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !self.view_stretch_open || self.start_shown() || self.settings_shown() {
+            return None;
+        }
+        let kind = self.view_stretch["type"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let kinds = STRETCHES
+            .iter()
+            .enumerate()
+            .map(|(index, (name, label))| {
+                let name = *name;
+                Self::pick(
+                    *label,
+                    ("view-stretch-kind", index),
+                    name == kind,
+                    cx,
+                    move |this| this.view_stretch = new_stretch(name),
+                )
+            })
+            .collect::<Vec<_>>();
+        let mut panel = self
+            .panel_under(
+                ButtonPanel {
+                    id: "view-stretch-panel",
+                    close_id: "view-stretch-close",
+                    title: "View stretch",
+                    button: self.view_stretch_button.get(),
+                    close: |this| this.view_stretch_open = false,
+                },
+                window,
+                cx,
+            )
+            .child(Self::note("For viewing only: not saved or exported."))
             .child(Self::field(
                 "Stretch",
                 self.menu("view-stretch-kind", "Kind", kinds, cx),
@@ -735,7 +767,7 @@ impl Studio {
         Some(
             panel
                 .children(Self::help(
-                    "The view stretch draws a channel that nothing in the view stretches yet: before the Stretch stage, or a channel with no Stretch step. A channel the document stretches is always drawn with the document's stretch. An export leaves a channel with no Stretch step linear.",
+                    "Used for rows the picture's own stretches do not reach yet.",
                 ))
                 .into_any_element(),
         )

@@ -88,7 +88,7 @@ pub async fn studio_sources(options: StudioSourcesOptions) -> Result<()> {
                 write_solve(&folder, &stacks[0], &solution)?;
                 println!(
                     "Plate solve of the reference frame: {} stars, {:.2} arcsec RMS",
-                    solution.matched_stars, solution.rms_arcsec
+                    solution.solution.matched_stars, solution.solution.rms_arcsec
                 );
             }
             Ok(None) => {
@@ -297,7 +297,7 @@ fn prepare_store(
     }
     // The document decides what runs: a new one is PSF Guard's default flow.
     let roles: Vec<StackColorRole> = stacks.iter().map(|stack| stack.role).collect();
-    let document = psf_studio_core::prepare::picture_document(title, &roles, None, apply)?;
+    let mut document = psf_studio_core::prepare::picture_document(title, &roles, None, apply)?;
     // A tool's result is kept beside the downloaded stacks.
     let workers = Workers::default();
     let tools = crate::studio_sources::WorkerTools {
@@ -317,6 +317,13 @@ fn prepare_store(
             )
         })
         .collect();
+    if apply.is_none() {
+        // A new picture starts with the filters its stacks record.
+        let recorded = prepare_stacks
+            .iter()
+            .map(|stack| (stack.role, stack.path.as_path()));
+        psf_studio_core::filter_sets::FilterSets::of_stacks(recorded).start(&mut document);
+    }
     // One line per tool and per hundredth of its chain, which PSF Studio
     // shows as a progress bar.
     let reported = std::cell::RefCell::new((String::new(), u32::MAX));
@@ -446,6 +453,7 @@ fn calibrate_colors(
         document,
         &GaiaSource::Standard,
         &GaiaSource::Standard,
+        psf_studio_scene::canvas::DOCUMENT_COLORS,
     )
 }
 

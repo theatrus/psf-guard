@@ -365,28 +365,33 @@ pub(super) fn split_of_file(
 }
 
 /// Whether a document asks for its colors to be calibrated: it has red,
-/// green and blue, and its Color calibration step is on. A step that is
-/// off, or whose settings turn it off, asks for nothing.
+/// green and blue, or lines whose narrowband filters are chosen, and its
+/// Color calibration step is on. A step that is off, or whose settings turn
+/// it off, asks for nothing.
 pub(super) fn wants_calibration(picture: &crate::studio_model::Document) -> bool {
     use crate::studio_model::{flow_operations, StageKind, StepKind};
-    let rgb = ["red", "green", "blue"]
-        .iter()
-        .all(|channel| picture.channels().iter().any(|own| own == channel));
+    use psf_studio_core::calibration::{narrowband_roles, StackColorCalibration};
+    let channels = picture.channels();
+    let has = |channel: &str| channels.iter().any(|own| own == channel);
+    let rgb = ["red", "green", "blue"].into_iter().all(has);
     let step = picture
         .stage(StageKind::Linear)
         .steps
         .iter()
         .find(|step| step.kind.name() == flow_operations::COLOR_CALIBRATION);
-    let on = step.is_none_or(|step| {
-        step.enabled
-            && match &step.kind {
-                StepKind::Operation { settings, .. } => {
-                    settings["enabled"].as_bool().unwrap_or(true)
-                }
-                _ => true,
-            }
-    });
-    rgb && on
+    let Some(step) = step else {
+        return rgb;
+    };
+    let StepKind::Operation { settings, .. } = &step.kind else {
+        return rgb && step.enabled;
+    };
+    let on = step.enabled && settings["enabled"].as_bool().unwrap_or(true);
+    let lines = || {
+        narrowband_roles(|role| has(role.input_name())).is_some()
+            && serde_json::from_value::<StackColorCalibration>(settings.clone())
+                .is_ok_and(|settings| settings.calibrates_lines())
+    };
+    on && (rgb || lines())
 }
 
 /// What a stack file holds for its channel.
@@ -665,6 +670,15 @@ pub(super) fn prepare_files(
     // The stacks made on a comet are the second set.
     let comet_set = stacks.iter().any(|stack| stack.comet).then_some(2);
     let mut picture = picture_document(&title, &roles, comet_set, saved)?;
+    if saved.is_none() {
+        // The filters the files record. A one-shot-color stack has none: its
+        // sensor's own pixels are its filters.
+        let recorded = stacks
+            .iter()
+            .filter(|stack| stack.osc.is_none())
+            .map(|stack| (stack.role, stack.path.as_path()));
+        psf_studio_core::filter_sets::FilterSets::of_stacks(recorded).start(&mut picture);
+    }
     let prepare_stacks: Vec<_> = stacks.iter().map(StackFile::stack).collect();
     // The list of the files goes in first: color calibration reads the
     // first stack from it, and its plate solve is kept beside it.
@@ -739,6 +753,30 @@ mod tests {
             roles: &NO_ROLES,
             title: None,
         }
+    }
+
+    /// A picture of lines alone is calibrated once their filters are
+    /// chosen; with none chosen, its colors are the palette's.
+    #[test]
+    fn lines_are_calibrated_through_the_filters_chosen_for_them() {
+        use psf_studio_core::filter_sets::FilterSets;
+        use StackColorRole::{Blue, Green, Ha, Oiii, Red};
+        let picture = |roles: &[StackColorRole]| {
+            psf_studio_core::prepare::new_document("M 42", roles).unwrap()
+        };
+        let chosen = FilterSets {
+            lrgb: None,
+            narrowband: Some("chroma_3nm".to_string()),
+        };
+        let mut lines = picture(&[Ha, Oiii]);
+        assert!(!wants_calibration(&lines));
+        assert!(chosen.start(&mut lines));
+        assert!(wants_calibration(&lines));
+        // One line has nothing to be balanced with.
+        let mut one = picture(&[Ha]);
+        assert!(chosen.start(&mut one));
+        assert!(!wants_calibration(&one));
+        assert!(wants_calibration(&picture(&[Red, Green, Blue])));
     }
 
     #[test]

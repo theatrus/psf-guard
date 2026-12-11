@@ -33,6 +33,7 @@ import type { GuidFillReport, GuidReport, ImportedCopiesMerge, ImportedCopiesRep
   FlatHistoryState,
   SchedulerFlatHistoryPage,
   CalibrationSettings,
+  FilterSets,
   RigOverscan,
   CalibrationRuleValue,
   CalibrationRuleValues,
@@ -1549,6 +1550,20 @@ export const apiClient = {
       update
     );
     if (!data.data) throw new Error(data.error || "Failed to save the rig's overscan");
+    return data.data;
+  },
+
+  /** Set the filters the rig's images are taken through; neither set removes them. */
+  updateRigFilters: async (
+    rigUuid: string,
+    update: FilterSets & { name?: string }
+  ): Promise<CalibrationSettings> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.put<ApiResponse<CalibrationSettings>>(
+      `/settings/calibration/rigs/${encodeURIComponent(rigUuid)}/filters`,
+      update
+    );
+    if (!data.data) throw new Error(data.error || "Failed to save the rig's filters");
     return data.data;
   },
 

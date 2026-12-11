@@ -85,10 +85,33 @@ pub enum Calibration {
         /// The narrowband lines' calibration, when a person asked for it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         lines: Option<LineCalibration>,
+        /// Why the narrowband lines were not calibrated, when a person
+        /// asked for it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lines_skipped: Option<String>,
+        /// The space red, green and blue are carried into after the gains,
+        /// when the calibration went through the filters' and sensor's
+        /// curves.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        into: Option<IntoSpace>,
+        /// Why red, green and blue stay in the camera's colors: no filter
+        /// set or sensor was chosen, so the calibration had no matrix, or
+        /// it found one that could not be applied.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        camera_channels: Option<String>,
     },
     /// The narrowband lines alone were calibrated: the picture has no red,
     /// green and blue, or they could not be.
     Lines(LineCalibration),
+}
+
+/// The space a calibration carries red, green and blue into from the
+/// camera's channels, and the matrix that does it, by rows: Seiza fits it
+/// from the filters' and sensor's curves to the standard observer.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct IntoSpace {
+    pub space: seiza_compose::space::WorkingSpace,
+    pub matrix: [[f32; 3]; 3],
 }
 
 /// The narrowband lines' calibration: the multiplier of each line's
@@ -98,6 +121,9 @@ pub struct LineCalibration {
     pub gains: Vec<(StackColorRole, f32)>,
     /// The Gaia stars behind the weaker of the two fits.
     pub stars: usize,
+    /// Why the picture's red, green and blue were not calibrated with them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rgb_skipped: Option<String>,
 }
 
 fn is_zero(count: &usize) -> bool {
@@ -363,22 +389,24 @@ where
         }),
     )?;
     let key = {
-        let neutral_sky = matches!(
-            calibration,
+        let sky = match &calibration {
+            // Levelled again after the matrix: a store prepared before
+            // that has a tinted sky.
             Calibration::Done {
                 neutral_sky: true,
+                into: Some(_),
                 ..
-            }
-        );
+            } => "neutral-sky-after-matrix",
+            Calibration::Done {
+                neutral_sky: true, ..
+            } => "neutral-sky",
+            _ => "own-sky",
+        };
         format!(
             "{key}{}|calibration:{}|{}|stretches:{}",
             calibration_asked(document)?,
             short_digest(&serde_json::to_string(&calibration)?),
-            if neutral_sky {
-                "neutral-sky"
-            } else {
-                "own-sky"
-            },
+            sky,
             baked_stretches(&input_stretches)?
         )
     };
@@ -688,6 +716,9 @@ where
             stars,
             with_spectra,
             lines,
+            lines_skipped,
+            into,
+            camera_channels,
             ..
         } => {
             report(&format!(
@@ -700,11 +731,30 @@ where
                     String::new()
                 }
             ));
+            if let Some(into) = into {
+                report(&format!(
+                    "  Red, green and blue converted from the camera's colors to {}",
+                    crate::color::space_name(into.space.into())
+                ));
+            }
+            if let Some(why) = camera_channels {
+                report(&format!(
+                    "  Red, green and blue kept in the camera's colors: {why}"
+                ));
+            }
             if let Some(lines) = lines {
                 report(&line_words(lines));
             }
+            if let Some(why) = lines_skipped {
+                report(&format!("  Narrowband lines not calibrated: {why}"));
+            }
         }
-        Calibration::Lines(lines) => report(&line_words(lines)),
+        Calibration::Lines(lines) => {
+            report(&line_words(lines));
+            if let Some(why) = &lines.rgb_skipped {
+                report(&format!("  Red, green and blue not calibrated: {why}"));
+            }
+        }
     }
     // The stars stay linear: PSF Studio stretches them on the canvas, so
     // the star stretch's amount redraws without preparing again.
@@ -717,6 +767,29 @@ where
             StackColorRole::Green,
             &[StackColorRole::Red, StackColorRole::Blue],
         );
+    }
+    // Into the picture's primaries once the sky is level, so the sky's
+    // color does not pass through the matrix.
+    if let Calibration::Done {
+        into: Some(into),
+        neutral_sky,
+        ..
+    } = &calibration
+    {
+        match prepared.carry_rgb_into(into.matrix, into.space) {
+            // The matrix keeps the sky's mean neutral but not its median,
+            // which the sky is levelled by: a sky with faint stars and
+            // nebula in it is skewed, and each channel mixes the others'
+            // skew and noise differently. Levelled again, the sky is gray.
+            Ok(()) if *neutral_sky => prepared.level_sky(
+                StackColorRole::Green,
+                &[StackColorRole::Red, StackColorRole::Blue],
+            ),
+            Ok(()) => {}
+            Err(why) => report(&format!(
+                "  Red, green and blue kept in the camera's colors: {why}"
+            )),
+        }
     }
     let calibrated = matches!(calibration, Calibration::Done { .. });
     // The stars of red, green and blue under a Star stretch stay linear:
@@ -5187,6 +5260,9 @@ mod tests {
                 stars: 24,
                 with_spectra: 0,
                 lines: None,
+                lines_skipped: None,
+                into: None,
+                camera_channels: None,
             }
         };
         let output = folder.path().join("picture.pgtiles");
@@ -5260,6 +5336,9 @@ mod tests {
                 stars: 12,
                 with_spectra: 0,
                 lines: None,
+                lines_skipped: None,
+                into: None,
+                camera_channels: None,
             }
         })
         .unwrap();

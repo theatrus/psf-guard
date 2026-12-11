@@ -18,6 +18,7 @@ pub use psf_studio_core::calibration::{
     StackColorWhiteReference,
 };
 pub(crate) use psf_studio_core::color::interleave;
+use seiza_compose::space::WorkingSpace;
 use seiza_compose::GaiaColors;
 use seiza_stacking::{LinearImage, ReferenceRegion};
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,12 @@ use std::fmt::Write as _;
 
 use super::StackSkyOrientation;
 use crate::astrometry::{AstrometryCatalogFileSignature, AstrometrySolutionResponse};
+
+/// The primaries of PSF Guard's color previews: sRGB. Their PNGs carry no
+/// color profile, and a browser shows a PNG without one as sRGB, so a
+/// calibration through filters' curves carries red, green and blue into
+/// sRGB for them.
+pub(crate) const PREVIEW_SPACE: WorkingSpace = WorkingSpace::Srgb;
 
 /// What a calibration rests on, fixed when the job is prepared. It is part
 /// of the job's cache identity, so a new solve or a newly installed catalog
@@ -58,6 +65,11 @@ pub struct StackColorCalibrationBasis {
     /// installing or replacing it makes the calibration out of date.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gaia_spectra: Option<String>,
+    /// The space a calibration through curves carried red, green and blue
+    /// into, [`PREVIEW_SPACE`]. Absent in a record from before PSF Guard
+    /// converted them, which is then out of date.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space: Option<WorkingSpace>,
 }
 
 /// How Gaia stars reach the composition grid: its pixel solve and layout.
@@ -128,6 +140,7 @@ pub(super) fn plan(
             .uses_curves()
             .then(|| psf_studio_core::gaia_spectra::catalog_identity(spectra))
             .flatten(),
+        space: settings.uses_curves().then_some(PREVIEW_SPACE),
     };
     let placement = match (solution, orientation) {
         (None, Some(orientation)) if super::canvas_astrometry::is_mosaic(Some(orientation)) => {
@@ -221,6 +234,7 @@ impl StackCalibrationSource {
             compose_version: super::SEIZA_COMPOSE_OUTPUT_VERSION.into(),
             sensor: None,
             gaia_spectra: None,
+            space: None,
         }
     }
 
@@ -326,6 +340,9 @@ pub(super) fn calibration_outdated(
             }
             _ => {}
         }
+        if recorded.space != Some(PREVIEW_SPACE) {
+            return Some("Out of date — colors are now converted from the camera's to sRGB");
+        }
     }
     match (&recorded.solution_fingerprint, &now.solution_fingerprint) {
         (None, Some(_)) => return Some("Out of date — the reference frame is now plate solved"),
@@ -398,9 +415,12 @@ pub(super) fn calibrate_stack(
         }
     };
     let mut calibrated = image.clone();
-    let options =
-        plan.settings
-            .options_for_rgb(&wcs, calibrated.width, calibrated.height, &catalog.spectra);
+    let options = plan.settings.options_for_rgb(
+        &wcs,
+        (calibrated.width, calibrated.height),
+        &catalog.spectra,
+        PREVIEW_SPACE,
+    );
     let outcome: StackColorCalibrationOutcome = seiza_compose::calibrate_color_image(
         &mut calibrated,
         Some(&wcs),
@@ -491,6 +511,7 @@ pub(super) mod tests {
             photometry_only(&gaia),
             &StackColorCalibration::default(),
             None,
+            PREVIEW_SPACE,
         );
         let StackColorCalibrationOutcome::Calibrated(report) = outcome else {
             panic!("{outcome:?}");
@@ -781,6 +802,7 @@ pub(super) mod tests {
             photometry_only(&catalog),
             &StackColorCalibration::default(),
             None,
+            PREVIEW_SPACE,
         );
         let StackColorCalibrationOutcome::Calibrated(report) = outcome else {
             panic!("{outcome:?}");
@@ -815,6 +837,7 @@ pub(super) mod tests {
             photometry_only(&catalog),
             &StackColorCalibration::default(),
             None,
+            PREVIEW_SPACE,
         );
         let StackColorCalibrationOutcome::Skipped(skip) = outcome else {
             panic!("{outcome:?}");
@@ -1016,8 +1039,21 @@ pub(super) mod tests {
         let through_sensor = StackColorCalibrationBasis {
             sensor: Some(psf_studio_core::calibration::CalibrationSensor::SonyImx571Color),
             gaia_spectra: None,
+            space: Some(PREVIEW_SPACE),
             ..recorded.clone()
         };
+        // One from before colors were converted to sRGB.
+        assert_eq!(
+            calibration_outdated(
+                Some(&StackColorCalibrationBasis {
+                    space: None,
+                    ..through_sensor.clone()
+                }),
+                None,
+                &with_spectra
+            ),
+            Some("Out of date — colors are now converted from the camera's to sRGB")
+        );
         assert_eq!(
             calibration_outdated(Some(&through_sensor), None, &with_spectra),
             None

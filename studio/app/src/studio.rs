@@ -281,6 +281,8 @@ enum Drag {
     Panel,
     /// The right edge of the left pane, which sets its width.
     Tree,
+    /// The color picker's field, for the layer by its id.
+    ColorField(uuid::Uuid),
 }
 
 /// What the canvas draws: the view, the band settings and the strokes.
@@ -339,6 +341,15 @@ pub struct CanvasState {
     /// Whether the pixels brighter than SDR white are marked, over the
     /// picture in gray: what of an HDR picture is in its headroom.
     pub show_hdr_range: bool,
+    /// The picture's color space while out-of-gamut pixels are marked, over
+    /// the picture in gray: green outside that space, yellow inside it but
+    /// outside the screen's gamut.
+    pub show_gamut: Option<psf_studio_render::OutputSpace>,
+    /// The file the picture is soft proofed as, while Proof is on: the
+    /// picture's color space and intent.
+    pub proof: Option<psf_studio_render::Proof>,
+    /// How a color outside the screen's gamut is brought inside it.
+    pub screen_intent: psf_studio_render::Intent,
     /// The pixels the loupe wants read, while it follows the pointer.
     pub loupe: Option<loupe::LoupeRequest>,
     /// Set to measure the GPU's cost of the next frame with no display.
@@ -445,6 +456,9 @@ impl CanvasState {
             control_capture: None,
             show_clipping: false,
             show_hdr_range: false,
+            show_gamut: None,
+            proof: None,
+            screen_intent: Default::default(),
             loupe: None,
             measure_gpu: false,
             gpu_frame_ms: None,
@@ -744,6 +758,9 @@ struct Readout {
     float_tiles: bool,
     /// Whether the canvas's surface takes values brighter than SDR white.
     layer_extended: bool,
+    /// The primaries the canvas maps the picture into, which the color
+    /// picker marks colors outside of. `None` until the canvas draws.
+    display_space: Option<psf_studio_render::WorkingSpace>,
     /// Whether the display the window is on is in HDR mode, as Windows
     /// reports it.
     #[cfg(not(target_os = "macos"))]
@@ -935,6 +952,16 @@ const SECOND_VERSIONS: u64 = 1 << 40;
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 const DISPLAY_READ_EVERY: Duration = Duration::from_secs(1);
 
+/// The surface made from the window, which reports the display it is on,
+/// and the window's handle.
+#[cfg(not(target_os = "macos"))]
+struct WindowSurface {
+    surface: wgpu::Surface<'static>,
+    /// The window's `HWND`, when the window has one. Only Windows reads it.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    handle: Option<isize>,
+}
+
 /// What Windows reports of the display the window is on.
 #[cfg(not(target_os = "macos"))]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -943,6 +970,9 @@ struct DisplayState {
     hdr: bool,
     /// Whether the display shows Display P3's colors or more.
     wide: bool,
+    /// Whether Windows color-manages the display in SDR: advanced color in
+    /// its wide-color mode, as Automatic color management turns on.
+    managed_sdr: bool,
     /// The luminance of SDR white, which follows Windows' SDR content
     /// brightness setting. 80 for a display that is not in HDR mode: there
     /// the surface's 1 is the display's white.
@@ -951,7 +981,7 @@ struct DisplayState {
 
 #[cfg(not(target_os = "macos"))]
 impl DisplayState {
-    fn read(info: &wgpu::DisplayHdrInfo) -> Self {
+    fn read(info: &wgpu::DisplayHdrInfo, managed_sdr: bool) -> Self {
         let coarse = info.coarse.unwrap_or_default();
         let hdr = coarse.high_dynamic_range == Some(true);
         Self {
@@ -960,6 +990,7 @@ impl DisplayState {
                 coarse.gamut,
                 Some(wgpu::DisplayGamut::DisplayP3 | wgpu::DisplayGamut::Rec2020)
             ),
+            managed_sdr,
             sdr_white_nits: info
                 .luminance
                 .and_then(|luminance| luminance.sdr_white_nits)
@@ -969,11 +1000,13 @@ impl DisplayState {
     }
 
     /// The primaries the picture is mapped into. Windows converts the
-    /// surface's colors for the display only while the display is in HDR
-    /// mode, so a wide-gamut display in SDR mode is given sRGB, as the
-    /// rest of the window is.
+    /// surface's colors for the display while the display is in HDR mode,
+    /// or in SDR while it color-manages the display. A wide-gamut display
+    /// is then given Display P3. In SDR without color management Windows
+    /// shows the surface's values as they are, so the picture is given
+    /// sRGB, as the rest of the window is.
     fn space(self) -> psf_studio_render::WorkingSpace {
-        if self.hdr && self.wide {
+        if self.wide && (self.hdr || self.managed_sdr) {
             psf_studio_render::WorkingSpace::DisplayP3
         } else {
             psf_studio_render::WorkingSpace::Srgb
@@ -986,7 +1019,7 @@ fn render_thread(
     mut renderer: Renderer,
     options: Options,
     #[cfg(not(target_os = "macos"))] main_frames: windows_canvas::FrameSender,
-    #[cfg(not(target_os = "macos"))] window_surface: Option<wgpu::Surface<'static>>,
+    #[cfg(not(target_os = "macos"))] window_surface: Option<WindowSurface>,
 ) {
     let (lock, wake) = &*handle.0;
     // When the display's state was last read, and what it was.
@@ -1051,13 +1084,23 @@ fn render_thread(
                     && display_read.is_none_or(|read| read.elapsed() >= DISPLAY_READ_EVERY)
                 {
                     display_read = Some(Instant::now());
-                    let display = DisplayState::read(&renderer.display_hdr_info(window_surface));
+                    #[cfg(windows)]
+                    let managed_sdr = window_surface
+                        .handle
+                        .is_some_and(windows_display::wide_color_in_sdr);
+                    #[cfg(not(windows))]
+                    let managed_sdr = false;
+                    let display = DisplayState::read(
+                        &renderer.display_hdr_info(&window_surface.surface),
+                        managed_sdr,
+                    );
                     if renderer.set_display(display.sdr_white_nits, display.space()) {
                         shared.dirty = true;
                         shared.second_dirty = shared.second.is_some();
                     }
                     shared.readout.layer_extended = renderer.shows_extended(CanvasId::Main);
                     shared.readout.display_hdr = display.hdr;
+                    shared.readout.display_space = Some(renderer.display_space());
                 }
                 let main_wants = shared.dirty || animate;
                 let second_wants =
@@ -1122,6 +1165,9 @@ fn render_thread(
             canvas.crop_marks = shared.canvas.crop_marks.clone();
             canvas.show_clipping = shared.canvas.show_clipping;
             canvas.show_hdr_range = shared.canvas.show_hdr_range;
+            canvas.show_gamut = shared.canvas.show_gamut;
+            canvas.proof = shared.canvas.proof;
+            canvas.screen_intent = shared.canvas.screen_intent;
             canvas.loupe = shared.canvas.loupe;
             canvas.control_capture = shared.canvas.control_capture.take();
             if !shared.canvas.fitted && canvas.surface_size.0 > 1 {
@@ -1155,12 +1201,15 @@ fn render_thread(
                 second.sliders = canvas.sliders;
                 second.crop = canvas.crop;
                 second.turn = canvas.turn;
+                second.proof = canvas.proof;
+                second.screen_intent = canvas.screen_intent;
                 if let Some(state) = shared.second.as_mut() {
                     second.surface_size = state.surface_size;
                     second.scenes = state.scenes.clone();
                     second.wipe = state.wipe;
                     second.show_clipping = state.show_clipping;
                     second.show_hdr_range = state.show_hdr_range;
+                    second.show_gamut = state.show_gamut;
                     second.control_capture = state.control_capture.take();
                     if !state.fitted && second.surface_size.0 > 1 {
                         second.fit();
@@ -1258,6 +1307,9 @@ fn render_thread(
                 crop: second.crop,
                 show_clipping: second.show_clipping,
                 show_hdr_range: second.show_hdr_range,
+                show_gamut: second.show_gamut,
+                proof: second.proof,
+                screen_intent: second.screen_intent,
                 turn: second.turn as f32,
                 marks: None,
                 still: false,
@@ -1345,6 +1397,9 @@ fn render_thread(
             crop: canvas.crop,
             show_clipping: canvas.show_clipping,
             show_hdr_range: canvas.show_hdr_range,
+            show_gamut: canvas.show_gamut,
+            proof: canvas.proof,
+            screen_intent: canvas.screen_intent,
             turn: canvas.turn as f32,
             marks: canvas.crop_marks.as_ref().map(|(guides, line)| FrameMarks {
                 guides: guides.as_slice(),
@@ -1773,6 +1828,7 @@ fn render_thread(
         readout.picture_failed = of_request(&mut picture_failed, &canvas.probe);
         readout.histogram_failed = of_request(&mut histogram_failed, &canvas.final_probe);
         readout.float_tiles = renderer.float_tiles();
+        readout.display_space = Some(renderer.display_space());
         readout.bench = bench.as_ref().map(Bench::label);
         if let Some(interval) = interval {
             push(&mut readout.intervals, interval);
@@ -2073,6 +2129,12 @@ pub struct Studio {
     view_stretch: serde_json::Value,
     /// Whether the inspector shows the view stretch's settings.
     view_stretch_open: bool,
+    /// Whether the canvas shows the colors an export has.
+    proof: bool,
+    /// Whether the Proof panel is open.
+    proof_open: bool,
+    /// Where the Proof button is in the window.
+    proof_button: Rc<Cell<Bounds<Pixels>>>,
     /// Whether the histogram's bars are on a logarithmic scale, which
     /// shows the few bright pixels of a mostly dark picture.
     histogram_log: bool,
@@ -2168,6 +2230,13 @@ pub struct Studio {
     layer_menu: Option<(uuid::Uuid, Point<Pixels>)>,
     /// The step whose menu a right click opened: its row, and where.
     step_menu: Option<(Row, Point<Pixels>)>,
+    /// The layer whose color picker is open, and where it was opened.
+    color_picker: Option<(uuid::Uuid, Point<Pixels>)>,
+    /// Where the color picker's field was last drawn.
+    color_field_bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// Counts presses on the color picker's field, so one drag is one step
+    /// of Undo.
+    color_press: u64,
     /// What the second window shows, and the window while it is open.
     second: second_window::SecondView,
     /// The GPU instance the canvases' surfaces are made from.
@@ -2265,7 +2334,14 @@ impl Studio {
         let (mut composed, surface, window_surface) = match (options.output != "srgb8")
             .then(|| composed_canvas::open(&instance, window, cx))
         {
-            Some(Ok(opened)) => (Some(opened.canvas), Some(opened.surface), opened.window),
+            Some(Ok(opened)) => (
+                Some(opened.canvas),
+                Some(opened.surface),
+                opened.window.map(|surface| WindowSurface {
+                    surface,
+                    handle: opened.window_handle,
+                }),
+            ),
             Some(Err(error)) => {
                 if cfg!(windows) {
                     eprintln!("The canvas is drawn in the window, in SDR: {error}.");
@@ -2681,6 +2757,9 @@ impl Studio {
             last_headroom: crate::tone_step::DEFAULT_HEADROOM,
             view_stretch: panes::new_stretch("auto-mtf"),
             view_stretch_open: false,
+            proof: false,
+            proof_open: false,
+            proof_button: Rc::default(),
             histogram_log: false,
             histogram_hovered: false,
             picking: None,
@@ -2725,6 +2804,9 @@ impl Studio {
             drop_dragged: None,
             layer_menu: None,
             step_menu: None,
+            color_picker: None,
+            color_field_bounds: Rc::default(),
+            color_press: 0,
             save_menu: None,
             second: second_window::SecondView::default(),
             instance: instance.clone(),
@@ -2737,6 +2819,9 @@ impl Studio {
             new_picture: new_picture::StackFiles::default(),
             picture_files: new_picture::PictureFiles::default(),
         };
+        psf_studio_core::studio::layer_color::set_new_layer_colors(
+            studio.canvas_settings.new_layer_colors,
+        );
         // The row selected when Studio last ran, while the document has it.
         if let Some(row) = remembered_row.filter(|row| start::row_in(&studio.document, row)) {
             studio.selected = row;
@@ -2985,6 +3070,10 @@ impl Studio {
             }
             Some(Drag::CurvePoint(index)) => {
                 self.curve_dragged(index, event.position);
+                cx.notify();
+            }
+            Some(Drag::ColorField(id)) => {
+                self.color_field_moved(id, event.position);
                 cx.notify();
             }
             Some(Drag::Panel) => {
@@ -3650,6 +3739,8 @@ mod brush;
 mod calibrate;
 #[path = "canvas_settings.rs"]
 mod canvas_settings;
+#[path = "color_picker.rs"]
+mod color_picker;
 #[cfg(not(target_os = "macos"))]
 #[path = "composed_canvas.rs"]
 mod composed_canvas;
@@ -3711,6 +3802,8 @@ mod protect;
 mod scene_worker;
 #[path = "scope.rs"]
 mod scope;
+#[path = "screen_colors.rs"]
+mod screen_colors;
 #[path = "second_window.rs"]
 mod second_window;
 #[path = "server_documents.rs"]
@@ -3754,6 +3847,9 @@ mod widgets;
 #[cfg(not(target_os = "macos"))]
 #[path = "windows_canvas.rs"]
 mod windows_canvas;
+#[cfg(windows)]
+#[path = "windows_display.rs"]
+mod windows_display;
 #[path = "workspace.rs"]
 mod workspace;
 #[path = "zoom.rs"]

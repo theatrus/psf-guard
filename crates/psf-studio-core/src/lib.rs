@@ -19,6 +19,8 @@
 //! - [`image_steps`]: the contract of a step on an image: shapes, regions
 //!   and sample domains.
 //! - [`image_io`]: reading a FITS or XISF frame, on one physical scale.
+//! - [`filter_sets`]: the filters a rig's images are taken through, which a
+//!   stack's header records.
 //! - `noise_model` (with the `noise-model` feature): Seiza's learned
 //!   models, the noise model and the sharpen model, as processing tools,
 //!   through ONNX Runtime.
@@ -42,6 +44,7 @@ pub mod calibration;
 pub mod catalog_install;
 pub mod channels;
 pub mod color;
+pub mod filter_sets;
 #[cfg(feature = "calibration")]
 pub mod gaia_spectra;
 pub mod image_io;

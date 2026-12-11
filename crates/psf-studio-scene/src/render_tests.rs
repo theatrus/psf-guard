@@ -294,8 +294,8 @@ fn an_input_stretch_is_resolved_from_the_whole_band() {
 }
 
 /// Red, green and blue that color calibration balanced share one layered
-/// stretch, which reads their luminance: a plane worked out from the whole
-/// image before the picture is rendered.
+/// stretch, which reads their luminance, and their mean in the sky: planes
+/// worked out from the whole image before the picture is rendered.
 #[test]
 fn a_layered_stretch_of_calibrated_colors_has_its_planes_worked_out() {
     let folder = tempfile::tempdir().unwrap();
@@ -307,7 +307,10 @@ fn a_layered_stretch_of_calibrated_colors_has_its_planes_worked_out() {
     )
     .unwrap();
     let document = bare(document(&names));
-    assert!(planes_wanted(&document, &store).contains(&crate::derived::DerivedKind::Luminance));
+    let wanted = planes_wanted(&document, &store);
+    assert!(wanted.contains(&crate::derived::DerivedKind::Luminance));
+    // Each channel reads the mean of the three in the sky.
+    assert!(wanted.contains(&crate::derived::DerivedKind::Average));
     let rendered = render(&document, &store, &Place::Final);
     assert!(rendered.not_drawn.is_empty(), "{:?}", rendered.not_drawn);
     let (sky, nebula) = (at(&rendered, 10, 10), at(&rendered, 350, 300));
@@ -328,10 +331,10 @@ fn a_layered_stretch_of_calibrated_colors_has_its_planes_worked_out() {
 /// [`a_layered_stretch_of_calibrated_colors_has_its_planes_worked_out`]'s
 /// picture at [`PLACES`].
 const LAYERED_RGB: [[f32; 3]; 4] = [
-    [0.04150694, 0.030727798, 0.018558534],
-    [0.64601654, 0.5422149, 0.21225792],
-    [0.5463868, 0.27819192, 0.28268027],
-    [0.9478485, 0.8441223, 0.576378],
+    [0.04305809, 0.028636351, 0.01784983],
+    [0.69799864, 0.53584194, 0.20497875],
+    [0.6454569, 0.263561, 0.28589487],
+    [0.99999994, 0.84017074, 0.5709482],
 ];
 
 /// The red light within 8 pixels of the star at 140, 180.
@@ -805,10 +808,10 @@ fn a_narrowband_balance_is_resolved_and_drawn() {
 
 /// [`a_narrowband_balance_is_resolved_and_drawn`]'s picture at [`PLACES`].
 const BALANCED: [[f32; 3]; 4] = [
-    [0.07066653, 0.03742256, 0.035317637],
-    [0.8193198, 0.9406694, 0.9496569],
-    [0.72849846, 0.60424566, 0.5969404],
-    [0.9771442, 0.99230915, 0.9944911],
+    [0.08222378, 0.035274938, 0.03527494],
+    [0.7771326, 0.94850886, 0.9485089],
+    [0.7716949, 0.5962187, 0.59621876],
+    [0.97187203, 0.9932888, 0.9932889],
 ];
 
 /// A layer's painted mask and a heal of the picture, both already in the
@@ -893,7 +896,15 @@ pub(crate) fn layer_file(
     };
     let rgb: Vec<f32> = (0..size.0 * size.1).flat_map(|_| color).collect();
     std::fs::create_dir_all(folder).unwrap();
-    crate::export::save(&folder.join(file.stored_name()), size.0, size.1, &rgb, None).unwrap();
+    crate::export::save(
+        &folder.join(file.stored_name()),
+        size.0,
+        size.1,
+        &rgb,
+        None,
+        &[],
+    )
+    .unwrap();
     file
 }
 
@@ -1974,6 +1985,7 @@ fn a_real_picture_renders() {
             rendered.image.height,
             &rendered.image.data,
             None,
+            &[],
         )
         .unwrap();
     }

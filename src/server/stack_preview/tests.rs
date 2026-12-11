@@ -4965,6 +4965,7 @@ fn only_a_color_stack_preview_goes_out_of_date_with_the_calibration() {
         compose_version: super::SEIZA_COMPOSE_OUTPUT_VERSION.into(),
         sensor: None,
         gaia_spectra: None,
+        space: None,
     });
     assert_eq!(
         preview_calibration_outdated(&color, current).as_deref(),

@@ -21,7 +21,7 @@
 /// PSF Guard's server keys a rendered picture by it, with
 /// `seiza_compose::OUTPUT_VERSION`, so a release that changes a picture's
 /// pixels here renders the picture again. Raise it with any such change.
-pub const SCENE_VERSION: &str = "4";
+pub const SCENE_VERSION: &str = "6";
 
 // The document model, under the names the modules here were written with.
 use psf_studio_core::{image_steps, studio as studio_model};
@@ -51,6 +51,8 @@ pub mod multiscale_step;
 pub mod output_stretch;
 #[cfg(test)]
 mod parity_tests;
+/// The ICC profiles of the spaces a picture is written in.
+pub mod profile;
 /// A document rendered from its store on the calling thread: what PSF
 /// Studio's export and PSF Guard's server call.
 pub mod render;

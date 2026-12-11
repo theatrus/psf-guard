@@ -348,9 +348,44 @@ pub fn hue_of(color: [f32; 3]) -> (f32, f32, f32) {
     (sector * 60.0, chroma / value, value)
 }
 
-/// The everyday word for a color, for a layer's name.
+/// The share of a color's brightest light by which a channel of it in
+/// another space may fall below 0 and the color still count as inside that
+/// space: rounding, not a color the space lacks.
+const GAMUT_TOLERANCE: f32 = 1e-3;
+
+/// Whether a layer's color, in the working space, lies outside `space`'s
+/// gamut: a screen or a file in `space` shows it less saturated.
+pub fn outside_gamut(color: [f32; 3], space: seiza_compose::space::OutputSpace) -> bool {
+    let light = super::layer_color::light_in(color, space);
+    let brightest = light.iter().copied().fold(0.0_f32, f32::max);
+    light
+        .iter()
+        .any(|channel| *channel < -GAMUT_TOLERANCE * brightest.max(f32::MIN_POSITIVE))
+}
+
+/// A layer's color brought inside `space`'s gamut as a screen or a file in
+/// `space` shows it: desaturated toward the gray of its own luminance until
+/// no channel is negative, which keeps its luminance. This is Seiza's
+/// mapping for every pixel on the canvas and in exported files
+/// (`seiza_compose::space::within_gamut`), so a pixel lit by this layer
+/// alone looks the same before and after. A pixel the layer shares with
+/// others changes: the color gains the other primaries, which add to every
+/// pixel the layer lights. A color inside stays as it is.
+pub fn within_gamut(color: [f32; 3], space: seiza_compose::space::OutputSpace) -> [f32; 3] {
+    use super::layer_color::{from_light_in, light_in};
+    if !outside_gamut(color, space) {
+        return color;
+    }
+    let mapped = seiza_compose::space::within_gamut(light_in(color, space), space.luma_weights());
+    from_light_in(mapped, space)
+}
+
+/// The everyday word for a color, for a layer's name: by its hue as a
+/// wide-gamut screen shows it, in Display P3, so Rec. 2020's red and P3's
+/// are both red.
 pub fn color_word(color: [f32; 3]) -> &'static str {
-    let (hue, saturation, _) = hue_of(color);
+    let (hue, saturation, _) =
+        super::layer_color::tone_in(color, seiza_compose::space::OutputSpace::DisplayP3);
     if saturation < 0.15 {
         return "gray";
     }
@@ -385,8 +420,27 @@ pub fn layer_name_of(label: &str, color: [f32; 3], blend: BlendMode) -> String {
 }
 
 /// A new layer that shows `channel` in the color of this hue and saturation.
-pub fn band_layer(channel: &str, hue: f32, saturation: f32, blend: BlendMode) -> LayerRecord {
-    let color = color_from_hue(hue, saturation, 1.0);
+/// A red, green or blue input in its own pure hue gets `primaries`' primary
+/// ([`super::layer_color::primaries_in`]), so red, green and blue together
+/// stay inside that space and add up to white. See
+/// [`Document::new_layer_space`].
+pub fn band_layer(
+    channel: &str,
+    hue: f32,
+    saturation: f32,
+    blend: BlendMode,
+    primaries: seiza_compose::space::OutputSpace,
+) -> LayerRecord {
+    let own = ["red", "green", "blue"]
+        .iter()
+        .position(|role| channel.role() == *role)
+        .filter(|at| {
+            saturation >= 1.0 && (hue.rem_euclid(360.0) - 120.0 * *at as f32).abs() < 1e-3
+        });
+    let color = match own {
+        Some(at) => super::layer_color::primaries_in(primaries)[at],
+        None => color_from_hue(hue, saturation, 1.0),
+    };
     let mut layer = LayerRecord::new(
         &layer_name(channel, color, blend),
         LayerSource::Band {
@@ -398,6 +452,22 @@ pub fn band_layer(channel: &str, hue: f32, saturation: f32, blend: BlendMode) ->
     layer
 }
 
+/// Whether a layer of `color` showing `band` shows red, green or blue in
+/// its own primary: a red input's layer of pure red, and so on.
+fn is_own_primary(band: &str, color: [f32; 3]) -> bool {
+    let Some(channel) = ["red", "green", "blue"]
+        .iter()
+        .position(|role| band.role() == *role)
+    else {
+        return false;
+    };
+    let own = color[channel];
+    own > 0.0
+        && (0..3)
+            .filter(|other| *other != channel)
+            .all(|other| color[other].abs() <= own * 1e-4)
+}
+
 /// Whether a layer shows an input as prepared, not a state of one such
 /// as its stars.
 fn shows_an_input(layer: &LayerRecord) -> bool {
@@ -405,6 +475,46 @@ fn shows_an_input(layer: &LayerRecord) -> bool {
 }
 
 impl Document {
+    /// The space whose primaries red, green and blue layers made now get:
+    /// the picture's Color space or Rec. 2020, as
+    /// [`super::layer_color::new_layer_colors`] says.
+    pub fn new_layer_space(&self) -> seiza_compose::space::OutputSpace {
+        super::layer_color::new_layer_colors().space(self.output_space())
+    }
+
+    /// Carries the layers' colors of a document from before format 2 from
+    /// Display P3, the space they were kept in, into the working space,
+    /// Rec. 2020, so the picture keeps its look. A color P3 has and Rec.
+    /// 2020 lacks, a hair beyond Rec. 2020's red, is clipped as rendering
+    /// it always was.
+    ///
+    /// A red, green or blue input's layer of its own pure primary keeps
+    /// that primary, now Rec. 2020's: color calibration through filters'
+    /// curves carries red, green and blue into Rec. 2020, and those layers
+    /// show the result as the eye would see it.
+    pub fn adopt_working_space_colors(&mut self) {
+        let matrix = seiza_compose::space::WorkingSpace::DisplayP3
+            .matrix_to(seiza_compose::space::WorkingSpace::Rec2020);
+        let ids: Vec<uuid::Uuid> = self.layers().iter().map(|layer| layer.id).collect();
+        for id in ids {
+            let Some(layer) = self.layer_mut(id) else {
+                continue;
+            };
+            let Some(color) = layer.color else {
+                continue;
+            };
+            let keeps = match &layer.source {
+                LayerSource::Band { band } => is_own_primary(band.as_str(), color),
+                _ => false,
+            };
+            if !keeps {
+                layer.color = Some(matrix.map(|row| {
+                    (row[0] * color[0] + row[1] * color[1] + row[2] * color[2]).max(0.0)
+                }));
+            }
+        }
+    }
+
     /// Replaces the top-level layers that show an input with the palette's,
     /// each slot showing the input of the same name. Every other layer
     /// keeps its place above them. See [`Self::apply_palette_in`].
@@ -571,7 +681,13 @@ impl Document {
         let mut layers: Vec<LayerRecord> = Vec::new();
         for (at, entry) in palette.layers.iter().enumerate() {
             let input = input_of(entry.channel);
-            let mut layer = band_layer(&input, entry.hue, entry.saturation, entry.blend);
+            let mut layer = band_layer(
+                &input,
+                entry.hue,
+                entry.saturation,
+                entry.blend,
+                self.new_layer_space(),
+            );
             layer.name =
                 self.input_layer_name(&input, layer.color.unwrap_or([1.0; 3]), layer.blend);
             if by_place {

@@ -6,6 +6,84 @@
 
 ## Changes
 
+- Color calibration through a filter set's or a color sensor's curves now
+  converts the camera's colors into the picture's color space, so star and
+  nebula colors are closer to what the eye sees: sRGB in PSF Guard's
+  previews, Rec. 2020 in PSF Studio. Narrowband stays false color, and a
+  calibration without curves is unchanged. One-shot-color previews
+  calibrated through their sensor's curves before show as out of date. See
+  [Color space](../STACKING_PREVIEWS.md#color-space).
+- When no LRGB filters are chosen, or the camera's sensor is not known,
+  PSF Guard and PSF Studio now say that the colors stay as the camera
+  recorded them, and which setting to choose. The calibration line under a
+  color preview, the hint under **LRGB filters**, Studio's problems list
+  and the preparation report all show it. `psf-guard studio-sources` now
+  finds the sensor from the camera, as PSF Studio does.
+- Every color file PSF Studio and PSF Guard write now says which color
+  space it is in. TIFF, PNG and JPEG files carry an ICC profile, FITS and
+  XISF files a `COLORSPC` keyword, and PSF Guard's color previews the sRGB
+  profile. Pictures PSF Guard renders for PSF Studio are now written as
+  PSF Studio writes them, in Display P3 rather than sRGB with no profile.
+- PSF Studio keeps each layer's color in Rec. 2020, the space it composes
+  pictures in, rather than Display P3, so a layer may be any color Rec.
+  2020 holds. Colors lose saturation only when the canvas or an export
+  maps them to the screen's or the file's space. A palette's red, green
+  and blue are now Rec. 2020's. A picture saved before keeps its layers'
+  colors, except that a red, green or blue layer of pure red, green or
+  blue takes Rec. 2020's, to match the new color calibration. The picture
+  is saved in the new form, and earlier PSF Studio releases cannot open
+  it after that.
+- In PSF Studio, each picture has its own export **Color space**, chosen
+  in **Export**, and every format uses it: TIFF, PNG, JPEG, FITS and XISF
+  are written in it, and an AVIF holds only its colors. A TIFF, FITS or
+  XISF was written in Rec. 2020 before. **Adobe RGB** joins Display P3,
+  sRGB and Rec. 2020. The setting that applied to
+  every picture under **Settings → Export** is gone, so a picture exports
+  in Display P3 until you choose otherwise. See
+  [Export a picture](../../studio/README.md#export-a-picture).
+- In PSF Studio, **Pick color** under a layer's **Color** opens a color
+  field that hatches the colors outside the picture's **Color space** and
+  marks your screen's gamut. **Fit output** and **Fit screen** lower the
+  layer's color into either. **Gamut** in the top bar (Shift-G) marks the
+  pixels that an export or your screen shows less saturated. See
+  [Pick a layer's color](../../studio/README.md#pick-a-layers-color).
+- PSF Studio can show a picture in the colors its export will have. Click
+  **Proof** in the top bar, beside **View stretch**, or press Shift-S. The
+  panel also chooses the rendering intent of exports and of your screen:
+  **Relative** moves only the colors outside the range, and **Perceptual**
+  compresses saturation near its edge, so saturated colors stay apart.
+  See [Proof an export's colors](../../studio/README.md#proof-an-exports-colors).
+- Color calibration of stacks opened from files now finds the camera's
+  sensor from the stack's header. Choose only the LRGB filters. Stacks
+  that PSF Guard and PSF Studio build from now on name the camera in their
+  header; to add it to an earlier stack, rebuild the stack.
+- Set a rig's filters under **Settings › Processing › Calibration › Rigs**,
+  and new PSF Studio pictures start their color calibration with them. Stacks
+  built from now on also record the filters in their header.
+- PSF Studio now calibrates H-alpha, OIII and SII in a picture without red,
+  green and blue when you choose its narrowband filters.
+- PSF Studio's button descriptions are a few words each.
+- PSF Studio and the PSF Guard server export Studio pictures faster: each
+  pixel's color is converted to the file's color space on every core
+  instead of one. For a 60-megapixel picture, that step took about six
+  seconds before and about one after.
+- PSF Studio's **Settings → Colors** has two choices. **New RGB** sets
+  whether new red, green and blue layers get Rec. 2020's pure primaries,
+  the default, or the primaries of the picture's **Color space**, which
+  stay inside it but look less saturated. **Picker** sets whether the
+  color picker covers only the colors inside the **Color space**, the
+  default, or all of Rec. 2020 with the colors outside it hatched. See
+  [Choose the colors Studio offers](../../studio/README.md#choose-the-colors-studio-offers).
+- On Windows, PSF Studio's canvas shows Display P3 colors in SDR mode
+  when Windows manages color for the display. This has not been checked
+  on a Windows display yet.
+- When red, green and blue share a layered stretch, a noisy sky now stays
+  neutral. In the sky each channel follows the plain mean of the three
+  instead of their luminance, which weighs green most and gave the sky a
+  green tint where the channels' noise differs. Nebulae and stars look as
+  before. Color calibration also matches the three skies again after the
+  camera's color matrix. Pictures render again with the change.
+
 - Stacks can be drizzled. Under **Settings → Processing → Stacking →
   Stacking method**, **Drizzle** places each frame's pixels on a grid 1 to
   4 times finer than the reference frame's after the final pass, instead

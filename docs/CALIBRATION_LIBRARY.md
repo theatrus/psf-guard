@@ -481,6 +481,33 @@ What changes:
   is, so it must already be trimmed to the same optical area. A PixInsight
   WBPP run uses its own calibration settings.
 
+## Filters
+
+A frame records a filter's name, such as `R`, and not its maker. Color
+calibration needs the maker to predict the colors of stars. Set the filters
+once for a rig, and PSF Studio uses them:
+
+1. Open **Settings › Processing › Calibration › Rigs** and open the rig.
+2. Under **Filters**, choose the **LRGB filters** and the **Narrowband
+   filters**. Leave a set at **Not set** when the rig has none, or its set is
+   not listed.
+3. Click **Save filters**.
+
+A new picture that PSF Studio opens from this server then starts its **Color
+calibration** step with the filters of the rig that took its stacks. This
+includes stacks you built before you set the filters. Choosing narrowband
+filters also calibrates H-alpha with OIII, SII or both. A picture with
+both uses the LRGB filters for its colors and the narrowband filters for its
+lines. The two sets may come from two rigs; the calibration uses the first
+stack's camera for both. A picture you already have keeps its own choice.
+
+These filters are separate from the AstroBin filter map, which stores the
+numbers AstroBin gives filters and not the filters' curves.
+
+Stacks you build after you save also record the filters in their headers, as
+`LRGBFILT` and `NBFILT`, so a stack you download and open as a file has them
+too. Changing the filters does not build a stack again.
+
 ## Files that move
 
 Capture software drops calibration frames where it likes; a filer or a hand

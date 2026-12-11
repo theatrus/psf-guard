@@ -671,6 +671,124 @@ fn a_document_from_before_file_layers_still_loads() {
 }
 
 #[test]
+fn a_layer_color_says_which_spaces_lack_it() {
+    use seiza_compose::space::OutputSpace::{AdobeRgb, DisplayP3, Rec2020, Srgb};
+    let red = [1.0, 0.0, 0.0];
+    // Rec. 2020's red is outside Display P3, Adobe RGB and sRGB, inside its
+    // own space.
+    assert!(outside_gamut(red, DisplayP3));
+    assert!(outside_gamut(red, AdobeRgb));
+    assert!(outside_gamut(red, Srgb));
+    assert!(!outside_gamut(red, Rec2020));
+    // Gray is inside every space, and a pale red inside sRGB too.
+    assert!(!outside_gamut([0.5; 3], Srgb));
+    assert!(!outside_gamut(color_from_hue(0.0, 0.5, 1.0), Srgb));
+}
+
+#[test]
+fn a_layer_color_brought_inside_a_space_looks_as_the_screen_showed_it() {
+    use seiza_compose::space::OutputSpace::{DisplayP3, Srgb};
+    use seiza_compose::space::WorkingSpace;
+    let red = [1.0, 0.0, 0.0];
+    for (space, screen) in [
+        (DisplayP3, WorkingSpace::DisplayP3),
+        (Srgb, WorkingSpace::Srgb),
+    ] {
+        let inside = within_gamut(red, space);
+        assert!(!outside_gamut(inside, space), "{inside:?} in {space:?}");
+        // A screen in `space` shows the color brought inside as it showed
+        // the color itself.
+        let shown = WorkingSpace::Rec2020.map_to_display(red, screen);
+        let shown_inside = WorkingSpace::Rec2020.map_to_display(inside, screen);
+        for (a, b) in shown.iter().zip(shown_inside) {
+            assert!(
+                (a - b).abs() < 2e-3,
+                "{shown:?} and {shown_inside:?} in {space:?}"
+            );
+        }
+        // Still red, and less saturated.
+        let (hue, saturation, _) = hue_of(inside);
+        assert!(hue < 15.0 || hue > 345.0, "{hue}");
+        assert!(saturation < 1.0);
+    }
+    // A color inside stays as it is.
+    assert_eq!(within_gamut([0.6, 0.5, 0.4], Srgb), [0.6, 0.5, 0.4]);
+}
+
+#[test]
+fn a_document_from_before_format_2_has_its_colors_carried_into_rec_2020() {
+    let mut document = Document::new("Iris");
+    let layers = [
+        // Red's own primary: Rec. 2020's red from now on.
+        band_layer(
+            "red",
+            0.0,
+            1.0,
+            BlendMode::Add,
+            seiza_compose::space::OutputSpace::Rec2020,
+        ),
+        // A line's red, and red shown in green: Display P3's colors,
+        // carried over.
+        band_layer(
+            "ha",
+            0.0,
+            1.0,
+            BlendMode::Add,
+            seiza_compose::space::OutputSpace::Rec2020,
+        ),
+        band_layer(
+            "red",
+            120.0,
+            1.0,
+            BlendMode::Add,
+            seiza_compose::space::OutputSpace::Rec2020,
+        ),
+        band_layer(
+            "luminance",
+            0.0,
+            0.0,
+            BlendMode::Luminance,
+            seiza_compose::space::OutputSpace::Rec2020,
+        ),
+    ];
+    for (index, layer) in layers.into_iter().enumerate() {
+        document.insert_layer(index, layer).unwrap();
+    }
+    let mut written: serde_json::Value = serde_json::from_str(&document.to_json()).unwrap();
+    written["version"] = serde_json::json!(1);
+    let read = Document::from_json(&written.to_string()).unwrap();
+    assert_eq!(read.version, DOCUMENT_VERSION);
+    assert!(read.upgraded.0);
+    let colors: Vec<[f32; 3]> = read
+        .layers()
+        .iter()
+        .map(|layer| layer.color.unwrap())
+        .collect();
+    let near = |got: [f32; 3], want: [f32; 3]| {
+        assert!(
+            (0..3).all(|channel| (got[channel] - want[channel]).abs() < 2e-3),
+            "{got:?} is not {want:?}"
+        );
+    };
+    near(colors[0], [1.0, 0.0, 0.0]);
+    // Display P3's red is a hair beyond Rec. 2020's: its blue below zero is
+    // clipped, as rendering always clipped it.
+    near(colors[1], [0.7539, 0.0457, 0.0]);
+    near(colors[2], [0.1986, 0.9418, 0.0176]);
+    // Gray stays gray.
+    near(colors[3], [1.0, 1.0, 1.0]);
+    // Read again, it is not carried a second time.
+    let again = Document::from_json(&read.to_json()).unwrap();
+    assert!(!again.upgraded.0);
+    assert_eq!(again.layers(), read.layers());
+    // A document of this build's format is read as it is.
+    assert_eq!(
+        Document::from_json(&document.to_json()).unwrap().layers(),
+        document.layers()
+    );
+}
+
+#[test]
 fn a_picture_edited_in_another_app_becomes_a_file_layer_on_top() {
     let (_folder, path, edited) = stamp_of(b"corrected in an editor");
     let exported = FileStamp {
@@ -929,9 +1047,10 @@ fn a_step_is_refused_in_a_stage_whose_samples_it_does_not_work_on() {
 #[test]
 fn a_document_from_a_newer_build_or_with_broken_stages_is_refused() {
     let document = Document::new("test");
-    let newer = document
-        .to_json()
-        .replace("\"version\": 1", "\"version\": 99");
+    let newer = document.to_json().replace(
+        &format!("\"version\": {DOCUMENT_VERSION}"),
+        "\"version\": 99",
+    );
     let error = Document::from_json(&newer).unwrap_err();
     assert!(error.to_string().contains("newer version"), "{error}");
 
@@ -1212,4 +1331,69 @@ fn erasing_where_there_is_no_mask_is_refused_and_leaves_the_layer_whole() {
         .paint_layer_mask(id, dab(12.0, 10.0, 2.0, StrokeMode::Subtract))
         .unwrap();
     assert_eq!(document.stroke_count(id), 2);
+}
+
+/// A new RGB picture's red, green and blue layers take Rec. 2020's pure
+/// primaries; with new layers set to the picture's Color space, that space's
+/// primaries, which stay inside it and add up to white.
+#[test]
+fn new_red_green_and_blue_layers_take_the_primaries_of_their_range() {
+    use seiza_compose::space::OutputSpace;
+    // Other tests run at the same time, so the program's range is read,
+    // not changed. Unless a person chooses otherwise, new red, green and
+    // blue layers get Rec. 2020's pure primaries.
+    let rgb = PALETTES
+        .iter()
+        .find(|palette| palette.name == "RGB")
+        .unwrap();
+    let mut document = Document::new("M 31");
+    assert_eq!(document.new_layer_space(), OutputSpace::Rec2020);
+    document.apply_palette(rgb);
+    let colors: Vec<[f32; 3]> = document
+        .layers()
+        .iter()
+        .filter_map(|layer| layer.color)
+        .collect();
+    assert_eq!(colors.len(), 3);
+    for at in 0..3 {
+        let pure = |color: &[f32; 3]| {
+            (0..3).all(|channel| {
+                let want = if channel == at { 1.0 } else { 0.0 };
+                (color[channel] - want).abs() < 1e-4
+            })
+        };
+        assert!(colors.iter().any(pure), "{colors:?}");
+    }
+    assert!(colors
+        .iter()
+        .all(|color| outside_gamut(*color, OutputSpace::DisplayP3)));
+    let names: Vec<&str> = document
+        .layers()
+        .iter()
+        .map(|layer| layer.name.as_str())
+        .collect();
+    assert!(names.contains(&"R as red"), "{names:?}");
+    // Display P3's primaries stay inside Display P3 and add up to white.
+    let p3: Vec<[f32; 3]> = ["red", "green", "blue"]
+        .iter()
+        .enumerate()
+        .map(|(at, band)| {
+            band_layer(
+                band,
+                120.0 * at as f32,
+                1.0,
+                BlendMode::Add,
+                OutputSpace::DisplayP3,
+            )
+            .color
+            .unwrap()
+        })
+        .collect();
+    for channel in 0..3 {
+        let sum: f32 = p3.iter().map(|color| color[channel]).sum();
+        assert!((sum - 1.0).abs() < 1e-4, "{p3:?}");
+    }
+    assert!(p3
+        .iter()
+        .all(|color| !outside_gamut(*color, OutputSpace::DisplayP3)));
 }

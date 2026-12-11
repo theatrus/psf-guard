@@ -23,6 +23,7 @@ import { invalidateCalibrationViews } from '../utils/calibrationQueries';
 import CalibrationRuleControl from './CalibrationRuleControl';
 import SettingsOverrideItem from './SettingsOverrideItem';
 import SettingsRuleOverride from './SettingsRuleOverride';
+import RigFilterSettings from './RigFilterSettings';
 import RigOverscanSettings from './RigOverscanSettings';
 import { invalidateNightSplitViews } from '../hooks/useNightSplit';
 import UnsavedMark from './UnsavedMark';
@@ -115,6 +116,7 @@ export default function CalibrationRigSettings({ focusRig = null, focusField = n
               rig.databases.length > 0 ? rig.databases.join(', ') : null,
               rig.frames > 0 ? plural(rig.frames, 'calibration frame') : null,
               rig.overscan ? 'overscan set' : null,
+              rig.filters ? 'filters set' : null,
             ].filter(Boolean).join(' · ');
             return (
               <SettingsOverrideItem
@@ -133,6 +135,9 @@ export default function CalibrationRigSettings({ focusRig = null, focusField = n
                       fields={data.fields!}
                       globalRules={data.rules ?? {}}
                     />
+                    {data.filter_choices && (
+                      <RigFilterSettings rig={rig} choices={data.filter_choices} />
+                    )}
                     <RigOverscanSettings rig={rig} />
                   </>
                 )}

@@ -159,3 +159,28 @@ fn a_quarter_turn_is_named_as_a_turn() {
         "Changed the crop"
     );
 }
+
+/// The intent an export reaches its color space with is the document's:
+/// the default is left out of the file, so a document that never chose is
+/// saved as before, and a change is one edit with its own name.
+#[test]
+fn an_exports_intent_is_kept_and_named() {
+    use seiza_compose::space::{Intent, OutputSpace, Proof};
+    let before = document();
+    assert_eq!(before.output_intent(), Intent::Relative);
+    assert!(!before.to_json().contains("output_intent"));
+
+    let mut after = before.clone();
+    after.set_output_intent(Intent::Perceptual);
+    assert_eq!(describe_edit(&before, &after), "Perceptual export intent");
+    let read: Document = serde_json::from_str(&after.to_json()).unwrap();
+    assert_eq!(
+        read.proof(),
+        Proof {
+            space: OutputSpace::DisplayP3,
+            intent: Intent::Perceptual,
+        }
+    );
+    after.set_output_intent(Intent::Relative);
+    assert!(!after.to_json().contains("output_intent"));
+}

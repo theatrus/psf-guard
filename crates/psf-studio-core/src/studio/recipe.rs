@@ -393,7 +393,7 @@ impl Document {
         saturation: f32,
         blend: BlendMode,
     ) -> Uuid {
-        let mut layer = band_layer(shows, hue, saturation, blend);
+        let mut layer = band_layer(shows, hue, saturation, blend, self.new_layer_space());
         layer.name = self.input_layer_name(shows, layer.color.unwrap_or([1.0; 3]), blend);
         let id = layer.id;
         self.insert_layer(usize::MAX, layer)

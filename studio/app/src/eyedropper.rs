@@ -185,11 +185,9 @@ impl Studio {
                 .tooltip(tip(
                     "Pick from the picture",
                     if slider == SliderId::CurvePoint {
-                        "Click this button, then click a point of the picture. Studio adds a curve point at the brightness of that point, as this step receives it. Press Escape to cancel.".to_string()
+                        "Click the picture to add a curve point".to_string()
                     } else {
-                        format!(
-                            "Click this button, then click a point of the picture. Studio sets {label} to the brightness of that point, as this step receives it. Press Escape to cancel."
-                        )
+                        format!("Click the picture to set {label}")
                     },
                 ))
                 .on_click(cx.listener(move |this, _, _, cx| {

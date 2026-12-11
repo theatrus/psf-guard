@@ -21,8 +21,8 @@ use crate::studio_model::InputName;
 use crate::image_steps::Accepts;
 use crate::store_tiles::{BandState, BandStretch};
 use crate::studio_model::{
-    color_from_hue, flow_operations, hue_of, layer_name, panes, LayerRecord, LayerSource,
-    MaskRecord, Place, Row, SharedMask, Split, StageKind, StepKind, StepRecord, Stroke, StrokeMode,
+    flow_operations, layer_name, panes, LayerRecord, LayerSource, MaskRecord, Place, Row,
+    SharedMask, Split, StageKind, StepKind, StepRecord, Stroke, StrokeMode,
 };
 use crate::{color_steps, detail_steps, multiscale_step, tone_curve_step, tone_step};
 use gpui::{
@@ -101,13 +101,19 @@ impl Studio {
 }
 
 /// A layer's color for its swatch. A layer's color is scaled so the layers
-/// sum to full scale; the swatch shows its hue at full brightness.
+/// sum to full scale; the swatch shows its hue at full brightness. The
+/// color is in the working space, and the swatch is drawn in sRGB: a color
+/// sRGB lacks loses saturation but keeps its hue.
 pub(super) fn swatch(color: [f32; 3], alpha: f32) -> Rgba {
     let brightest = color.iter().copied().fold(f32::MIN_POSITIVE, f32::max);
+    let [r, g, b] = crate::canvas::WORKING_SPACE.map_to_display(
+        color.map(|part| part / brightest),
+        seiza_compose::space::WorkingSpace::Srgb,
+    );
     Rgba {
-        r: color[0] / brightest,
-        g: color[1] / brightest,
-        b: color[2] / brightest,
+        r: r.clamp(0.0, 1.0),
+        g: g.clamp(0.0, 1.0),
+        b: b.clamp(0.0, 1.0),
         a: alpha,
     }
 }
@@ -740,6 +746,8 @@ impl Studio {
         // A crop being set starts, or is committed, with the tool in hand,
         // before the edit is recorded and the scenes are built.
         self.follow_crop_tool();
+        self.follow_output_space();
+        self.follow_screen_colors();
         self.note_edit();
         self.scene_version += 1;
         let selected = self.selected_place();
@@ -1412,10 +1420,10 @@ impl Studio {
     /// to 1. The color keeps its brightness, which is the layer's share of
     /// the layers' sum.
     fn set_tone(&mut self, id: Uuid, hue_moved: bool, position: f32) {
-        let Some(layer) = self.document.layer_mut(id) else {
+        let Some(layer) = self.layer(id) else {
             return;
         };
-        let (hue, saturation, value) = hue_of(layer.color.unwrap_or([1.0; 3]));
+        let (hue, saturation, _) = self.layer_tone(layer.color.unwrap_or([1.0; 3]));
         // A gray keeps the hue last set for it, which its color cannot.
         let hue = if saturation > 0.0 {
             hue
@@ -1427,12 +1435,25 @@ impl Studio {
         } else {
             (hue, position)
         };
+        self.set_layer_tone(id, hue, saturation);
+    }
+
+    /// Sets a layer's hue, in degrees, and its saturation, from 0 to 1. The
+    /// color keeps its brightness, and its name follows its new color.
+    pub(super) fn set_layer_tone(&mut self, id: Uuid, hue: f32, saturation: f32) {
+        let Some(layer) = self.layer(id) else {
+            return;
+        };
+        let (_, _, value) = self.layer_tone(layer.color.unwrap_or([1.0; 3]));
+        let color = self.tone_color(hue, saturation, value);
         if saturation > 0.0 {
             self.gray_hues.remove(&id);
         } else {
             self.gray_hues.insert(id, hue);
         }
-        let color = color_from_hue(hue, saturation, value);
+        let Some(layer) = self.document.layer_mut(id) else {
+            return;
+        };
         layer.color = Some(color);
         if let LayerSource::Band { band } = &layer.source {
             layer.name = layer_name(band, color, layer.blend);
@@ -2069,10 +2090,12 @@ impl Render for Studio {
         self.slider_ranges.borrow_mut().clear();
         let server_panel = self.server_panel(window, cx);
         let view_stretch = self.view_stretch_panel(window, cx);
+        let proof_panel = self.proof_panel(window, cx);
         let large_histogram = self.histogram_popover();
         let layer_menu = self.layer_menu_popup(cx);
         let step_menu = self.step_menu_popup(cx);
         let save_menu = self.save_menu_popup(cx);
+        let color_picker = self.color_picker_popup(cx);
         div()
             .size_full()
             .relative()
@@ -2122,20 +2145,24 @@ impl Render for Studio {
                     return;
                 }
                 // Escape gives up an armed eyedropper, or else closes the
-                // View stretch panel.
+                // View stretch or Proof panel.
                 let escape = event.keystroke.key == "escape";
                 let closes = escape
                     && (this.layer_menu.is_some()
+                        || this.color_picker.is_some()
                         || this.step_menu.is_some()
                         || this.save_menu.is_some()
                         || this.picking.is_some()
                         || this.view_stretch_open
+                        || this.proof_open
                         || this.problems_open);
                 if escape && this.problems_open {
                     // The list of problems closes first.
                     this.problems_open = false;
+                } else if escape && this.color_picker.take().is_some() {
+                    // The color picker closes first.
                 } else if escape && this.layer_menu.take().is_some() {
-                    // The layer menu closes first.
+                    // Then the layer menu.
                 } else if escape && this.save_menu.take().is_some() {
                     // The save mark's menu closes like the others.
                 } else if escape && this.step_menu.take().is_some() {
@@ -2144,6 +2171,7 @@ impl Render for Studio {
                     this.arm_pick(None);
                 } else if escape {
                     this.view_stretch_open = false;
+                    this.proof_open = false;
                 }
                 if closes
                     || this.press_brush_key(&event.keystroke)
@@ -2324,8 +2352,10 @@ impl Render for Studio {
             .children(large_histogram)
             .children(layer_menu)
             .children(step_menu)
+            .children(color_picker)
             .children(save_menu)
             .children(view_stretch)
+            .children(proof_panel)
             .children(server_panel)
     }
 }

@@ -22,15 +22,19 @@ use std::sync::Mutex;
 /// before the canvas or an export maps the picture to its destination.
 pub const WORKING_SPACE: WorkingSpace = WorkingSpace::Rec2020;
 
-/// The space a document's colors are in: Display P3, what Apple's
-/// wide-gamut displays show, so any hue a layer is given is one the screen
-/// can show.
-pub const DOCUMENT_COLORS: WorkingSpace = WorkingSpace::DisplayP3;
+/// The space a document's colors are in: the working space, so a layer
+/// may have any color Rec. 2020 holds, wider than any display shows. Only
+/// the canvas and an export map a color to a display's or a file's space.
+/// Color calibration through filters' curves carries red, green and blue
+/// into it, so a red layer of Rec. 2020's red shows the camera's red as
+/// the eye would see it, and Catalog color tints stars in it. A document
+/// from before format 2 kept its colors in Display P3, and has them
+/// carried over when it opens.
+pub const DOCUMENT_COLORS: WorkingSpace = WORKING_SPACE;
 
-/// A document color in the working space. A layer's color multiplies its
-/// band's stretched values, and the layers add, so the color is converted
-/// by the matrix alone: layers whose colors add up to white in Display P3
-/// still add up to white, and a calibrated picture keeps its balance.
+/// A document color in the working space: the color itself, with no part
+/// below zero. A layer's color multiplies its band's stretched values, and
+/// the layers add.
 pub fn working_color(color: [f32; 3]) -> [f32; 3] {
     let matrix = DOCUMENT_COLORS.matrix_to(WORKING_SPACE);
     matrix.map(|row| (row[0] * color[0] + row[1] * color[1] + row[2] * color[2]).max(0.0))

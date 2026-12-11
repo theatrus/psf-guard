@@ -1140,6 +1140,21 @@ pub fn integrate_channel(
         let fits_temporary = outputs
             .fits
             .with_extension(format!("{}.tmp.fits", temporary_tag()));
+        // The camera, so a program that has only the stack's file, as PSF
+        // Studio may, finds the sensor for color calibration.
+        if let Some(camera) = crate::image_io::camera_in(&reference_headers) {
+            output_cards.push(
+                seiza_fits::WriteHeaderCard::new(
+                    "INSTRUME",
+                    seiza_fits::HeaderValue::String(camera),
+                )
+                .with_comment("camera of the reference frame"),
+            );
+        }
+        // The filters set for the rig, for the same reason.
+        if let Some(filters) = &group.filters {
+            output_cards.extend(filters.header_cards());
+        }
         output_cards.push(
             seiza_fits::WriteHeaderCard::new(
                 "STACKCNT",

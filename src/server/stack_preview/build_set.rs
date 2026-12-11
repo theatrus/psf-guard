@@ -1677,6 +1677,9 @@ pub(super) fn prepare_whole(
         prepared_groups.push(PreparedGroup {
             flat_star_masking,
             overscan,
+            filters: frames
+                .first()
+                .and_then(|frame| crate::calibration::rig_filters::for_path(&frame.path)),
             mosaic: request.mosaic,
             mosaic_panels: mosaic
                 .as_ref()

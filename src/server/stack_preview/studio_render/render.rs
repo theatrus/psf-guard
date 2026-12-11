@@ -528,7 +528,15 @@ fn render(
         rendered_unix_seconds: chrono::Utc::now().timestamp(),
         saved_sha256: None,
     };
-    write_artifact(&rendered, &path, ask.output, &sidecar)?;
+    pool.install(|| {
+        write_artifact(
+            &rendered,
+            &path,
+            ask.output,
+            looked.picture.document.proof(),
+            &sidecar,
+        )
+    })?;
     if ask.save_to_project {
         return Ok(kept(save_to_project(
             state,
@@ -542,13 +550,16 @@ fn render(
 }
 
 /// Writes a rendered picture as `output` to `path`, then the record beside
-/// it. Each is written beside its place and renamed, the file first: a
-/// file with no record is not served, and is written over by the next
-/// render.
+/// it. An export has the colors of `proof`, the document's space and
+/// intent, as PSF Studio writes it; every color file says what space it is
+/// in. Each
+/// is written beside its place and renamed, the file first: a file with
+/// no record is not served, and is written over by the next render.
 pub(super) fn write_artifact(
     rendered: &Rendered,
     path: &Path,
     output: Output,
+    proof: seiza_compose::space::Proof,
     sidecar: &Sidecar,
 ) -> Result<(), String> {
     if let Some(folder) = path.parent() {
@@ -574,9 +585,8 @@ pub(super) fn write_artifact(
             &WriteFile {
                 tiff_float: format == ExportFormat::Tiff32,
                 jpeg_sdr_only: false,
-                // The server has no ICC profiles: see `ExportFormat::note`.
-                profile: None,
-                display: None,
+                space: proof.space,
+                intent: proof.intent,
             },
         )?,
     }
