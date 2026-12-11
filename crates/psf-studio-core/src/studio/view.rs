@@ -682,6 +682,33 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
     }
 }
 
+/// Whether a channel's own step of this kind applies in place of the one
+/// every channel shares. An adjustment, a tool and a deconvolution of one
+/// channel run as well as the shared one.
+pub fn replaces_shared_step(stage: StageKind, step: &StepRecord) -> bool {
+    matches!(step.kind, StepKind::Operation { .. })
+        && !super::is_input_adjustment(stage, step)
+        && !super::is_tool_step(step)
+        && step.kind.name() != super::flow_operations::DECONVOLUTION
+}
+
+/// The step every channel shares that `own`, one channel's step, applies in
+/// place of. `None` for a step that is not a channel's own, or that no
+/// shared step would replace.
+pub fn shared_step_of(document: &Document, own: Uuid) -> Option<Uuid> {
+    let (stage, step) = document.step(own)?;
+    step.band.as_ref()?;
+    if !replaces_shared_step(stage, step) {
+        return None;
+    }
+    document
+        .stage(stage)
+        .steps
+        .iter()
+        .find(|other| other.band.is_none() && other.kind.name() == step.kind.name())
+        .map(|other| other.id)
+}
+
 /// Whether a step belongs in the list a person sees while viewing
 /// `subject`: every step for the combined view, and for a channel its own
 /// steps and the steps for every channel.

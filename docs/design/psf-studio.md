@@ -2438,8 +2438,8 @@ Channels are not assumed to share settings:
 - **A channel's own step decides for that channel, on or off.** Turning
   it off turns the step off for that channel; the channel does not fall
   back to the shared step.
-- **Give a channel its own settings** copies a shared step for the viewed
-  channel, right after the shared one. The shared step's row then says
+- **Settings for**, with the channel's name, copies a shared step for the
+  viewed channel, right after the shared one. The shared step's row then says
   “every channel, except this one: it has its own.”
 - **Stretch is per channel from the start.** Each channel's slider writes
   that channel's own Stretch step.
@@ -4232,7 +4232,7 @@ choice (`InputScope`, `input_scope.rs`):
 |---|---|---|---|
 | Adjustment (Exposure, Curves…) after the stretch | Yes | Color group, or a group's stars (`rgb@stars`) | Yes, stars and lines too |
 | Tool, Deconvolution | Yes, stars too | Color group or a group's stars: a tool runs on the inputs combined | Yes: on each input alone, stars too |
-| Stretch, Background extraction, others | Their own choice: **Own settings** | No | No |
+| Stretch, Background extraction, others | Their own choice: **Settings for** | No | No |
 
 Decided on 2026-12-01: the stars and lines a tool took out are inputs like
 any other, and differ only in where their samples come from. The stars a

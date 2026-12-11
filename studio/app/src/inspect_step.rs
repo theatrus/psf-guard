@@ -1,6 +1,7 @@
 //! The inspector for a step, wherever the document keeps it, and what the
 //! step applies to.
 
+use super::super::top_bar::tip;
 use super::*;
 
 /// Where the document keeps a step the inspector shows.
@@ -238,32 +239,14 @@ impl Studio {
             StepAt::Own { .. } => "",
         };
         // What only a step of the inputs has: a background extraction's
-        // method and protected regions, and settings of its own in place of
-        // the ones every input shares.
+        // method and protected regions, and whose settings these are.
         let mut protected = None;
-        let mut own_settings = None;
+        let mut settings_for = None;
         if let StepAt::Input { channel, .. } = &at {
             if name == flow_operations::BACKGROUND {
                 protected = Some(self.protect_block(id, cx));
             }
-            let adds = crate::studio_model::is_input_adjustment(stage, step);
-            if step.band.is_none() && !heal && !adds {
-                let channel = channel.to_string();
-                own_settings = Some(Self::actions().child(Self::act(
-                    "Own settings".to_string(),
-                    "own-settings",
-                    false,
-                    cx,
-                    move |this| {
-                        if let Some(own) = own_step_for_channel(&mut this.document, id, &channel) {
-                            this.selected = Row::InputStep {
-                                channel: channel.clone(),
-                                step: own,
-                            };
-                        }
-                    },
-                )));
-            }
+            settings_for = self.settings_for_block(stage, step, channel, cx);
         }
         // An adjustment layer's masks are in a group with a name; any other
         // step's are among its controls.
@@ -282,11 +265,109 @@ impl Studio {
             .children(runs)
             .children(applies_to)
             .children(combined)
-            .children(own_settings)
+            .children(settings_for)
             .with(masks)
             .group()
             .children(Self::help(order_help).filter(|_| !order_help.is_empty()))
             .into_any_element()
+    }
+
+    /// Whose settings an input's step has: those every input shares, or the
+    /// input's own. `None` for a step with no shared one behind it.
+    fn settings_for_block(
+        &self,
+        stage: StageKind,
+        step: &StepRecord,
+        channel: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
+        if !crate::studio_model::replaces_shared_step(stage, step) {
+            return None;
+        }
+        let id = step.id;
+        let own = match &step.band {
+            None => false,
+            Some(band) => {
+                crate::studio_model::shared_step_of(&self.document, id)?;
+                if band != channel {
+                    return None;
+                }
+                true
+            }
+        };
+        let input = self.document.input_label(channel);
+        let channel = channel.to_string();
+        Some(
+            column()
+                .child(Self::field(
+                    "Settings for",
+                    Self::choice_row()
+                        .child(
+                            Self::act("All inputs", "settings-shared", !own, cx, move |this| {
+                                if own {
+                                    this.follow_shared_step(id);
+                                }
+                            })
+                            .tooltip(tip("All inputs", "Change them together")),
+                        )
+                        .child(
+                            Self::act(
+                                format!("{input} only"),
+                                "settings-own",
+                                own,
+                                cx,
+                                move |this| {
+                                    if let Some(own) =
+                                        own_step_for_channel(&mut this.document, id, &channel)
+                                    {
+                                        this.select(Row::InputStep {
+                                            channel: channel.clone(),
+                                            step: own,
+                                        });
+                                    }
+                                },
+                            )
+                            .tooltip(tip(
+                                format!("{input} only"),
+                                format!("Change {input} and leave the others"),
+                            )),
+                        ),
+                ))
+                .children(Self::help(
+                    "With All inputs, a change here changes every input that shares this step. Choose one input to give it its own copy, which you can then change by itself.",
+                )),
+        )
+    }
+
+    /// Goes from an input's own step back to the one every input shares.
+    /// The bar under the inspector asks first when that loses settings.
+    fn follow_shared_step(&mut self, own: Uuid) {
+        let Some(shared) = crate::studio_model::shared_step_of(&self.document, own) else {
+            return;
+        };
+        let kind = |id| self.document.step(id).map(|(_, step)| step.kind.clone());
+        if kind(own) == kind(shared) {
+            self.remove_own_step(own, shared);
+        } else {
+            self.confirm_remove = Some(own);
+        }
+    }
+
+    /// Removes an input's own step and selects the shared one that then
+    /// applies to the input.
+    pub(in crate::studio) fn remove_own_step(&mut self, own: Uuid, shared: Uuid) {
+        let Some(channel) = self
+            .document
+            .step(own)
+            .and_then(|(_, step)| step.band.clone())
+        else {
+            return;
+        };
+        self.document.remove_step(own);
+        self.select(Row::InputStep {
+            channel,
+            step: shared,
+        });
     }
 
     /// For a Star removal step: whether it runs before the stretch, on the

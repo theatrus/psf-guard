@@ -354,6 +354,9 @@
   the buttons that do something, such as **Export…**. A bar at the bottom
   has the buttons that move, copy or remove the selected row. The trash
   can asks before it removes anything.
+- In PSF Studio, **Settings for** on a step of the inputs replaces **Own
+  settings**. Choose **All inputs** to change them together, or one input
+  to change it by itself.
 - In PSF Studio, you can change the opacity, blend and mask of the stars
   that a **Star removal** layer adds back.
 - The loupe in PSF Studio warns you when a pixel's color is out of the

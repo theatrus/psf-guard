@@ -171,6 +171,6 @@ pub use stretch_defaults::{
 };
 pub use stroke::{GradientShape, Heal, HealSurface, MaskGradient, PaintedMask, Stroke, StrokeMode};
 pub use view::{
-    own_step_for_channel, plan, step_shown_for, ChannelPlan, DisplayStretch, OwnUntil,
-    PlannedStretch, StackEntry, Subject, UpTo, View, ViewPlan,
+    own_step_for_channel, plan, replaces_shared_step, shared_step_of, step_shown_for, ChannelPlan,
+    DisplayStretch, OwnUntil, PlannedStretch, StackEntry, Subject, UpTo, View, ViewPlan,
 };

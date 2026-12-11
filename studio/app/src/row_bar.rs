@@ -360,20 +360,34 @@ impl Studio {
                 })
         };
         let after = Row::Input(channel.to_string());
+        // The step every input shares, which an input without its own
+        // follows.
+        let shared = crate::studio_model::shared_step_of(&self.document, id)
+            .filter(|_| step.band.as_deref() == Some(channel));
+        let input = self.document.input_label(channel);
         Some(RowBar {
             // The tree lists the last step to run on top, so up is later.
             up: mover(true),
             down: mover(false),
             extras: Vec::new(),
             id,
-            question: if step.band.is_none() {
+            question: if shared.is_some() {
+                format!(
+                    "Remove the {} that is for {input} only? {input} then uses the settings that all inputs share.",
+                    step.kind.name()
+                )
+            } else if step.band.is_none() {
                 format!("Remove {} from every input?", step.kind.name())
             } else {
                 format!("Remove {}?", step.kind.name())
             },
             remove: Box::new(move |this| {
-                this.document.remove_step(id);
-                this.select(after.clone());
+                if let Some(shared) = shared {
+                    this.remove_own_step(id, shared);
+                } else {
+                    this.document.remove_step(id);
+                    this.select(after.clone());
+                }
             }),
         })
     }
