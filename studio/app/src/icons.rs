@@ -233,6 +233,30 @@ pub(super) const HDR: &str = icon!(
     r#"<circle cx="10" cy="10" r="3.2"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4"/>"#
 );
 
+/// An arrow up: moves the selected row up its list.
+pub(super) const MOVE_UP: &str = icon!(r#"<path d="M10 16V4M5 9l5-5 5 5"/>"#);
+
+/// An arrow down: moves the selected row down its list.
+pub(super) const MOVE_DOWN: &str = icon!(r#"<path d="M10 4v12M5 11l5 5 5-5"/>"#);
+
+/// A sheet over another: a copy.
+pub(super) const DUPLICATE: &str = icon!(
+    r#"<rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="M4.5 13H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v.5"/>"#
+);
+
+/// A folder with a plus: puts a layer in a new group.
+pub(super) const GROUP: &str =
+    icon!(r#"<path d="M2.5 16V4.5h5l1.8 2h8.2V16z"/><path d="M10 9v4.5M7.75 11.25h4.5"/>"#);
+
+/// A folder with a minus: takes a group's layers out of it.
+pub(super) const UNGROUP: &str =
+    icon!(r#"<path d="M2.5 16V4.5h5l1.8 2h8.2V16z"/><path d="M7.75 11.25h4.5"/>"#);
+
+/// A trash can: removes the selected row.
+pub(super) const TRASH: &str = icon!(
+    r#"<path d="M3.5 5.5h13M7.5 5.5V3.3h5v2.2M5.2 5.5 6 16.7h8l.8-11.2M8.3 8.7v4.8M11.7 8.7v4.8"/>"#
+);
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -280,6 +304,12 @@ mod tests {
             super::FOLLOW_SELECTION,
             super::FINAL_PICTURE,
             super::PIN,
+            super::MOVE_UP,
+            super::MOVE_DOWN,
+            super::DUPLICATE,
+            super::GROUP,
+            super::UNGROUP,
+            super::TRASH,
         ] {
             assert!(
                 icon.starts_with("<svg ") && icon.ends_with("</svg>"),

@@ -68,12 +68,14 @@ impl Render for Tip {
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(self.name.clone()),
             )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(QUIET))
-                    .child(self.what.clone()),
-            )
+            .when(!self.what.is_empty(), |tip| {
+                tip.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(QUIET))
+                        .child(self.what.clone()),
+                )
+            })
     }
 }
 

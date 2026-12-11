@@ -504,6 +504,7 @@ impl Studio {
         // as Esc ends it.
         if self.selected != row {
             self.mask_math = None;
+            self.confirm_remove = None;
         }
         self.selected = row;
         // A slider value being typed for the row selected before is not
@@ -1623,9 +1624,7 @@ impl Studio {
         }))
     }
 
-    /// A thin line across the inspector that sets a block apart from the
-    /// controls above it: the controls that add to a row, and the row's
-    /// own block of order and actions.
+    /// The name of a few controls.
     pub(super) fn heading(text: impl Into<SharedString>) -> gpui::Div {
         div()
             .pt_2()

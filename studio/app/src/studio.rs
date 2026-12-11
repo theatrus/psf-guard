@@ -2238,9 +2238,8 @@ pub struct Studio {
     /// far, and what is wrong with the text they last tried to apply.
     pub(crate) mask_math: Option<math_editor::MathEdit>,
     mask_math_focus: Option<gpui::FocusHandle>,
-    /// The mask or the layer a person clicked Remove on while other
-    /// layers use it: the inspector shows who uses it and waits for
-    /// Remove anyway or Cancel.
+    /// The layer, the mask or the step whose trash can a person clicked:
+    /// the bar under the inspector asks and waits for Remove or Cancel.
     confirm_remove: Option<uuid::Uuid>,
     /// The recipe a person clicked, by name: Picture setup and the layers
     /// list show what it replaces and wait for Use this recipe or Cancel.
@@ -3973,6 +3972,8 @@ mod parts;
 mod problems;
 #[path = "protect.rs"]
 mod protect;
+#[path = "row_bar.rs"]
+mod row_bar;
 #[path = "scene_worker.rs"]
 mod scene_worker;
 #[path = "scope.rs"]

@@ -351,12 +351,14 @@
   [Show the signal to noise](../../studio/README.md#show-the-signal-to-noise).
 - In PSF Studio, the panel on the right is easier to read. Its controls
   line up, related controls are grouped together, and a bright edge marks
-  the buttons that do something, such as **Export…**.
+  the buttons that do something, such as **Export…**. A bar at the bottom
+  has the buttons that move, copy or remove the selected row. The trash
+  can asks before it removes anything.
 - In PSF Studio, you can change the opacity, blend and mask of the stars
   that a **Star removal** layer adds back.
 - The loupe in PSF Studio warns you when a pixel's color is out of the
   picture's **Color space** or out of your screen's gamut. Click **Loupe
   numbers** (Shift-L) to also show brightness, hue, saturation, CIE
-  coordinates, and each stack's value and signal to noise. The histogram also shows whether the sky is neutral
-  or leans to a color. See
+  coordinates, and each stack's value and signal to noise. The histogram
+  also shows whether the sky is neutral or leans to a color. See
   [Read a pixel's numbers](../../studio/README.md#read-a-pixels-numbers).

@@ -97,9 +97,8 @@ impl Studio {
     /// the inputs, an adjustment layer, a layer's own step, or a step of
     /// the whole picture. Every one shows the same blocks in the same
     /// order: what it is and what it applies to, its controls, its tool's
-    /// state, **Applies to**, its mask, and last the row's own block:
-    /// its order and what can be done with it, **Remove** at the end
-    /// ([`Self::row_block`]).
+    /// state, **Applies to** and its mask. What can be done with the row as
+    /// a whole is in the bar beneath ([`Self::row_bar`]).
     pub(super) fn inspect_step(&self, at: StepAt, cx: &mut Context<Self>) -> AnyElement {
         let found = match &at {
             StepAt::Input { id, .. } | StepAt::Own { id, .. } => self.document.step(*id),
@@ -233,18 +232,16 @@ impl Studio {
                 .into_iter()
                 .collect(),
         };
-        let (order, order_help) = match &at {
-            StepAt::Input { channel, .. } => {
-                (self.linear_order_block(step, channel, cx), STEP_ORDER_HELP)
-            }
-            StepAt::Holder(layer) => (Some(self.order_block(layer.id, cx)), LAYER_ORDER_HELP),
-            StepAt::Own { .. } => (None, ""),
+        let order_help = match &at {
+            StepAt::Input { .. } => STEP_ORDER_HELP,
+            StepAt::Holder(_) => LAYER_ORDER_HELP,
+            StepAt::Own { .. } => "",
         };
         // What only a step of the inputs has: a background extraction's
-        // method and protected regions, and, among the row's actions,
-        // settings of its own in place of the ones every input shares.
+        // method and protected regions, and settings of its own in place of
+        // the ones every input shares.
         let mut protected = None;
-        let mut actions: Vec<gpui::Stateful<gpui::Div>> = Vec::new();
+        let mut own_settings = None;
         if let StepAt::Input { channel, .. } = &at {
             if name == flow_operations::BACKGROUND {
                 protected = Some(self.protect_block(id, cx));
@@ -252,7 +249,7 @@ impl Studio {
             let adds = crate::studio_model::is_input_adjustment(stage, step);
             if step.band.is_none() && !heal && !adds {
                 let channel = channel.to_string();
-                actions.push(Self::act(
+                own_settings = Some(Self::actions().child(Self::act(
                     "Own settings".to_string(),
                     "own-settings",
                     false,
@@ -265,35 +262,16 @@ impl Studio {
                             };
                         }
                     },
-                ));
+                )));
             }
         }
-        // Removing it, and the row selected afterwards.
-        let (remove_label, remove_id, holder, after) = match &at {
-            StepAt::Input { channel, .. } => (
-                if step.band.is_none() {
-                    "Remove from every input"
-                } else {
-                    "Remove"
-                },
-                "step-remove",
-                None,
-                Row::Input(channel.to_string()),
-            ),
-            StepAt::Holder(layer) => ("Remove", "layer-remove", Some(layer.id), Row::Final),
-            StepAt::Own { layer, .. } => ("Remove", "step-remove", None, Row::Layer(*layer)),
-        };
-        let remove = Self::act(remove_label, remove_id, false, cx, move |this| {
-            match holder {
-                Some(layer) => {
-                    this.document.remove_layer(layer);
-                }
-                None => {
-                    this.document.remove_step(id);
-                }
-            }
-            this.selected = after.clone();
-        });
+        // An adjustment layer's masks are in a group with a name; any other
+        // step's are among its controls.
+        let masks = match &at {
+            StepAt::Holder(_) => Panel::new().named("Mask"),
+            _ => Panel::new().group(),
+        }
+        .children(mask);
         Panel::new()
             .child(Self::title(title, words))
             .with(controls)
@@ -304,18 +282,10 @@ impl Studio {
             .children(runs)
             .children(applies_to)
             .children(combined)
-            .named("Mask")
-            .children(mask)
-            .named(if matches!(at, StepAt::Holder(_)) {
-                "Layer"
-            } else {
-                "Step"
-            })
-            .child(Self::row_block(
-                order,
-                actions.into_iter().chain([remove]).collect(),
-                order_help,
-            ))
+            .children(own_settings)
+            .with(masks)
+            .group()
+            .children(Self::help(order_help).filter(|_| !order_help.is_empty()))
             .into_any_element()
     }
 

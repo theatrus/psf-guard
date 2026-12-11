@@ -5353,7 +5353,7 @@ setup, which has that shape. That fixed order is gone.
   on color” step is split into one tool step per tool, in its place and in
   the chain's order. The first keeps the old step's id. PSF Guard's color
   tools, which had no band, take the color group they run on.
-- **Order.** **Move up** and **Move down** on a tool, a
+- **Order.** The up and down arrows on a tool, a
   deconvolution or a background extraction move it past the step before or
   after it in the input's list. A step shared by every input, such as
   Background extraction, moves for every input. A new tool goes after the

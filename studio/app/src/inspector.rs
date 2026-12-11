@@ -9,7 +9,7 @@ use super::panes::{
     output_stretch_step, stretch_settings, stretch_step, ADJUSTMENTS, MAX_SKY_FLOOR, PANE,
     STRETCHES,
 };
-use super::widgets::{column, group, ButtonRow, Panel};
+use super::widgets::{column, group, Panel};
 use super::{SliderId, Studio, Tool};
 use crate::image_steps::Accepts;
 use crate::studio::MathField;
@@ -205,7 +205,6 @@ impl Studio {
                 )
             })
             .collect::<Vec<_>>();
-        let copy = layer.clone();
         let stars: Vec<gpui::Div> = [
             self.group_star_stretch_block(layer, cx),
             self.star_reduction_block(layer, cx),
@@ -306,99 +305,9 @@ impl Studio {
             .children(Self::help(
                 "When the tools run, a tool here runs on this layer alone, after the layer's stretch and the edits before the tool. PSF Studio adds the stars that a star removal removes back right after the tool.",
             ))
-            .named("Layer").child(Self::row_block(
-                Some(self.order_block(id, cx)),
-                [Some(Self::act(
-                        "Duplicate",
-                        "layer-copy",
-                        false,
-                        cx,
-                        move |this| {
-                            let mut copy = copy.clone();
-                            copy.id = Uuid::new_v4();
-                            // The copy is a person's layer, not the
-                            // palette's: the palette fills each slot once.
-                            copy.slot = None;
-                            for step in &mut copy.steps {
-                                step.id = Uuid::new_v4();
-                            }
-                            let new = copy.id;
-                            let above = this
-                                .document
-                                .layers()
-                                .iter()
-                                .position(|layer| layer.id == id)
-                                .map_or(usize::MAX, |at| at + 1);
-                            if this.document.insert_layer(above, copy).is_ok() {
-                                this.selected = Row::Layer(new);
-                            }
-                        },
-                    )),
-                    (self.document.ancestors(id).len() < crate::studio_model::MAX_GROUP_DEPTH)
-                        .then(|| Self::act(
-                            "Group",
-                            "layer-group",
-                            false,
-                            cx,
-                            move |this| {
-                                if let Ok(group) = this.document.group_layer(id) {
-                                    this.selected = Row::Layer(group);
-                                }
-                            },
-                        )),
-                    Some(self.remove_act(
-                        id,
-                        "Remove",
-                        "layer-remove",
-                        &self.clipped_to_layer(id),
-                        cx,
-                        move |this| {
-                            this.document.remove_layer(id);
-                            this.selected = Row::Final;
-                        },
-                    ))]
-                .into_iter()
-                .flatten()
-                .collect(),
-                LAYER_ORDER_HELP,
-            ))
-            .children(self.layer_remove_warning(id, cx))
+            .group()
+            .children(Self::help(LAYER_ORDER_HELP))
             .into_any_element()
-    }
-
-    /// Buttons that move a layer, or a group with its members, one place
-    /// up or down the stack, as the list shows it.
-    /// The buttons that move a layer up or down among the layers.
-    fn order_block(&self, id: Uuid, cx: &mut Context<Self>) -> ButtonRow {
-        Self::actions()
-            .child(Self::act("Move up", "layer-up", false, cx, move |this| {
-                this.document.step_layer(id, true);
-            }))
-            .child(Self::act(
-                "Move down",
-                "layer-down",
-                false,
-                cx,
-                move |this| {
-                    this.document.step_layer(id, false);
-                },
-            ))
-    }
-
-    /// The last block of a row's inspector, the same for every row that
-    /// can be moved or removed: the row's place in its list, then what can
-    /// be done with the row as a whole, with **Remove** last. `order` are
-    /// the buttons that move it, when it can move; `help` explains them.
-    fn row_block(
-        order: Option<ButtonRow>,
-        actions: Vec<gpui::Stateful<gpui::Div>>,
-        help: &'static str,
-    ) -> gpui::Div {
-        let moves = order.is_some();
-        column()
-            .children(order.map(|order| Self::field("Order", order)))
-            .child(Self::actions().children(actions))
-            .children(Self::help(help).filter(|_| moves))
     }
 
     /// The blend modes, with the layer's own marked.
@@ -425,45 +334,6 @@ impl Studio {
                     })),
             ))
             .children(Self::help(only_help))
-    }
-
-    /// The buttons that move an input's step past the step after or before
-    /// it in the input's list, up or down as the tree lists them, among the steps of its stage: a tool, the
-    /// background extraction or a deconvolution among those, a stretch
-    /// among the stretches. The store runs them in that order.
-    fn linear_order_block(
-        &self,
-        step: &StepRecord,
-        channel: &str,
-        cx: &mut Context<Self>,
-    ) -> Option<ButtonRow> {
-        let listed = crate::studio_model::input_steps(&self.document, channel);
-        let stage = self.document.step(step.id).map(|(stage, _)| stage)?;
-        let in_stage = listed
-            .iter()
-            .filter(|other| {
-                self.document
-                    .step(other.id)
-                    .is_some_and(|(other_stage, _)| other_stage == stage)
-            })
-            .count();
-        // A step alone in its stage has nowhere to go.
-        if in_stage < 2 || !listed.iter().any(|other| other.id == step.id) {
-            return None;
-        }
-        let id = step.id;
-        let mut mover = |label: &'static str, key: &'static str, later: bool| {
-            let channel = channel.to_string();
-            Self::act(label, key, false, cx, move |this| {
-                crate::studio_model::move_linear_step(&mut this.document, id, &channel, later);
-            })
-        };
-        // The tree lists the last step to run on top, so up is later.
-        let (up, down) = (
-            mover("Move up", "linear-later", true),
-            mover("Move down", "linear-earlier", false),
-        );
-        Some(Self::actions().child(up).child(down))
     }
 
     /// The Star reduction slider, for a layer that shows stars a tool took
@@ -571,12 +441,6 @@ impl Studio {
         let id = layer.id;
         let members = self.document.group_members(id).count();
         let (pass_through, clipped) = (layer.pass_through, layer.clipped);
-        // A group goes into a new group while every layer in it stays
-        // within the depth groups go to.
-        let can_nest = {
-            let mut trial = self.document.clone();
-            trial.group_layer(id).is_ok()
-        };
         let stars: Vec<gpui::Div> = [
             self.group_star_stretch_block(layer, cx),
             self.star_reduction_block(layer, cx),
@@ -664,33 +528,8 @@ impl Studio {
                     }
                 },
             )))
-            .named("Group").child(Self::row_block(
-                Some(self.order_block(id, cx)),
-                [
-                    Some(Self::act("Ungroup", "ungroup", false, cx, move |this| {
-                        this.document.ungroup(id);
-                        this.selected = Row::Final;
-                    })),
-                    can_nest.then(|| {
-                        Self::act("Group", "group-group", false, cx, move |this| {
-                            if let Ok(group) = this.document.group_layer(id) {
-                                this.selected = Row::Layer(group);
-                            }
-                        })
-                    }),
-                    Some(Self::act(
-                        "Remove with its layers",
-                        "part-delete",
-                        false,
-                        cx,
-                        move |this| this.remove_part(id),
-                    )),
-                ]
-                .into_iter()
-                .flatten()
-                .collect(),
-                LAYER_ORDER_HELP,
-            ))
+            .group()
+            .children(Self::help(LAYER_ORDER_HELP))
             .children(Self::help(
                 "Ungrouping keeps the layers where they are and removes the group's own mask and adjustments.",
             ))
@@ -819,103 +658,12 @@ impl Studio {
             })
     }
 
-    /// A Remove button for the mask or the layer `id`. With no `users` the
-    /// click removes it at once. Otherwise the click only asks: the
-    /// inspector then shows [`Self::remove_warning`], and nothing is
-    /// removed until Remove anyway.
-    fn remove_act(
-        &self,
-        id: Uuid,
-        label: &'static str,
-        element: &'static str,
-        users: &[String],
-        cx: &mut Context<Self>,
-        remove: impl Fn(&mut Self) + 'static,
-    ) -> gpui::Stateful<gpui::Div> {
-        if users.is_empty() {
-            return Self::act(label, element, false, cx, remove);
-        }
-        let asked = self.confirm_remove == Some(id);
-        Self::act(label, element, asked, cx, move |this| {
-            this.confirm_remove = (!asked).then_some(id);
-        })
-    }
-
-    /// What is shown once Remove is clicked on the mask or the layer `id`
-    /// while `users` use it: `warning`, which lists them and what happens
-    /// to them, with Remove anyway and Cancel. `None` until Remove is
-    /// clicked.
-    fn remove_warning(
-        &self,
-        id: Uuid,
-        users: &[String],
-        warning: String,
-        cx: &mut Context<Self>,
-        remove: impl Fn(&mut Self) + 'static,
-    ) -> Option<gpui::Div> {
-        (!users.is_empty() && self.confirm_remove == Some(id)).then(|| {
-            column()
-                .child(
-                    div()
-                        .px_2()
-                        .py_1()
-                        .rounded_sm()
-                        .bg(rgb(super::panes::WARNING))
-                        .text_xs()
-                        .child(warning),
-                )
-                .child(
-                    Self::actions()
-                        .child(Self::act(
-                            "Remove anyway",
-                            "remove-anyway",
-                            false,
-                            cx,
-                            move |this| {
-                                this.confirm_remove = None;
-                                remove(this);
-                            },
-                        ))
-                        .child(Self::act("Cancel", "remove-cancel", false, cx, |this| {
-                            this.confirm_remove = None;
-                        })),
-                )
-        })
-    }
-
     /// The layers clipped to the layer `id`, by name: they show only inside
     /// its mask.
-    fn clipped_to_layer(&self, id: Uuid) -> Vec<String> {
-        self.document
-            .layers()
-            .iter()
-            .filter(|other| {
-                crate::studio_model::clip_base(&self.document, other.id)
-                    .is_some_and(|base| base.id == id)
-            })
+    pub(super) fn clipped_to_layer(&self, id: Uuid) -> Vec<String> {
+        crate::studio_model::layers_clipped_to(&self.document, id)
             .map(|other| other.name.clone())
             .collect()
-    }
-
-    /// The warning for removing the layer `id` while layers are clipped to
-    /// it, once Remove is clicked.
-    fn layer_remove_warning(&self, id: Uuid, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let users = self.clipped_to_layer(id);
-        self.remove_warning(id, &users, Self::clipped_warning(&users), cx, move |this| {
-            this.document.remove_layer(id);
-            this.selected = Row::Final;
-        })
-    }
-
-    /// What Remove shows before it removes a layer that others are clipped
-    /// to.
-    fn clipped_warning(users: &[String]) -> String {
-        format!(
-            "{} clipped to this layer: {}. If you remove this layer, {} no longer limited by its mask.",
-            if users.len() == 1 { "One layer is" } else { "These layers are" },
-            users.join(", "),
-            if users.len() == 1 { "that layer is" } else { "those layers are" },
-        )
     }
 
     /// A shared mask as pixel math: the expression, which a click turns
@@ -1728,28 +1476,6 @@ impl Studio {
             } else {
                 users.join(", ")
             }))
-            .child(Self::actions().child(self.remove_act(id, "Remove mask", "mask-remove", &users, cx, move |this| {
-                this.document.remove_mask(id);
-                this.selected = Row::Final;
-            })))
-            .children(self.remove_warning(
-                id,
-                &users,
-                format!(
-                    "{} this mask: {}. If you remove the mask, {} everywhere.",
-                    if users.len() == 1 { "One layer uses" } else { "These layers use" },
-                    users.join(", "),
-                    if users.len() == 1 { "that layer shows" } else { "those layers show" },
-                ),
-                cx,
-                move |this| {
-                    this.document.remove_mask(id);
-                    this.selected = Row::Final;
-                },
-            ))
-            .children(Self::help(
-                "Remove mask deletes this mask. If layers use it, PSF Studio lists them and asks you to confirm, because those layers then show everywhere.",
-            ))
             .into_any_element()
     }
 
@@ -2686,23 +2412,8 @@ impl Studio {
                     }
                 }),
             ))
-            .named("Layer")
-            .child(Self::row_block(
-                Some(self.order_block(id, cx)),
-                vec![self.remove_act(
-                    id,
-                    "Remove",
-                    "layer-remove",
-                    &self.clipped_to_layer(id),
-                    cx,
-                    move |this| {
-                        this.document.remove_layer(id);
-                        this.selected = Row::Final;
-                    },
-                )],
-                LAYER_ORDER_HELP,
-            ))
-            .children(self.layer_remove_warning(id, cx))
+            .group()
+            .children(Self::help(LAYER_ORDER_HELP))
     }
 
     /// Where a heal stroke goes, for the selected row.
@@ -2862,11 +2573,10 @@ impl Studio {
         };
         let brushing = self.tool == Tool::Brush;
         let gradients_first = self.tool == Tool::Gradient;
-        div()
+        let controls = div()
             .id("inspector")
-            .flex_none()
-            .w(px(self.panel_width))
-            .h_full()
+            .flex_1()
+            .min_h_0()
             .overflow_y_scroll()
             .flex()
             .flex_col()
@@ -2910,7 +2620,16 @@ impl Studio {
                             .map(|line| div().text_xs().child(line)),
                     )
                 })),
-            )
+            );
+        div()
+            .flex_none()
+            .w(px(self.panel_width))
+            .h_full()
+            .flex()
+            .flex_col()
+            .bg(rgb(PANE))
+            .child(controls)
+            .children(self.row_bar(cx))
     }
 }
 

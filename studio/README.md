@@ -1575,7 +1575,8 @@ with**.
 The Linear fit stays when you choose another recipe. Lines that are
 stretched apart look almost the same with it as without it. To remove
 it, select **Linear fit** under one of the lines in the **Inputs**
-section and click **Remove**.
+section, click the trash can at the bottom of the panel on the right, and
+click **Remove**.
 
 ### Make the sky red or neutral
 

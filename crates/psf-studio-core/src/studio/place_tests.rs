@@ -587,6 +587,17 @@ fn a_clipped_layer_is_clipped_to_the_layer_beneath_it() {
     document.layer_mut(ids[2]).unwrap().clipped = true;
     assert_eq!(clip_of(&document, ids[1]), Some(ids[0]));
     assert_eq!(clip_of(&document, ids[2]), Some(ids[0]));
+    let clipped_to = |document: &Document, base: Uuid| -> Vec<Uuid> {
+        crate::studio::layers_clipped_to(document, base)
+            .map(|layer| layer.id)
+            .collect()
+    };
+    assert_eq!(clipped_to(&document, ids[0]), ids[1..3]);
+    // A layer that is not clipped is clipped to none, whatever is beneath it.
+    document.layer_mut(ids[2]).unwrap().clipped = false;
+    assert_eq!(clipped_to(&document, ids[0]), ids[1..2]);
+    assert!(clipped_to(&document, ids[1]).is_empty());
+    document.layer_mut(ids[2]).unwrap().clipped = true;
     // The bottom layer has nothing to be clipped to.
     document.layer_mut(ids[0]).unwrap().clipped = true;
     assert_eq!(clip_of(&document, ids[0]), None);
