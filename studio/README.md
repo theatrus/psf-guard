@@ -167,7 +167,8 @@ required shows **Update required**, and you cannot hide it.
 
 Studio reads the release notice that PSF Guard publishes, from
 `updates.psf-guard.com` and then from the latest GitHub release. The request
-includes Studio's version number and nothing about your pictures. To stop
+includes Studio's version number and your operating system (macOS, Windows or
+Linux), and nothing about your pictures. To stop
 the check, set **Check for new versions** to **Off** under **About PSF
 Studio** in Settings. Set `PSF_STUDIO_UPDATE_NOTICE=off` to turn the check
 off for one run of Studio. Several Studio windows on one computer share the

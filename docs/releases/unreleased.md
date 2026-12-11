@@ -67,6 +67,9 @@
   green and blue when you choose its narrowband filters, and so does PSF
   Guard when it renders the picture.
 - PSF Studio's button descriptions are a few words each.
+- Update checks by PSF Guard and PSF Studio now also send the operating
+  system: macOS, Windows or Linux. See
+  [App and server updates](../UPDATES.md).
 - In PSF Studio, **Undo** and **Redo** again go through every edit of a
   picture that an earlier release saved. Before, Undo stopped at the first
   edit made in that release, and Redo was lost.

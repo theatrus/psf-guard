@@ -293,7 +293,18 @@ pub fn main() {
         ))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(
+            tauri_plugin_updater::Builder::new()
+                .header(
+                    "User-Agent",
+                    psf_studio_core::release_notice::user_agent(
+                        "psf-guard-desktop",
+                        env!("CARGO_PKG_VERSION"),
+                    ),
+                )
+                .expect("the updater's User-Agent should be a valid header")
+                .build(),
+        )
         // The desktop server starts once the single-instance check has
         // passed, so a second launch never opens the registry.
         .setup({
