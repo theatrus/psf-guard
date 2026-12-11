@@ -76,34 +76,12 @@ pub fn fit_images(channel: &[f32], reference: &[f32], width: usize) -> Option<Fi
     if across * down < 64 {
         return fit(channel, reference);
     }
-    let means = |plane: &[f32]| -> Vec<f32> {
-        let mut means = Vec::with_capacity(across * down);
-        for by in 0..down {
-            for bx in 0..across {
-                let mut sum = 0.0_f64;
-                for y in 0..BLOCK {
-                    let row = (by * BLOCK + y) * width + bx * BLOCK;
-                    for value in &plane[row..row + BLOCK] {
-                        sum += f64::from(*value);
-                    }
-                }
-                // A block with a pixel that has no sample has no mean.
-                means.push((sum / (BLOCK * BLOCK) as f64) as f32);
-            }
-        }
-        means
-    };
-    let (channel, reference) = (means(channel), means(reference));
+    let (channel, reference) = (
+        block_means(channel, width, across, down),
+        block_means(reference, width, across, down),
+    );
     let found = fit(&channel, &reference)?;
-    // The blocks both images have: one sky is read from the same places
-    // in each.
-    let shared: Vec<bool> = channel
-        .iter()
-        .zip(&reference)
-        .map(|(x, y)| x.is_finite() && y.is_finite())
-        .collect();
-    let skies = sky_level(&channel, across, &shared).zip(sky_level(&reference, across, &shared));
-    let Some((channel_sky, reference_sky)) = skies else {
+    let Some((channel_sky, reference_sky)) = shared_skies(&channel, &reference, across) else {
         return Some(found);
     };
     let offset = reference_sky - f64::from(found.gain) * channel_sky;
@@ -111,6 +89,55 @@ pub fn fit_images(channel: &[f32], reference: &[f32], width: usize) -> Option<Fi
         offset: offset as f32,
         gain: found.gain,
     })
+}
+
+/// The sky levels of the images `channel` and `reference`, two planes of
+/// one size, `width` pixels wide: the levels [`fit_images`] brings
+/// together. `None` when the images differ in size or are too small to
+/// read a sky from.
+pub fn sky_levels(channel: &[f32], reference: &[f32], width: usize) -> Option<(f64, f64)> {
+    if channel.len() != reference.len() || width == 0 || !channel.len().is_multiple_of(width) {
+        return None;
+    }
+    let height = channel.len() / width;
+    let (across, down) = (width / BLOCK, height / BLOCK);
+    shared_skies(
+        &block_means(channel, width, across, down),
+        &block_means(reference, width, across, down),
+        across,
+    )
+}
+
+/// The means of the blocks of `plane`, an image `width` pixels wide:
+/// `down` rows of `across` blocks. A block with a pixel that has no sample
+/// has no mean.
+fn block_means(plane: &[f32], width: usize, across: usize, down: usize) -> Vec<f32> {
+    let mut means = Vec::with_capacity(across * down);
+    for by in 0..down {
+        for bx in 0..across {
+            let mut sum = 0.0_f64;
+            for y in 0..BLOCK {
+                let row = (by * BLOCK + y) * width + bx * BLOCK;
+                for value in &plane[row..row + BLOCK] {
+                    sum += f64::from(*value);
+                }
+            }
+            means.push((sum / (BLOCK * BLOCK) as f64) as f32);
+        }
+    }
+    means
+}
+
+/// The sky of each of two images, from their block means in rows of
+/// `across`: one sky is read from the same places in each, the blocks
+/// both images have.
+fn shared_skies(channel: &[f32], reference: &[f32], across: usize) -> Option<(f64, f64)> {
+    let shared: Vec<bool> = channel
+        .iter()
+        .zip(reference)
+        .map(|(x, y)| x.is_finite() && y.is_finite())
+        .collect();
+    sky_level(channel, across, &shared).zip(sky_level(reference, across, &shared))
 }
 
 /// The level of the sky in `means`, block means in rows of `across`, read

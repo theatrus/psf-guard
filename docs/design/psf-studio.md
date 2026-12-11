@@ -8267,6 +8267,94 @@ each picture starts with. The share is of the bright area above 0.8.
 - Raising the color part's Black point at the same time, which brings
   back the saturation a brighter picture loses, is left to a person.
 
+### A super luminance, and a luminance from red, green and blue
+
+**As built.** The Weighted sum step makes three kinds of sum input,
+each named for the stack whose level the sum has (`flow::sum_input`,
+`line_sum::Kind`):
+
+| Input | Adds | Shown as |
+|---|---|---|
+| `ha@sum` | Ha, OIII and SII | **Synthetic luminance** |
+| `luminance@sum` | luminance, red, green and blue of its set | **Super luminance** |
+| `red@sum` | red, green and blue, for a set with no luminance stack | **Synthetic luminance from RGB** |
+
+- `flow::sum_inputs` lists what a sum adds, and needs the stack the sum
+  is named for and one more. `Document::add_sum` and `remove_sum` add
+  and remove any of the three; the narrowband functions call them.
+- The parts **Super luminance** (`PartKind::SuperLuminance`) and
+  **Synthetic luminance from RGB** (`PartKind::ColorSumLuminance`) show
+  the sum in white with the luminance blend at full opacity, as the
+  Luminance part shows a luminance stack. The second fits only a
+  picture with no luminance stack. The recipes are **LRGB with a super
+  luminance** and **RGB with a synthetic luminance**: the Color part
+  under the sum's part.
+- **Each stack is matched to the stack the sum is named for**
+  (`line_sum::fitted`). The gain is the light above the local sky in
+  that stack over the light above the local sky in the stack being
+  matched, added up over pixels more than 20 standard deviations of
+  noise above the median of their 64 by 64 tile and under a quarter of
+  the stack's brightest light (`bright_light_fit`). The offset brings
+  the two skies together (`linear_fit::sky_levels`). A stack with too
+  little bright light, as one with its stars removed has, is fitted
+  through its sky and faint light with `linear_fit::fit_images`.
+- Measured weights are one over each matched stack's noise squared, as
+  shares of 1: the weights that leave the least noise in the sum
+  (`least_noise_weights`). Weights set by hand start at 0.4 luminance
+  and 0.2 for each color.
+- The sum is held at the brightest sample of the stack it is named for
+  (`hold_under_brightest`). Where luminance is saturated and a color is
+  not, the color at luminance's brightness is above anything luminance
+  holds.
+- The step's controls list a weight for each input the sum adds
+  (`Shown::SumOf`, `ControlContext::sum_level`), and the record beside
+  the store keeps the weights and how the sum's noise compares with
+  the stack it is named for.
+
+**Why the gain is not Linear fit's.** The first build fitted each stack
+with `fit_images`, the line the Linear fit step uses. That line is found
+without the pixels far from it, which leaves stars out, and what
+remains in a field of stars and empty sky is the sky's gradient. On one
+real field of luminance, red, green and blue, 9576 by 6388 pixels, the
+gains came out at 2.86, 3.51 and 3.60 where the stars' light gives
+4.09, 5.57 and 7.60. The sum kept 0.75 of the luminance stack's star
+light, and the weights and the reported noise were too favorable to
+the colors. Two more ways were tried on the same field and dropped: a
+ratio of all light above the image's sky, which a sloping sky inflates,
+and the slope of differences between pixels 8 apart, which partly
+saturated star cores and differences in star shape pulled to 3.10, 4.28
+and 3.97.
+
+**Tried on that field**, with the gain as built:
+
+| | Measured |
+|---|---|
+| Gains of red, green and blue | 4.00, 5.72, 8.03 |
+| Weights of luminance, red, green and blue | 0.54, 0.24, 0.18, 0.04 |
+| The sum's light over the luminance stack's, faint to bright stars | 1.00, 1.00, 1.03 |
+| The sum's sky over the luminance stack's | 1034.7 against 1033.0 |
+| The sum's noise over the luminance stack's, as reported | 0.73 |
+| The same, measured in five tiles of sky | 0.77 to 0.87 |
+| The sky's noise in the exported picture over the **LRGB** recipe's, at the same sky level and the same brightest percent | 0.82 |
+
+**Limits.**
+
+- A sum weighted for the least noise is not the luminance stack with
+  less noise. With the weights above, light only red counts 1.5 times
+  what it does in the luminance stack and light only blue 0.84 times.
+  Stars keep their brightness. The guide says so and points to weights
+  set by hand.
+- The reported noise assumes the stacks' noise is independent and
+  reads it from neighboring pixels, which registration smooths. The
+  tiles measured a smaller gain than the report.
+- A color stack with softer stars than the luminance stack softens the
+  sum's stars. Nothing measures star size before the sum is made.
+- The weights are for the whole image, not for each pixel.
+- The limits of the narrowband sum hold here too: no tool runs on the
+  sum, and a layered stretch of it is drawn from its samples each
+  time.
+- Not compared with a reference result made in another program.
+
 ### A high pass under Overlay, and a glow
 
 Glow is built (2026-12-10). The high pass is proposed. Both need a
@@ -8727,8 +8815,8 @@ clicks. Each is a candidate for a
 
 | Setup | What it is | Studio today | Missing |
 |---|---|---|---|
-| **Super luminance** | The luminance, red, green and blue stacks added into one image, each scaled to the luminance and weighted by its signal over noise. It has less noise than the luminance stack alone. Narrowband stacks are left out. It becomes the luminance of an LRGB picture. | The **Weighted sum** step adds narrowband lines only, as the synthetic luminance. PSF Guard's previews make a super luminance through Seiza's `combine_lrgb`. | A sum of the broadband stacks as an input, with measured weights and weights set by hand, and a part that shows it as the picture's luminance. Next to build; see [Order to build](#order-to-build-the-gaps). |
-| **Synthetic luminance from red, green and blue** | For a picture with no luminance stack: the three colors added into one image, which is sharpened, compressed and denoised as a luminance and put back over the color. | The **RGB** recipes process the three colors as color only. | The same sum without a luminance stack. It comes with the super luminance. |
+| **Super luminance** | The luminance, red, green and blue stacks added into one image, each scaled to the luminance and weighted by its signal over noise. It has less noise than the luminance stack alone. Narrowband stacks are left out. It becomes the luminance of an LRGB picture. | The **Weighted sum** step makes it, as it makes the synthetic luminance of a narrowband picture. PSF Guard's previews make a super luminance through Seiza's `combine_lrgb`. | **Built on 2026-12-10**: the recipe **LRGB with a super luminance**; see [A super luminance, and a luminance from red, green and blue](#a-super-luminance-and-a-luminance-from-red-green-and-blue). |
+| **Synthetic luminance from red, green and blue** | For a picture with no luminance stack: the three colors added into one image, which is sharpened, compressed and denoised as a luminance and put back over the color. | The **Weighted sum** step makes it. The other **RGB** recipes process the three colors as color only. | **Built on 2026-12-10**: the recipe **RGB with a synthetic luminance**. Not tried on real stacks. |
 | **A luminance built from several stretches** | One input stretched two or three ways, such as one stretch for faint outer parts and one for the core, joined under masks into one image. | An input has one chain of stretches. **Multiscale HDR** and **Core compression** hold a core within one stretch. | A second stretch of the same input as a layer of its own, so two stretches can be joined under a mask. The [second curve under a mask](#masked-stretch-star-removal-after-a-stretch-and-measured-starting-values-2026-12-09-proposed) covers the common case and is not built. |
 | **Stretch under a mask** | A further stretch that a painted or range mask keeps off the core, or off the sky, with no step at the mask's edge. | A display step takes a mask. A Stretch step of an input does not. | The second curve under a mask, with **Match at the edge**. Proposed on 2026-12-09, not built. |
 | **Short exposures for a saturated core** | A stack of short exposures replaces a long stack where the long one is saturated, while both are linear. | Several stacks of one filter open as separate inputs. Studio measures where a stack is saturated. **RGB with a narrowband core** fills a core from narrowband. | A step that joins two stacks of one filter by the measured saturation, scaled to each other by their exposure. |
@@ -8842,13 +8930,13 @@ and leaves the rest.
 - A person's own steps saved as a partial recipe, to use on another
   picture, follow once the built-in ones exist.
 
-Not designed yet. The super luminance is built first as a part and a
-recipe of the present kind, and then becomes the first partial recipe.
+Not designed yet. The super luminance is built as a part and a recipe
+of the present kind, and becomes the first partial recipe.
 
 ### Order to build the gaps
 
 1. Super luminance, and the synthetic luminance from red, green and
-   blue.
+   blue. Built.
 2. Partial recipes, with the super luminance as the first.
 3. The mask by hue and saturation, and grow and shrink for masks. Both
    are needed by three of the setups above.

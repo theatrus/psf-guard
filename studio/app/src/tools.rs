@@ -3029,12 +3029,12 @@ fn changed_inputs(
             own.push(key);
         }
     }
-    // A sum of lines is made from each line after its steps, so a change
-    // to the steps of one of its lines changes the sum. Continuum
+    // A sum is made from each input it adds after that input's steps, so
+    // a change to the steps of one of them changes the sum. Continuum
     // subtraction and calibration leave what the sum adds as it was.
     let of_changed_line = |channel: &String| {
         channel.is_sum()
-            && crate::studio_model::line_sum_lines(channel, channels)
+            && crate::studio_model::sum_inputs(channel, channels)
                 .is_some_and(|lines| lines.iter().any(|line| own.contains(&line.as_str())))
     };
     channels
@@ -3085,10 +3085,10 @@ fn take_in_inputs(document: &mut crate::studio_model::Document, names: &[String]
 
 /// The inputs a layer that shows `band` takes its light from, which are
 /// the inputs a tool runs on: a stars layer shows the input its stars came
-/// from, a line with its continuum subtracted shows its line, and a sum of
-/// lines shows each line it adds. Any other input is itself.
+/// from, a line with its continuum subtracted shows its line, and a sum
+/// shows each input it adds. Any other input is itself.
 fn stacks_shown(band: &str, channels: &[String]) -> Vec<String> {
-    if let Some(lines) = crate::studio_model::line_sum_lines(band, channels) {
+    if let Some(lines) = crate::studio_model::sum_inputs(band, channels) {
         return lines;
     }
     if band.is_sum() {

@@ -2079,38 +2079,46 @@ impl Studio {
                 },
             ));
         }
-        // A narrowband line takes a Weighted sum, once for its set of
-        // stacks: the picture's synthetic luminance.
+        // An input takes a Weighted sum, once for its set of stacks: a
+        // narrowband line the picture's synthetic luminance, and
+        // luminance, red, green or blue the super luminance, or the sum
+        // of the colors when the set has no luminance stack.
         let number = channel.role_and_number().1;
-        let sum = crate::studio_model::line_sum_input(number);
-        // A picture whose Weighted sum step a person removed is offered
-        // it again: the input and its stretch stay, and the step is added.
-        let has_sum = self
-            .document
-            .stage(StageKind::Linear)
-            .steps
-            .iter()
-            .any(|step| {
-                step.kind.name() == crate::studio_model::flow_operations::LINE_SUM
-                    && step.band.as_deref() == Some(sum.as_str())
-            });
-        let sums = takes_tools
-            && !channel.is_stars()
-            && !has_sum
-            && crate::studio_model::line_sum_lines(&sum, &channels)
-                .is_some_and(|lines| lines.contains(&channel));
-        if sums {
-            steps.push(Self::pick(
-                "Synthetic luminance",
-                (SharedString::from(format!("{key}-add-step")), 3),
-                false,
-                cx,
-                move |this| {
-                    if let Some(sum) = this.document.add_line_sum(number) {
-                        this.selected = Row::Input(sum);
-                    }
-                },
-            ));
+        let offered = [
+            Some(crate::studio_model::line_sum_input(number)),
+            crate::studio_model::broadband_sum_input(&channels, number),
+        ];
+        for (at, sum) in offered.into_iter().flatten().enumerate() {
+            // A picture whose Weighted sum step a person removed is
+            // offered it again: the input and its stretch stay, and the
+            // step is added.
+            let has_sum = self
+                .document
+                .stage(StageKind::Linear)
+                .steps
+                .iter()
+                .any(|step| {
+                    step.kind.name() == crate::studio_model::flow_operations::LINE_SUM
+                        && step.band.as_deref() == Some(sum.as_str())
+                });
+            let sums = takes_tools
+                && !channel.is_stars()
+                && !has_sum
+                && crate::studio_model::sum_inputs(&sum, &channels)
+                    .is_some_and(|inputs| inputs.contains(&channel));
+            if sums {
+                steps.push(Self::pick(
+                    self.document.input_label(&sum),
+                    (SharedString::from(format!("{key}-add-step")), 3 + at),
+                    false,
+                    cx,
+                    move |this| {
+                        if let Some(sum) = this.document.add_sum(&sum) {
+                            this.selected = Row::Input(sum);
+                        }
+                    },
+                ));
+            }
         }
         let adjustment_menu = format!("{key}-add-adjustment");
         let tool_menu = format!("{key}-add-tool");

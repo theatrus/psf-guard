@@ -3714,6 +3714,12 @@
               ],
               "id": "weights",
               "when": "control_is"
+            },
+            {
+              "any_of": [
+                "ha"
+              ],
+              "when": "sum_of"
             }
           ],
           "signed": false,
@@ -3735,6 +3741,12 @@
               ],
               "id": "weights",
               "when": "control_is"
+            },
+            {
+              "any_of": [
+                "ha"
+              ],
+              "when": "sum_of"
             }
           ],
           "signed": false,
@@ -3756,6 +3768,123 @@
               ],
               "id": "weights",
               "when": "control_is"
+            },
+            {
+              "any_of": [
+                "ha"
+              ],
+              "when": "sum_of"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "luminance",
+          "kind": "slider",
+          "label": "L",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "luminance",
+          "shown_when": [
+            {
+              "any_of": [
+                "manual"
+              ],
+              "id": "weights",
+              "when": "control_is"
+            },
+            {
+              "any_of": [
+                "luminance"
+              ],
+              "when": "sum_of"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "red",
+          "kind": "slider",
+          "label": "R",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "red",
+          "shown_when": [
+            {
+              "any_of": [
+                "manual"
+              ],
+              "id": "weights",
+              "when": "control_is"
+            },
+            {
+              "any_of": [
+                "luminance",
+                "red"
+              ],
+              "when": "sum_of"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "green",
+          "kind": "slider",
+          "label": "G",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "green",
+          "shown_when": [
+            {
+              "any_of": [
+                "manual"
+              ],
+              "id": "weights",
+              "when": "control_is"
+            },
+            {
+              "any_of": [
+                "luminance",
+                "red"
+              ],
+              "when": "sum_of"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "blue",
+          "kind": "slider",
+          "label": "B",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "blue",
+          "shown_when": [
+            {
+              "any_of": [
+                "manual"
+              ],
+              "id": "weights",
+              "when": "control_is"
+            },
+            {
+              "any_of": [
+                "luminance",
+                "red"
+              ],
+              "when": "sum_of"
             }
           ],
           "signed": false,

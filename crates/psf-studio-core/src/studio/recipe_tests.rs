@@ -73,7 +73,11 @@ fn the_recipes_offered_are_those_the_inputs_can_fill() {
     assert!(!PartKind::LineStars.fits(&names(&["ha", "sii"])));
     assert_eq!(
         offered(&["red", "green", "blue"]),
-        ["RGB with RGB stars", "RGB"]
+        [
+            "RGB with RGB stars",
+            "RGB with a synthetic luminance",
+            "RGB"
+        ]
     );
     assert!(
         offered(&["red", "green", "blue", "luminance", "ha"]).contains(&"LRGB with emission lines")
@@ -265,6 +269,12 @@ fn every_kind_of_part_is_made_from_inputs_that_fit_it() {
         if kind == PartKind::Comet {
             // The comet part needs a set of stacks made on a comet: see
             // `a_comet_picture_shows_the_comet_under_the_stars_of_the_first_set`.
+            assert!(document.add_part(kind, &inputs).is_none());
+            continue;
+        }
+        if kind == PartKind::ColorSumLuminance {
+            // The sum of the colors is for a picture with no luminance
+            // stack: see `a_super_luminance_adds_the_input_it_shows`.
             assert!(document.add_part(kind, &inputs).is_none());
             continue;
         }
@@ -1633,6 +1643,85 @@ fn a_gold_recipe_keeps_a_wider_link_a_person_made() {
     let gold = recipe("Narrowband with sulfur in gold");
     assert!(document.use_recipe(gold, &names(&channels)));
     assert_eq!(document.stretch_links(), [names(&channels)]);
+}
+
+/// The recipe with a super luminance adds the sum of luminance, red, green
+/// and blue as an input and shows it as the picture's luminance, at full
+/// opacity as a luminance stack is. Choosing LRGB afterwards takes the sum
+/// away. A picture with no luminance stack is offered the sum of its
+/// colors instead.
+#[test]
+fn a_super_luminance_adds_the_input_it_shows() {
+    use crate::studio::{flow_operations as op, StageKind};
+    let inputs = names(&["luminance", "red", "green", "blue"]);
+    let mut document = document(&["luminance", "red", "green", "blue"]);
+    let offered: Vec<&str> = recipes_for(&inputs)
+        .iter()
+        .map(|recipe| recipe.name)
+        .collect();
+    assert!(
+        offered.contains(&"LRGB with a super luminance"),
+        "{offered:?}"
+    );
+    assert!(
+        !offered.contains(&"RGB with a synthetic luminance"),
+        "{offered:?}"
+    );
+    let recipe = recipes_for(&inputs)
+        .into_iter()
+        .find(|recipe| recipe.name == "LRGB with a super luminance")
+        .unwrap();
+    assert!(recipe.step_changes().unwrap().contains("Super luminance"));
+    assert!(document.use_recipe(recipe, &inputs));
+    let sum = "luminance@sum".to_string();
+    assert!(document.channels().contains(&sum));
+    let steps = |document: &Document, stage: StageKind| -> Vec<String> {
+        document
+            .stage(stage)
+            .steps
+            .iter()
+            .filter(|step| step.band.as_deref() == Some("luminance@sum"))
+            .map(|step| step.kind.name().to_string())
+            .collect()
+    };
+    assert_eq!(steps(&document, StageKind::Linear), [op::LINE_SUM]);
+    assert_eq!(steps(&document, StageKind::Stretch), [op::STRETCH]);
+    let shown = parts(&document);
+    assert_eq!(shown.last().unwrap().0, "Super luminance");
+    assert_eq!(shown.last().unwrap().1, std::slice::from_ref(&sum));
+    let part = *document.parts().last().unwrap();
+    assert_eq!(part.blend, BlendMode::Luminance);
+    assert_eq!(part.opacity, 1.0);
+    // The luminance stack is still an input, though no layer shows it.
+    assert!(document.channels().contains(&"luminance".to_string()));
+
+    // Chosen again, nothing is added twice.
+    assert!(document.use_recipe(recipe, &inputs));
+    assert_eq!(steps(&document, StageKind::Linear).len(), 1);
+    // LRGB shows the luminance stack, so the sum goes with its steps.
+    let lrgb = recipes_for(&inputs)
+        .into_iter()
+        .find(|recipe| recipe.name == "LRGB")
+        .unwrap();
+    assert!(document.use_recipe(lrgb, &inputs));
+    assert!(!document.channels().contains(&sum));
+    assert!(steps(&document, StageKind::Linear).is_empty());
+
+    // Red, green and blue alone: the sum of the colors, named for red.
+    let colors = names(&["red", "green", "blue"]);
+    assert!(!PartKind::SuperLuminance.fits(&colors));
+    assert!(PartKind::ColorSumLuminance.fits(&colors));
+    assert!(!PartKind::ColorSumLuminance.fits(&inputs));
+    let mut document = self::document(&["red", "green", "blue"]);
+    let recipe = recipes_for(&colors)
+        .into_iter()
+        .find(|recipe| recipe.name == "RGB with a synthetic luminance")
+        .unwrap();
+    assert!(document.use_recipe(recipe, &colors));
+    assert!(document.channels().contains(&"red@sum".to_string()));
+    let shown = parts(&document);
+    assert_eq!(shown.last().unwrap().0, "Synthetic luminance from RGB");
+    assert_eq!(shown.last().unwrap().1, ["red@sum".to_string()]);
 }
 
 /// The recipe with a synthetic luminance adds the input it shows: a

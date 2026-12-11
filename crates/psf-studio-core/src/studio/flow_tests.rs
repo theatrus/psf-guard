@@ -793,6 +793,81 @@ fn keeping_a_stack_s_empty_edges_is_part_of_its_program() {
     assert_eq!(input_program(&document, "ha"), before);
 }
 
+/// A super luminance is named for luminance and adds luminance, red, green
+/// and blue of its set. With no luminance stack, the sum of the colors is
+/// named for red. Each needs the stack it is named for and one more.
+#[test]
+fn a_sum_of_broadband_stacks_adds_luminance_and_the_colors_of_its_set() {
+    let names = |channels: &[&str]| -> Vec<String> {
+        channels.iter().map(|channel| channel.to_string()).collect()
+    };
+    let channels = names(&["luminance", "red", "green", "blue", "ha", "red.2", "blue.2"]);
+    assert_eq!(sum_input(SUPER_LUMINANCE_LEVEL, 1), "luminance@sum");
+    assert_eq!(
+        sum_inputs("luminance@sum", &channels),
+        Some(names(&["luminance", "red", "green", "blue"]))
+    );
+    assert_eq!(
+        sum_inputs("red@sum", &channels),
+        Some(names(&["red", "green", "blue"]))
+    );
+    assert_eq!(
+        sum_inputs("red.2@sum", &channels),
+        Some(names(&["red.2", "blue.2"]))
+    );
+    // Luminance alone, or the colors with no luminance, make no super
+    // luminance; green and blue with no red make no sum.
+    assert_eq!(
+        sum_inputs("luminance@sum", &names(&["luminance", "ha"])),
+        None
+    );
+    assert_eq!(sum_inputs("luminance@sum", &names(&["red", "green"])), None);
+    assert_eq!(sum_inputs("luminance.2@sum", &channels), None);
+    assert_eq!(sum_inputs("red@sum", &names(&["green", "blue"])), None);
+    assert_eq!(sum_inputs("green@sum", &channels), None);
+    // A picture is offered the super luminance when it has a luminance
+    // stack, and the sum of the colors when it has none.
+    assert_eq!(
+        broadband_sum_input(&channels, 1).as_deref(),
+        Some("luminance@sum")
+    );
+    assert_eq!(
+        broadband_sum_input(&names(&["red", "green", "blue"]), 1).as_deref(),
+        Some("red@sum")
+    );
+    assert_eq!(
+        broadband_sum_input(&channels, 2).as_deref(),
+        Some("red.2@sum")
+    );
+    assert_eq!(broadband_sum_input(&names(&["ha", "oiii"]), 1), None);
+
+    let mut document = document_from_color_setup(
+        "Field",
+        &serde_json::json!({}),
+        &["luminance", "red", "green", "blue"],
+    )
+    .unwrap();
+    assert_eq!(
+        document.add_sum("luminance@sum").as_deref(),
+        Some("luminance@sum")
+    );
+    assert_eq!(document.input_label("luminance@sum"), "Super luminance");
+    assert_eq!(
+        crate::studio::input_label("red@sum", None),
+        "Synthetic luminance from RGB"
+    );
+    // The sum is white on a new layer, though it is named for a stack that
+    // has a color.
+    assert_eq!(Document::default_tone("red@sum").1, 0.0);
+    assert_eq!(Document::default_tone("red@stars").1, 1.0);
+    // Each stack the sum adds keeps its last linear state for it.
+    for stack in ["luminance", "red", "green", "blue"] {
+        assert!(super::flow::bakes_last_state(&document, stack), "{stack}");
+    }
+    assert!(document.remove_sum("luminance@sum"));
+    assert!(!document.channels().contains(&"luminance@sum".to_string()));
+}
+
 /// A sum of lines is named for hydrogen of its set of stacks, and adds
 /// the lines of that set alone. It needs hydrogen and one line more.
 #[test]
@@ -804,17 +879,17 @@ fn a_line_sum_adds_the_lines_of_its_own_set() {
     assert_eq!(line_sum_input(2), "ha.2@sum");
     let channels = names(&["ha", "oiii", "sii", "ha.2", "oiii.2", "red"]);
     assert_eq!(
-        line_sum_lines("ha@sum", &channels),
+        sum_inputs("ha@sum", &channels),
         Some(names(&["sii", "ha", "oiii"]))
     );
     assert_eq!(
-        line_sum_lines("ha.2@sum", &channels),
+        sum_inputs("ha.2@sum", &channels),
         Some(names(&["ha.2", "oiii.2"]))
     );
-    assert_eq!(line_sum_lines("ha@sum", &names(&["ha", "red"])), None);
-    assert_eq!(line_sum_lines("ha@sum", &names(&["oiii", "sii"])), None);
-    assert_eq!(line_sum_lines("oiii@sum", &channels), None);
-    assert_eq!(line_sum_lines("ha", &channels), None);
+    assert_eq!(sum_inputs("ha@sum", &names(&["ha", "red"])), None);
+    assert_eq!(sum_inputs("ha@sum", &names(&["oiii", "sii"])), None);
+    assert_eq!(sum_inputs("oiii@sum", &channels), None);
+    assert_eq!(sum_inputs("ha", &channels), None);
     // The sum is an input no tool runs on, and only its own Weighted sum
     // step changes it.
     let mut document = document_from_color_setup(

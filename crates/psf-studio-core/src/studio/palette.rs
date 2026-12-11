@@ -349,11 +349,18 @@ pub fn input_label(channel: &str, comet_set: Option<u32>) -> String {
     if let Some(input) = channel.line_of() {
         return format!("{} line", input_label(input, comet_set));
     }
-    // The sum of a set's lines, numbered as its set is.
+    // A sum of a set's stacks, named for what it adds and numbered as
+    // its set is.
     if channel.is_sum() {
-        return match channel.role_and_number().1 {
-            1 => "Synthetic luminance".to_string(),
-            number => format!("Synthetic luminance {number}"),
+        let (level, number) = channel.role_and_number();
+        let name = match level {
+            super::SUPER_LUMINANCE_LEVEL => "Super luminance",
+            super::COLOR_SUM_LEVEL => "Synthetic luminance from RGB",
+            _ => "Synthetic luminance",
+        };
+        return match number {
+            1 => name.to_string(),
+            number => format!("{name} {number}"),
         };
     }
     let (role, number) = channel.role_and_number();
@@ -397,7 +404,12 @@ pub fn input_stack_label(channel: &str, comet_set: Option<u32>) -> String {
         return format!("Line from {}", input_label(input, comet_set));
     }
     if channel.is_sum() {
-        return "Sum of the narrowband stacks".to_string();
+        return match channel.role_and_number().0 {
+            super::SUPER_LUMINANCE_LEVEL => "Sum of the L, R, G and B stacks",
+            super::COLOR_SUM_LEVEL => "Sum of the R, G and B stacks",
+            _ => "Sum of the narrowband stacks",
+        }
+        .to_string();
     }
     "Stack".to_string()
 }

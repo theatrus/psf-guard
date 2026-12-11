@@ -627,8 +627,8 @@ fn fill_for(operation: &str, settings: &Value) -> Value {
         // Measured weights, and the weights a person starts from.
         op::LINE_SUM => {
             let mut fill = json!({ crate::line_sum::WEIGHTS_KEY: crate::line_sum::MEASURED });
-            for (line, weight) in crate::line_sum::LINES {
-                fill[line] = json!(weight);
+            for (input, weight) in crate::line_sum::inputs() {
+                fill[input] = json!(weight);
             }
             fill
         }

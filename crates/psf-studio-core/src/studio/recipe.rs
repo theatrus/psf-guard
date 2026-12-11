@@ -53,6 +53,15 @@ pub enum PartKind {
     /// [`LINE_LUMINANCE_OPACITY`]. Gas that shines in one line alone stays
     /// bright under it, where hydrogen alone would darken it.
     LineSumLuminance,
+    /// A super luminance: luminance, red, green and blue added together
+    /// ([`Document::add_sum`]), which replace the lightness of what is
+    /// beneath. The sum has less noise than the luminance stack alone.
+    SuperLuminance,
+    /// A synthetic luminance for a picture with no luminance stack: red,
+    /// green and blue added together ([`Document::add_sum`]), which
+    /// replace the lightness of what is beneath, so the lightness takes
+    /// steps of its own, apart from the color's.
+    ColorSumLuminance,
     /// The stars the processing tools took out of one input, white,
     /// screened over the picture.
     Stars,
@@ -72,10 +81,12 @@ pub enum PartKind {
 }
 
 impl PartKind {
-    pub const ALL: [PartKind; 11] = [
+    pub const ALL: [PartKind; 13] = [
         PartKind::Nebula,
         PartKind::Color,
         PartKind::Luminance,
+        PartKind::SuperLuminance,
+        PartKind::ColorSumLuminance,
         PartKind::LineLuminance,
         PartKind::LineSumLuminance,
         PartKind::Stars,
@@ -94,6 +105,8 @@ impl PartKind {
             PartKind::Luminance => "Luminance",
             PartKind::LineLuminance => "Luminance from Ha",
             PartKind::LineSumLuminance => "Synthetic luminance",
+            PartKind::SuperLuminance => "Super luminance",
+            PartKind::ColorSumLuminance => "Synthetic luminance from RGB",
             PartKind::Stars => "Stars",
             PartKind::ColorStars => "RGB stars",
             PartKind::LineStars => "Stars from Ha and OIII",
@@ -114,6 +127,12 @@ impl PartKind {
             }
             PartKind::LineSumLuminance => {
                 "Ha, OIII and SII added together set most of the lightness of the layers beneath, so gas that shines through one filter alone stays bright. For a narrowband picture, which has no luminance stack. It adds an input named Synthetic luminance, which is made when the tools run."
+            }
+            PartKind::SuperLuminance => {
+                "Luminance, red, green and blue added together set the lightness of the layers beneath. The sum has less noise than the luminance stack alone. It adds an input named Super luminance, which is made when the tools run."
+            }
+            PartKind::ColorSumLuminance => {
+                "Red, green and blue added together set the lightness of the layers beneath, so you can sharpen and denoise the lightness apart from the color. For a picture with no luminance stack. It adds an input named Synthetic luminance from RGB, which is made when the tools run."
             }
             PartKind::Stars => {
                 "The stars the processing tools removed from one input, added back over the picture."
@@ -143,13 +162,33 @@ impl PartKind {
             PartKind::Luminance => has(LUMINANCE),
             PartKind::LineLuminance => has(LUMINANCE_LINE),
             PartKind::LineSumLuminance => {
-                super::line_sum_lines(&super::line_sum_input(1), inputs).is_some()
+                super::sum_inputs(&super::line_sum_input(1), inputs).is_some()
+            }
+            PartKind::SuperLuminance | PartKind::ColorSumLuminance => {
+                self.sum().is_some_and(|sum| super::sum_inputs(&sum, inputs).is_some())
+                    // The sum of the colors alone is for a picture with no
+                    // luminance stack; one with a luminance stack takes
+                    // the super luminance.
+                    && (self == PartKind::SuperLuminance || !has(LUMINANCE))
             }
             PartKind::Stars => !inputs.is_empty(),
             PartKind::LineStars => STAR_LINES.iter().all(|name| has(name)),
             PartKind::Lines => !narrowband(inputs).is_empty(),
             PartKind::Comet => false,
             PartKind::Empty => true,
+        }
+    }
+}
+
+impl PartKind {
+    /// The sum of stacks the part shows as the picture's luminance, for a
+    /// part that shows one, in a picture's first set of stacks.
+    pub fn sum(self) -> Option<String> {
+        match self {
+            PartKind::LineSumLuminance => Some(super::line_sum_input(1)),
+            PartKind::SuperLuminance => Some(super::sum_input(super::SUPER_LUMINANCE_LEVEL, 1)),
+            PartKind::ColorSumLuminance => Some(super::sum_input(super::COLOR_SUM_LEVEL, 1)),
+            _ => None,
         }
     }
 }
@@ -230,7 +269,7 @@ pub const STAR_STRETCH_OVER_NEBULA: f64 = 3.0;
 /// stretch start the sky.
 pub const MASKED_RECIPE_BACKGROUND: f64 = 0.2;
 
-pub const RECIPES: [Recipe; 16] = [
+pub const RECIPES: [Recipe; 18] = [
     Recipe {
         name: "Narrowband",
         help: "A nebula from your narrowband filters, colored by a palette such as SHO.",
@@ -313,9 +352,23 @@ pub const RECIPES: [Recipe; 16] = [
         palette: None,
     },
     Recipe {
+        name: "RGB with a synthetic luminance",
+        help: "A color picture that takes its brightness and detail from red, green and blue added together. You can then sharpen and denoise the brightness apart from the color. Use it when you have no luminance stack.",
+        parts: &[PartKind::Color, PartKind::ColorSumLuminance],
+        steps: RecipeSteps::Kept,
+        palette: None,
+    },
+    Recipe {
         name: "LRGB",
         help: "A color picture that takes its brightness and detail from luminance.",
         parts: &[PartKind::Color, PartKind::Luminance],
+        steps: RecipeSteps::Kept,
+        palette: None,
+    },
+    Recipe {
+        name: "LRGB with a super luminance",
+        help: "A color picture that takes its brightness and detail from luminance, red, green and blue added together. The sum has less noise than the luminance stack alone.",
+        parts: &[PartKind::Color, PartKind::SuperLuminance],
         steps: RecipeSteps::Kept,
         palette: None,
     },
@@ -389,6 +442,12 @@ impl Recipe {
         match self.steps {
             RecipeSteps::Kept if self.parts.contains(&PartKind::LineSumLuminance) => Some(
                 "It also adds an input named Synthetic luminance: the narrowband stacks the picture has of Ha, OIII and SII, added together, each at a weight PSF Studio measures. The input has a Stretch step of its own. It is made when the tools run, and the part that shows it is empty until then.",
+            ),
+            RecipeSteps::Kept if self.parts.contains(&PartKind::SuperLuminance) => Some(
+                "It also adds an input named Super luminance: the stacks the picture has of luminance, red, green and blue, added together, each at a weight PSF Studio measures. The input has a Stretch step of its own. It is made when the tools run, and the part that shows it is empty until then.",
+            ),
+            RecipeSteps::Kept if self.parts.contains(&PartKind::ColorSumLuminance) => Some(
+                "It also adds an input named Synthetic luminance from RGB: red, green and blue added together, each at a weight PSF Studio measures. The input has a Stretch step of its own. It is made when the tools run, and the part that shows it is empty until then.",
             ),
             RecipeSteps::Kept => None,
             RecipeSteps::MaskedWithCurves => Some(
@@ -620,8 +679,13 @@ impl Document {
     }
 
     /// The hue and blend a new layer for `shows` gets by default: a
-    /// narrowband input in its line's hue, screened; anything else white.
+    /// narrowband input in its line's hue, screened; red, green and blue,
+    /// and what a tool made from them, in their colors; anything else, a
+    /// sum of stacks included, white.
     pub fn default_tone(shows: &str) -> (f32, f32, BlendMode) {
+        if shows.is_sum() {
+            return (0.0, 0.0, BlendMode::Screen);
+        }
         let input = shows.stack();
         match LINES.iter().find(|(line, _)| *line == input) {
             Some((_, hue)) if shows.is_stack() || shows.is_line() => (*hue, 1.0, BlendMode::Screen),
@@ -688,6 +752,12 @@ impl Document {
                 if let Some(layer) = self.layer_mut(group) {
                     layer.opacity = LINE_LUMINANCE_OPACITY;
                 }
+                self.add_layer_showing(&sum, Some(group), 0.0, 0.0, BlendMode::Normal);
+                group
+            }
+            PartKind::SuperLuminance | PartKind::ColorSumLuminance => {
+                let sum = self.add_sum(&kind.sum()?)?;
+                let group = self.add_group(kind.label(), BlendMode::Luminance);
                 self.add_layer_showing(&sum, Some(group), 0.0, 0.0, BlendMode::Normal);
                 group
             }
@@ -916,15 +986,16 @@ impl Document {
             made += members + 1;
         }
         debug_assert_eq!(self.layers().len(), kept + made);
-        // A sum of the lines belongs to the part that shows it. One that
-        // no layer shows after the recipe goes, with its steps.
-        let sum = super::line_sum_input(1);
-        let shown = self
-            .layers()
-            .iter()
-            .any(|layer| matches!(&layer.source, LayerSource::Band { band } if *band == sum));
-        if !shown {
-            self.remove_line_sum(1);
+        // A sum of stacks belongs to the part that shows it. One that no
+        // layer shows after the recipe goes, with its steps.
+        for sum in PartKind::ALL.into_iter().filter_map(PartKind::sum) {
+            let shown = self
+                .layers()
+                .iter()
+                .any(|layer| matches!(&layer.source, LayerSource::Band { band } if *band == sum));
+            if !shown {
+                self.remove_sum(&sum);
+            }
         }
         match recipe.steps {
             RecipeSteps::Kept => {}

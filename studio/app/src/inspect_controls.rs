@@ -344,7 +344,7 @@ impl Studio {
     }
 
     /// The Weighted sum step's controls: **Weights**, and while they are set by
-    /// hand, a weight for each line the sum adds. A change takes effect
+    /// hand, a weight for each input the sum adds. A change takes effect
     /// when the picture is prepared again.
     pub(super) fn line_sum_controls(
         &self,
@@ -368,14 +368,12 @@ impl Studio {
             cx,
         );
         if line_sum::is_manual(settings) {
-            // Only the lines this picture has: a weight for another is
-            // not read.
-            let lines = crate::studio_model::line_sum_lines(&sum, &self.document.channels())
+            // Only the inputs this sum adds: a weight for another is not
+            // read.
+            let lines = crate::studio_model::sum_inputs(&sum, &self.document.channels())
                 .unwrap_or_default();
-            for (index, (line, _)) in line_sum::LINES.iter().enumerate() {
-                let Some(input) = lines
-                    .iter()
-                    .find(|input| input.role_and_number().0 == *line)
+            for (index, (line, _)) in line_sum::inputs().enumerate() {
+                let Some(input) = lines.iter().find(|input| input.role_and_number().0 == line)
                 else {
                     continue;
                 };
@@ -395,9 +393,18 @@ impl Studio {
             Some(made) => format!("Made with {made}. It is made again when the tools run."),
             None => "Not made yet. It is made when the tools run.".to_string(),
         }));
-        block.children(Self::help(
-            "A Weighted sum adds Ha, OIII and SII together while they are still linear, and makes the input named Synthetic luminance. Use it as a luminance: it shows gas that shines through any of the filters, where hydrogen alone leaves oxygen dark. Each input is first brought to hydrogen's brightness, then added at its weight. Measured gives a clean input a large weight and a noisy input a small one. Set by hand lets you choose: the weights are shares, so 0.5 and 0.5 count the same as 1 and 1, and 0 leaves an input out. The sum is made from each input after its own steps, so it has no stars when their stars were removed. A change makes the sum again when the picture is prepared: the tools run automatically, or when you click Run tools if automatic runs are off.",
-        ))
+        let weights = "Set by hand lets you choose: the weights are shares, so 0.5 and 0.5 count the same as 1 and 1, and 0 leaves an input out. The sum is made from each input after its own steps, so remove the stars from every input or from none. A change makes the sum again when the picture is prepared: the tools run automatically, or when you click Run tools if automatic runs are off.";
+        let made = match line_sum::Kind::of(sum.role_and_number().0) {
+            Some(line_sum::Kind::Broadband) => format!(
+                "A Weighted sum adds your broadband stacks together while they are still linear, and makes the input named {}. Use it as the picture's luminance: the stacks show the same light, so the sum has less noise than any one of them. Each stack is first matched to the brightness and sky of {}, then added at its weight. Measured gives each stack the weight that leaves the least noise in the sum.",
+                self.document.input_label(&sum),
+                sum.made_from()
+                    .map(|level| self.document.input_label(level))
+                    .unwrap_or_default(),
+            ),
+            _ => "A Weighted sum adds Ha, OIII and SII together while they are still linear, and makes the input named Synthetic luminance. Use it as a luminance: it shows gas that shines through any of the filters, where hydrogen alone leaves oxygen dark. Each input is first brought to hydrogen's brightness, then added at its weight. Measured gives a clean input a large weight and a noisy input a small one.".to_string(),
+        };
+        block.children(Self::help(format!("{made} {weights}")))
     }
 
     /// The choices and switches of a step of `operation`, as

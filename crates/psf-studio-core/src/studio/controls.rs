@@ -537,6 +537,9 @@ pub enum Shown {
     BroadbandInput,
     /// The step is for this group of stacks: `rgb` or `lines`.
     StackGroup { group: String },
+    /// The step makes a sum named for a stack with one of these roles
+    /// (`ha`, `luminance`, `red`), or the step's sum is not known.
+    SumOf { any_of: Vec<String> },
 }
 
 /// One control: a setting a person sets without a canvas tool.
@@ -1137,18 +1140,34 @@ fn channel_stack_controls() -> Vec<Control> {
 }
 
 fn line_sum_controls() -> Vec<Control> {
-    use crate::line_sum::{LINES, MANUAL, MEASURED, WEIGHTS_KEY};
+    use crate::line_sum::{BROADBAND, LINES, MANUAL, MEASURED, WEIGHTS_KEY};
     let mut controls = vec![Control::choice(
         WEIGHTS_KEY,
         "Weights",
         &[(MEASURED, "Measured"), (MANUAL, "Set by hand")],
     )];
-    for (line, _) in LINES {
-        let mut weight = Control::slider(line, &super::input_label(line, None), 0.0, 1.0);
-        weight.shown_when = vec![Shown::ControlIs {
-            id: WEIGHTS_KEY.to_string(),
-            any_of: vec![MANUAL.to_string()],
-        }];
+    // A weight for each input a sum can add, shown for the sums that add
+    // it: the lines for a sum of lines, luminance for a super luminance,
+    // and red, green and blue for either sum of broadband stacks.
+    let lines = LINES.map(|(line, _)| (line, vec![super::LINE_SUM_LEVEL]));
+    let broadband = BROADBAND.map(|(stack, _)| {
+        let mut sums = vec![super::SUPER_LUMINANCE_LEVEL];
+        if stack != super::SUPER_LUMINANCE_LEVEL {
+            sums.push(super::COLOR_SUM_LEVEL);
+        }
+        (stack, sums)
+    });
+    for (input, sums) in lines.into_iter().chain(broadband) {
+        let mut weight = Control::slider(input, &super::input_label(input, None), 0.0, 1.0);
+        weight.shown_when = vec![
+            Shown::ControlIs {
+                id: WEIGHTS_KEY.to_string(),
+                any_of: vec![MANUAL.to_string()],
+            },
+            Shown::SumOf {
+                any_of: sums.into_iter().map(String::from).collect(),
+            },
+        ];
         controls.push(weight);
     }
     controls
@@ -1309,6 +1328,9 @@ pub struct ControlContext {
     /// The group of stacks a step is for, `rgb` or `lines`, when its band
     /// is one, a further set such as `rgb.2` among them.
     pub stack_group: Option<&'static str>,
+    /// For a step whose band is a sum of stacks, the role of the stack the
+    /// sum is named for: `ha`, `luminance` or `red`.
+    pub sum_level: Option<&'static str>,
 }
 
 impl Default for ControlContext {
@@ -1319,6 +1341,7 @@ impl Default for ControlContext {
             first_stretch: true,
             line_input: None,
             stack_group: None,
+            sum_level: None,
         }
     }
 }
@@ -1542,6 +1565,9 @@ fn holds(
         Shown::LineInput => context.line_input != Some(false),
         Shown::BroadbandInput => context.line_input != Some(true),
         Shown::StackGroup { group } => context.stack_group == Some(group.as_str()),
+        Shown::SumOf { any_of } => context
+            .sum_level
+            .is_none_or(|level| any_of.iter().any(|sum| sum == level)),
     })
 }
 
@@ -1958,6 +1984,37 @@ mod tests {
 
     /// Every operation a document's step can have has controls, or says
     /// why it has none.
+    /// A Weighted sum offers a weight for each input its sum adds once the
+    /// weights are set by hand: the lines for a sum of lines, luminance
+    /// and the colors for a super luminance, the colors for their own sum.
+    #[test]
+    fn a_weighted_sum_offers_the_weights_of_the_inputs_its_sum_adds() {
+        let shown = |sum: Option<&'static str>, settings: &Value| -> Vec<String> {
+            let context = ControlContext {
+                sum_level: sum,
+                ..ControlContext::default()
+            };
+            shown_controls(op::LINE_SUM, settings, &context)
+                .into_iter()
+                .map(|control| control.id)
+                .collect()
+        };
+        let measured = json!({ "weights": "measured" });
+        let manual = json!({ "weights": "manual" });
+        assert_eq!(shown(Some("luminance"), &measured), ["weights"]);
+        assert_eq!(shown(Some("ha"), &manual), ["weights", "ha", "oiii", "sii"]);
+        assert_eq!(
+            shown(Some("luminance"), &manual),
+            ["weights", "luminance", "red", "green", "blue"]
+        );
+        assert_eq!(
+            shown(Some("red"), &manual),
+            ["weights", "red", "green", "blue"]
+        );
+        // Without a sum to go by, every weight is listed.
+        assert_eq!(shown(None, &manual).len(), 8);
+    }
+
     #[test]
     fn every_operation_has_controls_or_a_reason_for_none() {
         for operation in STEP_OPERATIONS.map(|operation| operation.name) {

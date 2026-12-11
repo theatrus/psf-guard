@@ -183,6 +183,20 @@ impl Document {
                         .map(|(name, _)| name)
                         .find(|name| band.is_stack() && *name == group)
                 }),
+            sum_level: self
+                .step(step)
+                .and_then(|(_, step)| step.band.as_deref())
+                .filter(|band| band.is_sum())
+                .and_then(|band| {
+                    let (level, _) = band.role_and_number();
+                    [
+                        super::LINE_SUM_LEVEL,
+                        super::SUPER_LUMINANCE_LEVEL,
+                        super::COLOR_SUM_LEVEL,
+                    ]
+                    .into_iter()
+                    .find(|sum| *sum == level)
+                }),
         }
     }
 

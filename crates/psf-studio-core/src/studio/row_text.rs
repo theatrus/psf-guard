@@ -68,16 +68,16 @@ pub fn stack_words(document: &Document, channel: &str) -> String {
             document.input_label(input)
         )
     } else if channel.is_sum() {
-        match super::line_sum_lines(channel, &document.channels()) {
-            Some(lines) => format!(
+        match super::sum_inputs(channel, &document.channels()) {
+            Some(inputs) => format!(
                 "{} added together, before any step",
-                lines
+                inputs
                     .iter()
-                    .map(|line| document.input_label(line))
+                    .map(|input| document.input_label(input))
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
-            None => "the narrowband stacks added together, before any step".to_string(),
+            None => "its stacks added together, before any step".to_string(),
         }
     } else {
         "as stacked, before any step".to_string()

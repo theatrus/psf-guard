@@ -1236,7 +1236,7 @@ fn channel_keys(
         // A sum of lines is made from each of its lines as their steps
         // leave them.
         let every: Vec<String> = programs.keys().cloned().collect();
-        for line in crate::studio::line_sum_lines(channel, &every).unwrap_or_default() {
+        for line in crate::studio::sum_inputs(channel, &every).unwrap_or_default() {
             read.extend(reads(&line, None));
         }
         // Red and blue are levelled to the sky of green in their own set.
@@ -2531,10 +2531,11 @@ pub(crate) fn place_references<T>(
     Ok(())
 }
 
-/// The sums of lines the document's Weighted sum steps that are on ask for, as
+/// The sums the document's Weighted sum steps that are on ask for, as
 /// preparing a store makes them once the other Linear steps have run: one
-/// for each input a step names, with the lines of that input's set among
-/// `roles`. A step whose set lacks H-alpha or a second line makes none.
+/// for each input a step names, with the stacks of that input's set among
+/// `roles` ([`crate::studio::sum_inputs`]). A step whose set lacks the
+/// stack the sum is named for, or a second stack, makes none.
 pub fn line_sums(document: &Document, roles: &[StackColorRole]) -> Vec<crate::channels::LineSum> {
     let channels: Vec<String> = roles
         .iter()
@@ -2561,7 +2562,7 @@ pub fn line_sums(document: &Document, roles: &[StackColorRole]) -> Vec<crate::ch
         if sums.iter().any(|sum| sum.name == name) {
             continue;
         }
-        let Some(lines) = crate::studio::line_sum_lines(name, &channels) else {
+        let Some(lines) = crate::studio::sum_inputs(name, &channels) else {
             continue;
         };
         let Some(level) = name.made_from().and_then(role_of) else {
@@ -4236,6 +4237,139 @@ mod tests {
             after["channel_keys"]["ha@sum"]
         );
         assert_eq!(before["channel_keys"]["ha"], after["channel_keys"]["ha"]);
+    }
+
+    /// A picture with a Weighted sum step for its luminance is prepared
+    /// with the super luminance as an input of its own: luminance, red,
+    /// green and blue, each fitted to luminance, so the sum is as bright
+    /// as luminance and has its sky. The record says how its noise
+    /// compares with luminance's.
+    #[test]
+    fn a_weighted_sum_step_makes_a_super_luminance_an_input() {
+        let folder = tempfile::tempdir().unwrap();
+        // Each color has a third of luminance's light, stars and nebula
+        // alike, over the same sky.
+        let files: Vec<PathBuf> = [("L", 1.0_f32), ("R", 3.0), ("G", 3.0), ("B", 3.0)]
+            .iter()
+            .map(|(filter, fainter)| {
+                write_line_field(
+                    folder.path(),
+                    &format!("Field_{filter}.xisf"),
+                    filter,
+                    (0.25 / fainter, 0.0),
+                    0.2 / fainter,
+                    (None, None),
+                )
+            })
+            .collect();
+        let stacks: Vec<PrepareStack> = files
+            .iter()
+            .map(|path| {
+                StackFile::new(channel_of_file(path).unwrap(), path)
+                    .unwrap()
+                    .stack()
+            })
+            .collect();
+        let mut document = crate::studio::document_from_color_setup(
+            "Field",
+            &serde_json::json!({}),
+            &["luminance", "red", "green", "blue"],
+        )
+        .unwrap();
+        assert_eq!(
+            document.add_sum("luminance@sum").as_deref(),
+            Some("luminance@sum")
+        );
+        let prepare = |document: &Document, output: &Path| -> Vec<String> {
+            let lines = Mutex::new(Vec::new());
+            prepare_store(Prepare {
+                stacks: &stacks,
+                document,
+                tools: None::<&NoTools>,
+                folder: &output.with_extension("sources"),
+                output,
+                calibrate: &|_| Calibration::NotAsked,
+                report: &|line| lines.lock().unwrap().push(line.to_string()),
+                progress: &|_, _, _| {},
+                stopped: &|| false,
+            })
+            .unwrap();
+            lines.into_inner().unwrap()
+        };
+        let read = |path: &Path, name: &str| -> Vec<f32> {
+            let store = TileStore::open(path).unwrap();
+            let names = store.channel_names();
+            let at = names
+                .iter()
+                .position(|other| other == name)
+                .unwrap_or_else(|| panic!("no {name} in {names:?}"));
+            let whole = crate::image_steps::Region {
+                x: 0,
+                y: 0,
+                width: 512,
+                height: 384,
+            };
+            store.level(0).unwrap().read_planes(whole, &[at]).unwrap()
+        };
+        let measured = folder.path().join("measured.pgtiles");
+        let lines = prepare(&document, &measured);
+        let said = lines
+            .iter()
+            .find(|line| line.contains("Super luminance:"))
+            .unwrap_or_else(|| panic!("no line about the sum in {lines:#?}"));
+        assert!(said.contains("weights measured"), "{said}");
+        assert!(said.contains("its noise is 0."), "{said}");
+        let (sum, luminance) = (
+            read(&measured, "luminance@sum"),
+            read(&measured, "luminance"),
+        );
+        // The glow's center and the sky in a corner.
+        let (center, corner) = (192 * 512 + 256, 4 * 512 + 4);
+        assert!(
+            (sum[center] / luminance[center] - 1.0).abs() < 0.03,
+            "{} against {}",
+            sum[center],
+            luminance[center]
+        );
+        assert!(
+            (sum[corner] - luminance[corner]).abs() < 0.002,
+            "{} against {}",
+            sum[corner],
+            luminance[corner]
+        );
+        assert!(read_line_sums(&measured)["luminance@sum"].contains("weights measured"));
+
+        // Red alone by hand: the sum is red fitted to luminance, which is
+        // as bright as luminance.
+        let step = document
+            .stage(StageKind::Linear)
+            .steps
+            .iter()
+            .find(|step| step.kind.name() == op::LINE_SUM)
+            .unwrap()
+            .id;
+        document.set_step_settings(
+            step,
+            serde_json::json!({
+                "weights": "manual", "luminance": 0.0, "red": 1.0, "green": 0.0, "blue": 0.0
+            }),
+        );
+        let manual = folder.path().join("manual.pgtiles");
+        let lines = prepare(&document, &manual);
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("weights set by hand")),
+            "{lines:#?}"
+        );
+        let (alone, red) = (read(&manual, "luminance@sum"), read(&manual, "red"));
+        assert!(luminance[center] > 2.5 * red[center]);
+        assert!(
+            (alone[center] / luminance[center] - 1.0).abs() < 0.03,
+            "{} against {}",
+            alone[center],
+            luminance[center]
+        );
     }
 
     /// Stacks with a saturation level and no clipping map, as files from

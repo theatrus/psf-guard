@@ -19,6 +19,20 @@
 //! less than half of a block does not move it, so a field full of stars
 //! measures as its sky and its extended light, not as its stars. PSF
 //! Guard's own for now: Seiza has none.
+//!
+//! # A sum of luminance, red, green and blue
+//!
+//! The same step adds a picture's broadband stacks: luminance, red, green
+//! and blue as a super luminance, or red, green and blue alone as a
+//! synthetic luminance for a picture with no luminance stack. The stacks
+//! show the same light, so the sum has less noise than any one of them.
+//!
+//! These stacks are brought together another way than the lines. Each is
+//! fitted to the stack the sum is named for ([`crate::linear_fit`]), so
+//! every structure in it, its stars included, is as bright as in that
+//! stack and its sky is at that stack's level. The measured weights are
+//! then one over each fitted stack's noise squared, which gives the sum
+//! the least noise the stacks allow.
 
 use serde_json::Value;
 
@@ -38,6 +52,45 @@ pub const MANUAL: &str = "manual";
 /// sets the weights: hydrogen and oxygen alike, and sulfur, usually the
 /// noisiest, a little.
 pub const LINES: [(&str, f64); 3] = [("ha", 0.45), ("oiii", 0.45), ("sii", 0.1)];
+
+/// The broadband stacks a sum can hold, with the weight each starts at
+/// when a person sets the weights: luminance, usually the deepest, the
+/// most.
+pub const BROADBAND: [(&str, f64); 4] = [
+    ("luminance", 0.4),
+    ("red", 0.2),
+    ("green", 0.2),
+    ("blue", 0.2),
+];
+
+/// Every input a sum can hold, with the weight it starts at when a person
+/// sets the weights: the lines, then the broadband stacks.
+pub fn inputs() -> impl Iterator<Item = (&'static str, f64)> {
+    LINES.into_iter().chain(BROADBAND)
+}
+
+/// How a sum brings its inputs together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// Narrowband lines: each is brought to the brightness of the line the
+    /// sum is named for, and weighted by its signal over its noise.
+    Lines,
+    /// Luminance, red, green and blue: each is fitted to the stack the sum
+    /// is named for, and weighted by one over its noise squared.
+    Broadband,
+}
+
+impl Kind {
+    /// The kind of the sum named for the input with this role (`ha`,
+    /// `luminance`, `red`). `None` for a role no sum is named for.
+    pub fn of(level: &str) -> Option<Self> {
+        match level {
+            "ha" => Some(Kind::Lines),
+            "luminance" | "red" => Some(Kind::Broadband),
+            _ => None,
+        }
+    }
+}
 
 /// The side of the blocks of pixels the measurements read the medians of.
 const BLOCK: usize = 8;
@@ -118,12 +171,22 @@ pub fn measure(samples: &[f32], width: usize) -> Option<Measured> {
     }
     let sky = quantile(&mut levels, SKY_QUANTILE);
     let signal = quantile(&mut levels, SIGNAL_QUANTILE) - sky;
+    let noise = noise(samples, width)?;
+    (signal > 0.0 && signal.is_finite()).then_some(Measured { sky, signal, noise })
+}
 
-    // The noise, from the differences between neighbors in a row: the sky
-    // and the extended light are nearly the same in two neighbors, so
-    // their difference is noise, with twice one pixel's variance. The
-    // median of the differences' sizes passes over the few that cross a
-    // star's edge.
+/// The noise of one pixel of `samples`, an image `width` pixels wide, as a
+/// standard deviation. `None` for an image with too few samples or with no
+/// noise to measure, such as a flat one.
+///
+/// It is read from the differences between neighbors in a row: the sky and
+/// the extended light are nearly the same in two neighbors, so their
+/// difference is noise, with twice one pixel's variance. The median of the
+/// differences' sizes passes over the few that cross a star's edge.
+pub fn noise(samples: &[f32], width: usize) -> Option<f32> {
+    if width == 0 || samples.is_empty() || !samples.len().is_multiple_of(width) {
+        return None;
+    }
     let pairs = samples.len().saturating_sub(1);
     let step = (pairs / NOISE_SAMPLES).max(1);
     let mut differences: Vec<f32> = (0..pairs)
@@ -139,11 +202,213 @@ pub fn measure(samples: &[f32], width: usize) -> Option<Measured> {
     // is 0.6745 of the difference's standard deviation, which is the
     // square root of 2 times one sample's.
     let noise = quantile(&mut differences, 0.5) / (0.6745 * std::f32::consts::SQRT_2);
-    (signal > 0.0 && noise > 0.0 && signal.is_finite() && noise.is_finite()).then_some(Measured {
-        sky,
-        signal,
-        noise,
+    (noise > 0.0 && noise.is_finite()).then_some(noise)
+}
+
+/// A broadband stack fitted to the stack its sum is named for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fitted {
+    /// What the stack's samples are multiplied by.
+    pub gain: f32,
+    /// What is then added, which brings the stack's sky to the other's.
+    pub offset: f32,
+    /// The noise of one pixel after the fit, as a standard deviation.
+    pub noise: f32,
+}
+
+/// The side of the tiles a gain reads the local sky of
+/// ([`bright_light_fit`]): wider than a star's light, and far narrower
+/// than a gradient of the sky.
+const SKY_TILE: usize = 64;
+
+/// How far above its tile's sky a pixel of the stack a sum is named for
+/// must be for its light to count toward a gain, in standard deviations
+/// of that stack's noise.
+const BRIGHT_SIGMAS: f32 = 20.0;
+
+/// The share of a stack's brightest light above which a pixel is left
+/// out of a gain. A saturated pixel has less light than the sky sent,
+/// and a stack of many frames is dimmed well below its brightest sample
+/// where only some frames were saturated.
+const UNSATURATED_SHARE: f64 = 0.25;
+
+/// The fewest pixels a gain is read from ([`bright_light_fit`]).
+const BRIGHT_PIXELS: usize = 2_000;
+
+/// Fits `stack` to `level`, two images `width` pixels wide of one field:
+/// the gain and offset that make `stack` as bright as `level` and put its
+/// sky at `level`'s, and the noise it then has. Pass `None` for `stack`
+/// to measure `level` itself, which needs no fit. `None` when the stack
+/// has no noise to measure, or does not grow brighter where `level` does.
+///
+/// The gain is read from the bright light the two stacks share
+/// ([`bright_light_fit`]). A field with too little bright light is fitted
+/// through its sky and faint light instead
+/// ([`crate::linear_fit::fit_images`]).
+pub fn fitted(stack: Option<&[f32]>, level: &[f32], width: usize) -> Option<Fitted> {
+    let Some(stack) = stack else {
+        return Some(Fitted {
+            gain: 1.0,
+            offset: 0.0,
+            noise: noise(level, width)?,
+        });
+    };
+    let (gain, offset) = bright_light_fit(stack, level, width).or_else(|| {
+        let fit = crate::linear_fit::fit_images(stack, level, width)?;
+        Some((fit.gain, fit.offset))
+    })?;
+    (gain > 0.0 && gain.is_finite() && offset.is_finite()).then_some(Fitted {
+        gain,
+        offset,
+        noise: gain * noise(stack, width)?,
     })
+}
+
+/// The gain and offset that bring `stack` to `level`, read from their
+/// bright light. The gain is the light above the local sky in `level`
+/// over the light above the local sky in `stack`, added up over the
+/// pixels where `level` is far above its noise and neither stack is near
+/// saturation. The local sky is the median of the [`SKY_TILE`] tile a
+/// pixel is in, so the sky's gradient is not counted as light. The offset
+/// brings the sky of `stack` to the sky of `level`.
+///
+/// Stars are most of a field's bright light, and a line through every
+/// pixel does not measure them: a line found by least squares leaves
+/// stars out as pixels far from it, and what remains in a field of stars
+/// and empty sky is the sky's gradient. A gain read from a gradient made
+/// the sum of one such field a quarter fainter than its luminance stack.
+///
+/// `None` when the images have no sky to read or fewer than
+/// [`BRIGHT_PIXELS`] such pixels, as stacks with their stars removed
+/// have.
+fn bright_light_fit(stack: &[f32], level: &[f32], width: usize) -> Option<(f32, f32)> {
+    let (stack_sky, level_sky) = crate::linear_fit::sky_levels(stack, level, width)?;
+    let least = BRIGHT_SIGMAS * noise(level, width)?;
+    // How far above its sky a stack's pixel may be and still count.
+    let most = |plane: &[f32], sky: f64| {
+        let brightest = plane
+            .iter()
+            .copied()
+            .filter(|sample| sample.is_finite())
+            .fold(f32::NEG_INFINITY, f32::max);
+        (sky + UNSATURATED_SHARE * (f64::from(brightest) - sky)) as f32
+    };
+    let (stack_most, level_most) = (most(stack, stack_sky), most(level, level_sky));
+    let height = level.len() / width;
+    let (mut of_level, mut of_stack, mut pixels) = (0.0_f64, 0.0_f64, 0_usize);
+    let mut tile: Vec<(f32, f32)> = Vec::with_capacity(SKY_TILE * SKY_TILE);
+    let mut samples: Vec<f32> = Vec::with_capacity(SKY_TILE * SKY_TILE);
+    for top in (0..height).step_by(SKY_TILE) {
+        for left in (0..width).step_by(SKY_TILE) {
+            tile.clear();
+            for y in top..(top + SKY_TILE).min(height) {
+                let row = y * width;
+                let across = row + left..row + (left + SKY_TILE).min(width);
+                tile.extend(
+                    stack[across.clone()]
+                        .iter()
+                        .zip(&level[across])
+                        .filter(|(stack, level)| stack.is_finite() && level.is_finite())
+                        .map(|(stack, level)| (*stack, *level)),
+                );
+            }
+            // A tile at the image's edge, or with few samples, has too
+            // few pixels for a sky.
+            if tile.len() < SKY_TILE * SKY_TILE / 2 {
+                continue;
+            }
+            let mut median = |of: fn(&(f32, f32)) -> f32| {
+                samples.clear();
+                samples.extend(tile.iter().map(of));
+                quantile(&mut samples, 0.5)
+            };
+            let (stack_local, level_local) = (median(|pair| pair.0), median(|pair| pair.1));
+            for (stack, level) in &tile {
+                if level - level_local > least && *level < level_most && *stack < stack_most {
+                    of_level += f64::from(level - level_local);
+                    of_stack += f64::from(stack - stack_local);
+                    pixels += 1;
+                }
+            }
+        }
+    }
+    if pixels < BRIGHT_PIXELS || of_stack <= 0.0 {
+        return None;
+    }
+    let gain = of_level / of_stack;
+    Some((gain as f32, (level_sky - gain * stack_sky) as f32))
+}
+
+/// Holds `sum` at or under the brightest sample of `level`, the stack the
+/// sum is named for. Where that stack is saturated and another is not,
+/// the other's light, brought to the stack's brightness, is above
+/// anything the stack holds; a step that reads the sum as it reads the
+/// stack takes the stack's brightest sample as white.
+pub fn hold_under_brightest(sum: &mut [f32], level: &[f32]) {
+    let brightest = level
+        .iter()
+        .copied()
+        .filter(|sample| sample.is_finite())
+        .fold(f32::NEG_INFINITY, f32::max);
+    if !brightest.is_finite() {
+        return;
+    }
+    for sample in sum {
+        if *sample > brightest {
+            *sample = brightest;
+        }
+    }
+}
+
+/// The weights measured for stacks fitted as `fitted`: one over each
+/// stack's noise squared, as shares of 1. A sum at these weights has the
+/// least noise the stacks allow.
+pub fn least_noise_weights(fitted: &[Fitted]) -> Vec<f32> {
+    let inverse: Vec<f64> = fitted
+        .iter()
+        .map(|stack| 1.0 / f64::from(stack.noise).powi(2))
+        .collect();
+    let all: f64 = inverse.iter().sum();
+    inverse.iter().map(|share| (share / all) as f32).collect()
+}
+
+/// The noise of one pixel of the sum of stacks fitted as `fitted`, each at
+/// its weight among `weights`, shares of 1.
+pub fn noise_of_sum(fitted: &[Fitted], weights: &[f32]) -> f32 {
+    fitted
+        .iter()
+        .zip(weights)
+        .map(|(stack, weight)| (f64::from(*weight) * f64::from(stack.noise)).powi(2))
+        .sum::<f64>()
+        .sqrt() as f32
+}
+
+/// The sum of `stacks`, images of one size, each fitted as `fitted` says
+/// and added at its weight among `weights`, shares of 1. A pixel with no
+/// sample in a stack that counts has none in the sum.
+pub fn sum_fitted(stacks: &[&[f32]], fitted: &[Fitted], weights: &[f32]) -> Vec<f32> {
+    // Each stack's gain with its weight in it, and what the offsets add.
+    let terms: Vec<(&[f32], f32)> = stacks
+        .iter()
+        .zip(fitted)
+        .zip(weights)
+        .filter(|(_, weight)| **weight > 0.0)
+        .map(|((stack, fitted), weight)| (*stack, weight * fitted.gain))
+        .collect();
+    let offset: f32 = fitted
+        .iter()
+        .zip(weights)
+        .map(|(fitted, weight)| weight * fitted.offset)
+        .sum();
+    (0..stacks.first().map_or(0, |stack| stack.len()))
+        .map(|at| {
+            offset
+                + terms
+                    .iter()
+                    .map(|(stack, gain)| gain * stack[at])
+                    .sum::<f32>()
+        })
+        .collect()
 }
 
 /// The weights measured for lines that measure as `measured`: each line's
@@ -160,19 +425,19 @@ pub fn is_manual(settings: &Value) -> bool {
     settings[WEIGHTS_KEY].as_str() == Some(MANUAL)
 }
 
-/// The weight a Weighted sum step with these `settings` gives the line
-/// `line` (`ha`, `oiii` or `sii`) when a person sets the weights: the
-/// step's own, or the one a new step starts with.
-pub fn manual_weight(settings: &Value, line: &str) -> f64 {
-    settings[line]
+/// The weight a Weighted sum step with these `settings` gives the input
+/// `input` (`ha`, `oiii`, `sii`, `luminance`, `red`, `green` or `blue`)
+/// when a person sets the weights: the step's own, or the one a new step
+/// starts with.
+pub fn manual_weight(settings: &Value, input: &str) -> f64 {
+    settings[input]
         .as_f64()
         .filter(|weight| weight.is_finite())
         .map(|weight| weight.max(0.0))
         .unwrap_or_else(|| {
-            LINES
-                .iter()
-                .find(|(name, _)| *name == line)
-                .map_or(0.0, |(_, weight)| *weight)
+            inputs()
+                .find(|(name, _)| *name == input)
+                .map_or(0.0, |(_, weight)| weight)
         })
 }
 
@@ -339,6 +604,141 @@ mod tests {
             .all(|(sum, ha)| (sum - ha).abs() < 1e-6));
         let both = sum(&[&ha, &oiii], &measured, &[0.5, 0.5], 0);
         assert!(both[10].is_nan() && both[11].is_finite());
+    }
+
+    /// Red is the same light as luminance at a third of the brightness,
+    /// over another sky. Fitted, it is as bright as luminance, and its
+    /// noise has grown by the same factor.
+    #[test]
+    fn a_broadband_stack_is_fitted_to_the_stack_its_sum_is_named_for() {
+        let luminance = line(0.02, 0.6, (128.0, 96.0), 0.002, 11);
+        let red = line(0.008, 0.2, (128.0, 96.0), 0.002, 12);
+        let own = fitted(None, &luminance, WIDTH).unwrap();
+        assert_eq!((own.gain, own.offset), (1.0, 0.0));
+        // The blob's slope adds a little to the differences the noise is
+        // read from.
+        assert!((own.noise - 0.002).abs() < 0.001, "{own:?}");
+        let fit = fitted(Some(&red), &luminance, WIDTH).unwrap();
+        assert!((fit.gain - 3.0).abs() < 0.1, "{fit:?}");
+        let before = noise(&red, WIDTH).unwrap();
+        assert!((fit.noise / before - fit.gain).abs() < 1e-3, "{fit:?}");
+        // The fitted sky is luminance's.
+        assert!(
+            (fit.gain * 0.008 + fit.offset - 0.02).abs() < 0.003,
+            "{fit:?}"
+        );
+        // An image that is flat has no noise, and nothing to fit.
+        assert_eq!(
+            fitted(Some(&vec![0.1; WIDTH * HEIGHT]), &luminance, WIDTH),
+            None
+        );
+    }
+
+    /// The sum of luminance and a noisier red has less noise than
+    /// luminance alone, the same light and the same sky.
+    #[test]
+    fn a_sum_of_broadband_stacks_has_less_noise_than_its_best_stack() {
+        let luminance = line(0.02, 0.6, (128.0, 96.0), 0.004, 13);
+        let red = line(0.008, 0.2, (128.0, 96.0), 0.002, 14);
+        let stacks = [
+            fitted(None, &luminance, WIDTH).unwrap(),
+            fitted(Some(&red), &luminance, WIDTH).unwrap(),
+        ];
+        let weights = least_noise_weights(&stacks);
+        assert!((weights.iter().sum::<f32>() - 1.0).abs() < 1e-6);
+        // Luminance has noise 0.004 and fitted red 0.006: the weights are
+        // as 9 to 4.
+        assert!((weights[0] / weights[1] - 2.25).abs() < 0.4, "{weights:?}");
+        let expected = noise_of_sum(&stacks, &weights);
+        assert!(expected < stacks[0].noise * 0.9, "{expected} {stacks:?}");
+        let summed = sum_fitted(&[&luminance, &red], &stacks, &weights);
+        let measured = noise(&summed, WIDTH).unwrap();
+        assert!(
+            (measured / expected - 1.0).abs() < 0.1,
+            "{measured} {expected}"
+        );
+        let at = |x: usize, y: usize| summed[y * WIDTH + x];
+        assert!((at(128, 96) - 0.62).abs() < 0.03, "{}", at(128, 96));
+        assert!((at(8, 8) - 0.02).abs() < 0.01, "{}", at(8, 8));
+        // A stack at no weight is left out, and a pixel a counted stack
+        // has no sample of has none in the sum.
+        let alone = sum_fitted(&[&luminance, &red], &stacks, &[1.0, 0.0]);
+        assert!(alone
+            .iter()
+            .zip(&luminance)
+            .all(|(sum, own)| (sum - own).abs() < 1e-6));
+        let mut holed = red.clone();
+        holed[10] = f32::NAN;
+        let both = sum_fitted(&[&luminance, &holed], &stacks, &weights);
+        assert!(both[10].is_nan() && both[11].is_finite());
+    }
+
+    /// A field of stars over a sky that slopes: the stack is matched to
+    /// the other by the stars' light. A line through every pixel leaves
+    /// stars out and reads the slope, which is not the same in two
+    /// filters.
+    #[test]
+    fn a_field_of_stars_is_matched_by_its_stars_and_not_by_its_sky() {
+        let (width, height) = (512_usize, 384_usize);
+        // Stars on a grid, each a few pixels wide; one of them saturates
+        // the brighter stack.
+        let star = |x: usize, y: usize| -> f32 {
+            let (dx, dy) = ((x % 32) as f32 - 16.0, (y % 32) as f32 - 16.0);
+            let peak = if (x / 32, y / 32) == (5, 5) { 4.0 } else { 0.3 };
+            peak * (-(dx * dx + dy * dy) / 6.0).exp()
+        };
+        let image = |light: f32, slope: f32, seed: u32| -> Vec<f32> {
+            let mut state = seed;
+            (0..width * height)
+                .map(|at| {
+                    let (x, y) = (at % width, at / width);
+                    state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    let noise = (state >> 8) as f32 / (1 << 24) as f32 - 0.5;
+                    let sky = 0.05 + slope * x as f32 / width as f32;
+                    (sky + light * star(x, y) + 0.002 * noise).min(1.0)
+                })
+                .collect()
+        };
+        // Luminance has four times red's star light, and a sky that
+        // slopes the other way.
+        let (luminance, red) = (image(1.0, 0.02, 7), image(0.25, -0.01, 11));
+        let fitted = fitted(Some(&red), &luminance, width).unwrap();
+        assert!((fitted.gain - 4.0).abs() < 0.2, "{fitted:?}");
+        let through_every_pixel = crate::linear_fit::fit_images(&red, &luminance, width);
+        assert!(
+            through_every_pixel.is_none_or(|fit| (fit.gain - 4.0).abs() > 1.0),
+            "{through_every_pixel:?}"
+        );
+
+        // Where luminance is saturated and red is not, red at luminance's
+        // brightness is above anything luminance holds. The sum is held
+        // at luminance's brightest sample.
+        let fits = [super::fitted(None, &luminance, width).unwrap(), fitted];
+        let mut sum = sum_fitted(&[&luminance, &red], &fits, &[0.5, 0.5]);
+        let core = (5 * 32 + 16) * width + 5 * 32 + 16;
+        assert_eq!(luminance[core], 1.0);
+        assert!(sum[core] > 1.5, "{}", sum[core]);
+        hold_under_brightest(&mut sum, &luminance);
+        assert_eq!(sum[core], 1.0);
+        // An unsaturated star is as bright in the sum as in luminance.
+        let other = (2 * 32 + 16) * width + 2 * 32 + 16;
+        assert!(
+            (sum[other] / luminance[other] - 1.0).abs() < 0.05,
+            "{} against {}",
+            sum[other],
+            luminance[other]
+        );
+    }
+
+    #[test]
+    fn a_sum_s_kind_follows_the_input_it_is_named_for() {
+        assert_eq!(Kind::of("ha"), Some(Kind::Lines));
+        assert_eq!(Kind::of("luminance"), Some(Kind::Broadband));
+        assert_eq!(Kind::of("red"), Some(Kind::Broadband));
+        assert_eq!(Kind::of("oiii"), None);
+        assert_eq!(manual_weight(&Value::Null, "luminance"), 0.4);
+        assert_eq!(manual_weight(&Value::Null, "blue"), 0.2);
+        assert_eq!(inputs().count(), 7);
     }
 
     #[test]

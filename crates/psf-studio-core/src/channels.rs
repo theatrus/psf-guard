@@ -123,19 +123,20 @@ pub struct RegisteredChannels {
     pub empty_edges: Vec<(String, crate::empty_edges::EmptyEdges)>,
 }
 
-/// One sum of a set's narrowband lines to make as an input of its own
-/// ([`crate::line_sum`]), after the Linear steps have run, from each line
-/// in its last linear state.
+/// One sum of a set's stacks to make as an input of its own
+/// ([`crate::line_sum`]), after the Linear steps have run, from each stack
+/// in its last linear state: the narrowband lines, or luminance, red,
+/// green and blue.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LineSum {
-    /// The input the sum is, such as `ha@sum`.
+    /// The input the sum is, such as `ha@sum` or `luminance@sum`.
     pub name: String,
-    /// The lines to add, by their stacks' roles.
+    /// The stacks to add, by their roles.
     pub lines: Vec<StackColorRole>,
-    /// The line whose level the others are brought to, and the sum has.
+    /// The stack whose level the others are brought to, and the sum has.
     pub level: StackColorRole,
-    /// A weight for each line, as a person set them. `None` measures them:
-    /// each line's signal over its noise.
+    /// A weight for each stack, as a person set them. `None` measures
+    /// them, as the sum's kind does ([`crate::line_sum::Kind`]).
     pub weights: Option<Vec<f64>>,
 }
 
@@ -2659,6 +2660,71 @@ impl RegisteredChannels {
                 .push((sum.name.clone(), format!("not made: {why}")));
             Ok(())
         };
+        let how = if sum.weights.is_some() {
+            "weights set by hand"
+        } else {
+            "weights measured"
+        };
+        // Luminance, red, green and blue are fitted to the stack the sum
+        // is named for, and weighted for the least noise.
+        let kind = {
+            use crate::studio::InputName;
+            crate::line_sum::Kind::of(names[level].role_and_number().0)
+        };
+        if kind == Some(crate::line_sum::Kind::Broadband) {
+            use crate::line_sum::{
+                fitted, hold_under_brightest, least_noise_weights, noise_of_sum, shares, sum_fitted,
+            };
+            let width = self.shape.width;
+            let mut fits = Vec::with_capacity(images.len());
+            for (at, (image, name)) in images.iter().zip(&names).enumerate() {
+                let stack = (at != level).then_some(image.data.as_slice());
+                match fitted(stack, &images[level].data, width) {
+                    Some(fit) => fits.push(fit),
+                    None => {
+                        return skip(format!(
+                            "{} cannot be matched to {}",
+                            crate::studio::input_label(name, None),
+                            crate::studio::input_label(&names[level], None)
+                        ));
+                    }
+                }
+            }
+            let weights = match &sum.weights {
+                Some(weights) => match shares(weights) {
+                    Some(weights) => weights,
+                    None => return skip("every weight is 0".to_string()),
+                },
+                None => least_noise_weights(&fits),
+            };
+            let stacks: Vec<&[f32]> = images.iter().map(|image| image.data.as_slice()).collect();
+            let mut samples = sum_fitted(&stacks, &fits, &weights);
+            hold_under_brightest(&mut samples, &images[level].data);
+            let words = names
+                .iter()
+                .zip(&weights)
+                .map(|(name, weight)| {
+                    format!("{} {weight:.2}", crate::studio::input_label(name, None))
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            // How the sum's noise compares with the stack it is named for.
+            let noise = noise_of_sum(&fits, &weights) / fits[level].noise;
+            let words = format!(
+                "{words}; its noise is {noise:.2} of {}'s",
+                crate::studio::input_label(&names[level], None)
+            );
+            set_plane(
+                &mut self.names,
+                &mut self.planes,
+                (self.shape.width, self.shape.height),
+                sum.name.clone(),
+                samples,
+            )?;
+            self.sums
+                .push((sum.name.clone(), format!("{words}; {how}")));
+            return Ok(());
+        }
         let mut measured = Vec::with_capacity(images.len());
         for (image, name) in images.iter().zip(&names) {
             match crate::line_sum::measure(&image.data, self.shape.width) {
@@ -2709,11 +2775,6 @@ impl RegisteredChannels {
             .map(|(_, words)| words)
             .collect::<Vec<_>>()
             .join(", ");
-        let how = if sum.weights.is_some() {
-            "weights set by hand"
-        } else {
-            "weights measured"
-        };
         set_plane(
             &mut self.names,
             &mut self.planes,

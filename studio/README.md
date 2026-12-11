@@ -974,6 +974,7 @@ in. Adjustment layers stay, and so do each input's steps. Some recipes
 also change steps or add a mask; the text under the cards lists those
 changes before you click **Use this recipe**. See
 [Start an LRGB picture with a Masked stretch](#start-an-lrgb-picture-with-a-masked-stretch),
+[Use a super luminance in an LRGB picture](#use-a-super-luminance-in-an-lrgb-picture),
 [Add sulfur in gold to a narrowband picture](#add-sulfur-in-gold-to-a-narrowband-picture)
 and
 [Fill a burnt-out center from narrowband](#fill-a-burnt-out-center-from-narrowband).
@@ -1139,6 +1140,106 @@ Choosing another recipe afterwards does not undo these changes: the four
 Stretch steps stay Masked and the Curves layer stays. To go back, use
 Undo, or choose another kind in each Stretch step and remove the Curves
 layer.
+
+## Use a super luminance in an LRGB picture
+
+Your red, green and blue stacks show the same light as your luminance
+stack. A super luminance adds all four together while they are still
+linear. The result has less noise than the luminance stack alone, and
+PSF Studio gives it to you as an input named **Super luminance**.
+
+Choose the **LRGB with a super luminance** recipe; see
+[Choose a recipe](#choose-a-recipe). The picture needs a luminance
+input and at least one of red, green and blue.
+
+The recipe makes the **Color** part and, above it, the **Super
+luminance** part, which shows the new input in white with the
+**luminance** blend. The recipe also adds three things to the **Inputs**
+section:
+
+- the **Super luminance** input;
+- a **Weighted sum** step under it, which sets how much each stack
+  counts;
+- a **Stretch** step under it, of the kind every input starts with.
+
+The Super luminance input is made when the tools run. Until then the
+part is empty and the toolbar lists the input. If automatic runs are
+off, click **Run tools**.
+
+Your luminance stack stays in the **Inputs** section. No layer shows it
+by itself any more: its light is in the sum.
+
+### Set each stack's weight
+
+Select the **Weighted sum** step under the Super luminance input.
+
+- **Weights** is **Measured** at first. PSF Studio matches red, green
+  and blue to the luminance stack's brightness and sky, measures each
+  stack's noise, and gives each stack the weight that leaves the least
+  noise in the sum. A deep luminance stack gets most of the weight.
+  The brightness is read from the stars and other bright light the
+  stacks share, so a star is as bright in the sum as in the luminance
+  stack.
+- Choose **Set by hand** to set a weight for each stack yourself. The
+  weights are shares: 0.5 and 0.5 count the same as 1 and 1. Set a
+  weight to 0 to leave that stack out.
+
+Under the controls, PSF Studio shows the weights the input was last
+made with, and how the sum's noise compares with the luminance
+stack's. A value of 0.80 means the sum has 0.8 times the noise.
+
+A change makes the Super luminance input again when the tools run.
+
+### What the super luminance is made from
+
+The sum adds each stack as its own Linear steps leave it. Sharpen the
+luminance stack and reduce its noise as before. Remove the stars from
+all four stacks or from none: a sum of stacks with stars and stacks
+without has faint stars.
+
+A super luminance is not the same image as the luminance stack with
+less noise. A clean color stack counts for more than a noisy one, so
+an object that shines mostly in the color of a clean stack is a little
+brighter than in the luminance stack, and an object in the color of a
+noisy stack is a little fainter. Stars keep their brightness. Compare
+the result with the **LRGB** recipe's, and set the weights by hand to
+change the balance.
+
+Where a bright star is saturated in the luminance stack, the sum is
+held at the luminance stack's brightest value, so the star's center
+stays white.
+
+Leave narrowband stacks out of a super luminance. They show different
+light, so they change how bright each part of the picture is. To add
+hydrogen to an LRGB picture, see the **LRGB with emission lines**
+recipe.
+
+A color stack with much softer stars than the luminance stack makes
+the sum's stars softer. Set that stack's weight to 0, or compare the
+**LRGB** recipe's result with this one at 100%.
+
+To add a super luminance to a picture you already have, click
+**Picture setup** and choose **Super luminance** in the **Add part**
+menu. You can also select the luminance, red, green or blue input in
+the **Inputs** section, click **Step** in the **Add** row and choose
+**Super luminance**. That adds the input with no layer; add it to a
+part yourself.
+
+Choosing a recipe that does not show the Super luminance input removes
+the input and its steps.
+
+### Make a luminance when you have no luminance stack
+
+A picture with red, green and blue and no luminance stack can use the
+sum of the three colors as its luminance. You can then sharpen the
+luminance and reduce its noise lightly, and reduce the noise of the
+color more.
+
+Choose the **RGB with a synthetic luminance** recipe. It adds an input
+named **Synthetic luminance from RGB**, with a **Weighted sum** step
+and a **Stretch** step, and a part of the same name above the **Color**
+part. The Weighted sum step works as it does for a super luminance,
+with red as the stack the others are matched to.
 
 ## Bring the inputs of a group to one level
 
@@ -1521,7 +1622,9 @@ part** menu.
 Hydrogen as luminance darkens gas that shines only in oxygen or sulfur.
 A synthetic luminance keeps that gas bright: PSF Studio adds Ha, OIII
 and SII together while they are still linear, and gives you the result
-as an input named **Synthetic luminance**.
+as an input named **Synthetic luminance**. For a picture with luminance,
+red, green and blue stacks, see
+[Use a super luminance in an LRGB picture](#use-a-super-luminance-in-an-lrgb-picture).
 
 Choose the **Narrowband with a synthetic luminance** recipe; see
 [Choose a recipe](#choose-a-recipe). The picture needs an Ha input and

@@ -106,14 +106,15 @@ pub use document::{
 pub use edit::{apply_edits, EditCommand, EDITOR_ONLY};
 pub use error::StudioError;
 pub use flow::{
-    adjustment_layer, calibration_settings, changes_input, color_setup_from_document,
-    document_from_color_setup, fit_reference, flow_operations, input_program,
-    input_step_drop_index, is_tool_step, keeps_empty_edges, line_sum_input, line_sum_lines,
+    adjustment_layer, broadband_sum_input, calibration_settings, changes_input,
+    color_setup_from_document, document_from_color_setup, fit_reference, flow_operations,
+    input_program, input_step_drop_index, is_tool_step, keeps_empty_edges, line_sum_input,
     move_input_step_beside, move_linear_step, new_tool_step_index, source_step, split_tool_chains,
     star_stretch_members, star_stretch_step, stars_channel, stars_follow_star_stretch, stars_layer,
-    step_channel, stretched_channel, tool_of, tool_operation, tool_step, usual_fit_reference,
-    EMPTY_EDGES_KEPT, EMPTY_EDGES_KEY, EMPTY_EDGES_LEFT_OUT, FIT_REFERENCE_KEY, LINE_SUM_LEVEL,
-    SHIFTED_PASS_KEY, STARS_SHOWN_KEY, TOOL_PROVIDERS,
+    step_channel, stretched_channel, sum_input, sum_inputs, tool_of, tool_operation, tool_step,
+    usual_fit_reference, COLOR_SUM_LEVEL, EMPTY_EDGES_KEPT, EMPTY_EDGES_KEY, EMPTY_EDGES_LEFT_OUT,
+    FIT_REFERENCE_KEY, LINE_SUM_LEVEL, SHIFTED_PASS_KEY, STARS_SHOWN_KEY, SUPER_LUMINANCE_LEVEL,
+    TOOL_PROVIDERS,
 };
 pub use input_name::{made_input, numbered, InputName, Made};
 pub(crate) use input_scope::InputScope;

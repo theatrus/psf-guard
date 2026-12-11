@@ -206,8 +206,8 @@ pub fn changes_input(step: &StepRecord, channel: &str) -> bool {
     if channel.is_line() {
         return false;
     }
-    // The sum of the lines is made after the Linear steps too, by its own
-    // step, and no tool runs on it.
+    // A sum is made after the Linear steps too, by its own step, and no
+    // tool runs on it.
     if channel.is_sum() || step.kind.name() == op::LINE_SUM {
         return step.kind.name() == op::LINE_SUM && step.band.as_deref() == Some(channel);
     }
@@ -404,8 +404,8 @@ fn program_entry(step: &StepRecord, last: bool, baked: bool) -> Value {
 /// - when continuum subtraction is on and the channel is a line it
 ///   subtracts, or the broadband under such a line: red under H-alpha and
 ///   SII, green and blue under OIII;
-/// - when the channel is a line that a Weighted sum step that is on adds into
-///   the sum of its set's lines.
+/// - when the channel is an input that a Weighted sum step that is on adds
+///   into a sum of its set.
 pub fn bakes_last_state(document: &Document, channel: &str) -> bool {
     use crate::color::{role_name, ContinuumMode, EmissionProcessing, StackStretchRequest};
     let channels = document.channels();
@@ -413,8 +413,8 @@ pub fn bakes_last_state(document: &Document, channel: &str) -> bool {
         step.enabled
             && step.kind.name() == op::LINE_SUM
             && step.band.as_deref().is_some_and(|sum| {
-                line_sum_lines(sum, &channels)
-                    .is_some_and(|lines| lines.iter().any(|line| line == channel))
+                sum_inputs(sum, &channels)
+                    .is_some_and(|inputs| inputs.iter().any(|input| input == channel))
             })
     });
     if summed {
@@ -806,32 +806,68 @@ pub fn keeps_empty_edges(document: &Document, channel: &str) -> bool {
 /// H-alpha.
 pub const LINE_SUM_LEVEL: &str = "ha";
 
+/// The stack a super luminance is named for and fitted to: luminance. The
+/// sum adds luminance, red, green and blue.
+pub const SUPER_LUMINANCE_LEVEL: &str = "luminance";
+
+/// The stack a sum of red, green and blue is named for and fitted to, in a
+/// picture with no luminance stack: red.
+pub const COLOR_SUM_LEVEL: &str = "red";
+
+/// The name of the sum named for the stack with the role `level`, of set
+/// `number` of a picture's stacks, counted from 1: `luminance@sum`,
+/// `luminance.2@sum`.
+pub fn sum_input(level: &str, number: u32) -> String {
+    super::made_input(&super::numbered(level, number), super::Made::Sum)
+}
+
 /// The name of the input that holds the sum of the narrowband lines of set
 /// `number` of a picture's stacks, counted from 1: `ha@sum`, `ha.2@sum`.
 pub fn line_sum_input(number: u32) -> String {
-    super::made_input(&super::numbered(LINE_SUM_LEVEL, number), super::Made::Sum)
+    sum_input(LINE_SUM_LEVEL, number)
 }
 
-/// The lines the sum `sum` (`ha@sum`) adds together, among `channels`:
-/// the narrowband stacks of its set that the picture has, in the order of
-/// their group. `None` for a name that is no sum, and when the picture
-/// lacks the line the sum is named for or has no second line, so there is
-/// nothing to add.
-pub fn line_sum_lines(sum: &str, channels: &[String]) -> Option<Vec<String>> {
+/// The sum of the broadband stacks of set `number` that `channels` can
+/// fill: the super luminance, `luminance@sum`, when the set has a
+/// luminance stack and a color stack, and otherwise the sum of red, green
+/// and blue, `red@sum`, when it has red and another color.
+pub fn broadband_sum_input(channels: &[String], number: u32) -> Option<String> {
+    [SUPER_LUMINANCE_LEVEL, COLOR_SUM_LEVEL]
+        .into_iter()
+        .map(|level| sum_input(level, number))
+        .find(|sum| sum_inputs(sum, channels).is_some())
+}
+
+/// The inputs the sum `sum` adds together, among `channels`, the stacks of
+/// its set that the picture has:
+///
+/// - `ha@sum`: the narrowband lines, in the order of their group;
+/// - `luminance@sum`: luminance, then red, green and blue;
+/// - `red@sum`: red, green and blue.
+///
+/// `None` for a name that is no sum, and when the picture lacks the stack
+/// the sum is named for or has no second stack to add to it.
+pub fn sum_inputs(sum: &str, channels: &[String]) -> Option<Vec<String>> {
     if !sum.is_sum() {
         return None;
     }
     let level = sum.made_from()?;
-    let (role, _) = level.role_and_number();
-    if role != LINE_SUM_LEVEL {
-        return None;
-    }
-    let (_, members) = super::input_group_of(level)?;
-    let lines: Vec<String> = members
+    let (role, number) = level.role_and_number();
+    let members: Vec<String> = match role {
+        LINE_SUM_LEVEL | COLOR_SUM_LEVEL => super::input_group_of(level)?.1,
+        SUPER_LUMINANCE_LEVEL => {
+            let color = super::numbered(COLOR_SUM_LEVEL, number);
+            std::iter::once(level.to_string())
+                .chain(super::input_group_of(&color)?.1)
+                .collect()
+        }
+        _ => return None,
+    };
+    let inputs: Vec<String> = members
         .into_iter()
         .filter(|member| channels.contains(member))
         .collect();
-    (lines.len() >= 2 && lines.iter().any(|line| line == level)).then_some(lines)
+    (inputs.len() >= 2 && inputs.iter().any(|input| input == level)).then_some(inputs)
 }
 
 /// The name of the channel that holds `channel` after its stretches, for a
@@ -1341,19 +1377,26 @@ impl Document {
 
     /// Gives the picture a sum of the narrowband lines of set `number` of
     /// its stacks, counted from 1, as an input of its own
-    /// ([`line_sum_input`]): a Weighted sum step that makes it when the
-    /// picture is prepared, and a Stretch step of its own, of the kind
-    /// every input starts with, so the sum's sky is as bright as the
-    /// colors' beneath it. Each is added
-    /// only when the picture lacks it, so a sum a person has set up stays
-    /// as it is. Returns the input's name, or `None` when the set lacks
-    /// H-alpha or a second line.
+    /// ([`line_sum_input`]), as [`Self::add_sum`] adds any sum. Returns the
+    /// input's name, or `None` when the set lacks H-alpha or a second line.
+    pub fn add_line_sum(&mut self, number: u32) -> Option<String> {
+        self.add_sum(&line_sum_input(number))
+    }
+
+    /// Gives the picture the sum `sum` ([`sum_inputs`]) as an input of its
+    /// own: a Weighted sum step that makes it when the picture is
+    /// prepared, and a Stretch step of its own, of the kind every input
+    /// starts with, so the sum's sky is as bright as the colors' beneath
+    /// it. Each is added only when the picture lacks it, so a sum a person
+    /// has set up stays as it is. Returns the input's name, or `None` when
+    /// the picture lacks the stack the sum is named for or a second stack
+    /// to add to it.
     ///
     /// The store has no samples for the input until the picture is
     /// prepared again; a layer that shows it draws nothing until then.
-    pub fn add_line_sum(&mut self, number: u32) -> Option<String> {
-        let sum = line_sum_input(number);
-        line_sum_lines(&sum, &self.channels())?;
+    pub fn add_sum(&mut self, sum: &str) -> Option<String> {
+        let sum = sum.to_string();
+        sum_inputs(&sum, &self.channels())?;
         let has =
             |document: &Self, stage: StageKind, name: &str| {
                 document.stage(stage).steps.iter().any(|step| {
@@ -1383,17 +1426,22 @@ impl Document {
         Some(sum)
     }
 
-    /// Takes the sum of the lines of set `number` out of the picture: its
-    /// Weighted sum step, its other steps, and the input. The layers that show
-    /// it stay for the caller to remove; with the input gone they draw
-    /// nothing. Returns whether the picture had the sum.
+    /// Takes the sum of the lines of set `number` out of the picture, as
+    /// [`Self::remove_sum`] takes any sum out.
     pub fn remove_line_sum(&mut self, number: u32) -> bool {
-        let sum = line_sum_input(number);
+        self.remove_sum(&line_sum_input(number))
+    }
+
+    /// Takes the sum `sum` out of the picture: its Weighted sum step, its
+    /// other steps, and the input. The layers that show it stay for the
+    /// caller to remove; with the input gone they draw nothing. Returns
+    /// whether the picture had the sum.
+    pub fn remove_sum(&mut self, sum: &str) -> bool {
         let steps: Vec<uuid::Uuid> = self
             .stages()
             .iter()
             .flat_map(|stage| stage.steps.iter())
-            .filter(|step| step.band.as_deref() == Some(sum.as_str()))
+            .filter(|step| step.band.as_deref() == Some(sum))
             .map(|step| step.id)
             .collect();
         for id in &steps {

@@ -194,6 +194,15 @@
   stack, so a mosaic keeps its ragged edge. **Auto** is still the crop for
   a clean rectangle with no empty edge. A picture with the **Trimmed**
   crop does not open in an earlier version of PSF Studio.
+- PSF Studio can make a super luminance for an LRGB picture. The new
+  recipe **LRGB with a super luminance** adds an input named **Super
+  luminance**: your luminance, red, green and blue stacks added
+  together, each matched to the luminance stack and weighted so the sum
+  has the least noise. The new part **Super luminance** shows it as the
+  picture's luminance. A picture with red, green and blue and no
+  luminance stack gets **RGB with a synthetic luminance**, which adds
+  the three colors together the same way. See
+  [Use a super luminance in an LRGB picture](../../studio/README.md#use-a-super-luminance-in-an-lrgb-picture).
 - PSF Studio can make a synthetic luminance for a narrowband picture.
   The new recipes **Narrowband with a synthetic luminance** and
   **Narrowband with a synthetic luminance and RGB stars** add an input
