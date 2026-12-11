@@ -1872,6 +1872,17 @@ mod tests {
                         hide_in_viewer: true,
                     },
                 )]),
+                filters: BTreeMap::from([(
+                    "5a1e0000-0000-5000-8000-000000000003".to_string(),
+                    crate::calibration::rig_filters::RigFilters {
+                        name: Some("C925 · ASI6200MM Pro".into()),
+                        sets: psf_studio_core::filter_sets::FilterSets {
+                            lrgb: Some("chroma".into()),
+                            // A set of a newer build is kept as it is.
+                            narrowband: Some("chroma_2nm".into()),
+                        },
+                    },
+                )]),
             }),
             ..Default::default()
         };

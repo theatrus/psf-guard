@@ -22,6 +22,7 @@ pub mod night;
 pub mod overscan;
 pub mod project_scope;
 mod quality;
+pub mod rig_filters;
 pub mod rules;
 pub mod settings;
 mod twins;
@@ -7345,6 +7346,11 @@ pub fn configure(settings: Option<&crate::calibration::settings::CalibrationSett
     overscan::configure(
         settings
             .map(|settings| settings.overscan.clone())
+            .unwrap_or_default(),
+    );
+    rig_filters::configure(
+        settings
+            .map(|settings| settings.filters.clone())
             .unwrap_or_default(),
     );
     configure_flat_star_masking(

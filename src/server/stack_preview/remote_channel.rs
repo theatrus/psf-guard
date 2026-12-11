@@ -764,6 +764,8 @@ pub(crate) mod testing {
         pub dispositions: Vec<String>,
         pub matched_stars: Vec<Option<usize>>,
         pub notes: Vec<String>,
+        /// The filters the stack's header records.
+        pub filters: psf_studio_core::filter_sets::FilterSets,
         pub checkpoint: bool,
         /// The running images a worker sent, by the frames each integrates.
         pub images: Vec<u32>,
@@ -877,6 +879,10 @@ pub(crate) mod testing {
             calibration: crate::calibration::CalibrationMode::Off,
             flat_star_masking: false,
             overscan: None,
+            filters: Some(psf_studio_core::filter_sets::FilterSets {
+                lrgb: Some("chroma".into()),
+                narrowband: None,
+            }),
             frames,
         })
     }
@@ -926,6 +932,7 @@ pub(crate) mod testing {
             calibration: crate::calibration::CalibrationMode::Off,
             flat_star_masking: false,
             overscan: None,
+            filters: None,
             frames: super::super::mosaic::synthetic_panels(directory),
         })
     }
@@ -958,6 +965,10 @@ pub(crate) mod testing {
                 .map(|decision| decision.matched_stars)
                 .collect(),
             notes: recorder.notes,
+            filters: psf_studio_core::filter_sets::FilterSets::of_stacks([(
+                psf_studio_core::color::StackColorRole::Luminance,
+                outputs.fits.as_path(),
+            )]),
             images: recorder.images,
             checkpoint: outputs.checkpoint_context.exists() && outputs.checkpoint_manifest.exists(),
         }

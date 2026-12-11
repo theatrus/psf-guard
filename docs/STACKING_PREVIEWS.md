@@ -1946,9 +1946,12 @@ the same settings.
 
 Choose **Download linear FITS** on the card or in the inspector to retrieve the
 full-resolution floating-point integration from the cache. The FITS is
-unstretched and contains the stack's WCS plus Seiza's accepted/rejected frame
-counters, making it suitable for inspection or as an input to a separate
-processing workflow.
+unstretched and contains the stack's WCS, Seiza's accepted/rejected frame
+counters, the reference frame's camera (`INSTRUME`) and the
+[filters set for its rig](CALIBRATION_LIBRARY.md#filters) (`LRGBFILT` and
+`NBFILT`), making it suitable for inspection or as an input to a separate
+processing workflow. A stack built before PSF Guard recorded the camera and
+the filters gains them when you rebuild it.
 
 Processing results have compact **Download … FITS** controls with a download
 icon. Each label identifies the processed image, starless image, stars, or

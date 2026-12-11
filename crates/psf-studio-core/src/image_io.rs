@@ -364,10 +364,14 @@ pub fn header_text<'a>(headers: &'a [(String, HeaderValue)], wanted: &str) -> Op
 /// it: `INSTRUME`, or another program's keyword for it. The pixels are not
 /// read. `None` when the header names none or cannot be read.
 pub fn camera_of(path: &Path) -> Option<String> {
-    let cards = seiza_image_io::read_header(path).ok()?.cards;
+    camera_in(&seiza_image_io::read_header(path).ok()?.cards)
+}
+
+/// The camera these header cards name: see [`camera_of`].
+pub fn camera_in(headers: &[(String, HeaderValue)]) -> Option<String> {
     ["INSTRUME", "CAMERA", "DETECTOR", "CCD_NAME", "CCDNAME"]
         .iter()
-        .find_map(|keyword| header_text(&cards, keyword))
+        .find_map(|keyword| header_text(headers, keyword))
         .map(|camera| camera.trim().to_string())
         .filter(|camera| !camera.is_empty())
 }

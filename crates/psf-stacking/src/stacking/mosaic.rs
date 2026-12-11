@@ -241,6 +241,7 @@ mod tests {
             calibration: crate::calibration::CalibrationMode::Off,
             flat_star_masking: false,
             overscan: None,
+            filters: None,
             frames,
         }
     }

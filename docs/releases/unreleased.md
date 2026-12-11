@@ -54,7 +54,14 @@
   compresses saturation near its edge, so saturated colors stay apart.
   See [Proof an export's colors](../../studio/README.md#proof-an-exports-colors).
 - Color calibration of stacks opened from files now finds the camera's
-  sensor from the stack's header. Choose only the LRGB filters.
+  sensor from the stack's header. Choose only the LRGB filters. Stacks
+  that PSF Guard and PSF Studio build from now on name the camera in their
+  header; to add it to an earlier stack, rebuild the stack.
+- Set a rig's filters under **Settings › Processing › Calibration › Rigs**,
+  and new PSF Studio pictures start their color calibration with them. Stacks
+  built from now on also record the filters in their header.
+- PSF Studio now calibrates H-alpha, OIII and SII in a picture without red,
+  green and blue when you choose its narrowband filters.
 - PSF Studio's button descriptions are a few words each.
 - PSF Studio and the PSF Guard server export Studio pictures faster: each
   pixel's color is converted to the file's color space on every core

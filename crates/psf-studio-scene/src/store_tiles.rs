@@ -1045,12 +1045,22 @@ impl Bands {
                     Some(why) => format!("{rgb}. {CAMERA_COLORS}: {why}"),
                     None => rgb,
                 };
-                match line_words(&record["lines"]) {
-                    Some(lines) => format!("{rgb}. {lines}"),
-                    None => rgb,
+                match (
+                    line_words(&record["lines"]),
+                    record["lines_skipped"].as_str(),
+                ) {
+                    (Some(lines), _) => format!("{rgb}. {lines}"),
+                    (None, Some(why)) => format!("{rgb}. Narrowband not calibrated: {why}"),
+                    (None, None) => rgb,
                 }
             }
-            Some("lines") => line_words(record).unwrap_or_default(),
+            Some("lines") => {
+                let lines = line_words(record).unwrap_or_default();
+                match record["rgb_skipped"].as_str() {
+                    Some(why) => format!("{lines}. RGB not calibrated: {why}"),
+                    None => lines,
+                }
+            }
             Some("skipped") => format!(
                 "Not calibrated: {}",
                 record["why"].as_str().unwrap_or("no reason given")
@@ -2294,6 +2304,41 @@ mod tests {
             bands.calibration,
             "Calibrated on 40 Gaia stars. Colors kept as the camera recorded them: \
              no LRGB filters are chosen; choose them under LRGB filters"
+        );
+    }
+
+    /// Where a picture's colors and its lines are both calibrated and one
+    /// of the two cannot be, the note says which and why.
+    #[test]
+    fn a_calibration_of_colors_and_lines_says_which_was_left_out() {
+        let note = |calibration: serde_json::Value| {
+            let folder = tempfile::tempdir().unwrap();
+            let store = folder.path().join("picture.pgtiles");
+            std::fs::write(
+                psf_studio_core::prepare::prepared_record_path(&store),
+                serde_json::json!({ "calibration": calibration }).to_string(),
+            )
+            .unwrap();
+            let mut bands = Bands::of_samples(vec![vec![1.0; 16]; 3]);
+            bands.names = ["red", "green", "blue"].map(str::to_string).to_vec();
+            bands.read_calibration(&store);
+            bands.calibration
+        };
+        let no_lines = note(serde_json::json!({
+            "status": "done", "gains": [1.2, 1.0, 0.9], "stars": 40,
+            "lines_skipped": "too few stars"
+        }));
+        assert_eq!(
+            no_lines,
+            "Calibrated on 40 Gaia stars. Narrowband not calibrated: too few stars"
+        );
+        let no_rgb = note(serde_json::json!({
+            "status": "lines", "gains": [["ha", 1.0], ["oiii", 1.3]], "stars": 12,
+            "rgb_skipped": "too few stars"
+        }));
+        assert!(
+            no_rgb.ends_with(". RGB not calibrated: too few stars"),
+            "{no_rgb}"
         );
     }
 

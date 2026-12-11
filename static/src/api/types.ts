@@ -2684,6 +2684,25 @@ export interface CalibrationSettings {
   rules?: CalibrationRuleValues;
   /** Every rig an open catalog records, and every rig with values of its own. */
   rigs?: CalibrationRigSettings[];
+  /** The filter sets a rig can have. Absent from older servers. */
+  filter_choices?: FilterChoices;
+}
+
+/** The sets of filters a person can choose from. */
+export interface FilterChoices {
+  lrgb: FilterChoice[];
+  narrowband: FilterChoice[];
+}
+
+export interface FilterChoice {
+  value: string;
+  label: string;
+}
+
+/** The filters a rig's images are taken through; a set not listed is not set. */
+export interface FilterSets {
+  lrgb?: string;
+  narrowband?: string;
 }
 
 /** What a light check does when it finds something. */
@@ -2749,6 +2768,8 @@ export interface CalibrationRigSettings {
   sensor?: RigSensor;
   /** Its overscan setting, when it has one. */
   overscan?: RigOverscan;
+  /** The filters its images are taken through, when they are set. */
+  filters?: FilterSets;
 }
 
 /** A rig's raw frame size, overscan included, and binning. */

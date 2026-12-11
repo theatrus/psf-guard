@@ -991,6 +991,7 @@ async fn a_worker_stacks_a_channel_to_the_same_pixels_as_this_server() {
         "{:?}",
         local.notes
     );
+    assert_eq!(local.filters.lrgb.as_deref(), Some("chroma"));
 
     for files in [
         FileAccess::default(),

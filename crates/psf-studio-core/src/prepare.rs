@@ -85,6 +85,10 @@ pub enum Calibration {
         /// The narrowband lines' calibration, when a person asked for it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         lines: Option<LineCalibration>,
+        /// Why the narrowband lines were not calibrated, when a person
+        /// asked for it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lines_skipped: Option<String>,
         /// The space red, green and blue are carried into after the gains,
         /// when the calibration went through the filters' and sensor's
         /// curves.
@@ -117,6 +121,9 @@ pub struct LineCalibration {
     pub gains: Vec<(StackColorRole, f32)>,
     /// The Gaia stars behind the weaker of the two fits.
     pub stars: usize,
+    /// Why the picture's red, green and blue were not calibrated with them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rgb_skipped: Option<String>,
 }
 
 fn is_zero(count: &usize) -> bool {
@@ -709,6 +716,7 @@ where
             stars,
             with_spectra,
             lines,
+            lines_skipped,
             into,
             camera_channels,
             ..
@@ -737,8 +745,16 @@ where
             if let Some(lines) = lines {
                 report(&line_words(lines));
             }
+            if let Some(why) = lines_skipped {
+                report(&format!("  Narrowband lines not calibrated: {why}"));
+            }
         }
-        Calibration::Lines(lines) => report(&line_words(lines)),
+        Calibration::Lines(lines) => {
+            report(&line_words(lines));
+            if let Some(why) = &lines.rgb_skipped {
+                report(&format!("  Red, green and blue not calibrated: {why}"));
+            }
+        }
     }
     // The stars stay linear: PSF Studio stretches them on the canvas, so
     // the star stretch's amount redraws without preparing again.
@@ -5244,6 +5260,7 @@ mod tests {
                 stars: 24,
                 with_spectra: 0,
                 lines: None,
+                lines_skipped: None,
                 into: None,
                 camera_channels: None,
             }
@@ -5319,6 +5336,7 @@ mod tests {
                 stars: 12,
                 with_spectra: 0,
                 lines: None,
+                lines_skipped: None,
                 into: None,
                 camera_channels: None,
             }

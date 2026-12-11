@@ -26,14 +26,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::calibration::overscan::{OverscanLevel, RigOverscan, SensorRegion};
+use crate::calibration::rig_filters::RigFilters;
 use crate::calibration::rules::{self, FieldSpec, RuleValues, SettingKey};
 use crate::calibration::{DarkChoice, ExternalMasterPolicy};
 use crate::db_registry::{CalibrationSettings, DbRegistry, RigCalibrationSettings};
 use crate::server::{
     api::ApiResponse,
+    extract::DbContext,
     handlers::{require_registry_path, update_registry, AppError},
     state::AppState,
 };
+use psf_studio_core::filter_sets::{filter_choices, FilterChoices, FilterSets};
 
 #[derive(Debug, Serialize)]
 pub struct CalibrationSettingsResponse {
@@ -68,6 +71,8 @@ pub struct CalibrationSettingsResponse {
     /// Every rig an open catalog records, and every rig with values of its
     /// own, by name.
     pub rigs: Vec<RigSettingsView>,
+    /// The filter sets a rig can have.
+    pub filter_choices: FilterChoices,
 }
 
 /// One rig, and the values it sets for itself.
@@ -96,6 +101,9 @@ pub struct RigSettingsView {
     /// Its overscan setting, when it has one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub overscan: Option<OverscanView>,
+    /// The filters its images are taken through, when a person set them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub filters: Option<FilterSets>,
 }
 
 /// A rig's raw frame size and binning.
@@ -152,6 +160,33 @@ pub struct UpdateRigOverscanRequest {
     pub level: OverscanLevel,
     #[serde(default)]
     pub hide_in_viewer: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateRigFiltersRequest {
+    /// The rig's name as the panel showed it.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// The LRGB filters; absent when they are not set.
+    #[serde(default)]
+    pub lrgb: Option<String>,
+    /// The narrowband filters; absent when they are not set.
+    #[serde(default)]
+    pub narrowband: Option<String>,
+}
+
+/// The rig an image was taken with, as its file's header records it, with
+/// what the rig's settings add that the file does not record.
+#[derive(Debug, Serialize)]
+pub struct ImageRig {
+    pub rig_uuid: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub telescope: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub camera: Option<String>,
+    /// The filters set for the rig; empty when none are.
+    pub filters: FilterSets,
 }
 
 #[derive(Debug, Deserialize)]
@@ -258,6 +293,7 @@ fn current_response(
         fields: rules::fields(),
         rules: values,
         rigs,
+        filter_choices: filter_choices(),
     }
 }
 
@@ -424,6 +460,7 @@ fn merge_rig_views(
                     camera: rig.camera.clone(),
                     sensor: rig_sensor(&rig),
                     overscan: None,
+                    filters: None,
                 });
             view.frames += rig.frames;
             if !view.database_ids.contains(&database_id) {
@@ -450,6 +487,7 @@ fn merge_rig_views(
                 camera: None,
                 sensor: None,
                 overscan: None,
+                filters: None,
             });
         view.rules = readable_values(&rig.rules);
     }
@@ -479,11 +517,36 @@ fn merge_rig_views(
                     binning_y: setting.binning_y,
                 }),
                 overscan: None,
+                filters: None,
             });
         view.overscan = Some(OverscanView::from(setting));
     }
+    for (uuid, filters) in settings
+        .map(|settings| &settings.filters)
+        .into_iter()
+        .flatten()
+    {
+        let view = views
+            .entry(uuid.clone())
+            .or_insert_with(|| RigSettingsView {
+                rig_uuid: uuid.clone(),
+                name: filters.name.clone().unwrap_or_else(|| "Unnamed rig".into()),
+                detail: None,
+                databases: Vec::new(),
+                database_ids: Vec::new(),
+                frames: 0,
+                rules: RuleValues::new(),
+                camera: None,
+                sensor: None,
+                overscan: None,
+                filters: None,
+            });
+        view.filters = Some(filters.sets.known()).filter(|sets| !sets.is_empty());
+    }
     let mut views: Vec<RigSettingsView> = views.into_values().collect();
-    let plain = |view: &RigSettingsView| view.rules.is_empty() && view.overscan.is_none();
+    let plain = |view: &RigSettingsView| {
+        view.rules.is_empty() && view.overscan.is_none() && view.filters.is_none()
+    };
     views.sort_by(|left, right| {
         plain(left)
             .cmp(&plain(right))
@@ -793,6 +856,91 @@ pub async fn update_rig_overscan(
     Ok(respond(&state, calibration).await)
 }
 
+/// The filters a request sets, each one this build offers. The message
+/// explains a set that it does not.
+fn requested_filters(request: &UpdateRigFiltersRequest) -> Result<FilterSets, AppError> {
+    let asked = FilterSets {
+        lrgb: request.lrgb.clone(),
+        narrowband: request.narrowband.clone(),
+    };
+    let known = asked.known();
+    for (what, asked, known) in [
+        ("LRGB", &asked.lrgb, &known.lrgb),
+        ("narrowband", &asked.narrowband, &known.narrowband),
+    ] {
+        if let (Some(asked), None) = (asked, known) {
+            return Err(AppError::BadRequest(format!(
+                "`{asked}` is not a set of {what} filters PSF Guard knows."
+            )));
+        }
+    }
+    Ok(known)
+}
+
+/// PUT /api/settings/calibration/rigs/{rig_uuid}/filters: the filters the
+/// rig's images are taken through. A request with neither set removes them.
+pub async fn update_rig_filters(
+    State(state): State<Arc<AppState>>,
+    Path(rig_uuid): Path<String>,
+    Json(request): Json<UpdateRigFiltersRequest>,
+) -> Result<Json<ApiResponse<CalibrationSettingsResponse>>, AppError> {
+    let key = rig_key(&rig_uuid)?;
+    let sets = requested_filters(&request)?;
+    let name = request
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(|name| name.chars().take(MAX_RIG_NAME).collect::<String>());
+    let calibration = save_and_apply(&state, |settings| {
+        if sets.is_empty() {
+            settings.filters.remove(&key);
+            return Ok(());
+        }
+        if !settings.filters.contains_key(&key) && settings.filters.len() >= MAX_RIGS {
+            return Err(AppError::BadRequest(format!(
+                "At most {MAX_RIGS} rigs can have filters."
+            )));
+        }
+        settings
+            .filters
+            .insert(key.clone(), RigFilters { name, sets });
+        Ok(())
+    })
+    .await?;
+    Ok(respond(&state, calibration).await)
+}
+
+/// GET /api/db/{db_id}/images/{image_id}/rig: the rig an image was taken
+/// with, and the filters set for it. PSF Studio asks for a stack's reference
+/// frame, so a stack built before its rig's filters were set has them too.
+pub async fn get_image_rig(
+    ctx: DbContext,
+    Path((_db_id, image_id)): Path<(String, i32)>,
+) -> Result<Json<ApiResponse<ImageRig>>, AppError> {
+    let (path, _) = crate::server::handlers::resolve_astrometry_input(&ctx.0, image_id).await?;
+    let rig = tokio::task::spawn_blocking(move || image_rig(&path))
+        .await
+        .map_err(|error| AppError::InternalError(format!("Reading the image failed: {error}")))??;
+    Ok(Json(ApiResponse::success(rig)))
+}
+
+/// The rig of the image file at `path`.
+fn image_rig(path: &std::path::Path) -> Result<ImageRig, AppError> {
+    let meta = psf_stacking::frame_headers::read_frame_meta(path);
+    if !meta.readable {
+        return Err(AppError::BadRequest(
+            "The image's header could not be read.".into(),
+        ));
+    }
+    Ok(ImageRig {
+        rig_uuid: rules::light_rig_uuid(&meta),
+        filters: crate::calibration::rig_filters::for_frame(&meta),
+        telescope: meta.telescope,
+        camera: meta.camera,
+    })
+}
+
 /// DELETE /api/settings/calibration/rigs/{rig_uuid}/overscan: calibrate the
 /// rig's frames whole again.
 pub async fn delete_rig_overscan(
@@ -1039,6 +1187,40 @@ mod tests {
             views[0].overscan.as_ref().unwrap().image,
             "[25:9600,1:6388]"
         );
+    }
+
+    #[test]
+    fn an_image_s_rig_has_the_filters_set_for_it() {
+        use crate::calibration::rig_filters;
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("light.fits");
+        psf_stacking::test_support::write_test_fits(&path, "LIGHT", 1);
+        let bare = image_rig(&path).unwrap();
+        assert!(bare.filters.is_empty());
+        assert_eq!(bare.camera.as_deref(), Some("Camera"));
+        let sets = FilterSets {
+            lrgb: Some("chroma".into()),
+            narrowband: None,
+        };
+        rig_filters::set_test_settings(Some(BTreeMap::from([(
+            bare.rig_uuid.clone(),
+            RigFilters {
+                name: None,
+                sets: sets.clone(),
+            },
+        )])));
+        let rig = image_rig(&path);
+        rig_filters::set_test_settings(None);
+        assert_eq!(
+            serde_json::to_value(rig.unwrap()).unwrap(),
+            serde_json::json!({
+                "rig_uuid": bare.rig_uuid,
+                "telescope": "Scope",
+                "camera": "Camera",
+                "filters": { "lrgb": "chroma" },
+            })
+        );
+        assert!(image_rig(&folder.path().join("missing.fits")).is_err());
     }
 
     #[test]

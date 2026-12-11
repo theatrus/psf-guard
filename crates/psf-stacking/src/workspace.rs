@@ -1740,6 +1740,7 @@ impl ChannelBuild<'_> {
             calibration: self.request.calibration,
             flat_star_masking: crate::calibration::flat_star_masking_enabled(),
             overscan: crate::calibration::overscan::geometry_for_path(&frames[0].path),
+            filters: crate::calibration::rig_filters::for_path(&frames[0].path),
             frames,
             comet: None,
         };
@@ -2516,6 +2517,10 @@ mod tests {
             .find(|(name, _)| name == "NAXIS3")
             .and_then(|(_, value)| value.as_i64());
         assert_eq!(planes, Some(3));
+        assert_eq!(
+            crate::image_io::camera_of(&stack.path).as_deref(),
+            Some("Camera")
+        );
     }
 
     /// Four targets that are the panels of one field are stacked onto one
@@ -2618,6 +2623,10 @@ mod tests {
             (stack.frames, stack.accepted, stack.built),
             (8, 8, true),
             "{stack:#?}"
+        );
+        assert_eq!(
+            crate::image_io::camera_of(&stack.path).as_deref(),
+            Some("Camera")
         );
         assert_eq!(stack.path, workspace.stacks().join("Field_Ha.fits"));
         let canvas = crate::image_io::open_linear_frame(&stack.path).unwrap();
@@ -2743,6 +2752,10 @@ mod tests {
             size(&stack.path),
             (Some(2 * SIZE.0 as i64), Some(2 * SIZE.1 as i64))
         );
+        assert_eq!(
+            crate::image_io::camera_of(&stack.path).as_deref(),
+            Some("Camera")
+        );
 
         // The same choices again: the stack is up to date and still lists
         // the light left out.
@@ -2860,6 +2873,11 @@ mod tests {
                 "{}",
                 channel.path.display()
             );
+            // The stack names the camera that took its lights.
+            assert_eq!(
+                crate::image_io::camera_of(&channel.path).as_deref(),
+                Some("Camera")
+            );
         }
         // The run reports the filters it stacks before it stacks them,
         // the work on each, and how each ended.
@@ -2956,6 +2974,11 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(5, true), (3, false)],
             "{third:#?}"
+        );
+        // A stack continued from its checkpoint still names the camera.
+        assert_eq!(
+            crate::image_io::camera_of(&ha.path).as_deref(),
+            Some("Camera")
         );
         assert!(
             !third.channels[0]

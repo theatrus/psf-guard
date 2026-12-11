@@ -1,6 +1,6 @@
 //! The calibration settings a person saves: the tunable checks for every rig
-//! and for each rig, and each camera's overscan geometry. PSF Guard keeps them
-//! in its database registry.
+//! and for each rig, each camera's overscan geometry and each rig's filters. PSF
+//! Guard keeps them in its database registry.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -41,6 +41,10 @@ pub struct CalibrationSettings {
     /// camera at that size and binning (see [`crate::calibration::overscan`]).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub overscan: BTreeMap<String, crate::calibration::overscan::RigOverscan>,
+    /// The filters each rig's images are taken through, by rig UUID (see
+    /// [`crate::calibration::rig_filters`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub filters: BTreeMap<String, crate::calibration::rig_filters::RigFilters>,
 }
 
 /// One rig's own calibration values.

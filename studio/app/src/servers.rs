@@ -908,6 +908,17 @@ impl Client {
         }
     }
 
+    /// The filters set for the rig that took a frame. An older server has
+    /// no such answer.
+    pub fn rig_filters(
+        &self,
+        database: &str,
+        image: i64,
+    ) -> Result<psf_studio_core::filter_sets::FilterSets, Failure> {
+        let rig: Value = self.get(&format!("/db/{}/images/{image}/rig", path_part(database)))?;
+        Ok(serde_json::from_value(rig["filters"].clone()).unwrap_or_default())
+    }
+
     /// The plate solve of a frame's pixels, which the server makes when it
     /// has none: a WCS from the file's header may describe other pixels.
     /// `None` when the server cannot solve the frame.
@@ -1579,6 +1590,20 @@ mod tests {
             }
         });
         address
+    }
+
+    #[test]
+    fn the_filters_of_a_frame_s_rig_are_read_from_the_server() {
+        let known: &'static [u8] =
+            br#"{"success":true,"data":{"rig_uuid":"u","camera":"Camera","filters":{"lrgb":"chroma"}}}"#;
+        let client = Client::new(&slow_server(known, 1, Duration::ZERO), None);
+        let filters = client.rig_filters("main", 7).unwrap();
+        assert_eq!(filters.lrgb.as_deref(), Some("chroma"));
+        assert_eq!(filters.narrowband, None);
+        // A server that answers something else has none.
+        let other: &'static [u8] = br#"{"success":true,"data":{}}"#;
+        let client = Client::new(&slow_server(other, 1, Duration::ZERO), None);
+        assert!(client.rig_filters("main", 7).unwrap().is_empty());
     }
 
     #[test]

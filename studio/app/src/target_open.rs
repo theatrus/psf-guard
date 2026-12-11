@@ -13,6 +13,7 @@
 use super::servers::{Client, Failure};
 use super::tools::{is_stopped, set_line, Run};
 use psf_studio_core::color::StackColorRole;
+use psf_studio_core::filter_sets::{is_line, FilterSets};
 use psf_studio_core::prepare::{
     clipped_file_name, listed_stack, picture_document, stack_file_name, write_atomically,
     PrepareStack, SOURCES_FILE,
@@ -771,10 +772,36 @@ pub(super) fn open_target(open: &TargetOpen, run: &Arc<Mutex<Run>>) -> Result<()
         ),
     );
 
-    prepare_here(&title, &stacks, comet_set, &folder, open, run)
+    // A new picture starts with the filters its rig has on the server. A
+    // saved picture keeps the filters it was saved with.
+    let filters = if open.document.is_file() {
+        FilterSets::default()
+    } else {
+        server_filters(&client, &open.database, &stacks)
+    };
+    prepare_here(&title, &stacks, comet_set, &filters, &folder, open, run)
         .map_err(|error| format!("{error:#}"))?;
     // Only now does the store hold these builds.
     keep_prepared_identities(&folder, &stacks)
+}
+
+/// The filters the server's rigs have for `stacks`: the LRGB filters of the
+/// first luminance, red, green or blue stack whose rig has them, and the
+/// narrowband filters of the first such line. Two rigs may take one picture.
+/// A server that does not say, such as an older one, leaves them to the
+/// stacks' headers.
+fn server_filters(client: &Client, database: &str, stacks: &[ListedStack]) -> FilterSets {
+    let first = |line: bool, set: fn(FilterSets) -> Option<String>| {
+        stacks
+            .iter()
+            .filter(|stack| is_line(stack.role) == line)
+            .filter_map(|stack| stack.reference_image)
+            .find_map(|image| client.rig_filters(database, image).ok().and_then(set))
+    };
+    FilterSets {
+        lrgb: first(false, |sets| sets.lrgb),
+        narrowband: first(true, |sets| sets.narrowband),
+    }
 }
 
 /// Prepares the store in this program: the stacks registered, the
@@ -785,6 +812,7 @@ fn prepare_here(
     title: &str,
     stacks: &[ListedStack],
     comet_set: Option<u32>,
+    filters: &FilterSets,
     folder: &Path,
     open: &TargetOpen,
     run: &Arc<Mutex<Run>>,
@@ -796,6 +824,15 @@ fn prepare_here(
         .iter()
         .map(|stack| listed_stack(folder, stack.role, &stack.job, stack.group, &stack.revision))
         .collect();
+    if saved.is_none() {
+        let recorded = prepare_stacks
+            .iter()
+            .map(|stack| (stack.role, stack.path.as_path()));
+        filters
+            .clone()
+            .or(FilterSets::of_stacks(recorded))
+            .start(&mut picture);
+    }
     // Color calibration needs a plate solve of the first stack. Where the
     // server gave none for its reference frame, Studio solves the stack
     // itself; a stack that cannot be solved leaves the colors as stacked.

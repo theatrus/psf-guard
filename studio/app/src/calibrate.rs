@@ -96,17 +96,19 @@ pub(super) fn solve_first_file(
         .layout
         .as_ref()
         .is_some_and(|layout| psf_studio_core::calibration::is_mosaic_source(&layout.source));
-    if let Some(mut kept) = read_solve::<KeptSolve>(folder, &first.identity)
+    if let Some(kept) = read_solve::<KeptSolve>(folder, &first.identity)
         && (kept.of_stack || !mosaic)
     {
-        // A solve made before Studio read the stack's camera gets it now,
-        // so an automatic sensor is found without another solve.
-        if kept.of_stack
-            && kept.camera.is_none()
+        // A solve that records no camera gets the stack's, so an automatic
+        // sensor is found without another solve.
+        if kept.camera.is_none()
             && let Some(camera) = psf_studio_core::image_io::camera_of(file)
         {
-            kept.camera = Some(camera);
-            write_solve(folder, &first.identity, &kept).map_err(|error| format!("{error:#}"))?;
+            // The server's solve records more than Studio reads.
+            let mut whole = read_solve::<serde_json::Value>(folder, &first.identity)
+                .ok_or("the kept plate solve could not be read")?;
+            whole["camera"] = camera.into();
+            write_solve(folder, &first.identity, &whole).map_err(|error| format!("{error:#}"))?;
         }
         return Ok(None);
     }
@@ -125,4 +127,56 @@ pub(super) fn solve_first_file(
     );
     write_solve(folder, &first.identity, &solved).map_err(|error| format!("{error:#}"))?;
     Ok(Some(said))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use psf_studio_core::calibration::{read_solve, write_solve, KeptSolve};
+    use psf_studio_core::color::StackColorRole::{Blue, Green, Red};
+
+    /// A server's solve from before it recorded the camera gets the one the
+    /// stack's header names, and keeps everything else the server wrote.
+    #[test]
+    fn a_kept_server_solve_gets_the_stack_s_camera() {
+        use seiza_fits::{write_f32_image, F32ImageData, HeaderValue, WriteHeaderCard};
+        let folder = tempfile::tempdir().unwrap();
+        let stack = folder.path().join("stack.fits");
+        let camera = HeaderValue::String("ZWO ASI2600MM Pro".into());
+        write_f32_image(
+            &stack,
+            2,
+            1,
+            F32ImageData::Mono(&[0.0, 1.0]),
+            &[WriteHeaderCard::new("INSTRUME", camera)],
+        )
+        .unwrap();
+        std::fs::write(
+            folder.path().join(psf_studio_core::prepare::SOURCES_FILE),
+            r#"[{"job_id":"job","group_index":0,"artifact_revision":"1"}]"#,
+        )
+        .unwrap();
+        let identity = psf_studio_core::calibration::FirstStack::read(folder.path())
+            .unwrap()
+            .identity;
+        let solve = serde_json::json!({
+            "wcs": {
+                "crval": [10.0, 20.0], "crpix": [1.0, 1.0],
+                "cd": [[-0.0003, 0.0], [0.0, 0.0003]],
+                "ctype": ["RA---TAN", "DEC--TAN"], "cunit": ["deg", "deg"],
+                "radesys": "ICRS", "equinox": 2000.0
+            },
+            "objects": ["M 42"]
+        });
+        write_solve(folder.path(), &identity, &solve).unwrap();
+        let picture = psf_studio_core::prepare::new_document("M 42", &[Red, Green, Blue]).unwrap();
+        let solved = solve_first_file(&picture, &stack, folder.path(), &|| {
+            panic!("the kept solve is read")
+        });
+        assert_eq!(solved, Ok(None));
+        let kept = read_solve::<KeptSolve>(folder.path(), &identity).unwrap();
+        assert_eq!(kept.camera.as_deref(), Some("ZWO ASI2600MM Pro"));
+        let whole = read_solve::<serde_json::Value>(folder.path(), &identity).unwrap();
+        assert_eq!(whole["objects"], solve["objects"]);
+    }
 }

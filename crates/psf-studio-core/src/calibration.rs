@@ -1495,6 +1495,7 @@ pub fn calibrate_colors(
             Some(LineCalibration {
                 gains: applied,
                 stars: *stars,
+                rgb_skipped: rgb.as_ref().and_then(|rgb| rgb.as_ref().err().cloned()),
             })
         }
         _ => None,
@@ -1516,6 +1517,7 @@ pub fn calibrate_colors(
                 stars,
                 with_spectra,
                 lines: line_calibration,
+                lines_skipped: lines.and_then(|(_, measured)| measured.err()),
                 into,
                 camera_channels,
             }

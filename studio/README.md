@@ -190,6 +190,10 @@ Open a picture in any of six ways:
   A picture you open again reads the stacks it was first opened from. To
   change that later, see
   [Update a picture's stacks from the server](#update-a-pictures-stacks-from-the-server).
+  A new picture's **Color calibration** step starts with the filters set
+  for its rig in PSF Guard; see
+  [Filters](../docs/CALIBRATION_LIBRARY.md#filters). A picture made from
+  stack files starts with the filters the files record.
 - In PSF Studio, click **Open**, then **Add stack files…**, and add one
   stack file per channel, FITS or XISF; see
   [Start a picture from stack files](#start-a-picture-from-stack-files).
