@@ -432,18 +432,20 @@ impl Studio {
             // document pixel `x`, `y`, as its eyedropper and a click do:
             // `setting` is a stretch setting's key, such as
             // `symmetry_point`, `starts_at` for a Multiscale HDR or an HDR
-            // to SDR step, or `range_low` or `range_high`.
+            // to SDR step, `protect_below` for a Multiscale HDR step on dark
+            // structure, or `range_low` or `range_high`.
             "pick" => {
                 let slider = match params["setting"].as_str() {
                     Some("range_low") => Some(super::SliderId::RangeLow),
                     Some("range_high") => Some(super::SliderId::RangeHigh),
-                    Some(crate::multiscale_step::STARTS_AT) => self
+                    Some(key) if crate::multiscale_step::BRIGHTNESSES.contains(&key) => self
                         .selected_step()
                         .and_then(|step| self.document.step(step))
                         .and_then(|(_, step)| {
-                            crate::multiscale_step::starts_at_index(step.kind.name())
+                            crate::multiscale_step::brightness(step.kind.name(), &settings_of(step))
                         })
-                        .map(super::SliderId::FinishParam),
+                        .filter(|(_, control)| control.key == key)
+                        .map(|(index, _)| super::SliderId::FinishParam(index)),
                     Some(key) => self
                         .selected_step()
                         .and_then(|step| self.document.step(step))
@@ -636,6 +638,13 @@ impl Studio {
                         })
                         .unwrap_or_else(|| self.export_format());
                     let path = super::export::with_format(PathBuf::from(path), format);
+                    // With `side`, a smaller copy that many pixels long.
+                    if let Some(side) = params.get("side") {
+                        self.export_side = side
+                            .as_u64()
+                            .filter(|side| *side > 0)
+                            .map(|side| side as usize);
+                    }
                     // With `row`, what the selected row's pane shows; the
                     // final picture otherwise.
                     let place = if params["row"].as_bool().unwrap_or(false) {
@@ -873,6 +882,19 @@ impl Studio {
                 self.refresh_canvas();
                 Ok(json!({ "selected": row }))
             }),
+            // Moves a Star removal step to run before the stretch, on the
+            // linear inputs, or after it, on the layers as they are drawn:
+            // the step's Removes stars choice. `runs` is `before_stretch` or
+            // `after_stretch`.
+            "set_star_removal_runs" => uuid_param(params, "step").and_then(|step| {
+                let runs: crate::studio_model::StarRemovalRuns =
+                    serde_json::from_value(params["runs"].clone()).map_err(|_| {
+                        "`runs` is `before_stretch` or `after_stretch`".to_string()
+                    })?;
+                self.set_star_removal_runs(step, runs)?;
+                self.refresh_canvas();
+                Ok(json!({ "selected": self.selected, "runs": runs }))
+            }),
             // Whether a group of layers that shows a whole group of stacks
             // is stretched after its linear inputs are combined (`after`),
             // or each input is stretched first: the group's Stretch choice.
@@ -889,6 +911,68 @@ impl Studio {
                 self.refresh_canvas();
                 Ok(json!({ "after": self.document.stretches_after_combining(layer) }))
             }),
+            // Sets whether the layer or group `layer` shows its input
+            // before the input's stretch, as its Input shown choice does.
+            "set_before_stretch" => uuid_param(params, "layer").and_then(|layer| {
+                let before = params["before"]
+                    .as_bool()
+                    .ok_or_else(|| "`before` (true or false) is needed".to_string())?;
+                if !self.document.set_before_stretch(layer, before) {
+                    return Err(
+                        "that layer has no Output stretch of its own that is on, so nothing would stretch it"
+                            .to_string(),
+                    );
+                }
+                self.refresh_canvas();
+                Ok(json!({ "second_stretches": self.control_second_stretches() }))
+            }),
+            // Starts Match at the edge for `layer`, as the layer's button
+            // does. It ends on its own: `state` lists it under
+            // `edge_match` and in `busy` while it runs, and its `status`
+            // then says what was set.
+            "match_edge" => uuid_param(params, "layer").and_then(|layer| {
+                self.start_edge_match(layer)?;
+                Ok(json!({ "started": true, "status": self.edge_match_line }))
+            }),
+            "stop_match_edge" => {
+                let running = self.edge_matching().is_some();
+                self.stop_edge_match();
+                Ok(json!({ "was_running": running }))
+            }
+            // Links the first stretches of `inputs`, so they are worked
+            // out from those inputs together and share their settings: the
+            // settings of the first input given.
+            "link_stretches" => {
+                let inputs: Vec<String> = params["inputs"]
+                    .as_array()
+                    .map(|inputs| {
+                        inputs
+                            .iter()
+                            .filter_map(|input| input.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if self.document.link_stretches(&inputs) {
+                    self.refresh_canvas();
+                    Ok(json!({ "stretch_links": self.document.stretch_links() }))
+                } else {
+                    Err(
+                        "`inputs` must be two or more different inputs, each with a Stretch step"
+                            .to_string(),
+                    )
+                }
+            }
+            // Takes `input` out of the group its first stretch is linked
+            // in.
+            "unlink_stretch" => {
+                let input = params["input"].as_str().unwrap_or_default();
+                if self.document.unlink_stretch(input) {
+                    self.refresh_canvas();
+                    Ok(json!({ "stretch_links": self.document.stretch_links() }))
+                } else {
+                    Err(format!("the stretch of `{input}` is not linked"))
+                }
+            }
             // A processing tool added as a step of an input or of a color
             // group, where a new tool goes.
             // The stack files of the open picture as Setup lists them,
@@ -1275,6 +1359,142 @@ impl Studio {
                 self.refresh_canvas();
                 Ok(json!({ "inputs": self.document.mask(mask).map(|mask| mask.inputs.clone()) }))
             }),
+            // The galaxies, nebulae and clusters of the object catalog on
+            // the open picture, placed by the plate solution it keeps.
+            "catalog_objects" => self.control_objects(),
+            // Adds a mask of the catalog's `objects`, by id or name, as
+            // From catalog does; with none, of the picture's main object.
+            // `layer` is put behind it when one is given, and `inverted`
+            // uses the mask's inverse. `size` is the share of the
+            // catalog's size covered, and `softness` how gradually the
+            // edge falls. Answers with the mask's id.
+            "add_object_mask" => {
+                let ids: Vec<String> =
+                    serde_json::from_value(params["objects"].clone()).unwrap_or_default();
+                self.control_object_mask(&ids).map(|mask| {
+                    if let Some(of) = self
+                        .document
+                        .mask_mut(mask)
+                        .and_then(|mask| mask.objects.as_mut())
+                    {
+                        let [least, most] = crate::studio_model::ObjectMask::SIZES;
+                        if let Some(size) = params["size"].as_f64() {
+                            of.size = (size as f32).clamp(least, most);
+                        }
+                        if let Some(softness) = params["softness"].as_f64() {
+                            of.softness = (softness as f32).clamp(0.0, 1.0);
+                        }
+                    }
+                    if let Ok(layer) = uuid_param(params, "layer") {
+                        let inverted = params["inverted"].as_bool().unwrap_or(false);
+                        self.document
+                            .set_layer_shared_mask(layer, Some((mask, inverted)));
+                    }
+                    self.refresh_canvas();
+                    json!({ "mask": mask })
+                })
+            }
+            // Adds a shared mask computed from `inputs`, as New mask does,
+            // and puts `layer` behind it when one is given; `inverted`
+            // puts the layer behind the mask's inverse. Answers with the
+            // mask's id.
+            "add_mask" => {
+                match serde_json::from_value::<Vec<String>>(params["inputs"].clone()) {
+                    Ok(inputs) if !inputs.is_empty() => {
+                        let channels = self.document.channels();
+                        match inputs.iter().find(|input| !channels.contains(input)) {
+                            Some(unknown) => Err(format!(
+                                "there is no input `{unknown}`; the inputs are {}",
+                                channels.join(", ")
+                            )),
+                            None => {
+                                let mask = self
+                                    .document
+                                    .add_mask(crate::studio_model::SharedMask::new(inputs));
+                                if let Ok(layer) = uuid_param(params, "layer") {
+                                    let inverted = params["inverted"].as_bool().unwrap_or(false);
+                                    self.document
+                                        .set_layer_shared_mask(layer, Some((mask, inverted)));
+                                }
+                                self.refresh_canvas();
+                                Ok(json!({ "mask": mask }))
+                            }
+                        }
+                    }
+                    _ => Err("`inputs` must list at least one input by name".to_string()),
+                }
+            }
+            // Sets a shared mask's adjustments: `mask`, its id, and any of
+            // `reach`, `grow` (pixels; below 0 shrinks) and `smoothing`
+            // (pixels). Answers with the three as they then are.
+            "set_mask" => uuid_param(params, "mask").and_then(|id| {
+                let mask = self
+                    .document
+                    .mask_mut(id)
+                    .ok_or("the picture has no such mask")?;
+                if let Some(reach) = params["reach"].as_f64() {
+                    mask.reach = (reach as f32).clamp(0.25, 4.0);
+                }
+                if let Some(grow) = params["grow"].as_f64() {
+                    let most = crate::studio_model::SharedMask::MOST_GROW;
+                    mask.grow = (grow as f32).clamp(-most, most);
+                }
+                if let Some(smoothing) = params["smoothing"].as_f64() {
+                    mask.smoothing = (smoothing as f32).clamp(0.0, 32.0);
+                }
+                let answer = json!({
+                    "reach": mask.reach,
+                    "grow": mask.grow,
+                    "smoothing": mask.smoothing,
+                });
+                self.refresh_canvas();
+                Ok(answer)
+            }),
+            // Makes a shared mask select a range of color, as Select a
+            // color does: `mask`, its id, and any of `hue` and `width`
+            // (degrees), `saturation` and `brightness` (the least and the
+            // greatest of each), `softness` (0 to 1) and `inputs` (the three inputs read as
+            // red, green and blue). What is not given stays as the mask
+            // has it, or as a new range starts. Answers with the range and
+            // the pixel math written from it.
+            "set_mask_color" => uuid_param(params, "mask").and_then(|id| {
+                let mut range = self
+                    .document
+                    .mask(id)
+                    .ok_or("the picture has no such mask")?
+                    .color_range()
+                    .cloned()
+                    .or_else(|| self.document.starting_color_range())
+                    .ok_or("the picture has fewer than two inputs, so no color to select")?;
+                if let Some(hue) = params["hue"].as_f64() {
+                    range.hue = hue as f32;
+                }
+                if let Some(width) = params["width"].as_f64() {
+                    range.width = width as f32;
+                }
+                if let Some(softness) = params["softness"].as_f64() {
+                    range.softness = softness as f32;
+                }
+                if !params["saturation"].is_null() {
+                    range.saturation = serde_json::from_value(params["saturation"].clone())
+                        .map_err(|error| format!("`saturation` is not two numbers: {error}"))?;
+                }
+                if !params["brightness"].is_null() {
+                    range.brightness = serde_json::from_value(params["brightness"].clone())
+                        .map_err(|error| format!("`brightness` is not two numbers: {error}"))?;
+                }
+                if !params["inputs"].is_null() {
+                    range.inputs = serde_json::from_value(params["inputs"].clone())
+                        .map_err(|error| format!("`inputs` is not three input names: {error}"))?;
+                }
+                self.document.set_mask_color(id, range)?;
+                self.refresh_canvas();
+                let mask = self.document.mask(id);
+                Ok(json!({
+                    "range": mask.and_then(|mask| mask.color_range()),
+                    "expression": mask.map(|mask| mask.pixel_math()),
+                }))
+            }),
             // Writes one channel of a Pixel math step: `step`, its id,
             // `channel` (red, green or blue) and `expression`.
             "set_pixel_math" => uuid_param(params, "step").and_then(|step| {
@@ -1305,18 +1525,92 @@ impl Studio {
             }
             "use_recipe" => {
                 let name = params["name"].as_str().unwrap_or_default();
-                match self.document.recipes_for(&self.inputs())
+                let inputs = self.inputs();
+                let listed = |changes: &[crate::studio_model::RecipeChange]| -> Vec<Value> {
+                    changes
+                        .iter()
+                        .map(|change| json!({ "text": change.text, "replaces": change.replaces }))
+                        .collect()
+                };
+                // A partial recipe changes the picture as it is; `preview`
+                // returns its changes and makes none. `ask` shows the
+                // question in the window, as a click on the recipe does,
+                // and leaves the answer to the person.
+                let preview = params["preview"].as_bool() == Some(true);
+                let ask = params["ask"].as_bool() == Some(true);
+                let partial = self
+                    .document
+                    .partial_recipes_for(&inputs)
                     .into_iter()
-                    .find(|recipe| recipe.name == name)
-                {
-                    Some(recipe) => {
+                    .find(|recipe| recipe.name == name);
+                let recipe = self
+                    .document
+                    .recipes_for(&inputs)
+                    .into_iter()
+                    .find(|recipe| recipe.name == name);
+                match (partial, recipe) {
+                    (Some(partial), _) if ask => {
+                        self.partial_asked = None;
+                        self.ask_partial_recipe(partial);
+                        let changes = self
+                            .partial_asked
+                            .as_ref()
+                            .map(|asked| listed(&asked.changes))
+                            .unwrap_or_default();
+                        Ok(json!({
+                            "recipe": partial.name,
+                            "partial": true,
+                            "asked": !changes.is_empty(),
+                            "changes": changes,
+                        }))
+                    }
+                    (None, Some(recipe)) if ask => {
+                        self.partial_asked = None;
+                        self.recipe_asked = Some(recipe.name);
+                        Ok(json!({
+                            "recipe": recipe.name,
+                            "partial": false,
+                            "asked": true,
+                            "question": super::parts::recipe_question(recipe),
+                        }))
+                    }
+                    (Some(partial), _) if preview => {
+                        let changes = self.document.partial_recipe_changes(partial, &inputs);
+                        Ok(json!({
+                            "recipe": partial.name,
+                            "partial": true,
+                            "preview": true,
+                            "changes": listed(&changes),
+                        }))
+                    }
+                    (Some(partial), _) => {
+                        let changes = self.choose_partial_recipe(partial);
+                        self.refresh_canvas();
+                        Ok(json!({
+                            "recipe": partial.name,
+                            "partial": true,
+                            "changes": listed(&changes),
+                            "status": self.run_status(),
+                        }))
+                    }
+                    (None, Some(recipe)) if preview => Ok(json!({
+                        "recipe": recipe.name,
+                        "partial": false,
+                        "preview": true,
+                        "question": super::parts::recipe_question(recipe),
+                    })),
+                    (None, Some(recipe)) => {
                         self.choose_recipe(recipe);
                         self.refresh_canvas();
                         Ok(json!({ "recipe": recipe.name, "status": self.run_status() }))
                     }
-                    None => Err(format!(
-                        "no recipe `{name}` fits these inputs; these do: {:?}",
-                        self.document.recipes_for(&self.inputs())
+                    (None, None) => Err(format!(
+                        "no recipe `{name}` fits this picture; these make the picture again: {:?}; these add to the picture as it is: {:?}",
+                        self.document.recipes_for(&inputs)
+                            .iter()
+                            .map(|recipe| recipe.name)
+                            .collect::<Vec<_>>(),
+                        self.document.partial_recipes_for(&inputs)
                             .iter()
                             .map(|recipe| recipe.name)
                             .collect::<Vec<_>>()
@@ -1945,15 +2239,35 @@ impl Studio {
                         }))
                     })
                     .collect();
+                // A stack's own step, whose setting says what happens to
+                // its empty edges (`set_step` changes it), and the share
+                // of the stack found empty when the store was prepared:
+                // null for none, and absent while it is not known.
+                let mut stack = json!({
+                    "row": Row::InputStack(channel.clone()),
+                    "name": self.document.input_stack_label(&channel),
+                });
+                if crate::studio_model::InputName::is_stack(channel.as_str())
+                    && let Some(step) = crate::studio_model::source_step(document, &channel)
+                {
+                    stack["step"] = json!(step.id);
+                    stack["empty_edges"] =
+                        if crate::studio_model::keeps_empty_edges(document, &channel) {
+                            crate::studio_model::EMPTY_EDGES_KEPT
+                        } else {
+                            crate::studio_model::EMPTY_EDGES_LEFT_OUT
+                        }
+                        .into();
+                    if let Some(found) = self.empty_edges_found(&channel) {
+                        stack["empty_edge_share"] = json!(found);
+                    }
+                }
                 json!({
                     // The input after its steps, as the layers receive it.
                     "row": Row::Input(channel.clone()),
                     // The input before any step: the bottom row of its
                     // group.
-                    "stack": {
-                        "row": Row::InputStack(channel.clone()),
-                        "name": self.document.input_stack_label(&channel),
-                    },
+                    "stack": stack,
                     "label": self.document.input_label(&channel),
                     "goes_to": self.goes_to(&channel),
                     "steps": steps,
@@ -2008,6 +2322,8 @@ impl Studio {
                 "clipped_black": histogram.black,
                 "clipped_white": histogram.white,
                 "above_sdr_white": histogram.above,
+                // A channel above 0.8, none above SDR white or clipped.
+                "bright": histogram.bright,
                 "gray": histogram.gray,
                 "smoothed": histogram.smoothed,
                 "median": histogram.median(),
@@ -2053,6 +2369,9 @@ impl Studio {
             "panes": panes,
             "tree": tree,
             "inputs": inputs,
+            // The groups of inputs whose first stretches are worked out
+            // together.
+            "stretch_links": document.stretch_links(),
             "layers": layers,
             // The layers that show a file: the file, the content the layer
             // shows, whether the canvas has it, and why not when it has not.
@@ -2081,6 +2400,11 @@ impl Studio {
                 .map(|mask| json!({
                     "row": Row::Mask(mask.id),
                     "name": mask.name,
+                    "pixel_math": mask.pixel_math(),
+                    "reach": mask.reach,
+                    "grow": mask.grow,
+                    "smoothing": mask.smoothing,
+                    "color": mask.color_range(),
                     "touch_ups": mask.touch_ups.len(),
                 }))
                 .collect::<Vec<Value>>(),
@@ -2090,6 +2414,13 @@ impl Studio {
                 "running": self.export.is_some(),
                 "status": self.export_line,
                 "format": self.export_format(),
+            },
+            // The layers that show their input before the input's
+            // stretch, and Match at the edge.
+            "second_stretches": self.control_second_stretches(),
+            "edge_match": {
+                "running": self.edge_matching(),
+                "status": self.edge_match_line,
             },
             "progress": self.run_progress().map(|(what, share, elapsed)| json!({
                 "what": what, "share": share, "seconds": elapsed.as_secs_f32(),
@@ -2198,6 +2529,24 @@ impl Studio {
 
     /// Merges `patch` into a layer, as the document stores it: opacity,
     /// visible, blend, color and the rest. The layer keeps its id.
+    /// Each layer that shows its input before the input's stretch: the
+    /// layer, its own Output stretch, that stretch's Background when it
+    /// is a Masked stretch, and whether the layer has a mask.
+    fn control_second_stretches(&self) -> Vec<Value> {
+        self.document
+            .second_stretches()
+            .into_iter()
+            .map(|second| {
+                json!({
+                    "layer": second.layer,
+                    "step": second.step,
+                    "background": second.background,
+                    "masked": second.masked,
+                })
+            })
+            .collect()
+    }
+
     fn control_set_layer(&mut self, params: &Value) -> Result<Value, String> {
         let id = uuid_param(params, "layer")?;
         let layer = self.document.layer_mut(id).ok_or("no layer has that id")?;

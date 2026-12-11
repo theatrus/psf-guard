@@ -5,8 +5,11 @@
 //!
 //! A step's settings are one number per control, keyed by the control's
 //! name in Seiza: `amount`, `starts_at`, `scale`, `detail`,
-//! `into_headroom`. HDR to SDR has no `amount` and no `into_headroom`.
+//! `into_headroom`, `protect_below`. HDR to SDR has `starts_at`, `scale`
+//! and `detail` alone. Multiscale HDR's `mode` is `hdr` for one that works
+//! on bright areas and `dark` for one that works on dark structure.
 
+use crate::studio_model::{MultiscaleOf, HDR_TO_SDR_KEYS};
 use seiza_compose::multiscale::{Multiscale, MultiscaleMode, CONTROLS};
 use seiza_compose::picture::FinishKind;
 
@@ -14,9 +17,9 @@ use seiza_compose::picture::FinishKind;
 pub const HDR: &str = crate::studio_model::step_operations::MULTISCALE_HDR;
 pub const TO_SDR: &str = crate::studio_model::step_operations::HDR_TO_SDR;
 
-/// The key of the setting that is a brightness of the picture, which the
-/// eyedropper sets.
-pub const STARTS_AT: &str = "starts_at";
+/// The keys of the settings that are a brightness of the picture, which
+/// the eyedropper sets. A step shows one of them.
+pub const BRIGHTNESSES: [&str; 2] = ["starts_at", "protect_below"];
 
 /// One control of a step: its key in the settings, its label, its range and
 /// the value a new step has.
@@ -84,9 +87,9 @@ fn defaults(operation: &str) -> Option<Multiscale> {
     }
 }
 
-/// The controls of a step, in the order the inspector shows them: Amount,
-/// Starts at, Scale, Detail and Into headroom for Multiscale HDR; Starts
-/// at, Scale and Detail for HDR to SDR. Empty for any other step.
+/// The controls of a step, in order: every slider of Multiscale HDR,
+/// whatever it works on ([`shown`] gives those it shows); Starts at, Scale
+/// and Detail for HDR to SDR. Empty for any other step.
 pub fn controls(operation: &str) -> Vec<Control> {
     let Some(step) = defaults(operation) else {
         return Vec::new();
@@ -97,13 +100,12 @@ pub fn controls(operation: &str) -> Vec<Control> {
         step.scale,
         step.detail,
         step.into_headroom,
+        step.protect_below,
     ];
     CONTROLS
         .iter()
         .zip(values)
-        .filter(|((key, ..), _)| {
-            step.mode == MultiscaleMode::Hdr || !matches!(*key, "amount" | "into_headroom")
-        })
+        .filter(|((key, ..), _)| step.mode == MultiscaleMode::Hdr || HDR_TO_SDR_KEYS.contains(key))
         .map(|((key, label, low, high), default)| Control {
             key,
             label,
@@ -114,11 +116,24 @@ pub fn controls(operation: &str) -> Vec<Control> {
         .collect()
 }
 
-/// The place of the step's Starts at control among [`controls`].
-pub fn starts_at_index(operation: &str) -> Option<usize> {
+/// The controls a step with `settings` shows, each with its place among
+/// [`controls`]: those it reads.
+pub fn shown(operation: &str, settings: &serde_json::Value) -> Vec<(usize, Control)> {
+    let of = MultiscaleOf::of(settings);
     controls(operation)
-        .iter()
-        .position(|control| control.key == STARTS_AT)
+        .into_iter()
+        .enumerate()
+        .filter(|(_, control)| operation == TO_SDR || of.reads(control.key))
+        .collect()
+}
+
+/// The control a step with `settings` shows that is a brightness of the
+/// picture, and its place among [`controls`]: Starts at, or on dark
+/// structure Protect below.
+pub fn brightness(operation: &str, settings: &serde_json::Value) -> Option<(usize, Control)> {
+    shown(operation, settings)
+        .into_iter()
+        .find(|(_, control)| BRIGHTNESSES.contains(&control.key))
 }
 
 /// The settings a new step starts with: every control at Seiza's value
@@ -139,8 +154,12 @@ pub fn from_settings(operation: &str, settings: &serde_json::Value) -> Option<Mu
             "starts_at" => step.starts_at = value,
             "scale" => step.scale = value,
             "detail" => step.detail = value,
+            "protect_below" => step.protect_below = value,
             _ => step.into_headroom = value,
         }
+    }
+    if operation == HDR && MultiscaleOf::of(settings) == MultiscaleOf::DarkStructure {
+        step.mode = MultiscaleMode::Dark;
     }
     Some(step)
 }
@@ -174,16 +193,25 @@ mod tests {
         };
         assert_eq!(
             keys(HDR),
-            ["amount", "starts_at", "scale", "detail", "into_headroom"]
+            [
+                "amount",
+                "starts_at",
+                "scale",
+                "detail",
+                "into_headroom",
+                "protect_below"
+            ]
         );
         assert_eq!(keys(TO_SDR), ["starts_at", "scale", "detail"]);
-        // A new step holds one number for each control, and nothing else:
-        // the value the control's slider shows for a step that leaves the
-        // control out, which is the value that step is drawn with.
+        // A new step holds one number for each control: the value the
+        // control's slider shows for a step that leaves the control out,
+        // which is the value that step is drawn with. Multiscale HDR also
+        // holds what it works on.
         for operation in [HDR, TO_SDR] {
             let settings = new_settings(operation);
             let written = settings.as_object().unwrap();
-            assert_eq!(written.len(), controls(operation).len());
+            let extra = usize::from(operation == HDR);
+            assert_eq!(written.len(), controls(operation).len() + extra);
             for control in controls(operation) {
                 assert_eq!(control.value(&settings), control.default);
                 assert_eq!(control.value(&json!({})), control.default);
@@ -196,8 +224,16 @@ mod tests {
                 );
             }
         }
-        assert_eq!(starts_at_index(HDR), Some(1));
-        assert_eq!(starts_at_index(TO_SDR), Some(0));
+        let picked = |operation: &str, settings: serde_json::Value| {
+            brightness(operation, &settings).map(|(index, control)| (index, control.label))
+        };
+        assert_eq!(picked(HDR, json!({})), Some((1, "Starts at")));
+        assert_eq!(
+            picked(HDR, json!({ "mode": "dark" })),
+            Some((5, "Protect below"))
+        );
+        assert_eq!(picked(TO_SDR, json!({})), Some((0, "Starts at")));
+        assert_eq!(picked("Curves", json!({})), None);
         assert!(controls("Curves").is_empty());
         assert_eq!(finish_kind("Curves", &json!({})), None);
         // Settings that are not an object are a new step's.
@@ -219,8 +255,27 @@ mod tests {
         assert_eq!(step.starts_at, seiza_compose::multiscale::MAX_START);
         assert_eq!(step.scale, seiza_compose::multiscale::MIN_SCALE);
         assert_eq!(step.detail, Multiscale::hdr().detail);
-        // HDR to SDR reads no amount: it always brings the range under white.
-        let step = from_settings(TO_SDR, &json!({ "amount": 0.1, "into_headroom": 1.0 })).unwrap();
+        // On dark structure the step is Seiza's dark one.
+        let step = from_settings(
+            HDR,
+            &json!({ "mode": "dark", "amount": 0.8, "protect_below": 0.2 }),
+        )
+        .unwrap();
+        assert_eq!(
+            step,
+            Multiscale {
+                amount: 0.8,
+                protect_below: 0.2,
+                ..Multiscale::dark()
+            }
+        );
+        // HDR to SDR reads no amount and no mode: it always brings the
+        // range under white.
+        let step = from_settings(
+            TO_SDR,
+            &json!({ "amount": 0.1, "into_headroom": 1.0, "mode": "dark" }),
+        )
+        .unwrap();
         assert_eq!(step, Multiscale::to_sdr());
     }
 

@@ -356,7 +356,7 @@ impl Document {
 
     /// The inputs a step with `band` reaches: the input, a group's inputs
     /// the picture has, or every input.
-    fn inputs_reached(&self, band: Option<&str>) -> Vec<String> {
+    pub(super) fn inputs_reached(&self, band: Option<&str>) -> Vec<String> {
         let channels = self.channels();
         match band {
             None => channels,

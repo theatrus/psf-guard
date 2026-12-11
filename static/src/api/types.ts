@@ -580,6 +580,9 @@ export type StudioPlace = string | Record<string, unknown>;
 export interface StudioControlValue {
   id: string;
   value: number | string | boolean | null;
+  /** For a choice that offers this row only some of its values: the
+   *  values offered. Left out when the row is offered all of them. */
+  choices?: string[];
 }
 
 /** The numbers of a mask by brightness, and what it limits. */
@@ -634,7 +637,26 @@ export interface StudioTreeRow {
 export interface StudioOffered {
   name: string;
   help?: string;
+  /** What choosing a recipe changes besides the layers, when it changes steps. */
+  changes?: string;
   chosen: boolean;
+}
+
+/** One change a partial recipe makes to a picture, as a sentence. */
+export interface StudioRecipeChange {
+  text: string;
+  /** Whether the change removes or replaces something the picture has. */
+  replaces: boolean;
+}
+
+/** A partial recipe: one thing added to the picture as it is, or some of
+ *  its steps changed. */
+export interface StudioOfferedPartial {
+  name: string;
+  help: string;
+  /** What choosing it changes in this picture, in order. Empty when the
+   *  picture already has what it adds. */
+  changes: StudioRecipeChange[];
 }
 
 /** Which document a tree is of. */
@@ -654,6 +676,7 @@ export interface StudioPictureTree {
   source: StudioPictureSource;
   rows: StudioTreeRow[];
   recipes: StudioOffered[];
+  partial_recipes: StudioOfferedPartial[];
   palettes: StudioOffered[];
   stacks_note?: string;
 }
@@ -1706,6 +1729,9 @@ export type StackStretchModel =
       /** The stretched level, 0 through 0.5, that is drawn as black. 0 keeps
        *  every level. The web UI has no control for it. */
       sky_floor?: number;
+      /** How far the background is read from the darkest areas instead of
+       *  the median, 0 through 1. A stretch saved without it runs at 0. */
+      faint_light?: number;
     }
   | {
       /** The layered stretch with a compression of bright cores. PSF Studio
@@ -1727,6 +1753,9 @@ export type StackStretchModel =
       /** The stretched level, 0 through 0.5, that is drawn as black. 0 keeps
        *  every level. */
       sky_floor: number;
+      /** How far the background is read from the darkest areas instead of
+       *  the median, 0 through 1. A stretch saved without it runs at 0. */
+      faint_light?: number;
       /** Stops above SDR white that PSF Studio's HDR picture reaches, 0
        *  through 4. The server does not read it. */
       headroom: number;

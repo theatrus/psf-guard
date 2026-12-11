@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   UNSAFE_DataRouterContext,
@@ -476,6 +476,11 @@ function StudioPictureEditor({ dbId, documentId, revision, projectId }: EditorPr
   const [conflictOpen, setConflictOpen] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [choosingRecipe, setChoosingRecipe] = useState(false);
+  // The recipe or partial recipe clicked in the dialog. The picture changes
+  // only on Use this recipe, or on Make these changes for a partial recipe.
+  const [askedRecipe, setAskedRecipe] = useState<string | null>(null);
+  const askedPartial = tree?.partial_recipes.find((offered) => offered.name === askedRecipe);
+  const recipeId = useId();
   // Set while the page itself moves to another revision, so the move is
   // not held as leaving with unsaved changes.
   const moving = useRef(false);
@@ -628,9 +633,12 @@ function StudioPictureEditor({ dbId, documentId, revision, projectId }: EditorPr
                   <button
                     type="button"
                     className="stack-preview-card-action"
-                    disabled={locked || tree.recipes.length === 0}
-                    onClick={() => setChoosingRecipe(true)}
-                    title="Replaces the layers that show inputs, and every group, with a recipe's layers."
+                    disabled={locked || (tree.recipes.length === 0 && tree.partial_recipes.length === 0)}
+                    onClick={() => {
+                      setAskedRecipe(null);
+                      setChoosingRecipe(true);
+                    }}
+                    title="Makes the picture again from a recipe, or adds one thing to the picture as it is."
                   >
                     Recipe
                   </button>
@@ -662,32 +670,116 @@ function StudioPictureEditor({ dbId, documentId, revision, projectId }: EditorPr
             title="Choose a recipe"
             onClose={() => setChoosingRecipe(false)}
             footer={(
-              <button type="button" className="cancel-button" onClick={() => setChoosingRecipe(false)}>
-                Cancel
-              </button>
+              <>
+                <button type="button" className="cancel-button" onClick={() => setChoosingRecipe(false)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="save-button"
+                  disabled={askedRecipe === null}
+                  onClick={() => {
+                    if (askedRecipe === null) return;
+                    setChoosingRecipe(false);
+                    edits.send({ command: 'choose_recipe', name: askedRecipe });
+                  }}
+                >
+                  {askedPartial ? 'Make these changes' : 'Use this recipe'}
+                </button>
+              </>
             )}
           >
-            <p>
-              A recipe replaces the layers that show inputs, and every group, with its layers. Adjustment layers
-              stay.
-            </p>
+            {tree.partial_recipes.length > 0 && tree.recipes.length > 0 && (
+              <h3 className="studio-picture-recipe-heading">Start again from a recipe</h3>
+            )}
+            {tree.recipes.length > 0 && <p>Click a recipe, then click Use this recipe.</p>}
             <div className="studio-picture-recipes">
-              {tree.recipes.map((offered) => (
+              {tree.recipes.map((offered, index) => (
                 <button
                   key={offered.name}
                   type="button"
-                  className="stack-preview-card-action"
-                  aria-pressed={offered.chosen}
-                  title={offered.help}
-                  onClick={() => {
-                    setChoosingRecipe(false);
-                    edits.send({ command: 'choose_recipe', name: offered.name });
-                  }}
+                  className="studio-picture-recipe"
+                  aria-pressed={askedRecipe === offered.name}
+                  aria-labelledby={`${recipeId}-name-${index}`}
+                  aria-describedby={offered.help ? `${recipeId}-help-${index}` : undefined}
+                  onClick={() => setAskedRecipe(offered.name)}
                 >
-                  {offered.name}
+                  <span id={`${recipeId}-name-${index}`} className="studio-picture-recipe-name">
+                    {offered.name}
+                  </span>
+                  {offered.help && (
+                    <span id={`${recipeId}-help-${index}`} className="studio-picture-recipe-help">
+                      {offered.help}
+                    </span>
+                  )}
+                  {offered.chosen && <span className="studio-picture-recipe-in-use">In use</span>}
                 </button>
               ))}
             </div>
+            {tree.partial_recipes.length > 0 && (
+              <>
+                <h3 className="studio-picture-recipe-heading">Add to this picture</h3>
+                <p>
+                  Each of these adds one thing to the picture, or changes some of its steps. The rest of
+                  the picture stays as it is. Click one to read what it changes.
+                </p>
+                <div className="studio-picture-recipes">
+                  {tree.partial_recipes.map((offered, index) => (
+                    <button
+                      key={offered.name}
+                      type="button"
+                      className="studio-picture-recipe"
+                      disabled={offered.changes.length === 0}
+                      aria-pressed={askedRecipe === offered.name}
+                      aria-labelledby={`${recipeId}-partial-name-${index}`}
+                      aria-describedby={`${recipeId}-partial-help-${index}`}
+                      onClick={() => setAskedRecipe(offered.name)}
+                    >
+                      <span id={`${recipeId}-partial-name-${index}`} className="studio-picture-recipe-name">
+                        {offered.name}
+                      </span>
+                      <span id={`${recipeId}-partial-help-${index}`} className="studio-picture-recipe-help">
+                        {offered.help}
+                      </span>
+                      {offered.changes.length === 0 && (
+                        <span className="studio-picture-recipe-in-use">In the picture</span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            {askedPartial && (
+              <div role="status" className="studio-picture-recipe-question">
+                <p>Add {askedPartial.name} to this picture? These are the changes:</p>
+                <ul className="studio-picture-recipe-changes">
+                  {askedPartial.changes.map((change) => (
+                    <li
+                      key={change.text}
+                      className={change.replaces ? 'studio-picture-recipe-replaces' : undefined}
+                    >
+                      {change.text}
+                    </li>
+                  ))}
+                </ul>
+                <p>
+                  {askedPartial.changes.some((change) => change.replaces)
+                    && 'The changes in bold remove or replace something in the picture. '}
+                  Everything else stays. Nothing is saved until you click Save.
+                </p>
+              </div>
+            )}
+            {askedRecipe !== null && !askedPartial && (
+              <p role="status" className="studio-picture-recipe-question">
+                Use the recipe {askedRecipe}? It replaces the layers that show your inputs, and every group.
+                Adjustment layers stay.
+                {(() => {
+                  const changes = tree.recipes.find((offered) => offered.name === askedRecipe)?.changes;
+                  return changes ? ` ${changes}` : '';
+                })()}
+                {' '}Nothing is saved until you click Save.
+              </p>
+            )}
           </Dialog>
 
           <Dialog

@@ -1,6 +1,59 @@
 //! Tests of how a scene is built from a document.
 
 #[test]
+fn the_layers_of_a_luminance_group_are_lit_and_hidden_ones_show_nothing() {
+    use super::{shown_and_lit, Layer, Mark};
+    use seiza_compose::picture::Blend;
+    let band = |band: usize, blend: Blend, opacity: f32| Layer {
+        mark: Mark::Layer,
+        clip: None,
+        computed: None,
+        band,
+        color: [1.0; 3],
+        opacity,
+        blend,
+        curve: 0.0,
+        blended: None,
+        mask: None,
+        adjustment: None,
+        own: false,
+        working: false,
+        range: None,
+    };
+    let mark = |mark: Mark, blend: Blend, opacity: f32| Layer {
+        mark,
+        ..band(0, blend, opacity)
+    };
+    let layers = [
+        // Three colors, one of them hidden.
+        band(1, Blend::Add, 1.0),
+        band(2, Blend::Add, 1.0),
+        band(3, Blend::Add, 0.0),
+        // A group that gives its luminance, of two layers.
+        mark(Mark::GroupBegin, Blend::Normal, 1.0),
+        band(4, Blend::Add, 1.0),
+        Layer {
+            blended: Some((6, 0.5)),
+            ..band(5, Blend::Normal, 1.0)
+        },
+        mark(Mark::GroupEnd, Blend::Luminance, 1.0),
+        // A hidden group, a layer that gives its own luminance, and one
+        // adjustment, which shows no channel.
+        mark(Mark::GroupBegin, Blend::Normal, 1.0),
+        band(7, Blend::Add, 1.0),
+        mark(Mark::GroupEnd, Blend::Screen, 0.0),
+        band(8, Blend::Luminance, 1.0),
+        Layer {
+            adjustment: Some((crate::canvas::Adjustment::Exposure, 1.0)),
+            ..band(9, Blend::Normal, 1.0)
+        },
+    ];
+    let (shown, lit) = shown_and_lit(&layers);
+    assert_eq!(shown, [1, 2, 4, 5, 6, 8]);
+    assert_eq!(lit, [4, 5, 6, 8]);
+}
+
+#[test]
 fn a_ghs_stretch_s_hdr_sliders_show_what_is_drawn_before_they_are_set() {
     use super::{ghs_hdr_value, new_stretch, GHS_HEADROOM_START, GHS_HEADROOM_STRENGTH};
     let mut model = new_stretch("ghs");
@@ -752,7 +805,7 @@ fn a_stars_layer_heals_its_stars_inside_its_group() {
 
 #[test]
 fn a_stretch_beneath_other_layers_is_resolved_from_what_is_beneath_it() {
-    use super::{beneath_other_layers, flow_document, new_stretch, scene, Bands};
+    use super::{flow_document, new_stretch, scene, stretches_sampled_beneath, Bands};
     use crate::canvas::Mark;
     use crate::studio_model::{Place, StepKind, StepRecord};
     use seiza_compose::picture::FinishKind;
@@ -775,14 +828,14 @@ fn a_stretch_beneath_other_layers_is_resolved_from_what_is_beneath_it() {
     let stretch_id = stretch.id;
     document.add_picture_step(stretch);
     // On top, it is resolved from samples of the picture.
-    assert!(beneath_other_layers(&document).is_empty());
+    assert!(stretches_sampled_beneath(&document).is_empty());
     // With a layer above it, from samples of what is beneath it.
     let top = document.layers()[0].clone();
     let mut above = top.clone();
     above.id = uuid::Uuid::new_v4();
     let count = document.layers().len();
     document.insert_layer(count, above).unwrap();
-    assert!(beneath_other_layers(&document).contains(&stretch_id));
+    assert!(stretches_sampled_beneath(&document).contains(&stretch_id));
     let mut bands = Bands::default();
     bands.names = inputs.to_vec();
     bands.tile_band = vec![0, 1];
@@ -1272,7 +1325,7 @@ fn a_new_stretch_step_is_layered_hdr_with_every_setting_written() {
     };
     assert_eq!(label("layered-hdr"), Some("Layered, HDR"));
     let sliders = super::stretch_settings("layered-hdr");
-    assert_eq!(sliders.len(), 8);
+    assert_eq!(sliders.len(), 9);
     for (key, label, low, high) in sliders {
         let value = model[*key].as_f64().unwrap_or(f64::NAN);
         assert!((*low..=*high).contains(&value), "{label}: {value}");

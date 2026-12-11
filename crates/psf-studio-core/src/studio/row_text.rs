@@ -67,6 +67,18 @@ pub fn stack_words(document: &Document, channel: &str) -> String {
             "{} with its continuum subtracted, before any step",
             document.input_label(input)
         )
+    } else if channel.is_sum() {
+        match super::sum_inputs(channel, &document.channels()) {
+            Some(inputs) => format!(
+                "{} added together, before any step",
+                inputs
+                    .iter()
+                    .map(|input| document.input_label(input))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            None => "its stacks added together, before any step".to_string(),
+        }
     } else {
         "as stacked, before any step".to_string()
     }
@@ -166,6 +178,9 @@ pub fn layer_words(document: &Document, layer: &LayerRecord) -> String {
     });
     if let Some(base) = clipped_to(document, layer.id) {
         words.push(format!("clipped to {}", base.name));
+    }
+    if document.second_stretch(layer.id).is_some() {
+        words.push("before the input's stretch".to_string());
     }
     words.extend(mask_words(document, &layer.mask));
     words.join(" · ")

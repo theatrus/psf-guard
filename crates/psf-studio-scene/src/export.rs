@@ -343,6 +343,9 @@ pub struct WriteFile {
     pub space: OutputSpace,
     /// How a color outside `space` is brought inside it.
     pub intent: Intent,
+    /// The long side of the file in pixels, for a copy smaller than the
+    /// picture ([`smaller`]). `None` writes the picture's own size.
+    pub long_side: Option<usize>,
 }
 
 impl Default for WriteFile {
@@ -355,8 +358,138 @@ impl Default for WriteFile {
             jpeg_sdr_only: false,
             space: OutputSpace::DisplayP3,
             intent: Intent::Relative,
+            long_side: None,
         }
     }
+}
+
+/// The sharpening a smaller copy gets. Making a picture smaller blurs it
+/// a little, as several of its pixels become one.
+const SMALLER_SHARPENING: seiza_compose::sharpen::UnsharpMask =
+    seiza_compose::sharpen::UnsharpMask {
+        amount: 0.4,
+        radius: 0.7,
+        threshold: 0.0,
+        masking: 0.0,
+    };
+
+/// `image` made smaller, so its long side is `long_side` pixels, and
+/// sharpened a little when it is in color. Each pixel is the mean of the
+/// picture's pixels it covers. `peak` is the brightest value the picture
+/// holds. `None` when the picture is no larger than that.
+pub fn smaller(
+    image: &seiza_compose::LinearImage,
+    peak: f32,
+    gray: bool,
+    long_side: usize,
+) -> Result<Option<seiza_compose::LinearImage>, String> {
+    let (width, height) = preview_size(image.width, image.height, long_side.max(1));
+    if (width, height) == (image.width, image.height) {
+        return Ok(None);
+    }
+    let channels = image.channels;
+    // Along the rows, then along the columns.
+    let mut narrow = vec![0.0_f32; width * image.height * channels];
+    narrow
+        .par_chunks_mut(width * channels)
+        .zip(image.data.par_chunks(image.width * channels))
+        .for_each(|(to, from)| {
+            for (x, pixel) in to.chunks_mut(channels).enumerate() {
+                for (at, share) in covered(x, width, image.width) {
+                    for (channel, sample) in pixel.iter_mut().enumerate() {
+                        *sample += share * from[at * channels + channel];
+                    }
+                }
+            }
+        });
+    let mut data = vec![0.0_f32; width * height * channels];
+    data.par_chunks_mut(width * channels)
+        .enumerate()
+        .for_each(|(y, to)| {
+            for (at, share) in covered(y, height, image.height) {
+                let row = &narrow[at * width * channels..(at + 1) * width * channels];
+                for (sample, from) in to.iter_mut().zip(row) {
+                    *sample += share * from;
+                }
+            }
+        });
+    let made = seiza_compose::LinearImage::new(width, height, channels, data)
+        .map_err(|error| error.to_string())?;
+    if gray || channels != 3 {
+        return Ok(Some(made));
+    }
+    sharpened(&made, peak).map(Some)
+}
+
+/// The pixels of a line of `from` that pixel `at` of a line of `to` fewer
+/// pixels covers, each with the share of the pixel it is.
+fn covered(at: usize, to: usize, from: usize) -> impl Iterator<Item = (usize, f32)> {
+    let scale = from as f64 / to as f64;
+    let (start, end) = (at as f64 * scale, (at + 1) as f64 * scale);
+    (start as usize..(end.ceil() as usize).min(from)).map(move |pixel| {
+        let inside = end.min((pixel + 1) as f64) - start.max(pixel as f64);
+        (pixel, (inside.max(0.0) / scale) as f32)
+    })
+}
+
+/// `image`, red, green and blue in the working space, with
+/// [`SMALLER_SHARPENING`]: Seiza draws the step.
+fn sharpened(
+    image: &seiza_compose::LinearImage,
+    peak: f32,
+) -> Result<seiza_compose::LinearImage, String> {
+    use seiza_compose::picture::{
+        Blend, FinishKind, FinishStep, InputRead, Layer, LayerKind, Transfer,
+    };
+    let (width, height) = (image.width, image.height);
+    let planes = (0..3)
+        .map(|channel| {
+            let plane = image
+                .data
+                .iter()
+                .skip(channel)
+                .step_by(3)
+                .copied()
+                .collect();
+            seiza_compose::LinearImage::new(width, height, 1, plane)
+                .map_err(|error| error.to_string())
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let picture = Picture {
+        layers: (0..3)
+            .map(|channel| {
+                let mut color = [0.0; 3];
+                color[channel] = 1.0;
+                Layer {
+                    blend: Blend::Add,
+                    ..Layer::new(LayerKind::Input {
+                        read: InputRead::new(channel, Transfer::identity()),
+                        color,
+                        curve: 0.0,
+                    })
+                }
+            })
+            .collect(),
+        finish: vec![FinishStep {
+            kind: FinishKind::Unsharp(SMALLER_SHARPENING),
+            opacity: 1.0,
+            mask: None,
+            range: None,
+        }],
+        space: WORKING_SPACE,
+        headroom: peak.max(1.0).log2(),
+        ..Default::default()
+    };
+    let source = seiza_compose::render::ImageSource::new(planes.iter().collect())
+        .map_err(|error| error.to_string())?;
+    let whole = ReferenceRegion {
+        x: 0,
+        y: 0,
+        width,
+        height,
+    };
+    render_image(&picture, &source, whole, &RenderOptions::default())
+        .map_err(|error| error.to_string())
 }
 
 /// Writes a rendered picture to `path`, in the format its extension names:
@@ -377,7 +510,11 @@ pub fn write_file(
     path: &Path,
     how: &WriteFile,
 ) -> Result<(), String> {
-    let image = &rendered.image;
+    let made = match how.long_side {
+        Some(side) => smaller(&rendered.image, rendered.peak, rendered.gray, side)?,
+        None => None,
+    };
+    let image = made.as_ref().unwrap_or(&rendered.image);
     let (width, height) = (image.width, image.height);
     let written = temporary_beside(path);
     let format = extension(path);
@@ -622,6 +759,55 @@ mod tests {
                 .map(|random| random.len()),
             Some(8)
         );
+    }
+
+    #[test]
+    fn a_smaller_copy_is_the_picture_s_mean_sharpened_a_little() {
+        let image = |width: usize, height: usize, of: fn(usize, usize) -> f32| {
+            let data = (0..width * height)
+                .flat_map(|at| {
+                    let value = of(at % width, at / width);
+                    [value, value * 0.5, value * 0.25]
+                })
+                .collect();
+            seiza_compose::LinearImage::new(width, height, 3, data).unwrap()
+        };
+        // One color everywhere stays that color, whatever the scale.
+        let plain = image(301, 200, |_, _| 0.4);
+        let small = smaller(&plain, 1.0, false, 100).unwrap().unwrap();
+        assert_eq!((small.width, small.height), (100, 66));
+        for pixel in small.data.chunks(3) {
+            for (sample, right) in pixel.iter().zip([0.4, 0.2, 0.1]) {
+                assert!((sample - right).abs() < 1e-5, "{pixel:?}");
+            }
+        }
+        // A picture no larger than asked for is written as it is.
+        assert!(smaller(&plain, 1.0, false, 301).unwrap().is_none());
+        // An edge is steeper than the mean leaves it, and no brighter or
+        // darker than the picture is.
+        let edge = image(400, 100, |x, _| {
+            0.2 + 0.6 / (1.0 + (-(x as f32 - 200.0) / 3.0).exp())
+        });
+        let color = smaller(&edge, 1.0, false, 100).unwrap().unwrap();
+        let gray = smaller(&edge, 1.0, true, 100).unwrap().unwrap();
+        let rise = |image: &seiza_compose::LinearImage| {
+            let row = &image.data[12 * 300..13 * 300];
+            row[50 * 3] - row[49 * 3]
+        };
+        assert!(
+            rise(&color) > 1.02 * rise(&gray),
+            "{} {}",
+            rise(&color),
+            rise(&gray)
+        );
+        assert!(color
+            .data
+            .iter()
+            .all(|sample| (0.0..=0.801).contains(sample)));
+        // Values above SDR white stay above it.
+        let bright = image(200, 200, |_, _| 3.0);
+        let small = smaller(&bright, 4.0, false, 50).unwrap().unwrap();
+        assert!((small.data[0] - 3.0).abs() < 1e-3, "{}", small.data[0]);
     }
 
     #[test]

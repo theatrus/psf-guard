@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, describe, expect, it } from 'vitest';
 import { formatSliderValue, stepControl } from '../../api/stepControls';
-import type { SliderControl } from '../../api/stepControls';
+import type { ChoiceControl, SliderControl } from '../../api/stepControls';
 import type {
   StudioEditCommand,
   StudioPictureTree,
@@ -21,6 +21,7 @@ const TONE = '11111111-1111-4111-8111-111111111111';
 const TONE_LAYER = '22222222-2222-4222-8222-222222222222';
 const HA_LAYER = '33333333-3333-4333-8333-333333333333';
 const STRETCH = '44444444-4444-4444-8444-444444444444';
+const FIT = '55555555-5555-4555-8555-555555555555';
 const DRAFT_A = 'a'.repeat(64);
 const DRAFT_B = 'b'.repeat(64);
 
@@ -55,6 +56,17 @@ function tree(change: { exposure?: number; opacity?: number; draft?: string; rev
     saved_from: 'Observatory Mac',
     source: change.draft ? { draft: change.draft } : { revision },
     recipes: [{ name: 'Narrowband', help: 'The narrowband inputs through a palette.', chosen: true }],
+    partial_recipes: [
+      {
+        name: 'Hydrogen as luminance',
+        help: 'Uses hydrogen for most of the brightness and detail.',
+        changes: [
+          { text: 'Adds the part Luminance from Ha above the part Nebula.', replaces: false },
+          { text: 'Removes the part Stars with its layers.', replaces: true },
+        ],
+      },
+      { name: 'Synthetic luminance', help: 'Adds Ha, OIII and SII together.', changes: [] },
+    ],
     palettes: [{ name: 'SHO', chosen: true }, { name: 'HOO', chosen: false }],
     rows: [
       row({
@@ -139,6 +151,24 @@ function tree(change: { exposure?: number; opacity?: number; draft?: string; rev
             { id: 'core_compression/amount', value: 0 },
             { id: 'core_compression/scale', value: 8 },
           ],
+          removable: false,
+          in_studio: [],
+        },
+      }),
+      row({
+        row: { input_step: { channel: 'ha', step: FIT } },
+        section: 'inputs',
+        name: 'Linear fit',
+        words: 'SII, Ha, OIII',
+        place: { input: { channel: 'ha', after: FIT } },
+        depth: 1,
+        input: 'ha',
+        on: true,
+        edit: {
+          step: FIT,
+          operation: 'Linear fit',
+          // The server offers the inputs of the step's group alone.
+          controls: [{ id: 'reference', value: 'ha', choices: ['sii', 'ha', 'oiii'] }],
           removable: false,
           in_studio: [],
         },
@@ -320,7 +350,7 @@ describe('StudioPicture', () => {
     // the stack last.
     fireEvent.click(screen.getByRole('button', { name: 'Show the steps of Ha' }));
     expect(rowNames()).toEqual([
-      'Final picture', 'Tone and color', 'Ha in red', 'Ha', 'Stretch', 'Stack',
+      'Final picture', 'Tone and color', 'Ha in red', 'Ha', 'Stretch', 'Linear fit', 'Stack',
     ]);
     expect(screen.getByText('Tool not run: the server runs it before it renders the picture.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Hide the steps of Ha' }));
@@ -357,6 +387,24 @@ describe('StudioPicture', () => {
     const inStudio = screen.getByRole('region', { name: 'Edited in PSF Studio' });
     expect(within(inStudio).getByText(/its color and its place among the layers/)).toBeInTheDocument();
     expect(within(inStudio).getByRole('link', { name: 'Open in PSF Studio' })).toBeInTheDocument();
+  });
+
+  it('offers a choice only the values the server lists for the row', async () => {
+    const asked = serve();
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Show the steps of Ha' }));
+    await selectRow('Linear fit');
+    const controls = screen.getByRole('complementary', { name: 'Controls of Linear fit' });
+    const fitTo = within(controls).getByRole('combobox', { name: 'Fit to' }) as HTMLSelectElement;
+    expect(fitTo.value).toBe('ha');
+    // The schema has R, G and B as well, for a fit of those inputs.
+    expect((stepControl('Linear fit', 'reference') as ChoiceControl).choices).toHaveLength(6);
+    expect(within(fitTo).getAllByRole('option').map((option) => option.textContent)).toEqual(['SII', 'Ha', 'OIII']);
+    fireEvent.change(fitTo, { target: { value: 'oiii' } });
+    await waitFor(() => expect(asked.edits).toHaveLength(1));
+    expect(asked.edits[0].commands).toEqual([
+      { command: 'set_step_setting', step: FIT, path: 'reference', value: 'oiii' },
+    ]);
   });
 
   it('sends an edit once a slider rests, and shows the draft\'s render over the last picture', async () => {
@@ -593,6 +641,7 @@ describe('StudioPicture', () => {
     await screen.findByTestId('studio-picture-tree');
     fireEvent.click(screen.getByRole('button', { name: 'Recipe' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Narrowband' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Use this recipe' }));
     await waitFor(() => expect(asked.edits).toHaveLength(1));
     expect((await screen.findByRole('alert')).textContent).toContain('Choose the recipe in PSF Studio.');
     expect(screen.queryByText('Unsaved changes')).toBeNull();
@@ -766,10 +815,80 @@ describe('StudioPicture', () => {
     show();
     await screen.findByTestId('studio-picture-tree');
     fireEvent.click(screen.getByRole('button', { name: 'Recipe' }));
-    const offered = within(within(screen.getByRole('dialog')).getByText('Narrowband').parentElement as HTMLElement)
-      .getAllByRole('button');
-    expect(offered.map((button) => button.textContent)).toEqual(['Narrowband']);
-    expect(offered[0]).toHaveAttribute('aria-pressed', 'true');
+    const list = within(screen.getByRole('dialog')).getByText('Narrowband').closest('.studio-picture-recipes');
+    const offered = within(list as HTMLElement).getAllByRole('button');
+    expect(offered).toHaveLength(1);
+    expect(offered[0]).toHaveAccessibleName('Narrowband');
+    expect(offered[0]).toHaveAccessibleDescription('The narrowband inputs through a palette.');
+    expect(offered[0].textContent).toContain('In use');
+  });
+
+  it('changes the picture only after a recipe is clicked and confirmed', async () => {
+    const asked = serve();
+    show();
+    await screen.findByTestId('studio-picture-tree');
+    fireEvent.click(screen.getByRole('button', { name: 'Recipe' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const use = dialog.getByRole('button', { name: 'Use this recipe' });
+    expect(use).toBeDisabled();
+
+    const recipe = dialog.getByRole('button', { name: 'Narrowband' });
+    expect(recipe).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(recipe);
+    expect(recipe).toHaveAttribute('aria-pressed', 'true');
+    expect(dialog.getByRole('status').textContent).toContain('Use the recipe Narrowband?');
+    expect(asked.edits).toEqual([]);
+
+    fireEvent.click(use);
+    await waitFor(() => expect(asked.edits).toHaveLength(1));
+  });
+
+  it('lists a partial recipe\'s changes, and makes them only after Make these changes', async () => {
+    const asked = serve();
+    show();
+    await screen.findByTestId('studio-picture-tree');
+    fireEvent.click(screen.getByRole('button', { name: 'Recipe' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByRole('heading', { name: 'Start again from a recipe' })).toBeInTheDocument();
+    expect(dialog.getByRole('heading', { name: 'Add to this picture' })).toBeInTheDocument();
+
+    // One the picture already has cannot be chosen.
+    const has = dialog.getByRole('button', { name: 'Synthetic luminance' });
+    expect(has).toBeDisabled();
+    expect(has.textContent).toContain('In the picture');
+
+    const partial = dialog.getByRole('button', { name: 'Hydrogen as luminance' });
+    expect(partial).toHaveAccessibleDescription('Uses hydrogen for most of the brightness and detail.');
+    fireEvent.click(partial);
+    expect(partial).toHaveAttribute('aria-pressed', 'true');
+    const question = dialog.getByRole('status');
+    expect(question.textContent).toContain('Add Hydrogen as luminance to this picture?');
+    const changes = within(question).getAllByRole('listitem');
+    expect(changes.map((change) => change.textContent)).toEqual([
+      'Adds the part Luminance from Ha above the part Nebula.',
+      'Removes the part Stars with its layers.',
+    ]);
+    expect(changes[0]).not.toHaveClass('studio-picture-recipe-replaces');
+    expect(changes[1]).toHaveClass('studio-picture-recipe-replaces');
+    expect(question.textContent).toContain('The changes in bold remove or replace something in the picture.');
+    expect(question.textContent).toContain('Everything else stays.');
+    expect(asked.edits).toEqual([]);
+
+    fireEvent.click(dialog.getByRole('button', { name: 'Make these changes' }));
+    await waitFor(() => expect(asked.edits).toHaveLength(1));
+    expect(asked.edits[0].commands).toEqual([{ command: 'choose_recipe', name: 'Hydrogen as luminance' }]);
+  });
+
+  it('closes the recipe dialog on Cancel without changing the picture', async () => {
+    const asked = serve();
+    show();
+    await screen.findByTestId('studio-picture-tree');
+    fireEvent.click(screen.getByRole('button', { name: 'Recipe' }));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.click(dialog.getByRole('button', { name: 'Narrowband' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(asked.edits).toEqual([]);
   });
 
   it('shows the render\'s error, and posts nothing again, when the draft is not forgotten', async () => {

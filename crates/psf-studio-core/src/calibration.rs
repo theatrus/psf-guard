@@ -1299,7 +1299,7 @@ pub struct CatalogFile {
     pub bytes: Option<u64>,
 }
 
-/// The catalogs color calibration and plate solving read, each with where
+/// The catalogs Studio reads, each with where
 /// it is on this computer, if it is: for a page that shows what is
 /// installed and what is missing.
 pub fn catalog_files(source: &GaiaSource) -> Vec<CatalogFile> {
@@ -1338,6 +1338,12 @@ pub fn catalog_files(source: &GaiaSource) -> Vec<CatalogFile> {
             "predicting stars from their own spectra in color calibration",
             false,
             seiza::data_paths::gaia_spectra(given).ok().flatten(),
+        ),
+        found(
+            "Object catalog",
+            "masks and protected regions of galaxies, nebulae and clusters",
+            false,
+            seiza::data_paths::objects(given).ok(),
         ),
     ]
 }
@@ -2422,7 +2428,7 @@ mod tests {
             "{error}"
         );
         let listed = catalog_files(&empty);
-        assert_eq!(listed.len(), 4);
+        assert_eq!(listed.len(), 5);
         assert!(listed
             .iter()
             .all(|file| file.path.is_none() && file.bytes.is_none()));

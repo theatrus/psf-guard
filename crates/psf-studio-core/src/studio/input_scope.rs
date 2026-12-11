@@ -338,10 +338,12 @@ impl Document {
             scopes.extend(group);
             return scopes;
         }
-        // A line with its continuum subtracted is made after the tools run.
+        // A line with its continuum subtracted, and a sum of lines, are
+        // made after the tools run.
         let runs = stage == StageKind::Linear
             && (is_tool_step(record) || record.kind.name() == op::DECONVOLUTION)
-            && !channel.is_line();
+            && !channel.is_line()
+            && !channel.is_sum();
         if runs {
             let mut scopes = vec![alone];
             scopes.extend(group);

@@ -32,16 +32,22 @@ mod junction;
 pub mod layer_color;
 mod layer_masks;
 mod palette;
+mod partial_recipe;
 mod pipeline;
 mod place;
 mod recipe;
 mod row_text;
+mod second_stretch;
 mod source;
+mod star_removal_place;
+#[cfg(test)]
+mod star_removal_place_tests;
 mod step;
 mod step_defaults;
 mod step_target;
 mod store;
 mod stretch_defaults;
+mod stretch_links;
 mod stroke;
 mod view;
 
@@ -54,6 +60,8 @@ mod flow_tests;
 #[cfg(test)]
 mod input_scope_tests;
 #[cfg(test)]
+mod partial_recipe_tests;
+#[cfg(test)]
 mod place_tests;
 #[cfg(test)]
 mod recipe_tests;
@@ -61,6 +69,8 @@ mod recipe_tests;
 mod step_target_tests;
 #[cfg(test)]
 mod store_tests;
+#[cfg(test)]
+mod stretch_links_tests;
 #[cfg(test)]
 mod test_steps;
 #[cfg(test)]
@@ -76,36 +86,42 @@ pub use controls::{
     control_schema, control_value, ghs_hdr_value, is_hdr_setting, is_layered_stretch,
     keep_stretch_valid, layer_controls, opacity_control, picture_controls, range_mask_controls,
     set_control, shown_controls, star_hdr, star_keeps_color, star_preserve_highlights,
-    step_control_label, step_controls, stretch_settings, web_picture_steps, Choice, Control,
-    ControlContext, ControlKind, Shown, StepControls, ADJUSTMENT_NAMES, BALANCE_CONTROLS,
-    COLOR_STRATEGIES, COMPRESS_DEFAULTS, COMPRESS_STEPS, CORE_SCALE, CORE_THRESHOLD,
-    CURVE_CHANNELS, DECONVOLUTION_SETTINGS, DEFAULT_HDR_KNEE, DEFAULT_HEADROOM,
-    DEFAULT_ROLL_OFF_KNEE, GHS_HEADROOM_START, GHS_HEADROOM_STRENGTH, GRADING_GROUPS, HDR_KNEE,
-    HEADROOM, MAX_SKY_FLOOR, MIXER_GROUPS, PICTURE_STEPS, PICTURE_STEP_GROUPS, RANGE_BRIGHTEST,
-    RANGE_MAX_FEATHER, RANGE_TOP_POSITION, ROLL_OFF_KNEE, SPLIT_LABELS, STAR_HEADROOM_AMOUNT,
-    STAR_HEADROOM_FROM, STAR_KEEP_COLOR, STAR_PRESERVE_HIGHLIGHTS,
-    STAR_PRESERVE_HIGHLIGHTS_DEFAULT, STRETCHES,
+    step_control_label, step_controls, stretch_settings, takes_core_compression, web_picture_steps,
+    Choice, Control, ControlContext, ControlKind, MultiscaleOf, Shown, StepControls,
+    ADJUSTMENT_NAMES, BALANCE_CONTROLS, COLOR_STRATEGIES, COMPRESS_DEFAULTS, COMPRESS_STEPS,
+    CORE_SCALE, CORE_THRESHOLD, CURVE_CHANNELS, DECONVOLUTION_SETTINGS, DEFAULT_HDR_KNEE,
+    DEFAULT_HEADROOM, DEFAULT_ROLL_OFF_KNEE, GHS_HEADROOM_START, GHS_HEADROOM_STRENGTH,
+    GRADING_GROUPS, HDR_KNEE, HDR_TO_SDR_KEYS, HEADROOM, MASKED_ITERATIONS, MAX_SKY_FLOOR,
+    MIXER_GROUPS, MULTISCALE_MODE, MULTISCALE_MODES, MULTISCALE_MODE_LABEL, PICTURE_STEPS,
+    PICTURE_STEP_GROUPS, RANGE_BRIGHTEST, RANGE_MAX_FEATHER, RANGE_TOP_POSITION, ROLL_OFF_KNEE,
+    SPLIT_LABELS, STAR_HEADROOM_AMOUNT, STAR_HEADROOM_FROM, STAR_KEEP_COLOR,
+    STAR_PRESERVE_HIGHLIGHTS, STAR_PRESERVE_HIGHLIGHTS_DEFAULT, STRETCHES, TONE_SCALES,
 };
 pub use crop::{crop_limit, turned, CropFrame, CropGrip, CropHandle, MIN_CROP};
 pub use describe::describe_edit;
 pub(crate) use document::StepScope;
 pub use document::{
     can_be_own, is_generated_name, layer_files_folder, pixel_math_expressions, pixel_math_is_split,
-    pixel_math_rescales, shown_name, stored_file_name, BlendMode, CropRecord, Document, LayerFile,
-    LayerRecord, LayerSource, MaskRecord, MaskShape, PaletteUse, PixelMathTemplate,
-    SaturatedStarsMask, SharedMask, Stage, StageKind, StarCatalogChange, StepKind, StepRecord,
-    TemplateExpressions, DOCUMENT_VERSION, EDITED_LAYER_NAME, MAX_GROUP_DEPTH, PIXEL_MATH_CHANNELS,
-    PIXEL_MATH_RGB, PIXEL_MATH_TEMPLATES, STAR_CATALOG_COLOR_MOST, UNTITLED_PICTURE,
+    pixel_math_rescales, shown_name, stored_file_name, BlendMode, ColorRange, CropRecord, Document,
+    LayerFile, LayerRecord, LayerSource, MaskRecord, MaskShape, ObjectMask, PaletteUse,
+    PixelMathTemplate, SaturatedStarsMask, SharedMask, Stage, StageKind, StarCatalogChange,
+    StepKind, StepRecord, TemplateExpressions, DOCUMENT_VERSION, EDITED_LAYER_NAME,
+    MAX_GROUP_DEPTH, PIXEL_MATH_CHANNELS, PIXEL_MATH_RGB, PIXEL_MATH_TEMPLATES,
+    STAR_CATALOG_COLOR_MOST, UNTITLED_PICTURE,
 };
 pub use edit::{apply_edits, EditCommand, EDITOR_ONLY};
 pub use error::StudioError;
 pub use flow::{
-    adjustment_layer, calibration_settings, changes_input, color_setup_from_document,
-    document_from_color_setup, fit_reference, flow_operations, input_program,
-    input_step_drop_index, is_tool_step, move_input_step_beside, move_linear_step,
-    new_tool_step_index, split_tool_chains, star_stretch_members, star_stretch_step, stars_channel,
-    stars_follow_star_stretch, stars_layer, step_channel, stretched_channel, tool_of,
-    tool_operation, tool_step, SHIFTED_PASS_KEY, STARS_SHOWN_KEY, TOOL_PROVIDERS,
+    adjustment_layer, broadband_sum_input, calibration_settings, changes_input,
+    color_setup_from_document, document_from_color_setup, fit_reference, flow_operations,
+    input_program, input_step_drop_index, is_tool_step, keeps_empty_edges, line_sum_input,
+    move_input_step_beside, move_linear_step, new_tool_step_index, short_exposures,
+    short_exposures_offered, source_step, split_tool_chains, star_stretch_members,
+    star_stretch_step, stars_channel, stars_follow_star_stretch, stars_layer, step_channel,
+    stretched_channel, sum_input, sum_inputs, tool_of, tool_operation, tool_step,
+    usual_fit_reference, COLOR_SUM_LEVEL, EMPTY_EDGES_KEPT, EMPTY_EDGES_KEY, EMPTY_EDGES_LEFT_OUT,
+    FIT_REFERENCE_KEY, LINE_SUM_LEVEL, SHIFTED_PASS_KEY, SHORT_EXPOSURES_KEY, STARS_SHOWN_KEY,
+    SUPER_LUMINANCE_LEVEL, TOOL_PROVIDERS,
 };
 pub use input_name::{made_input, numbered, InputName, Made};
 pub(crate) use input_scope::InputScope;
@@ -120,17 +136,25 @@ pub use palette::{
     input_label, input_stack_label, layer_name, layer_name_of, outside_gamut, palettes_for,
     stack_label, within_gamut, Palette, PaletteLayer, PaletteMask, PALETTES,
 };
+pub use partial_recipe::{PartialChange, PartialRecipe, RecipeChange, PARTIAL_RECIPES};
 pub use pipeline::{level_for_zoom, Pipeline, PreviewChain};
 pub use place::{
     input_steps, nesting_group, panes, tree_rows, InputStep, Place, Row, Split, StretchShown,
     TreeFolds, TreeRow, TreeSection,
 };
-pub use recipe::{recipes_for, starting_recipe, PartKind, Recipe, Route, COMET_RECIPE, RECIPES};
+pub use recipe::{
+    recipes_for, starting_recipe, PartKind, Recipe, RecipeSteps, Route, COMET_RECIPE, GOLD_PALETTE,
+    MASKED_RECIPE_BACKGROUND, RECIPES,
+};
 pub use row_text::{
     clipped_to, counted, group_applies_to, input_step_applies_to, layer_words, mask_words,
     stack_words,
 };
+pub use second_stretch::{
+    CoreStretch, SecondStretch, SECOND_STRETCH_BACKGROUND, SECOND_STRETCH_BACKGROUNDS,
+};
 pub use source::{MemoryImage, RegionReader};
+pub use star_removal_place::{StarRemovalRuns, STAR_REMOVAL_RUNS_HELP};
 pub use step::{Applied, LevelForm, MaskSource, Masked, Step};
 pub use step_defaults::{
     core_compression, filled_settings, shifted_pass, sky_floor, stars_shown,
@@ -141,7 +165,10 @@ pub use step_defaults::{
 };
 pub use step_target::{InHand, StepTarget, TargetChoice};
 pub use store::{SampleFormat, StoreLevel, StoreOptions, TileStore};
-pub use stretch_defaults::{filled_stretch, starting_stretch, stretch_setting};
+pub use stretch_defaults::{
+    filled_stretch, new_stretch, starting_stretch, stretch_setting, FAINT_LIGHT,
+    STARTING_FAINT_LIGHT,
+};
 pub use stroke::{GradientShape, Heal, HealSurface, MaskGradient, PaintedMask, Stroke, StrokeMode};
 pub use view::{
     own_step_for_channel, plan, step_shown_for, ChannelPlan, DisplayStretch, OwnUntil,

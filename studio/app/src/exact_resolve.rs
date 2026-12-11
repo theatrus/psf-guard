@@ -459,7 +459,7 @@ impl Studio {
             return;
         };
         let size = self.canvas.read(|shared| shared.canvas.document_size);
-        let region = measured_region(self.document.crop, self.band_info.automatic_crop, size);
+        let region = measured_region(self.document.crop, self.band_info.crops(), size);
         let document = self.document.clone();
         let bands = self.band_info.clone();
         let planes = self.derived.clone();

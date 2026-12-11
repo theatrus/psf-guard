@@ -214,8 +214,8 @@ impl Studio {
 
     /// The bottom row of an input's group: the input before any step, and
     /// what is known of its file. The row has no switch and cannot be moved
-    /// or removed, so there is nothing here to change.
-    pub(super) fn inspect_input_stack(&self, channel: &str, _cx: &mut Context<Self>) -> AnyElement {
+    /// or removed. A stack's row says what happens to its empty edges.
+    pub(super) fn inspect_input_stack(&self, channel: &str, cx: &mut Context<Self>) -> AnyElement {
         let label = self.document.input_label(channel);
         let (title, what) = if let Some(input) = channel.stars_of() {
             (
@@ -233,10 +233,23 @@ impl Studio {
                     self.document.input_label(input)
                 ),
             )
+        } else if channel.is_sum() {
+            let lines = crate::studio_model::sum_inputs(channel, &self.document.channels())
+                .unwrap_or_default()
+                .iter()
+                .map(|line| self.document.input_label(line))
+                .collect::<Vec<_>>()
+                .join(", ");
+            (
+                self.document.input_stack_label(channel),
+                format!(
+                    "{lines} added together while they are still linear, before any step of the sum's own. It is made when the tools run. Select its Weighted sum step to set each input's weight."
+                ),
+            )
         } else {
             (
                 format!("{label} stack"),
-                "The channel stack as it was made, before any step. Every step of this input starts from it, so this row has no switch and cannot be moved or removed.".to_string(),
+                "The channel stack as it was made, before any step. Every step of this input starts from it, so you cannot turn it off, move it or remove it.".to_string(),
             )
         };
         // The stars and the line of an input come from that input's file.
@@ -262,7 +275,101 @@ impl Studio {
                     "This picture's folder does not list the stack's file: a picture opened from a server reads the server's stacks.",
                 ))
             })
+            .children(self.short_exposures_block(channel, cx))
+            .children(channel.is_stack().then(|| self.empty_edges_block(channel, cx)))
             .into_any_element()
+    }
+
+    /// For an input's stack: which of the picture's other stacks of the
+    /// same channel fills its saturated parts. `None` for a channel with
+    /// one stack.
+    fn short_exposures_block(&self, channel: &str, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        use crate::studio_model::{short_exposures, short_exposures_offered};
+        if !channel.is_stack() {
+            return None;
+        }
+        let offered = short_exposures_offered(&self.document, channel);
+        if offered.is_empty() {
+            return None;
+        }
+        let chosen = short_exposures(&self.document, channel);
+        let picks = std::iter::once(None)
+            .chain(offered.into_iter().map(Some))
+            .enumerate()
+            .map(|(at, from)| {
+                let label = match &from {
+                    Some(from) => self.document.input_label(from),
+                    None => "None".to_string(),
+                };
+                let channel = channel.to_string();
+                Self::pick(
+                    label,
+                    (SharedString::from("short-exposures"), at),
+                    from == chosen,
+                    cx,
+                    move |this| {
+                        this.document.set_short_exposures(&channel, from.as_deref());
+                    },
+                )
+            })
+            .collect();
+        let waits = self.inputs_to_run().iter().any(|input| input == channel);
+        let found = match (&chosen, self.short_exposures_as_made(channel), waits) {
+            (_, _, true) => {
+                Some("PSF Studio reads the stack again when the tools next run.".to_string())
+            }
+            (Some(_), Some(words), false) => Some(words.to_string()),
+            _ => None,
+        };
+        Some(
+            column()
+                .child(Self::heading("Saturated parts"))
+                .child(Self::field(
+                    "Fill from",
+                    self.menu("short-exposures", "Choose", picks, cx),
+                ))
+                .children(found.map(|found| div().text_xs().child(found)))
+                .children(Self::help(
+                    "Where this stack is too bright to show detail, such as the core of a nebula or of a bright galaxy, PSF Studio can use another stack of the same filter, made of shorter exposures. It matches the brightness of the two stacks and blends them, so no edge shows. The rest of the picture keeps this stack, which has less noise. For a color picture, choose one for red, green and blue alike. A change takes effect when the tools next run.",
+                )),
+        )
+    }
+
+    /// For an input's stack: how much of it is empty edge, and whether
+    /// preparing the picture leaves those pixels out or keeps them.
+    fn empty_edges_block(&self, channel: &str, cx: &mut Context<Self>) -> gpui::Div {
+        let kept = crate::studio_model::keeps_empty_edges(&self.document, channel);
+        let waits = self.inputs_to_run().iter().any(|input| input == channel);
+        let found = match (self.empty_edges_found(channel), kept, waits) {
+            (_, _, true) => "PSF Studio reads the stack again when the tools next run.".to_string(),
+            (_, true, false) => "The stack is read as it is.".to_string(),
+            (Some(Some(share)), false, false) => format!(
+                "{} of this stack is empty edge. Those pixels are left out.",
+                psf_studio_core::prepare::share_words(share)
+            ),
+            (Some(None), false, false) => "This stack has no empty edges.".to_string(),
+            (None, false, false) => {
+                "Not looked for yet. PSF Studio looks when the tools next run.".to_string()
+            }
+        };
+        let mut block = column().child(Self::heading("Empty edges"));
+        if let Some(step) = crate::studio_model::source_step(&self.document, channel)
+            && let StepKind::Operation { settings, .. } = &step.kind
+        {
+            block = block.child(self.choices_and_switches(
+                "channel-stack",
+                flow_operations::CHANNEL_STACK,
+                step.id,
+                settings,
+                self.document.control_context(step.id),
+                cx,
+            ));
+        }
+        block
+            .child(div().text_xs().child(found))
+            .children(Self::help(
+                "Some stacks have edges with no picture in them: where the frames did not overlap, around a mosaic panel, or in the corners of a rotated field. Many programs fill those edges with 0. PSF Studio finds them when it prepares the picture and leaves them out. They do not count as dark sky when a step measures the picture, the tools do not work on them, and the automatic crop removes them. Choose Kept only if this stack has real pixels at 0 along its edge. A change takes effect when the tools next run.",
+            ))
     }
 
     /// For an input as stacked: its Deconvolution step, or a button that

@@ -2418,7 +2418,7 @@ because the view stops before the stretch.”
 |---|---|---|
 | Show | One tab per channel, and Combined | A channel is drawn on its own, in gray. Combined blends the layers as the Combine stage does |
 | Up to | Start of stage, Selected step, End of stage, Final | The last step the view applies. This is how a person sees an intermediate result. Changing stage moves it to the end of that stage |
-| Stretch | Document's, Preview | The document's stretch is each channel's own Stretch steps. The view stretch is for looking only and is never saved or exported. A channel the view has not stretched yet is drawn with the view stretch, and the sentence says so |
+| Stretch | Document's, Preview | The document's stretch is each channel's own Stretch steps. The view stretch is for looking only and is never saved or exported. A channel the view has not stretched yet is drawn with the view stretch, and the sentence says so. A channel with no Stretch step that is on, under an Output stretch the view draws, is drawn linear: the Output stretch stretches it (`PlannedStretch::Linear`) |
 
 `studio::plan(document, view)` returns what a canvas draws: for each
 channel the background step that applies and the stretch to use, whether
@@ -2825,9 +2825,12 @@ CPU.
 **Multiscale HDR** and **HDR to SDR** (2026-11-29) are adjustment layers
 that change the large-scale brightness of the picture and keep its fine
 detail. Seiza's `seiza_compose::multiscale` does the work on the CPU and
-the GPU as one operator with two modes; Studio keeps each control as one
+the GPU as one operator; Studio keeps each control as one
 number in the step's settings (`amount`, `starts_at`, `scale`, `detail`,
-`into_headroom`), in `crates/psf-studio-scene/src/multiscale_step.rs`.
+`into_headroom`, `protect_below`), in
+`crates/psf-studio-scene/src/multiscale_step.rs`. Multiscale HDR's `mode`
+setting chooses bright areas or, since 2026-12-10, dark structure; see
+[Dark structure and the size of detail](#dark-structure-and-the-size-of-detail).
 
 - **Multiscale HDR:** where the large-scale brightness is above **Starts
   at** (0 to 0.98, default 0.6), it moves by **Amount** (0 to 1, default
@@ -3964,7 +3967,7 @@ Each pane's label has a marker of the stretch the pane is drawn with
 
 | Marker | When | Look |
 |---|---|---|
-| **Document stretch** | Every input the pane draws has a Stretch step at that place | Quiet |
+| **Document stretch** | Every input the pane draws has a Stretch step at that place, or is under an Output stretch the pane draws | Quiet |
 | **View stretch** | No input the pane draws is stretched there, so each is drawn with the view stretch | Lit; click to open the View stretch panel |
 | **Document + view stretch** | Some inputs are stretched there and some are not | Lit; click to open the View stretch panel |
 
@@ -4264,13 +4267,26 @@ is still PSF Guard's and belongs in Seiza.
 The control socket has `step_targets`, `set_step_target` and
 `set_stretch_place`, and `combined` on `set_step` and `add_step`; the MCP
 server has `studio_step_targets`, `studio_set_step_target` and
-`studio_set_stretch_place`.
+`studio_set_stretch_place`. For linked stretches it has `link_stretches`
+and `unlink_stretch`, and `stretch_links` in `state`; the MCP server has
+`studio_link_stretches` and `studio_unlink_stretch`. See
+[Linked stretches](#linked-stretches). For a Star removal step's
+**Removes stars** choice it has `set_star_removal_runs`, and the MCP server has
+`studio_set_star_removal_runs`. See
+[Star removal before or after the stretch](#star-removal-before-or-after-the-stretch).
 
 **Linear combine (2026-12-01).** A picture's inputs are usually stretched
 one by one and then combined. The other order, combining linear inputs and
 stretching the result, needed nothing new to draw: an input with no Stretch
-step that is on stays linear under an Output stretch. Two things make it a
-choice a person can make:
+step that is on stays linear under an Output stretch.
+
+Until 2026-12-09 that held only for an export. The canvas drew such an
+input with the view stretch and then with the Output stretch, and sampled
+it that way for a stretch resolved from the picture; and a group's own
+Output stretch was drawn nowhere, in the canvas or in a file. See
+"The stretch this method is done with".
+
+Two things make it a choice a person can make:
 
 - `Document::set_stretch_after_combining` moves the stretch between the
   two places for a group of layers that shows a whole group of channel
@@ -4288,6 +4304,12 @@ choice a person can make:
   8 by 8 blocks, then again without the blocks far from it. Fitting the
   pixels was tried first and dimmed the fitted channel on a real picture
   (M 27): noise in the channel being fitted flattens a least-squares line.
+  The line's gain is the least-squares one. Since 2026-12-10 its offset
+  is the one that brings the channel's sky onto the reference's sky
+  (`sky_level`: the level under which 2% of the block means lie, raised
+  by 2.054 times the blocks' noise, which is measured from the
+  differences of neighbouring blocks). See
+  [The sky of a fitted line](#the-sky-of-a-fitted-line).
   The fit is PSF Guard's own until it has settled; it belongs in Seiza.
 
 Color calibration adjusts after the fit. It measures red, green and blue
@@ -4480,8 +4502,8 @@ input's display steps and step masks as it shows a layer's.
 An input's stretch is its Stretch steps, in order. Each step holds one of
 Seiza's stretches with its settings, in the JSON Seiza reads
 (`seiza_stretch::StretchModel`): automatic midtones, median anchor,
-generalized hyperbolic (GHS), linear, asinh, asinh by percentiles, midtones
-and none. An input may have several, such as an automatic stretch followed
+masked, generalized hyperbolic (GHS), linear, asinh, asinh by percentiles,
+midtones and none. An input may have several, such as an automatic stretch followed
 by two GHS steps.
 
 - **The canvas resolves the whole chain through Seiza.** Each stage is
@@ -4722,7 +4744,9 @@ controls, in its order:
 | Whites | −1 to +1 | Moves the white point: up clips more of the brightest tones to white. |
 | Blacks | −1 to +1 | Moves the black point: down clips more of the darkest tones to black. |
 | Texture | −1 to +1 | Raises or lowers fine detail, over a few pixels. |
+| Texture scale | 1 to 12 px | How large the detail is that Texture changes. Starts at 3. |
 | Clarity | −1 to +1 | Raises or lowers the contrast of larger structures, most in the midtones. |
+| Clarity scale | 8 to 256 px | How large the structure is that Clarity changes. Starts at 48. |
 | Dehaze | −1 to +1 | Takes away a gray veil such as sky glow, keeping colored nebulae; negative adds one. |
 | Vibrance | −1 to +1 | Saturation that changes muted colors more than vivid ones. |
 | Saturation | −1 to +1 | Saturation of every color alike. |
@@ -4732,9 +4756,9 @@ export. Each pixel's luminance changes with its color kept, scaled by one
 factor and kept in gamut. Highlights, Shadows, Texture, Clarity and Dehaze
 read the pixel's neighborhood, 97 pixels across for the area and 7 for
 fine detail, through an edge-preserving base, so a star gets no halo; see
-Seiza's compositor design record. On the canvas the windows are measured in
-screen pixels, so zoomed out they cover the same part of the picture at the
-canvas's resolution.
+Seiza's compositor design record. Texture scale and Clarity scale change the
+size of those two controls' neighborhoods alone. The sizes are in pixels of
+the picture, at any zoom.
 
 **HDR.** HDR belongs to the whole picture: the top bar and the Final
 picture's inspector have an HDR switch and a Headroom, 0 to 4 stops (2 to
@@ -6217,9 +6241,22 @@ button: the page only makes the link.
 (`Document.crop`): **Auto**, the largest rectangle every input covers,
 which the preparation measures with Seiza's `crop_report` (the crop PSF
 Guard's previews call "Inscribed") and records in `<store>.prepared.json`;
-**Whole**, the full grid with the empty edges registration leaves; or the
-frame committed with the **Crop** tool, which stays inside the automatic
-one. Set it on the Final picture, or with the tool.
+**Trimmed**, the smallest rectangle that holds every pixel all inputs
+cover, which the preparation measures with Seiza's `covered_region` (the
+crop "Bounds", PSF Guard's "Trim to covered box") and records as
+`trimmed_crop`; **Whole**, the full grid with the empty edges registration
+leaves; or the frame committed with the **Crop** tool, which stays inside
+the automatic one. Set it on the Final picture, or with the tool.
+
+A store prepared before `trimmed_crop` was recorded has it measured when
+a picture first needs it (`prepare::measure_trimmed_crop`): the stacks are
+read at full size, 512 rows at a time, and the record is rewritten with
+what was found. The app does this off the window's thread when a person
+chooses **Trimmed**, and the CPU render does it for a document that keeps
+the crop. Until then, and when no pixel is covered, **Trimmed** keeps
+every pixel. `CropRecord::Trimmed` is upright, as `Whole` is: turning the
+picture gives it the automatic crop, turned. A document with this crop
+does not open in a version from before it.
 
 A committed frame is `CropRecord::Region`: `x`, `y`, `width`, `height`
 and an `angle` in degrees. The picture is turned clockwise by the angle
@@ -6816,6 +6853,9 @@ canvas.
 - Orientation groups from a WCS in the headers. Only rotator angles are
   read.
 - Several targets in one picture, other than as the panels of a mosaic.
+- A background fitted to each panel of a mosaic before the panels are
+  joined. The background is extracted from the whole mosaic; see
+  [What stays different from common practice](#what-stays-different-from-common-practice).
 
 ## Protected background regions (2026-11-27)
 
@@ -6862,7 +6902,8 @@ is within 1/1024 of 0.
   follow a slider as it moves. It draws 257 pixels across and keeps the
   middle 11, so a step that reads other pixels, such as a heal or
   Clarity, has 128 pixels around the loupe to read; a heal that copies
-  from further away reads as not healed. They are what the canvas draws; an export
+  from further away reads as not healed, and a step with a Scale above
+  128 reads what there is. They are what the canvas draws; an export
   draws on the CPU and can differ from the GPU in the third decimal place.
 
 An assistant working on Studio needs to see what Studio shows, not what a
@@ -7103,6 +7144,2245 @@ Gaps to fix, roughly in the order they got in the way:
   picture; it is now left out, and the pane lists it, until the canvas
   draws such masks on steps.
 
+## Masked stretch, star removal after a stretch, and measured starting values (2026-12-09, proposed)
+
+This section records what was decided on 2026-12-09 and what each part
+needs from Seiza and from Studio. The masked stretch is built: Seiza's
+kind and the **Masked** kind of Stretch step, which on red, green and
+blue calibrated together follows their luminance; see
+[In Studio](#in-studio) and [On color](#on-color). One recipe, **LRGB
+with a Masked stretch**, starts luminance, red, green and blue as Masked
+under a Curves layer; see
+[The LRGB with a Masked stretch recipe](#the-lrgb-with-a-masked-stretch-recipe).
+The other parts are not built.
+
+### Decided
+
+- **Seiza gets a masked stretch, and Studio offers it** as a kind of
+  Stretch step.
+- **A star removal runs before or after its input's stretch.** The person
+  chooses. Neither is the only correct order.
+- **The Star stretch stays.** It is one way to stretch the stars
+  differently from the rest of the picture. The choices in this section
+  are added beside it and replace none of the ones a stars input has now.
+- **A new step may start from values Studio measures on the picture,**
+  where a rule of processing practice gives the value.
+- **Studio does not blink or grade single frames.** PSF Guard does that.
+  The entry “Grading or excluding single frames” under
+  [Pictures from light frames](#pictures-from-light-frames-2026-12-08)
+  stays not built for that reason.
+- **Studio downloads a stack's rejection map from PSF Guard.** See
+  [Rejection maps from PSF Guard](#rejection-maps-from-psf-guard).
+- **A mosaic stays one canvas per filter.** See
+  [What stays different](#what-stays-different-from-common-practice).
+
+### Masked stretch
+
+A masked stretch brightens an image in many small passes. Each pass
+applies a midtones curve through a mask made from the image as the pass
+found it, so a sample that is already bright moves less than a dark one:
+
+```text
+mtf(m, x) = (m − 1) x / ((2m − 1) x − m)
+x ← x · x + (1 − x) · mtf(m, x)        one pass, on one channel
+```
+
+The faint parts rise about as far as an ordinary stretch takes them. The
+bright parts never reach white, so a galaxy's core and the bright stars
+keep their color and their structure. The result has less contrast than
+an ordinary stretch, and a bright star is drawn as a small core in a wide
+halo. It is rarely the only stretch of a picture; see
+[Where a masked stretch is used](#where-a-masked-stretch-is-used).
+
+#### In Seiza
+
+- A new `seiza_stretch::StretchModel` kind, `masked`, with the
+  settings `target_background` (the level the background is brought to,
+  0.125 to start with), `iterations` (the number of passes, 100 to start
+  with, at most 1,000), `clipping_fraction` (the share of samples the
+  black point clips, 0.0005) and `background_low` and `background_high`
+  (the background is the median of the samples between them once the
+  black point is taken off, 0 and 0.05).
+- Seiza resolves the stretch from samples of the whole image, as it
+  resolves every other kind.
+- Each pass sets its own strength. With a background `b`, a target `T`
+  and `n` passes, pass `i` aims the background at
+  `a = b + (T − b) / (n − i)` and uses the midtones value that takes `b`
+  to `a`. The mask holds the background at `b · b + (1 − b) · a`, and
+  the next pass starts from there.
+- On one channel the mask is the channel, so the whole stretch is one
+  curve of the sample's value. The resolved form is four numbers
+  (`black`, `background`, `target`, `iterations`) and stays `Copy` in
+  `ResolvedCurve`. On a large image Seiza reads the curve from a table.
+- When the image has no sample between the background limits, or its
+  background is already at the target, the curve only clips at the black
+  point.
+
+Because the stretch is a curve, Studio draws it live from the stretch
+table like a generalized hyperbolic stretch. It can be an input's first
+Stretch step, a later one, or an Output stretch. It does not need the
+maps a layered stretch reads.
+
+**A very dark background runs more passes.** A pass that lifts the
+background too far at once falls where it should rise, and midtones come
+out darker than the tones below them. A pass rises everywhere when its
+midtones value is at least `(11 − 6√3) / 13`, about 0.0467. With 100
+passes and a target of 0.125, the first pass is under that value once
+the background is under about 0.000065 of white after the black point.
+Seiza therefore runs the fewest passes with
+which every pass rises, up to 1,000, so `iterations` is the least number
+of passes and the resolved curve holds the number that runs. 1,000
+passes rise everywhere down to a background of about 0.000006.
+
+#### In Studio
+
+**Masked** is a kind of Stretch step: an input's first stretch, a later
+one, or an Output stretch. Its controls are **Background**
+(`target_background`, 0.05 to 0.5) and **Iterations** (`iterations`, 10
+to 1,000, written as a whole number). The clipping fraction and the
+background limits are stored with the step and have no control: their
+ranges are too fine for a slider.
+
+- **A first Masked stretch works on the input's whole range.** Every
+  other kind resolves on a range whose white is the input's 99.9th
+  percentile, which suits a curve that takes the brightest stars to
+  white. On that range the sky of a deep stack is often above the masked
+  stretch's target, and every bright star is already at white, so the
+  stretch would only clip. A first Masked stretch divides the range by
+  the input's brightest sample (`TransferStage::Scale`), and Seiza
+  resolves it from the samples on that range
+  (`BandStretch::masked_white`, `masked_analysis`). No sample of the
+  input is then above white. Red, green and blue calibrated together
+  share one range, whose white is the brightest sample of the three.
+- **Red, green and blue calibrated together follow their luminance.**
+  The curve is resolved from the luminance of the three inputs and maps
+  that luminance. Each channel is then scaled as the luminance was, so a
+  bright star keeps its color; see [On color](#on-color). An input that
+  is not calibrated with the other two, and a later Masked stretch, are
+  mapped by the curve itself. The other plain kinds on calibrated red,
+  green and blue still map each channel by one shared curve. In the sky
+  each channel follows the plain mean of the three instead, as under a
+  Layered stretch. Luminance weighs green most, so green's noise moves
+  with it while red's and blue's do not, and a gray sky came out with
+  about 2% less green than red and blue, more where a channel is noisier.
+- **It takes no core compression.** The stretch holds bright cores back
+  itself, so the core compression controls are hidden for it
+  (`takes_core_compression`).
+- **In an HDR picture** a first Masked stretch continues above the
+  picture's knee as every plain curve does, with its white at the
+  brightest sample. On the stacks of [On color](#on-color), with 2 stops
+  of headroom, the brightest sample of the exported picture went from
+  0.90 to 1.69, the median and the 99.9th percentile stayed where they
+  were, and no sample under 0.7 moved by more than 0.001.
+- **As a later Stretch step or an Output stretch** it resolves from what
+  the steps before it drew, on the range they left, as every plain curve
+  does.
+- **The CPU and the GPU draw it alike.** The canvas reads it from the
+  stretch table. The CPU compositor maps samples through Seiza's
+  `PreparedCurve`, which reads the curve's table for a tile's worth of
+  samples and keeps the newest tables, so a picture drawn tile by tile
+  builds its table once.
+- **One recipe starts inputs as Masked**: **LRGB with a Masked
+  stretch**, which changes all four inputs and adds a Curves layer; see
+  [The LRGB with a Masked stretch recipe](#the-lrgb-with-a-masked-stretch-recipe).
+  The other recipes change no step. Color inputs alone under a Layered,
+  HDR luminance were tried as Masked and kept less star color than
+  Layered, HDR; see
+  [Under a luminance layer](#under-a-luminance-layer).
+- **On the web** a Studio picture's Stretch step offers Masked with the
+  same controls, from `static/src/generated/stepControls.json`. The
+  stretch stages of a processing setup do not offer it: PSF Guard's own
+  color builds stretch a stack on the 99.9th percentile range, where a
+  masked stretch only clips. They need the whole range first.
+
+#### On color
+
+Keeping a bright area's color is the main reason to use the stretch on
+color. Two ways to draw it:
+
+1. **Seiza's color strategies as they are.** **Luminance** runs the
+   curve on the luminance and scales the pixel by one factor, which
+   holds the color. **Each channel** masks a channel with itself.
+   **Linked** uses one curve for the three.
+2. **The pixel's own passes.** Each pass masks red, green and blue with
+   the intensity of the pixel (half the sum of its least and greatest
+   channel) or its value (its greatest channel) as the pass found it. It
+   costs one step for each pass on each pixel on the GPU, or a table
+   indexed by a channel's value and the pixel's mask.
+
+**Measured on 2026-12-09** on the red, green and blue stacks of one
+target (20 frames of 30 s each, 6248 × 4176), background extracted and
+color calibrated in Studio, with a target of 0.125 and 100 passes. The
+color is that of the halo of the field's brightest star, 10 to 22 pixels
+from its center, where red, green and blue are 1 : 0.61 : 0.31 before
+the stretch. Saturation is `(max − min) / max` of the three channels:
+
+| Form | Halo's red, green, blue | Saturation |
+|---|---|---|
+| Before the stretch | 1 : 0.61 : 0.31 | 0.66 |
+| One curve on each channel | 0.45, 0.39, 0.30 | 0.36 |
+| The curve on the luminance, the pixel scaled by one factor | 0.58, 0.37, 0.19 | 0.66 |
+| The pixel's own passes, masked by its intensity | 0.50, 0.39, 0.25 | 0.49 |
+| The pixel's own passes, masked by its value | 0.45, 0.35, 0.22 | 0.52 |
+
+The rows after the first were worked out from the picture exported
+before its stretch.
+
+One curve on each channel draws the star nearly white. A Layered, HDR
+stretch of the same inputs, which follows their luminance, draws it
+orange.
+
+Decided from the measurement, and built: on red, green and blue
+calibrated together, a Masked stretch follows their shared luminance, as
+a layered stretch does. That keeps the color and is the form Studio's
+layered stretches already use. The pixel's own passes keep less color,
+cost a step for each pass on each pixel, and are not planned.
+
+The stage is `seiza_compose::TransferStage::LuminanceCurve`
+(`LuminanceCurveStage`), with a GPU twin. A plain curve maps the
+luminance held in another input, and the channel's sample is scaled as
+the luminance was, both measured from the curve's black. Two limits
+follow the layered stretch's color channel:
+
+- Within one noise sigma of black the stage divides by that sigma, so
+  the sky's noise is not multiplied into color.
+- A channel that would pass the stage's peak is held at the peak. In an
+  HDR picture the peak is above white, which gives a channel brighter
+  than its luminance room.
+
+Without the luminance input, a sample is mapped by the curve itself.
+`BandStretch::transfer_noting` builds the stage for a first Masked
+stretch of linked inputs, from `LinkedLuminance::masked_analysis`.
+
+**Measured in Studio on 2026-12-09**, on the same stacks and the same
+halo, from pictures exported as 32-bit FITS:
+
+| First stretch of red, green and blue | Halo's red, green, blue | Saturation | Pixels with a channel at white |
+|---|---|---|---|
+| Masked, following the luminance | 0.64, 0.40, 0.20 | 0.69 | 4 |
+| Layered, HDR | 0.84, 0.60, 0.31 | 0.64 | 525 |
+
+Over every bright pixel of the picture, Masked keeps more color where
+the picture is brightest. Grouped by the mean of a pixel's three
+channels in the Layered, HDR picture, the mean saturation is:
+
+| Brightness | Masked | Layered, HDR |
+|---|---|---|
+| 0.4 to 0.6 | 0.46 | 0.45 |
+| 0.6 to 0.8 | 0.46 | 0.42 |
+| 0.8 to 0.95 | 0.31 | 0.23 |
+| 0.95 and above | 0.13 | 0.06 |
+
+The CPU and the GPU draw the stage alike: over the test picture of
+`gpu_parity_tests`, the mean difference is 0.0003 and the greatest
+0.0011, in an SDR and an HDR picture.
+
+#### Under a luminance layer
+
+Tried on 2026-12-09 on an LRGB picture of the Iris Nebula: luminance,
+red, green and blue masters of 300 s frames, 9463 × 6258 after the
+crop, opened in Studio as files. Three choices of first stretch were
+exported as 32-bit FITS. Saturation is the mean over the pixels in each
+range of brightness; the brightness is the mean of a pixel's three
+channels in the first picture.
+
+| | Layered, HDR on all four | Masked color, Layered, HDR luminance | Masked on all four |
+|---|---|---|---|
+| Saturation, brightness 0.4 to 0.6 | 0.39 | 0.34 | 0.40 |
+| Saturation, 0.6 to 0.8 | 0.39 | 0.33 | 0.42 |
+| Saturation, 0.8 to 0.95 | 0.24 | 0.23 | 0.28 |
+| Saturation, 0.95 and above | 0.05 | 0.06 | 0.13 |
+| Halo saturation of the 300 brightest stars, median | 0.150 | 0.137 | 0.159 |
+| Of those stars, how many keep more color than in the first column | | 13 | 271 |
+| Pixels with a channel at white | 0.22% | 0.40% | 0.02% |
+| Sky | 0.15 | 0.15 | 0.126 |
+
+Masked color under a Layered, HDR luminance kept less color than
+Layered, HDR color. A luminance layer scales each color pixel to the
+luminance's brightness. In a star or a bright core the Layered, HDR
+luminance is brighter than the Masked color, which holds them back, so
+the scaled color passes white in a channel, where Studio rolls a color
+off toward white.
+
+Masked on the luminance as well kept the most color and left a tenth of
+the pixels at white. That picture is darker and has less contrast, as a
+masked stretch gives, and needs a Curves step after it.
+
+An earlier try on the stacks of [On color](#on-color), with a copy of
+the green stack as the luminance, gave the same result: the halo of the
+brightest star had a saturation of 0.53 under Masked color and 0.65
+under Layered, HDR color. There the scale in the halo was 1.36 under
+Masked color and 0.90 under Layered, HDR color.
+
+So Masked color pays off under a luminance that also holds its stars
+below white, and not under the luminance stretch a new picture starts
+with. The **LRGB** and **LRGB with emission lines** recipes keep
+starting color inputs as Layered, HDR. They change when a new picture's
+luminance starts held at or below 0.8 (see
+[Starting values measured from the picture](#starting-values-measured-from-the-picture)).
+A person who wants Masked on all four inputs chooses the recipe below.
+
+#### The LRGB with a Masked stretch recipe
+
+Built on 2026-12-09. The recipe makes the parts of **LRGB**, then:
+
+- changes the first Stretch step of luminance, red, green and blue to
+  Masked with a Background of 0.20 (`MASKED_RECIPE_BACKGROUND`), every
+  other setting at its starting value;
+- adds a Curves layer on top of the picture at the amount a new Curves
+  layer has, 0.5.
+
+A new Curves layer darkens the tones below mid gray, and takes a sky of
+0.20 to about 0.15, where the other kinds of stretch start the sky. A
+Background of 0.125 under the same curve left the picture too dark, and
+0.25 left the sky gray.
+
+A first stretch that is already Masked keeps its settings, and a picture
+with a Curves layer in no part gets no second one, so choosing the
+recipe twice changes nothing the second time. Choosing another recipe
+afterwards changes no step: the stretches stay Masked and the Curves
+layer stays, as a star removal step stays when a recipe that needed it
+is replaced. The recipe is the first that changes steps
+(`RecipeSteps::MaskedWithCurves`; every other recipe is
+`RecipeSteps::Kept`).
+
+On the Iris picture above, opened again as a new picture, the recipe
+against the **LRGB** recipe's start:
+
+| | LRGB | LRGB with a Masked stretch |
+|---|---|---|
+| Sky | 0.15 | 0.15 |
+| Saturation, brightness 0.25 to 0.4 | 0.32 | 0.42 |
+| Saturation, 0.4 to 0.6 | 0.39 | 0.47 |
+| Saturation, 0.6 to 0.8 | 0.39 | 0.46 |
+| Saturation, 0.8 to 0.95 | 0.24 | 0.28 |
+| Saturation, 0.95 and above | 0.05 | 0.10 |
+| Halo saturation of the 300 brightest stars, median | 0.150 | 0.194 |
+| Of those stars, how many keep more color than under LRGB | | 295 |
+| Pixels with a channel at white | 0.22% | 0.03% |
+
+The curve raises the saturation of the midtones as well as the
+contrast, so the recipe's picture has more color in the nebula than the
+uncurved Masked picture in
+[Under a luminance layer](#under-a-luminance-layer).
+
+**Choosing a recipe asks first.** A recipe replaces layers, and this one
+changes steps too, so Studio no longer applies a recipe on the first
+click. In Picture setup each recipe is a card that is clickable as a
+whole, and the card of the recipe in use shows **In use**. A click on a
+card, or a pick in the **Recipe** menu above the layers, shows what the
+recipe replaces (`Recipe::step_changes` adds the steps it changes) with
+**Use this recipe** and **Cancel**. The web's **Recipe** dialog works the
+same way: a click selects a recipe and **Use this recipe** sends
+`choose_recipe`. The MCP server's `studio_use_recipe` and the
+`choose_recipe` edit command still apply at once: the caller has already
+chosen.
+
+#### Where a masked stretch is used
+
+| Use | What the person does | What Studio does |
+|---|---|---|
+| The color of an LRGB picture | Stretches red, green and blue with a masked stretch at the starting background. The luminance sets the brightness, so the odd star profile and the low contrast of the color do not show. | A Masked stretch of red, green and blue calibrated together follows their luminance ([On color](#on-color)). The **LRGB with a Masked stretch** recipe starts the color and the luminance as Masked; see [The LRGB with a Masked stretch recipe](#the-lrgb-with-a-masked-stretch-recipe). The **LRGB** and **LRGB with emission lines** recipes do not start color inputs as Masked: under the luminance stretch a new picture starts with it kept less star color than Layered, HDR; see [Under a luminance layer](#under-a-luminance-layer). |
+| A bright core | Stretches the picture as usual, then draws the core alone with a masked stretch. | A Stretch step takes a mask and a second curve; see [A second curve under a mask](#a-second-curve-under-a-mask). |
+| A wide field of small stars | Stretches the whole frame with a masked stretch. Stars stay small and keep their color. | Offers Masked as the first stretch when the stars are small and crowded; see [Starting values measured from the picture](#starting-values-measured-from-the-picture). |
+
+After a masked stretch the picture usually needs contrast. The **LRGB
+with a Masked stretch** recipe adds a Curves layer for it. A person who
+chooses Masked in a Stretch step gets no contrast step automatically:
+they add a Curves or a generalized hyperbolic step, or raise the Sky
+floor.
+
+#### A second curve under a mask
+
+A core needs two stretches of the same linear input, joined through a
+soft mask: the ordinary stretch outside the core and a gentler stretch
+inside it. Built on 2026-12-10 as a layer, not as a second curve in the
+Stretch step (`second_stretch.rs` in `psf-studio-core`, `edge_match.rs`
+in `psf-studio-scene`). The guide's section is "Give a bright core a
+second stretch".
+
+**A layer shows its input before the input's stretch.** A layer that
+shows an input, or a group, has the setting **Input shown**
+(`LayerRecord::before_stretch`). With **Before stretch**, and an
+Output stretch of its own that is on, the layer is drawn with that
+stretch alone:
+
+- The plan marks the layer's channel (`ChannelPlan::before_stretch`)
+  and leaves the input's Stretch steps out of it. The layer's own
+  Output stretch then stretches the linear channel, as a group
+  stretched after combining is stretched.
+- The input's steps after its stretch are not drawn on the layer. They
+  were set for the first stretch.
+- With the layer's own stretch off, nothing would stretch the layer, so
+  it shows the input after its Stretch steps as any layer does, and the
+  setting is not offered.
+
+A picture's layers already hold one plan for each layer, so two layers
+of one input can be stretched differently with no second copy of the
+input.
+
+**The second stretch is the layer's own Output stretch, and the join is
+the layer's mask.** The layer lies over the layer that shows the input
+after its first stretch. The compositor mixes the two as
+`(1 − w) · first + w · second`, where `w` is the layer's mask: any mask
+a layer can have. The partial recipe **Second stretch for a bright
+core** (`Document::add_core_stretch`) sets this up in the luminance
+part:
+
+- a layer right above the luminance layer, named for the input with
+  "bright core", that shows the same input before its stretch;
+- on it, an Output stretch that is a Masked stretch at a Background of
+  0.125;
+- a shared mask named "Bright core of" the input: the input as its
+  first stretch draws it, at a Reach of 3, smoothed by 32 pixels. It is
+  0.73 where the first stretch gives 0.9 and 0.13 where it gives 0.5.
+
+A picture with no luminance part is not offered the recipe. The setting
+works on a group too, so red, green and blue can be given a second
+stretch by hand: a group of three layers with **Before stretch**
+and an Output stretch of its own. No recipe makes that group yet.
+
+When another partial recipe changes the luminance to another input, the
+bright core layer and its mask change to that input with it.
+
+**Match at the edge.** The two stretches must be equally bright where
+the mask fades out, or the join shows as a ring. `match_at_edge` finds
+the Background of the layer's Masked stretch at which they are:
+
+1. It finds where the layer's mask is between 0.05 and 0.25. Smoothing
+   the mask at full size would be most of the work, so it first renders
+   the mask with no smoothing, shrinks it eight times, smooths that,
+   and picks the 16 tiles of 256 pixels that look to have the most of
+   the edge. It then renders the mask in those tiles as it is drawn,
+   and keeps the pixels of the edge. It needs 64.
+2. It renders those tiles of the picture up to the layer, with the
+   layer at no opacity: the picture beneath. It takes the median
+   brightness of the pixels it found.
+3. It renders the same tiles with the layer over all of the picture, at
+   one Background, and takes the median brightness of the same pixels.
+   A higher Background gives a brighter layer, so the search narrows
+   between a Background that was too dark and one that was too bright. It stops when the two medians are within 1/255 of each
+   other, after eight Backgrounds, or at an end of the Background slider
+   (0.05 to 0.50).
+
+The stack is read and every stretch is resolved from the whole image, as
+for an export, so the result does not depend on what the canvas shows.
+That is done once for all the Backgrounds: a Background changes nothing
+else that is resolved. A picture that is open in PSF Studio has most of
+the stack read already, and the match starts from that
+(`match_at_edge_of_open_picture`). The function changes nothing. PSF
+Studio runs it only when a person or an assistant asks for it, on a
+thread from a copy of the document, and sets the Background when it
+ends; the line under the button shows the Background
+and the brightness at the edge, or explains which way the layer still
+differs when no Background in the slider's range matches. The control
+socket has `set_before_stretch`, `match_edge` and `stop_match_edge`,
+and `state` lists `second_stretches` and `edge_match`; the MCP server
+has `studio_set_before_stretch` and `studio_match_edge`.
+
+**A view of a layer's own step shows the layer without its mask.** The
+samples a layer's own Output stretch is resolved from are read through
+a view that ends at that step. That view used to apply the layer's
+mask, so a masked layer's stretch was worked out from an image that was
+black wherever the mask hid the layer. The scene now leaves the mask of
+the layer out of any view that ends at one of the layer's own steps
+(`without_the_mask_of_the_layer_edited`). This also changes what a
+person sees when they select a layer's own step: all of the layer.
+
+**Why a layer and not a second curve in the Stretch step.** The open
+question was whether the second curve belongs in the Stretch step or in
+a second stretch of the input that a layer shows through a mask. The
+layer was chosen because:
+
+- every kind of mask a layer can have joins the two stretches, with
+  the mask's own controls and its own row in the tree;
+- both stretches keep all of their settings, and each can be any kind;
+- it needed no change to Seiza or to how a store is prepared;
+- the first stretch, and everything that reads it, is unchanged.
+
+What it costs: the input's steps after its stretch do not apply to the
+second stretch, so a person adds the ones they want to the layer.
+
+On one real field, an LRGB picture of 59 megapixels, Match at the edge
+set a Background of 0.163, with the layer and the picture beneath both at
+0.38. The middle of the core went from 0.82 to 0.77. From 300 pixels out,
+the median brightness of each ring moved by less than 0.001, and no ring
+shows. The match took 119 seconds when each Background was a full export,
+and takes 3 seconds as it is now.
+
+**The canvas had to become faster first.** A Layered stretch reads maps
+at a quarter of the picture's resolution, about 30 MB each for a picture
+of that size. Seiza's GPU compositor copied every map a scene reads
+whenever the scene differed from the one drawn last. With two panes open
+that was every map of both panes for every frame, and preparing a frame
+took 33 to 51 ms. The maps now stay on the GPU while a scene reads them,
+and preparing a frame takes under 2 ms.
+
+**Limits.**
+
+- The web page does not offer the recipe, because Match at the edge is
+  in PSF Studio only. A picture that has the layer is drawn the same
+  on the web.
+- Match at the edge sets one number, so the two stretches agree at one
+  brightness. Across a wide edge they can still differ a little on
+  either side of it.
+- No recipe gives red, green and blue a second stretch as a group.
+
+### Star removal before or after the stretch
+
+Today a star removal is a linear step on an input or on a color group.
+Its stars are an input of their own, `<input>@stars`, blended back with
+Screen. The stars follow their input's stretch, or take a copy of it
+with **Stretch on their own**, or take the Star stretch. All three stay.
+
+The Star removal step gains **Removes stars**: **Before the stretch**, which is
+what it does now, or **After the stretch**.
+
+**Built 2026-12-10**, in a simpler form than the proposal under
+[After the stretch](#after-the-stretch). Studio could already run a tool
+on display values in two places: as one layer's own step, and as a tool
+layer over the layers beneath it, which gets a layer of the stars it
+took out. **Removes stars** moves a Star removal step between the inputs and
+those places (`crates/psf-studio-core/src/studio/star_removal_place.rs`,
+`Document::set_star_removal_runs`):
+
+- A step for several inputs becomes a tool layer above the layers that
+  show those inputs: in their group when one group holds them all, and
+  in no group otherwise. Its stars layer goes right above it. The tool
+  then runs once, on the color picture those layers make.
+- A step for an input that one layer shows becomes that layer's own
+  step.
+- The stars inputs the step made go with it: the layers that showed
+  them, a group left empty, and the steps that applied to those stars
+  alone, such as their Star stretch. The stars layer starts shown when
+  a layer showed those stars before, and hidden when none did.
+- Back **Before the stretch**, the step takes the inputs its layers
+  show: one input, one group of stacks, or every input.
+
+**The stars are unscreened**
+(`psf_studio_scene::late_tools::keep_unscreened_stars`). Studio computes
+them from the image it gave the tool and the starless image the tool
+returned, under the picture's peak, so the formula is the inverse of
+Seiza's Screen in an HDR picture too:
+`stars = peak × (original − starless) / (peak − starless)`. No tool is
+asked for a star image of its own. The name a result is kept under ends
+with a mark for this, so a removal that ran after the stretch before
+this change runs once more. Over a tool layer the stars screen back
+exactly. A layer's own Star removal step screens its stars over the
+whole stack beneath it, which is exact only where that layer covers
+what is beneath; unscreened stars are still closer there than the
+difference was.
+
+Not built:
+
+- No display step on an input. The layer places above cover it.
+- The inputs' stretches keep their settings when the step moves. The
+  help text asks for a gentle stretch before the removal and contrast
+  above it. A stretch that starts with a brighter sky for this case is
+  left for the measured starting values.
+- The Star stretch does not apply to the stars layer. A person lowers
+  the layer's opacity or adds a Curves step to it.
+- The dark-ring note for **Before the stretch**.
+
+#### After the stretch
+
+The tool reads the input as its Stretch steps drew it. This is the
+simpler path for a person: the stars and the starless picture start at
+the same brightness, so they go back together without matching.
+
+- **The stars are taken out by unscreening**, so that Screen puts them
+  back exactly: `stars = 1 − (1 − original) / (1 − starless)`. A tool
+  that returns only the starless image gets its stars from this formula.
+  A tool that returns its own star image is asked for the unscreened one
+  where it has the choice.
+- **The stretch before the tool keeps the sky bright and clips
+  nothing.** What is clipped to black before the stars are taken out
+  cannot be brought back in the starless picture. The input's first
+  Stretch step therefore starts with a higher background and a black
+  point further below the sky than usual, and the input's Sky floor and
+  any later Stretch step are applied after the Star removal step. The
+  person adds contrast there.
+- **The stars are already stretched.** They take no stretch from their
+  input.
+  The Star stretch still applies to them, as a midtones curve on display
+  values, to make them smaller before they are screened back.
+- By [the rule for where a step goes](#the-rule), a tool on display
+  values is a display step. This is the first tool that is a display
+  step on an input; until now those sit on a layer, a group or the
+  picture.
+- A star removal that runs after the stretch runs again when a stretch
+  before it changes. The toolbar's comparison with the prepared record
+  includes those stretches for such an input.
+
+#### Before the stretch
+
+Nothing changes in what runs. One check is added: stars stretched much
+less than the starless picture show a dark ring around each bright
+star, because the star's halo stays in the starless picture at the
+picture's brightness. The stars input's inspector shows a note when the
+stars' curve and the input's curve differ by more than a set amount at
+the brightness of a bright star's halo.
+
+#### What a stars input can do, after this
+
+| Choice | The stars are stretched |
+|---|---|
+| **Follow the input's stretch** | As the input is, from the input's analysis |
+| **Stretch on their own** | By their own copy of the input's Stretch steps |
+| **Star stretch** | By Seiza's star stretch, a midtones curve at the amount set |
+| Star removal **After the stretch** | Already, as the picture was when they were taken out; the Star stretch can still dim them |
+
+### Starting values measured from the picture
+
+Every step takes its starting values from
+`crates/psf-studio-core/src/studio/step_defaults.rs`, and each value is
+either Seiza's default or one fixed number; see
+[One source of starting values for every step](#one-source-of-starting-values-for-every-step-2026-11-29).
+A fixed number cannot follow the picture. A person who processes by
+hand does not start from one: they look at how deep the stack is, how
+bright the object is and how much of the frame it fills, and choose.
+
+- The module gains `measured_settings(operation, evidence)`. `evidence`
+  holds measurements Studio already makes or can make from the whole
+  image: the sky's level and noise, the samples of each band, the
+  quiet patches a Background extraction found, the detected stars and
+  their sizes, and the catalog object's size on the frame.
+- A measured value is written into the step when the step is made, like
+  any starting value. The document then holds a number. Studio does not
+  measure again later or change a step a person has seen.
+- Without the evidence, such as before the whole-image sample is done,
+  the step starts from the fixed value as now.
+- A document from before keeps every value it has.
+- Measurements come from the whole image. Patches spread across the
+  image can miss a small bright object, which is why Studio resolves a
+  stretch again from an even sample of the whole image.
+- PSF Guard's web editor reads fixed starting values from
+  `static/src/generated/stepDefaults.json`. A measured value has to
+  come from the server for the picture at hand.
+
+Each row is a rule of processing practice and the value it gives. No
+threshold is chosen yet; see
+[Try each value on real stacks](#try-each-value-on-real-stacks).
+
+| Rule | Starting value | Measured from |
+|---|---|---|
+| Show what the noise supports and no more. Signal that is fainter than a chosen level is treated as background: leveled, darkened and smoothed more. | **Sky floor**, and the strength of the first noise reduction, start from that level. | The sky's noise after the stretch |
+| The image's median is not the sky when nebulosity fills the frame. | The sky level a stretch anchors on is the level of the quiet patches. Seiza's stretches read the image's median today, so they need a sky level they can be given. | The quiet patches of the Background extraction |
+| A faint object needs a lighter background to stretch against than a bright one. | The layered stretch's `target_background` starts between about 0.15 for a bright object and 0.25 for a faint one, in place of Seiza's 0.15 for every picture. | The brightness of the object against the sky |
+| A stretch that separates large structure from detail should be sized to the object's features. | The layered stretch's `scale_separation` starts small for an object of small features and large for one that fills the frame. | The catalog object's size, or the size of the bright structure |
+| A wide range is handled by one stretch and then a compression of the core alone, which is quicker than many careful curve steps. | A Multiscale HDR layer on lightness, through a core mask, with **Scale** sized to the bright structure. Large scales keep the core brighter than what surrounds it. | The share of the object above a set brightness after the stretch |
+| In an LRGB picture, luminance brighter than about 0.8 takes little color, however saturated the color is. | The luminance's stretch and core compression start so that the object, apart from its stars, stays at or below 0.8. An overlay marks what is above it, as the clipping overlay marks what is at white. | The samples of the luminance after its stretch |
+| The color of an LRGB picture needs every color present, and need not look right in brightness. Its sky is not black, and it is not sharpened hard. | Color inputs start with no sharpening and with the sky above black. They start as Masked once the luminance starts held below white; see [Under a luminance layer](#under-a-luminance-layer). | The recipe |
+| Narrowband channels are aligned by subtracting each channel's own sky level before any stretch. Stretching a channel to line up its histogram changes the color. | Each line's sky is brought to one level before the lines are combined, and the lines are stretched each on its own. | Each line's sky level |
+| A star removal after a stretch needs the sky kept. | See [After the stretch](#after-the-stretch). | The step's **Removes stars** setting |
+| Each contrast step brings up noise. | A recipe that adds a contrast step adds a light noise reduction after it. | The recipe |
+| A wide field with small, crowded stars stretches well with a masked stretch. | Masked is offered as the first stretch. | The stars' sizes and how many there are |
+| A background model can take a large object for sky. | Background extraction starts as **Surface** when the object fills most of the frame. | The catalog object's size on the frame |
+
+#### Try each value on real stacks
+
+A rule gives a direction. The number comes from pictures. Before a row
+ships, its value is tried on the stacks this record already uses: the
+Cat's Eye, Sh2-157, M 27 and the Heart and Soul mosaic, and on one
+galaxy with a bright core and faint arms. A row whose measured value is
+worse than the fixed one on any of them stays fixed.
+
+### Checks that report a number
+
+Each of these is a measurement Studio can show beside the step and
+return through the MCP server, so a person or an assistant reads a
+number in place of judging by eye.
+
+- **A Stretch step:** the share of samples at black and at white, for
+  each channel. A black point inside the sky's noise is marked.
+- **A star removal:** the largest difference between the original and
+  the stars screened back onto the starless picture, before either is
+  changed.
+- **The stars and the picture stretched apart:** the note described
+  under [Before the stretch](#before-the-stretch).
+- **Luminance for color:** the share of the object above 0.8.
+- **A second curve under a mask:** the difference between the two
+  curves at the mask's edge.
+
+### Rejection maps from PSF Guard
+
+A rejection map shows where a stack threw samples away, and a coverage
+map shows how many frames reached each pixel. Both explain a noisy
+patch or a dark hole in a stack. Seiza writes both into its stack
+report (`PostStackReport::rejection_map` and `support_map`).
+
+- Studio downloads the two maps with a server picture's stacks and
+  lists them under the input, as it lists an input's stars.
+- A pane can show a map, with the view stretch.
+- For a stack Studio built itself, the maps come from the same run.
+- To check first: whether PSF Guard keeps the maps beside each stack it
+  builds, or only the counts. If it keeps only the counts, the server
+  has to store the maps before Studio can ask for them.
+
+### What stays different from common practice
+
+- **Mosaic panels are not corrected one at a time.** A common order is
+  to remove each panel's gradient, and to correct its star shapes,
+  before the panels are joined. Studio and PSF Guard stack every panel's
+  frames onto one canvas for each filter and extract the background
+  from the whole mosaic. That stays for now. Seiza can correct
+  illumination in detector coordinates before the join, and its design
+  record measures how far panels disagree on their overlaps. A
+  background fitted to each panel is the step to add if seams remain.
+- **No frame review in Studio.** A frame is graded in PSF Guard, or
+  left out of a workspace by moving its file.
+
+### Order to build these
+
+1. Seiza's masked stretch on one channel:
+   [theatrus/seiza#573](https://github.com/theatrus/seiza/pull/573). It
+   was tried on the Sh2-140 Ha stack.
+2. The Masked kind of Stretch step in Studio and in a Studio picture on
+   the web. Built; see [In Studio](#in-studio). The stretch stages of a
+   processing setup on the web do not offer Masked yet.
+3. A plain curve that follows the luminance of red, green and blue
+   calibrated together, in `seiza-compose` and in Studio. Built; see
+   [On color](#on-color). The LRGB recipes' color inputs were tried as
+   Masked and stay Layered, HDR; see
+   [Under a luminance layer](#under-a-luminance-layer). A further
+   recipe, **LRGB with a Masked stretch**, starts all four inputs as
+   Masked under a Curves layer. Built; see
+   [The LRGB with a Masked stretch recipe](#the-lrgb-with-a-masked-stretch-recipe).
+4. The second curve under a mask, with **Match at the edge**.
+5. Star removal **After the stretch**, with the unscreened stars.
+   Built as **Removes stars** on the Star removal step; see
+   [Star removal before or after the stretch](#star-removal-before-or-after-the-stretch).
+6. Measured starting values, one row at a time, each tried on real
+   stacks.
+7. The checks, then the rejection maps.
+
+### Questions still open
+
+- Whether an **LRGB with emission lines** picture needs the same choice
+  of a Masked start as
+  [The LRGB with a Masked stretch recipe](#the-lrgb-with-a-masked-stretch-recipe)
+  gives an LRGB picture.
+- Whether the other plain kinds of stretch on calibrated red, green and
+  blue should follow the luminance as Masked does.
+- Settled on 2026-12-10: a second stretch is a layer that shows the
+  input before its stretch; see
+  [A second curve under a mask](#a-second-curve-under-a-mask).
+- Whether Seiza's star removal model and each outside tool can return
+  unscreened stars. Studio computes them for now.
+- How Seiza's stretches are given a sky level in place of the image's
+  median: a setting on each model, or a region as a Background
+  extraction has.
+- Whether PSF Guard keeps rejection maps.
+
+## A third line added as light, blends that add contrast, and a luminance from the lines (2026-12-09, proposed)
+
+This section covers narrowband pictures and a few finishing steps that
+[Masked stretch, star removal after a stretch, and measured starting values](#masked-stretch-star-removal-after-a-stretch-and-measured-starting-values-2026-12-09-proposed)
+leaves out. Each part says whether it is built.
+
+Three rules of practice run through it:
+
+- **Two lines make a picture with no green in it.** Hydrogen as red and
+  oxygen as teal (HOO) need no green reduction. A third line is then
+  added as colored light, only where the third line is bright.
+- **Color needs room under white.** A pixel above about 0.8 has little
+  room left for a hue, whatever the palette. Parts that carry color are
+  stretched to stay below it, and brightness comes from a luminance.
+- **A layer that is screened on adds light.** Screening a bright layer
+  onto a bright picture washes both out, so each part is stretched
+  darker than it would be on its own.
+
+### A third line added as light
+
+**Built**, as the palettes **HOO, SII in gold** and **SOO, Ha in gold**
+and the recipes **Narrowband with sulfur in gold** and **Narrowband with
+sulfur in gold and RGB stars**.
+
+The recipes change no Stretch step. For a few hours on 2026-12-09 they
+changed each line's first stretch to Masked, because Masked stretches
+kept the bright area below 0.8 in the table below. The picture was flat,
+and Masked is not the stretch this method is done with, so the user had
+it taken out the same day. See
+[The stretch this method is done with](#the-stretch-this-method-is-done-with).
+
+The palette has three layers, bottom first:
+
+| Layer | Hue | Blend | Its own steps |
+|---|---|---|---|
+| Ha | red (0°) | Add | none |
+| OIII | teal (180°) | Add | none |
+| SII | gold (47°), saturation 0.8 | Screen | **Black point** at 0.25 |
+
+- The Black point is above where a stretch puts the sky (0.15). The
+  sulfur's sky and its faintest signal are left out, so the layer adds no
+  color to the picture's sky and the hydrogen stays red where the sulfur
+  is weak.
+- The saturation is under 1 because a fully saturated layer clips one
+  channel at the layer's brightest parts.
+- Gold is a start. The layer's hue is the person's to change, and orange
+  suits a picture whose base is already strongly red.
+- **SOO, Ha in gold** is the same with sulfur as the red and hydrogen as
+  the light. It suits a field where hydrogen is everywhere and the
+  sulfur shows the structure worth marking in red, such as ionization
+  fronts.
+
+A person tunes the result with three controls of the top layer: its
+**Black point** (how bright the line must be to show), an **Exposure**
+step of its own (how bright it is where it shows), and its opacity.
+
+**Soft light** is not a replacement for Screen here. It darkens the
+picture wherever the layer is darker than mid gray, and a layer with a
+Black point is black over the whole sky: on real stacks the sky fell
+from 0.15 to 0.02. Soft light suits a layer limited to the bright area
+by a mask, where it adds contrast that Screen takes away.
+
+Tried on one real set of three lines, 9574 by 6386 pixels:
+
+| Black point | Stretch of each line | What the sulfur layer does |
+|---|---|---|
+| 0.25 | Layered (the start) | Gold on the rim of the bright area; the sky keeps its level |
+| 0.25 | Masked | A thin gold rim; the sky keeps its level |
+| 0.20 | Masked | A clear gold rim and gold filaments; the sky's red rises by 0.004 |
+| 0.15 | Masked | Gold over the whole bright area and into the sky |
+
+- 0.25 stays the start: it holds with the stretch a new picture starts
+  with. The measured start in
+  [Starting values measured from the lines](#starting-values-measured-from-the-lines)
+  replaces it.
+- Screening adds light. With the Layered stretches a picture starts
+  with, 18.5% of the bright area was above 0.8, against 6.8% for the same
+  picture as SHO. With a Masked stretch of each line it was 1.7%, but
+  the faint parts of the picture go flat. See
+  [Keep color below 0.8](#keep-color-below-08) and
+  [The stretch this method is done with](#the-stretch-this-method-is-done-with).
+
+The palette's Black point belongs to the palette, and so does the
+Curves step the palette gives the line added as light
+(`PaletteLayer::contrast`). Choosing a palette that gives the layer
+neither removes them, and the same palette chosen again keeps the
+values a person set. A Black point or a Curves step a person added to a
+layer of another palette stays (`entry_of` in `palette.rs`).
+
+#### How it differs from Foraxx
+
+Both make gold and teal with no green to reduce.
+
+- **SHO, Foraxx** changes which line feeds a channel, by masks made from
+  the lines. Red is SII only where OIII is strong and Ha elsewhere, and
+  gold appears where Ha and OIII overlap. The picture has two tones.
+- **HOO, SII in gold** leaves the two-line picture as it is and adds
+  light. Gold appears where the sulfur itself is bright, hydrogen alone
+  stays red, and the picture has three colors.
+- A weak, noisy third line suits the added light better: only its bright
+  parts are added. Foraxx puts the sulfur's noise into red wherever OIII
+  is strong.
+
+#### Deepen the color of a bright center
+
+Not built as a step; it can be done by hand today.
+
+Multiplying a picture by itself darkens it and deepens its color, most
+where it is bright. Limited to a bright center by a mask, it gives the
+center the dense color the fainter outskirts already have. In Studio
+that is a duplicate of the part with the **multiply** blend and a
+painted or range mask. A step that does it with one Amount and a range
+mask is a small addition if the duplicate proves awkward.
+
+### Blends that add contrast: Soft light and Overlay
+
+**Built** in `seiza-compose` (`Blend::SoftLight`, `Blend::Overlay`), on
+the CPU and the GPU, and in Studio's blend menus.
+
+- **Soft light** brightens the picture where the layer is brighter than
+  mid gray and darkens it where the layer is darker, by a gentle curve
+  (the W3C compositing formula).
+- **Overlay** multiplies where the picture beneath is darker than mid
+  gray and screens where it is brighter.
+- A mid-gray layer changes nothing under either.
+- Both shape the values up to SDR white and keep what is above it, as
+  each formula keeps 1. A picture with HDR headroom keeps its
+  highlights.
+
+A file writes the first as `soft-light`. A menu shows **soft light**,
+and a command takes either (`BlendMode::label`).
+
+### Black point
+
+**Built**, as an adjustment with one Amount (`Adjustment::BlackPoint` in
+`seiza-compose`, **Black point** in Studio, under **Tone**).
+
+A value at or beneath the Amount becomes black, and the values between
+it and SDR white spread over the whole range. What is above SDR white
+is kept. The Amount runs from 0 to 0.9.
+
+- On one layer, it leaves only the layer's bright parts in the picture.
+  This is what a layer added as light needs.
+- On the picture, it darkens the sky and adds contrast.
+
+A layer's midtones and white point need no new step: **Exposure** and
+**Curves** on the layer set them.
+
+### Keep color below 0.8
+
+Built: the **Masked** stretch holds bright areas below white, and the
+histogram of a color picture reports the share of bright pixels.
+
+- A stretch in two passes does this on a bright nebula: a plain curve
+  up to a safe value, then a Masked stretch for the rest. In Studio that
+  is two Stretch steps of one input.
+- Under the histogram, beside the shares clipped to black and to white,
+  Studio shows **Bright**: the share of pixels with a channel above 0.8
+  and none above SDR white or clipped (`Histogram::bright`). It is of
+  the place the histogram reads, so of one layer when one is selected.
+  It is a number to read, not a limit: stars and small cores are always
+  among those pixels.
+- **To build:** the same share for the color layers alone when a
+  luminance layer is above them, and a mark on the canvas as the
+  Clipping view marks white and black.
+- A recipe whose color and brightness are separate parts starts its
+  color parts so their 99.5th percentile is under 0.8.
+
+### The stretch this method is done with
+
+Measured 2026-12-09 and 2026-12-10, on the same real set of three
+lines. One stretch for the two base lines is built as
+[Linked stretches](#linked-stretches). The compressed center is built
+into the gold recipes, with sulfur's contrast and oxygen's hue.
+Oxygen's black point was built and then taken out on 2026-12-10, when
+the fit learned to bring the two skies to one level: see
+[The sky of a fitted line](#the-sky-of-a-fitted-line).
+
+The method stretches **hydrogen and oxygen together**, as one color
+image, with a plain midtones stretch, and then compresses the bright
+center with a multiscale HDR step through a soft mask. Sulfur is
+stretched apart from them, with high contrast and a raised black level,
+before it is colored and screened on. Other pictures made the same way
+use an adaptive multiscale stretch in place of the midtones stretch,
+with the sky measured in a dark part of the frame. A masked stretch is
+an alternative for the color image, not the usual choice.
+
+Studio's kinds that match are **Automatic midtones**, and **Layered,
+HDR**, which a picture starts with and which compresses a bright center
+as the HDR step does. The first part, one stretch for the two base
+lines, is a link between the two inputs' stretches.
+
+**Why one stretch matters.** The recipes stretch each line to its own
+sky level. In this set hydrogen fills the frame: its darkest 1% of
+pixels is at 0.00095 and its median at 0.00137, while oxygen's frame is
+nearly empty (0.00058 and 0.00074). A stretch of hydrogen alone reads
+the faint hydrogen as sky and puts it at the Background, where it meets
+oxygen's empty sky, and red and teal at one level make gray. One
+stretch of both keeps hydrogen's faint glow well above oxygen's sky, so
+the frame is red.
+
+| What was tried | Sky (red, green, blue) | Bright area above 0.8 | Result |
+|---|---|---|---|
+| Each line Layered, HDR (the recipes) | 0.145, 0.149, 0.149 | 18.5% | gray sky, white center |
+| Each line Masked, Background 0.15 | 0.145, 0.149, 0.149 | 1.7% | gray sky, pale center, flat |
+| The same, Black point 0.13 on Ha and OIII | 0.004, 0.016, 0.020 | 1.5% | black sky, no hydrogen glow |
+| Each line Masked, sky read from its darkest tenth, Background 0.10, Black point 0.07 on Ha and OIII | 0.082, 0.051, 0.059 | 1.4% | dark red glow across the frame |
+| Ha and OIII alone, one Automatic midtones stretch after combining, Background 0.12 | 0.255, 0.075, 0.082 | 33.9% | red glow across the frame, center pale |
+| Ha and OIII linked, each Layered, HDR; SII its own (the recipes now) | 0.176, 0.071, 0.075 | 19.4% | red glow across the frame, gold rim, center pale |
+| Ha and OIII linked, each Automatic midtones; SII Layered, HDR | 0.243, 0.047, 0.059 | 27.4% | brighter red glow, center paler |
+| Linked Layered, HDR, Black point 0.07 on Ha and OIII | 0.086, 0.004, 0.012 | 6.9% | sky nearly black, glow lost |
+| The same, with Multiscale HDR on the part (starts at 0.5) | 0.086, 0.004, 0.012 | 4.0% | detail in the center |
+| Linked Layered, HDR, Black point 0.07 on OIII alone, Multiscale HDR on the part | 0.161, 0.004, 0.012 | 4.7% | red glow, gold rim, detail in the center |
+| The same, with the stars taken off each line | 0.161, 0.004, 0.012 | 20% | center pale pink, no teal anywhere |
+| The same, with a Linear fit of the lines to Ha before the linked stretch, and Black point 0.15 on OIII | 0.122, 0.008, 0.016 | 4.7% | blue-white center, teal outer shells |
+| The same, with Aqua's Hue at 0.5 in a Color mixer on the part, and Curves 0.5 on SII | 0.122, 0.008, 0.016 | 6.0% | pale blue center, gold kept to the ridges |
+| The whole recipe with RGB stars at a Star stretch of 3 (the recipes now) | 0.133, 0.016, 0.020 | 8.2% | the same, with a restrained star field |
+
+The fourth row reaches the glow by another route: each line's sky is
+read from its darkest pixels (`background_high` written into the
+steps' settings, which Studio has no control for). It is kept here
+because it shows the cause, not as the way to build this.
+
+The fifth row is the method's own order with **Stretch after
+combining** on a Nebula part that shows hydrogen and oxygen and nothing
+else. The sky is red, as the method's is. That choice is offered only
+for a group of layers that shows a whole group of stacks, so a part with
+sulfur in it stretches all three or none.
+
+The last two rows are the whole gold recipe with hydrogen and oxygen
+linked. The sky is red with sulfur in the same part, and the share of
+colored pixels doubles: in the tones from 0.35 to 0.6 the mean
+saturation rose from 0.34 to 0.68. The center is still too bright. A
+linked Layered, HDR stretch holds it lower than Automatic midtones does,
+because each input keeps its own core compression.
+
+The rows from the eighth on were measured on 2026-12-10. A Black point
+on both base lines takes the faint hydrogen out with oxygen's sky. On
+oxygen alone it leaves the sky red, near where the method's own result
+has it. In the tones from 0.35 to 0.6 the mean saturation is 0.79.
+
+**Why the fit matters.** The eleventh row is the tenth with star removal
+on, which is how the recipe with RGB stars runs. The center went pale
+and no oxygen showed. A link keeps the two lines as far apart as they
+were captured, and oxygen was captured many times fainter than
+hydrogen, so its layer added almost nothing and a change of its hue
+changed nothing. Linked stretches are worked out from the linked
+inputs' samples together, so the faint oxygen also pulled the curve
+down and hydrogen's sky ended high: 0.30 in red on a second real set.
+A Linear fit of the lines to hydrogen, before the stretch, brings
+oxygen to hydrogen's level. Oxygen then shows where it is the stronger
+line, and the sky ends near the Background.
+
+With the fit, oxygen's sky is at the Background and not at half of it,
+so its Black point was 0.15. At 0.12 the sky kept a teal cast. That
+black point made the sky red in every picture, also where the frame has
+no hydrogen, and the recipes no longer set it; see
+[The sky of a fitted line](#the-sky-of-a-fitted-line).
+
+**Oxygen's hue.** With the fit the oxygen is there to move. A Color
+mixer on the Nebula part with **Aqua**'s **Hue** at 0.5 gives a clean
+pale blue. At 0 it stays teal, and at 1 the brightest oxygen turns
+violet in patches. The step works after the blend, so hydrogen's red
+is not in the way, as it was for a bluer layer.
+
+**Sulfur's contrast.** A Curves step at 0.5 after sulfur's Black point
+brought the share of gold pixels from 2.17% to 1.65% and left the
+center bluer. At 1.0 the share was 1.22% and the gold was thin.
+
+A second real set of three lines, a field of filaments with one bright
+oxygen shell, gave the same with these values: sky 0.133, 0.008, 0.016,
+the shell blue, and gold on sulfur's filaments.
+
+**Built:**
+
+- One stretch for the two base lines, as a link the gold recipes make
+  (`RecipeSteps::LinkedBaseLines`). The link is the recipe's: another
+  recipe ends it, unless a person changed which inputs are linked.
+- A Linear fit of the lines to hydrogen, which the gold recipes add
+  before the link (`Document::add_linear_fit`). The fit stays when
+  another recipe is chosen: lines stretched apart come out the same with
+  it as without it, which an export of the SHO recipe with and without
+  the fit confirmed to the last digit measured.
+- No black point on either base line. The **HOO, SII in gold** palette
+  gave oxygen's layer one of 0.15 until 2026-12-10. The fit now brings
+  oxygen's sky to hydrogen's, so the two add to a neutral sky.
+- A Curves step at 0.5 on the line added as light, after its Black
+  point, as part of the two gold palettes.
+- A Color mixer step on the Nebula part with **Aqua**'s **Hue** at 0.5,
+  which the gold recipes add.
+- A Multiscale HDR step on the Nebula part, at a new step's values but
+  for **Starts at**, which is 0.5. The step has no mask: it compresses
+  only what is brighter than where it starts, which in a narrowband
+  picture is the center.
+- Stars off each line and RGB stars screened on last, which the recipe
+  with RGB stars already did. Tried with star removal on 2026-12-10:
+  with a Star stretch of 5, the starting value, the stars crowd the
+  frame (28.9% of the bright area above 0.8); at 2.5 they do not.
+- A Star stretch that starts at 3 when a recipe puts stars over a part
+  that shows a narrowband stack (`STAR_STRETCH_OVER_NEBULA`). On both
+  real sets 3 gave a restrained star field and 5 covered the nebula. A
+  Star stretch the picture already has keeps its Amount.
+
+**To build:**
+
+1. A starting Star stretch measured from how crowded the field is, in
+   place of the fixed 3.
+2. A hue of 195° on the oxygen layer was tried before the fit and turned
+   the center violet, because hydrogen's red and that blue add to
+   magenta where both are bright. Whether the Color mixer step should
+   be limited to the oxygen-rich tones by a mask is still to try.
+
+**Two faults found and fixed (2026-12-09).** The first try at the
+fifth row gave a canvas that did not match its export, and three exports with
+three Background values that were the same picture.
+
+- A group's own Output stretch was drawn nowhere. The scene resolved
+  only the Output stretches of adjustment layers, so the step
+  **Stretch after combining** adds to the group was skipped without a
+  word, and an export was the linear picture. The scene now resolves a
+  layer's or a group's own Output stretch from samples of that layer or
+  of the group's members (`stretches_sampled_beneath`, `beneath_views`).
+- The canvas drew an input with no Stretch step that is on with the
+  view stretch, even under an Output stretch, and sampled it that way
+  for the stretch. The picture was stretched twice on the canvas and
+  once in a file. A view now plans no stretch for such an input
+  (`PlannedStretch::Linear`), and the samples a stretch is resolved
+  from are read with no view stretch. An input alone, or one no Output
+  stretch covers, is still drawn with the view stretch.
+
+### Linked stretches
+
+**Built 2026-12-09.** Any inputs can share one stretch, without being
+combined first.
+
+A first stretch is resolved from its input's samples: its range and its
+sky level are that input's. Linked inputs are resolved from their
+samples together, so one range and one sky level serve them all, and an
+input that is brighter everywhere stays brighter. This is the stretch of
+a color image made from linear channels, for inputs that are still
+apart.
+
+**In the document.** Each linked input's first Stretch step lists the
+group, itself included (`StepRecord::linked_inputs`,
+`studio/stretch_links.rs`).
+
+- `Document::stretch_links` gives the groups. An input is in a group
+  while its first Stretch step is on and lists the group; a group has
+  two or more inputs.
+- `link_stretches` links inputs and gives every one the settings of the
+  first input given: the kind of stretch, its settings, the sky floor
+  and the core compression. An input already linked leaves its old
+  group.
+- `set_step_settings` on a linked step copies the new settings to the
+  others (`follow_linked_stretch`), so the linked steps stay the same.
+- `unlink_stretch` takes one input out. The input keeps its settings.
+- History words the change once for the group: “Linked the stretches
+  of Ha and OIII”, “Unlinked the stretch of SII”.
+
+**Drawn.** `BandState::link` carries the group's number to the band
+analysis. `Bands::stretches` pools the samples of bands with one number,
+as it does for red, green and blue that color calibration matched, and
+`range_reach` reads the same pooled range.
+
+- A view of one linked input reads the other inputs' samples as well
+  (`scene_sampled_at`), so an input alone is drawn as it is in the
+  picture.
+- A plane made from a band's samples, such as reduced stars or the
+  luminance of calibrated color, is kept under the state without the
+  link (`BandState::samples_state`), so linking does not make it again.
+- Linked inputs share a range and a sky level only. Each keeps its own
+  local maps for a layered stretch and its own brightest sample for a
+  masked one, where calibrated red, green and blue share a luminance.
+
+**In the app.** An input's first Stretch step has **Link with**: one
+button for each other input, on while that input is linked. The control
+socket has `link_stretches` and `unlink_stretch`, and `stretch_links`
+in `state`; the MCP server has `studio_link_stretches` and
+`studio_unlink_stretch`.
+
+**Limits.**
+
+- Red, green and blue that color calibration matched stay in that
+  group. A link that includes one of them does not change how it is
+  stretched.
+- Only an input's first Stretch step is linked. An Output stretch is
+  not.
+- The stars a tool took out of an input are stretched as their input,
+  linked or not.
+
+**Decided 2026-12-10:** a link stays a list on each linked step, with
+the settings copied so the steps stay equal. It does not become one
+Stretch step for a group of inputs. Each input keeps a Stretch step of
+its own under it in the tree, and unlinking leaves that step as it is.
+
+**Questions on how to generalize:**
+
+- Whether calibration's link of red, green and blue becomes the same
+  record, so a person sees it under **Link with** and can take an input
+  out.
+- Whether linked inputs that are not a color image should share a
+  luminance for a layered or a masked stretch.
+- Whether the tree marks linked inputs.
+- Whether **Stretch**: **After combining** stays a separate choice. It
+  differs in what is stretched: the combined image, with the layers'
+  colors and blends already applied.
+
+### A luminance made from the lines
+
+Both forms are built (2026-12-10): hydrogen alone as luminance, and the
+weighted sum of the lines as an input of its own. In the app the sum is
+called a **synthetic luminance**, the usual name for it; "from its
+lines" is not a phrase people use.
+
+A narrowband picture has no luminance stack. One made from its lines
+carries the brightness, so the color parts can stay dark and be
+smoothed more than the detail would allow.
+
+**Hydrogen alone.** The part **Luminance from Ha**
+(`PartKind::LineLuminance`) shows Ha in white with the luminance blend
+at an opacity of 0.7, and the recipe **Narrowband with hydrogen as
+luminance** is the Nebula part under it. The part shows Ha as its own
+Stretch step leaves it, so the luminance is as bright as hydrogen's
+color layer, not brighter. A person gives the part an adjustment of its
+own for more.
+
+**The weighted sum.** The sum is an input, `ha@sum` (`Made::Sum`; set 2
+of a picture's stacks has `ha.2@sum`), shown as **Synthetic luminance**.
+It is named for hydrogen, whose level it is brought to, and needs Ha
+and at least one of OIII and SII.
+
+- A Linear step, **Weighted sum** (`flow_operations::LINE_SUM`), whose
+  band is the input it makes, holds the settings: **Weights**,
+  **Measured** or **Set by hand**, and a weight for each line.
+- Preparing the store makes the plane after every other Linear step and
+  after continuum subtraction, from each line's last linear state
+  (`Run::sum_lines` in `channels.rs`). The sum is therefore starless
+  when the lines' stars were removed, and as clean as the lines' noise
+  reduction leaves them. No tool runs on the sum, and no Linear step
+  for every input is listed under it.
+- `crate::line_sum` measures each line from the medians of blocks of
+  8 by 8 pixels: the sky is the level a twentieth of the blocks are
+  under, the signal is the level a hundredth are above, less the sky,
+  and the noise comes from the differences between neighboring pixels.
+  A star that covers less than half a block does not move a median, so
+  a field full of stars measures as its sky and its nebula.
+- **Each line's sky level is subtracted first**, and each line is
+  scaled so its signal equals hydrogen's. A bright sky in one line,
+  added to the sum, would lower the contrast of every faint feature of
+  the others. The sum keeps hydrogen's sky level.
+- Measured weights are each line's signal over its noise, as shares of
+  1. No line is dropped automatically: a person sets a weight to 0.
+  Weights set by hand start at 0.45 Ha, 0.45 OIII and 0.1 SII.
+- The store's key for the sum follows the step's settings and each
+  line's own steps (`channel_keys`), and a line the sum adds keeps its
+  last state (`bakes_last_state`).
+- The record beside the store keeps how each sum was made
+  (`line_sums`), and the step's controls show it: each line's weight
+  and signal over noise.
+- The sum has its own Stretch step, of the kind every input starts
+  with, so its sky is as bright as the colors' beneath it.
+- The part **Synthetic luminance** (`PartKind::LineSumLuminance`) shows
+  the sum in white with the luminance blend at an opacity of 0.7, and
+  adds the input, its step and its stretch when the picture lacks them
+  (`Document::add_line_sum`). The recipes **Narrowband with a synthetic
+  luminance** and **Narrowband with a synthetic luminance and RGB
+  stars** are the Nebula part under it. A recipe that does not show the
+  sum removes the input and its steps (`remove_line_sum`).
+- A layer that shows the sum counts as showing its lines when the app
+  separates stars for a stars part, so star removal goes on the lines
+  and never on the sum.
+
+**Tried on two real sets of three lines**, lines only, with the palette
+each picture starts with. The share is of the bright area above 0.8.
+
+| | First set | Second set |
+|---|---|---|
+| Narrowband alone | 6.8% | 14.2% |
+| Hydrogen as luminance | 16.8% | 12.2% |
+| Synthetic luminance, measured weights | 17.8% | 18.4% |
+| The same, weights by hand at 0.45, 0.45, 0.1 | 18.0% | 17.7% |
+| The same, measured weights, a Masked stretch on the sum | 3.0% | 9.8% |
+
+- The sky stayed neutral at 0.149 in every row but the Masked one.
+- Measured weights on the first set were Ha 0.45, OIII 0.44, SII 0.11
+  (signal over noise 157, 151 and 38): near the weights a person
+  starts from. On the second set, a field full of stars around a small
+  object, they were Ha 0.31, OIII 0.28, SII 0.41 (55, 49 and 71).
+- With the stars removed from the lines first, the first set measured
+  Ha 0.59, OIII 0.28, SII 0.13 (301, 145 and 66).
+- In the second set the synthetic luminance kept an arc that shines in
+  oxygen brighter than hydrogen as luminance did.
+- **A Masked stretch on the sum was tried as the starting stretch and
+  dropped.** It left the picture darker than the color alone, because
+  it holds the brightest light below white. The stretch every input
+  starts with made the luminance as bright as hydrogen's.
+
+**Limits.**
+
+- No tool runs on the sum. Deconvolution of the luminance alone, with
+  none on the color lines, needs a tool step that reads the sum.
+- A layered stretch of the sum is drawn from its samples each time; the
+  store does not hold the sum stretched, as it does for a stack.
+- The sum adds each line as stacked and processed, not the line with
+  its continuum subtracted.
+- The measured weights of the second set were not checked against how
+  the picture looks at each weight.
+- Raising the color part's Black point at the same time, which brings
+  back the saturation a brighter picture loses, is left to a person.
+
+### A super luminance, and a luminance from red, green and blue
+
+**As built.** The Weighted sum step makes three kinds of sum input,
+each named for the stack whose level the sum has (`flow::sum_input`,
+`line_sum::Kind`):
+
+| Input | Adds | Shown as |
+|---|---|---|
+| `ha@sum` | Ha, OIII and SII | **Synthetic luminance** |
+| `luminance@sum` | luminance, red, green and blue of its set | **Super luminance** |
+| `red@sum` | red, green and blue, for a set with no luminance stack | **Synthetic luminance from RGB** |
+
+- `flow::sum_inputs` lists what a sum adds, and needs the stack the sum
+  is named for and one more. `Document::add_sum` and `remove_sum` add
+  and remove any of the three; the narrowband functions call them.
+- The parts **Super luminance** (`PartKind::SuperLuminance`) and
+  **Synthetic luminance from RGB** (`PartKind::ColorSumLuminance`) show
+  the sum in white with the luminance blend at full opacity, as the
+  Luminance part shows a luminance stack. The second fits only a
+  picture with no luminance stack. The recipes are **LRGB with a super
+  luminance** and **RGB with a synthetic luminance**: the Color part
+  under the sum's part.
+- **Each stack is matched to the stack the sum is named for**
+  (`line_sum::fitted`). The gain is the light above the local sky in
+  that stack over the light above the local sky in the stack being
+  matched, added up over pixels more than 20 standard deviations of
+  noise above the median of their 64 by 64 tile and under a quarter of
+  the stack's brightest light (`bright_light_fit`). The offset brings
+  the two skies together (`linear_fit::sky_levels`). A stack with too
+  little bright light, as one with its stars removed has, is fitted
+  through its sky and faint light with `linear_fit::fit_images`.
+- Measured weights are one over each matched stack's noise squared, as
+  shares of 1: the weights that leave the least noise in the sum
+  (`least_noise_weights`). Weights set by hand start at 0.4 luminance
+  and 0.2 for each color.
+- The sum is held at the brightest sample of the stack it is named for
+  (`hold_under_brightest`). Where luminance is saturated and a color is
+  not, the color at luminance's brightness is above anything luminance
+  holds.
+- The step's controls list a weight for each input the sum adds
+  (`Shown::SumOf`, `ControlContext::sum_level`), and the record beside
+  the store keeps the weights and how the sum's noise compares with
+  the stack it is named for.
+
+**Why the gain is not Linear fit's.** The first build fitted each stack
+with `fit_images`, the line the Linear fit step uses. That line is found
+without the pixels far from it, which leaves stars out, and what
+remains in a field of stars and empty sky is the sky's gradient. On one
+real field of luminance, red, green and blue, 9576 by 6388 pixels, the
+gains came out at 2.86, 3.51 and 3.60 where the stars' light gives
+4.09, 5.57 and 7.60. The sum kept 0.75 of the luminance stack's star
+light, and the weights and the reported noise were too favorable to
+the colors. Two more ways were tried on the same field and dropped: a
+ratio of all light above the image's sky, which a sloping sky inflates,
+and the slope of differences between pixels 8 apart, which partly
+saturated star cores and differences in star shape pulled to 3.10, 4.28
+and 3.97.
+
+**Tried on that field**, with the gain as built:
+
+| | Measured |
+|---|---|
+| Gains of red, green and blue | 4.00, 5.72, 8.03 |
+| Weights of luminance, red, green and blue | 0.54, 0.24, 0.18, 0.04 |
+| The sum's light over the luminance stack's, faint to bright stars | 1.00, 1.00, 1.03 |
+| The sum's sky over the luminance stack's | 1034.7 against 1033.0 |
+| The sum's noise over the luminance stack's, as reported | 0.73 |
+| The same, measured in five tiles of sky | 0.77 to 0.87 |
+| The sky's noise in the exported picture over the **LRGB** recipe's, at the same sky level and the same brightest percent | 0.82 |
+
+**Limits.**
+
+- A sum weighted for the least noise is not the luminance stack with
+  less noise. With the weights above, light only red counts 1.5 times
+  what it does in the luminance stack and light only blue 0.84 times.
+  Stars keep their brightness. The guide says so and points to weights
+  set by hand.
+- The reported noise assumes the stacks' noise is independent and
+  reads it from neighboring pixels, which registration smooths. The
+  tiles measured a smaller gain than the report.
+- A color stack with softer stars than the luminance stack softens the
+  sum's stars. Nothing measures star size before the sum is made.
+- The weights are for the whole image, not for each pixel.
+- The limits of the narrowband sum hold here too: no tool runs on the
+  sum, and a layered stretch of it is drawn from its samples each
+  time.
+- Not compared with a reference result made in another program.
+
+### A high pass under Overlay, and a glow
+
+Glow is built (2026-12-10), and so is a scale for Texture and Clarity in
+place of the high pass. Both need a blurred copy of the picture so far.
+
+- **High pass:** the picture less its blurred copy, around mid gray,
+  blended back with Overlay or Soft light. With a small radius it
+  sharpens the finest detail; with a large one it adds local contrast.
+  A range mask keeps it off the sky.
+- **Glow:** the blurred copy, above a black point, screened back on. In
+  a field crowded with stars, a large radius blurs the faint stars away
+  and keeps a halo for each bright one, so the bright stars stand out
+  from the rest. On a starless nebula a little of it softens harsh
+  detail. It belongs on the starless layers: on stars it draws halos
+  everywhere.
+
+What Seiza has for them today:
+
+- **Unsharp mask** reads a Gaussian of up to 8 pixels. That covers a
+  high pass for the finest detail and nothing wider.
+- **Tone's Texture and Clarity** raise contrast against the mean of a
+  square window, at a fine and a wide scale. They are a high pass under
+  a contrast blend in all but name. Their window sizes were fixed when
+  this was written.
+- **Multiscale HDR** reads the means of a wide and a fine window too.
+
+So a High pass step is worth building only if Texture and Clarity prove
+too coarse a choice of scale. The first thing to try was a **Scale**
+setting on them, and that is built; see
+[Dark structure and the size of detail](#dark-structure-and-the-size-of-detail).
+The High pass step is not.
+
+**Glow as built.** `seiza_compose::glow::Glow` is a finishing step with
+an Amount, a Radius and a Black point, and Studio's **Glow** step sets
+the three.
+
+- Each channel above the Black point, scaled as a Black point step
+  scales it, is blurred by a Gaussian of Radius pixels and added by a
+  screen blend at the Amount's opacity. A value from 0 to 1 stays there.
+  A value above SDR white is left as it is and gives the glow what white
+  gives it.
+- The Radius is the Gaussian's standard deviation, from 1 to 64 pixels.
+  64 is the widest Gaussian the GPU's window passes read in full at the
+  picture's own size, and its light reaches about 250 pixels. The step
+  uses the Unsharp mask's Gaussian passes, on red, green and blue in
+  place of the luminance.
+- The CPU render reads the Gaussian's reach around each tile, so a
+  pixel is the same in any tiling. The GPU blurs at a half, a quarter
+  or an eighth of the drawn size where the Gaussian is wider in drawn
+  pixels than a pass reads, which happens only zoomed in, and while a
+  canvas redraws during an edit. On a test picture the two differ by
+  less than 0.0007.
+- A view shows the glow of what it draws, as a Multiscale HDR step's
+  windows do. An export has the whole picture's.
+- A new step has an Amount of 0 and changes nothing, as a new Unsharp
+  mask does.
+- It is a picture step, and **Applies to** limits it to a part. The
+  guide says to choose a part without stars.
+
+Tried on one real set of three lines, 9574 by 6386 pixels, on the
+Nebula part the gold recipe makes, under RGB stars:
+
+| Amount | Radius | Black point | Sky (red, green, blue) | Bright area above 0.8 |
+|---|---|---|---|---|
+| 0 | 20 | 0.25 | 0.133, 0.016, 0.020 | 8.2% |
+| 0.3 | 20 | 0.25 | 0.133, 0.016, 0.020 | 19.6% |
+| 0.5 | 64 | 0.5 | 0.133, 0.016, 0.020 | 22.1% |
+| 1.0 | 64 | 0.6 | 0.133, 0.016, 0.020 | 27.0% |
+
+- The sky keeps its level at every setting, and the stars above the
+  part are unchanged. The nebula gains light and its edge softens.
+- Glow adds light, so it works against
+  [Keep color below 0.8](#keep-color-below-08): 0.3 more than doubled
+  the share of the bright area above 0.8. That is why a new step starts
+  at 0 and no recipe adds one.
+- A full-size JPEG export took 37 s with the step at 0 and the same at a
+  Radius of 20. At 64 it took one to one and a half minutes longer,
+  measured while the computer ran other work. The CPU sums every sample
+  of the Gaussian afresh. If that proves too slow, the CPU can blur a
+  reduced copy as the GPU does, at the cost of tiles that no longer
+  match to the bit.
+
+### A narrowband core in a broadband picture
+
+Built 2026-12-10, with a mask from the stretched color picture. The mask
+from the measured saturation is proposed.
+
+**Built:** the recipe **RGB with a narrowband core**
+(`RecipeSteps::NebulaInBrightCore`) is the Color part, a Nebula part
+with the **HOO, red and teal** palette, and the RGB stars. The Nebula
+part is behind a shared mask named **Bright core**: the product of the
+stretched red, green and blue, with no shaping, smoothed by 32 pixels.
+The mask is 0.73 where each of the three is 0.9 and 0.13 where each is
+0.5. It records the part it was made for and no palette slots, so a
+palette leaves it alone and another recipe removes it.
+
+Tried on a real set of three color stacks and two lines whose center is
+not burnt out, so only the mask was checked: with the Nebula part shown
+and hidden, the picture changed by 0.005 on average where the color
+picture's darkest channel is under 0.3, and by 0.084 where it is between
+0.7 and 0.85. It has not been tried on a picture with a white center.
+
+A long broadband exposure of a very bright nebula has no detail left in
+its core. Narrowband frames of the same field, which pass far less
+light, still have it.
+
+- The narrowband part is HOO with hues chosen to match the broadband
+  colors of the same gas: hydrogen toward red and pink, oxygen toward
+  blue-green. A third line may be added as light.
+- It shows only in the core, through a mask of where the broadband
+  picture is near white, smoothed widely so no edge shows.
+- Studio already measures where an input is saturated, for continuum
+  subtraction. The same measurement, widened and smoothed, starts the
+  mask. A person paints the rest.
+
+The recipe **Broadband with a narrowband core** is the Color part, a
+Nebula part above it behind that mask, and the RGB stars on top.
+
+### Linear fit: which line is the reference
+
+The choice is built (2026-12-10): a Linear fit step has a **Fit to**
+setting (`reference` in its settings, `fit_reference` in `flow.rs`). A
+step with none fits to the group's middle input, green or H-alpha, as
+every step did before, so a picture made earlier prepares the same. The
+gold recipes write `ha`. A reference the picture lacks falls back to
+the usual one. The control offers the inputs of the step's own group
+(`Shown::StackGroup`), in the app and on the web, where the server
+sends the values a row is offered. The rest of this section is
+proposed.
+
+- Fitting the lines to one reference while they are linear makes a
+  linked stretch of the combined picture keep its balance, so brightness
+  can be set without changing color.
+- The reference is a choice: the strongest line by default, which is
+  usually Ha, and OIII when it is the stronger.
+- The fit is measured on starless samples that are not saturated. In a
+  flow that removes stars from each input, the fit runs after that
+  removal.
+- A fit is a start for the balance and adds no signal. A weak line
+  brought up to the reference brings its noise up with it.
+
+The fit is PSF Guard's own (`crate::linear_fit`) and moves to Seiza
+with these two changes.
+
+### The sky of a fitted line
+
+Built 2026-12-10. The gold recipes started with a red sky in every
+picture, also in a mosaic whose corners have no hydrogen. Two things
+caused it, and both were measured on that mosaic (six stacks, 11,371 ×
+7,766) from full-size exports with the stars hidden.
+
+| The gold recipe | Sky, median of 16 × 16 blocks (red, green, blue) | Saturation in the tones 0.35 to 0.6 |
+|---|---|---|
+| As it was: least-squares fit, Black point 0.15 on oxygen | 0.111, 0.020, 0.024 | 0.56 |
+| The same fit, oxygen's Black point off | 0.129, 0.135, 0.149 | 0.30 |
+| Sky-matched fit, no Black point (the recipes now) | 0.135, 0.123, 0.133 | 0.34 |
+
+- **Oxygen's black point.** At 0.15 it is above oxygen's whole sky, so
+  the sky kept hydrogen's red and nothing else. That is right for a
+  frame hydrogen fills and wrong everywhere else.
+- **The fit's offset.** The least-squares line through the block means
+  maps oxygen's mean to hydrogen's mean. Where hydrogen has faint light
+  over most of the frame and oxygen has none, oxygen's empty sky lands
+  at the level of that faint hydrogen, above hydrogen's own sky. With
+  the black point off, the sky was teal for that reason (second row).
+
+The fit now keeps the least-squares gain and takes its offset from the
+two skies: `offset = reference sky − gain × channel sky`. `sky_level`
+reads a sky as the level under which 2% of the block means lie, plus
+2.054 times the noise of a block mean. The noise is the median absolute
+difference of neighbouring blocks in a row, scaled to a standard
+deviation. The correction makes an image of noise alone read its median
+as its sky, so two images of the same light are fitted as before. Both
+skies are read from the blocks both images have.
+
+What this gives, and what it costs:
+
+- The sky is neutral where both lines are empty, and faint hydrogen is
+  red above it. On a second field, a faint shell bright in oxygen
+  beside hydrogen clouds (9,576 × 6,388), the recipe at its starting
+  values gave a sky of 0.148, 0.138, 0.144 with the stars hidden, the
+  shell in blue, and gold on the sulfur ridges.
+- The picture is less saturated than with the black point: gray sky
+  under every tone. A Black point on the Nebula part darkens both
+  lines together and keeps the sky neutral.
+- A frame that hydrogen fills to its edges has no sky to read. The
+  estimate then reads hydrogen's faintest light, and oxygen's sky is
+  brought to that. The red glow is weaker than with the black point.
+  The guide's
+  [Make the sky red or neutral](../../studio/README.md#make-the-sky-red-or-neutral)
+  explains how to get the red sky back. The first real set of this
+  section, which is such a frame, was not exported again with the new
+  fit.
+- The fit is shared: a Linear fit of red, green and blue reads its
+  skies the same way. Three inputs of the same light give the offsets
+  they gave before, within the noise of the estimate.
+- A picture with a Linear fit is fitted again when its tools next run:
+  the name of the fitted state changed (`fit:` now digests `sky|…`).
+  A picture made with a gold recipe before this change keeps the Black
+  point on its oxygen layer until a person removes it.
+
+### Stars colored from the lines
+
+Built 2026-12-10, for a narrowband picture with no red, green and blue.
+The green reduction and the saturation step are left to the person.
+
+**Built:** the palette **HOO, green from both** is Ha at a hue of 18°
+and OIII at 198°, both at full saturation, which add to red from Ha,
+blue from OIII and green from 0.3 Ha + 0.7 OIII. The part **Stars from
+Ha and OIII** (`PartKind::LineStars`) applies it to the stars of the two
+inputs, screened, with one Star stretch for the group the two lines'
+stars are in. The recipe **Narrowband with stars colored from Ha and
+OIII** is the Nebula part under it. On the real set the stars come out
+mostly white, with some orange and some blue. A Star stretch belongs to
+its part: a recipe removes the Star stretch of a part it does not make.
+
+The stars removed from Ha and OIII make a color picture of the stars:
+red from Ha, blue from OIII, and green from 0.3 Ha + 0.7 OIII. Such
+stars vary in color from one to the next, where the stars of an HOO
+picture are all one pink. A little green reduction and a saturation
+step follow.
+
+In Studio this is a palette for a Stars part, **Stars from Ha and
+OIII**, over the stars of the two inputs.
+
+### Order of steps
+
+These hold for the recipes above and for a person arranging steps by
+hand. Studio's default order already follows the first three.
+
+1. **While linear:** remove stars from each line, fit the lines to the
+   reference, then deconvolve, then reduce noise.
+2. **Deconvolve a line only where it has the signal for it.** A line
+   too faint to sharpen gets noise reduction alone.
+3. **Reduce noise by each line's own noise.** The weakest line takes the
+   most.
+4. **Green reduction comes after the stretch and after noise
+   reduction.** On linear data, or on noisy data, it changes the color
+   balance of the noise and not only the excess green.
+5. **A stretch takes saturation away.** A small Saturation step follows
+   each further stretch of a color part.
+6. **Noise reduction comes before local contrast.** Multiscale HDR, a
+   high pass and Tone's Clarity all raise the noise they find.
+7. **Stars from another file must match the picture's orientation.** A
+   star layer turned 180° against a starless picture is easy to make and
+   hard to see in a crowded field. Studio compares the two plate solves
+   when it has them, and says so when they differ.
+
+### Faint light (2026-12-10)
+
+A layered stretch places the median of an image at its Background, and
+sets its black point by the lower-half noise: the spread of the samples
+below the median. Measured on more than 50 real stacks, that spread is 1.1 to 1.6
+times the noise of a pixel in most frames, and 2 to 12 times it where
+nebulosity or a galaxy fills the frame. There the median lies in the
+object, the spread measures the object's own structure, and the stretch
+is weaker than the noise allows: faint light is drawn dark.
+
+**Faint light** (`faint_light` of Seiza's `LayeredParams`, 0 to 1) moves
+both numbers toward the sky: the median by its share of the way, and the
+spread, on a logarithmic scale, toward that of the samples under the sky.
+The sky is `seiza_stretch::sky_level`: the level 2% of the image's blocks
+are under, with the blocks' noise added back. A sky at or above the
+median changes nothing.
+
+- Seiza's default is 0, and a stretch saved without the setting runs at
+  0, so pictures that exist keep their look.
+- A new layered stretch is written with 0.5
+  (`stretch_defaults::STARTING_FAINT_LIGHT`), in PSF Studio and in PSF
+  Guard's web editor.
+- The scene reads each band's sky from the quarter-size plane it already
+  keeps for the layered maps, in the state the stretch reads. Bands
+  stretched together share the darkest of their skies, so one stretch
+  still serves them all.
+- A stretch of a whole image, as PSF Guard's previews and a preparation
+  run it, measures the sky in Seiza.
+
+Rendered on eight pictures at 0, 0.5 and 1: in the five that nebulosity
+or a galaxy fills, 0.5 drew faint light that 0 left dark, and kept the
+palette's balance. At 1, two narrowband frames turned green from edge to
+edge and a bright ridge and a galaxy's middle washed out. The three that
+are mostly sky looked the same at each.
+
+### Values tried on real stacks (2026-12-10)
+
+- **A brighter Background for a faint object**: stays 0.15. At 0.20 and
+  0.25 the sky turned gray and bright cores whitened, with little more
+  to see in the faint light: the stretch already scales contrast by the
+  noise.
+- **A luminance held at or below 0.8**: the Layered, HDR start already
+  does it. Of eight pictures, 0.0% to 1.4% of the pixels are above 0.8,
+  most of them stars.
+- **`scale_separation` by the object's size**: no effect, as Contrast
+  starts at 0.
+- **Sky floor from the noise**: stays 0. Finished pictures of real
+  fields have their darkest 2% at 0.01 to 0.11, and the start has it at
+  0.08 to 0.14, so a person darkens the sky later. A floor of 0.07 gives
+  that look at once, but clips what is under it before anything else is
+  done to the picture.
+- **Background extraction where the object fills the frame**: a click
+  since the same day, with **Add catalog objects**
+  ([A mask from the catalog](#a-mask-from-the-catalog)), which left that
+  galaxy's corners dark and neutral. Doing it without a click is open.
+  As tried first, the automatic surface chose
+  a degree-2 polynomial for a galaxy that fills its frame, and left a
+  dark ring and bright corners; a tilted plane left a clean sky. In a
+  field of nebulosity it removed part of the nebulosity. In three other
+  pictures the two looked alike. Leftover vignetting has the same shape
+  as a centered object, so the shape alone cannot tell them apart, and a
+  plane would leave the vignetting in.
+
+### Starting values measured from the lines
+
+Proposed. Each is a value Studio can set when a recipe is chosen, and a
+person can change.
+
+| What | Measured from | Start |
+|---|---|---|
+| Which two lines are the base and which is the light | each line's signal above its sky, and how much of the third line's structure the other two lack | Ha and OIII as the base, unless SII has stronger structure than Ha |
+| The reference of the Linear fit | each line's signal above its sky | the strongest line |
+| The Black point of the line added as light | that line's sky level and noise after its stretch | the sky level plus three times the noise |
+| Noise reduction of each line | each line's noise | more for a noisier line |
+| Whether a line is deconvolved | the line's signal over its noise | off under a floor to be found on real stacks |
+| The weights of the luminance from the lines | each line's signal over its noise, built | a line leaves the sum when it would lower the sum's signal over noise, not built |
+
+### Order to build these
+
+1. Soft light, Overlay and Black point, in Seiza and Studio. Built.
+2. The palettes and recipes that add a third line as light. Built.
+3. One stretch for the two base lines. Built as
+   [Linked stretches](#linked-stretches), with the fit before it, the
+   center, oxygen's hue, and sulfur's contrast: see
+   [The stretch this method is done with](#the-stretch-this-method-is-done-with).
+4. The luminance from the lines. Built: hydrogen alone as luminance,
+   and the weighted sum of the lines as an input of its own, the
+   synthetic luminance.
+5. Glow, in Seiza and Studio. Built, as is a scale for Texture and
+   Clarity.
+6. The reference of the Linear fit. Built as **Fit to**. The fit in
+   Seiza, on starless samples that are not saturated, is left.
+7. Stars colored from the lines. Built.
+8. The narrowband core in a broadband picture. Built, with a mask from
+   the stretched color picture.
+9. The orientation check, and the measured starting values, one row at
+   a time, each tried on real stacks. The share above 0.8 is built.
+
+### Questions still open
+
+- Whether the Black point of a line added as light should follow the
+  line's measured sky from the start, or stay at 0.25 until a person
+  asks.
+- How linked stretches should generalize further. Copies kept equal
+  are decided; see the remaining questions under
+  [Linked stretches](#linked-stretches).
+- Whether a new picture should protect the catalog's objects from its
+  background extraction without a click. It would have to plate solve
+  the first stack before the background is extracted. See
+  [Values tried on real stacks](#values-tried-on-real-stacks-2026-12-10).
+- Whether the gold recipes should offer the red sky as a choice, for a
+  frame hydrogen fills, instead of leaving it to a Black point a person
+  adds to the oxygen layer.
+- Whether deepening a bright center by multiplying needs a step of its
+  own.
+- Whether a line should leave the synthetic luminance by itself when
+  its weight would lower the sum's signal over noise, and whether the
+  measured weights should be read from star-free samples only.
+- Whether a recipe should add a Glow step, and at what values. It is a
+  picture step a person adds today.
+
+## Empty edges of a stack (2026-12-10)
+
+A stack does not always fill its frame. A mosaic has ragged sides, a
+rotated field has empty corners, and a dithered stack has a rim few
+frames reached. PSF Guard and PSF Studio record such a pixel as having
+no sample (`NaN`). Many other programs write 0 there, and PSF Studio
+used to read those zeros as dark sky: the stretches, the background fit,
+the Linear fit and the weights measured them, the tools worked on them,
+and the automatic crop kept them.
+
+### Built
+
+- **Finding them** (`empty_edges::find` in `psf-studio-core`). A pixel is
+  blank when it is 0 or not finite. An empty edge is a solid area of
+  blank pixels, at least 64 of them with every neighbor blank, that
+  reaches the border of the stack, with the blank rim beside it. Whole
+  blank rows and columns at the border count, so a border one pixel wide
+  is found, and so does any straight run of blank pixels from the border
+  through the area found, so a wedge is followed to its thin end. Sky
+  that a program clipped to 0 is scattered, has no solid area and stays.
+  A stack that would be all edge is left alone.
+- **Leaving them out** (`RegisteredChannels::prepare_on`). Each stack's
+  empty edges are set to `NaN` as the stack is opened. Every later step
+  already skips a pixel without a sample: the measurements, the tools,
+  which are given the stack's median there and lose the pixel again in
+  their result, registration, and Seiza's inscribed crop. A stack whose
+  zeros were changed is registered from a copy filled with its median,
+  and its kept tool results get a different revision, so a result made
+  from the zero-edged read is not reused. A stars file and a kept tool
+  result take the stack's missing pixels when they are placed.
+- **A stretch baked into the store** (`color::stretch_for_display`,
+  `DisplayStretch::apply`). Seiza's stretches write 0 for a sample that
+  is not finite. The `@stretched` planes now have no sample where the
+  linear plane has none, so a later measurement of them does not count
+  the edge as sky either.
+- **The choice.** The Sources stage's **Channel stack** step has one
+  setting, `empty_edges`: `leave_out`, which a stack starts with, or
+  `keep`. A kept stack adds an entry at the head
+  of its input's program (`input_program`), so the store's key, the
+  input's key and the app's comparison of what needs a run all follow
+  it. The default adds nothing: a store prepared before the choice
+  existed still matches its document.
+- **What was found.** The prepared record keeps `empty_edges`, the share
+  of each stack that is empty edge, for the stacks that have any. The
+  Stack row of an input shows it. The run's report lists a stack only
+  when zeros were changed.
+- **A color's stacks are drawn together**, by Seiza's compositor
+  (`Cover::EachLayer`, with `Bands::drawn_together` choosing the lists).
+  See "Where the rule lives".
+- **Stores prepared earlier.** A record without `empty_edges` is from
+  before this change. When such a store has a stack with an empty edge
+  of zeros, read from the store at a quarter of its size
+  (`prepare::zero_edges_were_read_as_sky`), the app marks its stacks as
+  changed and the picture is prepared again.
+
+### Checked on a real mosaic
+
+A six-panel narrowband mosaic from PSF Guard, about 11,400 × 7,800
+pixels, has no sample on 3.4% to 3.8% of each stack. Copies with those
+pixels written as 0 were opened beside the originals.
+
+| | Automatic crop (x, y, width, height) | Of the object above 0.8 |
+|---|---|---|
+| Originals | 271, 343, 11102, 7263 | 7.2% |
+| Zero-filled, edges left out | 271, 343, 11102, 7263 | 7.2% |
+| Zero-filled, edges kept | 37, 68, 11396, 7682 | 9.5% |
+
+With the edges left out, the zero-filled copies give the picture the
+originals give. With them kept, the crop takes in the black edges and
+the stretches come out brighter, because the zeros pull the measured
+sky down.
+
+### Limits
+
+- An edge filled with a value other than 0 is not found: a pedestal, or
+  the noise that another program's gradient removal leaves there.
+- A solid area of zeros that does not reach the border stays.
+- Light added from another color is drawn wherever it has samples, also
+  where the picture beneath has none: hydrogen wider than the red, green
+  and blue it is added to shows red there.
+- On the canvas an input's tiles are read with a linear filter. Between
+  a pixel with a sample and one without, a layer ends within the pixel
+  that has one, so zoomed in past 100% the edge of a layer is up to half
+  a pixel inside the edge an export gives.
+- Seiza's GPU compositor checks up to eight inputs for a layer
+  (`MAX_LAYER_NEEDS`). A layer that needs more is drawn where the first
+  eight have samples, and the scene lists it as left out.
+
+### Where the rule lives
+
+Each input keeps its own missing samples: the store holds them as `NaN`,
+and nothing at preparation narrows one stack by another. The picture
+decides what to draw there, in Seiza's compositor, so the CPU render (an
+export, PSF Guard's server) and the GPU canvas apply one rule.
+
+- Studio's pictures have Seiza's cover `Cover::EachLayer`
+  (`canvas::picture`). A layer is drawn where its own input has a
+  sample, so stars, a line added to a broadband picture, or an image
+  placed from a file leave the rest of the picture whole where they end.
+- The scene lists the tile channels that are drawn together
+  (`Scene::together`, from `Bands::drawn_together`). The channels of one
+  color's stacks, and of what tools made from them, make a list when the
+  visible layers show at least two of the color's stacks: red, green and
+  blue are one color, the narrowband lines another, each set of stacks
+  on its own. Seiza leaves out every layer of a list where any channel
+  in it has no sample. A pixel that only some of a color's stacks reach
+  was drawn from those alone, in the wrong color: teal where an SHO
+  picture lacks SII. It is now black.
+- Only the layers a view shows count. A hidden layer's stack does not
+  narrow the others, and an input viewed alone is drawn wherever it has
+  samples.
+- A layer blended as **Luminance** is in every list, so a luminance and
+  the color beneath it are drawn together.
+- `StoreSource::read` and the planes worked out from the store give
+  Seiza's CPU render a missing sample as `NaN`. The canvas's tiles hold
+  `NO_SAMPLE`, a value below 0, there, which Seiza's GPU compositor
+  reads as 0 and leaves a layer out by.
+
+Before this, both gave Seiza 0 for a missing sample, and a first version
+of this rule narrowed the stacks of a color when the store was prepared.
+That version could not follow the layers: a stack counted whether or not
+a layer showed it, and luminance was in no color.
+
+### Proposed, not built
+
+An **area of interest**: a rectangle or a polygon set in Picture setup
+that every step works within, for a stack whose bad edge is not at 0 and
+for a field a person wants to narrow before the tools run. Today the
+crop is applied after every step, so a step still measures what the
+crop removes.
+
+## Gaps against common processing practice (2026-12-10)
+
+This list compares PSF Studio and Seiza with the steps people use when
+they process a deep-sky picture by hand. It
+covers stacking, linear work, stretching, color, masks, stars, local
+contrast, narrowband, mosaics and export. It replaces the shorter gap
+lists under the two 2026-12-09 proposals as the place to look for what
+is missing. Those proposals still hold each item's design.
+
+Each row gives the technique, what Studio does today, and what is
+missing. A technique that is built and described in the
+[guide](../../studio/README.md) is not listed unless a part of it is
+missing or unchecked.
+
+### Setups that take several coordinated steps
+
+A setup needs an input, steps and a layer that agree with each other.
+A person can build some of these by hand in Studio today, in many
+clicks. Each is a candidate for a
+[partial recipe](#partial-recipes).
+
+| Setup | What it is | Studio today | Missing |
+|---|---|---|---|
+| **Super luminance** | The luminance, red, green and blue stacks added into one image, each scaled to the luminance and weighted by its signal over noise. It has less noise than the luminance stack alone. Narrowband stacks are left out. It becomes the luminance of an LRGB picture. | The **Weighted sum** step makes it, as it makes the synthetic luminance of a narrowband picture. PSF Guard's previews make a super luminance through Seiza's `combine_lrgb`. | **Built on 2026-12-10**: the recipe **LRGB with a super luminance**; see [A super luminance, and a luminance from red, green and blue](#a-super-luminance-and-a-luminance-from-red-green-and-blue). |
+| **Synthetic luminance from red, green and blue** | For a picture with no luminance stack: the three colors added into one image, which is sharpened, compressed and denoised as a luminance and put back over the color. | The **Weighted sum** step makes it. The other **RGB** recipes process the three colors as color only. | **Built on 2026-12-10**: the recipe **RGB with a synthetic luminance**. Not tried on real stacks. |
+| **A luminance built from several stretches** | One input stretched two or three ways, such as one stretch for faint outer parts and one for the core, joined under masks into one image. | An input has one chain of stretches. **Multiscale HDR** and **Core compression** hold a core within one stretch. | **Built on 2026-12-10** for two stretches: a layer that shows the input before its stretch has a second stretch of its own, joined to the first under the layer's mask; see [A second curve under a mask](#a-second-curve-under-a-mask). A third stretch is a third such layer, added by hand. |
+| **Stretch under a mask** | A further stretch that a painted or range mask keeps off the core, or off the sky, with no step at the mask's edge. | A display step takes a mask. A Stretch step of an input does not. | **Built on 2026-12-10** as a layer that shows its input before the input's stretch, with **Match at the edge**; see [A second curve under a mask](#a-second-curve-under-a-mask). |
+| **Short exposures for a saturated core** | A stack of short exposures replaces a long stack where the long one is saturated, while both are linear. | Several stacks of one filter open as separate inputs. Studio measures where a stack is saturated. **RGB with a narrowband core** fills a core from narrowband. | **Built on 2026-12-10** as **Fill from** on an input's Channel stack step; see [Short exposures for a saturated core](#short-exposures-for-a-saturated-core). |
+| **High pass under Overlay** | The picture less a blurred copy, blended back with Overlay or Soft light under a mask. The radius sets the size of the detail it raises. | **Unsharp mask** up to 8 pixels. Tone's **Texture** and **Clarity**. | **Built on 2026-12-10** as **Texture scale** and **Clarity scale**, in place of a High pass step; see [Dark structure and the size of detail](#dark-structure-and-the-size-of-detail). |
+| **Deepen by multiplying** | The picture multiplied by itself, or by a smoothed copy, under a mask. It darkens dust lanes and gives a bright center depth. | The **Multiply** blend, and a Pixel math layer that can multiply the picture so far. | **Built on 2026-12-10** as the Pixel math template **Deepen**. The layer's opacity is its Amount, and a mask limits it. No recipe uses it. |
+| **Contrast in dark structure** | Multiscale HDR applied to the inverted picture, or a step that darkens small dark features, to bring out dust against a bright background. | **Multiscale HDR** compressed bright structure only. | **Built on 2026-12-10** as **Dark structure** under **Areas** on Multiscale HDR, by darkening; inverting was tried and left out. See [Dark structure and the size of detail](#dark-structure-and-the-size-of-detail). |
+| **Emission lines in a broadband picture** | Hydrogen less its continuum, colored red and screened onto the color picture. Oxygen the same in teal. | Built: **Subtract continuum**, **RGB with emission lines** and **LRGB with emission lines**. | The mask by color was built on 2026-12-10, so blue regions can keep their color under the red; see [Masks](#masks-for-the-setups). No recipe uses it yet. The result has not been compared with a reference picture. |
+| **Star halos and color fringes** | The halo of a bright star made smaller or less saturated, and a blue or magenta fringe removed, without changing the rest. | Stars are a part of their own with their own stretch, saturation and green reduction. **Star reduction** shrinks stars. | The mask of the stars grown past their halos and the mask by hue were built on 2026-12-10; see [Masks](#masks-for-the-setups). The partial recipe **Less color fringing on stars** was built the same day. BlurXTerminator's **Adjust Star Halos** makes halos smaller, and Studio shows it with the tool's other settings. A step of Studio's own is not planned. |
+
+### Single steps not built
+
+| Step | What it does | Closest in Studio | Note |
+|---|---|---|---|
+| **Local histogram equalization** | Raises contrast within a window, up to a limit. Used on a core, under a mask, at a large radius. | **Multiscale HDR** and Tone's **Clarity**. | **Built on 2026-12-10** in `seiza_compose::equalize`, as the step **Local histogram equalization**. |
+| **Noise reduction by scale** | Removes noise at one size of detail and leaves the others, under a mask that follows brightness. | Seiza's noise model separates pixel-scale grain from wider mottle. NoiseXTerminator is offered. | Checked on 2026-12-10: the noise model's **Grain** and **Mottle** amounts are the two sizes. Nothing more is planned. |
+| **Color noise reduction** | Smooths color and leaves lightness, so a sky loses colored speckle and keeps its grain. | **Green reduction** removes one color of noise. | **Built on 2026-12-10** in `seiza_compose::color_noise`, as the step **Color noise reduction**. |
+| **Add grain** | Adds noise matched to the sky's own after heavy smoothing or a repair, so the texture is even. | The Heal tool keeps the grain of what it copies. | Not built. Low priority. |
+| **Clone** | Copies one area over another by hand. | The **Heal** tool. | Open question in this record. |
+| **Background model from a starless copy** | The background is modeled on a copy without stars, and subtracted from the picture with its stars. | **Background extraction** runs on the input. | Check whether the extraction leaves stars out of its samples well enough that this adds nothing. |
+| **A survey image as the background reference** | The gradient is measured against a sky survey's image of the field. | A person supplies the reference file. | Fetching the image was set aside on 2026-11-29. |
+| **Object names over the picture** | Catalog names and outlines drawn on an export. | PSF Guard draws sky overlays on a frame. | Not in Studio. Low priority. |
+| **Export at a chosen size** | A smaller copy for the web, sharpened a little after it is reduced. | Export wrote the picture's own size only. | **Built on 2026-12-10** as **Size** in the Export section: a long side of 4096, 2560 or 1600 pixels, each pixel the mean of those it covers, then Unsharp mask. |
+
+### Masks for the setups
+
+Studio has painted masks, range masks, gradient masks, masks of the
+saturated stars, and shared masks computed from inputs by pixel math.
+The four gaps listed here on 2026-12-10 were built the same day.
+
+- **A mask by hue and saturation.** Built on 2026-12-10; see
+  [A mask by color, and a mask that is grown](#a-mask-by-color-and-a-mask-that-is-grown).
+- **A star mask that can be grown and blurred.** Built on 2026-12-10 as
+  a shared mask of an input's removed stars, with **Grow by** and
+  **Smoothing**.
+- **Grow and shrink for any mask.** Built on 2026-12-10 for shared
+  masks. Painted masks and range masks are not grown.
+- **A mask from the catalog object's outline.** Built on 2026-12-10; see
+  [A mask from the catalog](#a-mask-from-the-catalog).
+
+#### A mask by color, and a mask that is grown
+
+Both are settings of a shared mask, and Seiza's compositor does the
+work in its CPU render and its GPU twin.
+
+**By color.** Seiza's pixel math has `hue(r, g, b)`, in degrees on the
+color wheel; `saturation(r, g, b)`, the spread of the three primaries
+over the greatest; `near_hue(h, center, width, feather)`; and
+`within(x, low, high, feather)`. A shared mask stores a `ColorRange`:
+three inputs read as red, green and blue, a hue and a width, a range of
+saturation, a range of brightness, and a softness. **Select a color**
+writes the mask's pixel math from the range, so the scene, the server's
+render and saved pictures read a mask by color as they read any mask.
+The range stays with the mask while the pixel math is still the range's;
+pixel math written by hand, or inputs or a shape chosen later, turn the
+color controls off.
+
+The brightness range was added after the first trial on one real field
+of red, green and blue stacks. A range of hue and saturation alone
+selected large areas of dark sky: there the three inputs differ only by
+their noise, so their hue is random and their saturation is high. With
+brightness from 0.25, above that picture's stretched sky, the mask of
+red selected the nebula and the red stars, the starting mask of blue
+selected a few blue stars and no sky, and a mask of weak color
+(saturation up to 0.25, brightness from 0.30) selected the white cores
+of the stars. A new range therefore starts with brightness from 0.25.
+That value is fixed, not measured from the picture.
+
+Limits:
+
+- The mask reads the color of three inputs after their own stretches,
+  not the finished picture. Color steps that run after the inputs are
+  combined do not move it. A computed mask has no picture beneath it to
+  read.
+- Hue and saturation are those of the hexagonal color wheel (HSV), not
+  the OKLab hue the **Color mixer** changes. A range of hue here and a
+  range in the mixer do not select exactly the same pixels.
+- The mask is computed at the size the canvas draws. A view zoomed out
+  reads averaged pixels, which have less noise, so the mask there is
+  cleaner than the export's.
+
+**Grow by.** `SharedMask::grow` is a number of pixels, positive to grow
+and negative to shrink, up to 32 either way. Seiza takes the greatest
+(or the least) value of the mask within an octagon of that radius, in
+four passes along lines, before the mask is smoothed. A pixel that no
+input covers does not count. The CPU and the GPU make the same passes;
+on the test field they agree to a mean difference of 3–6 × 10⁻⁵ of the
+mask's range. The octagon shows around single points at large radii.
+
+Tried on the same field with a mask of the stars removed from
+luminance, through the CPU render of a 512-pixel square: the mask's
+median was 0.04 as computed, 0.40 grown by 4 pixels, 0.85 grown by 8,
+and 0.03 shrunk by 2. That field is crowded with stars, so 8 pixels
+covers most of it.
+
+Not done: a web control for shared masks (the web has none for any
+shared mask), a tool in PSF Studio's MCP server for these settings (the
+app's control socket has `add_mask`, `set_mask` and `set_mask_color`),
+and a brightness floor measured from the picture's sky.
+
+#### A mask from the catalog
+
+A shared mask can list objects of Seiza's object catalog
+(`SharedMask::objects`, an `ObjectMask`). Each object is kept in the
+document as it lies on the picture: a center, two radii, a rotation and
+its outlines, in picture pixels. The mask therefore needs the catalog
+and the plate solve only when the objects are chosen, and the server
+draws it without either.
+
+- **Finding them** (`psf_studio_core::sky_objects::objects_on`): the
+  plate solve kept with the picture's first stack places the catalog's
+  objects on the picture. Studio solves the stack when nothing has.
+- **Which outline.** The catalog gives some nebulae several outlines, at
+  several brightnesses. The largest can cover the whole picture, which
+  makes no mask. `one_outline` takes the largest group of outlines that
+  covers at most 70% of the picture, counted on a grid of 40 by 40, and
+  the ellipse when there is none. On one real nebula whose outermost
+  outline covered the frame, it chose one of a third of that size.
+- **Size** scales each object about its center, from 10% to 300%.
+  **Soft edge** is a share of the object's radius.
+- **Protected regions** of a Background extraction take the same
+  objects, through **Add catalog objects**. PSF Guard's color previews
+  keep the catalog's emission out by themselves
+  (`protect_catalog_emission`). Studio does not, because the background
+  is extracted before the stacks are plate solved, so there the regions
+  are added by a click.
+
+Limits: the catalog's sizes of a galaxy are those of its bright part, so
+a faint halo needs a larger **Size**; a stack of small, distant objects
+lists only tiny galaxies; and the web has no control for the mask,
+though a server draws it.
+
+### Short exposures for a saturated core
+
+A Channel stack step's setting `short_exposures` names another of the
+picture's stacks of the same channel. The two are joined when the
+channel is read, before the empty edges and everything after them
+(`psf_studio_core::short_exposures::join`).
+
+- The scale and the offset between the two are fitted over the light
+  both show below saturation, not taken from exposure times, since a
+  stack's values depend on how it was normalized. The squares of the two
+  stacks are sorted into steps of brightness, and a line goes through
+  the steps' medians. On four real stacks, saturated by hand at four
+  levels and filled from a tenth of themselves with three times the
+  noise, the scale was within 0.25% wherever the two were joined. The
+  first fit tried, over the bright light of the sum of the lines, was up
+  to 10% off, and far off on a faint galaxy.
+- The long stack's brightest light above its sky sets where the join
+  is. From 25% to 50% of it the short stack takes over, with a smooth
+  ramp, so a pixel the long stack clipped in a few of its frames only
+  is replaced too.
+- The short stack is not used, and the input's line says why, when its
+  brightness cannot be fitted or when it reaches less than 1.05 times
+  the brightest light of the long one.
+- The stars of the short stack come with it. Its noise is higher, which
+  the ramp keeps out of everything dimmer than a quarter of the core.
+
+### Starting values and checks
+
+These are proposed in
+[Starting values measured from the picture](#starting-values-measured-from-the-picture),
+[Starting values measured from the lines](#starting-values-measured-from-the-lines)
+and [Checks that report a number](#checks-that-report-a-number). Built
+so far: the sky a Linear fit brings together, the share of a luminance
+above 0.8, and the sky a layered stretch reads
+([Faint light](#faint-light-2026-12-10)). Four values were tried and stay
+fixed: see
+[Values tried on real stacks](#values-tried-on-real-stacks-2026-12-10).
+The rest is open:
+
+- noise reduction by each input's own noise;
+- deconvolution left off a line that is too faint for it;
+- a check that stars from another file have the picture's orientation;
+- the share of samples at black and at white beside a Stretch step;
+- a check for uneven texture: the sky's grain measured in patches, so
+  a noise reduction that smoothed one area more than another is
+  reported;
+- a star's profile before and after a stretch, for a bright, a medium
+  and a faint star.
+
+### Stacking
+
+Studio and PSF Guard stack with Seiza: registration, normalization,
+frame weights, rejection, drizzle, mosaics, comets and a final pass for
+satellite trails are built.
+
+- **Rejection and coverage maps** are not shown; see
+  [Rejection maps from PSF Guard](#rejection-maps-from-psf-guard).
+- **Rejecting a marked defect.** A dust shadow that moves between
+  frames is painted out of the affected frames before stacking, so the
+  stack rejects it there. Not built. It belongs in PSF Guard, where
+  frames are reviewed.
+- **Mosaic panels are corrected together**, not one at a time; see
+  [What stays different from common practice](#what-stays-different-from-common-practice).
+
+### The new steps on real stacks
+
+Tried on 2026-12-10 on three real pictures, in a headless render:
+
+- **Color noise reduction** as it starts took the spread of color among
+  the darker half of the pixels to 0.38, 0.50 and 0.81 of what it was.
+  The picture's median brightness did not change. At full Amount with
+  **Protect above** at 1, small blue stars and red knots inside a galaxy
+  lost their color too.
+- **Local histogram equalization** as it starts showed a galaxy's arms
+  and dust more clearly, and made the sky's grain visible. The
+  picture's median moved by 0.006 at most.
+- **Add catalog objects**, on a galaxy that fills its frame: without a
+  region, the automatic fit read the galaxy's faint arms as sky and left
+  the corners purple. With the galaxy protected, the corners were dark
+  and neutral.
+
+### Built but not compared with a reference result
+
+Only the gold recipe was compared with a finished picture of the same
+data. These are built and were tried on real stacks, without such a
+comparison:
+
+- the LRGB recipes, on a galaxy with a bright core and faint arms;
+- **LRGB with emission lines** and **RGB with emission lines**;
+- **RGB with a narrowband core**;
+- the comet recipe;
+- stars colored from the lines, and RGB stars over narrowband;
+- **Removes stars** set to **After the stretch**, with a layer's own
+  Star removal step;
+- the Linear fit's sky on a frame hydrogen fills to its edges.
+
+### Partial recipes
+
+Choosing a recipe replaces the picture's parts. A partial recipe adds
+one setup to the picture as it is, or changes some of its steps, and
+leaves the rest. Built on 2026-12-10 (`partial_recipe.rs`); the guide's
+section is "Add one thing to a picture without starting again".
+
+**The twelve that are built**, each offered only to a picture that can
+take it (`Document::partial_recipe_fits`):
+
+| Partial recipe | Change |
+|---|---|
+| Super luminance, Luminance, Synthetic luminance from RGB, Synthetic luminance, Hydrogen as luminance | `PartialChange::Luminance`: the picture's luminance becomes that input. |
+| RGB stars, Stars from Ha and OIII, Stars on a layer of their own | `PartialChange::Stars`: the picture's stars become that part. |
+| Emission lines | `PartialChange::Lines`: the lines are screened over the color. |
+| Masked stretch with a Curves layer | `PartialChange::MaskedStretches`: the change the **LRGB with a Masked stretch** recipe makes to steps. |
+| Second stretch for a bright core | `PartialChange::CoreStretch`: a layer in the luminance part that shows the luminance before its stretch, with a Masked stretch of its own, behind a mask of the bright core. Added on 2026-12-10 with [A second curve under a mask](#a-second-curve-under-a-mask). |
+| Less color fringing on stars | `PartialChange::StarFringes`: a Color mixer step on the part that shows the stars in color, with purple and magenta at a saturation of −0.8 and blue at −0.2. |
+
+**The rules they follow.**
+
+- A picture that has a luminance part keeps the part, and the part's
+  layer shows the new input. The part's place, blend, mask and steps
+  stay. The part takes the new kind's name and starting opacity only
+  while it still has the old kind's; a name or an opacity a person set
+  stays.
+- A sum that is new takes the settings of the first Stretch step of
+  the stack it is named for, when the part showed that stack. A super
+  luminance is fitted to the luminance stack, so with that stack's
+  stretch the picture keeps its brightness.
+- A sum that no layer shows and no mask reads after the change is
+  removed with its steps, as a recipe removes one.
+- A new luminance part goes right above the topmost part that is not a
+  part of stars. A new stars part goes above every other part.
+  **Emission lines** goes beneath the luminance part. Adjustment layers
+  that were above the parts stay above them.
+- A stars part replaces the parts that showed only stars. A Star
+  stretch step for stars no layer shows any more is removed, and a
+  layer of the stars a Star removal step put back after the stretch is
+  hidden.
+
+**Asking first.** `Document::use_partial_recipe` returns each change
+it made as a sentence, with whether the change removes or replaces
+something the picture had. `Document::partial_recipe_changes` runs the
+same code on a copy of the document, so the list a person reads is the
+list of changes that follow; a test checks this for every partial
+recipe on six pictures. The app shows the list when a card or a menu
+entry is clicked, with the removing and replacing changes in bold, and
+changes nothing until **Make these changes**. The app keeps the list
+it showed. When the picture has changed by the time of the click, and
+the partial recipe would now make other changes, the click changes
+nothing and the question lists the changes again
+(`Studio::confirm_partial_recipe`). The whole change is one edit, so
+one undo takes it back.
+
+The record first said a partial recipe "asks before it changes a step
+a person has set". The document does not record who set a step, and
+recipes and a new picture's setup write step settings too, so a step a
+person changed cannot be told from one PSF Studio set. The list
+therefore marks every change that removes or replaces something,
+whoever set it.
+
+**Where they are offered.** Picture setup, under **Add to this
+picture**; the **Recipe** menu, under the same heading; the web's
+**Recipe** dialog, without the stars choices when their stars are not
+inputs yet, because the page cannot run a star removal tool; the
+control socket's `use_recipe` and the MCP server's `studio_use_recipe`,
+which also take `preview` (the changes, and nothing changes) and `ask`
+(the window shows the question and the person answers there); and the
+`choose_recipe` edit command.
+
+**Tried on one real field** of luminance, red, green and blue, in a
+scratch build, on an LRGB picture whose luminance Stretch step had been
+set to Masked at a Background of 0.17:
+
+- **Super luminance** changed the luminance part in place and copied
+  that stretch. Two full-size exports, before and after: the picture's
+  median went from 0.1724 to 0.1728 and its 99th percentile from 0.507
+  to 0.518; in the six darkest of the sampled tiles the noise after was
+  0.66 to 0.91 of the noise before. Single tiles moved by up to 0.025
+  in level, because the sum weights each stack by its noise and is not
+  the luminance stack with less noise.
+- **Emission lines** went beneath the Super luminance part, **Masked
+  stretch with a Curves layer** changed red, green and blue and left
+  the two stretches that were Masked already, **Luminance** put the
+  stack back and removed the sum, and one undo brought the sum back
+  with nothing left to run.
+
+**Limits and what is not built.**
+
+- A picture whose luminance part has several layers that show inputs
+  is treated as having no luminance part, and gets a second one above
+  it.
+- The stars choices do not look at how a Star removal step that runs
+  after the stretch is set up beyond hiding its stars layer.
+- A partial recipe does not change the recipe the picture is recorded
+  as using, so Picture setup still shows that recipe as **In use**.
+- Not built: a setup that uses the mask by color (weak
+  color saturated, blue kept under added hydrogen), star removal moved
+  after the stretch as one choice (it is one click on each step
+  today), and a person's own steps saved as a partial recipe.
+
+### Dark structure and the size of detail
+
+Built on 2026-12-10 in Seiza (`seiza_compose::tone` and
+`seiza_compose::multiscale`) and shown by Studio and the web.
+
+**Texture scale and Clarity scale.** They set the half-width of the window
+each control reads, in pixels of the picture. A step saved without them
+draws as it did, at 3 and 48 pixels.
+
+- Clarity's scale is apart from the area that Highlights, Shadows and
+  Dehaze read, so changing it leaves those three as they are.
+- A wide Texture window drew a dark square around each star, because the
+  star's light raises the mean of the window. Above 3 pixels the mean is
+  now drawn toward the pixel where the window holds a star, and the
+  squares are gone on the one real field tried. At 3 pixels Texture
+  draws as it always has.
+
+**Dark structure.** Multiscale HDR's **Areas** choice is **Bright** or
+**Dark structure**. A new step, and every step saved before the choice,
+is on Bright.
+
+- Two ways were tried on one real field of 59 megapixels. Inverting the
+  picture and compressing it lifted the sky to a gray haze and
+  flattened the dark clouds. Darkening what is darker than its
+  surroundings kept the sky and brought the clouds out, and is the one
+  built.
+- A pixel is multiplied by the share of its surroundings' brightness
+  that it has, to a power of two and a half at full Amount. It is never
+  made brighter, and its color is scaled whole.
+- **Protect below** starts at 0.15. The sky of that field is 0.146 in
+  the median. At full Amount and a Scale of 128, the step took it to
+  0.135 and left it uneven with Protect below at 0.1, and to 0.144 and
+  smooth at 0.15. Fields with a darker or brighter sky were not tried.
+
+### Order to build the gaps
+
+1. Super luminance, and the synthetic luminance from red, green and
+   blue. Built.
+2. The mask by hue and saturation, and grow and shrink for masks. Both
+   are needed by three of the setups above. Built; they were moved
+   ahead of partial recipes on 2026-12-10.
+3. Partial recipes, with the super luminance as the first. Built;
+   there are eleven with item 4's.
+4. The second curve under a mask. Built, as a layer that shows its
+   input before the input's stretch, with Match at the edge and an
+   eleventh partial recipe.
+5. A Scale for Texture and Clarity, or the High pass step, and
+   Multiscale HDR on dark structure. Built: the scales, and dark
+   structure.
+6. Measured starting values, one at a time, each tried on real stacks.
+7. The checks, then the rejection maps.
+8. Local histogram equalization and color noise reduction, in Seiza
+   first. Built.
+9. Short exposures for a saturated core. Built.
+10. The small items: export at a chosen size, which is built; add grain
+    and object names, which are not.
+
 ## Status and gaps (2026-12-06)
 
 Every item of the 2026-11-27 list is built. This list replaces it as the
@@ -7169,6 +9449,15 @@ Open, carried from earlier notes and not checked again:
   the reference file; fetching one was set aside on 2026-11-29.
 
 Decided not to do: a build of PSF Studio for Intel Macs (2026-12-06).
+
+The list of what is missing against common processing practice, with
+the setups still to build and the order, is
+[Gaps against common processing practice](#gaps-against-common-processing-practice-2026-12-10).
+
+Proposed on 2026-12-09: a masked stretch and star removal after a
+stretch, which are built, and starting values measured from the picture
+and rejection maps from PSF Guard, which are not. See
+[Masked stretch, star removal after a stretch, and measured starting values](#masked-stretch-star-removal-after-a-stretch-and-measured-starting-values-2026-12-09-proposed).
 
 ## Suggested order of work
 

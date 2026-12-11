@@ -125,8 +125,9 @@ pub struct DerivedPlane {
 }
 
 impl DerivedPlane {
-    /// The plane's samples over `rect` at full resolution, a missing one as
-    /// 0, kept within 0 and the plane's scale as the canvas's tiles are.
+    /// The plane's samples over `rect` at full resolution, kept within 0
+    /// and the plane's scale as the canvas's tiles are. A missing sample is
+    /// not a number, which Seiza's render leaves the plane's layer out by.
     pub fn read(&self, rect: ReferenceRegion) -> Vec<f32> {
         let (width, height, samples) = &self.levels[0];
         let mut out = Vec::with_capacity(rect.width * rect.height);
@@ -140,14 +141,15 @@ impl DerivedPlane {
                 out.push(if value.is_finite() {
                     value.clamp(0.0, self.scale)
                 } else {
-                    0.0
+                    f32::NAN
                 });
             }
         }
         out
     }
 
-    /// One canvas tile of the plane, as floats over its scale.
+    /// One canvas tile of the plane, as floats over its scale, with
+    /// [`crate::tiles::NO_SAMPLE`] where the plane has no sample.
     pub fn tile(&self, key: TileKey, out: &mut [f32]) {
         let Some((width, height, samples)) = self.levels.get(key.level as usize) else {
             return;
@@ -164,7 +166,7 @@ impl DerivedPlane {
                 let value = if value.is_finite() {
                     (value / self.scale).clamp(0.0, 1.0)
                 } else {
-                    0.0
+                    crate::tiles::NO_SAMPLE
                 };
                 out[y * tile + x] = value;
             }

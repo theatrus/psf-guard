@@ -214,6 +214,7 @@ impl Studio {
             StepAt::Input { .. } => self.combined_block(stage, step, cx),
             _ => None,
         };
+        let runs = self.star_removal_runs_block(id, cx);
         let applies_to = match &at {
             StepAt::Input { channel, .. } => self.input_applies_to_block(id, channel, cx),
             _ if heal => None,
@@ -305,6 +306,7 @@ impl Studio {
             .child(Self::title(title, words))
             .children(controls)
             .children(tool_block)
+            .children(runs)
             .children(applies_to)
             .children(combined)
             .children(mask)
@@ -323,6 +325,58 @@ impl Studio {
                 order_help,
             ))
             .into_any_element()
+    }
+
+    /// For a Star removal step: whether it runs before the stretch, on the
+    /// linear inputs, or after it, on the layers as they are drawn
+    /// ([`crate::studio_model::Document::set_star_removal_runs`]). `None`
+    /// for any other step.
+    pub(super) fn star_removal_runs_block(
+        &self,
+        step: Uuid,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
+        use crate::studio_model::{StarRemovalRuns, STAR_REMOVAL_RUNS_HELP};
+        let now = self.document.star_removal_runs(step)?;
+        // A row that wraps, as Applies to has: the two labels are wider
+        // than a narrow inspector.
+        let choices = StarRemovalRuns::ALL.into_iter().fold(wrap(), |row, runs| {
+            let id = match runs {
+                StarRemovalRuns::BeforeStretch => "runs-before-stretch",
+                StarRemovalRuns::AfterStretch => "runs-after-stretch",
+            };
+            row.child(Self::act(runs.label(), id, runs == now, cx, move |this| {
+                // A refusal is shown in the status line.
+                let _ = this.set_star_removal_runs(step, runs);
+            }))
+        });
+        Some(
+            column()
+                .child(Self::heading("Removes stars"))
+                .child(choices)
+                .children(Self::help(STAR_REMOVAL_RUNS_HELP)),
+        )
+    }
+
+    /// Moves a Star removal step to run before the stretch or after it,
+    /// and selects it where it now is. A step that cannot move, because no
+    /// layer shows its inputs, stays, and the status line explains why.
+    pub(crate) fn set_star_removal_runs(
+        &mut self,
+        step: Uuid,
+        runs: crate::studio_model::StarRemovalRuns,
+    ) -> Result<(), String> {
+        match self.document.set_star_removal_runs(step, runs) {
+            Ok(row) => {
+                self.selected = row;
+                Ok(())
+            }
+            Err(error) => {
+                let why = format!("Star removal stays where it is: {error}.");
+                self.say(&why);
+                Err(why)
+            }
+        }
     }
 
     /// For an adjustment of a group of inputs: whether it changes each

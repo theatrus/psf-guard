@@ -32,6 +32,8 @@ psf-studio-core = { path = "../psf-studio-core", features = ["calibration"] }
 seiza-compose = { version = "0.12.0", default-features = false }
 # The stretches a picture is drawn with are resolved and evaluated by Seiza.
 seiza-stretch = "0.8.0"
+# Match at the edge smooths a shrunken mask as Seiza smooths the mask.
+seiza-imgproc = { version = "0.3.2", features = ["parallel"] }
 # A tool's result is read and written as FITS by Seiza.
 seiza-fits = "0.14.0"
 # A layer's file is read, and an export written, by Seiza.

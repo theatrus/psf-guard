@@ -3,6 +3,7 @@ use super::{
     StudioError,
 };
 use crate::image_steps::{Accepts, Domain};
+use crate::sky_objects::SkyObject;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -206,11 +207,24 @@ pub struct SharedMask {
     /// The power the shaped mask is raised to. 1 leaves it as it is; below
     /// 1 the mask reaches further into faint signal, above 1 less far.
     pub reach: f32,
+    /// How far the mask is grown before it is smoothed, in document
+    /// pixels: each pixel takes the greatest value within that radius, so
+    /// a mask of stars covers their halos. Below 0 the mask is shrunk by
+    /// that much. 0 is neither, and [`SharedMask::MOST_GROW`] either way
+    /// is the most.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub grow: f32,
     /// How far the mask is smoothed: the standard deviation of a Gaussian
     /// blur, in document pixels. 0 leaves the mask as computed, noise and
     /// all.
     #[serde(default = "SharedMask::default_smoothing")]
     pub smoothing: f32,
+    /// The range of color the mask selects, when its pixel math was
+    /// written from one ([`Document::set_mask_color`]). Read it through
+    /// [`SharedMask::color_range`], which gives none once the pixel math
+    /// is no longer the range's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_color: Option<ColorRange>,
     /// Strokes painted over the computed mask: an adding stroke sets the
     /// mask to 1 under it, a subtracting stroke to 0.
     #[serde(default)]
@@ -220,7 +234,9 @@ pub struct SharedMask {
     /// a mask a person made.
     #[serde(default)]
     pub slots: Vec<String>,
-    /// The group whose palette made the mask, when it was a group's.
+    /// The group whose palette or recipe made the mask, when it was a
+    /// group's. A recipe's mask has no `slots`, so a palette leaves it as
+    /// it is, and it goes with its group when another recipe is used.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part: Option<Uuid>,
     /// For the mask of the stars whose cores saturated in one input's
@@ -229,6 +245,151 @@ pub struct SharedMask {
     /// away, and the run reads them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub saturated_stars: Option<SaturatedStarsMask>,
+    /// For a mask of objects of the catalog, such as a galaxy: the
+    /// objects and how they are covered. The touch-ups are painted over
+    /// them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub objects: Option<ObjectMask>,
+}
+
+/// A range of color a mask selects: the pixels whose hue is near one hue,
+/// whose saturation is between two values, and whose brightness is
+/// between two values.
+///
+/// The brightness matters as much as the color. In dark sky the three
+/// inputs differ only by their noise, so the hue and the saturation there
+/// are random; a range that starts above the sky's brightness leaves the
+/// sky out.
+///
+/// The color of a pixel is made of three inputs, each after its own
+/// Stretch step, read as red, green and blue. It is the color of those
+/// inputs and not of the finished picture: steps that change the
+/// picture's color after the inputs are combined do not move the mask.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ColorRange {
+    /// The inputs read as red, green and blue, by PSF Guard's role names.
+    pub inputs: [String; 3],
+    /// The hue in the middle of the range, in degrees on the color wheel:
+    /// red at 0, yellow at 60, green at 120, cyan at 180, blue at 240 and
+    /// magenta at 300.
+    pub hue: f32,
+    /// How many degrees of hue the range covers, half to each side of
+    /// `hue`. 360 is every hue.
+    pub width: f32,
+    /// The least and the greatest saturation selected, from 0 for gray to
+    /// 1 for a color with none of one primary.
+    pub saturation: [f32; 2],
+    /// The least and the greatest brightness selected, from 0 to 1: the
+    /// brightness of a pixel is the greatest of its three inputs.
+    pub brightness: [f32; 2],
+    /// How gradually the mask ends past the range, from 0 for a hard edge
+    /// to 1: the share of [`ColorRange::SOFTEST_HUE`] degrees of hue, of
+    /// [`ColorRange::SOFTEST_SATURATION`] of saturation and of
+    /// [`ColorRange::SOFTEST_BRIGHTNESS`] of brightness over which the
+    /// mask falls to 0.
+    pub softness: f32,
+}
+
+impl ColorRange {
+    /// The degrees of hue over which the softest range ends.
+    pub const SOFTEST_HUE: f32 = 60.0;
+    /// The saturation over which the softest range ends.
+    pub const SOFTEST_SATURATION: f32 = 0.3;
+    /// The brightness over which the softest range ends.
+    pub const SOFTEST_BRIGHTNESS: f32 = 0.2;
+
+    /// The hues a person chooses by name, around the color wheel.
+    pub const HUES: [(&'static str, f32); 7] = [
+        ("Red", 0.0),
+        ("Orange", 30.0),
+        ("Yellow", 60.0),
+        ("Green", 120.0),
+        ("Cyan", 180.0),
+        ("Blue", 240.0),
+        ("Magenta", 300.0),
+    ];
+
+    /// The range a mask by color starts with: blues that are clearly not
+    /// gray and brighter than a stretched sky usually is, with a soft
+    /// edge.
+    pub fn of(inputs: [String; 3]) -> Self {
+        Self {
+            inputs,
+            hue: 240.0,
+            width: 60.0,
+            saturation: [0.15, 1.0],
+            brightness: [0.25, 1.0],
+            softness: 0.25,
+        }
+    }
+
+    /// The range with every value within what the pixel math reads: the
+    /// hue from 0 up to 360, the width from 1 to 360, the saturations
+    /// and the brightnesses from 0 to 1 in order, and the softness from 0
+    /// to 1.
+    pub fn within_limits(mut self) -> Self {
+        let number = |value: f32, otherwise: f32| if value.is_finite() { value } else { otherwise };
+        let ordered = |[low, high]: [f32; 2]| {
+            let (low, high) = (
+                number(low, 0.0).clamp(0.0, 1.0),
+                number(high, 1.0).clamp(0.0, 1.0),
+            );
+            [low.min(high), low.max(high)]
+        };
+        self.hue = number(self.hue, 0.0).rem_euclid(360.0);
+        self.width = number(self.width, 360.0).clamp(1.0, 360.0);
+        self.saturation = ordered(self.saturation);
+        self.brightness = ordered(self.brightness);
+        self.softness = number(self.softness, 0.0).clamp(0.0, 1.0);
+        self
+    }
+
+    /// The name of the hue nearest to `hue` degrees: "Blue".
+    pub fn hue_name(hue: f32) -> &'static str {
+        let apart = |other: f32| ((hue - other + 180.0).rem_euclid(360.0) - 180.0).abs();
+        Self::HUES
+            .iter()
+            .min_by(|a, b| apart(a.1).total_cmp(&apart(b.1)))
+            .map_or("Red", |(name, _)| name)
+    }
+
+    /// The name a mask of this range gets: "Blue colors", or "Colors by
+    /// saturation" for a range of every hue.
+    pub fn name(&self) -> String {
+        if self.width >= 360.0 {
+            "Colors by saturation".to_string()
+        } else {
+            format!("{} colors", Self::hue_name(self.hue))
+        }
+    }
+
+    /// The range as the pixel math a mask runs: how near each pixel's hue
+    /// is to the range's, times how far its saturation is within the
+    /// range's, times how far its brightness is. A range of every hue
+    /// leaves the hue out.
+    pub fn pixel_math(&self) -> String {
+        let range = self.clone().within_limits();
+        let [red, green, blue] = &range.inputs;
+        let color = format!("{red}, {green}, {blue}");
+        let rest = format!(
+            "within(saturation({color}), {:.2}, {:.2}, {:.3}) * within(max({color}), {:.2}, {:.2}, {:.3})",
+            range.saturation[0],
+            range.saturation[1],
+            range.softness * Self::SOFTEST_SATURATION,
+            range.brightness[0],
+            range.brightness[1],
+            range.softness * Self::SOFTEST_BRIGHTNESS,
+        );
+        if range.width >= 360.0 {
+            return rest;
+        }
+        format!(
+            "near_hue(hue({color}), {:.0}, {:.0}, {:.1}) * {rest}",
+            range.hue,
+            range.width,
+            range.softness * Self::SOFTEST_HUE,
+        )
+    }
 }
 
 /// The stars of one input's stack whose cores saturated, as a mask
@@ -244,6 +405,107 @@ pub struct SaturatedStarsMask {
     pub stars: Vec<Stroke>,
 }
 
+/// Objects of the catalog as a mask ([`SharedMask::objects`]): galaxies,
+/// nebulae and clusters, each covered by its ellipse or its outline.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ObjectMask {
+    /// The objects covered.
+    pub objects: Vec<SkyObject>,
+    /// How much of each object is covered, as a share of the size the
+    /// catalog gives it: below 1 its core alone, above 1 its halo too.
+    pub size: f32,
+    /// How softly the mask falls at an object's edge, from 0, a hard
+    /// edge, to 1, falling all the way from its center.
+    pub softness: f32,
+}
+
+impl ObjectMask {
+    /// The least and the greatest [`ObjectMask::size`].
+    pub const SIZES: [f32; 2] = [0.1, 3.0];
+
+    /// A mask of these objects at their catalog size, with soft edges.
+    pub fn of(objects: Vec<SkyObject>) -> Self {
+        Self {
+            objects,
+            size: 1.0,
+            softness: 0.5,
+        }
+    }
+
+    /// The mask's name, from the objects it covers.
+    pub fn name(&self) -> String {
+        match self.objects.as_slice() {
+            [] => "No objects".to_string(),
+            [object] => object.label(),
+            [first, rest @ ..] => format!("{} and {} more", first.name, rest.len()),
+        }
+    }
+
+    /// Whether the mask covers the object `id`.
+    pub fn covers(&self, id: &str) -> bool {
+        self.objects.iter().any(|object| object.id == id)
+    }
+
+    /// The objects as parts of a mask, for Seiza's compositor. Each raises
+    /// the mask to its own coverage, so objects that overlap are covered
+    /// once. An edge is half covered at the size chosen.
+    fn parts(&self) -> Vec<seiza_compose::picture::MaskPart> {
+        use seiza_compose::picture::{MaskPart, RadialGradient, Segment, SegmentBlend};
+        let size = if self.size.is_finite() {
+            self.size.clamp(Self::SIZES[0], Self::SIZES[1])
+        } else {
+            1.0
+        };
+        let softness = if self.softness.is_finite() {
+            self.softness.clamp(0.0, 1.0)
+        } else {
+            0.5
+        };
+        let mut parts = Vec::new();
+        for object in &self.objects {
+            // A pixel's center is on a whole number here, and half a pixel
+            // further along for Seiza.
+            let center = object.center.map(|value| value + 0.5);
+            let discs = &object.discs;
+            if discs.is_empty() {
+                let radii = object
+                    .radii
+                    .map(|radius| radius * size / (1.0 - softness / 2.0));
+                parts.push(
+                    RadialGradient {
+                        rotation: object.rotation,
+                        feather: softness,
+                        blend: SegmentBlend::Raise,
+                        ..RadialGradient::new(center, radii)
+                    }
+                    .into(),
+                );
+                continue;
+            }
+            // Discs cover the outline to its edge in full and fall beyond
+            // it, so that the discs' own edges do not show inside.
+            let broadest = discs.iter().map(|disc| disc[2]).fold(0.0_f32, f32::max);
+            let fall = softness * broadest * size;
+            parts.extend(discs.iter().map(|[x, y, radius]| {
+                let at = [
+                    center[0] + (x + 0.5 - center[0]) * size,
+                    center[1] + (y + 0.5 - center[1]) * size,
+                ];
+                let inner = radius * size;
+                MaskPart::from(Segment {
+                    from: at,
+                    to: at,
+                    radius: inner + fall,
+                    hardness: inner / (inner + fall),
+                    value: 1.0,
+                    blend: SegmentBlend::Raise,
+                })
+            }));
+        }
+        parts
+    }
+}
+
 impl SharedMask {
     /// A new mask of these inputs, with no touch-ups.
     pub fn new(inputs: Vec<String>) -> Self {
@@ -254,12 +516,83 @@ impl SharedMask {
             expression: None,
             shape: MaskShape::PowerOfInverse,
             reach: 1.0,
+            grow: 0.0,
             smoothing: Self::default_smoothing(),
+            by_color: None,
             touch_ups: Vec::new(),
             slots: Vec::new(),
             part: None,
             saturated_stars: None,
+            objects: None,
         }
+    }
+
+    /// A mask of `object` of the catalog.
+    pub fn of_object(object: &SkyObject) -> Self {
+        Self {
+            name: object.label(),
+            expression: Some("0".to_string()),
+            shape: MaskShape::Value,
+            smoothing: 0.0,
+            objects: Some(ObjectMask::of(vec![object.for_mask()])),
+            ..Self::new(Vec::new())
+        }
+    }
+
+    /// Covers `object` with a mask of objects, or leaves it out when the
+    /// mask covers it. A name made from the objects follows them. Does
+    /// nothing to another mask.
+    pub fn toggle_object(&mut self, object: &SkyObject) {
+        let Some(of) = self.objects.as_mut() else {
+            return;
+        };
+        let named = of.name() == self.name;
+        match of.objects.iter().position(|known| known.id == object.id) {
+            Some(at) => {
+                of.objects.remove(at);
+            }
+            None => of.objects.push(object.for_mask()),
+        }
+        if named {
+            self.name = of.name();
+        }
+    }
+
+    /// Whether the mask is made of what was measured or placed on the
+    /// picture, and not computed from inputs.
+    pub fn is_placed(&self) -> bool {
+        self.saturated_stars.is_some() || self.objects.is_some()
+    }
+
+    /// The parts of the mask that add to it, for Seiza's compositor: the
+    /// objects of the catalog, the stars measured as saturated, and the
+    /// touch-ups that add.
+    pub fn added_parts(&self) -> Vec<seiza_compose::picture::MaskPart> {
+        let objects = self.objects.iter().flat_map(ObjectMask::parts);
+        objects.chain(self.stroke_parts(StrokeMode::Add)).collect()
+    }
+
+    /// The parts of the mask that take away from it, after those that
+    /// add: the touch-ups that subtract.
+    pub fn removed_parts(&self) -> Vec<seiza_compose::picture::MaskPart> {
+        self.stroke_parts(StrokeMode::Subtract).collect()
+    }
+
+    /// The strokes of `mode`, each segment at full coverage: whether the
+    /// segments add or take away is the list they are in.
+    fn stroke_parts(
+        &self,
+        mode: StrokeMode,
+    ) -> impl Iterator<Item = seiza_compose::picture::MaskPart> + '_ {
+        self.strokes()
+            .filter(move |stroke| stroke.mode == mode)
+            .flat_map(Stroke::segments)
+            .map(|segment| {
+                seiza_compose::picture::MaskPart::from(seiza_compose::picture::Segment {
+                    value: 1.0,
+                    ..segment
+                })
+            })
     }
 
     /// The mask of the stars of `input`'s stack whose cores saturated:
@@ -291,6 +624,19 @@ impl SharedMask {
     /// The most inputs a mask written as pixel math reads: as many as
     /// Seiza's GPU compositor draws for one mask.
     pub const MAX_INPUTS: usize = 8;
+
+    /// The most pixels a mask is grown or shrunk by: as far as Seiza's
+    /// compositor grows one.
+    pub const MOST_GROW: f32 = seiza_compose::grow::MOST_GROW;
+
+    /// The range of color the mask selects, when its pixel math is still
+    /// the one written from that range. Pixel math a person wrote, or
+    /// inputs or a shape chosen since, take the range's place.
+    pub fn color_range(&self) -> Option<&ColorRange> {
+        self.by_color
+            .as_ref()
+            .filter(|range| self.expression.as_deref() == Some(range.pixel_math().as_str()))
+    }
 
     /// The mask as pixel math: its expression, or the expression that
     /// gives the same mask as its inputs' product and its shape do.
@@ -378,7 +724,7 @@ pub enum TemplateExpressions {
 }
 
 /// The canned Pixel math steps, in the order a menu lists them.
-pub const PIXEL_MATH_TEMPLATES: [PixelMathTemplate; 11] = [
+pub const PIXEL_MATH_TEMPLATES: [PixelMathTemplate; 12] = [
     PixelMathTemplate {
         name: "Exposure",
         does: "Brighten by half a stop",
@@ -397,6 +743,12 @@ pub const PIXEL_MATH_TEMPLATES: [PixelMathTemplate; 11] = [
         expressions: TemplateExpressions::Rgb(
             "x = range(t, 0, 1); iif(x < 0.5, 2 * x ^ 2, 1 - 2 * (1 - x) ^ 2)",
         ),
+        needs: &[],
+    },
+    PixelMathTemplate {
+        name: "Deepen",
+        does: "Multiply the picture by itself",
+        expressions: TemplateExpressions::Rgb("x = range(t, 0, 1); t * (0.6 + 0.4 * x)"),
         needs: &[],
     },
     PixelMathTemplate {
@@ -550,6 +902,12 @@ pub struct StepRecord {
     /// new step is, it changes each input of the group on its own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub combined: bool,
+    /// For an input's first Stretch step: the inputs whose first stretches
+    /// are resolved together with this one, this step's own input among
+    /// them ([`Document::stretch_links`]). Empty for a stretch resolved
+    /// from its own input alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub linked_inputs: Vec<String>,
 }
 
 fn full() -> f32 {
@@ -571,6 +929,7 @@ impl StepRecord {
             band: None,
             opacity: 1.0,
             combined: false,
+            linked_inputs: Vec::new(),
         }
     }
 
@@ -601,11 +960,17 @@ pub enum BlendMode {
     /// Takes the layer's brightness and keeps the color beneath it: how a
     /// luminance stack goes onto a color image.
     Luminance,
+    /// Adds gentle contrast from the layer: the picture brightens where
+    /// the layer is brighter than mid gray and darkens where it is darker.
+    SoftLight,
+    /// Adds strong contrast from the layer: multiplies where the picture
+    /// beneath is darker than mid gray and screens where it is brighter.
+    Overlay,
 }
 
 impl BlendMode {
     /// Every blend mode, in the order a list shows them.
-    pub const ALL: [BlendMode; 7] = [
+    pub const ALL: [BlendMode; 9] = [
         BlendMode::Normal,
         BlendMode::Screen,
         BlendMode::Add,
@@ -613,8 +978,20 @@ impl BlendMode {
         BlendMode::Lighten,
         BlendMode::Darken,
         BlendMode::Luminance,
+        BlendMode::SoftLight,
+        BlendMode::Overlay,
     ];
 
+    /// The mode's name as a menu shows it: its word, with a space where a
+    /// file has a hyphen.
+    pub fn label(self) -> &'static str {
+        match self {
+            BlendMode::SoftLight => "soft light",
+            other => other.word(),
+        }
+    }
+
+    /// The mode's word in a file and in a command.
     fn word(self) -> &'static str {
         match self {
             BlendMode::Normal => "normal",
@@ -624,6 +1001,8 @@ impl BlendMode {
             BlendMode::Lighten => "lighten",
             BlendMode::Darken => "darken",
             BlendMode::Luminance => "luminance",
+            BlendMode::SoftLight => "soft-light",
+            BlendMode::Overlay => "overlay",
         }
     }
 }
@@ -640,7 +1019,7 @@ impl FromStr for BlendMode {
     fn from_str(word: &str) -> Result<Self, Self::Err> {
         BlendMode::ALL
             .into_iter()
-            .find(|mode| mode.word() == word)
+            .find(|mode| mode.word() == word || mode.label() == word)
             .ok_or_else(|| StudioError::Document(format!("{word:?} is not a blend mode")))
     }
 }
@@ -857,6 +1236,16 @@ pub struct LayerRecord {
     /// inside that layer's mask, and not at all while that layer is hidden.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub clipped: bool,
+    /// For a layer that shows an input, or a group of such layers: whether
+    /// the layer shows each input as it is before the input's Stretch
+    /// steps, while the layer or the group has an Output stretch of its
+    /// own that is on. That stretch is then the only one the layer is
+    /// drawn with, so one input can be stretched two ways and the two
+    /// joined under a mask. The input's steps after its stretch do not
+    /// apply to the layer either. Off, or with no stretch of its own, the
+    /// layer shows the input after its Stretch steps.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub before_stretch: bool,
     /// The palette slot the layer fills, when a palette made it. A palette
     /// replaces only such layers, so one a person added beside them stays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -943,6 +1332,7 @@ impl LayerRecord {
             painted_too: None,
             group: None,
             pass_through: false,
+            before_stretch: false,
             clipped: false,
             slot: None,
             palette: None,
@@ -1059,6 +1449,11 @@ pub enum CropRecord {
     Automatic,
     /// The whole image, empty edges included.
     Whole,
+    /// The smallest rectangle that holds every pixel all inputs cover,
+    /// which the store records when it is prepared. The rows and columns
+    /// with no such pixel are cut. An edge that is not straight stays, so
+    /// the picture keeps pixels that some input does not reach.
+    Trimmed,
     /// A rectangle a person set with the Crop tool, in document pixels.
     ///
     /// `x` and `y` are the rectangle's top-left corner before the picture
@@ -1121,7 +1516,7 @@ impl CropRecord {
     pub fn angle(&self) -> f32 {
         match self {
             CropRecord::Region { angle, .. } => *angle,
-            CropRecord::Automatic | CropRecord::Whole => 0.0,
+            CropRecord::Automatic | CropRecord::Whole | CropRecord::Trimmed => 0.0,
         }
     }
 }
@@ -1283,14 +1678,66 @@ impl Document {
         let Some(mask) = self.mask_mut(id) else {
             return Err("The picture has no such mask.".to_string());
         };
-        // A name made from the inputs follows them.
-        if mask.name == SharedMask::name_for(&mask.inputs) {
+        // A name made from the inputs, or from a range of color, follows
+        // the inputs.
+        let named_for_color = mask
+            .by_color
+            .as_ref()
+            .is_some_and(|range| range.name() == mask.name);
+        if named_for_color || mask.name == SharedMask::name_for(&mask.inputs) {
             mask.name = SharedMask::name_for(&inputs);
         }
         mask.expression = Some(source.trim().to_string());
         mask.inputs = inputs;
+        mask.by_color = None;
         // A mask a person changed is theirs: a palette no longer remakes it.
         mask.slots.clear();
+        Ok(())
+    }
+
+    /// The range of color a mask by color starts with in this document:
+    /// its red, green and blue inputs when it has them; otherwise its
+    /// SII, Ha and OIII, as the SHO palette colors them; otherwise Ha
+    /// as red and OIII as green and blue; otherwise its first three
+    /// inputs. None for a document with fewer than two inputs, which has
+    /// no color to select.
+    pub fn starting_color_range(&self) -> Option<ColorRange> {
+        let channels = self.channels();
+        let all = |names: [&str; 3]| {
+            names
+                .iter()
+                .all(|name| channels.iter().any(|channel| channel == name))
+                .then(|| names.map(str::to_string))
+        };
+        let inputs = all(["red", "green", "blue"])
+            .or_else(|| all(["sii", "ha", "oiii"]))
+            .or_else(|| all(["ha", "oiii", "oiii"]))
+            .or_else(|| match channels.as_slice() {
+                [first, second] => Some([first.clone(), second.clone(), second.clone()]),
+                [first, second, third, ..] => Some([first.clone(), second.clone(), third.clone()]),
+                _ => None,
+            })?;
+        Some(ColorRange::of(inputs))
+    }
+
+    /// Makes the shared mask `id` a mask by color: it selects `range`,
+    /// and its pixel math is written from the range. Refused, with what
+    /// is wrong, when the range names something that is not an input.
+    pub fn set_mask_color(&mut self, id: Uuid, range: ColorRange) -> Result<(), String> {
+        let range = range.within_limits();
+        let named = self.mask(id).is_some_and(|mask| {
+            mask.name == SharedMask::name_for(&mask.inputs)
+                || mask
+                    .by_color
+                    .as_ref()
+                    .is_some_and(|range| range.name() == mask.name)
+        });
+        self.set_mask_expression(id, &range.pixel_math())?;
+        let mask = self.mask_mut(id).expect("the mask was just written");
+        if named || mask.name == SharedMask::name_for(&mask.inputs) {
+            mask.name = range.name();
+        }
+        mask.by_color = Some(range);
         Ok(())
     }
 
@@ -2284,7 +2731,7 @@ impl Document {
         })
     }
 
-    fn step_mut(&mut self, id: Uuid) -> Option<(StageKind, &mut StepRecord)> {
+    pub(super) fn step_mut(&mut self, id: Uuid) -> Option<(StageKind, &mut StepRecord)> {
         self.stages.iter_mut().find_map(|stage| {
             let kind = stage.kind;
             let step = stage
@@ -2554,7 +3001,7 @@ impl Document {
                 .ok_or_else(|| refuse("the step does not belong to a layer"))?;
             if !can_be_own(&own) {
                 return Err(refuse(
-                    "only an exposure, a curve, a saturation, a green reduction or a tool can be one layer's own",
+                    "only an adjustment, such as an exposure or a black point, or a tool can be one layer's own",
                 ));
             }
         }
@@ -2635,6 +3082,7 @@ impl Document {
                 },
             )) => {
                 *settings = new;
+                self.follow_linked_stretch(id);
                 true
             }
             _ => false,

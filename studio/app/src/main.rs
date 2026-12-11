@@ -27,7 +27,9 @@ mod derived;
 /// The histogram of the finished picture.
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 mod histogram;
-/// The White balance and Unsharp mask steps' settings.
+/// The White balance, Unsharp mask, Glow, Color noise reduction, Local histogram
+/// equalization and Compress highlights steps'
+/// settings.
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use psf_studio_scene::detail_steps;
 /// The Multiscale HDR and HDR to SDR steps' settings.

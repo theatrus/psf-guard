@@ -274,8 +274,8 @@ light frames, and choose afterwards what each file holds.
      channel's input;
    - a stack whose headers record its comet, which becomes its channel's
      comet stack.
-3. Any other file goes on the **Stack files** list in **Setup**, and
-   Setup opens. This covers several files at once, a file whose channel
+3. Any other file goes on the **Stack files** list in **Picture setup**, and
+   Picture setup opens. This covers several files at once, a file whose channel
    Studio cannot read, and a second file of a channel the picture already
    has.
 4. In the file's row, choose its **Channel** if none is selected, and
@@ -306,6 +306,100 @@ Three things stay as they are on this list:
 A file the picture already has cannot be removed here. A picture whose
 stacks come from a PSF Guard server has no **Stack files** list: add the
 stack to the target's build in PSF Guard instead.
+
+## Leave out a stack's empty edges
+
+Some stacks have edges with no picture in them: around the panels of a
+mosaic, in the corners of a rotated field, or along a dithered edge. A
+stack PSF Guard or PSF Studio made records that those pixels have no
+sample. Many other programs fill them with 0.
+
+PSF Studio leaves a stack's empty edges out when it prepares the picture,
+whichever way the stack records them:
+
+- A step that measures the picture does not count them as dark sky. This
+  covers the stretches, background extraction, Linear fit and Weighted
+  sum.
+- The tools do not change them. A tool that needs a value at every pixel
+  is given the stack's sky level there, and the edge is empty again in the
+  tool's result.
+- The automatic crop removes them. A new picture starts as the largest
+  rectangle that every stack covers.
+
+PSF Studio finds zero-filled edges by itself. Pixels at exactly 0 count as
+an empty edge when they form a solid area that reaches the border of the
+stack. Sky that another program clipped to 0 is scattered among brighter
+pixels, so it stays in the picture. Zeros inside the picture stay too.
+
+### A color's stacks are drawn together
+
+The stacks of a picture rarely reach exactly the same pixels. Red, green
+and blue make one color, and the narrowband lines Ha, OIII and SII make
+another. Where one of a color's stacks has no sample, PSF Studio draws
+none of that color's layers. A color drawn from only some of its stacks
+would be wrong: an SHO picture is teal where it has no SII.
+
+- Inside the automatic crop nothing changes: every stack has a sample at
+  every pixel there.
+- Outside it, such a pixel is black. You see this when you set the crop to
+  **Trimmed** or **Whole**.
+- Only the stacks that visible layers show count. When you hide every
+  layer of SII, Ha and OIII are drawn wherever both have a sample.
+- A stack alone in its color does not narrow another color. When you add
+  Ha to a red, green and blue picture, the color picture stays whole, and
+  Ha adds light where it has a sample.
+- A layer blended as **Luminance** is drawn together with the colors
+  beneath it: where the luminance or a color's stack has no sample,
+  neither is drawn.
+- Every other layer is drawn wherever its own input has a sample. Stars,
+  or an image added from a file, leave the rest of the picture as it is
+  where they end.
+
+The canvas and an export follow the same rule. An input viewed alone is
+drawn wherever it has a sample.
+
+### Check what PSF Studio found
+
+1. In the tree, open the input and select **Stack**, its bottom row.
+2. Read the line under **Empty edges**. It shows the share of the stack
+   that is empty edge, or that the stack has none.
+
+When PSF Studio prepares the picture, the run's report also lists each
+stack whose zeros it left out.
+
+### Keep a stack's zeros
+
+Choose **Kept** only when a stack has real pixels at 0 along its edge and
+PSF Studio left them out.
+
+1. Select the input's **Stack** row.
+2. Under **Empty edges**, choose **Kept**. PSF Studio then reads the stack
+   as it is.
+3. Run the tools, or wait for them if automatic runs are on. The change
+   takes effect when the picture is prepared again.
+
+Choose **Left out** to go back. Each stack has its own setting.
+
+### What is not found
+
+- An edge filled with a value other than 0, such as a pedestal or the
+  noise another program's gradient removal leaves there. Crop the picture
+  instead: see [Crop and rotate a picture](#crop-and-rotate-a-picture).
+- A solid area of zeros that does not reach the border of the stack.
+
+### Pictures prepared by an earlier version
+
+A picture prepared before this version read zero-filled edges as dark
+sky. When you open such a picture, PSF Studio looks at its stacks:
+
+- When a stack has an empty edge of zeros, PSF Studio marks the picture's
+  inputs as needing a run. Run the tools, or wait for them if automatic
+  runs are on, and the picture is prepared again with the edges left out.
+  Its stretches and its automatic crop can change, because they no longer
+  count the edges as sky.
+- When no stack has one, the picture stays as it is. Its **Stack** rows
+  show **Not looked for yet** under **Empty edges** until its tools next
+  run.
 
 ## Stack light frames into a picture
 
@@ -387,7 +481,7 @@ When a run does not finish, the page stays and shows the reason under
 **The picture was not made**. Click **Back to the choices** to change the
 folders or the filters, or **Stack again** to run the same choices again.
 
-When you update the stacks of an open picture, **Setup** shows the same
+When you update the stacks of an open picture, **Picture setup** shows the same
 table under **The run under way**; see
 [Add new frames to a picture's stacks](#add-new-frames-to-a-pictures-stacks).
 
@@ -419,7 +513,7 @@ How Studio builds the stacks:
   lights' headers record rotator angles (`ROTATANG` or `ROTATOR`) more than
   10° apart, Studio takes the reference frame from the angle most frames
   share. The stack leaves out the frames taken at the other angles, and
-  Setup shows how many.
+  Picture setup shows how many.
 - The stacks open as a picture the same way stack files do.
 
 Studio leaves out:
@@ -473,7 +567,7 @@ A picture stacked from light frames remembers its folders and how its
 last run went. After a new night:
 
 1. Copy the new frames into the folders the picture reads.
-2. Open the picture and click **Setup**. Under **Light frames**, Setup
+2. Open the picture and click **Picture setup**. Under **Light frames**, Picture setup
    lists the folders and looks at them for changes. A line under the
    folders shows the result:
    - the folders have the frame files the last run read, so the stacks
@@ -485,7 +579,7 @@ last run went. After a new night:
      [change the folders](#change-the-folders-a-picture-is-stacked-from).
 3. Click **Update stacks**.
 
-Setup looks at the folders when you open it, after each run, and when you
+Picture setup looks at the folders when you open it, after each run, and when you
 click **Check the folders again**. It compares the files' names, sizes and
 times with those the last run read, and reads no frame.
 
@@ -510,8 +604,8 @@ Studio keeps the masters whose calibration frames did not change.
 
 ### Choose how a picture is stacked
 
-The start page and Setup show the same stacking choices. On the start
-page they apply to the new picture. In Setup they apply to the open
+The start page and Picture setup show the same stacking choices. On the start
+page they apply to the new picture. In Picture setup they apply to the open
 picture at its next **Update stacks**, which builds again each stack the
 change affects.
 
@@ -525,7 +619,7 @@ pointer on a row's label to read what the choice is for.
 or a selection level holds. A line under each shows its current choices.
 Click **Show** to change them, and **Hide** to collapse them again. When
 the choices are custom, the section is open. Studio keeps each section as
-you last left it, on the start page and in Setup.
+you last left it, on the start page and in Picture setup.
 
 - **Method** sets every choice below to a preset:
   - **Recommended**, Seiza's defaults, with a final pass that removes
@@ -566,12 +660,12 @@ you last left it, on the start page and in Setup.
     that many robust spreads more elongated or larger than the median
     light's: wind, a guiding error, lost focus or poor seeing.
 
-  A filter with fewer than 3 measured lights keeps all of them. Setup
+  A filter with fewer than 3 measured lights keeps all of them. Picture setup
   lists each light left out with the measurement that failed.
 
 ### Read how the stacks were built
 
-Setup keeps the record of the picture's last run, and shows it each time
+Picture setup keeps the record of the picture's last run, and shows it each time
 you open the picture:
 
 - a table with a row for each filter's stack: the frames stacked, the
@@ -592,7 +686,7 @@ you open the picture:
 Use this when you moved the frames, when a new night is in another folder,
 or after you imported the picture's workspace on another computer.
 
-1. Open the picture and click **Setup**.
+1. Open the picture and click **Picture setup**.
 2. Under **Light frames**, click **Add folders…** or **Add frame files…**
    to add an input. Click **Remove** beside a folder to take it off the
    list. A picture keeps at least one folder, so add the new folder before
@@ -626,7 +720,7 @@ splits it into channel stacks and opens them as the picture's inputs.
   lines, such as `C2` or `SII-OIII`.
 
 To choose another mode before the picture opens, click it beside **Split
-into**. To choose another mode for an open picture, open **Setup**.
+into**. To choose another mode for an open picture, open **Picture setup**.
 **One-shot-color stacks** lists the
 stack with its filter and three modes. Click a mode. PSF Studio opens the
 same files as another picture with that mode's inputs, and keeps the
@@ -636,7 +730,7 @@ Open a broadband stack and a dual-band stack of one target together to get
 red, green, blue, H-alpha and OIII in one picture, for **Narrowband with
 RGB stars**. The stacks are registered to the first file.
 
-A picture opened from a PSF Guard server has no mode control in Setup: the
+A picture opened from a PSF Guard server has no mode control in Picture setup: the
 server splits the stack. Choose the mode with **Split into** on the stack's
 card in PSF Guard.
 [One-shot-color processing](../docs/design/osc-processing.md) explains the
@@ -677,7 +771,7 @@ To add stars to a picture that is already open, click **Add input from a
 file…** at the foot of **Inputs** and choose the file. A file whose name
 contains `stars` is added as the stars of its channel's input at once. For
 any other stars file, set its row to **Stars only** under **Stack files**
-in Setup; see
+in Picture setup; see
 [Add stack files to an open picture](#add-stack-files-to-an-open-picture).
 The picture needs an input of the stars' channel and no stars for it yet.
 
@@ -761,13 +855,13 @@ Before you start, build the comet target's stacks in PSF Guard. See
    no such headers. Click **A comet stack** in its row. To add one to a
    picture that is already open, click **Add input from a file…** at the
    foot of **Inputs**, then set the file's row to **A comet stack** under
-   **Stack files** in Setup; see
+   **Stack files** in Picture setup; see
    [Add stack files to an open picture](#add-stack-files-to-an-open-picture).
-4. When the comet stacks are ready, open **Setup** and choose **Comet over
-   its stars** under **Recipe**. PSF Studio replaces the picture's layers
-   with the comet's layers, masks the stars around the comet and sets the
-   comet's stretches. Until you choose it, the picture keeps the layers it
-   had.
+4. When the comet stacks are ready, open **Picture setup**, click **Comet over
+   its stars** under **Recipe**, then click **Use this recipe**. PSF
+   Studio replaces the picture's layers with the comet's layers, masks
+   the stars around the comet and sets the comet's stretches. Until you
+   click **Use this recipe**, the picture keeps the layers it had.
 
 A picture opened with its comet stacks in step 1 starts from **Comet over
 its stars**, as one opened from PSF Guard does. For a comet stack without
@@ -778,7 +872,7 @@ the line the comet drew across the stacks made on the stars, so it masks
 the stars only around the nucleus. Each channel takes one stack made on the
 stars and one made on the comet.
 
-Choose another recipe in **Setup** to process the star stacks alone.
+Choose another recipe in **Picture setup** to process the star stacks alone.
 
 The comet's stretch reaches its brightest head, so the coma keeps its
 gradient to the nucleus, and the comet's red, green and blue share one
@@ -833,7 +927,10 @@ rows:
   controls list what PSF Studio knows about the file: the filter, the size
   in pixels, the frames and exposure when the stack records them, the
   file's path, and for a channel of a one-shot-color stack, the stack file
-  and its split mode. You cannot turn off, move or remove **Stack**.
+  and its split mode. Under **Empty edges** they show how much of the
+  stack has no picture in it, and whether PSF Studio leaves those pixels
+  out: see [Leave out a stack's empty edges](#leave-out-a-stacks-empty-edges).
+  You cannot turn off, move or remove **Stack**.
 
 The bottom row of a group under **Stars and lines** has the name of what
 the tool took out, such as **Stars from Ha** or **Line from OIII**.
@@ -841,17 +938,134 @@ the tool took out, such as **Stars from Ha** or **Line from OIII**.
 An input with no steps shows the same picture on its own row and on
 **Stack**.
 
-### Setup
+### Picture setup
 
-**Setup** stays at the foot of the tree and does not scroll with the rows.
-Setup does not draw anything, so it is not a row of the picture. Click
-**Setup** to show the recipe, where each input goes and the picture's
+**Picture setup** stays at the foot of the tree and does not scroll with the rows.
+Picture setup does not draw anything, so it is not a row of the picture. Click
+**Picture setup** to show the recipe, where each input goes and the picture's
 parts over the canvas. Select any row of the tree to show the canvas
 again.
 
-For a picture stacked from light frames, Setup also lists the folders the
+To start the picture's layers again from a recipe, see
+[Choose a recipe](#choose-a-recipe). To add one thing and keep the rest,
+see
+[Add one thing to a picture without starting again](#add-one-thing-to-a-picture-without-starting-again).
+
+For a picture stacked from light frames, Picture setup also lists the folders the
 picture reads and has **Update stacks**; see
 [Add new frames to a picture's stacks](#add-new-frames-to-a-pictures-stacks).
+
+### Choose a recipe
+
+A recipe makes the picture's layers for you: which inputs the picture
+shows, the parts they are in, and how the parts combine. PSF Studio lists
+only the recipes the picture's inputs can fill.
+
+1. Click **Picture setup** at the foot of the tree. Under **Recipe**, each
+   card shows a recipe's name and what the recipe makes. The card of the
+   recipe the picture uses is highlighted and shows **In use**.
+2. Click anywhere on a card. Under the cards, PSF Studio shows what the
+   recipe replaces and what stays. The picture has not changed yet.
+3. Click **Use this recipe**. To keep the picture as it is, click
+   **Cancel**.
+
+The **Recipe** menu above the layers offers the same recipes. Pick one,
+then click **Use this recipe** under the menu.
+
+A recipe replaces the layers that show your inputs, and the parts they are
+in. Adjustment layers stay, and so do each input's steps. Some recipes
+also change steps or add a mask; the text under the cards lists those
+changes before you click **Use this recipe**. See
+[Start an LRGB picture with a Masked stretch](#start-an-lrgb-picture-with-a-masked-stretch),
+[Use a super luminance in an LRGB picture](#use-a-super-luminance-in-an-lrgb-picture),
+[Add sulfur in gold to a narrowband picture](#add-sulfur-in-gold-to-a-narrowband-picture)
+and
+[Fill a burnt-out center from narrowband](#fill-a-burnt-out-center-from-narrowband).
+Undo puts the picture back as it was.
+
+A recipe that puts stars in color over a narrowband nebula starts their
+**Star stretch** at an **Amount** of 3. A narrowband field is usually deep
+and full of stars, and at 5, where a new Star stretch starts, the stars
+cover the nebula. Raise **Amount** for larger and brighter stars. A Star
+stretch the picture already has keeps its Amount.
+
+A Studio picture on the web works the same way: click **Recipe**, click a
+recipe, then click **Use this recipe**.
+
+### Add one thing to a picture without starting again
+
+A recipe makes the picture's parts again. To add one thing and keep the
+rest of the picture, use a recipe under **Add to this picture**. PSF
+Studio changes only what that recipe is for. Your other parts, layers,
+masks and steps stay.
+
+1. Click **Picture setup** at the foot of the tree. Under **Add to this
+   picture**, each card shows what it adds. A card that shows **In the
+   picture** is already part of the picture.
+2. Click anywhere on a card. Under the cards, PSF Studio lists each
+   change it would make to this picture. A change in bold removes or
+   replaces something the picture has. The picture has not changed yet.
+3. Click **Make these changes**. To keep the picture as it is, click
+   **Cancel**.
+
+If you change the picture after step 2, the list can be out of date.
+When it is, a click on **Make these changes** changes nothing: PSF
+Studio lists the changes again for the picture as it is now, and waits
+for another click.
+
+The **Recipe** menu above the layers lists the same choices under **Add
+to this picture**. One **Undo** takes all of the changes back.
+
+PSF Studio lists only the choices the picture can take.
+
+| Choice | What it changes |
+|---|---|
+| **Super luminance** | The part that shows your luminance stack shows the sum of luminance, red, green and blue instead. The part keeps its place, opacity, mask and steps. The new **Super luminance** input starts with the settings of the luminance stack's Stretch step, so the picture keeps its brightness. See [Use a super luminance in an LRGB picture](#use-a-super-luminance-in-an-lrgb-picture). |
+| **Luminance** | The luminance part shows your luminance stack by itself again. A sum that no layer and no mask uses is removed with its steps. |
+| **Synthetic luminance from RGB** | For a picture with no luminance stack. Adds a part above **Color** that shows red, green and blue added together. See [Make a luminance when you have no luminance stack](#make-a-luminance-when-you-have-no-luminance-stack). |
+| **Synthetic luminance** | For a narrowband picture. Adds a part above **Nebula** that shows Ha, OIII and SII added together, at 70% opacity. See [Make a synthetic luminance for a narrowband picture](#make-a-synthetic-luminance-for-a-narrowband-picture). |
+| **Hydrogen as luminance** | For a narrowband picture. Adds a part above **Nebula** that shows Ha, at 70% opacity. See [Use hydrogen as luminance in a narrowband picture](#use-hydrogen-as-luminance-in-a-narrowband-picture). |
+| **RGB stars** | Puts the stars of red, green and blue on layers of their own over the picture's other parts, with a **Star stretch** step. |
+| **Stars from Ha and OIII** | The same with the stars of Ha and OIII in color. See [Color a narrowband picture's stars from Ha and OIII](#color-a-narrowband-pictures-stars-from-ha-and-oiii). |
+| **Stars on a layer of their own** | Puts the stars of one input on top in white. |
+| **Emission lines** | Adds your narrowband stacks over the color, each in its own color, at 50% opacity. |
+| **Masked stretch with a Curves layer** | Replaces the first Stretch step of luminance, red, green and blue with a **Masked** stretch at a **Background** of 0.20, and adds a **Curves** layer on top unless the picture has one. A super luminance's Stretch step changes too. The settings those Stretch steps had are not kept. See [Hold bright stars and cores below white with a Masked stretch](#hold-bright-stars-and-cores-below-white-with-a-masked-stretch). |
+| **Second stretch for a bright core** | For a picture with a luminance part. Adds a layer to that part that stretches the luminance a second time, more gently, and a mask that shows the layer only in the bright core. Nothing else changes. See [Give a bright core a second stretch](#give-a-bright-core-a-second-stretch). |
+| **Less color fringing on stars** | For a picture with stars in color on layers of their own. Adds a **Color mixer** step to that part, which takes most of the color out of purple and magenta and a little out of blue. Use it when bright stars have purple edges. |
+
+Where a new part goes:
+
+- A luminance part goes above the color or the nebula, and beneath the
+  stars. When the picture already has a luminance part, that part stays
+  and shows the new input.
+- A stars part goes above the picture's other parts. Adjustment layers
+  that were on top stay on top.
+- **Emission lines** goes beneath the luminance part, or above
+  **Color** when the picture has none.
+
+A choice that puts stars on layers of their own replaces the stars the
+picture showed before:
+
+- A part that showed only stars is removed with its layers.
+- A **Star stretch** step for stars that no layer shows any more is
+  removed.
+- A **Stars it took out** layer from a Star removal step that runs
+  after the stretch is hidden.
+
+PSF Studio then adds a star removal tool to the inputs that have none
+and runs it, as it does for a recipe.
+
+A part you renamed keeps its name. A luminance part whose opacity you
+changed keeps that opacity.
+
+A Studio picture on the web has the same choices in its **Recipe**
+dialog, with two exceptions:
+
+- The three that put stars on layers of their own are left out when
+  their stars have not been removed yet, because the web page cannot
+  run a star removal tool.
+- **Second stretch for a bright core** is left out, because **Match at
+  the edge** is in PSF Studio only.
 
 ## Extract the background
 
@@ -868,6 +1082,13 @@ applied, and needs no run.
 
 Regions you draw with **Draw a region** are kept out of the Surface and
 Multiscale fits. They do not apply to GraXpert.
+
+To add a region for each large galaxy, nebula and cluster in the picture,
+click **Add catalog objects**. Do this when a nebula or a galaxy fills
+much of the frame: without a region, its faint light can be measured as
+sky and taken out. Studio may have to plate solve the picture first,
+which can take a minute, and it needs the **Object catalog** from
+**Settings**.
 
 ### Use a reference image
 
@@ -943,6 +1164,1129 @@ GraXpert runs once for each input, which takes about ten seconds for a
 26-megapixel stack. Studio keeps each result by the input, GraXpert's
 version, its model's version and these settings, so running the tools
 again with the same settings does not start GraXpert.
+
+## Bring out faint light that fills the frame
+
+A Layered or Layered, HDR stretch treats the middle brightness of the
+frame as background. Where a nebula or galaxy fills most of the frame,
+that middle brightness is part of the object, and its faint parts come
+out too dark. **Faint light** measures the background from the darkest
+areas instead.
+
+1. Select an input's Stretch step.
+2. Raise **Faint light** to show more of the faint parts, or lower it if
+   the background looks gray or a bright core loses detail.
+
+A new stretch starts at 0.5, and 0 turns it off. A picture you already
+have stays at 0 until you change it. In a frame that is mostly sky, the
+slider changes little. If the background is uneven, correct it with
+**Background extraction** first: the stretch takes the brighter end of a
+gradient for faint light.
+
+## Hold bright stars and cores below white with a Masked stretch
+
+A **Masked** stretch brightens the faint parts of an input about as far
+as the other kinds do, and holds the bright parts below white. A bright
+star or a galaxy's core keeps its structure, and none of it is clipped
+to white. The result has less contrast than the other kinds give, and a
+bright star has a small core in a wide halo. Most pictures need a Curves
+step or a second Stretch step after it.
+
+1. Select an input's Stretch step.
+2. Under **Stretch**, choose **Masked**.
+3. Set **Background**, the brightness the stretch brings the sky to. It
+   starts at 0.125.
+4. Leave **Iterations** at 100 to start with. The stretch reaches
+   **Background** in that many passes. More passes hold the bright parts
+   back slightly more. For a very dark sky PSF
+   Studio runs more passes than you set, because too few would draw some
+   midtones darker than the tones below them.
+
+As an input's first stretch, Masked works on the input's whole range, up
+to its brightest sample. Core compression does not apply to it, so PSF
+Studio hides the **Core compression** controls. **Sky floor** applies as
+it does for the other kinds.
+
+On red, green and blue that are color calibrated together, a first
+Masked stretch follows the luminance of the three inputs, so a bright
+star keeps its color. Choose Masked for each of the three inputs. A color
+input that is not calibrated with the other two is stretched by itself,
+which lowers the color of bright stars.
+
+Under a luminance layer, Masked color can show less star color than
+**Layered, HDR** color. The luminance layer brightens each color pixel to
+the luminance's level, and a star held back by Masked can be brightened
+past white. To keep the most star color, use Masked for the luminance
+input as well. The **LRGB with a Masked stretch** recipe does this for
+you.
+
+### Start an LRGB picture with a Masked stretch
+
+Choose the **LRGB with a Masked stretch** recipe to start an LRGB picture
+that keeps the most star color; see [Choose a recipe](#choose-a-recipe).
+The recipe:
+
+- makes the same layers as **LRGB**;
+- changes the first Stretch step of luminance, red, green and blue to
+  **Masked**, with a **Background** of 0.20;
+- adds a **Curves** layer on top of the picture, because a Masked stretch
+  leaves a picture low in contrast.
+
+The Curves layer darkens the sky from 0.20 to about 0.15, which is where
+the other recipes start the sky. To change the contrast, select the Curves
+layer and move **Amount**.
+
+A Stretch step that is already Masked keeps its settings. A picture that
+already has a Curves layer outside every part gets no second one.
+
+In a picture you have already worked on, **Masked stretch with a Curves
+layer** under **Add to this picture** makes the same two changes and
+keeps your layers; see
+[Add one thing to a picture without starting again](#add-one-thing-to-a-picture-without-starting-again).
+
+Choosing another recipe afterwards does not undo these changes: the four
+Stretch steps stay Masked and the Curves layer stays. To go back, use
+Undo, or choose another kind in each Stretch step and remove the Curves
+layer.
+
+### Give a bright core a second stretch
+
+A stretch that shows faint nebula often turns a galaxy's core, or the
+middle of a bright nebula, white. PSF Studio can stretch the luminance a
+second time, more gently, and show that stretch only in the core. The
+rest of the picture keeps the first stretch.
+
+The picture needs a luminance part. For a picture of red, green and
+blue alone, add one first with **Synthetic luminance from RGB**; see
+[Add one thing to a picture without starting again](#add-one-thing-to-a-picture-without-starting-again).
+
+1. Click **Picture setup** at the foot of the tree. Under **Add to this
+   picture**, click **Second stretch for a bright core**, then click
+   **Make these changes**.
+2. In the luminance part, select the new layer. Its name ends in
+   **bright core**.
+3. Click **Match at the edge**. PSF Studio measures the picture, which
+   takes a few seconds for a large one, then sets the **Background**
+   of the layer's stretch.
+
+The recipe adds two things:
+
+- A layer over the luminance layer, in the same part. It shows the same
+  input **Before stretch**, and has an **Output stretch** step of
+  its own, a **Masked** stretch. That step is the only stretch the
+  layer has, and it holds bright areas below white.
+- A mask named **Bright core of** the input. The mask is the input as
+  its first stretch draws it, raised to a **Reach** of 3 and smoothed by
+  32 pixels. It shows the new layer where the first stretch is near
+  white, and fades out over a wide edge.
+
+The first stretch and every other step stay as they are. Outside the
+mask the picture does not change.
+
+**Match at the edge** makes the join between the two stretches
+invisible. Where the mask is between 5% and 25%, PSF Studio compares
+the brightness of the new layer with the picture beneath it, and looks
+for the **Background** at which the two are the same. Without the
+match, a layer that is darker or brighter there shows as a ring around
+the core. Under the button, PSF Studio shows the Background it set and
+the brightness at the edge.
+
+When no Background from 0.05 to 0.50 makes the two the same, PSF Studio
+sets the closest one and explains which way the layer still differs,
+with what to change.
+
+To change the result:
+
+- To make the core brighter or flatter, change the layer's **Opacity**,
+  or select the layer's **Output stretch** step and change its
+  settings.
+- To change where the second stretch shows, select the mask under
+  **Masks**. A higher **Reach** keeps the mask to the brightest part of
+  the core. You can also paint on the mask.
+- Click **Match at the edge** again after you change the mask or the
+  first stretch, because the brightness at the edge has changed. PSF
+  Studio measures only when you click.
+
+#### Show an input before its stretch on any layer
+
+A layer usually shows its input after the input's Stretch steps. A layer
+or a group that has an **Output stretch** step of its own, turned on,
+also has an **Input shown** choice:
+
+- **After stretch**: the layer's Output stretch stretches the
+  stretched input a second time.
+- **Before stretch**: the layer's Output stretch is the only
+  stretch the layer has. Use this to stretch one input in two ways on
+  two layers, and join them with a mask.
+
+A layer that shows its input before its stretch does not take the
+input's steps that come after the stretch. Add those steps to the layer
+itself when you want them there.
+
+When you select one of a layer's own steps, the pane shows all of the
+layer, without its mask. The step works on all of the layer, and a
+stretch that PSF Studio works out from the layer is worked out from all
+of it.
+
+## Use a super luminance in an LRGB picture
+
+Your red, green and blue stacks show the same light as your luminance
+stack. A super luminance adds all four together while they are still
+linear. The result has less noise than the luminance stack alone, and
+PSF Studio gives it to you as an input named **Super luminance**.
+
+Choose the **LRGB with a super luminance** recipe; see
+[Choose a recipe](#choose-a-recipe). The picture needs a luminance
+input and at least one of red, green and blue.
+
+In an LRGB picture you have already worked on, choose **Super
+luminance** under **Add to this picture** instead. Your parts, layers
+and steps stay, and the luminance part shows the new input; see
+[Add one thing to a picture without starting again](#add-one-thing-to-a-picture-without-starting-again).
+
+The recipe makes the **Color** part and, above it, the **Super
+luminance** part, which shows the new input in white with the
+**luminance** blend. The recipe also adds three things to the **Inputs**
+section:
+
+- the **Super luminance** input;
+- a **Weighted sum** step under it, which sets how much each stack
+  counts;
+- a **Stretch** step under it, of the kind every input starts with.
+
+The Super luminance input is made when the tools run. Until then the
+part is empty and the toolbar lists the input. If automatic runs are
+off, click **Run tools**.
+
+Your luminance stack stays in the **Inputs** section. No layer shows it
+by itself any more: its light is in the sum.
+
+### Set each stack's weight
+
+Select the **Weighted sum** step under the Super luminance input.
+
+- **Weights** is **Measured** at first. PSF Studio matches red, green
+  and blue to the luminance stack's brightness and sky, measures each
+  stack's noise, and gives each stack the weight that leaves the least
+  noise in the sum. A deep luminance stack gets most of the weight.
+  The brightness is read from the stars and other bright light the
+  stacks share, so a star is as bright in the sum as in the luminance
+  stack.
+- Choose **Set by hand** to set a weight for each stack yourself. The
+  weights are shares: 0.5 and 0.5 count the same as 1 and 1. Set a
+  weight to 0 to leave that stack out.
+
+Under the controls, PSF Studio shows the weights the input was last
+made with, and how the sum's noise compares with the luminance
+stack's. A value of 0.80 means the sum has 0.8 times the noise.
+
+A change makes the Super luminance input again when the tools run.
+
+### What the super luminance is made from
+
+The sum adds each stack as its own Linear steps leave it. Sharpen the
+luminance stack and reduce its noise as before. Remove the stars from
+all four stacks or from none: a sum of stacks with stars and stacks
+without has faint stars.
+
+A super luminance is not the same image as the luminance stack with
+less noise. A clean color stack counts for more than a noisy one, so
+an object that shines mostly in the color of a clean stack is a little
+brighter than in the luminance stack, and an object in the color of a
+noisy stack is a little fainter. Stars keep their brightness. Compare
+the result with the **LRGB** recipe's, and set the weights by hand to
+change the balance.
+
+Where a bright star is saturated in the luminance stack, the sum is
+held at the luminance stack's brightest value, so the star's center
+stays white.
+
+Leave narrowband stacks out of a super luminance. They show different
+light, so they change how bright each part of the picture is. To add
+hydrogen to an LRGB picture, see the **LRGB with emission lines**
+recipe.
+
+A color stack with much softer stars than the luminance stack makes
+the sum's stars softer. Set that stack's weight to 0, or compare the
+**LRGB** recipe's result with this one at 100%.
+
+To add a super luminance to a picture you already have, click
+**Picture setup** and choose **Super luminance** in the **Add part**
+menu. You can also select the luminance, red, green or blue input in
+the **Inputs** section, click **Step** in the **Add** row and choose
+**Super luminance**. That adds the input with no layer; add it to a
+part yourself.
+
+Choosing a recipe that does not show the Super luminance input removes
+the input and its steps.
+
+### Make a luminance when you have no luminance stack
+
+A picture with red, green and blue and no luminance stack can use the
+sum of the three colors as its luminance. You can then sharpen the
+luminance and reduce its noise lightly, and reduce the noise of the
+color more.
+
+Choose the **RGB with a synthetic luminance** recipe. It adds an input
+named **Synthetic luminance from RGB**, with a **Weighted sum** step
+and a **Stretch** step, and a part of the same name above the **Color**
+part. The Weighted sum step works as it does for a super luminance,
+with red as the stack the others are matched to.
+
+## Bring the inputs of a group to one level
+
+Narrowband lines differ a great deal in brightness: oxygen is often many
+times fainter than hydrogen. Red, green and blue differ less, but
+seldom match. A **Linear fit** step brings the inputs of a group to one
+level while they are still linear, so that a stretch of them together
+keeps their balance. The groups are red, green and blue, and the lines
+(SII, Ha and OIII).
+
+1. Select one of the group's inputs in the **Inputs** section, such as
+   Ha.
+2. Click **Step** in the **Add** row and choose **Linear fit of SII, Ha,
+   OIII**. The menu lists the group's inputs that the picture has. A
+   group takes one Linear fit.
+3. Select the **Linear fit** step under the input, and choose an input
+   under **Fit to**. Each of the group's other inputs is multiplied and
+   shifted until it matches that input, which stays as it is. A new step
+   fits to Ha, or to G for red, green and blue.
+
+The fit does two things to each input:
+
+- **It multiplies the input** so that its light is as bright as the same
+  light in the input it is fitted to.
+- **It shifts the input** so that its sky is at the level of the other
+  input's sky. PSF Studio reads each input's sky from the darkest part
+  of its frame. The two skies then meet even when one line fills the
+  frame with faint light and the other is nearly empty, as hydrogen and
+  oxygen often are. In a frame with no empty sky at all, the faintest
+  light of each input is brought to one level instead.
+
+Fit to the strongest line. That is usually Ha; choose OIII for an object
+that is brighter in oxygen. A fit adds no signal: a faint input brought
+up to a bright one brings its noise up with it.
+
+The inputs are fitted again when the picture is prepared: the tools run
+automatically, or when you click **Run tools** if automatic runs are
+off.
+
+A fit matters most for inputs that are stretched together: inputs whose
+stretches are linked, or a group of layers set to **Stretch**: **After
+combining**. An input stretched by itself is brought to the same sky
+level with or without a fit.
+
+## Link the stretches of inputs
+
+Each input's first Stretch step is worked out from that input alone. It
+brings the input's sky to **Background**, so every input ends with its
+sky at the same level. That suits inputs whose skies are equally empty.
+
+It does not suit a frame that one input fills. Where faint hydrogen
+covers the frame and oxygen's sky is empty, a stretch of hydrogen alone
+treats the faint hydrogen as sky and darkens it to the level of oxygen's
+sky. Red and teal at one level make gray, where the picture should be
+red.
+
+Linked stretches are worked out from the linked inputs together, as if
+the inputs were one image. An input that is brighter everywhere stays
+brighter.
+
+1. Select the first Stretch step of an input, such as Ha.
+2. Under **Link with**, click each input to link, such as OIII. An
+   input's button is on while the input is linked.
+
+PSF Studio gives the linked inputs the settings of the step you
+selected: the kind of stretch, its settings, **Sky floor** and **Core
+compression**. After that, a change to one linked Stretch step changes
+the others as well.
+
+To stretch an input by itself again, click its button under **Link
+with** once more. The input keeps the settings it has. A group left with
+one input ends.
+
+- Only an input's first Stretch step can be linked. A later Stretch step
+  of the same input works on what the first one left.
+- An input whose first Stretch step is off is not part of a group until
+  the step is on again.
+- Red, green and blue that color calibration matched are already
+  stretched together. A link does not change how those three are
+  stretched.
+- A group of layers set to **Stretch**: **After combining** is the other
+  way to give several inputs one stretch. It combines the inputs first
+  and stretches the result, and its inputs have no Stretch step of their
+  own. A link keeps each input's Stretch step, so every kind of stretch
+  stays available, and it works for inputs in different parts of the
+  picture.
+
+## Add sulfur in gold to a narrowband picture
+
+A picture of hydrogen, oxygen and sulfur can start as two colors with a
+third added on top. Hydrogen is red and oxygen is teal. Sulfur is added
+in gold, only where the sulfur is bright. The picture has no green in
+it, so it needs no Green reduction.
+
+Choose the **Narrowband with sulfur in gold** recipe; see
+[Choose a recipe](#choose-a-recipe). The picture needs Ha, OIII and SII
+inputs. **Narrowband with sulfur in gold and RGB stars** also adds the
+stars in their true colors, and needs red, green and blue inputs as
+well.
+
+The recipe makes three layers in the **Nebula** part:
+
+- **Ha as red** and **OIII as teal**, added together. Red and teal at
+  one level make gray, so the sky is neutral where both lines are empty,
+  and faint hydrogen shows in red above it.
+- **SII as gold** on top, with the **screen** blend. It has two steps of
+  its own: a **Black point** set to 0.25, and a **Curves** step after
+  it, which adds contrast so the gold stays on the brightest sulfur.
+
+The same layers are the **HOO, SII in gold** palette in the part's
+**Palette** menu. **SOO, Ha in gold** puts sulfur in red and adds
+hydrogen in gold.
+
+The recipe also changes four steps. The palette alone changes none of
+them.
+
+1. **It adds a Linear fit of the lines, with Fit to set to Ha.** Oxygen
+   is usually much fainter than hydrogen. The fit brings oxygen and
+   sulfur to hydrogen's level before the stretch, so oxygen shows in
+   teal where it is the stronger line. It also brings oxygen's sky to
+   the level of hydrogen's sky, which is what makes the picture's sky
+   neutral. Without the fit the picture is red, with no teal. See
+   [Bring the inputs of a group to one level](#bring-the-inputs-of-a-group-to-one-level).
+2. **It links the first Stretch steps of Ha and OIII**, so the two are
+   stretched together; see
+   [Link the stretches of inputs](#link-the-stretches-of-inputs). The
+   Stretch step of OIII takes the settings of the Stretch step of Ha,
+   and SII keeps a stretch of its own.
+3. **It gives the Nebula part a Multiscale HDR step**; see
+   [Show detail in a bright center](#show-detail-in-a-bright-center).
+4. **It gives the Nebula part a Color mixer step** with **Aqua**'s
+   **Hue** at 0.5, which turns oxygen's teal toward blue; see
+   [Make the oxygen bluer or greener](#make-the-oxygen-bluer-or-greener).
+
+Choosing a recipe other than the two gold recipes ends the link, so the
+next palette starts from lines stretched apart. If you changed which
+inputs are linked, your link stays. To stretch the two lines apart
+yourself, select the Stretch step of Ha and click **OIII** under **Link
+with**.
+
+The Linear fit stays when you choose another recipe. Lines that are
+stretched apart look almost the same with it as without it. To remove
+it, select **Linear fit** under one of the lines in the **Inputs**
+section and click **Remove**.
+
+### Make the sky red or neutral
+
+The recipe starts with a neutral sky. In a field that hydrogen fills, a
+red sky can suit the picture better: the faint hydrogen then reads as a
+red glow across the frame.
+
+- **For a red sky**, give the **OIII as teal** layer a **Black point**
+  step, as [Set a layer's black point](#set-a-layers-black-point)
+  describes, and raise **Amount** until the sky loses its teal. About
+  0.15 is where a stretch puts the sky. The sky then keeps hydrogen's
+  red alone.
+- **For a darker neutral sky**, add a **Black point** step to the
+  **Nebula** part. It darkens both lines together, so the sky stays
+  neutral.
+
+A picture made with the gold recipe before this change keeps the
+**Black point** on its **OIII as teal** layer, and its red sky. Remove
+that step, and run the tools so the lines are fitted again, for a
+neutral sky.
+
+### Change how much gold shows
+
+Open the **SII as gold** layer in the tree.
+
+- **Show gold in fainter parts, or only in the brightest.** Select the
+  layer's **Black point** step and move **Amount**. A lower Amount shows
+  gold in fainter sulfur. A higher Amount keeps gold to the brightest
+  sulfur. Below about 0.2 the sulfur's sky starts to tint the picture's
+  sky.
+- **Make the gold brighter.** Give the layer an **Exposure** of its own,
+  as [Set a layer's black point](#set-a-layers-black-point) describes for
+  Black point.
+- **Make the gold weaker everywhere.** Lower the layer's **Opacity**.
+- **Spread the gold wider, or keep it to the ridges.** Select the
+  layer's **Curves** step and move **Amount**. A lower Amount spreads
+  gold over fainter sulfur. A higher Amount keeps it to the brightest
+  ridges and leaves the center its own color.
+- **Change the color.** Change the layer's **Color**. Orange suits a
+  picture that is already strongly red.
+
+### Make the oxygen bluer or greener
+
+Oxygen's layer is teal, which is half green and half blue. The recipe
+moves it toward blue after the layers are combined, with a **Color
+mixer** step on the **Nebula** part. Changing the color of the **OIII as
+teal** layer does not work as well: a bluer layer adds to violet where
+hydrogen's red is bright too.
+
+Select the **Color mixer** step under the **Nebula** part and move
+**Hue** under **Aqua**:
+
+- 0 leaves oxygen teal.
+- 0.5, where the recipe starts, makes it a pale blue.
+- Toward 1 the brightest oxygen turns violet in patches.
+- Below 0 it turns green.
+
+**Saturation** under **Aqua** makes the oxygen's color stronger or
+weaker without changing hydrogen or sulfur.
+
+If the bright parts of the picture turn white, the three stretches are
+too bright to add together. A **Masked** stretch of each input keeps
+them below white, but it also flattens the faint parts of the picture;
+see
+[Hold bright stars and cores below white with a Masked stretch](#hold-bright-stars-and-cores-below-white-with-a-masked-stretch).
+
+To check, select **Final picture** and read the line under the
+histogram that starts with **Bright**. It shows the share of pixels with
+a channel above 0.8 and none at white. Above 0.8 a pixel has little room
+left for color. Stars are always among those pixels, so the number is
+never zero; a large area of nebula among them means the colored parts
+are stretched too bright.
+
+### Show detail in a bright center
+
+Three lines added together are brightest where the nebula is brightest,
+and the detail there fades toward white. The gold recipes give the
+**Nebula** part a **Multiscale HDR** step, which darkens large bright
+areas and keeps the fine detail in them.
+
+Select the step under the **Nebula** part to change it:
+
+- **Amount** sets how far bright areas are darkened. 0 turns the step
+  off.
+- **Starts at** sets how bright an area must be before the step darkens
+  it. The recipe starts it at 0.5, lower than a new step's 0.6, because
+  the sulfur added on top brightens the center.
+- **Scale** sets the size of an area, in pixels. Raise it for a large
+  nebula that fills the frame.
+- **Detail** adds contrast to the fine detail in the areas the step
+  darkens.
+
+The palette alone does not add the step. To add it to a part yourself,
+select the part, click **Adjustment** in the **Add** row above the
+layers and choose **Multiscale HDR**, then choose the part under
+**Applies to**.
+
+### How this differs from Foraxx
+
+Both palettes make gold and teal with no green.
+
+- **SHO, Foraxx** mixes the lines by their brightness. Gold appears
+  where hydrogen and oxygen overlap. It has no settings.
+- **HOO, SII in gold** keeps the red and teal picture and adds light.
+  Gold appears where the sulfur is bright, and hydrogen alone stays
+  red. You set how much sulfur shows.
+
+Choose the gold palette when the sulfur stack is faint or noisy: only
+its bright parts are added.
+
+## Color a narrowband picture's stars from Ha and OIII
+
+A narrowband picture with no red, green and blue stacks can still have
+stars in color. The stars of hydrogen and oxygen make a color picture of
+the stars: red from hydrogen, blue from oxygen, and green from both. A
+star that is equally bright in both lines is white, and the others range
+from orange to blue.
+
+Choose the **Narrowband with stars colored from Ha and OIII** recipe; see
+[Choose a recipe](#choose-a-recipe). The picture needs Ha and OIII
+inputs, and a star removal tool; see
+[Install catalogs and models](#install-catalogs-and-models).
+
+The recipe makes the **Nebula** part and, above it, the **Stars from Ha
+and OIII** part:
+
+- The part shows the stars the tool removed from Ha and from OIII, with
+  the **screen** blend, so the stars add light and their dark sky adds
+  none.
+- The two layers use the **HOO, green from both** palette. Green is 0.3
+  of hydrogen and 0.7 of oxygen.
+- One **Star stretch** step stretches the stars of Ha and OIII
+  together. A star keeps the ratio of the two, which is its color. Raise
+  the step's **Amount** for larger and brighter stars.
+
+To add the part to a picture you already have, click **Picture setup**
+at the foot of the tree and choose **Stars from Ha and OIII** in the
+**Add part** menu. The **HOO, green from both** palette
+also works for a nebula: choose it in a **Nebula** part's **Palette**
+menu.
+
+For more color in the stars, add a **Saturation** adjustment and choose
+the part under **Applies to**.
+
+## Remove stars after the stretch
+
+A Star removal step can run before the stretch or after it. Choose with
+**Removes stars** in the step's inspector.
+
+- **Before the stretch**: the tool reads the linear stacks. The stars it
+  removes become inputs of their own, such as **Ha stars**, which a part
+  of the picture shows. You stretch them separately, for example with a
+  **Star stretch** step.
+- **After the stretch**: the tool reads the layers as you see them. The
+  stars go back with the **screen** blend exactly as they were, so the
+  stars and the picture need no matching. The stars have the picture's
+  own colors: in an SHO picture they are the colors SHO gives stars.
+
+To remove stars after the stretch:
+
+1. Select the **Star removal** step under one of its inputs.
+2. Under **Removes stars**, click **After the stretch**. PSF Studio
+   moves the step into the layer stack:
+   - A step for a group of stacks, such as Ha, OIII and SII, becomes a
+     **Star removal** layer above the layers that show those inputs, in
+     their part. A layer named **Stars it took out** goes right above it.
+   - A step for one input that one layer shows becomes that layer's own
+     step, and the stars go back over that layer.
+3. Click **Run tools**, unless tools run automatically.
+
+When the picture already showed the stars the step removed, **Stars it
+took out** is shown. When it did not, because the picture takes its
+stars from red, green and blue, the layer starts hidden. Click its eye
+to show those stars.
+
+PSF Studio removes what the stars inputs needed: the layers that showed
+them, a part left with no layer, and a **Star stretch** that applied to
+them alone. **Undo** brings all of it back.
+
+What to do next:
+
+- **Change the picture without its stars.** Add a layer between **Star
+  removal** and **Stars it took out**, such as **Curves** or
+  **Saturation**. It changes the starless picture only.
+- **Make the stars smaller or dimmer.** Select **Stars it took out** and
+  lower its **Opacity**, or add a **Curves** step to that layer.
+- **Stretch gently before the removal.** What is black before the stars
+  are removed stays black in the starless picture. Keep the sky above
+  black in the inputs' Stretch steps and add contrast above the **Star
+  removal** layer.
+
+The tool runs again when a stretch or a layer beneath it changes,
+because it reads their result.
+
+To go back, select the **Star removal** layer and click **Before the
+stretch**. The step returns to the inputs its layers show. After the
+next run, PSF Studio adds a layer for the stars, unless the picture
+already has a stars layer.
+
+The stars go back exactly over a **Star removal** layer. A layer's own
+Star removal step screens its stars over the whole stack beneath, which
+is exact when that layer covers what is beneath it, as a luminance layer
+does.
+
+## Use hydrogen as luminance in a narrowband picture
+
+A narrowband picture has no luminance stack. Hydrogen is usually the
+line with the least noise and the most detail, so it can do the same
+job: it sets the brightness, and the palette sets only the color.
+
+Choose the **Narrowband with hydrogen as luminance** recipe; see
+[Choose a recipe](#choose-a-recipe). The picture needs an Ha input.
+
+The recipe makes the **Nebula** part and, above it, the **Luminance from
+Ha** part. The part shows Ha in white with the **luminance** blend, at
+an **Opacity** of 0.7.
+
+- **Opacity** sets how much of the brightness comes from hydrogen. At 1
+  the brightness is hydrogen's alone, and gas that shines only in oxygen
+  or sulfur goes dark. Lower it to keep more of that gas.
+- The colors now matter less for detail. You can reduce noise more
+  strongly on the **Nebula** part than you could without the luminance.
+- If the picture loses color, add a **Saturation** adjustment and
+  choose the **Nebula** part under **Applies to**.
+
+The **Luminance from Ha** part shows Ha as its Stretch step leaves it.
+For a luminance with more contrast than the color, add a **Curves** or
+**Multiscale HDR** adjustment and choose the part under **Applies to**.
+
+To add the part to a picture you already have, click **Picture setup**
+at the foot of the tree and choose **Luminance from Ha** in the **Add
+part** menu.
+
+## Make a synthetic luminance for a narrowband picture
+
+Hydrogen as luminance darkens gas that shines only in oxygen or sulfur.
+A synthetic luminance keeps that gas bright: PSF Studio adds Ha, OIII
+and SII together while they are still linear, and gives you the result
+as an input named **Synthetic luminance**. For a picture with luminance,
+red, green and blue stacks, see
+[Use a super luminance in an LRGB picture](#use-a-super-luminance-in-an-lrgb-picture).
+
+Choose the **Narrowband with a synthetic luminance** recipe; see
+[Choose a recipe](#choose-a-recipe). The picture needs an Ha input and
+at least one of OIII and SII. When the picture also has red, green and
+blue, **Narrowband with a synthetic luminance and RGB stars** puts the
+stars in their true colors on top.
+
+The recipe makes the **Nebula** part and, above it, the **Synthetic
+luminance** part, which shows the new input in white with the
+**luminance** blend at an **Opacity** of 0.7. The recipe also adds three
+things to the **Inputs** section:
+
+- the **Synthetic luminance** input;
+- a **Weighted sum** step under it, which sets how much each narrowband
+  input counts;
+- a **Stretch** step under it, of the kind every input starts with.
+
+The Synthetic luminance input is made when the tools run. Until then
+the part is empty and the toolbar lists the input. If automatic runs
+are off, click **Run tools**.
+
+### Set each input's weight
+
+Select the **Weighted sum** step under the Synthetic luminance input.
+
+- **Weights** is **Measured** at first. PSF Studio measures the signal
+  and the noise of Ha, OIII and SII and gives a clean input a large
+  weight and a noisy input a small one. Stars do not count as signal.
+- Choose **Set by hand** to set a weight for each input yourself. The
+  weights are shares: 0.5 and 0.5 count the same as 1 and 1. Set a
+  weight to 0 to leave that input out. Start near 0.45 for Ha, 0.45 for
+  OIII and 0.1 for SII, and lower the weight of an input whose noise
+  shows in the picture.
+
+Under the controls, PSF Studio shows the weights the input was last
+made with and each input's measured signal over noise.
+
+Before the inputs are added, PSF Studio subtracts each one's sky level
+and brings each one to hydrogen's brightness. A faint OIII stack
+therefore counts as much as its weight, not as little as its
+brightness. The sum keeps hydrogen's sky level.
+
+A change makes the Synthetic luminance input again when the tools run.
+
+### What the synthetic luminance is made from
+
+The sum adds Ha, OIII and SII as their own Linear steps leave them.
+Remove their stars, or reduce their noise, and the synthetic luminance
+has no stars and less noise. It takes no processing tools of its own:
+put a tool on Ha, OIII or SII.
+
+The Synthetic luminance input has its own Stretch steps, so you can
+make the luminance brighter than the color or give it more contrast.
+For more, add a **Curves** or **Multiscale HDR** adjustment and choose
+the **Synthetic luminance** part under **Applies to**.
+
+To add a synthetic luminance to a picture you already have, click
+**Picture setup** and choose **Synthetic luminance** in the **Add part**
+menu. You can also select Ha, OIII or SII in the **Inputs** section,
+click **Step** in the **Add** row and choose **Synthetic luminance**.
+That adds the input with no layer; add it to a part yourself.
+
+Choosing a recipe that does not show the Synthetic luminance input
+removes the input and its steps.
+
+## Fill a burnt-out center from narrowband
+
+A long exposure of a very bright nebula in red, green and blue can leave
+its center white, with no detail. Narrowband stacks of the same field
+pass far less light and still show the center.
+
+Choose the **RGB with a narrowband core** recipe; see
+[Choose a recipe](#choose-a-recipe). The picture needs red, green and
+blue inputs, and Ha and OIII.
+
+The recipe makes three parts:
+
+- **Color**, the picture from red, green and blue.
+- **Nebula** above it, with the **HOO, red and teal** palette. Its
+  colors are near those the same gas has in red, green and blue.
+- **RGB stars** on top.
+
+The **Nebula** part is behind a mask named **Bright core**. The mask is
+made from red, green and blue: it is white where all three are near
+white and dark everywhere else, and it is smoothed so its edge does not
+show. The narrowband picture therefore shows only in the center.
+
+To change where the narrowband shows, select **Bright core** under
+**Masks** in the tree:
+
+- **Reach** above 1 keeps the narrowband to the very brightest part.
+  Below 1 it spreads further out.
+- **Smoothing** sets how soft the edge is.
+- Paint on the mask to add or remove an area by hand.
+
+Match the two pictures where they meet: change the **Nebula** part's
+**Opacity**, or the stretch of Ha and OIII, until the center does not
+look pasted in.
+
+## Fill a saturated core from short exposures
+
+The core of a bright nebula or galaxy can be saturated in a stack of
+long exposures: it is as bright as the camera can record, so it has no
+detail. A second stack of the same filter, made of short exposures,
+still shows the core. PSF Studio can join the two.
+
+1. Open the picture with both stacks, such as a long and a short stack
+   of luminance. Both must be of the same filter. Studio opens the
+   second as an input of its own.
+2. In the tree, select the **Channel stack** row of the long stack.
+3. Under **Saturated parts**, set **Fill from** to the short stack.
+4. Click **Run tools**.
+
+PSF Studio matches the brightness of the two stacks and blends from one
+to the other, so no edge shows. The rest of the picture keeps the long
+stack, which has less noise. For a color picture, do the same for red,
+green and blue.
+
+After the tools run, a line under **Fill from** shows how much of the
+stack came from the short one, or why none did. The short stack is not
+used when its brightness cannot be matched to the long one's, or when
+its core is saturated as well.
+
+## Set a layer's black point
+
+**Black point** makes the dark parts of a layer or of the picture black
+and spreads the rest over the whole range. **Amount** is the brightness
+that becomes black, from 0 to 0.9.
+
+- On one layer, it keeps only the layer's bright parts in the picture.
+- On the picture, it darkens the sky and adds contrast.
+
+To set one layer's black point:
+
+1. Select the layer in the tree.
+2. In the **Add** row above the layers, click **Adjustment** and choose
+   **Black point**. PSF Studio adds the adjustment right above the
+   layer.
+3. Under **Applies to**, choose the layer. The adjustment moves under the
+   layer in the tree and changes that layer alone.
+4. Move **Amount**.
+
+To set the picture's black point, select **Final picture**, then click
+**Adjustment** and choose **Black point**. With no layer selected, PSF
+Studio adds the adjustment on top of every layer.
+
+Brightness above white, in a picture with HDR headroom, is not changed.
+
+## Add contrast with the soft light and overlay blends
+
+A layer's **Blend** menu has two blends that add contrast from the
+layer. Both leave the picture unchanged where the layer is mid gray.
+
+- **soft light** brightens the picture where the layer is brighter than
+  mid gray and darkens it where the layer is darker. The change is
+  gentle.
+- **overlay** does the same more strongly. It darkens the picture's
+  dark parts and brightens its bright parts.
+
+A layer that is black over the sky darkens the whole sky with either
+blend. Give the layer a mask that limits it to the area you want to
+change.
+
+## Add a glow around bright nebula
+
+A **Glow** step adds a soft light around the bright parts of the
+picture. PSF Studio blurs a copy of the bright parts and adds it back as
+light. Bright nebula gains a halo, and the faint parts beside it get
+brighter. Sky far from anything bright stays as dark as it was.
+
+1. Select the part to add the glow to, such as **Nebula**. Stars glow
+   too, so choose a part without stars.
+2. Click **Adjustment** in the **Add** row above the layers and choose
+   **Glow**. Choose the part under **Applies to**.
+3. Raise **Amount**. A new step starts at 0, which changes nothing.
+
+The step has three settings:
+
+- **Amount** sets how much light is added. At 1 the blurred copy is
+  added in full.
+- **Radius** sets how far the light spreads, in pixels of the picture,
+  from 1 to 64.
+- **Black point** sets how bright a part must be to glow. Nothing darker
+  than it adds light. Raise it until the sky stays dark.
+
+The glow is never brighter than white: an area that is already white is
+left as it is. In an HDR picture, an area above SDR white is left as it
+is too, and it glows no more than white does.
+
+A view zoomed in on part of the picture shows the glow of what is in
+view. An export has the glow of the whole picture.
+
+A Studio picture on the web has the step as well: select **Final
+picture**, choose **Glow** in the menu beside **Add step**, and click
+**Add step**. The step is added on top of every layer.
+
+## Add contrast to detail of one size
+
+Two sliders of a **Tone and color** step raise the contrast of detail:
+**Texture** for fine detail and **Clarity** for larger structure. The
+slider under each one sets how large that detail is, in pixels of the
+picture.
+
+1. Select the part to change, such as **Nebula**.
+2. Click **Adjustment** in the **Add** row above the layers and choose
+   **Tone and color**. Choose the part under **Applies to**.
+3. Raise **Clarity** or **Texture**.
+4. Change the scale under the slider you raised. **Clarity scale** runs
+   from 8 to 256 pixels and starts at 48: lower it for fine dust lanes
+   and raise it for broad clouds. **Texture scale** runs from 1 to 12
+   pixels and starts at 3.
+
+A scale changes nothing while the slider above it is at 0.
+
+Texture and Clarity also change the sky's noise. To keep the sky as it
+is, give the step a mask.
+
+## Bring out flat detail with local histogram equalization
+
+**Local histogram equalization** brings out detail in a part of the
+picture that looks flat, such as a bright core or a dust lane. It raises
+the contrast inside a square around each pixel, and keeps that square's
+brightness.
+
+1. Select the part to change, such as **Nebula** or **Luminance**.
+2. Click **Adjustment** in the **Add** row above the layers and choose
+   **Local histogram equalization**. Choose the part under **Applies
+   to**.
+3. Set **Amount**, which is how much of the change is made. A new step
+   starts at 0.5.
+
+The other two settings:
+
+- **Contrast limit** is the most the contrast may rise. At 2 it doubles
+  at most. Raise it for stronger detail, and lower it when noise starts
+  to show.
+- **Radius** is half the width of the square, in pixels of the picture.
+  A small square brings out fine detail; a large one brings out broad
+  shapes.
+
+The step makes noise stronger too. Give it a mask so it changes only the
+bright part: a mask by brightness, or
+[a mask of the object](#make-a-mask-of-a-galaxy-nebula-or-cluster).
+
+## Remove colored speckle from the sky
+
+A sky that is stretched hard is often speckled with red, green and blue.
+**Color noise reduction** takes that color out. Each pixel takes the
+color of the pixels around it and keeps its own brightness, so the sky
+keeps its fine grain and does not look smeared.
+
+1. Select the final picture, or a part in color.
+2. Click **Adjustment** in the **Add** row above the layers and choose
+   **Color noise reduction**.
+3. Raise **Amount** until the speckle is gone. A new step starts at 0.7.
+
+The other two settings:
+
+- **Radius** is how far around each pixel the step reads, in pixels of
+  the picture. Raise it when the patches of color are large.
+- **Protect above** keeps the color of everything brighter than this, so
+  the nebula and the galaxy keep theirs. Lower it to protect more of the
+  picture.
+
+The step does not change a star's color, and does not spread it into the
+sky. To reduce the grain too, run a noise model on the inputs; see
+[Install catalogs and models](#install-catalogs-and-models).
+
+## Bring out dark nebulae and dust lanes
+
+A **Multiscale HDR** step can darken areas that are darker than their
+surroundings, so a dark nebula or a dust lane stands out from what is
+behind it. Areas as bright as their surroundings, or brighter, stay as
+they are.
+
+1. Select the part to change, such as **Nebula**.
+2. Click **Adjustment** in the **Add** row above the layers and choose
+   **Multiscale HDR**. Choose the part under **Applies to**.
+3. Beside **Areas**, choose **Dark structure**. A new step starts on
+   **Bright**, which changes bright areas instead; see
+   [Show detail in a bright center](#show-detail-in-a-bright-center).
+
+The step then has three settings:
+
+- **Amount** sets how much darker the dark areas get. At 0 the step
+  changes nothing.
+- **Scale** sets the size, in pixels of the picture, of the surroundings
+  each area is compared with. Raise it for a broad cloud and lower it
+  for a thin lane.
+- **Protect below** keeps the darkest sky as it is. The step changes
+  nothing where the surroundings are darker than this. Raise it if the
+  empty sky turns blotchy. To set it from the picture, click the
+  eyedropper beside it, then click the sky.
+
+To change one cloud and nothing else, paint a mask on the step.
+
+You can use both kinds in one picture: add one Multiscale HDR step for
+the bright center and another for the dark structure.
+
+## Limit a layer to one color with a mask
+
+A mask can select one color of the picture: the blue parts, the red
+nebula, or everything with little color. A layer or an adjustment behind
+the mask then applies only there. Use it to raise the saturation of weak
+color and leave strong color alone, to keep a blue area as it is when
+you add hydrogen, or to change only the stars of one color.
+
+1. Select the layer or the adjustment to limit. In the inspector, under
+   **Mask**, **Computed from inputs**, click **New mask for this layer**.
+   PSF Studio adds a mask, puts the layer behind it and selects the
+   mask.
+2. Under **1 · Computed from**, click **Select a color**. The mask
+   starts with blue.
+3. Choose the color: click a name beside **Hue**, such as **Red**, or
+   drag the **Hue** slider.
+4. Set **Width**, which is how much of the color wheel around that hue
+   the mask includes. 60° is one color. At 360° the mask includes every
+   hue, and only saturation and brightness select.
+5. Set **Saturation from** and **Saturation to**, which is how strong
+   the color must be. 0 is gray and 1 is a pure color. For weak color
+   only, set **Saturation to** to about 0.25.
+6. Set **Brightness from** above the sky. Dark sky has no real color,
+   only noise, so a mask that includes it is speckled. Raise
+   **Brightness from** until the sky is black in the mask.
+7. **Soft edge** fades the mask out past these limits. At 0% the edges
+   are hard.
+
+The canvas shows the mask beside the picture while the mask is
+selected. White is where the layer applies.
+
+To use the inverse of the mask, select the layer and choose **Weak**
+under its mask. The layer then applies everywhere except that color.
+
+**Select a color** writes the mask's **Pixel math** for you. If you edit
+the pixel math yourself, or choose **Inputs** or a **Shape**, the color
+controls turn off and the mask follows what you chose. Click **Select a
+color** again to start over from blue.
+
+### Which color the mask reads
+
+The color at each pixel is made of three inputs, each after its own
+Stretch step:
+
+- red, green and blue, when the picture has them;
+- otherwise SII, Ha and OIII, read as red, green and blue, as the SHO
+  palette colors them;
+- otherwise Ha as red, and OIII as green and blue.
+
+Change them with **Red from**, **Green from** and **Blue from**.
+
+This is the color of those inputs, not of the finished picture. Steps
+that change color after the inputs are combined, such as a color
+calibration, **Color mixer** or **Saturation**, do not move the mask.
+When the picture's color differs much from its inputs' color, check the
+mask against the picture before you rely on it.
+
+### Write a color mask as pixel math
+
+Pixel math has four functions for color:
+
+- `hue(r, g, b)` is the color's place on the color wheel in degrees:
+  red at 0, yellow at 60, green at 120, cyan at 180, blue at 240 and
+  magenta at 300. A gray pixel gives 0.
+- `saturation(r, g, b)` is how far the color is from gray, from 0 to 1.
+- `near_hue(h, center, width, feather)` is 1 where the hue `h` is within
+  half of `width` degrees of `center`, and fades to 0 over `feather`
+  degrees past that. It measures the short way around the wheel, so a
+  range around red works.
+- `within(x, low, high, feather)` is 1 where `x` is between `low` and
+  `high`, and fades to 0 over `feather` past each.
+
+For example, `near_hue(hue(red, green, blue), 240, 60, 15) *
+within(max(red, green, blue), 0.25, 1, 0.05)` selects blue pixels
+brighter than 0.25.
+
+## Grow or shrink a mask
+
+A mask computed from inputs can be made larger or smaller by a number
+of pixels. Select the mask under **Masks** in the tree and drag **Grow
+by** under **2 · Adjust**:
+
+- To the right of the middle, the white parts of the mask grow by up to
+  32 pixels. A mask of stars then also covers their halos.
+- To the left of the middle, the label changes to **Shrink by** and the
+  white parts shrink. The mask then stays clear of the edges of what it
+  covers.
+
+PSF Studio applies the settings in this order: **Reach**, then **Grow
+by**, then **Smoothing**, then the strokes you paint. To get a larger
+mask with a soft edge, grow it first and then raise **Smoothing**.
+
+A mask grown by many pixels has eight-sided shapes around single
+points, because PSF Studio grows the mask along eight directions. Raise
+**Smoothing** to round them.
+
+Painted masks and masks by brightness cannot be grown.
+
+### Make a mask of the stars
+
+1. Remove the stars from one input, such as luminance, with a star
+   removal tool; see
+   [Install catalogs and models](#install-catalogs-and-models). After
+   the tool runs, the tree has a row for the removed stars, such as
+   **L stars**.
+2. Click **New mask** under **Masks**. Under **Inputs**, choose the
+   stars row and turn off the other input.
+3. Choose **As stretched** under **Shape**, so that faint stars stay
+   faint in the mask.
+4. Raise **Grow by** until the mask covers the stars' halos, then raise
+   **Smoothing** for a soft edge.
+
+Put a layer behind this mask to change only the stars, or choose
+**Weak** on the layer to change everything except the stars.
+
+In a field crowded with stars, a mask grown by more than a few pixels
+covers most of the picture. To keep only the bright stars, write the
+mask as pixel math with a threshold, such as `luminance@stars > 0.3`.
+
+### Make a mask of a galaxy, nebula or cluster
+
+PSF Studio can make a mask of what is in your picture from a catalog of
+galaxies, nebulae and clusters. Use it to sharpen a galaxy and leave the
+sky alone, or to reduce noise everywhere except in the nebula.
+
+1. Click **From catalog** in the **Masks** section of the tree. PSF
+   Studio adds a mask of the largest object in the picture. It may have
+   to plate solve the picture first, which can take a minute.
+2. Under **1 · Catalog objects**, click each object the mask should
+   cover. Click it again to leave it out.
+3. Set **Size**. At 100% the mask has the size the catalog gives. Make
+   it smaller to cover only the core, or larger to cover a faint halo.
+4. Set **Soft edge**, which is how gradually the mask ends.
+5. Select a layer or an adjustment and choose the mask under **Mask**.
+
+To change everything except the object, choose **Weak** on the layer.
+
+The places and sizes come from the catalog and the picture's plate
+solution, not from what the picture shows. Most objects are an ellipse;
+some nebulae have the outline of the nebula. Where the mask does not fit
+the object, paint on it.
+
+The object catalog is under **Catalogs and models** in
+[Settings](#install-catalogs-and-models).
+
+## Choose what the picture keeps
+
+Stacks rarely cover exactly the same pixels, so a picture has edges that
+some stack does not reach. Select **Final picture** and choose under
+**Crop**:
+
+| Choice | The picture keeps |
+|---|---|
+| **Auto** | The largest rectangle that every stack covers. The picture has no empty edge. A new picture starts with this crop. |
+| **Trimmed** | The smallest rectangle that holds every pixel all the stacks cover. Only rows and columns with no such pixel are removed. |
+| **Whole** | Every pixel. |
+| **Drawn** | The frame you commit with the Crop tool. See [Crop and rotate a picture](#crop-and-rotate-a-picture). |
+
+Choose **Auto** for a clean rectangle. Choose **Trimmed** to keep everything
+the stacks share when their edges are not straight, as in a mosaic: the
+picture keeps its ragged edge, and a pixel that a stack does not reach is
+drawn as [A color's stacks are drawn together](#a-colors-stacks-are-drawn-together)
+describes, which is black for a picture of one color.
+
+- The stretches and the histogram are measured over what the picture keeps.
+- **Trimmed** and **Whole** show the picture upright. A picture with either
+  takes the **Auto** crop when you turn it.
+- A picture prepared before PSF Studio recorded the trimmed crop has it
+  measured from the stacks when you first choose **Trimmed**. A large
+  mosaic takes about a second, and the picture shows every pixel until
+  then. The status line shows the size found.
 
 ## Crop and rotate a picture
 
@@ -1038,12 +2382,12 @@ A turn of 90° gives up one row or one column of pixels when the picture's
 width and height are not both even or both odd, so that each turned pixel
 is one pixel of the picture. A picture with the **Auto** crop has the row
 or column back when you turn it again, and is on **Auto** when it is
-upright. A picture set to **Whole** takes the **Auto** crop when you turn
-it.
+upright. A picture set to **Trimmed** or **Whole** takes the **Auto** crop
+when you turn it.
 
 Under **Crop** in the Final picture's panel, **Auto** keeps the turn: on
 a turned picture it removes a crop you drew and leaves the picture turned.
-**Whole** shows every pixel of the picture, upright.
+**Trimmed** and **Whole** show the picture upright.
 
 While the Crop tool is in hand, the same buttons turn the frame being set,
 and the turn is written when you commit the crop.
@@ -1203,6 +2547,12 @@ folder for a picture and in your Documents folder for a workspace.
 To share a picture, choose **JPEG**. A picture that is not HDR is written
 as an 8-bit JPEG.
 
+To write a smaller copy, such as one to post on the web, choose a
+**Size**: **4096 px**, **2560 px** or **1600 px**. The copy's long side is
+that many pixels, and PSF Studio sharpens the copy a little. **Full**
+writes every pixel. A picture that is already smaller than the size is
+written as it is.
+
 Every format is written in the picture's **Color space**:
 
 - **Display P3**, the default, for most wide-gamut screens.
@@ -1347,7 +2697,7 @@ shows when the assistant:
 - added a stack file to the picture, changed what a file holds, or
   prepared the picture again.
 
-While **Setup**, the start page or the page of a stacking run covers the
+While **Picture setup**, the start page or the page of a stacking run covers the
 canvas, the list is at the bottom right corner of that page. The list
 stays when the picture is prepared again, and starts empty when another
 picture opens.
@@ -1382,8 +2732,8 @@ needs no PSF Guard server.
 
 A picture you stacked from light frames also brings its stacking record:
 the folders it reads, your choices, and the record of its last run that
-Setup shows. The workspace holds no light frame, no calibration frame and
-no master, only the stacks. On the other computer, Setup shows how the
+Picture setup shows. The workspace holds no light frame, no calibration frame and
+no master, only the stacks. On the other computer, Picture setup shows how the
 stacks were built. To update the stacks there, copy the frames to that
 computer and
 [change the folders the picture is stacked from](#change-the-folders-a-picture-is-stacked-from).
@@ -1405,8 +2755,8 @@ server built again. A picture you open from the list of recent pictures
 opens as it is, without asking the server. Picture setup shows how such a
 picture's stacks stand, and updates them.
 
-1. Open the picture and click **Setup**. Under **Stacks from the PSF Guard
-   server**, Setup lists each stack with who made it (PSF Guard or WBPP),
+1. Open the picture and click **Picture setup**. Under **Stacks from the PSF Guard
+   server**, Picture setup lists each stack with who made it (PSF Guard or WBPP),
    its frames and its exposure. Studio asks the server for the target's
    stacks now, and **On the server** shows the result for each stack:
    - **Up to date**: the picture has the server's current stack.
@@ -1417,7 +2767,7 @@ picture's stacks stand, and updates them.
    highlighted. Click it. Studio downloads only the stacks that changed and
    prepares the picture from them. Your layers, steps and masks are kept.
 
-Setup asks the server when you open it, after each run, and when you click
+Picture setup asks the server when you open it, after each run, and when you click
 **Check the server again**. When Studio is not connected to the server or
 is signed out of it, the line explains that: click **PSF Guard**, connect,
 then click **Check the server again**.
@@ -1459,6 +2809,7 @@ model. Each needs files on your computer:
 | Gaia photometry | Color calibration |
 | Star catalog | Plate solving a picture made from stack files |
 | Blind index | Plate solving a stack file whose header does not record where it points |
+| Object catalog | A mask of a galaxy, nebula or cluster, and protecting them from a background extraction |
 | Seiza noise model | The Seiza noise model tool, which reduces noise |
 | Seiza sharpen model | The Seiza sharpen model tool, which sharpens stars and detail |
 | ONNX Runtime | Running the Seiza noise model and the Seiza sharpen model |
@@ -1604,8 +2955,8 @@ cargo run -- studio-store /path/to/master.fits --output /tmp/master.pgtiles
 The canvas takes the document's size, pyramid levels and bands from the
 store. One band is shown as a gray layer, three as red, green and blue, and
 any other count as that many layers, up to eight. Each band starts with
-Seiza's **Layered, HDR** stretch at Seiza's values; **Background** sets
-where the sky lands. With the picture's HDR off, the stretch rolls off to
+Seiza's **Layered, HDR** stretch, with **Faint light** at 0.5 and Seiza's
+values for the rest; **Background** sets where the sky lands. With the picture's HDR off, the stretch rolls off to
 SDR white. A stretch you add after a band's first one, and a new Output
 stretch, start as **Generalized hyperbolic**.
 

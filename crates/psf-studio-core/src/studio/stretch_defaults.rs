@@ -48,8 +48,9 @@ fn as_seiza_writes(model: &Value) -> Option<Value> {
     serde_json::to_value(read).ok()
 }
 
-/// The model a new stretch of `kind` starts with, every setting written
-/// out. A kind Seiza does not have starts as no stretch.
+/// The model a stretch of `kind` alone runs with, every setting written
+/// out. A new stretch starts as [`new_stretch`]. A kind Seiza does not have
+/// is no stretch.
 pub fn starting_stretch(kind: &str) -> Value {
     let mut model = STARTING
         .iter()
@@ -58,6 +59,29 @@ pub fn starting_stretch(kind: &str) -> Value {
         .unwrap_or_else(|| json!({}));
     model["type"] = kind.into();
     as_seiza_writes(&model).unwrap_or_else(|| json!({ "type": "identity" }))
+}
+
+/// The setting of a layered stretch that reads the background from the
+/// picture's sky instead of its median; see
+/// [`seiza_stretch::LayeredParams::faint_light`].
+pub const FAINT_LIGHT: &str = "faint_light";
+
+/// The [`FAINT_LIGHT`] a new layered stretch starts with. On real stacks
+/// that nebulosity or a galaxy fills, half drew faint light that 0 left
+/// dark, and all of it washed out a bright core and an uncorrected
+/// gradient. Stacks that are mostly sky looked the same at each.
+pub const STARTING_FAINT_LIGHT: f64 = 0.5;
+
+/// The model a new stretch of `kind` is written with: [`starting_stretch`],
+/// with [`FAINT_LIGHT`] at [`STARTING_FAINT_LIGHT`]. A stretch saved
+/// without the setting runs with Seiza's 0, so pictures that already exist
+/// keep their look.
+pub fn new_stretch(kind: &str) -> Value {
+    let mut model = starting_stretch(kind);
+    if matches!(kind, "layered" | "layered-hdr") {
+        model[FAINT_LIGHT] = STARTING_FAINT_LIGHT.into();
+    }
+    model
 }
 
 /// `model` with each setting it leaves out given the value a stretch of
@@ -88,9 +112,10 @@ pub fn stretch_setting(model: &Value, key: &str) -> Option<f64> {
 mod tests {
     use super::*;
 
-    const KINDS: [&str; 11] = [
+    const KINDS: [&str; 12] = [
         "auto-mtf",
         "median-anchor",
+        "masked",
         "ghs",
         "linear",
         "asinh",
@@ -113,6 +138,25 @@ mod tests {
             );
         }
         assert_eq!(starting_stretch("no such kind")["type"], "identity");
+    }
+
+    /// A new layered stretch starts with Faint light on. One saved before
+    /// the setting existed runs without it, and so does every other kind.
+    #[test]
+    fn only_a_new_layered_stretch_starts_with_faint_light() {
+        for kind in KINDS {
+            let new = new_stretch(kind);
+            assert_eq!(new["type"], kind);
+            if matches!(kind, "layered" | "layered-hdr") {
+                assert_eq!(new[FAINT_LIGHT], STARTING_FAINT_LIGHT);
+                assert!(serde_json::from_value::<StretchModel>(new).is_ok());
+                let saved = json!({ "type": kind, "target_background": 0.15 });
+                assert_eq!(filled_stretch(&saved)[FAINT_LIGHT], 0.0);
+                assert_eq!(stretch_setting(&saved, FAINT_LIGHT), Some(0.0));
+            } else {
+                assert_eq!(new, starting_stretch(kind));
+            }
+        }
     }
 
     /// Where Seiza reads a kind alone, the starting values are Seiza's:

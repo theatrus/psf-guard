@@ -7,7 +7,10 @@
 //! saturation, not only to pure red, green or blue.
 
 use super::InputName;
-use super::{BlendMode, Document, LayerRecord, LayerSource, MaskRecord, PaletteUse, SharedMask};
+use super::{
+    BlendMode, Document, LayerRecord, LayerSource, MaskRecord, PaletteUse, SharedMask, StepKind,
+    StepRecord,
+};
 use std::collections::BTreeMap;
 
 /// One layer a palette makes.
@@ -25,6 +28,13 @@ pub struct PaletteLayer {
     /// Where the layer shows, when that follows the inputs' signal. `None`
     /// is everywhere.
     pub mask: Option<PaletteMask>,
+    /// The black point the layer starts with, as a Black point step of its
+    /// own: the layer's values at or beneath it are left out of the
+    /// picture. 0 is none.
+    pub black: f32,
+    /// The contrast the layer starts with, as a Curves step of its own
+    /// after the Black point: that step's amount. 0 is none.
+    pub contrast: f32,
 }
 
 /// A palette layer's mask: the shared mask of these slots, computed at each
@@ -53,8 +63,38 @@ const fn tint(channel: &'static str, hue: f32, saturation: f32) -> PaletteLayer 
         saturation,
         blend: BlendMode::Add,
         mask: None,
+        black: 0.0,
+        contrast: 0.0,
     }
 }
+
+/// A line added as light over the layers beneath it: screened in this hue,
+/// and only where it is brighter than `black`, with more contrast above
+/// that. The layers beneath keep their colors where the line is faint.
+const fn light(channel: &'static str, hue: f32, saturation: f32, black: f32) -> PaletteLayer {
+    PaletteLayer {
+        channel,
+        hue,
+        saturation,
+        blend: BlendMode::Screen,
+        mask: None,
+        black,
+        contrast: ADDED_LINE_CONTRAST,
+    }
+}
+
+/// The hue, saturation and black point a third line added as light starts
+/// with. Gold sits between the red and the teal of the two lines beneath
+/// it. A saturation under 1 keeps the line's brightest parts below a
+/// clipped color. The black point is above where a stretch puts the sky
+/// (0.15), so the line's sky adds no color to the picture's.
+const ADDED_LINE: (f32, f32, f32) = (47.0, 0.8, 0.25);
+
+/// The amount of the Curves step a line added as light starts with: the
+/// amount a new Curves step has. It darkens the line's fainter parts and
+/// brightens its ridges, so the added color stays on the line's brightest
+/// structure and the layers beneath keep their colors around it.
+const ADDED_LINE_CONTRAST: f32 = 0.5;
 
 /// A tint that shows where the product of `inputs` is strong, or where it
 /// is weak when `inverted`.
@@ -70,6 +110,8 @@ const fn where_strong(
         saturation: 1.0,
         blend: BlendMode::Add,
         mask: Some(PaletteMask { inputs, inverted }),
+        black: 0.0,
+        contrast: 0.0,
     }
 }
 
@@ -79,11 +121,16 @@ const LUMINANCE: PaletteLayer = PaletteLayer {
     saturation: 0.0,
     blend: BlendMode::Luminance,
     mask: None,
+    black: 0.0,
+    contrast: 0.0,
 };
+
+/// The palette that takes green from both hydrogen and oxygen.
+pub const STARS_FROM_LINES_PALETTE: &str = "HOO, green from both";
 
 /// The palettes Studio offers. A document is offered those whose inputs it
 /// has.
-pub const PALETTES: [Palette; 15] = [
+pub const PALETTES: [Palette; 18] = [
     Palette {
         name: "RGB",
         layers: &[
@@ -181,6 +228,14 @@ pub const PALETTES: [Palette; 15] = [
         name: "HOO, orange and blue",
         layers: &[tint("ha", 22.0, 1.0), tint("oiii", 212.0, 0.95)],
     },
+    // Red from hydrogen and blue from oxygen, with green from both: 0.3 of
+    // hydrogen and 0.7 of oxygen. Where the two lines are equal the result
+    // is white, so stars of two lines come out near the colors they have
+    // in red, green and blue. The Stars from Ha and OIII part uses it.
+    Palette {
+        name: STARS_FROM_LINES_PALETTE,
+        layers: &[tint("ha", 18.0, 1.0), tint("oiii", 198.0, 1.0)],
+    },
     // The Foraxx palettes mix inputs by their signal at each pixel. Red of
     // SHO is SII where OIII is strong and Ha elsewhere; green is Ha where
     // both Ha and OIII are strong and OIII elsewhere; blue is OIII. They
@@ -202,6 +257,32 @@ pub const PALETTES: [Palette; 15] = [
             where_strong("ha", 120.0, &["ha", "oiii"], false),
             where_strong("oiii", 120.0, &["ha", "oiii"], true),
             tint("oiii", 240.0, 1.0),
+        ],
+    },
+    // Two lines as a red and teal picture, and the third added over it as
+    // gold light where the third is bright. Unlike Foraxx, the gold follows
+    // the third line itself, and the two lines beneath keep their colors
+    // everywhere else. No layer is green, so no green is left to reduce.
+    // Neither of the two lines beneath has a black point. The recipes fit
+    // oxygen to hydrogen, which brings the two skies to one level, and
+    // link the two stretches, so red and teal add to a neutral sky and the
+    // faint hydrogen around the object stays red above it.
+    Palette {
+        name: "HOO, SII in gold",
+        layers: &[
+            tint("ha", 0.0, 1.0),
+            tint("oiii", 180.0, 1.0),
+            light("sii", ADDED_LINE.0, ADDED_LINE.1, ADDED_LINE.2),
+        ],
+    },
+    // The same with sulfur as the red: for a field where hydrogen is
+    // everywhere and the sulfur has the structure worth showing in red.
+    Palette {
+        name: "SOO, Ha in gold",
+        layers: &[
+            tint("sii", 0.0, 1.0),
+            tint("oiii", 180.0, 1.0),
+            light("ha", ADDED_LINE.0, ADDED_LINE.1, ADDED_LINE.2),
         ],
     },
 ];
@@ -268,6 +349,20 @@ pub fn input_label(channel: &str, comet_set: Option<u32>) -> String {
     if let Some(input) = channel.line_of() {
         return format!("{} line", input_label(input, comet_set));
     }
+    // A sum of a set's stacks, named for what it adds and numbered as
+    // its set is.
+    if channel.is_sum() {
+        let (level, number) = channel.role_and_number();
+        let name = match level {
+            super::SUPER_LUMINANCE_LEVEL => "Super luminance",
+            super::COLOR_SUM_LEVEL => "Synthetic luminance from RGB",
+            _ => "Synthetic luminance",
+        };
+        return match number {
+            1 => name.to_string(),
+            number => format!("{name} {number}"),
+        };
+    }
     let (role, number) = channel.role_and_number();
     if number > 1 {
         let role = input_label(role, None);
@@ -307,6 +402,14 @@ pub fn input_stack_label(channel: &str, comet_set: Option<u32>) -> String {
     }
     if let Some(input) = channel.line_of() {
         return format!("Line from {}", input_label(input, comet_set));
+    }
+    if channel.is_sum() {
+        return match channel.role_and_number().0 {
+            super::SUPER_LUMINANCE_LEVEL => "Sum of the L, R, G and B stacks",
+            super::COLOR_SUM_LEVEL => "Sum of the R, G and B stacks",
+            _ => "Sum of the narrowband stacks",
+        }
+        .to_string();
     }
     "Stack".to_string()
 }
@@ -609,6 +712,11 @@ impl Document {
         let remade = self
             .palette_in(part)
             .is_some_and(|used| used.name == palette.name);
+        // The palette these layers were made from, when it is another one.
+        let before: Option<&'static Palette> = self
+            .palette_in(part)
+            .filter(|_| !remade)
+            .and_then(|used| PALETTES.iter().find(|known| known.name == used.name));
         let mut replaced: Vec<LayerRecord> =
             self.palette_layers(part).into_iter().cloned().collect();
         // Where each replaced layer is in the stack, so a layer the palette
@@ -707,6 +815,21 @@ impl Document {
                     layer.steps = old.steps;
                     layer.clipped = old.clipped;
                     layer.mask = old.mask;
+                    // A black point or a contrast the palette before this
+                    // one gave the layer's slot belongs to that palette.
+                    let gave = before.and_then(|before| entry_of(before, old.slot.as_deref()));
+                    if gave.is_some_and(|gave| gave.black > 0.0) {
+                        layer.steps.retain(|step| step.kind.name() != BLACK_POINT);
+                    }
+                    if gave.is_some_and(|gave| gave.contrast > 0.0) {
+                        layer.steps.retain(|step| step.kind.name() != CURVES);
+                    }
+                }
+                for (operation, amount) in [(BLACK_POINT, entry.black), (CURVES, entry.contrast)] {
+                    if amount > 0.0 && !layer.steps.iter().any(|step| step.kind.name() == operation)
+                    {
+                        layer.steps.push(amount_step(operation, amount));
+                    }
                 }
             }
             // A painted mask, or a shared mask a person chose, is the
@@ -876,6 +999,32 @@ pub(super) fn reverse_additive_runs(layers: &mut [LayerRecord]) {
         layers[start..end].reverse();
         start = end;
     }
+}
+
+const BLACK_POINT: &str = super::step_operations::BLACK_POINT;
+
+const CURVES: &str = super::step_operations::CURVES;
+
+/// The entry of `palette` that fills `slot` and gives its layer a step: a
+/// black point or a contrast. With two entries for one slot, the first
+/// that gives one.
+fn entry_of<'a>(palette: &'a Palette, slot: Option<&str>) -> Option<&'a PaletteLayer> {
+    palette
+        .layers
+        .iter()
+        .find(|layer| Some(layer.channel) == slot && (layer.black > 0.0 || layer.contrast > 0.0))
+}
+
+/// A step of `operation`, Black point or Curves, at `amount`, for one
+/// layer.
+fn amount_step(operation: &str, amount: f32) -> StepRecord {
+    let mut settings = super::starting_settings(operation);
+    settings[super::AMOUNT] = serde_json::json!((f64::from(amount) * 1e4).round() / 1e4);
+    StepRecord::new(StepKind::Operation {
+        operation: operation.to_string(),
+        accepts: crate::image_steps::Accepts::Display,
+        settings,
+    })
 }
 
 pub fn balance_colors(layers: &mut [LayerRecord]) {

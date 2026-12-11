@@ -61,6 +61,11 @@ pub mod flow_operations {
     /// while still linear without one tinting the picture. Its band is the
     /// group's; the reference is [`super::fit_reference`].
     pub const LINEAR_FIT: &str = "Linear fit";
+    /// The narrowband lines of a set of stacks added together into an
+    /// input of its own, the picture's synthetic luminance
+    /// ([`crate::line_sum`]). Its band is the input it makes
+    /// ([`super::line_sum_input`]).
+    pub const LINE_SUM: &str = "Weighted sum";
     /// One display stretch of one channel.
     pub const STRETCH: &str = "Stretch";
     /// The stretch of the stars of red, green and blue, as one linked
@@ -201,6 +206,11 @@ pub fn changes_input(step: &StepRecord, channel: &str) -> bool {
     if channel.is_line() {
         return false;
     }
+    // A sum is made after the Linear steps too, by its own step, and no
+    // tool runs on it.
+    if channel.is_sum() || step.kind.name() == op::LINE_SUM {
+        return step.kind.name() == op::LINE_SUM && step.band.as_deref() == Some(channel);
+    }
     let stars = channel.is_stars();
     let band = step.band.as_deref();
     let of_group =
@@ -318,44 +328,35 @@ pub fn input_program(document: &Document, channel: &str) -> Vec<Value> {
         .filter(|step| step.enabled && changes_input(step, channel))
         .collect();
     let baked = bakes_last_state(document, channel);
-    steps
-        .iter()
-        .enumerate()
-        .map(|(at, step)| {
-            let mut settings = match &step.kind {
-                StepKind::Operation { settings, .. } => settings.clone(),
-                StepKind::Heal { .. } => Value::Null,
-            };
-            // A strength in full is left out too: stores prepared before
-            // the strength was recorded made their planes at it, so they
-            // are not asked to run again for it.
-            if step.kind.name() == op::BACKGROUND
-                && at + 1 == steps.len()
-                && (!baked
-                    || settings["strength"]
-                        .as_f64()
-                        .is_none_or(|strength| strength >= 1.0))
-                && let Some(settings) = settings.as_object_mut()
-            {
-                settings.remove("strength");
-            }
-            let mut entry = serde_json::json!({
-                "step": step.id.to_string(),
-                "operation": step.kind.name(),
-                "band": step.band,
-                "settings": settings,
-            });
-            // A tool's or a deconvolution's painted mask changes what the
-            // step leaves, so the store records it; with none, the entry
-            // is as before masks were kept.
-            if let Some(super::MaskRecord::Painted(mask)) = &step.mask
-                && !mask.is_empty()
-                && (is_tool_step(step) || step.kind.name() == op::DECONVOLUTION)
-            {
-                entry["mask"] = serde_json::to_value(mask).unwrap_or_default();
-            }
-            entry
+    // A stack read with its empty edges kept gives other samples than one
+    // read without them, so the store records the choice. A stack read
+    // the usual way has no entry, as before the choice existed.
+    let kept = (channel.is_stack() && keeps_empty_edges(document, channel)).then(|| {
+        serde_json::json!({
+            "operation": op::CHANNEL_STACK,
+            "settings": "empty edges kept",
         })
+    });
+    // The stack of short exposures joined into this one, which the store's
+    // key counts as well ([`short_exposures`]).
+    let short = channel
+        .is_stack()
+        .then(|| short_exposures(document, channel))
+        .flatten()
+        .map(|from| {
+            serde_json::json!({
+                "operation": op::CHANNEL_STACK,
+                SHORT_EXPOSURES_KEY: from,
+            })
+        });
+    kept.into_iter()
+        .chain(short)
+        .chain(
+            steps
+                .iter()
+                .enumerate()
+                .map(|(at, step)| program_entry(step, at + 1 == steps.len(), baked)),
+        )
         // Whether the stars are kept linear for the Star stretch decides
         // how the store holds them, so turning the Star stretch on or off
         // asks for the store to be prepared again. Its amount is drawn
@@ -369,6 +370,45 @@ pub fn input_program(document: &Document, channel: &str) -> Vec<Value> {
         .collect()
 }
 
+/// One step of an input's program, as [`input_program`] lists it. `last`
+/// says the step is the last that changes the input, and `baked` that the
+/// store bakes a plane from the input's last state.
+fn program_entry(step: &StepRecord, last: bool, baked: bool) -> Value {
+    let mut settings = match &step.kind {
+        StepKind::Operation { settings, .. } => settings.clone(),
+        StepKind::Heal { .. } => Value::Null,
+    };
+    // A strength in full is left out too: stores prepared before the
+    // strength was recorded made their planes at it, so they are not
+    // asked to run again for it.
+    if step.kind.name() == op::BACKGROUND
+        && last
+        && (!baked
+            || settings["strength"]
+                .as_f64()
+                .is_none_or(|strength| strength >= 1.0))
+        && let Some(settings) = settings.as_object_mut()
+    {
+        settings.remove("strength");
+    }
+    let mut entry = serde_json::json!({
+        "step": step.id.to_string(),
+        "operation": step.kind.name(),
+        "band": step.band,
+        "settings": settings,
+    });
+    // A tool's or a deconvolution's painted mask changes what the step
+    // leaves, so the store records it; with none, the entry is as before
+    // masks were kept.
+    if let Some(super::MaskRecord::Painted(mask)) = &step.mask
+        && !mask.is_empty()
+        && (is_tool_step(step) || step.kind.name() == op::DECONVOLUTION)
+    {
+        entry["mask"] = serde_json::to_value(mask).unwrap_or_default();
+    }
+    entry
+}
+
 /// Whether preparing a store makes a plane from `channel` in its last
 /// linear state, with a last background correction at its strength:
 ///
@@ -376,9 +416,23 @@ pub fn input_program(document: &Document, channel: &str) -> Vec<Value> {
 ///   resolved over the whole image and stored stretched;
 /// - when continuum subtraction is on and the channel is a line it
 ///   subtracts, or the broadband under such a line: red under H-alpha and
-///   SII, green and blue under OIII.
+///   SII, green and blue under OIII;
+/// - when the channel is an input that a Weighted sum step that is on adds
+///   into a sum of its set.
 pub fn bakes_last_state(document: &Document, channel: &str) -> bool {
     use crate::color::{role_name, ContinuumMode, EmissionProcessing, StackStretchRequest};
+    let channels = document.channels();
+    let summed = document.stage(StageKind::Linear).steps.iter().any(|step| {
+        step.enabled
+            && step.kind.name() == op::LINE_SUM
+            && step.band.as_deref().is_some_and(|sum| {
+                sum_inputs(sum, &channels)
+                    .is_some_and(|inputs| inputs.iter().any(|input| input == channel))
+            })
+    });
+    if summed {
+        return true;
+    }
     let settings_of = |step: &StepRecord| match &step.kind {
         StepKind::Operation { settings, .. } if step.enabled => Some(settings.clone()),
         _ => None,
@@ -416,7 +470,6 @@ pub fn bakes_last_state(document: &Document, channel: &str) -> bool {
     if emission.mode == ContinuumMode::Off {
         return false;
     }
-    let channels = document.channels();
     emission.lines.keys().any(|line| {
         let Ok(name) = role_name(*line) else {
             return false;
@@ -692,30 +745,179 @@ pub fn new_tool_step_index(document: &Document, band: &str, operation: &str) -> 
     }
 }
 
-/// The input a Linear fit step for the group `band` fits the group's others
-/// to, among `channels`: the middle of the group's inputs, which is green
-/// for red, green and blue and H-alpha for the lines, or the first the
-/// picture has when it lacks that one. `None` for a band that is no group
-/// of stacks, or with fewer than two of its inputs.
-pub fn fit_reference(band: &str, channels: &[String]) -> Option<String> {
-    let (_, members) = super::stack_groups().find(|(group, _)| *group == band)?;
-    let present: Vec<&str> = members
-        .iter()
-        .copied()
-        .filter(|member| channels.iter().any(|channel| channel == member))
+/// The setting of a Linear fit step that names the input the group's
+/// others are fitted to, by the stack's role: `ha`, or `green`. A step
+/// without it fits to the group's usual reference ([`usual_fit_reference`]).
+pub const FIT_REFERENCE_KEY: &str = "reference";
+
+/// The input a group of stacks is fitted to unless a person chooses
+/// another: the middle of the group's inputs, which is green for red,
+/// green and blue and H-alpha for the lines. `None` for a name that is no
+/// group of stacks.
+pub fn usual_fit_reference(group: &str) -> Option<&'static str> {
+    let (_, members) = super::stack_groups().find(|(name, _)| *name == group)?;
+    Some(members[members.len() / 2])
+}
+
+/// The input a Linear fit step for the group `band` with `settings` fits
+/// the group's others to, among `channels`. It is the input the step's
+/// **Fit to** setting names ([`FIT_REFERENCE_KEY`]) when the picture has
+/// it, or else the group's usual reference ([`usual_fit_reference`]), or
+/// else the first of the group's inputs the picture has. `None` for a band
+/// that is no group of stacks, or with fewer than two of its inputs.
+pub fn fit_reference(band: &str, settings: &Value, channels: &[String]) -> Option<String> {
+    let (group, number) = band.role_and_number();
+    let usual = usual_fit_reference(group)?;
+    let present: Vec<String> = super::input_group_members(band)?
+        .into_iter()
+        .filter(|member| channels.contains(member))
         .collect();
     if present.len() < 2 {
         return None;
     }
-    let middle = members[members.len() / 2];
-    Some(
-        if present.contains(&middle) {
-            middle
-        } else {
-            present[0]
+    let chosen = settings[FIT_REFERENCE_KEY].as_str();
+    chosen
+        .into_iter()
+        .chain([usual])
+        .map(|role| super::numbered(role, number))
+        .find(|input| present.contains(input))
+        .or_else(|| present.first().cloned())
+}
+
+/// The setting of an input's Channel stack step that says what preparing
+/// the picture does with the stack's empty edges
+/// ([`crate::empty_edges`]): [`EMPTY_EDGES_LEFT_OUT`], or
+/// [`EMPTY_EDGES_KEPT`]. A step without it leaves them out.
+pub const EMPTY_EDGES_KEY: &str = "empty_edges";
+/// The empty edges of the stack are given no sample, so no measurement
+/// reads them and the automatic crop removes them.
+pub const EMPTY_EDGES_LEFT_OUT: &str = "leave_out";
+/// The stack is read as it is: its zeros are pixels of the picture.
+pub const EMPTY_EDGES_KEPT: &str = "keep";
+
+/// The Channel stack step of the input `channel`, or of the input its
+/// stars or its line were taken from.
+pub fn source_step<'a>(document: &'a Document, channel: &str) -> Option<&'a StepRecord> {
+    let stack = channel.stack();
+    document
+        .stage(StageKind::Sources)
+        .steps
+        .iter()
+        .find(|step| step.kind.name() == op::CHANNEL_STACK && step.band.as_deref() == Some(stack))
+}
+
+/// Whether the stack of the input `channel` is read with its empty edges
+/// as they are ([`EMPTY_EDGES_KEPT`]), which a person chose for it.
+pub fn keeps_empty_edges(document: &Document, channel: &str) -> bool {
+    source_step(document, channel).is_some_and(|step| match &step.kind {
+        StepKind::Operation { settings, .. } => settings[EMPTY_EDGES_KEY] == EMPTY_EDGES_KEPT,
+        StepKind::Heal { .. } => false,
+    })
+}
+
+/// The setting of an input's Channel stack step that names another stack
+/// of the same channel, made of shorter exposures. Preparing the picture
+/// fills this stack's saturated parts from it
+/// ([`crate::short_exposures`]). A step without it joins nothing.
+pub const SHORT_EXPOSURES_KEY: &str = "short_exposures";
+
+/// The input whose shorter exposures fill the saturated parts of the stack
+/// `channel` ([`SHORT_EXPOSURES_KEY`]): another of the picture's stacks of
+/// the same channel.
+pub fn short_exposures(document: &Document, channel: &str) -> Option<String> {
+    let StepKind::Operation { settings, .. } = &source_step(document, channel)?.kind else {
+        return None;
+    };
+    let from = settings[SHORT_EXPOSURES_KEY].as_str()?;
+    short_exposures_offered(document, channel)
+        .into_iter()
+        .find(|input| input == from)
+}
+
+/// The inputs that may fill the saturated parts of the stack `channel`:
+/// the picture's other stacks of the same channel, but not the set made on
+/// a comet, where the stars are trails.
+pub fn short_exposures_offered(document: &Document, channel: &str) -> Vec<String> {
+    let stack = channel.stack();
+    let on_comet = |input: &str| document.comet_set == Some(input.role_and_number().1);
+    if on_comet(stack) {
+        return Vec::new();
+    }
+    document
+        .channels()
+        .into_iter()
+        .filter(|input| {
+            input.is_stack() && input != stack && input.role() == stack.role() && !on_comet(input)
+        })
+        .collect()
+}
+
+/// The line a sum of lines is named for and brought to the level of:
+/// H-alpha.
+pub const LINE_SUM_LEVEL: &str = "ha";
+
+/// The stack a super luminance is named for and fitted to: luminance. The
+/// sum adds luminance, red, green and blue.
+pub const SUPER_LUMINANCE_LEVEL: &str = "luminance";
+
+/// The stack a sum of red, green and blue is named for and fitted to, in a
+/// picture with no luminance stack: red.
+pub const COLOR_SUM_LEVEL: &str = "red";
+
+/// The name of the sum named for the stack with the role `level`, of set
+/// `number` of a picture's stacks, counted from 1: `luminance@sum`,
+/// `luminance.2@sum`.
+pub fn sum_input(level: &str, number: u32) -> String {
+    super::made_input(&super::numbered(level, number), super::Made::Sum)
+}
+
+/// The name of the input that holds the sum of the narrowband lines of set
+/// `number` of a picture's stacks, counted from 1: `ha@sum`, `ha.2@sum`.
+pub fn line_sum_input(number: u32) -> String {
+    sum_input(LINE_SUM_LEVEL, number)
+}
+
+/// The sum of the broadband stacks of set `number` that `channels` can
+/// fill: the super luminance, `luminance@sum`, when the set has a
+/// luminance stack and a color stack, and otherwise the sum of red, green
+/// and blue, `red@sum`, when it has red and another color.
+pub fn broadband_sum_input(channels: &[String], number: u32) -> Option<String> {
+    [SUPER_LUMINANCE_LEVEL, COLOR_SUM_LEVEL]
+        .into_iter()
+        .map(|level| sum_input(level, number))
+        .find(|sum| sum_inputs(sum, channels).is_some())
+}
+
+/// The inputs the sum `sum` adds together, among `channels`, the stacks of
+/// its set that the picture has:
+///
+/// - `ha@sum`: the narrowband lines, in the order of their group;
+/// - `luminance@sum`: luminance, then red, green and blue;
+/// - `red@sum`: red, green and blue.
+///
+/// `None` for a name that is no sum, and when the picture lacks the stack
+/// the sum is named for or has no second stack to add to it.
+pub fn sum_inputs(sum: &str, channels: &[String]) -> Option<Vec<String>> {
+    if !sum.is_sum() {
+        return None;
+    }
+    let level = sum.made_from()?;
+    let (role, number) = level.role_and_number();
+    let members: Vec<String> = match role {
+        LINE_SUM_LEVEL | COLOR_SUM_LEVEL => super::input_group_of(level)?.1,
+        SUPER_LUMINANCE_LEVEL => {
+            let color = super::numbered(COLOR_SUM_LEVEL, number);
+            std::iter::once(level.to_string())
+                .chain(super::input_group_of(&color)?.1)
+                .collect()
         }
-        .to_string(),
-    )
+        _ => return None,
+    };
+    let inputs: Vec<String> = members
+        .into_iter()
+        .filter(|member| channels.contains(member))
+        .collect();
+    (inputs.len() >= 2 && inputs.iter().any(|input| input == level)).then_some(inputs)
 }
 
 /// The name of the channel that holds `channel` after its stretches, for a
@@ -1192,9 +1394,143 @@ impl Document {
         for (id, mut settings) in automatic {
             // Every setting written out, so the step holds what it runs
             // with.
-            settings["model"] = super::starting_stretch(super::starting_stretch_kind());
+            settings["model"] = super::new_stretch(super::starting_stretch_kind());
             self.set_step_settings(id, settings);
         }
+    }
+
+    /// Says whether the stack of the input `channel` is read with its
+    /// empty edges kept ([`EMPTY_EDGES_KEPT`]) or left out, which is how a
+    /// stack starts. It takes effect when the store is prepared again.
+    /// `false` when the picture has no such input, or nothing changed.
+    pub fn keep_empty_edges(&mut self, channel: &str, keep: bool) -> bool {
+        if keeps_empty_edges(self, channel) == keep {
+            return false;
+        }
+        let Some(step) = source_step(self, channel) else {
+            return false;
+        };
+        let id = step.id;
+        let mut settings = match &step.kind {
+            StepKind::Operation { settings, .. } if settings.is_object() => settings.clone(),
+            _ => serde_json::json!({}),
+        };
+        settings[EMPTY_EDGES_KEY] = if keep {
+            EMPTY_EDGES_KEPT
+        } else {
+            EMPTY_EDGES_LEFT_OUT
+        }
+        .into();
+        self.set_step_settings(id, settings);
+        true
+    }
+
+    /// Says which of the picture's stacks fills the saturated parts of the
+    /// stack `channel` ([`short_exposures`]), or that none does. It takes
+    /// effect when the store is prepared again. `false` when `from` is not
+    /// offered for the stack, or nothing changed.
+    pub fn set_short_exposures(&mut self, channel: &str, from: Option<&str>) -> bool {
+        if short_exposures(self, channel).as_deref() == from
+            || from.is_some_and(|from| {
+                !short_exposures_offered(self, channel)
+                    .iter()
+                    .any(|input| input == from)
+            })
+        {
+            return false;
+        }
+        let Some(step) = source_step(self, channel) else {
+            return false;
+        };
+        let id = step.id;
+        let mut settings = match &step.kind {
+            StepKind::Operation { settings, .. } if settings.is_object() => settings.clone(),
+            _ => serde_json::json!({}),
+        };
+        match (from, settings.as_object_mut()) {
+            (Some(from), _) => settings[SHORT_EXPOSURES_KEY] = from.into(),
+            (None, Some(settings)) => {
+                settings.remove(SHORT_EXPOSURES_KEY);
+            }
+            (None, None) => {}
+        }
+        self.set_step_settings(id, settings);
+        true
+    }
+
+    /// Gives the picture a sum of the narrowband lines of set `number` of
+    /// its stacks, counted from 1, as an input of its own
+    /// ([`line_sum_input`]), as [`Self::add_sum`] adds any sum. Returns the
+    /// input's name, or `None` when the set lacks H-alpha or a second line.
+    pub fn add_line_sum(&mut self, number: u32) -> Option<String> {
+        self.add_sum(&line_sum_input(number))
+    }
+
+    /// Gives the picture the sum `sum` ([`sum_inputs`]) as an input of its
+    /// own: a Weighted sum step that makes it when the picture is
+    /// prepared, and a Stretch step of its own, of the kind every input
+    /// starts with, so the sum's sky is as bright as the colors' beneath
+    /// it. Each is added only when the picture lacks it, so a sum a person
+    /// has set up stays as it is. Returns the input's name, or `None` when
+    /// the picture lacks the stack the sum is named for or a second stack
+    /// to add to it.
+    ///
+    /// The store has no samples for the input until the picture is
+    /// prepared again; a layer that shows it draws nothing until then.
+    pub fn add_sum(&mut self, sum: &str) -> Option<String> {
+        let sum = sum.to_string();
+        sum_inputs(&sum, &self.channels())?;
+        let has =
+            |document: &Self, stage: StageKind, name: &str| {
+                document.stage(stage).steps.iter().any(|step| {
+                    step.kind.name() == name && step.band.as_deref() == Some(sum.as_str())
+                })
+            };
+        if !has(self, StageKind::Sources, op::CHANNEL_STACK) {
+            let source = operation(op::CHANNEL_STACK, Accepts::Linear, &Value::Null).for_band(&sum);
+            self.insert_step(StageKind::Sources, usize::MAX, source)
+                .ok()?;
+        }
+        if !has(self, StageKind::Linear, op::LINE_SUM) {
+            let step = operation(
+                op::LINE_SUM,
+                Accepts::Linear,
+                &super::starting_settings(op::LINE_SUM),
+            )
+            .for_band(&sum);
+            self.insert_step(StageKind::Linear, usize::MAX, step).ok()?;
+        }
+        if !has(self, StageKind::Stretch, op::STRETCH) {
+            let settings = super::starting_settings(op::STRETCH);
+            let step = operation(op::STRETCH, Accepts::Linear, &settings).for_band(&sum);
+            self.insert_step(StageKind::Stretch, usize::MAX, step)
+                .ok()?;
+        }
+        Some(sum)
+    }
+
+    /// Takes the sum of the lines of set `number` out of the picture, as
+    /// [`Self::remove_sum`] takes any sum out.
+    pub fn remove_line_sum(&mut self, number: u32) -> bool {
+        self.remove_sum(&line_sum_input(number))
+    }
+
+    /// Takes the sum `sum` out of the picture: its Weighted sum step, its
+    /// other steps, and the input. The layers that show it stay for the
+    /// caller to remove; with the input gone they draw nothing. Returns
+    /// whether the picture had the sum.
+    pub fn remove_sum(&mut self, sum: &str) -> bool {
+        let steps: Vec<uuid::Uuid> = self
+            .stages()
+            .iter()
+            .flat_map(|stage| stage.steps.iter())
+            .filter(|step| step.band.as_deref() == Some(sum))
+            .map(|step| step.id)
+            .collect();
+        for id in &steps {
+            self.remove_step(*id);
+        }
+        !steps.is_empty()
     }
 
     /// The settings a new Stretch step of `band` starts with. The first

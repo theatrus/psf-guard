@@ -44,17 +44,52 @@ fn the_recipes_offered_are_those_the_inputs_can_fill() {
     };
     assert_eq!(
         offered(&["ha", "oiii", "sii"]),
-        ["Narrowband with its own stars", "Narrowband"]
+        [
+            "Narrowband with its own stars",
+            "Narrowband with stars colored from Ha and OIII",
+            "Narrowband with hydrogen as luminance",
+            "Narrowband with a synthetic luminance",
+            "Narrowband",
+            "Narrowband with sulfur in gold"
+        ]
     );
+    // The gold recipes need all three lines.
+    assert_eq!(
+        offered(&["ha", "oiii"]),
+        [
+            "Narrowband with its own stars",
+            "Narrowband with stars colored from Ha and OIII",
+            "Narrowband with hydrogen as luminance",
+            "Narrowband with a synthetic luminance",
+            "Narrowband"
+        ]
+    );
+    // A synthetic luminance needs hydrogen and one line more.
+    assert!(PartKind::LineSumLuminance.fits(&names(&["ha", "sii"])));
+    assert!(!PartKind::LineSumLuminance.fits(&names(&["ha"])));
+    assert!(!PartKind::LineSumLuminance.fits(&names(&["oiii", "sii"])));
+    // Stars colored from the lines need hydrogen and oxygen.
+    assert!(PartKind::LineStars.fits(&names(&["ha", "oiii"])));
+    assert!(!PartKind::LineStars.fits(&names(&["ha", "sii"])));
     assert_eq!(
         offered(&["red", "green", "blue"]),
-        ["RGB with RGB stars", "RGB"]
+        [
+            "RGB with RGB stars",
+            "RGB with a synthetic luminance",
+            "RGB"
+        ]
     );
     assert!(
         offered(&["red", "green", "blue", "luminance", "ha"]).contains(&"LRGB with emission lines")
     );
     assert!(offered(&["ha", "oiii", "red", "green", "blue"]).contains(&"Narrowband with RGB stars"));
     assert!(!offered(&["ha", "oiii"]).contains(&"Narrowband with RGB stars"));
+    // A narrowband core needs a color picture and a palette's lines.
+    assert!(
+        offered(&["ha", "oiii", "red", "green", "blue"]).contains(&"RGB with a narrowband core")
+    );
+    assert!(!offered(&["red", "green", "blue"]).contains(&"RGB with a narrowband core"));
+    assert!(!offered(&["ha", "oiii"]).contains(&"RGB with a narrowband core"));
 }
 
 #[test]
@@ -234,6 +269,12 @@ fn every_kind_of_part_is_made_from_inputs_that_fit_it() {
         if kind == PartKind::Comet {
             // The comet part needs a set of stacks made on a comet: see
             // `a_comet_picture_shows_the_comet_under_the_stars_of_the_first_set`.
+            assert!(document.add_part(kind, &inputs).is_none());
+            continue;
+        }
+        if kind == PartKind::ColorSumLuminance {
+            // The sum of the colors is for a picture with no luminance
+            // stack: see `a_super_luminance_adds_the_input_it_shows`.
             assert!(document.add_part(kind, &inputs).is_none());
             continue;
         }
@@ -788,4 +829,984 @@ fn a_stack_can_be_named() {
     assert!(!picture.rename_input("ha", "Hydrogen"));
     // Green keeps its name, which the picture saves.
     assert!(picture.to_json().contains("\"input_names\""));
+}
+
+/// Each input's Stretch steps, first to last: the input and the kind of
+/// stretch.
+fn stretches(document: &Document) -> Vec<(String, String)> {
+    document
+        .stage(StageKind::Stretch)
+        .steps
+        .iter()
+        .filter(|step| step.kind.name() == "Stretch")
+        .filter_map(|step| match &step.kind {
+            StepKind::Operation { settings, .. } => Some((
+                step.band.clone()?,
+                settings["model"]["type"].as_str()?.to_string(),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The inputs an LRGB picture shows.
+const SHOWN: [&str; 4] = ["luminance", "red", "green", "blue"];
+
+/// The Curves layers in no group.
+fn curves_layers(document: &Document) -> Vec<Uuid> {
+    document
+        .layers()
+        .iter()
+        .filter(|layer| {
+            layer.group.is_none()
+                && matches!(&layer.source, LayerSource::Adjust { step } if step.kind.name() == "Curves")
+        })
+        .map(|layer| layer.id)
+        .collect()
+}
+
+#[test]
+fn the_masked_lrgb_recipe_stretches_its_four_inputs_as_masked_under_a_curves_layer() {
+    let channels = ["luminance", "red", "green", "blue", "ha"];
+    let mut document = document(&channels);
+    document.use_starting_stretch();
+    let inputs = names(&channels);
+    let masked = recipe("LRGB with a Masked stretch");
+    assert!(recipes_for(&inputs).contains(&masked));
+    assert!(masked.step_changes().is_some());
+    assert!(document.use_recipe(masked, &inputs));
+
+    // The parts are those of LRGB.
+    assert_eq!(
+        parts(&document),
+        [
+            ("Color".to_string(), names(&["blue", "green", "red"])),
+            ("Luminance".to_string(), names(&["luminance"])),
+        ]
+    );
+    // The four inputs the picture shows are Masked; an input it does not
+    // show keeps its stretch.
+    for (band, kind) in stretches(&document) {
+        let shown = SHOWN.contains(&band.as_str());
+        let wanted = if shown { "masked" } else { "layered-hdr" };
+        assert_eq!(kind, wanted, "{band}");
+    }
+    let red = document
+        .stage(StageKind::Stretch)
+        .steps
+        .iter()
+        .find(|step| step.band.as_deref() == Some("red"))
+        .unwrap();
+    let StepKind::Operation { settings, .. } = &red.kind else {
+        panic!("a Stretch step is an operation");
+    };
+    assert_eq!(
+        settings["model"]["target_background"],
+        MASKED_RECIPE_BACKGROUND
+    );
+    // Every setting is written out.
+    assert_eq!(settings["model"]["iterations"], 100);
+
+    // One Curves layer, on top of the parts, at the amount a new one has.
+    let curves = curves_layers(&document);
+    assert_eq!(curves.len(), 1);
+    assert_eq!(document.layers().last().unwrap().id, curves[0]);
+    let LayerSource::Adjust { step } = &document.layers().last().unwrap().source else {
+        panic!("the top layer is the Curves layer");
+    };
+    let StepKind::Operation { settings, .. } = &step.kind else {
+        panic!("a Curves step is an operation");
+    };
+    assert_eq!(*settings, starting_settings("Curves"));
+}
+
+#[test]
+fn choosing_the_masked_lrgb_recipe_again_keeps_what_the_person_set() {
+    let channels = ["luminance", "red", "green", "blue"];
+    let mut document = document(&channels);
+    document.use_starting_stretch();
+    let inputs = names(&channels);
+    let masked = recipe("LRGB with a Masked stretch");
+    document.use_recipe(masked, &inputs);
+
+    // A Background the person set on a Masked stretch stays.
+    let red = document
+        .stage(StageKind::Stretch)
+        .steps
+        .iter()
+        .find(|step| step.band.as_deref() == Some("red"))
+        .map(|step| step.id)
+        .unwrap();
+    let (_, step) = document.step(red).unwrap();
+    let StepKind::Operation { settings, .. } = &step.kind else {
+        panic!("a Stretch step is an operation");
+    };
+    let mut set = settings.clone();
+    set["model"]["target_background"] = serde_json::json!(0.3);
+    document.set_step_settings(red, set.clone());
+
+    document.use_recipe(masked, &inputs);
+    let (_, step) = document.step(red).unwrap();
+    let StepKind::Operation { settings, .. } = &step.kind else {
+        panic!("a Stretch step is an operation");
+    };
+    assert_eq!(*settings, set);
+    assert_eq!(curves_layers(&document).len(), 1);
+
+    // Another recipe changes no step: the stretches and the Curves layer
+    // stay until the person changes them.
+    assert_eq!(recipe("LRGB").step_changes(), None);
+    document.use_recipe(recipe("LRGB"), &inputs);
+    assert!(stretches(&document)
+        .iter()
+        .filter(|(band, _)| SHOWN.contains(&band.as_str()))
+        .all(|(_, kind)| kind == "masked"));
+    assert_eq!(curves_layers(&document).len(), 1);
+}
+
+/// The layers of the picture's one part, bottom first: what each shows,
+/// its blend, and the amount of its own Black point step if it has one.
+fn nebula_layers(document: &Document) -> Vec<(String, BlendMode, Option<f64>)> {
+    document
+        .layers()
+        .iter()
+        .filter_map(|layer| {
+            let LayerSource::Band { band } = &layer.source else {
+                return None;
+            };
+            let black = layer.steps.iter().find_map(|step| match &step.kind {
+                StepKind::Operation {
+                    operation,
+                    settings,
+                    ..
+                } if operation == step_operations::BLACK_POINT => settings[AMOUNT].as_f64(),
+                _ => None,
+            });
+            Some((band.clone(), layer.blend, black))
+        })
+        .collect()
+}
+
+/// The own steps of the layer that fills `slot`, in order: each step's
+/// name and amount.
+fn own_steps(document: &Document, slot: &str) -> Vec<(String, f64)> {
+    document
+        .layers()
+        .iter()
+        .find(|layer| layer.slot.as_deref() == Some(slot))
+        .unwrap_or_else(|| panic!("a layer fills {slot}"))
+        .steps
+        .iter()
+        .filter_map(|step| match &step.kind {
+            StepKind::Operation {
+                operation,
+                settings,
+                ..
+            } => Some((operation.clone(), settings[AMOUNT].as_f64()?)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_gold_recipe_screens_sulfur_over_hydrogen_and_oxygen_above_a_black_point() {
+    let channels = ["ha", "oiii", "sii"];
+    let mut document = document(&channels);
+    assert!(document.use_recipe(recipe("Narrowband with sulfur in gold"), &names(&channels)));
+    let part = document.parts()[0].id;
+    assert_eq!(
+        document
+            .palette_in(Some(part))
+            .map(|used| used.name.as_str()),
+        Some(GOLD_PALETTE)
+    );
+    // Hydrogen and oxygen add together beneath, with no black point, so
+    // their skies add to a neutral one; sulfur is screened on top above a
+    // black point.
+    assert_eq!(
+        nebula_layers(&document),
+        [
+            ("oiii".to_string(), BlendMode::Add, None),
+            ("ha".to_string(), BlendMode::Add, None),
+            ("sii".to_string(), BlendMode::Screen, Some(0.25)),
+        ]
+    );
+    // Sulfur gets more contrast after its black point: a Curves step at
+    // the amount a new one has. The two lines beneath get none.
+    assert_eq!(
+        own_steps(&document, "sii"),
+        [
+            (step_operations::BLACK_POINT.to_string(), 0.25),
+            (step_operations::CURVES.to_string(), 0.5),
+        ]
+    );
+    assert!(own_steps(&document, "oiii").is_empty());
+    assert!(own_steps(&document, "ha").is_empty());
+    // No layer is green: every layer's green is at or under the larger of
+    // its red and blue.
+    for layer in document.layers() {
+        if let Some([red, green, blue]) = layer.color {
+            assert!(
+                green <= red.max(blue) + 1e-6,
+                "{}: {:?}",
+                layer.name,
+                layer.color
+            );
+        }
+    }
+    // The base keeps its full colors: a screened layer is left out of the
+    // balance of the layers that add.
+    let ha = document
+        .layers()
+        .iter()
+        .find(|layer| layer.slot.as_deref() == Some("ha"))
+        .unwrap();
+    assert_eq!(ha.color, Some([1.0, 0.0, 0.0]));
+}
+
+fn set_amount(step: &mut StepRecord, amount: f64) {
+    let StepKind::Operation { settings, .. } = &mut step.kind else {
+        panic!("the step is an operation");
+    };
+    settings[AMOUNT] = serde_json::json!(amount);
+}
+
+#[test]
+fn a_palette_s_black_point_goes_with_the_palette_and_a_person_s_stays() {
+    let channels = ["ha", "oiii", "sii"];
+    let mut document = document(&channels);
+    assert!(document.use_recipe(recipe("Narrowband with sulfur in gold"), &names(&channels)));
+    let part = document.parts()[0].id;
+    let palette = |name: &str| {
+        PALETTES
+            .iter()
+            .find(|palette| palette.name == name)
+            .unwrap()
+    };
+    // A person moves the black point; the same palette again keeps it.
+    let sii = document
+        .layers()
+        .iter()
+        .find(|layer| layer.slot.as_deref() == Some("sii"))
+        .unwrap()
+        .id;
+    set_amount(&mut document.layer_mut(sii).unwrap().steps[0], 0.4);
+    document.apply_palette_in(Some(part), palette(GOLD_PALETTE), &Default::default());
+    assert_eq!(nebula_layers(&document)[2].2, Some(0.4));
+    // The contrast the palette gave sulfur is kept beside it, once.
+    assert_eq!(
+        own_steps(&document, "sii"),
+        [
+            (step_operations::BLACK_POINT.to_string(), 0.4),
+            (step_operations::CURVES.to_string(), 0.5),
+        ]
+    );
+    // Another palette takes the black point and the contrast with the
+    // palette that gave them.
+    document.apply_palette_in(Some(part), palette("SHO"), &Default::default());
+    assert!(nebula_layers(&document)
+        .iter()
+        .all(|(_, blend, black)| *blend == BlendMode::Add && black.is_none()));
+    for slot in ["ha", "oiii", "sii"] {
+        assert!(own_steps(&document, slot).is_empty(), "{slot}");
+    }
+    // A black point a person adds to a layer of a palette that gives none
+    // stays through a change of palette.
+    let ha = document
+        .layers()
+        .iter()
+        .find(|layer| layer.slot.as_deref() == Some("ha"))
+        .unwrap()
+        .id;
+    let mut step = StepRecord::new(StepKind::Operation {
+        operation: step_operations::BLACK_POINT.to_string(),
+        accepts: crate::image_steps::Accepts::Display,
+        settings: starting_settings(step_operations::BLACK_POINT),
+    });
+    set_amount(&mut step, 0.3);
+    document.insert_layer_step(ha, step).unwrap();
+    document.apply_palette_in(Some(part), palette("HSO"), &Default::default());
+    let kept: Vec<_> = nebula_layers(&document)
+        .into_iter()
+        .filter(|(_, _, black)| black.is_some())
+        .collect();
+    assert_eq!(kept, [("ha".to_string(), BlendMode::Add, Some(0.3))]);
+    // The other gold palette puts hydrogen on top, with its own black
+    // point beside none: the person's is the layer's one.
+    document.apply_palette_in(Some(part), palette("SOO, Ha in gold"), &Default::default());
+    assert_eq!(
+        nebula_layers(&document),
+        [
+            ("oiii".to_string(), BlendMode::Add, None),
+            ("sii".to_string(), BlendMode::Add, None),
+            ("ha".to_string(), BlendMode::Screen, Some(0.3)),
+        ]
+    );
+    // Hydrogen had no Curves step, so the palette gives it one.
+    assert_eq!(
+        own_steps(&document, "ha"),
+        [
+            (step_operations::BLACK_POINT.to_string(), 0.3),
+            (step_operations::CURVES.to_string(), 0.5),
+        ]
+    );
+}
+
+/// The gold recipes link hydrogen and oxygen, the two lines under the
+/// sulfur added as light, and change no kind of stretch: the stretches a
+/// picture starts with stay, and sulfur keeps a stretch of its own.
+#[test]
+fn the_gold_recipes_link_hydrogen_and_oxygen_and_keep_the_starting_stretches() {
+    let channels = ["ha", "oiii", "sii", "red", "green", "blue"];
+    for name in [
+        "Narrowband with sulfur in gold",
+        "Narrowband with sulfur in gold and RGB stars",
+    ] {
+        let mut document = document(&channels);
+        document.use_starting_stretch();
+        let before = stretches(&document);
+        assert!(document.stretch_links().is_empty());
+        let gold = recipe(name);
+        // The question before the recipe is used says what it links.
+        assert!(gold
+            .step_changes()
+            .is_some_and(|words| words.contains("links")));
+        assert!(document.use_recipe(gold, &names(&channels)), "{name}");
+        assert_eq!(document.stretch_links(), [names(&["ha", "oiii"])], "{name}");
+        assert_eq!(stretches(&document), before, "{name}");
+        // Chosen again, the recipe changes nothing more.
+        let once = document.clone();
+        assert!(document.use_recipe(gold, &names(&channels)), "{name}");
+        assert_eq!(document.stretch_links(), once.stretch_links(), "{name}");
+        assert_eq!(stretches(&document), before, "{name}");
+    }
+}
+
+/// Hydrogen as luminance: a part over the nebula that blends as luminance
+/// at less than full opacity and shows hydrogen in white.
+#[test]
+fn hydrogen_as_luminance_sets_most_of_the_lightness_of_the_nebula() {
+    let channels = ["ha", "oiii", "sii"];
+    let mut document = document(&channels);
+    let recipe = recipe("Narrowband with hydrogen as luminance");
+    assert!(document.use_recipe(recipe, &names(&channels)));
+    let parts = document.parts();
+    assert_eq!(
+        parts
+            .iter()
+            .map(|part| part.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Nebula", "Luminance from Ha"]
+    );
+    let luminance = parts[1];
+    assert_eq!(luminance.blend, BlendMode::Luminance);
+    assert_eq!(luminance.opacity, 0.7);
+    let shown: Vec<_> = document.group_members(luminance.id).collect();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(
+        shown[0].source,
+        LayerSource::Band {
+            band: "ha".to_string()
+        }
+    );
+    // White: the layer gives lightness and no color.
+    assert_eq!(shown[0].color, Some([1.0, 1.0, 1.0]));
+    // The part needs hydrogen.
+    assert!(!PartKind::LineLuminance.fits(&names(&["oiii", "sii"])));
+}
+
+/// A narrowband core in a color picture: the Nebula part is between the
+/// Color part and the RGB stars, behind a mask made from red, green and
+/// blue. The mask goes when another recipe replaces the parts.
+#[test]
+fn a_narrowband_core_shows_only_where_the_color_picture_is_near_white() {
+    let channels = ["ha", "oiii", "red", "green", "blue"];
+    let mut document = document(&channels);
+    let core = recipe("RGB with a narrowband core");
+    assert!(core
+        .step_changes()
+        .is_some_and(|words| words.contains("Bright core")));
+    assert!(document.use_recipe(core, &names(&channels)));
+    let parts = document.parts();
+    assert_eq!(
+        parts
+            .iter()
+            .map(|part| part.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Color", "Nebula", "RGB stars"]
+    );
+    let nebula = parts[1];
+    assert_eq!(
+        document
+            .palette_in(Some(nebula.id))
+            .map(|used| used.name.as_str()),
+        Some("HOO, red and teal")
+    );
+    let Some(MaskRecord::Shared { mask, inverted }) = nebula.mask else {
+        panic!("{:?}", nebula.mask);
+    };
+    assert!(!inverted);
+    let mask = document.mask(mask).unwrap().clone();
+    assert_eq!(mask.name, "Bright core");
+    assert_eq!(mask.inputs, names(&["red", "green", "blue"]));
+    assert_eq!(mask.shape, MaskShape::Value);
+    // Near white in all three is nearly all of the mask; mid gray is
+    // little of it.
+    assert!(mask.shape.apply(0.9 * 0.9 * 0.9) > 0.7);
+    assert!(mask.shape.apply(0.5 * 0.5 * 0.5) < 0.15);
+    // Only the Nebula part is masked.
+    assert!(parts[0].mask.is_none() && parts[2].mask.is_none());
+    // Another palette for the Nebula part keeps the mask.
+    let sho = PALETTES
+        .iter()
+        .find(|palette| palette.name == "HOO")
+        .unwrap();
+    document.apply_palette_in(Some(nebula.id), sho, &Default::default());
+    assert_eq!(document.masks().len(), 1);
+    assert!(document
+        .layers()
+        .iter()
+        .find(|layer| layer.name == "Nebula")
+        .unwrap()
+        .mask
+        .is_some());
+    // Chosen again, the recipe leaves one mask; another recipe leaves none.
+    assert!(document.use_recipe(core, &names(&channels)));
+    assert_eq!(document.masks().len(), 1);
+    assert!(document.use_recipe(recipe("RGB"), &names(&channels)));
+    assert!(document.masks().is_empty());
+}
+
+/// The bands the document's Star stretch steps are for.
+fn star_stretch_bands(document: &Document) -> Vec<String> {
+    document
+        .stage(StageKind::Stretch)
+        .steps
+        .iter()
+        .filter(|step| step.kind.name() == flow_operations::STAR_STRETCH)
+        .filter_map(|step| step.band.clone())
+        .collect()
+}
+
+/// Stars colored from the lines: the stars of hydrogen and oxygen through
+/// the palette that takes green from both, screened over the nebula, with
+/// one Star stretch for the two.
+#[test]
+fn stars_colored_from_the_lines_show_hydrogen_and_oxygen_s_stars_with_green_from_both() {
+    let channels = ["ha", "oiii", "sii"];
+    let mut document = document(&channels);
+    let lines = recipe("Narrowband with stars colored from Ha and OIII");
+    assert!(document.use_recipe(lines, &names(&channels)));
+    let parts = document.parts();
+    let stars = parts.last().unwrap();
+    assert_eq!(stars.name, "Stars from Ha and OIII");
+    assert_eq!(stars.blend, BlendMode::Screen);
+    let colors: Vec<(String, [f32; 3])> = document
+        .group_members(stars.id)
+        .filter_map(|layer| match &layer.source {
+            LayerSource::Band { band } => Some((band.clone(), layer.color.unwrap())),
+            _ => None,
+        })
+        .collect();
+    let color_of = |input: &str| {
+        colors
+            .iter()
+            .find(|(band, _)| band == input)
+            .unwrap_or_else(|| panic!("{input} in {colors:?}"))
+            .1
+    };
+    assert_eq!(colors.len(), 2);
+    let (ha, oiii) = (color_of("ha@stars"), color_of("oiii@stars"));
+    // Red is hydrogen alone and blue oxygen alone; green is 0.3 of
+    // hydrogen and 0.7 of oxygen, so a star equal in both is white.
+    for (at, expected) in [1.0, 0.3, 0.0].into_iter().enumerate() {
+        assert!((ha[at] - expected).abs() < 1e-5, "{ha:?}");
+    }
+    for (at, expected) in [0.0, 0.7, 1.0].into_iter().enumerate() {
+        assert!((oiii[at] - expected).abs() < 1e-5, "{oiii:?}");
+    }
+    for at in 0..3 {
+        assert!((ha[at] + oiii[at] - 1.0).abs() < 1e-5);
+    }
+    // One Star stretch, for the group the two lines' stars are in.
+    let bands = star_stretch_bands(&document);
+    assert_eq!(bands.len(), 1, "{bands:?}");
+    assert!(bands[0].ends_with("@stars"), "{bands:?}");
+    // Another recipe takes the Star stretch with the part it belonged to.
+    assert!(document.use_recipe(recipe("Narrowband"), &names(&channels)));
+    assert!(star_stretch_bands(&document).is_empty());
+}
+
+/// A recipe with RGB stars keeps the Star stretch of red, green and blue,
+/// and takes away the one a part of the lines' stars had.
+#[test]
+fn a_star_stretch_goes_when_its_part_is_not_in_the_new_recipe() {
+    let channels = ["ha", "oiii", "sii", "red", "green", "blue"];
+    let mut document = document(&channels);
+    let lines = recipe("Narrowband with stars colored from Ha and OIII");
+    assert!(document.use_recipe(lines, &names(&channels)));
+    let of_lines = star_stretch_bands(&document);
+    assert_eq!(of_lines.len(), 1);
+    assert!(document.use_recipe(recipe("Narrowband with RGB stars"), &names(&channels)));
+    let of_color = star_stretch_bands(&document);
+    assert_eq!(of_color.len(), 1);
+    assert_ne!(of_color, of_lines);
+    // And back: the color stars' stretch goes, the lines' returns.
+    assert!(document.use_recipe(lines, &names(&channels)));
+    assert_eq!(star_stretch_bands(&document), of_lines);
+}
+
+/// The amount of each Star stretch step of the document.
+fn star_stretch_amounts(document: &Document) -> Vec<f64> {
+    document
+        .stage(StageKind::Stretch)
+        .steps
+        .iter()
+        .filter(|step| step.kind.name() == flow_operations::STAR_STRETCH)
+        .filter_map(|step| match &step.kind {
+            StepKind::Operation { settings, .. } => settings[AMOUNT].as_f64(),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Stars in color over a Nebula part start with a lower Star stretch than
+/// the stars of a color picture, and a Star stretch a person set keeps its
+/// amount when the recipe is chosen again.
+#[test]
+fn stars_over_a_nebula_start_with_a_lower_star_stretch() {
+    let channels = ["ha", "oiii", "sii", "red", "green", "blue"];
+    for name in [
+        "Narrowband with RGB stars",
+        "Narrowband with sulfur in gold and RGB stars",
+        "Narrowband with stars colored from Ha and OIII",
+    ] {
+        let mut document = document(&channels);
+        assert!(
+            document.use_recipe(recipe(name), &names(&channels)),
+            "{name}"
+        );
+        assert_eq!(
+            star_stretch_amounts(&document),
+            [super::recipe::STAR_STRETCH_OVER_NEBULA],
+            "{name}"
+        );
+    }
+    let mut document = document(&channels);
+    assert!(document.use_recipe(recipe("RGB with RGB stars"), &names(&channels)));
+    assert_eq!(star_stretch_amounts(&document), [5.0]);
+    // The step is kept from one recipe with RGB stars to the next, with
+    // the amount it has.
+    let with_stars = recipe("Narrowband with RGB stars");
+    assert!(document.use_recipe(with_stars, &names(&channels)));
+    assert_eq!(star_stretch_amounts(&document), [5.0]);
+}
+
+/// The Linear fit steps of the document, as the band each is for.
+fn linear_fits(document: &Document) -> Vec<String> {
+    document
+        .stage(StageKind::Linear)
+        .steps
+        .iter()
+        .filter(|step| step.kind.name() == flow_operations::LINEAR_FIT)
+        .filter_map(|step| step.band.clone())
+        .collect()
+}
+
+/// The Aqua hue of each Color mixer step of a part.
+fn aqua_hues(document: &Document, part: Uuid) -> Vec<f64> {
+    document
+        .layers()
+        .iter()
+        .find(|layer| layer.id == part)
+        .unwrap()
+        .steps
+        .iter()
+        .filter_map(|step| match &step.kind {
+            StepKind::Operation {
+                operation,
+                settings,
+                ..
+            } if operation == step_operations::COLOR_MIXER => settings["aqua_hue"].as_f64(),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A gold recipe fits the lines to hydrogen before it links the two
+/// stretches, and turns oxygen's teal toward blue on the Nebula part. Each
+/// is added once, and the fit stays when another recipe is chosen.
+#[test]
+fn a_gold_recipe_fits_the_lines_and_turns_oxygen_toward_blue() {
+    let channels = ["ha", "oiii", "sii", "red", "green", "blue"];
+    let mut document = document(&channels);
+    document.use_starting_stretch();
+    assert!(linear_fits(&document).is_empty());
+    let gold = recipe("Narrowband with sulfur in gold");
+    let words = gold.step_changes().unwrap();
+    assert!(words.contains("Linear fit") && words.contains("Color mixer"));
+    assert!(document.use_recipe(gold, &names(&channels)));
+    assert_eq!(linear_fits(&document), ["lines"]);
+    // It names hydrogen as the input the others are fitted to.
+    let fit = document
+        .stage(StageKind::Linear)
+        .steps
+        .iter()
+        .find(|step| step.kind.name() == flow_operations::LINEAR_FIT)
+        .unwrap();
+    let StepKind::Operation { settings, .. } = &fit.kind else {
+        panic!("the fit is an operation");
+    };
+    assert_eq!(settings[FIT_REFERENCE_KEY], "ha");
+    assert_eq!(document.control_context(fit.id).stack_group, Some("lines"));
+    // The fit is a step of each line, before its stretch.
+    for line in ["ha", "oiii", "sii"] {
+        let steps: Vec<String> = input_steps(&document, line)
+            .iter()
+            .filter_map(|step| document.step(step.id))
+            .map(|(_, step)| step.kind.name().to_string())
+            .collect();
+        let fit = steps
+            .iter()
+            .position(|name| name == flow_operations::LINEAR_FIT);
+        let stretch = steps
+            .iter()
+            .position(|name| name == flow_operations::STRETCH);
+        assert!(fit.is_some() && fit < stretch, "{line}: {steps:?}");
+    }
+    let nebula = document.parts()[0].id;
+    assert_eq!(
+        aqua_hues(&document, nebula),
+        [super::recipe::OXYGEN_TOWARD_BLUE]
+    );
+    // Every other range of the mixer is as a new step has it.
+    let mixer = document.parts()[0]
+        .steps
+        .iter()
+        .find(|step| step.kind.name() == step_operations::COLOR_MIXER)
+        .unwrap();
+    let StepKind::Operation { settings, .. } = &mixer.kind else {
+        panic!("the mixer is an operation");
+    };
+    let mut plain = starting_settings(step_operations::COLOR_MIXER);
+    plain["aqua_hue"] = serde_json::json!(super::recipe::OXYGEN_TOWARD_BLUE);
+    assert_eq!(*settings, plain);
+    // Chosen again, with or without stars: one fit and one mixer.
+    let with_stars = recipe("Narrowband with sulfur in gold and RGB stars");
+    assert!(document.use_recipe(with_stars, &names(&channels)));
+    assert_eq!(linear_fits(&document), ["lines"]);
+    let nebula = document
+        .parts()
+        .iter()
+        .find(|part| part.name == "Nebula")
+        .unwrap()
+        .id;
+    assert_eq!(
+        aqua_hues(&document, nebula),
+        [super::recipe::OXYGEN_TOWARD_BLUE]
+    );
+    // Another recipe keeps the fit: it is a step of the inputs, and the
+    // person's to remove.
+    assert!(document.use_recipe(recipe("Narrowband"), &names(&channels)));
+    assert_eq!(linear_fits(&document), ["lines"]);
+}
+
+/// The gold palette is colors alone: chosen for a part, it adds no fit and
+/// no Color mixer step.
+#[test]
+fn the_gold_palette_alone_adds_no_fit_and_no_color_mixer() {
+    let channels = ["ha", "oiii", "sii"];
+    let mut document = document(&channels);
+    assert!(document.use_recipe(recipe("Narrowband"), &names(&channels)));
+    let part = document.parts()[0].id;
+    let palette = PALETTES
+        .iter()
+        .find(|palette| palette.name == GOLD_PALETTE)
+        .unwrap();
+    document.apply_palette_in(Some(part), palette, &Default::default());
+    assert!(linear_fits(&document).is_empty());
+    assert!(aqua_hues(&document, part).is_empty());
+}
+
+/// The Multiscale HDR steps of a part, as where each starts and its amount.
+fn center_compression(document: &Document, part: Uuid) -> Vec<(f64, f64)> {
+    document
+        .layers()
+        .iter()
+        .find(|layer| layer.id == part)
+        .unwrap()
+        .steps
+        .iter()
+        .filter_map(|step| match &step.kind {
+            StepKind::Operation {
+                operation,
+                settings,
+                ..
+            } if operation == step_operations::MULTISCALE_HDR => Some((
+                settings["starts_at"].as_f64().unwrap(),
+                settings[AMOUNT].as_f64().unwrap(),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A gold recipe gives its Nebula part one Multiscale HDR step, which
+/// starts lower than a new step does: sulfur screened on top brightens the
+/// center. The palette alone gives none.
+#[test]
+fn a_gold_recipe_compresses_the_center_of_its_nebula_part() {
+    let channels = ["ha", "oiii", "sii", "red", "green", "blue"];
+    for name in [
+        "Narrowband with sulfur in gold",
+        "Narrowband with sulfur in gold and RGB stars",
+    ] {
+        let mut document = document(&channels);
+        let gold = recipe(name);
+        assert!(gold
+            .step_changes()
+            .is_some_and(|words| words.contains("Multiscale HDR")));
+        assert!(document.use_recipe(gold, &names(&channels)), "{name}");
+        let nebula = |document: &Document| {
+            document
+                .parts()
+                .iter()
+                .find(|part| part.name == "Nebula")
+                .unwrap()
+                .id
+        };
+        assert_eq!(
+            center_compression(&document, nebula(&document)),
+            [(0.5, 0.5)],
+            "{name}"
+        );
+        // Only the Nebula part gets the step.
+        for part in document.parts() {
+            if part.id != nebula(&document) {
+                assert!(center_compression(&document, part.id).is_empty(), "{name}");
+            }
+        }
+    }
+    // A palette is colors alone: it adds no step to the part.
+    let mut document = document(&["ha", "oiii", "sii"]);
+    assert!(document.use_recipe(recipe("Narrowband"), &names(&["ha", "oiii", "sii"])));
+    let part = document.parts()[0].id;
+    let gold = PALETTES
+        .iter()
+        .find(|palette| palette.name == GOLD_PALETTE)
+        .unwrap();
+    document.apply_palette_in(Some(part), gold, &Default::default());
+    assert!(center_compression(&document, part).is_empty());
+}
+
+/// The link a gold recipe made goes when another recipe replaces it, so
+/// the next palette starts from lines stretched apart. A link a person
+/// widened stays.
+#[test]
+fn the_link_a_gold_recipe_made_ends_with_the_recipe() {
+    let channels = ["ha", "oiii", "sii", "red", "green", "blue"];
+    let gold = recipe("Narrowband with sulfur in gold");
+    let mut document = document(&channels);
+    document.use_starting_stretch();
+    let before = stretches(&document);
+    assert!(document.use_recipe(gold, &names(&channels)));
+    // The other gold recipe keeps the link.
+    let with_stars = recipe("Narrowband with sulfur in gold and RGB stars");
+    assert!(document.use_recipe(with_stars, &names(&channels)));
+    assert_eq!(document.stretch_links(), [names(&["ha", "oiii"])]);
+    // Any other recipe ends it, and each line keeps its kind of stretch.
+    assert!(document.use_recipe(recipe("Narrowband"), &names(&channels)));
+    assert!(document.stretch_links().is_empty());
+    assert_eq!(stretches(&document), before);
+
+    // A link a person widened is not the recipe's.
+    assert!(document.use_recipe(gold, &names(&channels)));
+    assert!(document.link_stretches(&names(&["ha", "oiii", "sii"])));
+    assert!(document.use_recipe(recipe("Narrowband"), &names(&channels)));
+    assert_eq!(document.stretch_links(), [names(&["ha", "oiii", "sii"])]);
+
+    // A link a person made under a recipe that links nothing stays too.
+    assert!(document.unlink_stretch("sii"));
+    assert_eq!(document.stretch_links(), [names(&["ha", "oiii"])]);
+    assert!(document.use_recipe(recipe("Narrowband with RGB stars"), &names(&channels)));
+    assert_eq!(document.stretch_links(), [names(&["ha", "oiii"])]);
+}
+
+/// A person who linked all three lines keeps that link when the recipe is
+/// chosen: hydrogen and oxygen are linked with each other already.
+#[test]
+fn a_gold_recipe_keeps_a_wider_link_a_person_made() {
+    let channels = ["ha", "oiii", "sii"];
+    let mut document = document(&channels);
+    document.use_starting_stretch();
+    assert!(document.link_stretches(&names(&channels)));
+    let gold = recipe("Narrowband with sulfur in gold");
+    assert!(document.use_recipe(gold, &names(&channels)));
+    assert_eq!(document.stretch_links(), [names(&channels)]);
+}
+
+/// The recipe with a super luminance adds the sum of luminance, red, green
+/// and blue as an input and shows it as the picture's luminance, at full
+/// opacity as a luminance stack is. Choosing LRGB afterwards takes the sum
+/// away. A picture with no luminance stack is offered the sum of its
+/// colors instead.
+#[test]
+fn a_super_luminance_adds_the_input_it_shows() {
+    use crate::studio::{flow_operations as op, StageKind};
+    let inputs = names(&["luminance", "red", "green", "blue"]);
+    let mut document = document(&["luminance", "red", "green", "blue"]);
+    let offered: Vec<&str> = recipes_for(&inputs)
+        .iter()
+        .map(|recipe| recipe.name)
+        .collect();
+    assert!(
+        offered.contains(&"LRGB with a super luminance"),
+        "{offered:?}"
+    );
+    assert!(
+        !offered.contains(&"RGB with a synthetic luminance"),
+        "{offered:?}"
+    );
+    let recipe = recipes_for(&inputs)
+        .into_iter()
+        .find(|recipe| recipe.name == "LRGB with a super luminance")
+        .unwrap();
+    assert!(recipe.step_changes().unwrap().contains("Super luminance"));
+    assert!(document.use_recipe(recipe, &inputs));
+    let sum = "luminance@sum".to_string();
+    assert!(document.channels().contains(&sum));
+    let steps = |document: &Document, stage: StageKind| -> Vec<String> {
+        document
+            .stage(stage)
+            .steps
+            .iter()
+            .filter(|step| step.band.as_deref() == Some("luminance@sum"))
+            .map(|step| step.kind.name().to_string())
+            .collect()
+    };
+    assert_eq!(steps(&document, StageKind::Linear), [op::LINE_SUM]);
+    assert_eq!(steps(&document, StageKind::Stretch), [op::STRETCH]);
+    let shown = parts(&document);
+    assert_eq!(shown.last().unwrap().0, "Super luminance");
+    assert_eq!(shown.last().unwrap().1, std::slice::from_ref(&sum));
+    let part = *document.parts().last().unwrap();
+    assert_eq!(part.blend, BlendMode::Luminance);
+    assert_eq!(part.opacity, 1.0);
+    // The luminance stack is still an input, though no layer shows it.
+    assert!(document.channels().contains(&"luminance".to_string()));
+
+    // Chosen again, nothing is added twice.
+    assert!(document.use_recipe(recipe, &inputs));
+    assert_eq!(steps(&document, StageKind::Linear).len(), 1);
+    // LRGB shows the luminance stack, so the sum goes with its steps.
+    let lrgb = recipes_for(&inputs)
+        .into_iter()
+        .find(|recipe| recipe.name == "LRGB")
+        .unwrap();
+    assert!(document.use_recipe(lrgb, &inputs));
+    assert!(!document.channels().contains(&sum));
+    assert!(steps(&document, StageKind::Linear).is_empty());
+
+    // Red, green and blue alone: the sum of the colors, named for red.
+    let colors = names(&["red", "green", "blue"]);
+    assert!(!PartKind::SuperLuminance.fits(&colors));
+    assert!(PartKind::ColorSumLuminance.fits(&colors));
+    assert!(!PartKind::ColorSumLuminance.fits(&inputs));
+    let mut document = self::document(&["red", "green", "blue"]);
+    let recipe = recipes_for(&colors)
+        .into_iter()
+        .find(|recipe| recipe.name == "RGB with a synthetic luminance")
+        .unwrap();
+    assert!(document.use_recipe(recipe, &colors));
+    assert!(document.channels().contains(&"red@sum".to_string()));
+    let shown = parts(&document);
+    assert_eq!(shown.last().unwrap().0, "Synthetic luminance from RGB");
+    assert_eq!(shown.last().unwrap().1, ["red@sum".to_string()]);
+}
+
+/// The recipe with a synthetic luminance adds the input it shows: a
+/// Weighted sum step that makes it, a Stretch step of its own, and a part
+/// that sets the lightness of the Nebula part at the opacity hydrogen as
+/// luminance has. Chosen twice it changes nothing more, a weight a person
+/// set stays, and a recipe that does not show the sum takes it away.
+#[test]
+fn a_luminance_from_the_lines_adds_the_input_it_shows() {
+    use crate::studio::{flow_operations as op, line_sum_input, StageKind, StepKind};
+    let inputs = names(&["ha", "oiii", "sii"]);
+    let mut document = document(&["ha", "oiii", "sii"]);
+    let recipe = recipes_for(&inputs)
+        .into_iter()
+        .find(|recipe| recipe.name == "Narrowband with a synthetic luminance")
+        .unwrap();
+    assert!(recipe
+        .step_changes()
+        .unwrap()
+        .contains("Synthetic luminance"));
+    assert!(document.use_recipe(recipe, &inputs));
+    let sum = line_sum_input(1);
+    assert_eq!(sum, "ha@sum");
+    assert!(document.channels().contains(&sum));
+    assert_eq!(document.input_label(&sum), "Synthetic luminance");
+    let of_sum = |document: &Document, stage: StageKind| -> Vec<(uuid::Uuid, String)> {
+        document
+            .stage(stage)
+            .steps
+            .iter()
+            .filter(|step| step.band.as_deref() == Some("ha@sum"))
+            .map(|step| (step.id, step.kind.name().to_string()))
+            .collect()
+    };
+    let made = of_sum(&document, StageKind::Linear);
+    assert_eq!(made.len(), 1);
+    assert_eq!(made[0].1, op::LINE_SUM);
+    let stretches = of_sum(&document, StageKind::Stretch);
+    assert_eq!(stretches.len(), 1);
+    let (_, stretch) = document.step(stretches[0].0).unwrap();
+    let StepKind::Operation { settings, .. } = &stretch.kind else {
+        panic!("a stretch is an operation");
+    };
+    // The stretch every input starts with, so the skies match.
+    assert_eq!(*settings, crate::studio::starting_settings(op::STRETCH));
+    // Only the sum's own steps are listed under it: a Linear step for
+    // every input does not run on a sum.
+    let listed: Vec<&str> = crate::studio::input_steps(&document, &sum)
+        .iter()
+        .filter_map(|listed| document.step(listed.id))
+        .map(|(_, step)| step.kind.name())
+        .collect();
+    assert_eq!(listed, [op::LINE_SUM, op::STRETCH]);
+    // The part is on top, sets lightness, and shows the sum in white.
+    let parts = parts(&document);
+    assert_eq!(parts.last().unwrap().0, "Synthetic luminance");
+    assert_eq!(parts.last().unwrap().1, std::slice::from_ref(&sum));
+    let part = *document.parts().last().unwrap();
+    assert_eq!(part.blend, BlendMode::Luminance);
+    assert_eq!(part.opacity, super::recipe::LINE_LUMINANCE_OPACITY);
+    // The sum reads each line's last state, so a line's program records
+    // what the store bakes from it, and the sum has a program of its own.
+    assert!(super::flow::bakes_last_state(&document, "oiii"));
+    assert_eq!(crate::studio::input_program(&document, &sum).len(), 1);
+    assert!(crate::studio::input_program(&document, "ha")
+        .iter()
+        .all(|entry| entry["operation"] != op::LINE_SUM));
+
+    // A weight a person set stays when the recipe is chosen again.
+    let manual = serde_json::json!({ "weights": "manual", "ha": 0.6, "oiii": 0.4, "sii": 0.0 });
+    document.set_step_settings(made[0].0, manual.clone());
+    let inputs = document.channels();
+    assert!(document.use_recipe(recipe, &inputs));
+    assert_eq!(of_sum(&document, StageKind::Linear), made);
+    assert_eq!(of_sum(&document, StageKind::Stretch), stretches);
+    let (_, step) = document.step(made[0].0).unwrap();
+    assert!(matches!(&step.kind, StepKind::Operation { settings, .. } if *settings == manual));
+
+    // A recipe that does not show the sum takes the input away.
+    let plain = recipes_for(&inputs)
+        .into_iter()
+        .find(|recipe| recipe.name == "Narrowband")
+        .unwrap();
+    assert!(document.use_recipe(plain, &inputs));
+    assert!(!document.channels().contains(&sum));
+    assert!(of_sum(&document, StageKind::Linear).is_empty());
+    assert!(of_sum(&document, StageKind::Stretch).is_empty());
 }

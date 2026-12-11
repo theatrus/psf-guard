@@ -168,6 +168,17 @@ pub(super) struct Tools {
     /// Each input's tools as they were when the store was prepared, to say
     /// when the document has moved on.
     prepared: Option<serde_json::Value>,
+    /// How the store's sums of lines were made, by the sum's name, as the
+    /// run that prepared the store reported it: each line's weight and
+    /// what was measured of it.
+    line_sums: std::collections::BTreeMap<String, String>,
+    /// The share of each stack that is empty edge, by input, as the store
+    /// the canvas draws was prepared: the stacks that have any. `None`
+    /// when the store was prepared before empty edges were looked for,
+    /// and while there is no store.
+    empty_edges: Option<std::collections::BTreeMap<String, f64>>,
+    /// How the store's stacks had their saturated parts filled, by input.
+    short_exposures: std::collections::BTreeMap<String, String>,
     /// Whether Run tools was asked for while a run was under way: one more
     /// run starts with the document as it is then, once the store the run
     /// prepared is open.
@@ -219,6 +230,9 @@ impl Tools {
             status: String::new(),
             saved: String::new(),
             prepared: None,
+            line_sums: Default::default(),
+            empty_edges: None,
+            short_exposures: Default::default(),
             queued: false,
             late_after: false,
             derive_failed: Vec::new(),
@@ -403,11 +417,12 @@ impl Studio {
         // steps, and is not read; the store's own record of the steps it
         // was prepared with is, with continuum subtraction as it is now.
         let recorded = |record: serde_json::Value| (record["format"] == 2).then_some(record);
-        let in_camera_colors = ran.is_none()
+        let just_ran = ran.is_some();
+        let in_camera_colors = !just_ran
             && store
                 .as_deref()
                 .is_some_and(|store| self.in_camera_colors(store));
-        let mut prepared = ran
+        let prepared = ran
             .or_else(|| {
                 store
                     .as_deref()
@@ -423,6 +438,18 @@ impl Studio {
                 Some(serde_json::Value::Object(program))
             })
             .unwrap_or(now);
+        // A store prepared before empty edges were left out read a
+        // stack's zero-filled edges as dark sky. Its stacks are marked as
+        // changed, so the picture is prepared again; the tools' results
+        // are kept where the stack has no such edge.
+        let mut prepared = match store.as_deref() {
+            Some(store)
+                if !just_ran && psf_studio_core::prepare::zero_edges_were_read_as_sky(store) =>
+            {
+                marked_as_read_with_edges(prepared, &self.document.channels())
+            }
+            _ => prepared,
+        };
         if in_camera_colors {
             // No document asks for this, so Run tools lists red, green and
             // blue until the store is prepared again.
@@ -432,6 +459,42 @@ impl Studio {
             prepared_record::write(store, &prepared);
         }
         self.tools.prepared = Some(prepared);
+        self.tools.line_sums = store
+            .as_deref()
+            .map(psf_studio_core::prepare::read_line_sums)
+            .unwrap_or_default();
+        self.tools.empty_edges = store
+            .as_deref()
+            .and_then(psf_studio_core::prepare::read_empty_edges);
+        self.tools.short_exposures = store
+            .as_deref()
+            .map(psf_studio_core::prepare::read_short_exposures)
+            .unwrap_or_default();
+    }
+
+    /// How the saturated parts of the stack of the input `channel` were
+    /// filled when the store was prepared, or why they were not. `None`
+    /// when no stack was chosen for it then.
+    pub(super) fn short_exposures_as_made(&self, channel: &str) -> Option<&str> {
+        self.tools.short_exposures.get(channel).map(String::as_str)
+    }
+
+    /// The share of the stack of the input `channel` that is empty edge,
+    /// from 0 to 1, as the store was prepared: `Some(None)` for a stack
+    /// with none, and `None` when the store was prepared before empty
+    /// edges were looked for or there is no store.
+    pub(super) fn empty_edges_found(&self, channel: &str) -> Option<Option<f64>> {
+        self.tools
+            .empty_edges
+            .as_ref()
+            .map(|found| found.get(channel).copied())
+    }
+
+    /// How the sum of lines `sum` was made when the store was prepared:
+    /// each line's weight and its measured signal over noise. `None` when
+    /// the store has no such sum yet.
+    pub(super) fn line_sum_as_made(&self, sum: &str) -> Option<&str> {
+        self.tools.line_sums.get(sum).map(String::as_str)
     }
 
     /// Whether the store holds red, green and blue in the camera's colors,
@@ -540,15 +603,17 @@ impl Studio {
 
     // ---- separating the stars a picture shows ----------------------------
 
-    /// The inputs the picture's layers show, with a stars layer read as
-    /// the input its stars came from.
+    /// The inputs the picture's layers show, each read as the stacks it
+    /// comes from ([`stacks_shown`]).
     fn shown_inputs(&self) -> Vec<String> {
+        let channels = self.document.channels();
         let mut inputs: Vec<String> = Vec::new();
         for layer in self.document.layers() {
             if let LayerSource::Band { band } = &layer.source {
-                let input = band.stars_of().unwrap_or(band).to_string();
-                if !inputs.contains(&input) {
-                    inputs.push(input);
+                for input in stacks_shown(band, &channels) {
+                    if !inputs.contains(&input) {
+                        inputs.push(input);
+                    }
                 }
             }
         }
@@ -2094,6 +2159,13 @@ impl Studio {
         self.note_opening();
         self.band_info = Arc::new(bands);
         self.base_bands = self.band_info.clone();
+        // A picture that keeps the trimmed crop, on a store prepared
+        // before that crop was recorded: it is measured as the store is
+        // shown. Choosing Trimmed measures it, so this is a store that
+        // was fetched or prepared elsewhere.
+        if self.document.crop == crate::studio_model::CropRecord::Trimmed {
+            self.measure_trimmed_crop_now();
+        }
         // Planes of the store before are of no use now, the tools' results
         // among them: they are read again for this store.
         self.late = super::late_tools::Late::default();
@@ -2894,6 +2966,31 @@ fn plan_derived(state: &DerivedState) -> DerivedPlan {
     plan
 }
 
+/// `prepared`, a record of the steps a store was prepared with, with each
+/// of `channels` that is a stack marked as read with its empty edges as
+/// sky, so it compares as changed with the document
+/// ([`changed_inputs`]).
+fn marked_as_read_with_edges(
+    mut prepared: serde_json::Value,
+    channels: &[String],
+) -> serde_json::Value {
+    let mark = serde_json::json!({
+        "operation": flow_operations::CHANNEL_STACK,
+        "settings": "read before empty edges were left out",
+    });
+    for channel in channels.iter().filter(|channel| channel.is_stack()) {
+        let mut program = match prepared.get(channel) {
+            Some(serde_json::Value::Array(program)) => program.clone(),
+            _ => Vec::new(),
+        };
+        if program.first() != Some(&mark) {
+            program.insert(0, mark.clone());
+        }
+        prepared[channel] = serde_json::Value::Array(program);
+    }
+    prepared
+}
+
 /// The entry of a store's record of its steps that holds what color
 /// calibration was asked to do ([`crate::studio_model::calibration_settings`]).
 const CALIBRATION_KEY: &str = "calibration";
@@ -2919,6 +3016,8 @@ fn changed_inputs(
     };
     let lines = ["sii", "ha", "oiii"];
     let mut changed: Vec<&str> = Vec::new();
+    // The inputs whose own Linear steps changed.
+    let mut own: Vec<&str> = Vec::new();
     for key in now.keys().chain(prepared.keys()) {
         let (now, prepared) = (now.get(key), prepared.get(key));
         if key == "format" || now == prepared || (empty(now) && empty(prepared)) {
@@ -2941,11 +3040,20 @@ fn changed_inputs(
             }
         } else {
             changed.push(key);
+            own.push(key);
         }
     }
+    // A sum is made from each input it adds after that input's steps, so
+    // a change to the steps of one of them changes the sum. Continuum
+    // subtraction and calibration leave what the sum adds as it was.
+    let of_changed_line = |channel: &String| {
+        channel.is_sum()
+            && crate::studio_model::sum_inputs(channel, channels)
+                .is_some_and(|lines| lines.iter().any(|line| own.contains(&line.as_str())))
+    };
     channels
         .iter()
-        .filter(|channel| changed.contains(&channel.as_str()))
+        .filter(|channel| changed.contains(&channel.as_str()) || of_changed_line(channel))
         .cloned()
         .collect()
 }
@@ -2958,6 +3066,7 @@ fn changed_inputs(
 /// A channel a layer already reads gets no other layer. Nor do new stars
 /// when the picture already has a stars layer: its parts, such as RGB
 /// stars, say which stars it shows, and more would add the stars twice. A
+/// sum of lines is shown by the part that added it. A
 /// line with its continuum subtracted is an input to add to a part, with no
 /// layer of its own.
 fn take_in_inputs(document: &mut crate::studio_model::Document, names: &[String]) {
@@ -2975,7 +3084,7 @@ fn take_in_inputs(document: &mut crate::studio_model::Document, names: &[String]
         let source = operation(flow_operations::CHANNEL_STACK, Accepts::Linear).for_band(name);
         let _ = document.insert_step(StageKind::Sources, usize::MAX, source);
         let stars = name.is_stars();
-        if name.is_line() || read.contains(name) || (stars && shows_stars) {
+        if name.is_line() || name.is_sum() || read.contains(name) || (stars && shows_stars) {
             continue;
         }
         let mut layer = LayerRecord::new(
@@ -2986,6 +3095,21 @@ fn take_in_inputs(document: &mut crate::studio_model::Document, names: &[String]
         layer.color = Some([1.0; 3]);
         let _ = document.insert_layer(usize::MAX, layer);
     }
+}
+
+/// The inputs a layer that shows `band` takes its light from, which are
+/// the inputs a tool runs on: a stars layer shows the input its stars came
+/// from, a line with its continuum subtracted shows its line, and a sum
+/// shows each input it adds. Any other input is itself.
+fn stacks_shown(band: &str, channels: &[String]) -> Vec<String> {
+    if let Some(lines) = crate::studio_model::sum_inputs(band, channels) {
+        return lines;
+    }
+    if band.is_sum() {
+        return Vec::new();
+    }
+    let input = band.stars_of().or_else(|| band.line_of()).unwrap_or(band);
+    vec![input.to_string()]
 }
 
 /// Whether an opening picture's stars are separated for it: its layers
@@ -3004,6 +3128,16 @@ mod tests {
     /// while its stars have not been made yet.
     #[test]
     fn a_picture_s_stars_are_separated_as_it_opens_only_the_first_time() {
+        // A layer shows the stacks its input comes from: star removal goes
+        // on those, never on a sum of lines or on a subtracted line.
+        let channels: Vec<String> = ["ha", "oiii", "ha@sum", "ha@line", "red@stars"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(stacks_shown("ha@sum", &channels), ["ha", "oiii"]);
+        assert_eq!(stacks_shown("ha@line", &channels), ["ha"]);
+        assert_eq!(stacks_shown("red@stars", &channels), ["red"]);
+        assert_eq!(stacks_shown("oiii", &channels), ["oiii"]);
+        assert!(stacks_shown("ha@sum", &["ha@sum".to_string()]).is_empty());
         assert!(stars_await_separation(true, false));
         assert!(!stars_await_separation(true, true));
         assert!(!stars_await_separation(false, false));
@@ -3423,6 +3557,27 @@ mod tests {
         assert!(plan_derived(&from_file).start.is_empty());
     }
 
+    /// A store prepared before empty edges were left out is marked so
+    /// each stack compares as changed, once, and nothing else does.
+    #[test]
+    fn a_store_read_with_its_edges_as_sky_asks_for_a_run() {
+        let channels = names(&["ha", "oiii", "ha@stars"]);
+        let step = serde_json::json!({"operation": "Star removal", "settings": {}});
+        let prepared = serde_json::json!({
+            "format": 2, "ha": [step], "oiii": [], "ha@stars": [], "continuum": null,
+        });
+        let marked = marked_as_read_with_edges(prepared.clone(), &channels);
+        assert_eq!(
+            changed_inputs(&marked, &prepared, &channels),
+            names(&["ha", "oiii"])
+        );
+        // The steps the store ran stay after the mark, and marking twice
+        // adds nothing.
+        assert_eq!(marked["ha"][1], step);
+        assert_eq!(marked["ha@stars"], serde_json::json!([]));
+        assert_eq!(marked_as_read_with_edges(marked.clone(), &channels), marked);
+    }
+
     #[test]
     fn changed_steps_name_the_inputs_a_run_would_update() {
         let channels = names(&["ha", "oiii", "sii", "red"]);
@@ -3448,6 +3603,29 @@ mod tests {
         now["continuum"] = serde_json::json!({});
         assert_eq!(
             changed_inputs(&prepared, &now, &channels),
+            names(&["ha", "oiii", "sii"])
+        );
+        // A sum of the lines is made from each line after its steps: a
+        // step on a line counts for the sum, a new weight counts for the
+        // sum alone, and continuum subtraction leaves the sum as it was.
+        let mut with_sum = prepared.clone();
+        with_sum["ha@sum"] = serde_json::json!([{ "operation": "Weighted sum" }]);
+        let mut channels_with_sum = channels.clone();
+        channels_with_sum.push("ha@sum".to_string());
+        assert_eq!(
+            changed_inputs(&prepared, &with_sum, &channels_with_sum),
+            names(&["ha@sum"])
+        );
+        let mut now = with_sum.clone();
+        now["oiii"] = serde_json::json!([{ "category": "denoise", "provider": "nxt" }]);
+        assert_eq!(
+            changed_inputs(&with_sum, &now, &channels_with_sum),
+            names(&["oiii", "ha@sum"])
+        );
+        let mut now = with_sum.clone();
+        now["continuum"] = serde_json::json!({});
+        assert_eq!(
+            changed_inputs(&with_sum, &now, &channels_with_sum),
             names(&["ha", "oiii", "sii"])
         );
     }

@@ -15,15 +15,15 @@ use crate::studio::MathField;
 use crate::studio_model::InputName;
 use crate::studio_model::{
     flow_operations, input_steps, layer_name, level_for_zoom, own_step_for_channel, BlendMode,
-    CropRecord, LayerRecord, LayerSource, MaskRecord, MaskShape, Row, SharedMask, StageKind,
-    StepKind, StepRecord,
+    ColorRange, CropRecord, LayerRecord, LayerSource, MaskRecord, MaskShape, Row, SharedMask,
+    StageKind, StepKind, StepRecord,
 };
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, SharedString};
 use uuid::Uuid;
 
 /// The steps offered on the combined picture: the core crate's list, which
 /// PSF Guard's web page offers too.
-pub(super) const FINISH_STEPS: [(&str, Accepts); 13] = crate::studio_model::PICTURE_STEPS;
+pub(super) const FINISH_STEPS: [(&str, Accepts); 16] = crate::studio_model::PICTURE_STEPS;
 
 /// The label of a layer's or a step's opacity, as the core crate has it.
 fn opacity_label() -> String {
@@ -222,6 +222,7 @@ impl Studio {
                 "Input",
                 self.menu("layer-input", "Input", inputs, cx),
             ))
+            .children(self.second_stretch_block(layer, cx))
             .when(colored, |pane| {
                 pane.child(Self::heading("Color"))
                     .child(self.color_swatch_button(id, layer.color.unwrap_or([1.0; 3]), cx))
@@ -653,6 +654,7 @@ impl Studio {
                 "A clipped group shows only inside the mask of the layer beneath it, and not at all while that layer is hidden.",
             ))
             .children(self.stretch_place_block(layer, cx))
+            .children(self.second_stretch_block(layer, cx))
             .child(Self::row_block(
                 "Group",
                 Some(self.order_block(id, cx)),
@@ -919,7 +921,7 @@ impl Studio {
             MathField::Mask(id),
             "mask-math",
             mask.pixel_math(),
-            Some("This expression sets the mask at each pixel, from 0 to 1, before Reach and Smoothing apply. Enter an input by its name, such as Ha or OIII. ~x means 1 - x, and ^ raises a value to a power. You can use min, max, mean, iif(condition, then, otherwise), rescale(x, low, high) and mtf(midtones, x). To reuse part of an expression, name it on a line of its own, such as m = OIII ^ ~OIII, and then enter the name on a later line. A mask can read up to eight inputs."),
+            Some("This expression sets the mask at each pixel, from 0 to 1, before Reach, Grow and Smoothing apply. Enter an input by its name, such as Ha or OIII. ~x means 1 - x, and ^ raises a value to a power. You can use min, max, mean, iif(condition, then, otherwise), rescale(x, low, high) and mtf(midtones, x). For a mask by color, hue(r, g, b) is a color's place on the color wheel in degrees and saturation(r, g, b) is how far it is from gray; near_hue(h, center, width, feather) and within(x, low, high, feather) are 1 inside a range and fade to 0 past it. To reuse part of an expression, name it on a line of its own, such as m = OIII ^ ~OIII, and then enter the name on a later line. A mask can read up to eight inputs."),
             cx,
         )
     }
@@ -1421,13 +1423,132 @@ impl Studio {
             .saturated_stars
             .as_ref()
             .map(|of| (of.stars.len(), self.document.input_label(&of.input)));
-        let numbered = |at: usize, heading: &str| {
-            format!(
-                "{} · {heading}",
-                if measured.is_some() { at - 1 } else { at }
-            )
-        };
+        let placed = mask.is_placed();
+        let numbered =
+            |at: usize, heading: &str| format!("{} · {heading}", if placed { at - 1 } else { at });
         let smoothing = mask.smoothing;
+        let grow = mask.grow;
+        // The range of color the mask selects, with its controls.
+        let color = mask.color_range().cloned();
+        let starting_color = self.document.starting_color_range();
+        let mut by_color: Vec<AnyElement> = Vec::new();
+        if let Some(range) = &color {
+            let hues = ColorRange::HUES
+                .iter()
+                .enumerate()
+                .map(|(index, (name, hue))| {
+                    let hue = *hue;
+                    Self::act(
+                        *name,
+                        ("mask-hue", index),
+                        range.width < 360.0 && range.hue == hue,
+                        cx,
+                        move |this| this.change_mask_color(|range| range.hue = hue),
+                    )
+                })
+                .collect::<Vec<_>>();
+            by_color.push(Self::field("Hue", wrap().children(hues)).into_any_element());
+            by_color.push(
+                self.labelled_slider(
+                    format!(
+                        "Hue {:.0}° ({})",
+                        range.hue,
+                        ColorRange::hue_name(range.hue).to_lowercase()
+                    ),
+                    SliderId::ColorHue,
+                    range.hue / 360.0,
+                    cx,
+                )
+                .into_any_element(),
+            );
+            by_color.push(
+                self.labelled_slider(
+                    if range.width >= 360.0 {
+                        "Every hue: width 360°".to_string()
+                    } else {
+                        format!("Width {:.0}°", range.width)
+                    },
+                    SliderId::ColorWidth,
+                    (range.width - 1.0) / 359.0,
+                    cx,
+                )
+                .into_any_element(),
+            );
+            by_color.push(
+                self.labelled_slider(
+                    format!("Saturation from {:.2}", range.saturation[0]),
+                    SliderId::ColorSaturationLow,
+                    range.saturation[0],
+                    cx,
+                )
+                .into_any_element(),
+            );
+            by_color.push(
+                self.labelled_slider(
+                    format!("Saturation to {:.2}", range.saturation[1]),
+                    SliderId::ColorSaturationHigh,
+                    range.saturation[1],
+                    cx,
+                )
+                .into_any_element(),
+            );
+            by_color.push(
+                self.labelled_slider(
+                    format!("Brightness from {:.2}", range.brightness[0]),
+                    SliderId::ColorBrightnessLow,
+                    range.brightness[0],
+                    cx,
+                )
+                .into_any_element(),
+            );
+            by_color.push(
+                self.labelled_slider(
+                    format!("Brightness to {:.2}", range.brightness[1]),
+                    SliderId::ColorBrightnessHigh,
+                    range.brightness[1],
+                    cx,
+                )
+                .into_any_element(),
+            );
+            by_color.push(
+                self.labelled_slider(
+                    format!("Soft edge {:.0}%", range.softness * 100.0),
+                    SliderId::ColorSoftness,
+                    range.softness,
+                    cx,
+                )
+                .into_any_element(),
+            );
+            // The input read as each primary of the color.
+            for (place, label) in ["Red from", "Green from", "Blue from"]
+                .into_iter()
+                .enumerate()
+            {
+                let choices = self
+                    .document
+                    .channels()
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, channel)| {
+                        Self::act(
+                            self.document.input_label(&channel),
+                            ("mask-color-input", place * 64 + index),
+                            range.inputs[place] == channel,
+                            cx,
+                            move |this| {
+                                let channel = channel.clone();
+                                this.change_mask_color(|range| range.inputs[place] = channel);
+                            },
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                by_color.push(Self::field(label, wrap().children(choices)).into_any_element());
+            }
+        }
+        let objects = mask.objects.clone();
+        let object_block = objects
+            .map(|of| self.object_mask_block(id, &of, cx))
+            .unwrap_or_default();
         let removes = self.brush_removes;
         let set_shape = move |this: &mut Self, shape| {
             if let Some(mask) = this.document.mask_mut(id) {
@@ -1438,7 +1559,11 @@ impl Studio {
         column()
             .child(Self::title(
                 format!("Mask: {}", mask.name),
-                "A mask computed from inputs at each pixel. Any layer can use this mask or its inverse.",
+                if placed {
+                    "A mask of what is on the picture. Any layer can use this mask or its inverse."
+                } else {
+                    "A mask computed from inputs at each pixel. Any layer can use this mask or its inverse."
+                },
             ))
             .child(Self::heading("View"))
             .child(
@@ -1471,8 +1596,9 @@ impl Studio {
                         "Each run measures the stars that saturated in the {label} stack and covers each with a disc. Continuum subtraction leaves out the stars under this mask when it fits how much of each stack lies under a line. Paint with Adds to leave out more stars, or with Removes to keep a star in the fit; the next run keeps your strokes."
                     )))
             })
+            .children(object_block)
             // 1. What the mask is computed from.
-            .when(measured.is_none(), |pane| pane
+            .when(!placed, |pane| pane
             .child(Self::heading("1 · Computed from"))
             .child(Self::field("Pixel math", self.mask_math_field(id, cx)))
             .child(Self::field("Inputs", wrap().children(inputs)))
@@ -1497,6 +1623,39 @@ impl Studio {
             .children(Self::help(
                 "Pixel math is the full definition of the mask. Inputs and Shape are a shortcut: if you choose inputs or a shape, PSF Studio replaces the pixel math with the product of those inputs, lifted for faint signal or as stretched. You can choose up to eight inputs; a ninth replaces the input you chose first. The mask reads each input after its own Stretch step, so the mask follows the inputs.",
             ))
+            .when_some(starting_color, |pane, starting| {
+                let on = color.is_some();
+                pane.child(Self::field(
+                    "By color",
+                    Self::act("Select a color", "mask-by-color", on, cx, move |this| {
+                        let result = if on {
+                            // Back to the product of the mask's inputs.
+                            if let Some(mask) = this.document.mask_mut(id) {
+                                // A name a person gave the mask stays.
+                                if mask
+                                    .by_color
+                                    .as_ref()
+                                    .is_some_and(|range| range.name() == mask.name)
+                                {
+                                    mask.name = SharedMask::name_for(&mask.inputs);
+                                }
+                                mask.expression = None;
+                                mask.by_color = None;
+                            }
+                            Ok(())
+                        } else {
+                            this.document.set_mask_color(id, starting.clone())
+                        };
+                        if let Err(problem) = result {
+                            this.say(&problem);
+                        }
+                    }),
+                ))
+                .children(by_color)
+                .children(Self::help(
+                    "Select a color makes the mask white where the picture has one color, and replaces the pixel math above. Choose the color with Hue, and how much of the color wheel around it to include with Width; at 360° the mask includes every hue. Saturation from and to choose how strong the color must be: 0 is gray, 1 is a pure color. Brightness from and to choose how bright a pixel must be. Dark sky has no real color, only noise, so keep Brightness from above the sky: raise it until the sky is black in the mask. Soft edge fades the mask out past all of these limits; at 0% the edges are hard. The color at each pixel is made of three inputs, each after its own Stretch step. It is the color of those inputs, not of the finished picture, so later color steps do not move the mask.",
+                ))
+            })
             // 2. How the computed mask is adjusted.
             .child(Self::heading("2 · Adjust"))
             .child(self.labelled_slider(
@@ -1506,13 +1665,23 @@ impl Studio {
                 cx,
             ))
             .child(self.labelled_slider(
+                if grow < 0.0 {
+                    format!("Shrink by {:.1} px", -grow)
+                } else {
+                    format!("Grow by {grow:.1} px")
+                },
+                SliderId::MaskGrow,
+                grow / (2.0 * SharedMask::MOST_GROW) + 0.5,
+                cx,
+            ))
+            .child(self.labelled_slider(
                 format!("Smoothing {smoothing:.1} px"),
                 SliderId::Smoothing,
                 smoothing / 32.0,
                 cx,
             ))
             .children(Self::help(
-                "Reach below 1 extends the mask into faint signal; above 1 limits it to strong signal. Smoothing blurs the mask so that noise in the inputs does not show as speckle in the layers behind it; at 0 the mask is not blurred.",
+                "Reach below 1 extends the mask into faint signal; above 1 limits it to strong signal. Grow widens the white parts of the mask by a number of pixels, so a mask of stars also covers their halos. Drag left of the middle to shrink the mask instead, which keeps it away from the edges of what it covers. Smoothing then blurs the mask so that noise in the inputs does not show as speckle in the layers behind it; at 0 the mask is not blurred. Grow first, then smooth, for a star mask with soft edges.",
             )))
             // 3. Strokes painted over the computed mask.
             .child(Self::heading(numbered(3, "Touch up by hand")))
@@ -1545,7 +1714,7 @@ impl Studio {
                 ))
             })
             .children(Self::help(
-                "Choose the mask brush in the tool strip and paint on the picture. Adds sets the mask to white under a stroke, so layers behind the mask show there. Removes sets it to black. The strokes apply after Reach and Smoothing.",
+                "Choose the mask brush in the tool strip and paint on the picture. Adds sets the mask to white under a stroke, so layers behind the mask show there. Removes sets it to black. The strokes apply after Reach, Grow and Smoothing.",
             ))
             // 4. Which layers the mask limits.
             .child(Self::heading(numbered(4, "Used by")))
@@ -1726,6 +1895,92 @@ impl Studio {
         )
     }
 
+    /// For a layer or group with an Output stretch of its own: whether it
+    /// shows its input before or after the input's stretch, and Match at
+    /// the edge for one that shows it before, behind a mask. `None` for a
+    /// layer the choice is not offered to.
+    fn second_stretch_block(
+        &self,
+        layer: &LayerRecord,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
+        let id = layer.id;
+        let before = layer.before_stretch;
+        if !before && !self.document.offers_before_stretch(id) {
+            return None;
+        }
+        let is_group = layer.source == LayerSource::Group;
+        let help = match (before, is_group) {
+            (true, false) => "This layer shows its input before the input's Stretch steps, so its own Output stretch is the only stretch it has. Use it to stretch one input a second way: a gentler stretch for a bright core, shown through a mask over the layer that has the first stretch. The input's steps after its stretch do not change this layer.",
+            (true, true) => "The layers of this group show their inputs before the inputs' Stretch steps, so the group's own Output stretch is the only stretch they have. Use it to stretch the same inputs a second way, shown through a mask. The inputs' steps after their stretch do not change this group.",
+            (false, false) => "This layer shows its input after the input's Stretch steps, and its own Output stretch then stretches it again. Before stretch makes this layer's own stretch the only one, so the same input can have a second stretch here.",
+            (false, true) => "The layers of this group show their inputs after the inputs' Stretch steps, and the group's own Output stretch then stretches them again. Before stretch makes the group's own stretch the only one.",
+        };
+        let second = self.document.second_stretch(id);
+        let matching = self.edge_matching();
+        let can_match = second
+            .as_ref()
+            .is_some_and(|second| second.background.is_some() && second.masked);
+        Some(
+            column()
+                .child(Self::field(
+                    "Input shown",
+                    Self::segmented()
+                        .child(Self::act(
+                            "After stretch",
+                            "input-after-stretch",
+                            !before,
+                            cx,
+                            move |this| {
+                                this.document.set_before_stretch(id, false);
+                            },
+                        ))
+                        .child(Self::act(
+                            "Before stretch",
+                            "input-before-stretch",
+                            before,
+                            cx,
+                            move |this| {
+                                this.document.set_before_stretch(id, true);
+                            },
+                        )),
+                ))
+                .children(Self::help(help))
+                .when(can_match, |block| {
+                    block
+                        .child(if matching == Some(id) {
+                            Self::act("Stop matching", "edge-match-stop", true, cx, |this| {
+                                this.stop_edge_match()
+                            })
+                        } else {
+                            Self::act(
+                                "Match at the edge",
+                                "edge-match",
+                                false,
+                                cx,
+                                move |this| {
+                                    if let Err(reason) = this.start_edge_match(id) {
+                                        this.edge_match_line = reason;
+                                    }
+                                },
+                            )
+                        })
+                        .children(Self::help(
+                            "Sets the Background of this layer's Masked stretch so that the layer is as bright as the picture beneath it where the mask fades out. The join then does not show as a ring. Measuring a large picture takes several seconds. Match again after you change the mask or the first stretch.",
+                        ))
+                })
+                .when(
+                    can_match && !self.edge_match_line.is_empty(),
+                    |block| block.child(Self::note(self.edge_match_line.clone())),
+                )
+                .when(before && second.is_some() && !can_match, |block| {
+                    block.children(Self::help(
+                        "Match at the edge is offered when this layer has a mask and its Output stretch is a Masked stretch.",
+                    ))
+                }),
+        )
+    }
+
     /// The histogram, always at the top of the inspector: of what the
     /// selected row's pane shows, named in its title. It folds. `None` for
     /// a row with no histogram, such as a mask.
@@ -1773,6 +2028,8 @@ impl Studio {
         };
         let (black, white) = (histogram.black * 100.0, histogram.white * 100.0);
         let above = histogram.above * 100.0;
+        // Of a color picture alone: a gray one has no color to lose.
+        let bright = (!histogram.gray).then_some(histogram.bright * 100.0);
         let empty = histogram.masked && histogram.pixels == 0;
         let log = self.histogram_log;
         let chart = gpui::canvas(
@@ -1861,8 +2118,11 @@ impl Studio {
             } else {
                 format!("Clipped: {black:.2}% to black, {white:.2}% to white")
             }))
+            .children(bright.map(|bright| {
+                Self::note(format!("Bright: {bright:.2}% above 0.8, below white"))
+            }))
             .children(Self::help(
-                "A logarithmic scale draws each bar by the logarithm of its count, so the few bright pixels of a mostly dark picture show beside the sky. Hold the pointer over the chart for a larger one.",
+                "A logarithmic scale draws each bar by the logarithm of its count, so the few bright pixels of a mostly dark picture show beside the sky. Hold the pointer over the chart for a larger one. Bright is the share of pixels with a channel above 0.8: there a pixel has little room left for color. Stars are always among them. When a large area is, stretch the colored parts less.",
             ))
     }
 
@@ -1996,6 +2256,28 @@ impl Studio {
         ))
     }
 
+    /// The sizes an export is written at: the picture's own, or a smaller
+    /// copy's long side in pixels.
+    fn export_sizes(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let sizes = [None, Some(4096), Some(2560), Some(1600)];
+        gpui::div()
+            .flex()
+            .flex_wrap()
+            .children(sizes.into_iter().enumerate().map(|(index, side)| {
+                let label = match side {
+                    Some(side) => format!("{side} px"),
+                    None => "Full".to_string(),
+                };
+                Self::act(
+                    label,
+                    ("export-size", index),
+                    self.export_side == side,
+                    cx,
+                    move |this| this.export_side = side,
+                )
+            }))
+    }
+
     /// The Export controls for the picture at `place`.
     fn export_block_of(
         &self,
@@ -2039,6 +2321,12 @@ impl Studio {
                         }),
                 ),
             ))
+            .child(Self::field("Size", self.export_sizes(cx)))
+            .children(self.export_side.is_some().then(|| {
+                Self::help(
+                    "Writes a smaller copy, such as one to post on the web. PSF Studio makes the picture smaller so its long side is this many pixels, and sharpens it a little.",
+                )
+            }).flatten())
             .when(self.export_format() == "tif", |block| {
                 block.child(Self::field(
                     "TIFF",
@@ -2143,8 +2431,8 @@ impl Studio {
             .into_any_element()
     }
 
-    /// What the picture keeps: the automatic crop, the whole image, or the
-    /// frame committed with the Crop tool.
+    /// What the picture keeps: the automatic crop, the trimmed crop, the
+    /// whole image, or the frame committed with the Crop tool.
     fn crop_block(&self, cx: &mut Context<Self>) -> gpui::Div {
         let crop = self.document.crop;
         // A picture turned by quarter turns with nothing cut from it has
@@ -2154,7 +2442,11 @@ impl Studio {
         column()
             .child(Self::field(
                 "Crop",
-                Self::segmented()
+                // Four choices do not fit on one line of a narrow panel, so
+                // they wrap, as the export formats do.
+                gpui::div()
+                    .flex()
+                    .flex_wrap()
                     .child(Self::act(
                         "Auto",
                         "crop-auto",
@@ -2166,6 +2458,16 @@ impl Studio {
                             this.canvas.edit(|canvas| canvas.fit());
                         },
                     ))
+                    .child(
+                        Self::button("Trimmed", "crop-trimmed", crop == CropRecord::Trimmed)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_menu = None;
+                                this.choose_trimmed_crop(cx);
+                                this.refresh_canvas();
+                                cx.stop_propagation();
+                                cx.notify();
+                            })),
+                    )
                     .child(Self::act(
                         "Whole",
                         "crop-whole",
@@ -2184,6 +2486,10 @@ impl Studio {
             .when_some(
                 match crop {
                     CropRecord::Region { width, height, .. } => Some((width, height)),
+                    CropRecord::Trimmed => self
+                        .band_info
+                        .trimmed_crop
+                        .map(|[_, _, width, height]| (width, height)),
                     _ => self
                         .band_info
                         .automatic_crop
@@ -2193,7 +2499,7 @@ impl Studio {
                 |block, (width, height)| block.child(Self::note(format!("{width} × {height} pixels"))),
             )
             .children(Self::help(
-                "Auto crops to the largest rectangle every input covers, removing the empty edges left by registration, and keeps a turn of 90° or 180°. Whole shows every pixel, upright. Drawn opens the Crop tool: set its frame, which you can rotate, and commit the crop.",
+                "Auto crops to the largest rectangle every input covers, so the picture has no empty edge, and keeps a turn of 90° or 180°. Trimmed removes only the rows and columns where no pixel has every input, so an edge that is not straight stays, with black where an input is missing. Whole shows every pixel. Trimmed and Whole show the picture upright. Drawn opens the Crop tool: set its frame, which you can rotate, and commit the crop.",
             ))
     }
 

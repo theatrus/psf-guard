@@ -226,6 +226,9 @@ impl Studio {
         if self.file_layers_working() {
             busy.push("reading a layer's file".to_string());
         }
+        if self.edge_matching().is_some() {
+            busy.push("matching a second stretch at its mask's edge".to_string());
+        }
         if self.heal_matches_measuring() {
             busy.push("matching a heal to the place healed".to_string());
         }

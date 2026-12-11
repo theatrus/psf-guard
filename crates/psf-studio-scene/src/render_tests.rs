@@ -165,7 +165,7 @@ pub(crate) fn bare(mut document: Document) -> Document {
     document
 }
 
-/// Gives every input's Stretch step the stretch `kind` at its starting
+/// Gives every input's Stretch step the stretch `kind` at Seiza's
 /// settings.
 pub(crate) fn stretch_inputs_with(document: &mut Document, kind: &str) {
     let steps: Vec<_> = document
@@ -178,7 +178,10 @@ pub(crate) fn stretch_inputs_with(document: &mut Document, kind: &str) {
     for id in steps {
         document.set_step_settings(
             id,
-            json!({ "color_strategy": "linked", "model": crate::scene::new_stretch(kind) }),
+            json!({
+                "color_strategy": "linked",
+                "model": crate::studio_model::starting_stretch(kind),
+            }),
         );
     }
 }
@@ -293,6 +296,150 @@ fn an_input_stretch_is_resolved_from_the_whole_band() {
     assert!(above > 0, "a place above the knee is compared");
 }
 
+/// Stacks that reach different pixels. The lines the layers show make one
+/// color, which is drawn only where every one of them has a sample; a line
+/// no layer shows does not count, and an input viewed alone is whole.
+#[test]
+fn each_crop_keeps_its_rectangle_and_a_trimmed_crop_not_measured_keeps_every_pixel() {
+    use crate::render::{crop_rect, measured_region};
+    use crate::store_tiles::MeasuredCrops;
+    use crate::studio_model::CropRecord;
+    let size = (200, 100);
+    let crops = MeasuredCrops {
+        automatic: Some([20, 10, 150, 80]),
+        trimmed: Some([5, 0, 190, 100]),
+    };
+    assert_eq!(
+        crop_rect(CropRecord::Automatic, crops, size),
+        Some([20.0, 10.0, 170.0, 90.0])
+    );
+    assert_eq!(
+        crop_rect(CropRecord::Trimmed, crops, size),
+        Some([5.0, 0.0, 195.0, 100.0])
+    );
+    assert_eq!(crop_rect(CropRecord::Whole, crops, size), None);
+    // A drawn crop stays inside the automatic crop, not the trimmed one.
+    let drawn = CropRecord::Region {
+        x: 0,
+        y: 0,
+        width: 200,
+        height: 100,
+        angle: 0.0,
+    };
+    assert_eq!(
+        crop_rect(drawn, crops, size),
+        Some([20.0, 10.0, 170.0, 90.0])
+    );
+    // What the picture's stretches are measured over follows the crop.
+    let measured = measured_region(CropRecord::Trimmed, crops, size);
+    assert_eq!(
+        [measured.x, measured.y, measured.width, measured.height],
+        [5, 0, 190, 100]
+    );
+    // A store prepared before the trimmed crop was recorded.
+    let earlier = MeasuredCrops {
+        trimmed: None,
+        ..crops
+    };
+    assert_eq!(crop_rect(CropRecord::Trimmed, earlier, size), None);
+}
+
+#[test]
+fn a_color_is_drawn_where_all_of_its_stacks_have_samples() {
+    let (width, height) = (160, 120);
+    let names = ["ha", "oiii", "sii"];
+    let pixel = sky(width, height);
+    // SII has no sample in the left columns, and OIII none in the top
+    // rows.
+    let with_gaps = move |channel: usize, x: usize, y: usize| match names[channel] {
+        "sii" if x < 20 => f32::NAN,
+        "oiii" if y < 15 => f32::NAN,
+        _ => pixel(channel, x, y),
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let store = write_store(folder.path(), width, height, &names, &with_gaps);
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "auto-mtf");
+    let lit = |pixel: [f32; 3]| pixel.iter().all(|channel| *channel > 0.0);
+    let rendered = render(&document, &store, &Place::Final);
+    assert!(rendered.not_drawn.is_empty(), "{:?}", rendered.not_drawn);
+    assert!(rendered.image.data.iter().all(|value| value.is_finite()));
+    assert_eq!(at(&rendered, 5, 60), [0.0; 3], "where SII has no sample");
+    assert_eq!(at(&rendered, 80, 5), [0.0; 3], "where OIII has no sample");
+    assert!(lit(at(&rendered, 80, 60)), "where every line has one");
+    // An input viewed alone is drawn wherever it has samples.
+    let alone = render(&document, &store, &Place::InputResult("ha".to_string()));
+    assert!(lit(at(&alone, 5, 60)) && lit(at(&alone, 80, 5)));
+    let alone = render(&document, &store, &Place::InputResult("sii".to_string()));
+    assert_eq!(at(&alone, 5, 60), [0.0; 3]);
+    // With the layers of SII hidden, the other two lines are drawn where
+    // SII has no sample.
+    let hidden: Vec<_> = document
+        .layers()
+        .iter()
+        .filter(|layer| format!("{:?}", layer.source).contains("sii"))
+        .map(|layer| layer.id)
+        .collect();
+    assert!(!hidden.is_empty(), "the picture has a layer of SII");
+    for id in hidden {
+        document.layer_mut(id).unwrap().visible = false;
+    }
+    let without = render(&document, &store, &Place::Final);
+    let drawn = at(&without, 5, 60);
+    assert!(drawn.iter().any(|channel| *channel > 0.0), "{drawn:?}");
+    assert_eq!(at(&without, 80, 5), [0.0; 3], "where OIII has no sample");
+}
+
+/// A picture with the Trimmed crop is cut to the rows and columns where
+/// some pixel has every stack, and a render measures that rectangle for a
+/// store whose record does not have it. PSF Guard's server renders a
+/// picture through the same call.
+#[test]
+fn a_trimmed_picture_is_rendered_and_its_crop_measured_for_an_earlier_store() {
+    use crate::studio_model::CropRecord;
+    use psf_studio_core::prepare::{prepared_record_path, read_trimmed_crop};
+    let (width, height) = (160, 120);
+    let names = ["ha", "oiii", "sii"];
+    let pixel = sky(width, height);
+    // SII has no sample in the left columns and OIII none in the top
+    // rows, so no pixel there has every line. H-alpha lacks one corner of
+    // what is left, which makes that edge not straight.
+    let with_gaps = move |channel: usize, x: usize, y: usize| match names[channel] {
+        "sii" if x < 20 => f32::NAN,
+        "oiii" if y < 15 => f32::NAN,
+        "ha" if x < 50 && y < 40 => f32::NAN,
+        _ => pixel(channel, x, y),
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let store = write_store(folder.path(), width, height, &names, &with_gaps);
+    // The record of a store prepared before the trimmed crop was measured.
+    std::fs::write(prepared_record_path(&store), "{}").unwrap();
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "auto-mtf");
+    document.crop = CropRecord::Whole;
+    let whole = render(&document, &store, &Place::Final);
+    document.crop = CropRecord::Trimmed;
+    assert_eq!(read_trimmed_crop(&store), None);
+    let trimmed = render(&document, &store, &Place::Final);
+    assert!(trimmed.not_drawn.is_empty(), "{:?}", trimmed.not_drawn);
+    assert_eq!(read_trimmed_crop(&store), Some([20, 15, 140, 105]));
+    assert_eq!((trimmed.image.width, trimmed.image.height), (140, 105));
+    // The corner H-alpha lacks stays in the picture, and is black.
+    assert_eq!(at(&trimmed, 5, 5), [0.0; 3]);
+    let lit = at(&trimmed, 100, 80);
+    assert!(lit.iter().all(|channel| *channel > 0.0), "{lit:?}");
+    // The stretches are measured over what the crop keeps, so a pixel is
+    // close to the whole picture's and need not equal it.
+    assert!(
+        close(lit, at(&whole, 120, 95), 0.05),
+        "{lit:?} and {:?}",
+        at(&whole, 120, 95)
+    );
+    // A second render reads the recorded crop and draws the same picture.
+    let again = render(&document, &store, &Place::Final);
+    assert_eq!(bytes(&again), bytes(&trimmed));
+}
+
 /// Red, green and blue that color calibration balanced share one layered
 /// stretch, which reads their luminance, and their mean in the sky: planes
 /// worked out from the whole image before the picture is rendered.
@@ -306,7 +453,8 @@ fn a_layered_stretch_of_calibrated_colors_has_its_planes_worked_out() {
         r#"{"calibration": {"status": "done", "stars": 12}}"#,
     )
     .unwrap();
-    let document = bare(document(&names));
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "layered-hdr");
     let wanted = planes_wanted(&document, &store);
     assert!(wanted.contains(&crate::derived::DerivedKind::Luminance));
     // Each channel reads the mean of the three in the sky.
@@ -328,6 +476,88 @@ fn a_layered_stretch_of_calibrated_colors_has_its_planes_worked_out() {
     }
 }
 
+/// Where nebulosity fills all but the left of the frame, Faint light draws
+/// the nebula brighter over the same dark sky. Red, green and blue that
+/// share a stretch keep their balance, and a stretch saved without the
+/// setting draws as one at 0.
+#[test]
+fn faint_light_brings_out_nebulosity_that_fills_the_frame() {
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["red", "green", "blue"];
+    let filled = |channel: usize, x: usize, y: usize| {
+        let balance = [1.0, 0.7, 0.4][channel];
+        // The nebula brightens from 0.004 to 0.034 across the frame.
+        let nebula = if x < SIZE.0 / 8 {
+            0.0
+        } else {
+            0.004 + 0.03 * x as f32 / SIZE.0 as f32
+        };
+        0.05 + balance * nebula + 0.002 * noise(channel, x, y)
+    };
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &filled);
+    std::fs::write(
+        psf_studio_core::prepare::prepared_record_path(&store),
+        r#"{"calibration": {"status": "done", "stars": 12}}"#,
+    )
+    .unwrap();
+    let drawn = |faint_light: Option<f64>| {
+        let mut document = bare(document(&names));
+        stretch_inputs_with(&mut document, "layered-hdr");
+        let steps: Vec<_> = document
+            .stage(StageKind::Stretch)
+            .steps
+            .iter()
+            .map(|step| (step.id, step.kind.clone()))
+            .collect();
+        for (id, kind) in steps {
+            let StepKind::Operation { mut settings, .. } = kind else {
+                continue;
+            };
+            let model = settings["model"].as_object_mut().unwrap();
+            model.remove("faint_light");
+            if let Some(faint_light) = faint_light {
+                model.insert("faint_light".to_string(), json!(faint_light));
+            }
+            document.set_step_settings(id, settings);
+        }
+        let rendered = render(&document, &store, &Place::Final);
+        assert!(rendered.not_drawn.is_empty(), "{:?}", rendered.not_drawn);
+        rendered
+    };
+    // The mean of an area's pixels, so the noise does not decide.
+    let area = |rendered: &Rendered, left: usize| {
+        let mut mean = [0.0_f32; 3];
+        for y in 100..150 {
+            for x in left..left + 20 {
+                for (mean, value) in mean.iter_mut().zip(at(rendered, x, y)) {
+                    *mean += value / 1000.0;
+                }
+            }
+        }
+        mean
+    };
+    let (saved, none, half, all) = (
+        drawn(None),
+        drawn(Some(0.0)),
+        drawn(Some(0.5)),
+        drawn(Some(1.0)),
+    );
+    assert_eq!(bytes(&saved), bytes(&none));
+    let faint = SIZE.0 / 4;
+    let [before, after, most] = [&none, &half, &all].map(|rendered| area(rendered, faint));
+    assert!(after[0] > before[0] + 0.05, "{before:?} then {after:?}");
+    assert!(most[0] > after[0], "{after:?} then {most:?}");
+    // The sky stays dark, and the nebula stands further from it.
+    let [dark, lit] = [&none, &half].map(|rendered| area(rendered, 10));
+    assert!(lit[0] < 0.2, "{lit:?}");
+    assert!(
+        after[0] - lit[0] > before[0] - dark[0],
+        "{dark:?} to {before:?}, then {lit:?} to {after:?}"
+    );
+    // Red stays the strongest and blue the weakest.
+    assert!(after[0] > after[1] && after[1] > after[2], "{after:?}");
+}
+
 /// [`a_layered_stretch_of_calibrated_colors_has_its_planes_worked_out`]'s
 /// picture at [`PLACES`].
 const LAYERED_RGB: [[f32; 3]; 4] = [
@@ -336,6 +566,85 @@ const LAYERED_RGB: [[f32; 3]; 4] = [
     [0.6454569, 0.263561, 0.28589487],
     [0.99999994, 0.84017074, 0.5709482],
 ];
+
+/// Red, green and blue that color calibration balanced share one masked
+/// stretch too, and each follows their luminance through it: a star keeps
+/// the color it has in the stacks.
+#[test]
+fn a_masked_stretch_of_calibrated_colors_keeps_a_stars_color() {
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["red", "green", "blue"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "masked");
+    // The halo of the star at 0.2, 0.3 of the picture, two pixels from its
+    // center, and how far apart its channels are there.
+    let (x, y) = (SIZE.0 / 5 + 2, SIZE.1 * 3 / 10);
+    let spread = |pixel: [f32; 3]| (pixel[0] - pixel[2]) / pixel[0];
+    // Without color calibration each input is stretched by itself.
+    let alone = render(&document, &store, &Place::Final);
+    assert!(planes_wanted(&document, &store).is_empty());
+    std::fs::write(
+        psf_studio_core::prepare::prepared_record_path(&store),
+        r#"{"calibration": {"status": "done", "stars": 12}}"#,
+    )
+    .unwrap();
+    let wanted = planes_wanted(&document, &store);
+    assert!(wanted.contains(&crate::derived::DerivedKind::Luminance));
+    // Each channel follows the mean of the three in the sky.
+    assert!(wanted.contains(&crate::derived::DerivedKind::Average));
+    let rendered = render(&document, &store, &Place::Final);
+    assert!(rendered.not_drawn.is_empty(), "{:?}", rendered.not_drawn);
+    let star = at(&rendered, x, y);
+    // The star is red in the stacks, twice as bright as in green, and is
+    // drawn red; each input stretched by itself draws it white.
+    assert!(spread(star) > 0.45, "{star:?}");
+    assert!(spread(at(&alone, x, y)).abs() < 0.1);
+    // In an HDR picture too, where the star's center is above SDR white.
+    document.headroom = Some(2.0);
+    let hdr = render(&document, &store, &Place::Final);
+    assert!(hdr.not_drawn.is_empty(), "{:?}", hdr.not_drawn);
+    assert!(spread(at(&hdr, x, y)) > 0.45);
+    // The red of the star's center is held at white in an SDR picture and
+    // passes it in an HDR one.
+    assert!(at(&rendered, x - 2, y)[0] <= 1.0);
+    assert!(at(&hdr, x - 2, y)[0] > 1.02);
+}
+
+/// A gray sky whose red, green and blue carry noise of their own stays gray
+/// on average under a masked stretch of calibrated colors.
+#[test]
+fn a_masked_stretch_of_calibrated_colors_keeps_a_noisy_sky_gray() {
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["red", "green", "blue"];
+    let (width, height) = (384, 288);
+    // The same stars in every channel, so only the noise differs.
+    let parts = sky_parts(width, height);
+    let store = write_store(
+        folder.path(),
+        width,
+        height,
+        &names,
+        &move |channel, x, y| 200.0 + 60.0 * noise(channel, x, y) + parts(0, x, y).1,
+    );
+    std::fs::write(
+        psf_studio_core::prepare::prepared_record_path(&store),
+        r#"{"calibration": {"status": "done", "stars": 12}}"#,
+    )
+    .unwrap();
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "masked");
+    let rendered = render(&document, &store, &Place::Final);
+    assert!(rendered.not_drawn.is_empty(), "{:?}", rendered.not_drawn);
+    let mut sums = [0.0_f64; 3];
+    for pixel in rendered.image.data.as_chunks::<3>().0 {
+        for (sum, value) in sums.iter_mut().zip(pixel) {
+            *sum += f64::from(*value);
+        }
+    }
+    let lean = (sums[1] - (sums[0] + sums[2]) / 2.0) / sums[1];
+    assert!(lean.abs() < 0.005, "{lean}");
+}
 
 /// The red light within 8 pixels of the star at 140, 180.
 fn star_light(rendered: &Rendered) -> f32 {
@@ -1298,6 +1607,154 @@ fn a_mask_of_three_chosen_inputs_is_drawn() {
     }
 }
 
+/// A mask by color and a mask that is grown or shrunk are drawn. A layer
+/// behind a mask that is grown shows in more of the picture than behind
+/// the mask as computed, and behind one that is shrunk in less.
+#[test]
+fn a_mask_by_color_and_a_grown_mask_are_drawn() {
+    use crate::studio_model::{MaskRecord, SharedMask};
+    let folder = tempfile::tempdir().unwrap();
+    const SHO: [&str; 3] = ["ha", "oiii", "sii"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &SHO, &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&SHO));
+    stretch_inputs_with(&mut document, "asinh");
+    let unmasked = render(&document, &store, &Place::Final);
+    let mask = document.add_mask(SharedMask::new(vec!["ha".to_string()]));
+    let layer = document.layers()[0].id;
+    document.layer_mut(layer).unwrap().mask = Some(MaskRecord::Shared {
+        mask,
+        inverted: false,
+    });
+
+    // By color: every hue the inputs make, of any saturation, is the
+    // whole picture; a narrow range of hue is part of it.
+    let range = document.starting_color_range().unwrap();
+    assert_eq!(range.inputs, ["sii", "ha", "oiii"].map(str::to_string));
+    let mut drawn = Vec::new();
+    for (hue, width) in [(0.0, 60.0), (120.0, 90.0), (240.0, 60.0)] {
+        let range = crate::studio_model::ColorRange {
+            hue,
+            width,
+            saturation: [0.0, 1.0],
+            brightness: [0.0, 1.0],
+            ..range.clone()
+        };
+        document.set_mask_color(mask, range).unwrap();
+        let by_color = render(&document, &store, &Place::Final);
+        assert!(by_color.not_drawn.is_empty(), "{:?}", by_color.not_drawn);
+        assert_ne!(bytes(&by_color), bytes(&unmasked), "{hue}");
+        drawn.push(bytes(&by_color));
+    }
+    // The three ranges select different pixels.
+    assert!(drawn[0] != drawn[1] && drawn[1] != drawn[2] && drawn[0] != drawn[2]);
+
+    // Grown and shrunk: a mask with a hard edge, not smoothed.
+    document.set_mask_expression(mask, "Ha > 0.5").unwrap();
+    document.mask_mut(mask).unwrap().smoothing = 0.0;
+    let light = |document: &Document| -> f64 {
+        let picture = render(document, &store, &Place::Final);
+        assert!(picture.not_drawn.is_empty(), "{:?}", picture.not_drawn);
+        picture
+            .image
+            .data
+            .iter()
+            .filter(|value| value.is_finite())
+            .map(|value| f64::from(*value))
+            .sum()
+    };
+    let as_computed = light(&document);
+    document.mask_mut(mask).unwrap().grow = 6.0;
+    let grown = light(&document);
+    document.mask_mut(mask).unwrap().grow = -6.0;
+    let shrunk = light(&document);
+    assert!(
+        shrunk < as_computed && as_computed < grown,
+        "{shrunk} {as_computed} {grown}"
+    );
+    // Grown a little, then smoothed, is drawn too, and is neither the
+    // mask grown alone nor the mask smoothed alone. Grown by 6 pixels,
+    // this mask of noise covers the whole picture.
+    let mut totals = Vec::new();
+    for (grow, smoothing) in [(1.0, 0.0), (0.0, 3.0), (1.0, 3.0)] {
+        let record = document.mask_mut(mask).unwrap();
+        record.grow = grow;
+        record.smoothing = smoothing;
+        totals.push(light(&document));
+    }
+    assert!(
+        totals[2] != totals[0] && totals[2] != totals[1] && totals[2] > as_computed,
+        "{totals:?}"
+    );
+}
+
+/// A mask of a catalog object is drawn: a layer behind it shows over the
+/// object and nowhere else, and a touch-up takes part of it away.
+#[test]
+fn a_mask_of_a_catalog_object_is_drawn() {
+    use crate::studio_model::{MaskRecord, SharedMask, Stroke, StrokeMode};
+    let folder = tempfile::tempdir().unwrap();
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &["ha"], &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&["ha"]));
+    stretch_inputs_with(&mut document, "asinh");
+    let object = psf_studio_core::sky_objects::SkyObject {
+        id: "a".into(),
+        name: "A 1".into(),
+        common_name: String::new(),
+        kind: "galaxy".into(),
+        center: [SIZE.0 as f32 / 2.0, SIZE.1 as f32 / 2.0],
+        radii: [SIZE.0 as f32 / 4.0, SIZE.1 as f32 / 8.0],
+        rotation: 0.0,
+        outlines: Vec::new(),
+        discs: Vec::new(),
+    };
+    let whole = render(&document, &store, &Place::Final);
+    let mask = document.add_mask(SharedMask::of_object(&object));
+    document
+        .mask_mut(mask)
+        .unwrap()
+        .objects
+        .as_mut()
+        .unwrap()
+        .softness = 0.0;
+    let layer = document.layers()[0].id;
+    document.layer_mut(layer).unwrap().mask = Some(MaskRecord::Shared {
+        mask,
+        inverted: false,
+    });
+    // Compares the whole picture with one behind the mask: which pixels
+    // are the same, inside the object and outside it.
+    let check = |document: &Document, erased: bool| {
+        let masked = render(document, &store, &Place::Final);
+        assert!(masked.not_drawn.is_empty(), "{:?}", masked.not_drawn);
+        let channels = whole.image.channels;
+        let at = |picture: &Rendered, x: usize, y: usize| {
+            picture.image.data[(y * SIZE.0 + x) * channels]
+        };
+        let (cx, cy) = (SIZE.0 / 2, SIZE.1 / 2);
+        let center = at(&masked, cx, cy);
+        if erased {
+            assert!(center < at(&whole, cx, cy));
+        } else {
+            assert_eq!(center, at(&whole, cx, cy));
+        }
+        // Along the long axis, inside; along the short one, outside.
+        assert_eq!(
+            at(&masked, cx + SIZE.0 / 6, cy),
+            at(&whole, cx + SIZE.0 / 6, cy)
+        );
+        assert!(at(&masked, cx, cy + SIZE.1 / 6) < at(&whole, cx, cy + SIZE.1 / 6));
+    };
+    check(&document, false);
+    document.mask_mut(mask).unwrap().touch_ups.push(Stroke {
+        points: vec![object.center],
+        radius: 3.0,
+        hardness: 1.0,
+        mode: StrokeMode::Subtract,
+        opacity: None,
+    });
+    check(&document, true);
+}
+
 /// A mask and a Pixel math step each read six inputs, and one that names
 /// nine is refused.
 #[test]
@@ -2027,7 +2484,19 @@ impl psf_studio_core::tools::host::ToolHost for Halving {
             ml_version: None,
             licensed: true,
             license_message: None,
-            parameters: Vec::new(),
+            // A star removal has to be able to save its stars.
+            parameters: if provider == "sxt" {
+                serde_json::from_value(json!([{
+                    "name": "stars",
+                    "flag": "--stars",
+                    "label": "Generate Star Image",
+                    "description": "",
+                    "kind": { "type": "bool", "default": false },
+                }]))
+                .unwrap()
+            } else {
+                Vec::new()
+            },
         })
     }
 
@@ -2088,6 +2557,66 @@ fn kept_beside(store: &Path) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// A star removal over a stretched picture keeps the stars it took out
+/// unscreened, so the layer of its stars screens them back as they were:
+/// in an SDR picture, and in an HDR one, where Seiza screens under the
+/// picture's peak. The stand-in tool halves every sample, so half of the
+/// picture is "stars".
+#[test]
+fn the_stars_a_removal_takes_out_after_the_stretch_screen_back_as_they_were() {
+    use crate::late_tools::{late_steps, result_path, stars_path};
+    for headroom in [None, Some(1.5)] {
+        let folder = tempfile::tempdir().unwrap();
+        let store = narrowband_store(folder.path());
+        let mut document = bare(document(&NARROWBAND));
+        document.headroom = headroom;
+        stretch_inputs_with(&mut document, "auto-mtf");
+        let before = render(&document, &store, &Place::Final);
+        let mut tool = crate::studio_model::tool_step(json!({ "provider": "sxt" }));
+        tool.band = None;
+        document.add_picture_step(tool);
+        let stars_layer = document.layers().last().unwrap().id;
+        let host = Halving::offering(&["sxt"]);
+        let step = late_steps(&document, &store).pop().unwrap();
+        assert!(step.removes_stars());
+        run_late(&host, &document, &store, &NoFiles, &step).unwrap();
+        assert_eq!(host.runs(), 1);
+        // The result and its stars are kept, and nothing else.
+        let mut kept = kept_beside(&store);
+        kept.sort();
+        let name = |path: PathBuf| path.file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(
+            kept,
+            [
+                name(result_path(&store, &step.identity)),
+                name(stars_path(&store, &step.identity))
+            ]
+        );
+        let after = render(&document, &store, &Place::Final);
+        assert!(after.not_drawn.is_empty(), "{:?}", after.not_drawn);
+        for (x, y) in PLACES {
+            assert!(
+                close(at(&after, x, y), at(&before, x, y), 1e-5),
+                "headroom {headroom:?} at {x},{y}: {:?} and {:?}",
+                at(&after, x, y),
+                at(&before, x, y)
+            );
+        }
+        // Without the layer of its stars, the picture is what the tool
+        // made.
+        document.layer_mut(stars_layer).unwrap().visible = false;
+        let starless = render(&document, &store, &Place::Final);
+        for (x, y) in PLACES {
+            let half = at(&before, x, y).map(|channel| channel * 0.5);
+            assert!(
+                close(at(&starless, x, y), half, 1e-5),
+                "headroom {headroom:?} at {x},{y}: {:?} and {half:?}",
+                at(&starless, x, y)
+            );
+        }
+    }
 }
 
 /// A tool whose image would be without the result of a tool before it
@@ -2629,6 +3158,204 @@ fn a_group_of_stacks_is_stretched_after_it_is_combined() {
         was,
         1e-5
     ));
+}
+
+/// A group's own stretch after combining is drawn: a stronger stretch gives
+/// a brighter picture, and a stretch Seiza resolves from the picture, such
+/// as the automatic midtones stretch, is resolved from the group's members
+/// while they are linear.
+#[test]
+fn a_group_stretched_after_combining_is_drawn_with_its_own_stretch() {
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["red", "green", "blue"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "asinh");
+    let ids: Vec<_> = document.layers().iter().map(|layer| layer.id).collect();
+    let group = document.group_layer(ids[0]).unwrap();
+    for id in &ids[1..] {
+        let under = document
+            .layers()
+            .iter()
+            .position(|layer| layer.id == group)
+            .unwrap();
+        assert!(document.place_layer(*id, under, Some(group)));
+    }
+    assert!(document.set_stretch_after_combining(group, true));
+    let own = document
+        .layers()
+        .iter()
+        .find(|layer| layer.id == group)
+        .unwrap()
+        .steps[0]
+        .id;
+    // The middle value of the picture's green.
+    let mut drawn = |model: serde_json::Value| {
+        assert!(
+            document.set_step_settings(own, json!({ "color_strategy": "linked", "model": model }))
+        );
+        let rendered = render(&document, &store, &Place::Final);
+        assert!(rendered.not_drawn.is_empty(), "{:?}", rendered.not_drawn);
+        let mut green: Vec<f32> = rendered
+            .image
+            .data
+            .chunks(3)
+            .map(|pixel| pixel[1])
+            .collect();
+        green.sort_by(f32::total_cmp);
+        green[green.len() / 2]
+    };
+    let midtones =
+        |median: f64| json!({ "type": "auto-mtf", "target_median": median, "shadows_clip": -2.8 });
+    let (dark, bright) = (drawn(midtones(0.1)), drawn(midtones(0.3)));
+    // The stretch brings the sky near the level it is set to.
+    assert!((0.03..0.2).contains(&dark), "{dark}");
+    assert!((0.2..0.45).contains(&bright), "{bright}");
+    // A stretch with settings of its own, resolved without the picture, is
+    // drawn too.
+    let asinh = |strength: f64| {
+        let mut model = crate::scene::new_stretch("asinh");
+        model["strength"] = json!(strength);
+        model
+    };
+    let (weak, strong) = (drawn(asinh(1.0)), drawn(asinh(200.0)));
+    assert!(strong > weak * 1.5, "{weak} and {strong}");
+}
+
+/// A layer that shows its input before the input's Stretch steps is drawn
+/// by its own stretch alone: the same picture as when the input has no
+/// stretch that is on. Without the choice, the layer's stretch is a second
+/// stretch of the stretched input.
+#[test]
+fn a_layer_shows_its_input_before_the_stretch_and_stretches_it_itself() {
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["luminance"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &sky(SIZE.0, SIZE.1));
+    let asinh = |strength: f64| {
+        let mut model = crate::scene::new_stretch("asinh");
+        model["strength"] = json!(strength);
+        json!({ "color_strategy": "linked", "model": model })
+    };
+    let middle = |document: &Document| {
+        let rendered = render(document, &store, &Place::Final);
+        assert!(rendered.not_drawn.is_empty(), "{:?}", rendered.not_drawn);
+        let mut values: Vec<f32> = rendered
+            .image
+            .data
+            .chunks(3)
+            .map(|pixel| pixel[1])
+            .collect();
+        values.sort_by(f32::total_cmp);
+        values[values.len() / 2]
+    };
+    let mut document = bare(document(&names));
+    let first = document
+        .stage(StageKind::Stretch)
+        .steps
+        .iter()
+        .find(|step| step.kind.name() == flow_operations::STRETCH)
+        .unwrap()
+        .id;
+    assert!(document.set_step_settings(first, asinh(20.0)));
+    let beneath = middle(&document);
+
+    // A second layer of the input, over the first, with a stretch of its
+    // own.
+    let second = document.add_layer_showing(
+        "luminance",
+        None,
+        0.0,
+        0.0,
+        crate::studio_model::BlendMode::Normal,
+    );
+    // The new layer covers the first, and shows the input in gray.
+    let stretched_once = middle(&document);
+    document
+        .insert_layer_step(
+            second,
+            picture_step(flow_operations::OUTPUT_STRETCH, asinh(50.0)),
+        )
+        .unwrap();
+    // It stretches the stretched input.
+    let twice = middle(&document);
+    assert!(twice > stretched_once * 1.2, "{stretched_once} and {twice}");
+
+    // What the layer's stretch gives of the input with no other stretch.
+    let mut unstretched = document.clone();
+    assert!(unstretched.set_step_enabled(first, false));
+    let alone = middle(&unstretched);
+    assert!((alone - twice).abs() > 0.02, "{alone} and {twice}");
+
+    // Shown before the input's stretch, the layer is drawn so, while the
+    // input keeps its stretch.
+    document.layer_mut(second).unwrap().before_stretch = true;
+    let before = middle(&document);
+    assert!((before - alone).abs() < 1e-4, "{before} and {alone}");
+    // The layer beneath still shows the input after its own stretch.
+    document.layer_mut(second).unwrap().visible = false;
+    assert!((middle(&document) - beneath).abs() < 1e-4);
+    // With its own stretch off, nothing else stretches the layer, so it
+    // shows the input after its Stretch steps as any layer does.
+    document.layer_mut(second).unwrap().visible = true;
+    let own = document
+        .layers()
+        .iter()
+        .find(|layer| layer.id == second)
+        .unwrap()
+        .steps[0]
+        .id;
+    assert!(document.set_step_enabled(own, false));
+    let off = middle(&document);
+    assert!(
+        (off - stretched_once).abs() < 1e-4,
+        "{off} and {stretched_once}"
+    );
+}
+
+/// Two inputs whose first stretches are linked are resolved from their
+/// samples together: an input that is brighter everywhere, as hydrogen is
+/// in a frame it fills, stays brighter. Each stretched on its own, the two
+/// skies land on one level.
+#[test]
+fn linked_first_stretches_keep_one_input_brighter_than_the_other() {
+    let folder = tempfile::tempdir().unwrap();
+    // The second input's sky is a quarter darker than the first's. Both
+    // stay well under half of the brightest sample, as a real sky does.
+    let sky = sky(SIZE.0, SIZE.1);
+    let filled = move |channel: usize, x: usize, y: usize| match channel {
+        0 => sky(0, x, y),
+        _ => sky(1, x, y) - 50.0,
+    };
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &NARROWBAND, &filled);
+    let mut document = bare(document(&NARROWBAND));
+    stretch_inputs_with(&mut document, "auto-mtf");
+    // The middle value of each input, drawn alone in gray.
+    let middle = |document: &Document, input: &str| {
+        let rendered = render(document, &store, &Place::InputResult(input.to_string()));
+        assert!(rendered.not_drawn.is_empty(), "{:?}", rendered.not_drawn);
+        let mut values: Vec<f32> = rendered
+            .image
+            .data
+            .chunks(3)
+            .map(|pixel| pixel[0])
+            .collect();
+        values.sort_by(f32::total_cmp);
+        values[values.len() / 2]
+    };
+    let (ha, oiii) = (middle(&document, "ha"), middle(&document, "oiii"));
+    assert!((ha - oiii).abs() < 0.02, "{ha} and {oiii}");
+
+    let inputs: Vec<String> = NARROWBAND.iter().map(|name| name.to_string()).collect();
+    assert!(document.link_stretches(&inputs));
+    let (ha, oiii) = (middle(&document, "ha"), middle(&document, "oiii"));
+    assert!(ha > oiii + 0.1, "{ha} and {oiii}");
+    // The picture is drawn with the same stretches as each input alone.
+    let picture = render(&document, &store, &Place::Final);
+    assert!(picture.not_drawn.is_empty(), "{:?}", picture.not_drawn);
+
+    assert!(document.unlink_stretch("ha"));
+    let (ha, oiii) = (middle(&document, "ha"), middle(&document, "oiii"));
+    assert!((ha - oiii).abs() < 0.02, "{ha} and {oiii}");
 }
 
 /// An input's adjustment moved to all of its color group, then to every

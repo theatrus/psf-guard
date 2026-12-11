@@ -114,6 +114,33 @@ pub struct RegisteredChannels {
     /// that step on were multiplied by. Color calibration takes it back
     /// out of them ([`RegisteredChannels::scale_channel`]).
     fits: BTreeMap<String, Vec<(uuid::Uuid, f32)>>,
+    /// What each sum of lines was made from, in words, by the sum's name:
+    /// the weight each line had, and whether the weights were measured.
+    pub sums: Vec<(String, String)>,
+    /// How each stack's saturated parts were filled from shorter
+    /// exposures, or why they were not, by the input's name.
+    pub short_exposures: Vec<(String, String)>,
+    /// The empty edges found in each stack that has them, by the input's
+    /// name ([`crate::empty_edges`]): pixels no measurement reads and the
+    /// automatic crop removes.
+    pub empty_edges: Vec<(String, crate::empty_edges::EmptyEdges)>,
+}
+
+/// One sum of a set's stacks to make as an input of its own
+/// ([`crate::line_sum`]), after the Linear steps have run, from each stack
+/// in its last linear state: the narrowband lines, or luminance, red,
+/// green and blue.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LineSum {
+    /// The input the sum is, such as `ha@sum` or `luminance@sum`.
+    pub name: String,
+    /// The stacks to add, by their roles.
+    pub lines: Vec<StackColorRole>,
+    /// The stack whose level the others are brought to, and the sum has.
+    pub level: StackColorRole,
+    /// A weight for each stack, as a person set them. `None` measures
+    /// them, as the sum's kind does ([`crate::line_sum::Kind`]).
+    pub weights: Option<Vec<f64>>,
 }
 
 /// Continuum subtraction: its settings, where each channel's stack
@@ -323,6 +350,16 @@ pub struct LinearProgram<'a, R: LinearTools> {
     pub sources: BTreeMap<StackColorRole, (String, String)>,
     /// The steps, in order.
     pub steps: Vec<LinearStep<R::Tool>>,
+    /// The sums of lines to make once the steps have run.
+    pub sums: Vec<LineSum>,
+    /// The stacks to read as they are, with the zeros at their edges kept
+    /// as pixels of the picture. Every other stack has its empty edges
+    /// left out ([`crate::empty_edges`]).
+    pub keep_empty_edges: BTreeSet<StackColorRole>,
+    /// The stack of shorter exposures that fills a stack's saturated parts,
+    /// by the channel ([`crate::short_exposures`]), with the name its
+    /// input has.
+    pub short_exposures: BTreeMap<StackColorRole, (String, std::path::PathBuf)>,
     /// Hears the channel, the tool running on it, and how far the tool's
     /// chain has got, from 0 to 1.
     pub progress: &'a dyn Fn(&str, &str, f32),
@@ -1602,7 +1639,13 @@ impl<'a, 'b, R: LinearTools> Run<'a, 'b, R> {
                     fit.apply(&samples),
                     format!(
                         "fit:{}",
-                        short_digest(&format!("{}|{fitted_to}", tracks[*channel].group_part()))
+                        // `sky`: the fit brings the channel's sky onto
+                        // the reference's. A state fitted before that
+                        // has another name.
+                        short_digest(&format!(
+                            "sky|{}|{fitted_to}",
+                            tracks[*channel].group_part()
+                        ))
                     ),
                 ),
                 None => (samples, tracks[*channel].group_part()),
@@ -2073,6 +2116,47 @@ impl<'a, 'b, R: LinearTools> Run<'a, 'b, R> {
         Ok(())
     }
 }
+/// Fills the saturated parts of `long`, a channel's stack, from the stack
+/// of shorter exposures at `path`, registered to it. Returns what was done,
+/// in words.
+fn join_short_exposures(
+    role: StackColorRole,
+    long: &mut LinearImage,
+    path: &Path,
+    gpu: &GpuOptions,
+) -> Result<String> {
+    use crate::short_exposures::{join, NotJoined};
+    let mut short = open_mono(path)?.image;
+    let registration = register_channels((role, long), &[(role, &short)], gpu, |_, _| Ok(()))
+        .map_err(anyhow::Error::msg)?
+        .remove(0)
+        .1;
+    crate::empty_edges::leave_out(&mut short);
+    let placed = place_on_reference(
+        role,
+        &short,
+        (role, long.width, long.height),
+        &registration,
+        gpu,
+    )
+    .map_err(anyhow::Error::msg)?;
+    let width = long.width;
+    Ok(match join(&mut long.data, &placed.data, width) {
+        Ok(joined) => format!(
+            "{} of the stack filled, at {:.1} times its brightness; the stack now reaches {:.1} times as bright",
+            crate::prepare::share_words(joined.share),
+            joined.gain,
+            joined.range
+        ),
+        Err(NotJoined::NotMatched) => {
+            "not filled: the two stacks share too little light to match".to_string()
+        }
+        Err(NotJoined::NotShorter) => {
+            "not filled: that stack is saturated as well, or is not of shorter exposures".to_string()
+        }
+    })
+}
+
 impl RegisteredChannels {
     /// Reads each channel stack, runs the program's steps on the channels
     /// in order, and places every result on the first stack's grid.
@@ -2148,6 +2232,21 @@ impl RegisteredChannels {
                 .into_iter()
                 .filter(|(role, _)| own.contains(role)),
         );
+        for (name, words) in other.short_exposures {
+            if let Some(name) = renamed(&name) {
+                self.short_exposures.push((name, words));
+            }
+        }
+        for (name, words) in other.sums {
+            if let Some(name) = renamed(&name) {
+                self.sums.push((name, words));
+            }
+        }
+        for (name, found) in other.empty_edges {
+            if let Some(name) = renamed(&name) {
+                self.empty_edges.push((name, found));
+            }
+        }
         for (channel, stars) in other.saturated {
             if let Some(channel) = renamed(&channel) {
                 self.saturated.insert(channel, stars);
@@ -2218,11 +2317,49 @@ impl RegisteredChannels {
                 );
             }
         }
-        let frames = stacks
+        let mut frames = stacks
             .iter()
             .map(|(_, path)| open_mono(path))
             .collect::<Result<Vec<_>>>()?;
         let roles: Vec<StackColorRole> = stacks.iter().map(|(role, _)| *role).collect();
+        // A stack's saturated parts are filled from shorter exposures
+        // before anything reads it.
+        let mut joined_words: Vec<(String, String)> = Vec::new();
+        for (frame, role) in frames.iter_mut().zip(&roles) {
+            let Some((from, path)) = program.and_then(|program| program.short_exposures.get(role))
+            else {
+                continue;
+            };
+            let words = join_short_exposures(*role, &mut frame.image, path, gpu)
+                .unwrap_or_else(|error| format!("not filled: {error:#}"));
+            let from = crate::studio::input_label(from, None);
+            joined_words.push((
+                role_name(*role)?,
+                format!("Saturated parts, from {from}: {words}"),
+            ));
+        }
+        // A stack's empty edges are given no sample before anything reads
+        // it, so every step and measurement leaves them out as it leaves
+        // out the pixels registration does not reach. `zeroed` says which
+        // stacks had zeros there: the tools ran on those zeros before, so
+        // their kept results are not those of the stack as it is read now.
+        let mut found_edges: Vec<Option<crate::empty_edges::EmptyEdges>> = vec![None; frames.len()];
+        for ((frame, role), found) in frames.iter_mut().zip(&roles).zip(&mut found_edges) {
+            if program.is_some_and(|program| program.keep_empty_edges.contains(role)) {
+                continue;
+            }
+            *found = crate::empty_edges::leave_out(&mut frame.image);
+        }
+        let zeroed: Vec<bool> = found_edges
+            .iter()
+            .map(|found| found.is_some_and(|found| found.zeros > 0))
+            .collect();
+        // Whether a stack has pixels without a sample, its own or those
+        // just found: what is taken from the stack has none there either.
+        let holed: Vec<bool> = frames
+            .iter()
+            .map(|frame| frame.image.data.iter().any(|sample| sample.is_nan()))
+            .collect();
         // The stars given in files of their own, by channel, each the size
         // of its channel's stack.
         let mut star_files: Vec<Option<(LinearImage, &str)>> =
@@ -2256,15 +2393,25 @@ impl RegisteredChannels {
         }
         // A stack whose stars are in a file of their own is starless, and
         // registration matches stars: it is measured with its stars added
-        // back.
+        // back. A stack whose zeros at the edges were just left out is
+        // measured with them filled at its sky level, so registration
+        // still has a sample at every pixel that held one.
         let with_stars: Vec<Option<LinearImage>> = frames
             .iter()
             .zip(&star_files)
-            .map(|(frame, stars)| {
-                let (stars, _) = stars.as_ref()?;
+            .zip(&zeroed)
+            .map(|((frame, stars), zeroed)| {
+                if stars.is_none() && !zeroed {
+                    return None;
+                }
                 let mut image = frame.image.clone();
-                for (sample, star) in image.data.iter_mut().zip(&stars.data) {
-                    *sample += *star;
+                if *zeroed {
+                    crate::empty_edges::fill(&mut image);
+                }
+                if let Some((stars, _)) = stars {
+                    for (sample, star) in image.data.iter_mut().zip(&stars.data) {
+                        *sample += *star;
+                    }
                 }
                 Some(image)
             })
@@ -2371,7 +2518,7 @@ impl RegisteredChannels {
         // Places one channel's image, in the channel's own frame, on the
         // reference grid. An image of another size than the channel's stack
         // is refused: the registration is the stack's.
-        let place = |channel: usize, image: LinearImage| -> Result<Vec<f32>> {
+        let place = |channel: usize, mut image: LinearImage| -> Result<Vec<f32>> {
             let stack = &frames[channel].image;
             if (image.width, image.height, image.channels) != (stack.width, stack.height, 1) {
                 bail!(
@@ -2384,6 +2531,12 @@ impl RegisteredChannels {
                     stack.width,
                     stack.height
                 );
+            }
+            // What is taken from a stack, such as its stars or a tool's
+            // result kept from an earlier run, has the stack's empty
+            // edges.
+            if holed[channel] {
+                crate::empty_edges::copy_onto(stack, &mut image);
             }
             match &registrations[channel] {
                 None => Ok(image.data),
@@ -2430,11 +2583,19 @@ impl RegisteredChannels {
         let tracks: Vec<Track<R::Tool>> = frames
             .iter()
             .zip(&roles)
-            .map(|(frame, role)| {
+            .zip(&zeroed)
+            .map(|((frame, role), zeroed)| {
                 let revision = program
                     .and_then(|program| program.sources.get(role))
                     .map_or("", |(_, revision)| revision.as_str());
-                Track::new(frame.image.clone(), revision)
+                // The tools' results are kept by the stack's revision.
+                // Those of a stack read with zeros at its edges are not
+                // those of the stack read without them.
+                if *zeroed {
+                    Track::new(frame.image.clone(), &format!("{revision}:empty-edges"))
+                } else {
+                    Track::new(frame.image.clone(), revision)
+                }
             })
             .collect();
         let mut states: BTreeMap<String, Vec<ChannelState>> = BTreeMap::new();
@@ -2503,6 +2664,13 @@ impl RegisteredChannels {
             backgrounds,
             tools: tool_runs,
             continuum: Vec::new(),
+            sums: Vec::new(),
+            short_exposures: joined_words,
+            empty_edges: channel_names
+                .iter()
+                .zip(&found_edges)
+                .filter_map(|(name, found)| Some((name.clone(), (*found)?)))
+                .collect(),
             saturated: BTreeMap::new(),
             states,
             starless,
@@ -2514,8 +2682,179 @@ impl RegisteredChannels {
                 place(channel, image)
             })?;
         }
+        if let Some(program) = program {
+            for sum in &program.sums {
+                prepared.sum_lines(sum, &roles, &channel_names)?;
+            }
+        }
         prepared.shape.channels = prepared.planes.len();
         Ok(prepared)
+    }
+
+    /// Makes one sum of lines an input: each line in its last linear
+    /// state, brought to one level and added at its weight
+    /// ([`crate::line_sum`]). A sum that cannot be made, such as one whose
+    /// line measures as flat, is left out, and [`Self::sums`] says why.
+    fn sum_lines(
+        &mut self,
+        sum: &LineSum,
+        roles: &[StackColorRole],
+        channel_names: &[String],
+    ) -> Result<()> {
+        let name_of = |role: &StackColorRole| {
+            roles
+                .iter()
+                .position(|other| other == role)
+                .map(|at| channel_names[at].clone())
+        };
+        let Some(names) = sum
+            .lines
+            .iter()
+            .map(name_of)
+            .collect::<Option<Vec<String>>>()
+        else {
+            return Ok(());
+        };
+        let Some(level) = sum.lines.iter().position(|role| *role == sum.level) else {
+            return Ok(());
+        };
+        let Some(images) = names
+            .iter()
+            .map(|name| self.last_state(name))
+            .collect::<Option<Vec<LinearImage>>>()
+        else {
+            return Ok(());
+        };
+        let mut skip = |why: String| {
+            self.sums
+                .push((sum.name.clone(), format!("not made: {why}")));
+            Ok(())
+        };
+        let how = if sum.weights.is_some() {
+            "weights set by hand"
+        } else {
+            "weights measured"
+        };
+        // Luminance, red, green and blue are fitted to the stack the sum
+        // is named for, and weighted for the least noise.
+        let kind = {
+            use crate::studio::InputName;
+            crate::line_sum::Kind::of(names[level].role_and_number().0)
+        };
+        if kind == Some(crate::line_sum::Kind::Broadband) {
+            use crate::line_sum::{
+                fitted, hold_under_brightest, least_noise_weights, noise_of_sum, shares, sum_fitted,
+            };
+            let width = self.shape.width;
+            let mut fits = Vec::with_capacity(images.len());
+            for (at, (image, name)) in images.iter().zip(&names).enumerate() {
+                let stack = (at != level).then_some(image.data.as_slice());
+                match fitted(stack, &images[level].data, width) {
+                    Some(fit) => fits.push(fit),
+                    None => {
+                        return skip(format!(
+                            "{} cannot be matched to {}",
+                            crate::studio::input_label(name, None),
+                            crate::studio::input_label(&names[level], None)
+                        ));
+                    }
+                }
+            }
+            let weights = match &sum.weights {
+                Some(weights) => match shares(weights) {
+                    Some(weights) => weights,
+                    None => return skip("every weight is 0".to_string()),
+                },
+                None => least_noise_weights(&fits),
+            };
+            let stacks: Vec<&[f32]> = images.iter().map(|image| image.data.as_slice()).collect();
+            let mut samples = sum_fitted(&stacks, &fits, &weights);
+            hold_under_brightest(&mut samples, &images[level].data);
+            let words = names
+                .iter()
+                .zip(&weights)
+                .map(|(name, weight)| {
+                    format!("{} {weight:.2}", crate::studio::input_label(name, None))
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            // How the sum's noise compares with the stack it is named for.
+            let noise = noise_of_sum(&fits, &weights) / fits[level].noise;
+            let words = format!(
+                "{words}; its noise is {noise:.2} of {}'s",
+                crate::studio::input_label(&names[level], None)
+            );
+            set_plane(
+                &mut self.names,
+                &mut self.planes,
+                (self.shape.width, self.shape.height),
+                sum.name.clone(),
+                samples,
+            )?;
+            self.sums
+                .push((sum.name.clone(), format!("{words}; {how}")));
+            return Ok(());
+        }
+        let mut measured = Vec::with_capacity(images.len());
+        for (image, name) in images.iter().zip(&names) {
+            match crate::line_sum::measure(&image.data, self.shape.width) {
+                Some(line) => measured.push(line),
+                None => {
+                    return skip(format!(
+                        "{} has no light to measure",
+                        crate::studio::input_label(name, None)
+                    ));
+                }
+            }
+        }
+        let weights = match &sum.weights {
+            Some(weights) => match crate::line_sum::shares(weights) {
+                Some(weights) => weights,
+                None => return skip("every weight is 0".to_string()),
+            },
+            None => crate::line_sum::measured_weights(&measured),
+        };
+        let lines: Vec<&[f32]> = images.iter().map(|image| image.data.as_slice()).collect();
+        let samples = crate::line_sum::sum(&lines, &measured, &weights, level);
+        // Each line by the name its input has in the tree, in the order
+        // the step's weights are listed.
+        let place = |name: &str| {
+            crate::line_sum::LINES
+                .iter()
+                .position(|(line, _)| *line == name)
+                .unwrap_or(usize::MAX)
+        };
+        let mut said: Vec<(usize, String)> = names
+            .iter()
+            .zip(&weights)
+            .zip(&measured)
+            .map(|((name, weight), line)| {
+                (
+                    place(name),
+                    format!(
+                        "{} {weight:.2} (signal over noise {:.0})",
+                        crate::studio::input_label(name, None),
+                        line.signal_over_noise()
+                    ),
+                )
+            })
+            .collect();
+        said.sort_by_key(|(place, _)| *place);
+        let words = said
+            .into_iter()
+            .map(|(_, words)| words)
+            .collect::<Vec<_>>()
+            .join(", ");
+        set_plane(
+            &mut self.names,
+            &mut self.planes,
+            (self.shape.width, self.shape.height),
+            sum.name.clone(),
+            samples,
+        )?;
+        self.sums
+            .push((sum.name.clone(), format!("{words}; {how}")));
+        Ok(())
     }
 
     /// Continuum subtraction, with the steps PSF Guard's color previews
@@ -3318,6 +3657,9 @@ impl RegisteredChannels {
             backgrounds: Vec::new(),
             tools: Vec::new(),
             continuum: Vec::new(),
+            sums: Vec::new(),
+            short_exposures: Vec::new(),
+            empty_edges: Vec::new(),
             saturated: BTreeMap::new(),
             states: BTreeMap::new(),
             starless: BTreeMap::new(),
@@ -3660,6 +4002,9 @@ mod tests {
             backgrounds: Vec::new(),
             tools: Vec::new(),
             continuum: Vec::new(),
+            sums: Vec::new(),
+            short_exposures: Vec::new(),
+            empty_edges: Vec::new(),
             saturated: BTreeMap::new(),
             states: BTreeMap::new(),
             starless: BTreeMap::new(),

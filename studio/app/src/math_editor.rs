@@ -819,8 +819,8 @@ mod tests {
         let offered = edit.completions(&inputs(), &label);
         let inserts: Vec<&str> = offered.iter().map(|offer| offer.insert.as_str()).collect();
         // The input as a person reads it, and by its role name where the
-        // label is not that name.
-        assert_eq!(inserts, ["Ha", "ha@stars"]);
+        // label is not that name; then the function that starts the same.
+        assert_eq!(inserts, ["Ha", "ha@stars", "hue("]);
         edit.accept(&offered[0]);
         assert_eq!(edit.text(), "mtf(0.3, Ha");
         // `r` is the picture beneath and the start of red, written `red`.

@@ -244,6 +244,33 @@ fn tools() -> Value {
             }), &["step", "target"]),
         },
         {
+            "name": "studio_set_star_removal_runs",
+            "description": "Moves a Star removal step to run before the stretch or after it, as the step's Removes stars choice does. `runs` \"before_stretch\": the tool reads the linear stacks when the picture is prepared, and the stars become inputs of their own. `runs` \"after_stretch\": the tool reads the layers as they are drawn; the step becomes a Star removal layer above the layers that show its inputs, with a layer of the stars it took out above it, screened back exactly (or the own step of the one layer that shows its input). The layers and steps of the stars inputs it made are removed. Call studio_run_tools afterwards. Returns the row now selected.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "step": { "type": "string" },
+                "runs": { "type": "string", "enum": ["before_stretch", "after_stretch"] }
+            }), &["step", "runs"]),
+        },
+        {
+            "name": "studio_set_before_stretch",
+            "description": "For a layer that shows an input, or a group, with an Output stretch of its own that is on: `before` true makes it show its input before the input's Stretch steps, so its own Output stretch is the only stretch it has. One input can then be stretched a second way on such a layer, for a bright core, behind a mask over the layer that has the first stretch. `before` false shows the input after its Stretch steps again. Returns the picture's second stretches. The partial recipe \"Second stretch for a bright core\" (studio_use_recipe) sets all of this up in the luminance part.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "layer": { "type": "string" },
+                "before": { "type": "boolean" }
+            }), &["layer", "before"]),
+        },
+        {
+            "name": "studio_match_edge",
+            "description": "Starts Match at the edge for `layer`, a layer that shows its input before the input's stretch, has a Masked stretch as its own Output stretch, and has a mask. Studio measures the picture up to the layer and sets the Masked stretch's Background so that the layer is as bright as the picture beneath it where the mask is between 5% and 25%, so the join does not show as a ring. It runs in the background: call studio_wait_idle, then read `edge_match.status` in studio_state for what was set, or why nothing was. `stop` true stops the match under way and changes nothing.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "layer": { "type": "string" },
+                "stop": { "type": "boolean" }
+            }), &[]),
+        },
+        {
             "name": "studio_set_stretch_place",
             "description": "For a group of layers that shows a whole group of channel stacks and nothing else (R, G and B, or the narrowband lines): `after` true stretches the group after its linear inputs are combined (each input's Stretch step is turned off and the group gets an Output stretch of its own); false stretches each input first. The group's Stretch choice in the inspector.",
             "inputSchema": object(json!({
@@ -251,6 +278,22 @@ fn tools() -> Value {
                 "layer": { "type": "string" },
                 "after": { "type": "boolean" }
             }), &["layer", "after"]),
+        },
+        {
+            "name": "studio_link_stretches",
+            "description": "Links the first Stretch steps of two or more inputs, such as [\"ha\", \"oiii\"]: their settings are worked out from the linked inputs together, as if they were one image, so an input that is brighter everywhere stays brighter. The linked steps share one kind of stretch and its settings, those of the first input given, and a later change to one reaches the others. An input already linked leaves its old group. studio_state lists the groups as `stretch_links`. The Link with control of an input's first Stretch step.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "inputs": { "type": "array", "items": { "type": "string" } }
+            }), &["inputs"]),
+        },
+        {
+            "name": "studio_unlink_stretch",
+            "description": "Takes one input out of the group its first stretch is linked in (studio_link_stretches), so it is stretched from its own samples again with the settings it has. A group left with one input ends.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "input": { "type": "string" }
+            }), &["input"]),
         },
         {
             "name": "studio_heal",
@@ -309,11 +352,12 @@ fn tools() -> Value {
         },
         {
             "name": "studio_export",
-            "description": "Exports the final picture to `path`, as Export… does, in `format` (tif, png, avif, fits or xisf; leave out for the picture's own: AVIF when it is HDR). A path with no extension takes the format's. Follow it with studio_wait_idle, then studio_state's export status.",
+            "description": "Exports the final picture to `path`, as Export… does, in `format` (tif, png, jpg, avif, fits or xisf; leave out for the picture's own: AVIF when it is HDR). `side` writes a smaller copy whose long side is that many pixels, sharpened a little, and null the picture's own size; the window keeps the size for later exports. A path with no extension takes the format's. Follow it with studio_wait_idle, then studio_state's export status.",
             "inputSchema": object(json!({
                 "instance": instance,
                 "path": { "type": "string" },
-                "format": { "type": "string" }
+                "format": { "type": "string" },
+                "side": { "type": ["integer", "null"] }
             }), &["path"]),
         },
         {
@@ -432,7 +476,7 @@ fn tools() -> Value {
         },
         {
             "name": "studio_crop",
-            "description": "Reads or drives the Crop tool, as the bar above the canvas and the pointer do, and answers with the crop. With no arguments it only reads. `tool` true takes the Crop tool in hand: the canvas then shows the whole picture, dimmed outside a frame that starts as the document's crop, and nothing is written to the document until `commit`. `ratio` is \"free\", \"original\", a listed ratio (\"1:1\", \"4:5\", \"5:4\", \"3:2\", \"2:3\", \"4:3\", \"3:4\", \"16:9\", \"9:16\") or any \"width:height\" such as \"2.35:1\", which is the custom ratio; the frame is fitted to it about its centre. `swap` true changes the ratio's width and height. `overlay` chooses the guides drawn inside the frame: \"none\", \"thirds\", \"grid\", \"diagonals\", \"golden_ratio\", \"golden_spiral\" or \"centre_cross\"; `flip_spiral` true turns the golden spiral to its next orientation. Guides are never exported. `angle` turns the picture under the frame, in degrees clockwise from -180 to 180, and the frame is made smaller where the turned picture does not fill it; `rotate` \"left\" or \"right\" turns it a quarter turn. `frame` is [x, y, width, height] in document pixels before the turn, or \"largest\" for the largest frame the picture holds at the angle and ratio; `move` is [dx, dy]; `drag` is {\"handle\": \"top_left\" | \"top\" | \"top_right\" | \"left\" | \"right\" | \"bottom_left\" | \"bottom\" | \"bottom_right\", \"to\": [x, y]}, a drag of that handle to a document point, which keeps the ratio and stays inside the picture. `commit` true writes the frame to the document as one edit and puts the tool down, as Return does; `cancel` true leaves the document's crop as it was, as Escape does; `tool` false puts the tool down, which commits. `set` \"automatic\" or \"whole\" sets the document's crop outright, as the Final picture's Auto and Whole do: automatic keeps a turn of 90° or 180°, and whole shows the picture upright. `turn` \"left\", \"right\" or \"half\" turns the picture 90° left, 90° right or 180° as one edit, as the top bar's Turn buttons do: it needs no tool in hand, keeps the part of the picture the crop shows and resamples no pixel. `fit` true fits the view afterwards. `pointer` is a list of two or more [x, y] window points: a press of the mouse at the first, a move to each of the others and a release at the last, which the window takes after the answer, so a drag on a handle, inside the frame or outside it (which rotates the picture) is done as a person does it; aim it with `frame_in_window` from the answer, the frame's left, top, right and bottom in window points, and read the result with a second call. `key` \"enter\" or \"escape\" presses Return or Escape in the window, which commit and cancel the crop, likewise after the answer. Arguments are applied in this order: set, tool, ratio, swap, overlay, flip_spiral, rotate, angle, frame, move, drag, commit or cancel, fit, pointer, key. The answer has the document's crop (`document`, with `angle` when it is rotated), its frame, the frame being set and whether it differs from the document's (`setting`), the ratio, the overlay and the view with its turn.",
+            "description": "Reads or drives the Crop tool, as the bar above the canvas and the pointer do, and answers with the crop. With no arguments it only reads. `tool` true takes the Crop tool in hand: the canvas then shows the whole picture, dimmed outside a frame that starts as the document's crop, and nothing is written to the document until `commit`. `ratio` is \"free\", \"original\", a listed ratio (\"1:1\", \"4:5\", \"5:4\", \"3:2\", \"2:3\", \"4:3\", \"3:4\", \"16:9\", \"9:16\") or any \"width:height\" such as \"2.35:1\", which is the custom ratio; the frame is fitted to it about its centre. `swap` true changes the ratio's width and height. `overlay` chooses the guides drawn inside the frame: \"none\", \"thirds\", \"grid\", \"diagonals\", \"golden_ratio\", \"golden_spiral\" or \"centre_cross\"; `flip_spiral` true turns the golden spiral to its next orientation. Guides are never exported. `angle` turns the picture under the frame, in degrees clockwise from -180 to 180, and the frame is made smaller where the turned picture does not fill it; `rotate` \"left\" or \"right\" turns it a quarter turn. `frame` is [x, y, width, height] in document pixels before the turn, or \"largest\" for the largest frame the picture holds at the angle and ratio; `move` is [dx, dy]; `drag` is {\"handle\": \"top_left\" | \"top\" | \"top_right\" | \"left\" | \"right\" | \"bottom_left\" | \"bottom\" | \"bottom_right\", \"to\": [x, y]}, a drag of that handle to a document point, which keeps the ratio and stays inside the picture. `commit` true writes the frame to the document as one edit and puts the tool down, as Return does; `cancel` true leaves the document's crop as it was, as Escape does; `tool` false puts the tool down, which commits. `set` \"automatic\", \"trimmed\" or \"whole\" sets the document's crop outright, as the Final picture's Auto, Trimmed and Whole do: automatic is the largest rectangle every input covers and keeps a turn of 90° or 180°; trimmed is the smallest rectangle that holds every pixel all inputs cover, so an edge that is not straight stays; whole is every pixel. Trimmed and whole show the picture upright. The answer's `kept` is what the picture then keeps, as left, top, right and bottom, or null for every pixel. `turn` \"left\", \"right\" or \"half\" turns the picture 90° left, 90° right or 180° as one edit, as the top bar's Turn buttons do: it needs no tool in hand, keeps the part of the picture the crop shows and resamples no pixel. `fit` true fits the view afterwards. `pointer` is a list of two or more [x, y] window points: a press of the mouse at the first, a move to each of the others and a release at the last, which the window takes after the answer, so a drag on a handle, inside the frame or outside it (which rotates the picture) is done as a person does it; aim it with `frame_in_window` from the answer, the frame's left, top, right and bottom in window points, and read the result with a second call. `key` \"enter\" or \"escape\" presses Return or Escape in the window, which commit and cancel the crop, likewise after the answer. Arguments are applied in this order: set, tool, ratio, swap, overlay, flip_spiral, rotate, angle, frame, move, drag, commit or cancel, fit, pointer, key. The answer has the document's crop (`document`, with `angle` when it is rotated), its frame, the frame being set and whether it differs from the document's (`setting`), the ratio, the overlay and the view with its turn.",
             "inputSchema": object(json!({
                 "instance": instance,
                 "tool": { "type": "boolean" },
@@ -526,12 +570,12 @@ fn tools() -> Value {
         },
         {
             "name": "studio_use_recipe",
-            "description": "Makes the picture from a recipe, as the Recipe menu does, such as \"LRGB\" or \"Narrowband with RGB stars\". A recipe that shows stars apart has them separated, which runs the tools.",
-            "inputSchema": object(json!({ "instance": instance, "name": { "type": "string" } }), &["name"]),
+            "description": "Uses a recipe from the Recipe menu, by its name there. A recipe under \"Start again from a recipe\", such as \"LRGB\" or \"Narrowband with RGB stars\", makes the picture's parts again. A recipe under \"Add to this picture\", such as \"Super luminance\", \"RGB stars\", \"Emission lines\" or \"Masked stretch with a Curves layer\", changes only what it is for and returns each change as `changes`: `text`, and `replaces` true when the change removes or replaces something the picture had. With `preview` true nothing changes, and the answer is what the recipe would change. With `ask` true nothing changes either: the window shows the recipe's question, with its changes, and the person confirms or cancels there. A name that does not fit the picture is refused with the names that do. A recipe that shows stars apart has them separated, which runs the tools.",
+            "inputSchema": object(json!({ "instance": instance, "name": { "type": "string" }, "preview": { "type": "boolean" }, "ask": { "type": "boolean" } }), &["name"]),
         },
         {
             "name": "studio_add_part",
-            "description": "Adds a part, as the Add part menu does: \"RGB stars\", \"Stars\", \"Nebula\", \"Color\", \"Luminance\" or \"Lines\". A part that shows stars apart has them separated, which runs the tools.",
+            "description": "Adds a part, as the Add part menu does, by its name there: \"Nebula\", \"Color\", \"Luminance\", \"Super luminance\", \"Synthetic luminance from RGB\", \"Luminance from Ha\", \"Synthetic luminance\", \"Stars\", \"RGB stars\", \"Stars from Ha and OIII\" or \"Emission lines\". A part that shows stars apart has them separated, which runs the tools. \"Synthetic luminance\" adds an input of that name, made from Ha, OIII and SII when the tools run. \"Super luminance\" adds an input of that name, made from luminance, red, green and blue; \"Synthetic luminance from RGB\" does the same from red, green and blue in a picture with no luminance stack.",
             "inputSchema": object(json!({ "instance": instance, "kind": { "type": "string" } }), &["kind"]),
         },
         {
@@ -709,10 +753,38 @@ impl Server {
                     "target": arguments["target"],
                 }),
             ),
+            "studio_set_star_removal_runs" => forward(
+                self.instance(arguments)?,
+                "set_star_removal_runs",
+                json!({ "step": arguments["step"], "runs": arguments["runs"] }),
+            ),
+            "studio_set_before_stretch" => forward(
+                self.instance(arguments)?,
+                "set_before_stretch",
+                json!({ "layer": arguments["layer"], "before": arguments["before"] }),
+            ),
+            "studio_match_edge" => {
+                let pid = self.instance(arguments)?;
+                if arguments["stop"].as_bool().unwrap_or(false) {
+                    forward(pid, "stop_match_edge", json!({}))
+                } else {
+                    forward(pid, "match_edge", json!({ "layer": arguments["layer"] }))
+                }
+            }
             "studio_set_stretch_place" => forward(
                 self.instance(arguments)?,
                 "set_stretch_place",
                 json!({ "layer": arguments["layer"], "after": arguments["after"] }),
+            ),
+            "studio_link_stretches" => forward(
+                self.instance(arguments)?,
+                "link_stretches",
+                json!({ "inputs": arguments["inputs"] }),
+            ),
+            "studio_unlink_stretch" => forward(
+                self.instance(arguments)?,
+                "unlink_stretch",
+                json!({ "input": arguments["input"] }),
             ),
             "studio_move_step" => forward(
                 self.instance(arguments)?,
@@ -982,7 +1054,7 @@ impl Server {
             "studio_use_recipe" => forward(
                 self.instance(arguments)?,
                 "use_recipe",
-                json!({ "name": arguments["name"] }),
+                json!({ "name": arguments["name"], "preview": arguments["preview"], "ask": arguments["ask"] }),
             ),
             "studio_add_part" => forward(
                 self.instance(arguments)?,

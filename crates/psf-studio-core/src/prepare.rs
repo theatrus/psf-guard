@@ -245,6 +245,7 @@ where
         &stars,
         None,
         &[],
+        &short_stacks(document, stacks, first),
         &document.for_stack_set(1, &first.own),
         tools,
         folder,
@@ -302,6 +303,7 @@ where
             &[],
             grid,
             &twins,
+            &short_stacks(document, stacks, set),
             &document.for_stack_set(set.number, &set.own),
             tools,
             folder,
@@ -332,7 +334,7 @@ where
     // The largest rectangle every input covers: what the picture keeps
     // unless a person crops it otherwise. Registration leaves empty edges
     // where the inputs do not overlap.
-    let crop = automatic_crop(&prepared);
+    let (crop, trimmed_crop) = measured_crops(&prepared);
     let comet = placed_comets.first().map(|first| {
         let shape = crate::studio::RegionReader::shape(&prepared);
         crate::stacked_comet::CometMarks::new(
@@ -465,6 +467,9 @@ where
         "display": display,
         "star_stretch": star_stretch,
         "crop": crop,
+        // The smallest rectangle that holds every pixel all inputs cover:
+        // the crop **Trimmed** ([`read_trimmed_crop`]).
+        "trimmed_crop": trimmed_crop,
         // Where a comet picture's comet lies, for the masks that keep
         // its star layer off the comet ([`comet_marks`]).
         "comet": comet,
@@ -493,6 +498,28 @@ where
         // subtraction read without a clipping map, by input, so PSF Studio
         // can show them as a mask ([`read_saturated_stars`]).
         "saturated_stars": registered.saturated,
+        // How each sum of lines was made: each line's weight and what was
+        // measured of it, by the sum's name, for a person to read
+        // ([`read_line_sums`]).
+        "line_sums": registered
+            .sums
+            .iter()
+            .cloned()
+            .collect::<BTreeMap<String, String>>(),
+        // How each stack's saturated parts were filled, by input
+        // ([`read_short_exposures`]).
+        "short_exposures": registered
+            .short_exposures
+            .iter()
+            .cloned()
+            .collect::<BTreeMap<String, String>>(),
+        // The share of each stack that is empty edge, from 0 to 1, by
+        // input, for the stacks that have any ([`read_empty_edges`]).
+        "empty_edges": registered
+            .empty_edges
+            .iter()
+            .map(|(name, found)| (name.clone(), found.share()))
+            .collect::<BTreeMap<String, f64>>(),
     });
     let mut prepared_record = prepared_record;
     if continuum.is_none() {
@@ -574,6 +601,28 @@ fn stack_sets(stacks: &[PrepareStack]) -> Vec<StackSet<'_>> {
         .collect()
 }
 
+/// The stacks of shorter exposures that fill the saturated parts of the
+/// stacks of `set` ([`crate::studio::short_exposures`]), by channel, each
+/// with its input's name.
+fn short_stacks<'a>(
+    document: &Document,
+    stacks: &'a [PrepareStack],
+    set: &StackSet<'_>,
+) -> BTreeMap<StackColorRole, (String, &'a PrepareStack)> {
+    let names = stack_input_names(stacks);
+    set.stacks
+        .iter()
+        .filter_map(|stack| {
+            let at = stacks
+                .iter()
+                .position(|other| std::ptr::eq(other, *stack))?;
+            let from = crate::studio::short_exposures(document, &names[at])?;
+            let short = names.iter().position(|name| *name == from)?;
+            Some((stack.role, (from, &stacks[short])))
+        })
+        .collect()
+}
+
 /// The name of each stack's input in the picture, in the stacks' order:
 /// its role's name, numbered from the second stack of a channel on.
 pub fn stack_input_names(stacks: &[PrepareStack]) -> Vec<String> {
@@ -610,6 +659,7 @@ fn prepare_set<R: LinearTools>(
     stars: &[PrepareStack],
     grid: Option<&Path>,
     comet_twins: &[Option<&Path>],
+    short: &BTreeMap<StackColorRole, (String, &PrepareStack)>,
     document: &Document,
     tools: Option<&R>,
     folder: &Path,
@@ -680,9 +730,35 @@ where
         tools,
         sources: stacks
             .iter()
-            .map(|stack| (stack.role, (stack.source.clone(), stack.revision.clone())))
+            .map(|stack| {
+                // A tool's result on a stack filled from another is not
+                // the stack's own.
+                let revision = match short.get(&stack.role) {
+                    Some((_, short)) => {
+                        format!(
+                            "{}:filled:{}:{}",
+                            stack.revision, short.source, short.revision
+                        )
+                    }
+                    None => stack.revision.clone(),
+                };
+                (stack.role, (stack.source.clone(), revision))
+            })
             .collect(),
         steps,
+        sums: line_sums(document, &roles),
+        keep_empty_edges: stacks
+            .iter()
+            .filter(|stack| {
+                role_name(stack.role)
+                    .is_ok_and(|name| crate::studio::keeps_empty_edges(document, &name))
+            })
+            .map(|stack| stack.role)
+            .collect(),
+        short_exposures: short
+            .iter()
+            .map(|(role, (from, stack))| (*role, (from.clone(), stack.path.clone())))
+            .collect(),
         progress,
         stopped,
         masks: step_masks(document),
@@ -823,6 +899,23 @@ where
     }
     for (role, words) in &prepared.continuum {
         report(&format!("  {} continuum: {words}", role.label()));
+    }
+    for (name, found) in &prepared.empty_edges {
+        // A stack that had no sample there already is read as before.
+        if found.zeros > 0 {
+            report(&format!(
+                "  {}: {} of the stack is empty edge, pixels at 0 where no frame reached; \
+                 left out",
+                document.input_label(name),
+                share_words(found.share())
+            ));
+        }
+    }
+    for (name, words) in &prepared.short_exposures {
+        report(&format!("  {}: {words}", document.input_label(name)));
+    }
+    for (name, words) in &prepared.sums {
+        report(&format!("  {}: {words}", document.input_label(name)));
     }
     for placement in &prepared.placements {
         match &placement.registration {
@@ -1134,10 +1227,17 @@ fn channel_keys(
             .into_iter()
             .map(|(channel, steps)| {
                 let stack = stack_keys.get(&channel).copied().unwrap_or_default();
-                (
-                    channel,
-                    serde_json::json!({ "stack": stack, "steps": steps }),
-                )
+                // The stack that fills its saturated parts.
+                let short: Vec<&str> = steps
+                    .iter()
+                    .filter_map(|entry| entry[crate::studio::SHORT_EXPOSURES_KEY].as_str())
+                    .filter_map(|from| stack_keys.get(from).copied())
+                    .collect();
+                let mut key = serde_json::json!({ "stack": stack, "steps": steps });
+                if !short.is_empty() {
+                    key["short_exposures"] = serde_json::json!(short);
+                }
+                (channel, key)
             })
             .collect();
         Ok(serde_json::Value::String(short_digest(
@@ -1192,6 +1292,12 @@ fn channel_keys(
     let mut keys = serde_json::Map::new();
     for channel in programs.keys().filter(|channel| !channel.is_stars()) {
         let mut read = reads(channel, None);
+        // A sum of lines is made from each of its lines as their steps
+        // leave them.
+        let every: Vec<String> = programs.keys().cloned().collect();
+        for line in crate::studio::sum_inputs(channel, &every).unwrap_or_default() {
+            read.extend(reads(&line, None));
+        }
         // Red and blue are levelled to the sky of green in their own set.
         let (role, number) = channel.role_and_number();
         if neutral_sky && (role == "red" || role == "blue") {
@@ -1407,6 +1513,83 @@ pub fn read_saturated_stars(store: &Path) -> BTreeMap<String, Vec<crate::studio:
         .collect()
 }
 
+/// How the run that prepared the store at `store` made each sum of lines,
+/// by the sum's name: each line's weight and its measured signal over
+/// noise, in words. Empty when the store has no sum, or was prepared
+/// before the record kept them.
+pub fn read_line_sums(store: &Path) -> BTreeMap<String, String> {
+    read_prepared_record(store)
+        .and_then(|record| record.get("line_sums").cloned())
+        .and_then(|sums| serde_json::from_value(sums).ok())
+        .unwrap_or_default()
+}
+
+/// How preparing a store filled each stack's saturated parts from shorter
+/// exposures, or why it did not, in words by the input's name
+/// ([`crate::short_exposures`]).
+pub fn read_short_exposures(store: &Path) -> BTreeMap<String, String> {
+    read_prepared_record(store)
+        .and_then(|record| record.get("short_exposures").cloned())
+        .and_then(|found| serde_json::from_value(found).ok())
+        .unwrap_or_default()
+}
+
+/// The share of each stack that is empty edge, from 0 to 1, by input, as
+/// the run that prepared the store at `store` found them
+/// ([`crate::empty_edges`]): the stacks that have any. `None` when the
+/// store was prepared before empty edges were looked for.
+pub fn read_empty_edges(store: &Path) -> Option<BTreeMap<String, f64>> {
+    read_prepared_record(store)
+        .and_then(|record| record.get("empty_edges").cloned())
+        .and_then(|edges| serde_json::from_value(edges).ok())
+}
+
+/// Whether the store at `store` was prepared before empty edges were left
+/// out, from stacks whose edges are filled with 0: its record does not
+/// keep what was found ([`read_empty_edges`]), and one of its stacks has
+/// an empty edge of zeros ([`crate::empty_edges::find`]). Such a store
+/// read the zeros as dark sky, so it is worth preparing again. The stacks
+/// are read from the store at a quarter of their size, which is quick.
+pub fn zero_edges_were_read_as_sky(store: &Path) -> bool {
+    if read_empty_edges(store).is_some() {
+        return false;
+    }
+    let Ok(opened) = TileStore::open(store) else {
+        return false;
+    };
+    let Ok(level) = opened.level(2.min(opened.levels().saturating_sub(1))) else {
+        return false;
+    };
+    let shape = crate::studio::RegionReader::shape(&level);
+    let whole = crate::image_steps::Region {
+        x: 0,
+        y: 0,
+        width: shape.width,
+        height: shape.height,
+    };
+    let names = opened.channel_names().to_vec();
+    names
+        .iter()
+        .enumerate()
+        .filter(|(_, name)| name.is_stack())
+        .any(|(at, _)| {
+            level
+                .read_planes(whole, &[at])
+                .ok()
+                .and_then(|mut plane| {
+                    // A pixel without a sample was never read as sky, so
+                    // only zeros count here.
+                    for sample in &mut plane {
+                        if !sample.is_finite() {
+                            *sample = 1.0;
+                        }
+                    }
+                    LinearImage::new(shape.width, shape.height, 1, plane).ok()
+                })
+                .is_some_and(|image| crate::empty_edges::find(&image).is_some())
+        })
+}
+
 /// Whether `record`, as read from beside the store at `store`, is that
 /// store's record: its key is the store's, or it has none, as records had
 /// before they carried one.
@@ -1416,6 +1599,20 @@ pub fn record_is_of_store(record: &serde_json::Value, store: &Path) -> bool {
         Some(key) => TileStore::open(store)
             .ok()
             .is_some_and(|opened| key.as_str() == Some(opened.key())),
+    }
+}
+
+/// A share from 0 to 1 as a percentage in words: to one decimal under a
+/// tenth, whole above, and "under 0.1%" for a share that would round to
+/// none.
+pub fn share_words(share: f64) -> String {
+    let percent = share * 100.0;
+    if percent < 0.1 {
+        "under 0.1%".to_string()
+    } else if percent < 10.0 {
+        format!("{percent:.1}%")
+    } else {
+        format!("{percent:.0}%")
     }
 }
 
@@ -2403,6 +2600,59 @@ pub(crate) fn place_references<T>(
     Ok(())
 }
 
+/// The sums the document's Weighted sum steps that are on ask for, as
+/// preparing a store makes them once the other Linear steps have run: one
+/// for each input a step names, with the stacks of that input's set among
+/// `roles` ([`crate::studio::sum_inputs`]). A step whose set lacks the
+/// stack the sum is named for, or a second stack, makes none.
+pub fn line_sums(document: &Document, roles: &[StackColorRole]) -> Vec<crate::channels::LineSum> {
+    let channels: Vec<String> = roles
+        .iter()
+        .filter_map(|role| role_name(*role).ok())
+        .collect();
+    let role_of = |band: &str| {
+        roles
+            .iter()
+            .find(|role| role_name(**role).ok().as_deref() == Some(band))
+            .copied()
+    };
+    let mut sums: Vec<crate::channels::LineSum> = Vec::new();
+    for step in &document.stage(StageKind::Linear).steps {
+        let StepKind::Operation { settings, .. } = &step.kind else {
+            continue;
+        };
+        if !step.enabled || step.kind.name() != op::LINE_SUM {
+            continue;
+        }
+        let Some(name) = step.band.as_deref() else {
+            continue;
+        };
+        // An input takes one sum: the first step for it.
+        if sums.iter().any(|sum| sum.name == name) {
+            continue;
+        }
+        let Some(lines) = crate::studio::sum_inputs(name, &channels) else {
+            continue;
+        };
+        let Some(level) = name.made_from().and_then(role_of) else {
+            continue;
+        };
+        let weights = crate::line_sum::is_manual(settings).then(|| {
+            lines
+                .iter()
+                .map(|line| crate::line_sum::manual_weight(settings, line.role()))
+                .collect()
+        });
+        sums.push(crate::channels::LineSum {
+            name: name.to_string(),
+            lines: lines.iter().filter_map(|line| role_of(line)).collect(),
+            level,
+            weights,
+        });
+    }
+    sums
+}
+
 /// The document's Linear steps that change the stacks' samples, in its
 /// order, as preparing a store runs them: each tool step, deconvolution and
 /// background extraction that is on. A color group's tool runs on the
@@ -2455,7 +2705,7 @@ pub fn linear_steps<T: DeserializeOwned>(
                 .filter_map(|role| role_name(*role).ok())
                 .collect();
             let fitted = step.band.as_deref().and_then(|band| {
-                let reference = crate::studio::fit_reference(band, &channels)?;
+                let reference = crate::studio::fit_reference(band, settings, &channels)?;
                 Some((members_of(band), role_of(&reference)?))
             });
             if let Some((roles, reference)) = fitted {
@@ -2774,11 +3024,18 @@ fn stretch_whole_images(
     added
 }
 
-/// The largest rectangle in which every input, as stacked, covers every
-/// pixel, with Seiza's crop: what PSF Guard's color previews keep with the
-/// crop "Inscribed". As x, y, width and height, or `None` when the inputs
-/// share no such rectangle.
-fn automatic_crop(prepared: &RegisteredChannels) -> Option<[usize; 4]> {
+/// The two rectangles a picture's crop can follow, each as x, y, width
+/// and height, with Seiza's crops. A pixel is covered when every input, as
+/// stacked, has a sample there.
+///
+/// - The automatic crop: the largest rectangle in which every pixel is
+///   covered. PSF Guard's color previews keep it with the crop
+///   "Inscribed".
+/// - The trimmed crop: the smallest rectangle that holds every covered
+///   pixel, Seiza's "Bounds".
+///
+/// Each is `None` when no pixel is covered.
+fn measured_crops(prepared: &RegisteredChannels) -> (Option<[usize; 4]>, Option<[usize; 4]>) {
     let inputs: Vec<(String, LinearImage)> = prepared
         .names
         .iter()
@@ -2789,9 +3046,102 @@ fn automatic_crop(prepared: &RegisteredChannels) -> Option<[usize; 4]> {
         .iter()
         .map(|(name, image)| seiza_compose::ChannelSamples::new(name, image))
         .collect();
-    let report = seiza_compose::crop_report(&samples, seiza_compose::ColorCrop::Inscribed).ok()?;
-    let region = report.region;
-    Some([region.x, region.y, region.width, region.height])
+    let rectangle =
+        |region: seiza_compose::ReferenceRegion| [region.x, region.y, region.width, region.height];
+    let automatic = seiza_compose::crop_report(&samples, seiza_compose::ColorCrop::Inscribed)
+        .ok()
+        .map(|report| rectangle(report.region));
+    let images: Vec<&LinearImage> = inputs.iter().map(|(_, image)| image).collect();
+    let trimmed = seiza_compose::covered_region(&images, seiza_compose::ColorCrop::Bounds)
+        .ok()
+        .map(rectangle);
+    (automatic, trimmed)
+}
+
+/// The trimmed crop the run that prepared the store at `store` recorded,
+/// as x, y, width and height: the smallest rectangle that holds every
+/// pixel all the stacks cover. `None` when the store was prepared before
+/// the crop was measured, or no pixel is covered.
+pub fn read_trimmed_crop(store: &Path) -> Option<[u32; 4]> {
+    let record = read_prepared_record(store)?;
+    serde_json::from_value(record.get("trimmed_crop")?.clone()).ok()
+}
+
+/// The trimmed crop of the store at `store`, measured from its stacks at
+/// full size and written into the store's record, for a store prepared
+/// before the crop was measured ([`read_trimmed_crop`]). A record that
+/// has the crop is left as it is.
+///
+/// The stacks are read a band of rows at a time, so a large mosaic needs
+/// little memory. `None` when the store or its record cannot be read, or
+/// no pixel is covered by every stack.
+pub fn measure_trimmed_crop(store: &Path) -> Option<[u32; 4]> {
+    if let Some(recorded) = read_trimmed_crop(store) {
+        return Some(recorded);
+    }
+    let mut record = read_prepared_record(store)?;
+    let opened = TileStore::open(store).ok()?;
+    let level = opened.level(0).ok()?;
+    let shape = crate::studio::RegionReader::shape(&level);
+    let stacks: Vec<usize> = opened
+        .channel_names()
+        .iter()
+        .enumerate()
+        .filter(|(_, name)| name.is_stack())
+        .map(|(at, _)| at)
+        .collect();
+    if stacks.is_empty() {
+        return None;
+    }
+    // Left, top, right and bottom of the covered pixels found so far.
+    let mut found: Option<[usize; 4]> = None;
+    const ROWS: usize = 512;
+    for top in (0..shape.height).step_by(ROWS) {
+        let rows = ROWS.min(shape.height - top);
+        let band = crate::image_steps::Region {
+            x: 0,
+            y: top,
+            width: shape.width,
+            height: rows,
+        };
+        let images = stacks
+            .iter()
+            .map(|stack| {
+                let samples = level.read_planes(band, &[*stack]).ok()?;
+                LinearImage::new(shape.width, rows, 1, samples).ok()
+            })
+            .collect::<Option<Vec<LinearImage>>>()?;
+        let images: Vec<&LinearImage> = images.iter().collect();
+        // No covered pixel in these rows is not a failure.
+        let Ok(region) = seiza_compose::covered_region(&images, seiza_compose::ColorCrop::Bounds)
+        else {
+            continue;
+        };
+        let here = [
+            region.x,
+            top + region.y,
+            region.x + region.width,
+            top + region.y + region.height,
+        ];
+        found = Some(match found {
+            Some(so_far) => [
+                so_far[0].min(here[0]),
+                so_far[1].min(here[1]),
+                so_far[2].max(here[2]),
+                so_far[3].max(here[3]),
+            ],
+            None => here,
+        });
+    }
+    let [left, top, right, bottom] = found?;
+    let trimmed = [left, top, right - left, bottom - top].map(|value| value as u32);
+    record["trimmed_crop"] = serde_json::json!(trimmed);
+    write_atomically(
+        &prepared_record_path(store),
+        serde_json::to_string(&record).ok()?,
+    )
+    .ok()?;
+    Some(trimmed)
 }
 
 /// Writes a file through a temporary file beside it, renamed over it, so a
@@ -3536,6 +3886,12 @@ mod tests {
         nebula: f32,
         (clip, saturate): (Option<f32>, Option<f64>),
     ) -> PathBuf {
+        let pixels = line_field((stars, tint), nebula, clip);
+        write_field(folder, file, filter, &pixels, saturate)
+    }
+
+    /// The samples of the 512 x 384 stack [`write_line_field`] writes.
+    fn line_field((stars, tint): (f32, f32), nebula: f32, clip: Option<f32>) -> Vec<f32> {
         let (width, height) = (512, 384);
         let mut state = 11_u32;
         let mut noise = move || {
@@ -3572,12 +3928,25 @@ mod tests {
                 clip.map_or(value, |clip| value.min(clip))
             })
             .collect();
+        pixels
+    }
+
+    /// Writes 512 x 384 samples as a stack of `filter`, with the SATURATE
+    /// header `saturate` when given.
+    fn write_field(
+        folder: &Path,
+        file: &str,
+        filter: &str,
+        pixels: &[f32],
+        saturate: Option<f64>,
+    ) -> PathBuf {
+        let (width, height) = (512, 384);
         let path = folder.join(file);
         seiza_xisf::write_f32_image(
             &path,
             width,
             height,
-            seiza_fits::F32ImageData::Mono(&pixels),
+            seiza_fits::F32ImageData::Mono(pixels),
             &std::iter::once(WriteHeaderCard::new(
                 "FILTER",
                 HeaderValue::String(filter.into()),
@@ -3589,6 +3958,586 @@ mod tests {
         )
         .expect("the stack is written");
         path
+    }
+
+    /// A stack with zeros at its edges, as another program leaves where no
+    /// frame reached, is prepared with those pixels without a sample: the
+    /// automatic crop removes them, the run says how much it found, and
+    /// the record keeps the share. A person can have the stack read as it
+    /// is, which the store's keys follow.
+    #[test]
+    fn a_stack_s_empty_edges_are_left_out_unless_a_person_keeps_them() {
+        let folder = tempfile::tempdir().unwrap();
+        let (width, height) = (512, 384);
+        let mut hydrogen = line_field((0.25, 0.0), 0.2, None);
+        // A corner cut along a diagonal and a strip down the right side.
+        let empty = |x: usize, y: usize| x + y < 60 || x >= 480;
+        let mut cut = 0;
+        for y in 0..height {
+            for x in 0..width {
+                if empty(x, y) {
+                    hydrogen[y * width + x] = 0.0;
+                    cut += 1;
+                }
+            }
+        }
+        let ha = write_field(folder.path(), "Field_Ha.xisf", "Ha", &hydrogen, None);
+        let oiii = write_line_field(
+            folder.path(),
+            "Field_OIII.xisf",
+            "OIII",
+            (0.25, 0.0),
+            0.02,
+            (None, None),
+        );
+        let stacks: Vec<PrepareStack> = [&ha, &oiii]
+            .iter()
+            .map(|path| {
+                StackFile::new(channel_of_file(path).unwrap(), path)
+                    .unwrap()
+                    .stack()
+            })
+            .collect();
+        // A new picture, whose inputs start with a stretch the store bakes.
+        let mut document =
+            new_document("Field", &[StackColorRole::Ha, StackColorRole::Oiii]).unwrap();
+        let prepare = |document: &Document, output: &Path| -> Vec<String> {
+            let lines = Mutex::new(Vec::new());
+            prepare_store(Prepare {
+                stacks: &stacks,
+                document,
+                tools: None::<&NoTools>,
+                folder: &output.with_extension("sources"),
+                output,
+                calibrate: &|_| Calibration::NotAsked,
+                report: &|line| lines.lock().unwrap().push(line.to_string()),
+                progress: &|_, _, _| {},
+                stopped: &|| false,
+            })
+            .unwrap();
+            lines.into_inner().unwrap()
+        };
+        let plane = |store: &Path, name: &str| -> Vec<f32> {
+            let store = TileStore::open(store).unwrap();
+            let at = store
+                .channel_names()
+                .iter()
+                .position(|other| other == name)
+                .unwrap();
+            let whole = crate::image_steps::Region {
+                x: 0,
+                y: 0,
+                width,
+                height,
+            };
+            store.level(0).unwrap().read_planes(whole, &[at]).unwrap()
+        };
+        let crop = |store: &Path| -> [usize; 4] {
+            serde_json::from_value(read_prepared_record(store).unwrap()["crop"].clone()).unwrap()
+        };
+
+        let left_out = folder.path().join("left-out.pgtiles");
+        let lines = prepare(&document, &left_out);
+        let said = lines
+            .iter()
+            .find(|line| line.contains("is empty edge"))
+            .unwrap_or_else(|| panic!("no line about empty edges in {lines:#?}"));
+        assert!(said.contains("Ha:") && said.contains("left out"), "{said}");
+        let samples = plane(&left_out, "ha");
+        for y in 0..height {
+            for x in 0..width {
+                assert_eq!(samples[y * width + x].is_nan(), empty(x, y), "at {x}, {y}");
+            }
+        }
+        // The stretch baked into the store has no sample there either: a
+        // 0 would be drawn as black sky and measured as sky.
+        let stretched = plane(&left_out, "ha@stretched");
+        for y in 0..height {
+            for x in 0..width {
+                assert_eq!(
+                    stretched[y * width + x].is_nan(),
+                    empty(x, y),
+                    "at {x}, {y}"
+                );
+            }
+        }
+        // The automatic crop is the largest rectangle with a sample
+        // everywhere, so it has neither the corner nor the strip.
+        let [x, y, crop_width, crop_height] = crop(&left_out);
+        assert!(x + y >= 60, "{x}, {y}");
+        assert!(x + crop_width <= 480, "{x} + {crop_width}");
+        assert!(crop_width * crop_height > width * height / 2);
+        // The trimmed crop is the smallest rectangle that holds every
+        // pixel with a sample in both stacks. It loses the strip, which
+        // is whole columns, and keeps the corner, which is part of rows
+        // and columns that have samples elsewhere.
+        let trimmed = read_trimmed_crop(&left_out)
+            .unwrap()
+            .map(|value| value as usize);
+        let [left, top, trimmed_width, trimmed_height] = trimmed;
+        assert!(left <= 1 && top <= 1, "{trimmed:?}");
+        assert!(
+            left + trimmed_width <= 480 && left + trimmed_width >= 478,
+            "{trimmed:?}"
+        );
+        assert!(top + trimmed_height >= height - 1, "{trimmed:?}");
+        assert!(left <= x && top <= y, "{trimmed:?}");
+        assert!(left + trimmed_width >= x + crop_width, "{trimmed:?}");
+        assert!(top + trimmed_height >= y + crop_height, "{trimmed:?}");
+        // A store prepared before the crop was recorded has it measured
+        // from its stacks, and its record keeps what was measured.
+        let record_path = prepared_record_path(&left_out);
+        let mut record = read_prepared_record(&left_out).unwrap();
+        record.as_object_mut().unwrap().remove("trimmed_crop");
+        std::fs::write(&record_path, record.to_string()).unwrap();
+        assert_eq!(read_trimmed_crop(&left_out), None);
+        let measured = measure_trimmed_crop(&left_out).unwrap();
+        assert_eq!(measured.map(|value| value as usize), trimmed);
+        assert_eq!(read_trimmed_crop(&left_out), Some(measured));
+        assert_eq!(crop(&left_out), [x, y, crop_width, crop_height]);
+        let found = read_empty_edges(&left_out).unwrap();
+        let share = cut as f64 / (width * height) as f64;
+        assert!((found["ha"] - share).abs() < 1e-9, "{found:?}");
+        assert!(!found.contains_key("oiii"));
+
+        // Kept: the stack is read as it is, and the keys say so.
+        assert!(!crate::studio::keeps_empty_edges(&document, "ha"));
+        assert!(document.keep_empty_edges("ha", true));
+        assert!(!document.keep_empty_edges("ha", true));
+        assert!(crate::studio::keeps_empty_edges(&document, "ha"));
+        assert!(!crate::studio::keeps_empty_edges(&document, "oiii"));
+        let kept = folder.path().join("kept.pgtiles");
+        let lines = prepare(&document, &kept);
+        assert!(
+            !lines.iter().any(|line| line.contains("is empty edge")),
+            "{lines:#?}"
+        );
+        let samples = plane(&kept, "ha");
+        assert_eq!(samples[4 * width + 4], 0.0);
+        assert_eq!(samples[200 * width + 500], 0.0);
+        let [x, _, crop_width, _] = crop(&kept);
+        assert!(x + crop_width > 480, "{x} + {crop_width}");
+        assert_eq!(read_empty_edges(&kept), Some(BTreeMap::new()));
+        assert_ne!(
+            TileStore::open(&kept).unwrap().key(),
+            TileStore::open(&left_out).unwrap().key()
+        );
+        let (before, after) = (
+            read_prepared_record(&left_out).unwrap(),
+            read_prepared_record(&kept).unwrap(),
+        );
+        assert_ne!(before["channel_keys"]["ha"], after["channel_keys"]["ha"]);
+
+        // A store from before empty edges were left out has the zeros and
+        // no record of what was found: it is worth preparing again. A
+        // store with a record is not, whatever it holds.
+        assert!(!zero_edges_were_read_as_sky(&kept));
+        assert!(!zero_edges_were_read_as_sky(&left_out));
+        let strip = |store: &Path| {
+            let path = prepared_record_path(store);
+            let mut record: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            record.as_object_mut().unwrap().remove("empty_edges");
+            std::fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
+        };
+        strip(&kept);
+        strip(&left_out);
+        assert!(zero_edges_were_read_as_sky(&kept));
+        assert!(!zero_edges_were_read_as_sky(&left_out));
+
+        // Left out again: the keys are those of the first store.
+        assert!(document.keep_empty_edges("ha", false));
+        let again = folder.path().join("again.pgtiles");
+        prepare(&document, &again);
+        assert_eq!(
+            read_prepared_record(&again).unwrap()["channel_keys"]["ha"],
+            before["channel_keys"]["ha"]
+        );
+    }
+
+    /// A stack whose core is saturated takes it from the stack of shorter
+    /// exposures a person chose, and the keys of the store and of the
+    /// input say so. The other stack stays an input as it is.
+    #[test]
+    fn a_saturated_core_is_filled_from_shorter_exposures() {
+        let folder = tempfile::tempdir().unwrap();
+        let (width, height) = (512, 384);
+        let sky = line_field((0.8, 0.0), 3.0, None);
+        let long: Vec<f32> = sky.iter().map(|sample| sample.min(1.0)).collect();
+        let short: Vec<f32> = sky.iter().map(|sample| sample * 0.1).collect();
+        let long = write_field(folder.path(), "Field_Ha.xisf", "Ha", &long, None);
+        let short = write_field(folder.path(), "Field_Ha_short.xisf", "Ha", &short, None);
+        let stacks: Vec<PrepareStack> = [&long, &short]
+            .iter()
+            .map(|path| StackFile::new(StackColorRole::Ha, path).unwrap().stack())
+            .collect();
+        let mut document =
+            new_document("Field", &[StackColorRole::Ha, StackColorRole::Ha]).unwrap();
+        let prepare = |document: &Document, output: &Path| -> Vec<String> {
+            let lines = Mutex::new(Vec::new());
+            prepare_store(Prepare {
+                stacks: &stacks,
+                document,
+                tools: None::<&NoTools>,
+                folder: &output.with_extension("sources"),
+                output,
+                calibrate: &|_| Calibration::NotAsked,
+                report: &|line| lines.lock().unwrap().push(line.to_string()),
+                progress: &|_, _, _| {},
+                stopped: &|| false,
+            })
+            .unwrap();
+            lines.into_inner().unwrap()
+        };
+        let plane = |store: &Path, name: &str| -> Vec<f32> {
+            let store = TileStore::open(store).unwrap();
+            let at = store
+                .channel_names()
+                .iter()
+                .position(|other| other == name)
+                .unwrap();
+            let whole = crate::image_steps::Region {
+                x: 0,
+                y: 0,
+                width,
+                height,
+            };
+            store.level(0).unwrap().read_planes(whole, &[at]).unwrap()
+        };
+        let alone = folder.path().join("alone.pgtiles");
+        prepare(&document, &alone);
+        let core = 192 * width + 256;
+        assert!((plane(&alone, "ha")[core] - 1.0).abs() < 0.001);
+
+        assert_eq!(
+            crate::studio::short_exposures_offered(&document, "ha"),
+            ["ha.2"]
+        );
+        assert!(document.set_short_exposures("ha", Some("ha.2")));
+        assert!(!document.set_short_exposures("ha", Some("ha.2")));
+        assert!(!document.set_short_exposures("ha", Some("oiii")));
+        let filled = folder.path().join("filled.pgtiles");
+        let lines = prepare(&document, &filled);
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("Saturated parts, from Ha 2")),
+            "{lines:#?}"
+        );
+        let samples = plane(&filled, "ha");
+        assert!(
+            (samples[core] / sky[core] - 1.0).abs() < 0.05,
+            "{}",
+            samples[core]
+        );
+        // The sky is the stack's own, and the other stack is as it was.
+        assert_eq!(samples[4 * width + 4], plane(&alone, "ha")[4 * width + 4]);
+        let bits = |store: &Path| -> Vec<u32> {
+            plane(store, "ha.2")
+                .iter()
+                .map(|sample| sample.to_bits())
+                .collect()
+        };
+        assert!(bits(&filled) == bits(&alone));
+        assert!(read_short_exposures(&filled)["ha"].contains("of the stack filled"));
+        assert!(read_short_exposures(&alone).is_empty());
+        let keys = |store: &Path| read_prepared_record(store).unwrap()["channel_keys"].clone();
+        assert_ne!(keys(&alone)["ha"], keys(&filled)["ha"]);
+        assert_ne!(
+            TileStore::open(&alone).unwrap().key(),
+            TileStore::open(&filled).unwrap().key()
+        );
+        // None again: the first keys.
+        assert!(document.set_short_exposures("ha", None));
+        let again = folder.path().join("again.pgtiles");
+        prepare(&document, &again);
+        assert_eq!(keys(&alone)["ha"], keys(&again)["ha"]);
+    }
+
+    /// A picture with a Weighted sum step is prepared with the sum of its
+    /// lines as an input of its own: at hydrogen's level, with a faint
+    /// line as bright in it as hydrogen. The store's key and the sum's own
+    /// key follow the step's weights, and hydrogen's key does not.
+    #[test]
+    fn a_line_sum_step_makes_the_lines_sum_an_input() {
+        let folder = tempfile::tempdir().unwrap();
+        let ha = write_line_field(
+            folder.path(),
+            "Field_Ha.xisf",
+            "Ha",
+            (0.25, 0.0),
+            0.2,
+            (None, None),
+        );
+        // Oxygen a tenth as bright as hydrogen.
+        let oiii = write_line_field(
+            folder.path(),
+            "Field_OIII.xisf",
+            "OIII",
+            (0.25, 0.0),
+            0.02,
+            (None, None),
+        );
+        let stacks: Vec<PrepareStack> = [&ha, &oiii]
+            .iter()
+            .map(|path| {
+                StackFile::new(channel_of_file(path).unwrap(), path)
+                    .unwrap()
+                    .stack()
+            })
+            .collect();
+        let mut document = crate::studio::document_from_color_setup(
+            "Field",
+            &serde_json::json!({}),
+            &["ha", "oiii"],
+        )
+        .unwrap();
+        // Without the step the store has no sum.
+        assert!(line_sums(&document, &[StackColorRole::Ha, StackColorRole::Oiii]).is_empty());
+        assert_eq!(document.add_line_sum(1).as_deref(), Some("ha@sum"));
+        let prepare = |document: &Document, output: &Path| -> Vec<String> {
+            let lines = Mutex::new(Vec::new());
+            prepare_store(Prepare {
+                stacks: &stacks,
+                document,
+                tools: None::<&NoTools>,
+                folder: &output.with_extension("sources"),
+                output,
+                calibrate: &|_| Calibration::NotAsked,
+                report: &|line| lines.lock().unwrap().push(line.to_string()),
+                progress: &|_, _, _| {},
+                stopped: &|| false,
+            })
+            .unwrap();
+            lines.into_inner().unwrap()
+        };
+        let measured = folder.path().join("measured.pgtiles");
+        let lines = prepare(&document, &measured);
+        let said = lines
+            .iter()
+            .find(|line| line.contains("Synthetic luminance:"))
+            .unwrap_or_else(|| panic!("no line about the sum in {lines:#?}"));
+        assert!(said.contains("weights measured"), "{said}");
+        assert!(
+            said.contains("Ha 0.") && said.contains(", OIII 0."),
+            "{said}"
+        );
+
+        let store = TileStore::open(&measured).unwrap();
+        let names = store.channel_names();
+        let plane = |name: &str| -> Vec<f32> {
+            let at = names
+                .iter()
+                .position(|other| other == name)
+                .unwrap_or_else(|| panic!("no {name} in {names:?}"));
+            let whole = crate::image_steps::Region {
+                x: 0,
+                y: 0,
+                width: 512,
+                height: 384,
+            };
+            store.level(0).unwrap().read_planes(whole, &[at]).unwrap()
+        };
+        let (sum, hydrogen, oxygen) = (plane("ha@sum"), plane("ha"), plane("oiii"));
+        // The glow's center, a place with no star, and the sky in a corner.
+        let (center, corner) = (192 * 512 + 256, 4 * 512 + 4);
+        assert!(hydrogen[center] > 5.0 * oxygen[center]);
+        // Each line is brought to hydrogen's level and the weights add up
+        // to 1, so the center is as bright as hydrogen's, and so is the sky.
+        assert!(
+            (sum[center] / hydrogen[center] - 1.0).abs() < 0.1,
+            "{} against {}",
+            sum[center],
+            hydrogen[center]
+        );
+        assert!(
+            (sum[corner] - hydrogen[corner]).abs() < 0.005,
+            "{}",
+            sum[corner]
+        );
+
+        // Hydrogen alone by hand: the sum is hydrogen.
+        let step = document
+            .stage(StageKind::Linear)
+            .steps
+            .iter()
+            .find(|step| step.kind.name() == op::LINE_SUM)
+            .unwrap()
+            .id;
+        let mut by_hand = document.clone();
+        by_hand.set_step_settings(
+            step,
+            serde_json::json!({ "weights": "manual", "ha": 1.0, "oiii": 0.0 }),
+        );
+        let manual = folder.path().join("manual.pgtiles");
+        let lines = prepare(&by_hand, &manual);
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("weights set by hand")),
+            "{lines:#?}"
+        );
+        let alone = TileStore::open(&manual).unwrap();
+        assert_ne!(alone.key(), store.key());
+        let at = alone
+            .channel_names()
+            .iter()
+            .position(|name| name == "ha@sum")
+            .unwrap();
+        let whole = crate::image_steps::Region {
+            x: 0,
+            y: 0,
+            width: 512,
+            height: 384,
+        };
+        let alone_sum = alone.level(0).unwrap().read_planes(whole, &[at]).unwrap();
+        assert!((alone_sum[center] - hydrogen[center]).abs() < 1e-4);
+
+        // The sum's key follows its weights; hydrogen's does not.
+        let before = read_prepared_record(&measured).unwrap();
+        let after = read_prepared_record(&manual).unwrap();
+        assert!(before["channel_keys"]["ha@sum"].is_string(), "{before}");
+        // The record keeps how the sum was made, for the step to show.
+        assert!(read_line_sums(&measured)["ha@sum"].contains("weights measured"));
+        assert!(read_line_sums(&manual)["ha@sum"].contains("weights set by hand"));
+        assert_ne!(
+            before["channel_keys"]["ha@sum"],
+            after["channel_keys"]["ha@sum"]
+        );
+        assert_eq!(before["channel_keys"]["ha"], after["channel_keys"]["ha"]);
+    }
+
+    /// A picture with a Weighted sum step for its luminance is prepared
+    /// with the super luminance as an input of its own: luminance, red,
+    /// green and blue, each fitted to luminance, so the sum is as bright
+    /// as luminance and has its sky. The record says how its noise
+    /// compares with luminance's.
+    #[test]
+    fn a_weighted_sum_step_makes_a_super_luminance_an_input() {
+        let folder = tempfile::tempdir().unwrap();
+        // Each color has a third of luminance's light, stars and nebula
+        // alike, over the same sky.
+        let files: Vec<PathBuf> = [("L", 1.0_f32), ("R", 3.0), ("G", 3.0), ("B", 3.0)]
+            .iter()
+            .map(|(filter, fainter)| {
+                write_line_field(
+                    folder.path(),
+                    &format!("Field_{filter}.xisf"),
+                    filter,
+                    (0.25 / fainter, 0.0),
+                    0.2 / fainter,
+                    (None, None),
+                )
+            })
+            .collect();
+        let stacks: Vec<PrepareStack> = files
+            .iter()
+            .map(|path| {
+                StackFile::new(channel_of_file(path).unwrap(), path)
+                    .unwrap()
+                    .stack()
+            })
+            .collect();
+        let mut document = crate::studio::document_from_color_setup(
+            "Field",
+            &serde_json::json!({}),
+            &["luminance", "red", "green", "blue"],
+        )
+        .unwrap();
+        assert_eq!(
+            document.add_sum("luminance@sum").as_deref(),
+            Some("luminance@sum")
+        );
+        let prepare = |document: &Document, output: &Path| -> Vec<String> {
+            let lines = Mutex::new(Vec::new());
+            prepare_store(Prepare {
+                stacks: &stacks,
+                document,
+                tools: None::<&NoTools>,
+                folder: &output.with_extension("sources"),
+                output,
+                calibrate: &|_| Calibration::NotAsked,
+                report: &|line| lines.lock().unwrap().push(line.to_string()),
+                progress: &|_, _, _| {},
+                stopped: &|| false,
+            })
+            .unwrap();
+            lines.into_inner().unwrap()
+        };
+        let read = |path: &Path, name: &str| -> Vec<f32> {
+            let store = TileStore::open(path).unwrap();
+            let names = store.channel_names();
+            let at = names
+                .iter()
+                .position(|other| other == name)
+                .unwrap_or_else(|| panic!("no {name} in {names:?}"));
+            let whole = crate::image_steps::Region {
+                x: 0,
+                y: 0,
+                width: 512,
+                height: 384,
+            };
+            store.level(0).unwrap().read_planes(whole, &[at]).unwrap()
+        };
+        let measured = folder.path().join("measured.pgtiles");
+        let lines = prepare(&document, &measured);
+        let said = lines
+            .iter()
+            .find(|line| line.contains("Super luminance:"))
+            .unwrap_or_else(|| panic!("no line about the sum in {lines:#?}"));
+        assert!(said.contains("weights measured"), "{said}");
+        assert!(said.contains("its noise is 0."), "{said}");
+        let (sum, luminance) = (
+            read(&measured, "luminance@sum"),
+            read(&measured, "luminance"),
+        );
+        // The glow's center and the sky in a corner.
+        let (center, corner) = (192 * 512 + 256, 4 * 512 + 4);
+        assert!(
+            (sum[center] / luminance[center] - 1.0).abs() < 0.03,
+            "{} against {}",
+            sum[center],
+            luminance[center]
+        );
+        assert!(
+            (sum[corner] - luminance[corner]).abs() < 0.002,
+            "{} against {}",
+            sum[corner],
+            luminance[corner]
+        );
+        assert!(read_line_sums(&measured)["luminance@sum"].contains("weights measured"));
+
+        // Red alone by hand: the sum is red fitted to luminance, which is
+        // as bright as luminance.
+        let step = document
+            .stage(StageKind::Linear)
+            .steps
+            .iter()
+            .find(|step| step.kind.name() == op::LINE_SUM)
+            .unwrap()
+            .id;
+        document.set_step_settings(
+            step,
+            serde_json::json!({
+                "weights": "manual", "luminance": 0.0, "red": 1.0, "green": 0.0, "blue": 0.0
+            }),
+        );
+        let manual = folder.path().join("manual.pgtiles");
+        let lines = prepare(&document, &manual);
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("weights set by hand")),
+            "{lines:#?}"
+        );
+        let (alone, red) = (read(&manual, "luminance@sum"), read(&manual, "red"));
+        assert!(luminance[center] > 2.5 * red[center]);
+        assert!(
+            (alone[center] / luminance[center] - 1.0).abs() < 0.03,
+            "{} against {}",
+            alone[center],
+            luminance[center]
+        );
     }
 
     /// Stacks with a saturation level and no clipping map, as files from
@@ -3917,6 +4866,9 @@ mod tests {
                 .map(|role| (*role, (format!("mono:{role:?}"), "1".to_string())))
                 .collect(),
             steps,
+            sums: Vec::new(),
+            keep_empty_edges: Default::default(),
+            short_exposures: Default::default(),
             progress: &|_, _, _| {},
             stopped: &|| false,
             masks: Default::default(),

@@ -72,6 +72,8 @@ pub enum Adjustment {
     Saturation,
     /// Green down toward the brighter of red and blue, from 0 to 1.
     GreenReduction,
+    /// The black point raised to the amount, from 0 to under 1.
+    BlackPoint,
 }
 
 /// One entry of a scene's layers: a band, stretched, colored and blended,
@@ -140,6 +142,9 @@ pub struct ComputedMask {
     pub power_of_inverse: bool,
     /// The power the shaped product is raised to. 1 leaves it as it is.
     pub reach: f32,
+    /// How far the mask is grown before it is smoothed, in document
+    /// pixels; below 0 it is shrunk by that much. 0 is neither.
+    pub grow: f32,
     /// The standard deviation of the blur the mask is smoothed with, in
     /// document pixels. 0 is not smoothed.
     pub smoothing: f32,
@@ -166,6 +171,8 @@ pub struct SceneParts<'a> {
         std::sync::Arc<seiza_compose::pixel_math::PixelMath>,
         Vec<Option<MaskBand>>,
     )],
+    /// The tile channels drawn together: see `Scene::together`.
+    pub together: &'a [Vec<usize>],
 }
 
 /// The scene as a Seiza picture, with `stretches` as its stretches in
@@ -232,6 +239,7 @@ pub fn picture(parts: &SceneParts, stretches: &[Transfer]) -> Picture {
                     Adjustment::GreenReduction => {
                         SeizaAdjustment::GreenReduction(amount.clamp(0.0, 1.0))
                     }
+                    Adjustment::BlackPoint => SeizaAdjustment::BlackPoint(amount.clamp(0.0, 0.9)),
                 }),
                 (Mark::Layer, None) => {
                     let transfer = stretch(row);
@@ -284,6 +292,14 @@ pub fn picture(parts: &SceneParts, stretches: &[Transfer]) -> Picture {
             expression: mask.expression.clone(),
             power_of_inverse: mask.power_of_inverse,
             reach: mask.reach.clamp(0.05, 20.0),
+            grow: if mask.grow.is_finite() {
+                mask.grow.clamp(
+                    -seiza_compose::grow::MOST_GROW,
+                    seiza_compose::grow::MOST_GROW,
+                )
+            } else {
+                0.0
+            },
             smoothing: mask.smoothing.max(0.0),
             added: mask.added,
             removed: mask.removed,
@@ -306,6 +322,11 @@ pub fn picture(parts: &SceneParts, stretches: &[Transfer]) -> Picture {
         space: WORKING_SPACE,
         // SDR; a scene gives the document's headroom.
         headroom: 0.0,
+        // A layer is drawn where its input has a sample, so light added
+        // from a smaller frame leaves the rest of the picture whole.
+        cover: picture::Cover::EachLayer {
+            together: parts.together.to_vec(),
+        },
     }
 }
 
@@ -539,6 +560,7 @@ mod tests {
             expression: None,
             power_of_inverse: true,
             reach: 1.0,
+            grow: 0.0,
             smoothing: 0.0,
             added: None,
             removed: None,
@@ -555,6 +577,7 @@ mod tests {
             finish: &[],
             steps: &[],
             math: &[],
+            together: &[],
         };
         let picture = picture(&parts, &stretches);
         let LayerKind::Input { read, .. } = &picture.layers[0].kind else {

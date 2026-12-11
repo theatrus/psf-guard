@@ -23,7 +23,7 @@ use super::step_defaults::{
     core_compression, filled_settings, sky_floor, starting_balance, starting_settings,
     step_operations as own, BALANCE, CORE_COMPRESSION, SKY_FLOOR, STEP_OPERATIONS,
 };
-use super::stretch_defaults::{starting_stretch, stretch_setting};
+use super::stretch_defaults::{new_stretch, stretch_setting, FAINT_LIGHT};
 use super::BlendMode;
 use crate::background_method::{self, Method};
 use crate::image_steps::Accepts;
@@ -36,9 +36,10 @@ use serde_json::{json, Value};
 /// the stretch, and a label. The two layered stretches need the whole
 /// image, so they are offered for an input's first Stretch step, and not
 /// for a later one or an output stretch.
-pub const STRETCHES: [(&str, &str); 11] = [
+pub const STRETCHES: [(&str, &str); 12] = [
     ("auto-mtf", "Automatic midtones"),
     ("median-anchor", "Median anchor"),
+    ("masked", "Masked"),
     ("ghs", "Generalized hyperbolic"),
     ("linear", "Linear"),
     ("asinh", "Asinh"),
@@ -54,6 +55,18 @@ pub const STRETCHES: [(&str, &str); 11] = [
 pub fn is_layered_stretch(kind: &str) -> bool {
     matches!(kind, "layered" | "layered-hdr")
 }
+
+/// Whether a first Stretch step of this kind can have core compression in
+/// front of it. A layered stretch reads maps of its own. A masked stretch
+/// holds bright cores back itself, and works on the input up to its
+/// brightest sample, which core compression would change.
+pub fn takes_core_compression(kind: &str) -> bool {
+    !is_layered_stretch(kind) && kind != "masked"
+}
+
+/// The number of passes of a masked stretch, as Seiza names the setting.
+/// It is a whole number.
+pub const MASKED_ITERATIONS: &str = "iterations";
 
 /// Where a generalized hyperbolic stretch leaves its SDR shape for an HDR
 /// picture's headroom, as Seiza names the setting: a brightness the stretch
@@ -147,12 +160,14 @@ pub fn stretch_settings(kind: &str) -> &'static [(&'static str, &'static str, f6
             ("target_background", "Background", 0.05, 0.5),
             ("aggressiveness", "Black point", 0.0, 1.0),
             ("dynamic_range_compression", "Star cores", 0.0, 1.0),
+            (FAINT_LIGHT, "Faint light", 0.0, 1.0),
             ("contrast_recovery", "Contrast", 0.0, 1.0),
             ("sky_floor", "Sky floor", 0.0, 0.5),
         ],
         "layered-hdr" => &[
             ("target_background", "Background", 0.05, 0.5),
             ("aggressiveness", "Black point", 0.0, 1.0),
+            (FAINT_LIGHT, "Faint light", 0.0, 1.0),
             ("contrast_recovery", "Contrast", 0.0, 1.0),
             ("knee", "Knee", 0.5, 0.95),
             ("core_compression", "Core compression", 0.0, 1.0),
@@ -170,6 +185,13 @@ pub fn stretch_settings(kind: &str) -> &'static [(&'static str, &'static str, f6
             ("curves_boost", "Curves boost", 0.0, 0.9),
             ("hdr_amount", "Highlight compression", 0.0, 1.0),
             ("hdr_knee", "Compress from", 0.3, 0.95),
+        ],
+        // The black point's clipping fraction and the limits of what is
+        // read as background stay at Seiza's values: their ranges are too
+        // fine for a slider.
+        "masked" => &[
+            ("target_background", "Background", 0.05, 0.5),
+            (MASKED_ITERATIONS, "Iterations", 10.0, 1000.0),
         ],
         "ghs" => &[
             ("stretch_factor", "Stretch factor", 0.0, 10.0),
@@ -252,12 +274,66 @@ pub const DECONVOLUTION_SETTINGS: [(&str, &str, f64, f64); 5] = [
     ("max_correction", "Max change", 1.0, 5.0),
 ];
 
+/// What a Multiscale HDR step works on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MultiscaleOf {
+    /// Bright areas, such as a core pressed against white.
+    BrightAreas,
+    /// What is darker than its surroundings, such as a dark nebula.
+    DarkStructure,
+}
+
+impl MultiscaleOf {
+    /// Seiza's word for it, which the step's settings hold.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::BrightAreas => "hdr",
+            Self::DarkStructure => "dark",
+        }
+    }
+
+    /// What the step works on by its settings. A step that does not say
+    /// works on bright areas, as every one did before it was a choice.
+    pub fn of(settings: &Value) -> Self {
+        if settings[MULTISCALE_MODE].as_str() == Some(Self::DarkStructure.word()) {
+            Self::DarkStructure
+        } else {
+            Self::BrightAreas
+        }
+    }
+
+    /// Whether the step reads the control `key` while it works on this.
+    pub fn reads(self, key: &str) -> bool {
+        match key {
+            "amount" | "scale" => true,
+            "protect_below" => self == Self::DarkStructure,
+            _ => self == Self::BrightAreas,
+        }
+    }
+}
+
+/// The key of a Multiscale HDR step's setting that says what it works on,
+/// its label, and what there is to choose, with labels.
+pub const MULTISCALE_MODE: &str = "mode";
+pub const MULTISCALE_MODE_LABEL: &str = "Areas";
+pub const MULTISCALE_MODES: [(MultiscaleOf, &str); 2] = [
+    (MultiscaleOf::BrightAreas, "Bright"),
+    (MultiscaleOf::DarkStructure, "Dark structure"),
+];
+
+/// The settings an HDR to SDR step reads.
+pub const HDR_TO_SDR_KEYS: [&str; 3] = ["starts_at", "scale", "detail"];
+
+/// The settings of a Tone and color step that are a length in pixels.
+pub const TONE_SCALES: [&str; 2] = ["texture_scale", "clarity_scale"];
+
 /// The range of an operation's amount, for the operations with one.
 pub fn amount_range(operation: &str) -> Option<(f32, f32)> {
     match operation {
         own::EXPOSURE => Some((-2.0, 2.0)),
         own::CURVES => Some((-1.0, 1.0)),
         own::SATURATION => Some((0.0, 2.0)),
+        own::BLACK_POINT => Some((0.0, 0.9)),
         op::GREEN_REDUCTION => Some((0.0, 1.0)),
         op::BACKGROUND => Some((0.0, 1.0)),
         op::STAR_STRETCH => Some((0.0, 8.0)),
@@ -355,16 +431,17 @@ pub const COMPRESS_DEFAULTS: [f32; 2] = [1.0, seiza_compose::roll_off::DEFAULT_K
 pub const COMPRESS_STEPS: [f32; 2] = [0.01, 0.01];
 
 /// The canvas's adjustments a person adds above a layer or on the picture.
-pub const ADJUSTMENT_NAMES: [&str; 4] = [
+pub const ADJUSTMENT_NAMES: [&str; 5] = [
     own::EXPOSURE,
     own::CURVES,
     own::SATURATION,
     op::GREEN_REDUCTION,
+    own::BLACK_POINT,
 ];
 
 /// The steps offered on the combined picture, each with the samples it
 /// works on.
-pub const PICTURE_STEPS: [(&str, Accepts); 13] = [
+pub const PICTURE_STEPS: [(&str, Accepts); 16] = [
     (op::OUTPUT_STRETCH, Accepts::Display),
     (own::WHITE_BALANCE, Accepts::Display),
     (own::TONE, Accepts::Display),
@@ -374,6 +451,9 @@ pub const PICTURE_STEPS: [(&str, Accepts); 13] = [
     (own::MULTISCALE_HDR, Accepts::Display),
     (own::HDR_TO_SDR, Accepts::Display),
     (own::UNSHARP_MASK, Accepts::Display),
+    (own::GLOW, Accepts::Display),
+    (own::COLOR_NOISE, Accepts::Display),
+    (own::LOCAL_EQUALIZATION, Accepts::Display),
     (own::COMPRESS_HIGHLIGHTS, Accepts::Display),
     (own::PIXEL_MATH, Accepts::Display),
     (own::CURVES, Accepts::Display),
@@ -388,6 +468,7 @@ pub const PICTURE_STEP_GROUPS: [(&str, &[&str]); 4] = [
         "Tone",
         &[
             own::EXPOSURE,
+            own::BLACK_POINT,
             own::CURVES,
             own::TONE_CURVE,
             own::TONE,
@@ -402,6 +483,7 @@ pub const PICTURE_STEP_GROUPS: [(&str, &[&str]); 4] = [
             own::COLOR_MIXER,
             own::COLOR_GRADING,
             op::GREEN_REDUCTION,
+            own::COLOR_NOISE,
         ],
     ),
     (
@@ -412,7 +494,15 @@ pub const PICTURE_STEP_GROUPS: [(&str, &[&str]); 4] = [
             own::HDR_TO_SDR,
         ],
     ),
-    ("More", &[own::UNSHARP_MASK, own::PIXEL_MATH]),
+    (
+        "More",
+        &[
+            own::UNSHARP_MASK,
+            own::LOCAL_EQUALIZATION,
+            own::GLOW,
+            own::PIXEL_MATH,
+        ],
+    ),
 ];
 
 /// The steps a person can add to the picture without a canvas tool, in the
@@ -511,6 +601,11 @@ pub enum Shown {
     /// The step is shown from a luminance, red, green or blue input, or for
     /// the whole picture.
     BroadbandInput,
+    /// The step is for this group of stacks: `rgb` or `lines`.
+    StackGroup { group: String },
+    /// The step makes a sum named for a stack with one of these roles
+    /// (`ha`, `luminance`, `red`), or the step's sum is not known.
+    SumOf { any_of: Vec<String> },
 }
 
 /// One control: a setting a person sets without a canvas tool.
@@ -692,6 +787,17 @@ fn layered_kinds() -> Vec<String> {
     vec!["layered".to_string(), "layered-hdr".to_string()]
 }
 
+/// The kinds a first Stretch step has no core compression with; see
+/// [`takes_core_compression`].
+fn kinds_without_core_compression() -> Vec<String> {
+    STRETCHES
+        .iter()
+        .map(|(kind, _)| *kind)
+        .filter(|kind| !takes_core_compression(kind))
+        .map(str::to_string)
+        .collect()
+}
+
 /// The settings of Seiza's stretches that are set finely: the points of a
 /// stretch of linear data, where a black point of 0.003 and one of 0.01 are
 /// different pictures. PSF Studio places them to any digit with a fine
@@ -753,6 +859,9 @@ fn stretch_controls(output: bool) -> Vec<Control> {
             if FINE_STRETCH_SETTINGS.contains(key) {
                 control = control.shown_as(FINE_DECIMALS, "");
             }
+            if name == "masked" && *key == MASKED_ITERATIONS {
+                control = control.shown_as(0, "").by_ratio();
+            }
             if hdr {
                 control = control
                     .under("HDR")
@@ -775,7 +884,10 @@ fn stretch_controls(output: bool) -> Vec<Control> {
         let core = |key: &str, label: &str, low: f64, high: f64| {
             Control::slider(&format!("{CORE_COMPRESSION}/{key}"), label, low, high)
                 .under("Core compression")
-                .when(not_layered())
+                .when(Shown::ControlIsNot {
+                    id: STRETCH_KIND.to_string(),
+                    any_of: kinds_without_core_compression(),
+                })
                 .when(Shown::FirstStretch)
         };
         let above = || Shown::ControlAbove {
@@ -831,21 +943,44 @@ fn color_controls(grading: bool) -> Vec<Control> {
     controls
 }
 
-/// The controls of a Multiscale HDR or an HDR to SDR step. HDR to SDR has
-/// no Amount and no Into headroom.
+/// The controls of a Multiscale HDR or an HDR to SDR step: what Multiscale
+/// HDR applies to, then Seiza's sliders, of which HDR to SDR has
+/// [`HDR_TO_SDR_KEYS`].
 fn multiscale_controls(to_sdr: bool) -> Vec<Control> {
-    seiza_compose::multiscale::CONTROLS
+    let mode = (!to_sdr).then(|| {
+        Control::choice(
+            MULTISCALE_MODE,
+            MULTISCALE_MODE_LABEL,
+            &MULTISCALE_MODES.map(|(mode, label)| (mode.word(), label)),
+        )
+    });
+    let sliders = seiza_compose::multiscale::CONTROLS
         .iter()
-        .filter(|(key, ..)| !(to_sdr && matches!(*key, "amount" | "into_headroom")))
+        .filter(|(key, ..)| !to_sdr || HDR_TO_SDR_KEYS.contains(key))
         .map(|control| {
+            let key = control.0;
             let slider = Control::seiza(*control);
-            if control.0 == "scale" {
+            let slider = if key == "scale" {
                 slider.shown_as(0, "px")
             } else {
                 slider.shown_as(2, "")
+            };
+            // A control only one of the two modes reads is shown for it.
+            let readers: Vec<String> = MULTISCALE_MODES
+                .into_iter()
+                .filter(|(mode, _)| mode.reads(key))
+                .map(|(mode, _)| mode.word().to_string())
+                .collect();
+            if to_sdr || readers.len() == MULTISCALE_MODES.len() {
+                slider
+            } else {
+                slider.when(Shown::ControlIs {
+                    id: MULTISCALE_MODE.to_string(),
+                    any_of: readers,
+                })
             }
-        })
-        .collect()
+        });
+    mode.into_iter().chain(sliders).collect()
 }
 
 /// The controls of a Tone curve step: its regions, where they meet, and
@@ -950,9 +1085,13 @@ pub fn step_controls(operation: &str) -> StepControls {
                 .iter()
                 .enumerate()
                 .map(|(at, control)| {
-                    let slider = Control::seiza(*control);
+                    let mut slider = Control::seiza(*control);
+                    if TONE_SCALES.contains(&control.0) {
+                        slider = slider.shown_as(0, "px");
+                    }
                     // Camera Raw's Presence group: Texture, Clarity and
-                    // Dehaze, then Vibrance and Saturation.
+                    // Dehaze, then Vibrance and Saturation. Texture and
+                    // Clarity are each followed by their scale.
                     if at >= 6 {
                         slider.under("Presence")
                     } else {
@@ -981,17 +1120,22 @@ pub fn step_controls(operation: &str) -> StepControls {
                 .map(|control| Control::seiza(*control).shown_as(2, ""))
                 .collect(),
         ),
-        own::UNSHARP_MASK => Controls(
-            seiza_compose::sharpen::CONTROLS
-                .iter()
-                .zip(seiza_compose::sharpen::CONTROL_STEPS)
-                .map(|(control, step)| {
-                    let decimals = (-step.log10()).round().max(0.0) as u8;
-                    let slider = Control::seiza(*control);
-                    slider.shown_as(decimals, if control.0 == "radius" { "px" } else { "" })
-                })
-                .collect(),
-        ),
+        own::UNSHARP_MASK => Controls(seiza_sliders(
+            &seiza_compose::sharpen::CONTROLS,
+            &seiza_compose::sharpen::CONTROL_STEPS,
+        )),
+        own::GLOW => Controls(seiza_sliders(
+            &seiza_compose::glow::CONTROLS,
+            &seiza_compose::glow::CONTROL_STEPS,
+        )),
+        own::COLOR_NOISE => Controls(seiza_sliders(
+            &seiza_compose::color_noise::CONTROLS,
+            &seiza_compose::color_noise::CONTROL_STEPS,
+        )),
+        own::LOCAL_EQUALIZATION => Controls(seiza_sliders(
+            &seiza_compose::equalize::CONTROLS,
+            &seiza_compose::equalize::CONTROL_STEPS,
+        )),
         op::STRETCH => Controls(stretch_controls(false)),
         op::OUTPUT_STRETCH => Controls(stretch_controls(true)),
         op::DECONVOLUTION => Controls(
@@ -1030,14 +1174,104 @@ pub fn step_controls(operation: &str) -> StepControls {
         op::SHARPENING | op::NOISE_REDUCTION | op::STAR_REMOVAL | op::PROCESSING_TOOL => {
             NoControls(TOOL_SETTINGS)
         }
-        op::CHANNEL_STACK | op::FOLLOW_CHANNELS | op::RC_ASTRO_INPUT | op::OTHER => {
-            NoControls(NO_SETTINGS)
-        }
-        op::LINEAR_FIT => NoControls(
-            "A linear fit has no settings: it brings each input of its group to the levels of the group's middle input, green or H-alpha.",
-        ),
+        op::CHANNEL_STACK => Controls(channel_stack_controls()),
+        op::FOLLOW_CHANNELS | op::RC_ASTRO_INPUT | op::OTHER => NoControls(NO_SETTINGS),
+        op::LINEAR_FIT => Controls(linear_fit_controls()),
+        op::LINE_SUM => Controls(line_sum_controls()),
         _ => NoControls("PSF Studio has no controls for this step."),
     }
+}
+
+/// A slider for each of a Seiza step's `controls`, shown with the
+/// decimals of its entry in `steps`, the least change a slider makes. A
+/// Radius is in pixels.
+fn seiza_sliders(
+    controls: &[(&'static str, &'static str, f32, f32)],
+    steps: &[f32],
+) -> Vec<Control> {
+    controls
+        .iter()
+        .zip(steps)
+        .map(|(control, step)| {
+            let decimals = (-step.log10()).round().max(0.0) as u8;
+            let slider = Control::seiza(*control);
+            slider.shown_as(decimals, if control.0 == "radius" { "px" } else { "" })
+        })
+        .collect()
+}
+
+/// The Linear fit step's one control, **Fit to**: the input the group's
+/// others are brought to the levels of. A step shows the inputs of its own
+/// group of stacks. Unset, it shows the group's usual reference, green or
+/// H-alpha, which is what the step then fits to.
+fn linear_fit_controls() -> Vec<Control> {
+    let mut control = Control::choice(super::FIT_REFERENCE_KEY, "Fit to", &[]);
+    if let ControlKind::Choice { choices } = &mut control.kind {
+        for (group, members) in super::stack_groups() {
+            for member in members {
+                choices.push(Choice {
+                    value: member.to_string(),
+                    label: super::input_label(member, None),
+                    shown_when: vec![Shown::StackGroup {
+                        group: group.to_string(),
+                    }],
+                });
+            }
+        }
+    }
+    vec![control]
+}
+
+/// The Weighted sum step's controls: **Weights**, which says whether each
+/// line's weight is measured or set by hand, and a weight for each line,
+/// shown while they are set by hand. A weight for a line the picture lacks
+/// is not read.
+/// The Channel stack step's control: what preparing the picture does
+/// with the stack's empty edges ([`crate::empty_edges`]).
+fn channel_stack_controls() -> Vec<Control> {
+    use super::{EMPTY_EDGES_KEPT, EMPTY_EDGES_KEY, EMPTY_EDGES_LEFT_OUT};
+    vec![Control::choice(
+        EMPTY_EDGES_KEY,
+        "Empty edges",
+        &[
+            (EMPTY_EDGES_LEFT_OUT, "Left out"),
+            (EMPTY_EDGES_KEPT, "Kept"),
+        ],
+    )]
+}
+
+fn line_sum_controls() -> Vec<Control> {
+    use crate::line_sum::{BROADBAND, LINES, MANUAL, MEASURED, WEIGHTS_KEY};
+    let mut controls = vec![Control::choice(
+        WEIGHTS_KEY,
+        "Weights",
+        &[(MEASURED, "Measured"), (MANUAL, "Set by hand")],
+    )];
+    // A weight for each input a sum can add, shown for the sums that add
+    // it: the lines for a sum of lines, luminance for a super luminance,
+    // and red, green and blue for either sum of broadband stacks.
+    let lines = LINES.map(|(line, _)| (line, vec![super::LINE_SUM_LEVEL]));
+    let broadband = BROADBAND.map(|(stack, _)| {
+        let mut sums = vec![super::SUPER_LUMINANCE_LEVEL];
+        if stack != super::SUPER_LUMINANCE_LEVEL {
+            sums.push(super::COLOR_SUM_LEVEL);
+        }
+        (stack, sums)
+    });
+    for (input, sums) in lines.into_iter().chain(broadband) {
+        let mut weight = Control::slider(input, &super::input_label(input, None), 0.0, 1.0);
+        weight.shown_when = vec![
+            Shown::ControlIs {
+                id: WEIGHTS_KEY.to_string(),
+                any_of: vec![MANUAL.to_string()],
+            },
+            Shown::SumOf {
+                any_of: sums.into_iter().map(String::from).collect(),
+            },
+        ];
+        controls.push(weight);
+    }
+    controls
 }
 
 /// The Color calibration step's setting for the narrowband filters, which
@@ -1118,7 +1352,7 @@ fn color_calibration_controls() -> Vec<Control> {
 pub fn layer_controls() -> Vec<Control> {
     let blends: Vec<(String, String)> = BlendMode::ALL
         .iter()
-        .map(|mode| (mode.to_string(), mode.to_string()))
+        .map(|mode| (mode.to_string(), mode.label().to_string()))
         .collect();
     let blends: Vec<(&str, &str)> = blends
         .iter()
@@ -1192,6 +1426,12 @@ pub struct ControlContext {
     /// (H-alpha, OIII, SII), `Some(false)` for luminance, red, green or
     /// blue, and `None` when it is shown for the whole picture.
     pub line_input: Option<bool>,
+    /// The group of stacks a step is for, `rgb` or `lines`, when its band
+    /// is one, a further set such as `rgb.2` among them.
+    pub stack_group: Option<&'static str>,
+    /// For a step whose band is a sum of stacks, the role of the stack the
+    /// sum is named for: `ha`, `luminance` or `red`.
+    pub sum_level: Option<&'static str>,
 }
 
 impl Default for ControlContext {
@@ -1201,6 +1441,8 @@ impl Default for ControlContext {
             knee: f64::from(DEFAULT_HDR_KNEE),
             first_stretch: true,
             line_input: None,
+            stack_group: None,
+            sum_level: None,
         }
     }
 }
@@ -1247,10 +1489,20 @@ pub fn ghs_hdr_value(model: &Value, key: &str, knee: f64) -> f64 {
     }
 }
 
-/// Keeps a generalized hyperbolic stretch in the order Seiza asks for after
-/// `changed` moved: shadow protection at or below the symmetry point, and
-/// highlight protection at or above it.
+/// Keeps a stretch's `model` one Seiza reads after its setting `changed`
+/// moved. A generalized hyperbolic stretch stays in the order Seiza asks
+/// for: shadow protection at or below the symmetry point, and highlight
+/// protection at or above it. A masked stretch's passes are a whole number
+/// from 1 through Seiza's most.
 pub fn keep_stretch_valid(model: &mut Value, changed: &str) {
+    // Seiza reads a masked stretch's passes as a whole number.
+    if model["type"] == "masked" {
+        if let Some(passes) = model[MASKED_ITERATIONS].as_f64() {
+            let most = f64::from(seiza_stretch::MASKED_MAX_ITERATIONS);
+            model[MASKED_ITERATIONS] = (passes.round().clamp(1.0, most) as u64).into();
+        }
+        return;
+    }
     if model["type"] != "ghs" {
         return;
     }
@@ -1311,6 +1563,11 @@ pub fn control_value(
                     .and_then(makers_narrowband_filters)
                     .filter(|_| settings["narrowband"] == true);
                 return json!(maker.unwrap_or("none"));
+            }
+            if operation == op::LINEAR_FIT && settings[&control.path].as_str().is_none() {
+                // Unset, the step fits to its group's usual reference.
+                let usual = context.stack_group.and_then(super::usual_fit_reference);
+                return usual.map_or(Value::Null, |input| json!(input));
             }
             at_path(settings, &control.path)
                 .and_then(Value::as_str)
@@ -1408,6 +1665,10 @@ fn holds(
         Shown::FirstStretch => context.first_stretch,
         Shown::LineInput => context.line_input != Some(false),
         Shown::BroadbandInput => context.line_input != Some(true),
+        Shown::StackGroup { group } => context.stack_group == Some(group.as_str()),
+        Shown::SumOf { any_of } => context
+            .sum_level
+            .is_none_or(|level| any_of.iter().any(|sum| sum == level)),
     })
 }
 
@@ -1556,7 +1817,7 @@ pub fn set_control(
             if stretch && path == STRETCH_KIND {
                 // A stretch of another kind starts with that kind's values.
                 if changed["model"]["type"] != word {
-                    changed["model"] = starting_stretch(word);
+                    changed["model"] = new_stretch(word);
                 }
             } else if operation == op::BACKGROUND && path == BACKGROUND_METHOD {
                 if let Some(method) = Method::ALL
@@ -1708,6 +1969,53 @@ mod tests {
     /// filters, and from luminance, red, green or blue its LRGB filters;
     /// for the whole picture, both. No switch turns the lines on: choosing
     /// their filters does.
+    /// A Linear fit offers the inputs of its own group to fit to, shows
+    /// the group's usual reference while none is chosen, and refuses an
+    /// input of another group.
+    #[test]
+    fn a_linear_fit_offers_the_inputs_of_its_group_to_fit_to() {
+        let offered = |group: &'static str, settings: &Value| -> (Vec<String>, Value) {
+            let context = ControlContext {
+                stack_group: Some(group),
+                ..ControlContext::default()
+            };
+            let shown = shown_controls(op::LINEAR_FIT, settings, &context);
+            assert_eq!(shown.len(), 1);
+            assert_eq!(shown[0].label, "Fit to");
+            let ControlKind::Choice { choices } = &shown[0].kind else {
+                panic!("Fit to is a choice");
+            };
+            (
+                choices.iter().map(|choice| choice.label.clone()).collect(),
+                control_value(op::LINEAR_FIT, settings, &shown[0], &context),
+            )
+        };
+        let unset = json!({});
+        assert_eq!(
+            offered("lines", &unset),
+            (
+                vec!["SII".to_string(), "Ha".to_string(), "OIII".to_string()],
+                json!("ha")
+            )
+        );
+        assert_eq!(
+            offered("rgb", &unset),
+            (
+                vec!["R".to_string(), "G".to_string(), "B".to_string()],
+                json!("green")
+            )
+        );
+        let lines = ControlContext {
+            stack_group: Some("lines"),
+            ..ControlContext::default()
+        };
+        let path = crate::studio::FIT_REFERENCE_KEY;
+        let chosen = set_control(op::LINEAR_FIT, &unset, path, &json!("oiii"), &lines).unwrap();
+        assert_eq!(chosen, json!({ "reference": "oiii" }));
+        assert_eq!(offered("lines", &chosen).1, json!("oiii"));
+        assert!(set_control(op::LINEAR_FIT, &unset, path, &json!("green"), &lines).is_err());
+    }
+
     #[test]
     fn color_calibration_offers_the_filters_of_the_input_it_is_shown_from() {
         let settings = starting_settings(op::COLOR_CALIBRATION);
@@ -1777,6 +2085,37 @@ mod tests {
 
     /// Every operation a document's step can have has controls, or says
     /// why it has none.
+    /// A Weighted sum offers a weight for each input its sum adds once the
+    /// weights are set by hand: the lines for a sum of lines, luminance
+    /// and the colors for a super luminance, the colors for their own sum.
+    #[test]
+    fn a_weighted_sum_offers_the_weights_of_the_inputs_its_sum_adds() {
+        let shown = |sum: Option<&'static str>, settings: &Value| -> Vec<String> {
+            let context = ControlContext {
+                sum_level: sum,
+                ..ControlContext::default()
+            };
+            shown_controls(op::LINE_SUM, settings, &context)
+                .into_iter()
+                .map(|control| control.id)
+                .collect()
+        };
+        let measured = json!({ "weights": "measured" });
+        let manual = json!({ "weights": "manual" });
+        assert_eq!(shown(Some("luminance"), &measured), ["weights"]);
+        assert_eq!(shown(Some("ha"), &manual), ["weights", "ha", "oiii", "sii"]);
+        assert_eq!(
+            shown(Some("luminance"), &manual),
+            ["weights", "luminance", "red", "green", "blue"]
+        );
+        assert_eq!(
+            shown(Some("red"), &manual),
+            ["weights", "red", "green", "blue"]
+        );
+        // Without a sum to go by, every weight is listed.
+        assert_eq!(shown(None, &manual).len(), 8);
+    }
+
     #[test]
     fn every_operation_has_controls_or_a_reason_for_none() {
         for operation in STEP_OPERATIONS.map(|operation| operation.name) {
@@ -1847,6 +2186,7 @@ mod tests {
                 "Stretch",
                 "Background",
                 "Black point",
+                "Faint light",
                 "Contrast",
                 "Knee",
                 "Core compression",
@@ -2007,7 +2347,7 @@ mod tests {
             &context,
         )
         .unwrap();
-        assert_eq!(ghs["model"], starting_stretch("ghs"));
+        assert_eq!(ghs["model"], new_stretch("ghs"));
         assert_eq!(ghs["color_strategy"], settings["color_strategy"]);
         // A setting of another kind is refused.
         let refused = set_control(
@@ -2048,10 +2388,77 @@ mod tests {
         assert!(set_control(op::STRETCH, &ghs, STRETCH_KIND, &json!("warp"), &context).is_err());
     }
 
+    /// A masked stretch has Seiza's settings for the background it aims
+    /// at and its passes. Seiza reads the passes as a whole number, so the
+    /// slider writes one. The stretch holds bright cores back itself, so
+    /// it has no core compression.
+    #[test]
+    fn a_masked_stretch_has_two_sliders_and_no_core_compression() {
+        let context = ControlContext::default();
+        let settings = starting_settings(op::STRETCH);
+        let masked = set_control(
+            op::STRETCH,
+            &settings,
+            STRETCH_KIND,
+            &json!("masked"),
+            &context,
+        )
+        .unwrap();
+        assert_eq!(masked["model"], new_stretch("masked"));
+        assert_eq!(masked["model"]["target_background"], 0.125);
+        assert_eq!(masked["model"]["iterations"], 100);
+        let labels: Vec<String> = shown_controls(op::STRETCH, &masked, &context)
+            .into_iter()
+            .map(|control| control.label)
+            .collect();
+        assert_eq!(labels, ["Stretch", "Background", "Iterations", "Sky floor"]);
+        assert!(!takes_core_compression("masked"));
+        assert!(takes_core_compression("ghs") && !takes_core_compression("layered-hdr"));
+        let set = |path: &str, value: Value| {
+            set_control(op::STRETCH, &masked, path, &value, &context).unwrap()
+        };
+        let passes = set("model/iterations", json!(249.6));
+        assert!(passes["model"]["iterations"].is_u64());
+        assert_eq!(passes["model"]["iterations"], 250);
+        assert!(serde_json::from_value::<StretchModel>(passes["model"].clone()).is_ok());
+        // The slider stays within what Seiza takes.
+        assert_eq!(
+            set("model/iterations", json!(5000))["model"]["iterations"],
+            1000
+        );
+        // A program that writes a model itself calls this after it.
+        let mut written = json!({ "type": "masked", "iterations": 12.4 });
+        keep_stretch_valid(&mut written, MASKED_ITERATIONS);
+        assert_eq!(written["iterations"], 12);
+        assert!(written["iterations"].is_u64());
+        // It is offered for a later Stretch step and an output stretch too.
+        let later = ControlContext {
+            first_stretch: false,
+            ..context
+        };
+        assert!(set_control(
+            op::STRETCH,
+            &settings,
+            STRETCH_KIND,
+            &json!("masked"),
+            &later
+        )
+        .is_ok());
+        let output = starting_settings(op::OUTPUT_STRETCH);
+        assert!(set_control(
+            op::OUTPUT_STRETCH,
+            &output,
+            STRETCH_KIND,
+            &json!("masked"),
+            &context
+        )
+        .is_ok());
+    }
+
     #[test]
     fn core_compression_and_the_sky_floor_are_set_beside_the_model() {
         let context = ControlContext::default();
-        let ghs = json!({ "model": starting_stretch("ghs") });
+        let ghs = json!({ "model": new_stretch("ghs") });
         let floor = set_control(op::STRETCH, &ghs, SKY_FLOOR, &json!(0.9), &context).unwrap();
         assert_eq!(floor[SKY_FLOOR], MAX_SKY_FLOOR);
         // The threshold is shown once the amount is above 0.
@@ -2211,9 +2618,70 @@ mod tests {
             );
         }
         assert_eq!(controls(own::HDR_TO_SDR).len(), 3);
-        assert_eq!(controls(own::MULTISCALE_HDR).len(), 5);
-        assert_eq!(controls(own::TONE).len(), 11);
-        assert_eq!(controls(own::TONE)[6].heading.as_deref(), Some("Presence"));
+        assert_eq!(controls(own::MULTISCALE_HDR).len(), 7);
+        let tone = controls(own::TONE);
+        assert_eq!(tone.len(), 13);
+        assert_eq!(tone[6].heading.as_deref(), Some("Presence"));
+        assert_eq!(
+            (tone[7].label.as_str(), tone[9].label.as_str()),
+            ("Texture scale", "Clarity scale")
+        );
+        assert_eq!(tone[9].range(), Some((8.0, 256.0)));
+    }
+
+    /// Multiscale HDR shows the controls of what it applies to, and a step
+    /// that does not say applies to bright areas.
+    #[test]
+    fn multiscale_hdr_shows_the_controls_of_what_it_applies_to() {
+        let context = ControlContext::default();
+        let shown = |settings: &Value| -> Vec<String> {
+            shown_controls(own::MULTISCALE_HDR, settings, &context)
+                .into_iter()
+                .map(|control| control.label)
+                .collect()
+        };
+        let bright = [
+            "Areas",
+            "Amount",
+            "Starts at",
+            "Scale",
+            "Detail",
+            "Into headroom",
+        ];
+        assert_eq!(shown(&json!({ "amount": 0.4 })), bright);
+        let settings = starting_settings(own::MULTISCALE_HDR);
+        assert_eq!(shown(&settings), bright);
+        // A new step works on bright areas: dark structure is chosen.
+        assert_eq!(MultiscaleOf::of(&settings), MultiscaleOf::BrightAreas);
+        assert_eq!(MultiscaleOf::of(&json!({})), MultiscaleOf::BrightAreas);
+        let dark = set_control(
+            own::MULTISCALE_HDR,
+            &settings,
+            MULTISCALE_MODE,
+            &json!("dark"),
+            &context,
+        )
+        .unwrap();
+        assert_eq!(MultiscaleOf::of(&dark), MultiscaleOf::DarkStructure);
+        assert_eq!(shown(&dark), ["Areas", "Amount", "Scale", "Protect below"]);
+        // HDR to SDR is not one of them.
+        assert!(set_control(
+            own::MULTISCALE_HDR,
+            &settings,
+            MULTISCALE_MODE,
+            &json!("to_sdr"),
+            &context,
+        )
+        .is_err());
+        // Seiza reads each word as what it stands for.
+        let mode = |settings: &Value| {
+            serde_json::from_value::<seiza_compose::multiscale::Multiscale>(settings.clone())
+                .unwrap()
+                .mode
+        };
+        use seiza_compose::multiscale::MultiscaleMode;
+        assert_eq!(mode(&settings), MultiscaleMode::Hdr);
+        assert_eq!(mode(&dark), MultiscaleMode::Dark);
     }
 
     #[test]
@@ -2232,12 +2700,25 @@ mod tests {
         assert_eq!(schema["picture"][1]["max"], 4.0);
         assert_eq!(schema["range_mask"][2]["max"], 0.5);
         let steps = schema["picture_steps"].as_array().unwrap();
-        assert_eq!(steps.len(), 14);
+        assert_eq!(steps.len(), 18);
         assert_eq!(steps[0], "Exposure");
-        assert_eq!(steps[4], "Output stretch");
-        assert_eq!(steps[5], "White balance");
-        assert_eq!(steps[10], "Compress highlights");
-        assert_eq!(steps[13], "Unsharp mask");
+        assert_eq!(steps[1], "Black point");
+        assert_eq!(steps[5], "Output stretch");
+        assert_eq!(steps[6], "White balance");
+        assert_eq!(steps[11], "Color noise reduction");
+        assert_eq!(steps[12], "Compress highlights");
+        assert_eq!(steps[15], "Unsharp mask");
+        assert_eq!(steps[16], "Local histogram equalization");
+        assert_eq!(steps[17], "Glow");
+        let equalized = &schema["steps"]["Local histogram equalization"]["controls"];
+        assert_eq!(equalized[1]["label"], "Contrast limit");
+        assert_eq!(equalized[2]["unit"], "px");
+        let glow = &schema["steps"]["Glow"]["controls"];
+        assert_eq!(glow[0]["label"], "Amount");
+        assert_eq!(glow[1]["label"], "Radius");
+        assert_eq!(glow[1]["unit"], "px");
+        assert_eq!(glow[1]["max"], 64.0);
+        assert_eq!(glow[2]["label"], "Black point");
         let compress = &schema["steps"]["Compress highlights"]["controls"];
         assert_eq!(compress[0]["label"], "Compress to");
         assert_eq!(compress[1]["label"], "Knee");

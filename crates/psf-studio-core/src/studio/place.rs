@@ -124,6 +124,9 @@ pub fn input_steps(document: &Document, channel: &str) -> Vec<InputStep> {
                 // A setting of PSF Guard's color previews that Studio keeps
                 // for them and does not act on is no step of an input.
                 _ if step.kind.name() == super::flow_operations::FOLLOW_CHANNELS => None,
+                // A sum of lines is made from the lines after their Linear
+                // steps: a Linear step for every input does not run on it.
+                None if stage == StageKind::Linear && channel.is_sum() => None,
                 // A group's tools and deconvolutions belong to the group's
                 // inputs, and so do its adjustments after the stretch. The
                 // stars of a color group are a group of their own.

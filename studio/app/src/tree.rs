@@ -1781,6 +1781,34 @@ impl Studio {
                 ))
             }))
             .into_any_element()];
+        rows.push(
+            div()
+                .flex()
+                .justify_end()
+                .child(
+                    Self::button(
+                        if self.looking_for_objects() {
+                            "Finding objects…"
+                        } else {
+                            "From catalog"
+                        },
+                        "mask-from-catalog",
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.open_menu = None;
+                        this.find_objects(super::sky_objects::Wanted::Mask, cx);
+                        this.refresh_canvas();
+                        cx.stop_propagation();
+                        cx.notify();
+                    }))
+                    .tooltip(super::top_bar::tip(
+                        "From catalog",
+                        "A mask of a galaxy, nebula or cluster",
+                    )),
+                )
+                .into_any_element(),
+        );
         // A layer's mask row, at `indent`, with `words` after its name.
         let layer_row = |index: usize,
                          mask: &crate::studio_model::LayerMask,
@@ -2013,9 +2041,10 @@ impl Studio {
                 move |this, step| this.add_input_tool(&channel, step),
             )
         };
-        // A line with its continuum subtracted is made after the tools run,
-        // from its input's last state: tools go on that input.
-        let takes_tools = !channel.is_line();
+        // A line with its continuum subtracted, and a sum of lines, are
+        // made after the tools run, from their inputs' last states: tools
+        // go on those inputs.
+        let takes_tools = !channel.is_line() && !channel.is_sum();
         let mut steps = vec![{
             let channel = channel.clone();
             Self::pick(
@@ -2042,7 +2071,8 @@ impl Studio {
         let channels = self.document.channels();
         let fits =
             crate::studio_model::nesting_group(&self.document, &channel).filter(|(group, _)| {
-                crate::studio_model::fit_reference(group, &channels).is_some()
+                crate::studio_model::fit_reference(group, &serde_json::Value::Null, &channels)
+                    .is_some()
                     && !self
                         .document
                         .stage(StageKind::Linear)
@@ -2076,6 +2106,47 @@ impl Studio {
                     )
                 },
             ));
+        }
+        // An input takes a Weighted sum, once for its set of stacks: a
+        // narrowband line the picture's synthetic luminance, and
+        // luminance, red, green or blue the super luminance, or the sum
+        // of the colors when the set has no luminance stack.
+        let number = channel.role_and_number().1;
+        let offered = [
+            Some(crate::studio_model::line_sum_input(number)),
+            crate::studio_model::broadband_sum_input(&channels, number),
+        ];
+        for (at, sum) in offered.into_iter().flatten().enumerate() {
+            // A picture whose Weighted sum step a person removed is
+            // offered it again: the input and its stretch stay, and the
+            // step is added.
+            let has_sum = self
+                .document
+                .stage(StageKind::Linear)
+                .steps
+                .iter()
+                .any(|step| {
+                    step.kind.name() == crate::studio_model::flow_operations::LINE_SUM
+                        && step.band.as_deref() == Some(sum.as_str())
+                });
+            let sums = takes_tools
+                && !channel.is_stars()
+                && !has_sum
+                && crate::studio_model::sum_inputs(&sum, &channels)
+                    .is_some_and(|inputs| inputs.contains(&channel));
+            if sums {
+                steps.push(Self::pick(
+                    self.document.input_label(&sum),
+                    (SharedString::from(format!("{key}-add-step")), 3 + at),
+                    false,
+                    cx,
+                    move |this| {
+                        if let Some(sum) = this.document.add_sum(&sum) {
+                            this.selected = Row::Input(sum);
+                        }
+                    },
+                ));
+            }
         }
         let adjustment_menu = format!("{key}-add-adjustment");
         let tool_menu = format!("{key}-add-tool");

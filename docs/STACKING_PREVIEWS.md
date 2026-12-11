@@ -801,15 +801,29 @@ shows the same view.
 Nothing is saved until you click **Save**. PSF Guard asks before you leave
 the page with unsaved changes.
 
-To change the picture's recipe, click **Recipe** at the top of the page and
-choose one. A recipe replaces the layers that show inputs, and every
-group, with its layers. Adjustment layers stay.
+To change the picture's recipe, click **Recipe** at the top of the page.
+Click a recipe to select it: the dialog shows what the recipe replaces.
+Then click **Use this recipe**, or **Cancel** to keep the picture as it
+is. A recipe replaces the layers that show your inputs, and every group,
+with its layers. Adjustment layers stay. The recipe the picture uses
+shows **In use**.
+
+To add one thing and keep the rest of the picture, click a choice under
+**Add to this picture** in the same dialog, such as **Hydrogen as
+luminance** or **Masked stretch with a Curves layer**. The dialog lists
+each change the choice would make to this picture; a change in bold
+removes or replaces something the picture has. Then click **Make these
+changes**. A choice the picture already has shows **In the picture**. A
+choice that puts stars on layers of their own is listed only when a star
+removal tool has already taken those stars out: PSF Studio runs that
+tool, and this page cannot. See
+[Add one thing to a picture without starting again](../studio/README.md#add-one-thing-to-a-picture-without-starting-again).
 
 What you can change on the page:
 
 | Row | Controls |
 |---|---|
-| **Final picture** | **HDR**, **Headroom** and **Knee**. **Add step** adds a step on top of every layer: Exposure, Curves, Saturation, Green reduction, Output stretch, White balance, Tone and color, Tone curve, Color mixer, Color grading, Multiscale HDR, HDR to SDR, Unsharp mask or Compress highlights. |
+| **Final picture** | **HDR**, **Headroom** and **Knee**. **Add step** adds a step on top of every layer: Exposure, Black point, Curves, Saturation, Green reduction, Output stretch, White balance, Tone and color, Tone curve, Color mixer, Color grading, Multiscale HDR, HDR to SDR, Unsharp mask, Glow or Compress highlights. |
 | A layer or a group | Shown or hidden, **Opacity** and **Blend**. |
 | A step | On or off, the step's settings, and **Opacity** for a step of a layer or of the picture. **Remove step** removes a step that **Add step** can add. |
 | A layer or a step with a mask by brightness | **From**, **To** and **Softness**. |
@@ -2393,8 +2407,11 @@ the target, **Highlight compression** (0–1) softly lowers the tones above its
 **Layered** applies the median anchor curve to luminance and treats large
 structure and fine detail apart. **Target background** (0.15 by default) sets
 where the background median lands. **Aggressiveness** (0–1) moves the black
-point from 6 robust sigmas below the median at 0 to 1.5 at 1. **Contrast
-recovery** (0–1) keeps more local contrast on bright structure, which the
+point from 6 robust sigmas below the median at 0 to 1.5 at 1. **Faint
+light** (0–1, 0.5 to start) brings out faint light where nebulosity or a
+galaxy fills the frame. It reads the background from the darkest areas
+instead of the whole frame; 0 turns it off, as in stretches you have already
+saved. **Contrast recovery** (0–1) keeps more local contrast on bright structure, which the
 global curve would otherwise flatten; **Scale (px)** sets the size, in stack
 pixels, that separates structure from detail. **Dynamic range compression**
 (0–1) lowers star cores without dimming broad nebulosity. Color follows
@@ -2408,7 +2425,8 @@ keeps dark background noise from gaining color.
 in place of **Dynamic range compression**. **Background** (0.15 to start)
 is the brightness the sky's median is stretched to. **Black point** (0–1)
 sets how close to the sky the black point is: 6 robust sigmas below the
-sky's median at 0, and 1.5 at 1. **Contrast** (0–1) keeps more local
+sky's median at 0, and 1.5 at 1. **Faint light** (0–1, 0.5 to start) works
+as for Layered. **Contrast** (0–1) keeps more local
 contrast on bright structure. **Knee** (0.75 to start) is the brightness
 above which the curve rolls off toward white. **Core compression** (0–1,
 0.7 to start) lowers the broad brightness of a bright core, such as a

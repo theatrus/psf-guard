@@ -234,7 +234,7 @@ impl Studio {
         let size = self.canvas.read(|shared| shared.canvas.document_size);
         psf_studio_scene::render::file_frame(
             self.document.crop,
-            self.band_info.automatic_crop,
+            self.band_info.crops(),
             size,
             origin,
             usize::from(self.levels),

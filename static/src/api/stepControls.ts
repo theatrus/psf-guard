@@ -16,6 +16,8 @@ export interface ControlCondition {
   when: string;
   id?: string;
   any_of?: string[];
+  /** For `stack_group`: the group of inputs the step works on. */
+  group?: string;
   value?: number;
 }
 

@@ -95,17 +95,27 @@ function Slider({ control, value, label, shownValue, disabled, busy, onChange }:
 }
 
 function Choice({
-  control, value, disabled, onChange,
-}: { control: ChoiceControl; value: string; disabled: boolean; onChange: (value: string) => void }) {
+  control, value, offered, disabled, onChange,
+}: {
+  control: ChoiceControl;
+  value: string;
+  /** The values this row is offered, when the server limits them. */
+  offered?: string[];
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
   const id = useId();
-  // The server lists a control only when it is shown. A choice offered only
-  // on some steps, such as a layered stretch on an input's first Stretch
-  // step, is refused by the server with the reason when it does not apply.
+  // The server lists a control only when it is shown, and sends the values
+  // a row is offered when they are fewer than the control has: a Linear
+  // fit's Fit to offers the inputs of the step's own group.
+  const choices = offered
+    ? control.choices.filter((choice) => offered.includes(choice.value))
+    : control.choices;
   return (
     <div className="studio-picture-choice">
       <label htmlFor={id}>{control.label}</label>
       <select id={id} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
-        {control.choices.map((choice) => (
+        {choices.map((choice) => (
           <option key={choice.value} value={choice.value}>{choice.label}</option>
         ))}
       </select>
@@ -209,6 +219,7 @@ export default function StudioPictureControls({
           key={shown.id}
           control={control}
           value={typeof shown.value === 'string' ? shown.value : ''}
+          offered={shown.choices}
           disabled={disabled}
           onChange={(value) => set(value)}
         />,

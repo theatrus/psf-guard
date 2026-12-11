@@ -44,11 +44,13 @@ pub mod calibration;
 pub mod catalog_install;
 pub mod channels;
 pub mod color;
+pub mod empty_edges;
 pub mod filter_sets;
 #[cfg(feature = "calibration")]
 pub mod gaia_spectra;
 pub mod image_io;
 pub mod image_steps;
+pub mod line_sum;
 pub mod linear_fit;
 #[cfg(feature = "noise-model")]
 pub mod noise_model;
@@ -58,6 +60,8 @@ pub mod release_notice;
 #[cfg(feature = "downloads")]
 pub mod run_download;
 pub mod saturated_stars;
+pub mod short_exposures;
+pub mod sky_objects;
 pub mod stacked_comet;
 pub mod studio;
 pub mod studio_frames;

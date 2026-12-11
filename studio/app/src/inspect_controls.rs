@@ -116,7 +116,7 @@ impl Studio {
                 settings,
                 ..
             } if crate::multiscale_step::is_multiscale(operation) => {
-                Some(self.multiscale_controls(operation, settings, cx))
+                Some(self.multiscale_controls(id, operation, settings, cx))
             }
             StepKind::Operation {
                 operation,
@@ -152,6 +152,20 @@ impl Studio {
                 ..
             } if operation == flow_operations::COLOR_CALIBRATION => {
                 Some(self.calibration_controls(id, settings, cx))
+            }
+            StepKind::Operation {
+                operation,
+                settings,
+                ..
+            } if operation == flow_operations::LINEAR_FIT => {
+                Some(self.linear_fit_controls(id, settings, cx))
+            }
+            StepKind::Operation {
+                operation,
+                settings,
+                ..
+            } if operation == flow_operations::LINE_SUM => {
+                Some(self.line_sum_controls(id, settings, cx))
             }
             StepKind::Operation { operation, .. } => amount_range(operation).map(|(low, high)| {
                 let value = amount(step);
@@ -280,8 +294,6 @@ impl Studio {
         settings: &serde_json::Value,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        use crate::studio_model::{control_value, set_control, shown_controls, ControlKind};
-        let operation = flow_operations::COLOR_CALIBRATION;
         // The step is shared by every input; shown from one, it offers that
         // input's filters: narrowband for a line, LRGB for the others.
         let line_input = match &self.selected {
@@ -295,6 +307,120 @@ impl Studio {
             line_input,
             ..Default::default()
         };
+        self.choices_and_switches(
+            "calibration",
+            flow_operations::COLOR_CALIBRATION,
+            id,
+            settings,
+            context,
+            cx,
+        )
+        .children(Self::help(
+            "Selected from an L, R, G or B input, the step shows its LRGB filters: with a set chosen, each star's colors are predicted through the filters and the sensor, from its Gaia spectrum when the Gaia spectra catalog is installed. Selected from an H-alpha, OIII or SII input, it shows the Narrowband filters: choosing them calibrates the lines so that lines of equal flux come out equal, and None leaves the lines as they are. Chroma Sloan takes i′ as red, r′ as green and g′ as blue. The IMX571 is in the ASI2600 and QHY268, the IMX455 in the ASI6200 and QHY600, the IMX585 in the ASI585 and Uranus, the IMX533 in the ASI533 and Saturn, the IMX294 in the ASI294. A change calibrates the picture again when it is prepared: the tools run automatically, or when you click Run tools if automatic runs are off.",
+        ))
+    }
+
+    /// The Linear fit step's control, **Fit to**: which input of the
+    /// step's group the others are brought to the levels of. A change
+    /// takes effect when the picture is prepared again.
+    pub(super) fn linear_fit_controls(
+        &self,
+        id: Uuid,
+        settings: &serde_json::Value,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let context = self.document.control_context(id);
+        self.choices_and_switches(
+            "linear-fit",
+            flow_operations::LINEAR_FIT,
+            id,
+            settings,
+            context,
+            cx,
+        )
+        .children(Self::help(
+            "A Linear fit brings the inputs of a group to one level while they are still linear, so that stretching them together keeps their balance. Each input is multiplied and shifted until it matches the input you choose in Fit to, which stays as it is. Fit to the strongest line, usually Ha. A fit adds no signal: a faint input brought up to a bright one brings its noise up with it. A change fits the inputs again when the picture is prepared: the tools run automatically, or when you click Run tools if automatic runs are off.",
+        ))
+    }
+
+    /// The Weighted sum step's controls: **Weights**, and while they are set by
+    /// hand, a weight for each input the sum adds. A change takes effect
+    /// when the picture is prepared again.
+    pub(super) fn line_sum_controls(
+        &self,
+        id: Uuid,
+        settings: &serde_json::Value,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        use psf_studio_core::line_sum;
+        let context = self.document.control_context(id);
+        let sum = self
+            .document
+            .step(id)
+            .and_then(|(_, step)| step.band.clone())
+            .unwrap_or_default();
+        let mut block = self.choices_and_switches(
+            "line-sum",
+            flow_operations::LINE_SUM,
+            id,
+            settings,
+            context,
+            cx,
+        );
+        if line_sum::is_manual(settings) {
+            // Only the inputs this sum adds: a weight for another is not
+            // read.
+            let lines = crate::studio_model::sum_inputs(&sum, &self.document.channels())
+                .unwrap_or_default();
+            for (index, (line, _)) in line_sum::inputs().enumerate() {
+                let Some(input) = lines.iter().find(|input| input.role_and_number().0 == line)
+                else {
+                    continue;
+                };
+                let weight = line_sum::manual_weight(settings, line);
+                block = block.child(self.labelled_slider(
+                    format!("{} {weight:.2}", self.document.input_label(input)),
+                    SliderId::LineSumWeight(index),
+                    weight.clamp(0.0, 1.0) as f32,
+                    cx,
+                ));
+            }
+        }
+        // The weights the sum in the store was made with, which are the
+        // measured ones while Weights is Measured.
+        block = block.child(Self::note(match self.line_sum_as_made(&sum) {
+            Some(made) if !self.inputs_to_run().contains(&sum) => format!("Made with {made}."),
+            Some(made) => format!("Made with {made}. It is made again when the tools run."),
+            None => "Not made yet. It is made when the tools run.".to_string(),
+        }));
+        let weights = "Set by hand lets you choose: the weights are shares, so 0.5 and 0.5 count the same as 1 and 1, and 0 leaves an input out. The sum is made from each input after its own steps, so remove the stars from every input or from none. A change makes the sum again when the picture is prepared: the tools run automatically, or when you click Run tools if automatic runs are off.";
+        let made = match line_sum::Kind::of(sum.role_and_number().0) {
+            Some(line_sum::Kind::Broadband) => format!(
+                "A Weighted sum adds your broadband stacks together while they are still linear, and makes the input named {}. Use it as the picture's luminance: the stacks show the same light, so the sum has less noise than any one of them. Each stack is first matched to the brightness and sky of {}, then added at its weight. Measured gives each stack the weight that leaves the least noise in the sum.",
+                self.document.input_label(&sum),
+                sum.made_from()
+                    .map(|level| self.document.input_label(level))
+                    .unwrap_or_default(),
+            ),
+            _ => "A Weighted sum adds Ha, OIII and SII together while they are still linear, and makes the input named Synthetic luminance. Use it as a luminance: it shows gas that shines through any of the filters, where hydrogen alone leaves oxygen dark. Each input is first brought to hydrogen's brightness, then added at its weight. Measured gives a clean input a large weight and a noisy input a small one.".to_string(),
+        };
+        block.children(Self::help(format!("{made} {weights}")))
+    }
+
+    /// The choices and switches of a step of `operation`, as
+    /// [`crate::studio_model::shown_controls`] lists them for `context`.
+    /// Each sets its one setting and keeps the rest. `key` begins the
+    /// element ids, so two steps' menus stay apart.
+    pub(super) fn choices_and_switches(
+        &self,
+        key: &'static str,
+        operation: &'static str,
+        id: Uuid,
+        settings: &serde_json::Value,
+        context: crate::studio_model::ControlContext,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        use crate::studio_model::{control_value, set_control, shown_controls, ControlKind};
         let mut block = column();
         for control in shown_controls(operation, settings, &context) {
             let current = control_value(operation, settings, &control, &context);
@@ -322,10 +448,7 @@ impl Studio {
                         .map(|(index, choice)| {
                             Self::pick(
                                 choice.label.clone(),
-                                (
-                                    SharedString::from(format!("calibration-{}", control.id)),
-                                    index,
-                                ),
+                                (SharedString::from(format!("{key}-{}", control.id)), index),
                                 current.as_str() == Some(choice.value.as_str()),
                                 cx,
                                 setter(serde_json::Value::from(choice.value.clone())),
@@ -334,14 +457,14 @@ impl Studio {
                         .collect();
                     block.child(Self::field(
                         control.label.clone(),
-                        self.menu(format!("calibration-{}", control.id), "Choose", picks, cx),
+                        self.menu(format!("{key}-{}", control.id), "Choose", picks, cx),
                     ))
                 }
                 ControlKind::Switch => {
                     let on = current.as_bool() == Some(true);
                     block.child(div().flex().child(Self::act(
                         format!("{}: {}", control.label, if on { "on" } else { "off" }),
-                        SharedString::from(format!("calibration-{}", control.id)),
+                        SharedString::from(format!("{key}-{}", control.id)),
                         on,
                         cx,
                         setter(serde_json::Value::Bool(!on)),
@@ -350,9 +473,50 @@ impl Studio {
                 ControlKind::Slider { .. } => block,
             };
         }
-        block.children(Self::help(
-            "Selected from an L, R, G or B input, the step shows its LRGB filters: with a set chosen, each star's colors are predicted through the filters and the sensor, from its Gaia spectrum when the Gaia spectra catalog is installed. Selected from an H-alpha, OIII or SII input, it shows the Narrowband filters: choosing them calibrates the lines so that lines of equal flux come out equal, and None leaves the lines as they are. Chroma Sloan takes i′ as red, r′ as green and g′ as blue. The IMX571 is in the ASI2600 and QHY268, the IMX455 in the ASI6200 and QHY600, the IMX585 in the ASI585 and Uranus, the IMX533 in the ASI533 and Saturn, the IMX294 in the ASI294. A change calibrates the picture again when it is prepared: the tools run automatically, or when you click Run tools if automatic runs are off.",
-        ))
+        block
+    }
+
+    /// Link with, on an input's first Stretch step: the other inputs, each
+    /// a button that is on while its stretch is linked with this one.
+    /// `None` for any other step, and for a picture with one input.
+    fn stretch_link_block(&self, id: Uuid, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let input = self.document.stretch_link_input(id)?;
+        let others = self.document.stretches_to_link(&input);
+        if others.is_empty() {
+            return None;
+        }
+        let linked = self.document.stretch_linked_with(&input);
+        let buttons = others.into_iter().enumerate().map(|(index, other)| {
+            let on = linked.contains(&other);
+            let (input, linked) = (input.clone(), linked.clone());
+            Self::act(
+                self.document.input_label(&other),
+                ("stretch-link", index),
+                on,
+                cx,
+                move |this| {
+                    if on {
+                        this.document.unlink_stretch(&other);
+                    } else {
+                        // This input first: the others take its stretch.
+                        let mut inputs = vec![input.clone()];
+                        inputs.extend(linked.iter().cloned());
+                        inputs.push(other.clone());
+                        this.document.link_stretches(&inputs);
+                    }
+                },
+            )
+        });
+        Some(
+            column()
+                .child(Self::field(
+                    "Link with",
+                    div().flex().flex_wrap().gap_1().children(buttons),
+                ))
+                .children(Self::help(
+                    "A stretch is worked out from its own input: it puts that input's sky at the Background level, so every input ends with the same sky. Linked stretches are worked out from the linked inputs together, as if they were one image, and share one kind of stretch and its settings. An input that is brighter everywhere, such as hydrogen in a frame it fills, then stays brighter than the others. Red, green and blue that color calibration matched are already stretched together.",
+                )),
+        )
     }
 
     /// A Stretch or Output stretch step's controls: which of Seiza's
@@ -432,6 +596,7 @@ impl Studio {
         if output {
             block = block.child(self.channels_field(id, settings, cx));
         }
+        block = block.children(self.stretch_link_block(id, cx));
         for index in 0..stretch_settings(&kind).len() {
             let Some((key, label, low, high)) = self.stretch_setting(&kind, index) else {
                 continue;
@@ -481,14 +646,16 @@ impl Studio {
         }
         // Core compression before an input's first stretch, unless that is
         // a layered one, which reads maps of its own (Layered, HDR has its
-        // own compression). It works on the input as stacked, so a later
-        // Stretch step has none.
-        if !output && !kind.starts_with("layered") && !first {
+        // own compression), or a masked one, which holds bright cores back
+        // itself. It works on the input as stacked, so a later Stretch
+        // step has none.
+        let takes_core = crate::studio_model::takes_core_compression(&kind);
+        if !output && takes_core && !first {
             block = block.child(Self::note(
                 "Core compression is set on this input's first Stretch step: it works on the input before any stretch.",
             ));
         }
-        if !output && !kind.starts_with("layered") && first {
+        if !output && takes_core && first {
             let core = crate::studio_model::core_compression(settings);
             let (low, high) = super::super::panes::CORE_THRESHOLD;
             let core_label = |key: &str| {
@@ -658,19 +825,30 @@ impl Studio {
             tone.whites,
             tone.blacks,
             tone.texture,
+            tone.texture_scale,
             tone.clarity,
+            tone.clarity_scale,
             tone.dehaze,
             tone.vibrance,
             tone.saturation,
         ];
         let mut block = column();
-        for (index, ((_, label, low, high), value)) in
+        for (index, ((key, label, low, high), value)) in
             seiza_compose::tone::CONTROLS.iter().zip(values).enumerate()
         {
             // Camera Raw's Presence group: Texture, Clarity and Dehaze, then
             // Vibrance and Saturation.
             if index == 6 {
                 block = block.child(Self::heading("Presence"));
+            }
+            if crate::studio_model::TONE_SCALES.contains(key) {
+                block = block.child(self.labelled_slider(
+                    format!("{label} {value:.0} px"),
+                    SliderId::FinishParam(index),
+                    (value - low) / (high - low),
+                    cx,
+                ));
+                continue;
             }
             block = block.child(self.value_slider(
                 label.to_string(),
@@ -684,7 +862,7 @@ impl Studio {
             ));
         }
         block.children(Self::help(
-            "Exposure, Contrast, Highlights, Shadows, Whites and Blacks change the brightness and keep each pixel's color. Whites up and Blacks down clip more of the picture to white and to black. Highlights and Shadows move the tones of each area and keep the detail in it, so a star stays as bright above a lifted sky. Texture raises or lowers fine detail, Clarity the contrast of larger structures in the midtones, and Dehaze takes away a gray veil such as sky glow while keeping colored nebulae. When the picture is HDR (turn on HDR in the top bar or under Final picture), the brightest areas keep their place above SDR white instead of clipping; raise Exposure or Whites to put more there.",
+            "Exposure, Contrast, Highlights, Shadows, Whites and Blacks change the brightness and keep each pixel's color. Whites up and Blacks down clip more of the picture to white and to black. Highlights and Shadows move the tones of each area and keep the detail in it, so a star stays as bright above a lifted sky. Texture raises or lowers fine detail, and Clarity the contrast of larger structures in the midtones. Texture scale and Clarity scale set how large that detail is, in pixels of the picture: for example, lower Clarity scale for fine dust lanes and raise it for broad clouds. Dehaze takes away a gray veil such as sky glow while keeping colored nebulae. When the picture is HDR (turn on HDR in the top bar or under Final picture), the brightest areas keep their place above SDR white instead of clipping; raise Exposure or Whites to put more there.",
         ))
     }
 
@@ -761,15 +939,17 @@ impl Studio {
         ))
     }
 
-    /// A White balance, an Unsharp mask or a Compress highlights step's
-    /// controls: a slider each.
+    /// A White balance, an Unsharp mask, a Glow or a Compress highlights
+    /// step's controls: a slider each.
     pub(super) fn detail_controls(
         &self,
         operation: &str,
         settings: &serde_json::Value,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        use crate::detail_steps::{controls, COMPRESS_HIGHLIGHTS, WHITE_BALANCE};
+        use crate::detail_steps::{
+            controls, COLOR_NOISE, COMPRESS_HIGHLIGHTS, GLOW, LOCAL_EQUALIZATION, WHITE_BALANCE,
+        };
         let mut block = column();
         for (index, control) in controls(operation).into_iter().enumerate() {
             let value = control.value(settings);
@@ -784,29 +964,64 @@ impl Studio {
             "Changes the balance of red, green and blue. Temperature below 0 makes the picture bluer and above 0 yellower. Tint below 0 makes it greener and above 0 more magenta. Each control at 1 is a change of one and a half stops between the channels. Both at 0 leave the picture as it is, and opposite settings undo each other exactly. In an HDR picture, areas above SDR white change the same way and are not clipped."
         } else if operation == COMPRESS_HIGHLIGHTS {
             "Brings everything brighter than the knee under Compress to, and leaves the rest of the picture as it is. Compress to is a brightness of the picture: 1.00 is SDR white, and an HDR picture goes above it. Knee is where the compression starts, as a share of Compress to: at 0.80 it starts at four fifths of that brightness. A lower knee compresses more of the picture and keeps more contrast in what is compressed. Each pixel keeps its color. Use it for a bright range that the stretch's HDR controls do not bring down, and add a mask by brightness to limit it further."
+        } else if operation == COLOR_NOISE {
+            "Takes colored speckle out of the sky and keeps the picture's grain. Each pixel takes the color of the pixels around it and keeps its own brightness. Amount is how much of the color is replaced. Radius is how far around each pixel it looks, in pixels of the picture: raise it for larger blotches of color. Protect above keeps the color of everything brighter than it, so raise it to include brighter parts. Stars keep their own color."
+        } else if operation == LOCAL_EQUALIZATION {
+            "Brings out detail in a part of the picture that looks flat, such as a bright core or a dust lane. It raises the contrast inside a square around each pixel and keeps that square's brightness. Amount is how much of the change is made. Contrast limit is the most that contrast may rise: 2 doubles it at most. Radius is half the width of the square, in pixels of the picture. It raises noise in the sky as well, so add a mask that covers only the part you want."
+        } else if operation == GLOW {
+            "Adds a soft light around the bright parts of the picture. PSF Studio blurs a copy of the bright parts and adds it back as light, so bright nebula gains a halo and the faint parts beside it get brighter. Amount is how much light is added; 0 changes nothing, so raise it to see the glow. Radius is how far the light spreads, in pixels of the picture. Black point sets how bright a part must be to glow: nothing darker than it adds light, so raise it until the sky stays dark. Stars glow too. To leave them out, put the step on a part without stars, such as Nebula: choose the part under Applies to."
         } else {
             "Sharpens the picture's brightness and keeps each pixel's color. Amount is how much detail is added: 1 adds it once, and 0 changes nothing. Radius is the size of the detail, in pixels of the picture. Threshold leaves differences smaller than it unsharpened, which keeps noise in the sky from being sharpened. Masking limits the sharpening to edges: at 0 it applies everywhere, and at 1 only to the strongest edges. For larger structure, use Clarity in Tone and color."
         }))
     }
 
-    /// A Multiscale HDR or HDR to SDR step's controls: a slider each, with
-    /// an eyedropper on Starts at, which is a brightness of the picture.
+    /// A Multiscale HDR or HDR to SDR step's controls: what Multiscale HDR
+    /// works on, then a slider each, with an eyedropper on the one that is a
+    /// brightness of the picture.
     pub(super) fn multiscale_controls(
         &self,
+        id: Uuid,
         operation: &str,
         settings: &serde_json::Value,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        use crate::multiscale_step::{controls, STARTS_AT, TO_SDR};
+        use crate::multiscale_step::{shown, BRIGHTNESSES, TO_SDR};
+        use crate::studio_model::{
+            MultiscaleOf, MULTISCALE_MODE, MULTISCALE_MODES, MULTISCALE_MODE_LABEL,
+        };
         let to_sdr = operation == TO_SDR;
         let hdr = self.document.headroom.is_some();
+        let works_on = MultiscaleOf::of(settings);
         let mut block = column();
-        for (index, control) in controls(operation).into_iter().enumerate() {
+        if !to_sdr {
+            let mut choices = Self::segmented();
+            for (index, (choice, label)) in MULTISCALE_MODES.into_iter().enumerate() {
+                let operation = operation.to_string();
+                let settings = settings.clone();
+                choices = choices.child(Self::act(
+                    label,
+                    ("multiscale-mode", index),
+                    choice == works_on,
+                    cx,
+                    move |this| {
+                        let mut settings = if settings.is_object() {
+                            settings.clone()
+                        } else {
+                            crate::multiscale_step::new_settings(&operation)
+                        };
+                        settings[MULTISCALE_MODE] = choice.word().into();
+                        this.document.set_step_settings(id, settings);
+                    },
+                ));
+            }
+            block = block.child(Self::field(MULTISCALE_MODE_LABEL, choices));
+        }
+        for (index, control) in shown(operation, settings) {
             let value = control.value(settings);
             let slider = SliderId::FinishParam(index);
             let row =
                 self.labelled_slider(control.labelled(value), slider, control.position(value), cx);
-            block = block.child(if control.key == STARTS_AT {
+            block = block.child(if BRIGHTNESSES.contains(&control.key) {
                 row.children(self.pick_in_row(slider, 300 + index, cx))
             } else {
                 row
@@ -823,6 +1038,11 @@ impl Studio {
                     "Brings the areas of an HDR picture that are brighter than white back under white and keeps the fine detail in them, where clipping at white would flatten it. Starts at is the brightness, beneath white, where compression begins: darker areas stay as they are. Scale is the size, in pixels of the picture, above which structure counts as large-scale; smaller structure is detail and is kept. Detail strengthens the detail in the compressed areas; at 0 the detail keeps the contrast it had. Nothing beneath this layer is brighter than white after it. The eyedropper sets Starts at from a click on the picture.",
                 ));
         }
+        if works_on == MultiscaleOf::DarkStructure {
+            return block.children(Self::help(
+                "Makes areas darker than their surroundings darker still, so a dark nebula or a dust lane stands out from what is behind it. Areas as bright as their surroundings, and brighter ones, stay as they are. Amount sets how much darker; at 0 the step changes nothing. Scale is the size, in pixels of the picture, of the surroundings each area is compared with: raise it for broad clouds and lower it for thin lanes. Protect below keeps the darkest sky as it is: the step changes nothing where the surroundings are darker than this, so raise it if the empty sky turns blotchy. The eyedropper sets Protect below from a click on the picture. To limit the step to one cloud, paint a mask on it.",
+            ));
+        }
         block
             .when(!hdr, |block| {
                 block.child(Self::note(
@@ -830,7 +1050,7 @@ impl Studio {
                 ))
             })
             .children(Self::help(
-                "Changes the large-scale brightness of the bright areas of the picture, such as a nebula's or a galaxy's core, and keeps the fine detail in them. Amount sets how far the brightness moves; at 0 the step changes nothing. Starts at is the brightness where the step begins: darker areas stay as they are. Scale is the size, in pixels of the picture, above which structure counts as large-scale; smaller structure is detail and is kept. Detail strengthens the detail where the brightness moved; at 0 the detail keeps the contrast it had. Into headroom chooses where the change goes: at 0 the bright areas are compressed beneath white, as PixInsight's HDRMultiscaleTransform compresses them; at 1 they rise above white into the HDR headroom; between, some of each. The eyedropper sets Starts at from a click on the picture.",
+                "Changes the large-scale brightness of the bright areas of the picture, such as a nebula's or a galaxy's core, and keeps the fine detail in them. To bring out a dark nebula or a dust lane instead, choose Dark structure beside Areas. Amount sets how far the brightness moves; at 0 the step changes nothing. Starts at is the brightness where the step begins: darker areas stay as they are. Scale is the size, in pixels of the picture, above which structure counts as large-scale; smaller structure is detail and is kept. Detail strengthens the detail where the brightness moved; at 0 the detail keeps the contrast it had. Into headroom chooses where the change goes: at 0 the bright areas are compressed beneath white; at 1 they rise above white into the HDR headroom; between, some of each. The eyedropper sets Starts at from a click on the picture.",
             ))
     }
 

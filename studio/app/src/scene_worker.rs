@@ -8,7 +8,9 @@
 //! The worker writes the scenes to the canvas, which the render thread
 //! draws, and leaves what the UI thread needs to know for it to pick up.
 
-use super::panes::{balance_source, beneath_other_layers, needs_picture, sampled_scene, scene};
+use super::panes::{
+    balance_source, needs_picture, sampled_scene, scene, stretches_sampled_beneath,
+};
 use super::{picture_patches, CanvasHandle, PictureRequest, Scene};
 use crate::output_stretch::ResolvedChains;
 use crate::store_tiles::{BandState, BandStretch, Bands};
@@ -353,11 +355,14 @@ fn run(
     }
 }
 
-/// Puts the samples of what is beneath each output stretch that has other
-/// layers above it into the chains, bottom first, and asks for the first
+/// Puts the samples each output stretch of a part of the picture is
+/// resolved from into the chains, bottom first, and asks for the first
 /// sampling not done. A stretch above one still waiting waits too.
+///
+/// The samples are read with no view stretch, as an export reads them: an
+/// input with no Stretch step is linear under the stretch.
 fn prepare_beneath(job: &SceneJob, caches: &mut Caches, sampler: &Arc<BeneathSampler>) {
-    let wanted = beneath_other_layers(&job.document);
+    let wanted = stretches_sampled_beneath(&job.document);
     caches
         .chains
         .beneath
@@ -373,7 +378,7 @@ fn prepare_beneath(job: &SceneJob, caches: &mut Caches, sampler: &Arc<BeneathSam
             job.scene_version,
             None,
             &mut caches.chains,
-            &job.view_stretch,
+            &[],
         );
         // A stretch beneath this one waits for its samples first.
         if beneath

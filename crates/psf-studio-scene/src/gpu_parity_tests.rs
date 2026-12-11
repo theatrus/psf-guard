@@ -137,7 +137,7 @@ struct Case {
 
 const INPUTS: [&str; 3] = ["ha", "oiii", "sii"];
 
-const STRETCH_KINDS: [&str; 11] = [
+const STRETCH_KINDS: [&str; 12] = [
     "identity",
     "linear",
     "asinh",
@@ -147,6 +147,7 @@ const STRETCH_KINDS: [&str; 11] = [
     "ghs",
     "auto-mtf",
     "median-anchor",
+    "masked",
     "layered",
     "layered-hdr",
 ];
@@ -195,6 +196,7 @@ fn adjustments() -> Vec<(&'static str, &'static str, Value)> {
         ("Exposure", "Exposure", json!({ "amount": 0.5 })),
         ("Curves", "Curves", json!({ "amount": 0.5 })),
         ("Saturation", "Saturation", json!({ "amount": 1.4 })),
+        ("Black point", "Black point", json!({ "amount": 0.3 })),
         (
             "Green reduction",
             "Green reduction",
@@ -245,6 +247,19 @@ fn adjustments() -> Vec<(&'static str, &'static str, Value)> {
             json!({ "amount": 1.0, "detail": 1.0, "scale": 16.0, "starts_at": 0.05 }),
         ),
         (
+            "Multiscale HDR on dark structure",
+            "Multiscale HDR",
+            json!({ "mode": "dark", "amount": 1.0, "scale": 16.0, "protect_below": 0.0 }),
+        ),
+        (
+            "Tone and color, with scales for Texture and Clarity",
+            "Tone and color",
+            json!({
+                "texture": 0.6, "texture_scale": 8.0, "clarity": 0.7, "clarity_scale": 90.0,
+                "shadows": 0.2,
+            }),
+        ),
+        (
             "HDR to SDR",
             "HDR to SDR",
             json!({ "detail": 1.0, "scale": 16.0, "starts_at": 0.05 }),
@@ -253,6 +268,21 @@ fn adjustments() -> Vec<(&'static str, &'static str, Value)> {
             "Unsharp mask",
             "Unsharp mask",
             json!({ "amount": 2.0, "radius": 3.0, "masking": 0.1, "threshold": 0.0 }),
+        ),
+        (
+            "Glow",
+            "Glow",
+            json!({ "amount": 0.8, "radius": 4.0, "black_point": 0.1 }),
+        ),
+        (
+            "Color noise reduction",
+            "Color noise reduction",
+            json!({ "amount": 1.0, "radius": 3.0, "protect_above": 1.0 }),
+        ),
+        (
+            "Local histogram equalization",
+            "Local histogram equalization",
+            json!({ "amount": 1.0, "limit": 3.0, "radius": 16.0 }),
         ),
         (
             "Compress highlights",
@@ -343,7 +373,8 @@ fn cases() -> Vec<Case> {
                 cases.push(Case {
                     name: format!("on one layer: {name}"),
                     document,
-                    without: Some(base()),
+                    // A layer of one color has no color to smooth.
+                    without: (operation != "Color noise reduction").then(base),
                 });
             }
             Err(error) => eprintln!("on one layer: {name}: not added: {error}"),
@@ -441,6 +472,81 @@ fn every_stretch_and_adjustment_is_drawn_alike_on_the_cpu_and_the_gpu() {
     let folder = tempfile::tempdir().unwrap();
     let store = write_store(folder.path(), 384, 288, &INPUTS, &sky(384, 288));
     let failed = check(&store, cases());
+    TWIN.set(None);
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// Stacks that reach different pixels: the lines are left out together
+/// where one of them has no sample, alike on the CPU and the GPU.
+#[test]
+fn stacks_with_missing_samples_are_drawn_alike_on_the_cpu_and_the_gpu() {
+    if !with_twin() {
+        return;
+    }
+    let folder = tempfile::tempdir().unwrap();
+    let pixel = sky(384, 288);
+    let with_gaps = move |channel: usize, x: usize, y: usize| match INPUTS[channel] {
+        "sii" if x < 40 => f32::NAN,
+        "oiii" if y < 30 => f32::NAN,
+        "ha" if x >= 370 => f32::NAN,
+        _ => pixel(channel, x, y),
+    };
+    let store = write_store(folder.path(), 384, 288, &INPUTS, &with_gaps);
+    let mut stretched = bare(document(&INPUTS));
+    stretch_inputs_with(&mut stretched, "auto-mtf");
+    let whole = {
+        let folder = tempfile::tempdir().unwrap();
+        let store = write_store(folder.path(), 384, 288, &INPUTS, &sky(384, 288));
+        render(&stretched, &store, &Place::Final).image.data
+    };
+    let gaps = render(&stretched, &store, &Place::Final).image.data;
+    assert!(
+        whole.iter().zip(&gaps).any(|(a, b)| (a - b).abs() > 0.01),
+        "the missing samples change the picture"
+    );
+    let failed = check(
+        &store,
+        vec![Case {
+            name: "Lines with missing samples".to_string(),
+            document: stretched,
+            without: None,
+        }],
+    );
+    TWIN.set(None);
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// A Masked stretch of red, green and blue that color calibration balanced,
+/// where each channel follows the luminance they share: in an SDR picture
+/// and in an HDR one.
+#[test]
+fn a_masked_stretch_of_calibrated_colors_is_drawn_alike_on_the_cpu_and_the_gpu() {
+    if !with_twin() {
+        return;
+    }
+    let names = ["red", "green", "blue"];
+    let folder = tempfile::tempdir().unwrap();
+    let store = write_store(folder.path(), 384, 288, &names, &sky(384, 288));
+    std::fs::write(
+        psf_studio_core::prepare::prepared_record_path(&store),
+        r#"{"calibration": {"status": "done", "stars": 12}}"#,
+    )
+    .unwrap();
+    let with = |kind: &str, headroom: Option<f32>| {
+        let mut document = bare(document(&names));
+        stretch_inputs_with(&mut document, kind);
+        document.headroom = headroom;
+        document
+    };
+    let cases = [("SDR", None), ("HDR", Some(2.0))]
+        .into_iter()
+        .map(|(name, headroom)| Case {
+            name: format!("Masked on calibrated colors: {name}"),
+            document: with("masked", headroom),
+            without: Some(with("auto-mtf", headroom)),
+        })
+        .collect();
+    let failed = check(&store, cases);
     TWIN.set(None);
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }

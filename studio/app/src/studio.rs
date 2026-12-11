@@ -196,6 +196,9 @@ enum SliderId {
     /// One setting of the selected Deconvolution step, by its place in the
     /// list of its settings.
     DeconvolutionParam(usize),
+    /// The weight of one input in the selected Weighted sum step, by the
+    /// input's place in [`psf_studio_core::line_sum::inputs`].
+    LineSumWeight(usize),
     /// One setting of the selected Background extraction step's multiscale
     /// model, by its place in
     /// [`psf_studio_core::background_method::SETTINGS`].
@@ -243,6 +246,28 @@ enum SliderId {
     Reach,
     /// How far the selected shared mask is smoothed.
     Smoothing,
+    /// How far the selected shared mask is grown, or shrunk.
+    MaskGrow,
+    /// How much of each object the selected mask of catalog objects
+    /// covers.
+    ObjectSize,
+    /// How softly that mask ends.
+    ObjectSoftness,
+    /// The hue in the middle of the range of color the selected shared
+    /// mask selects.
+    ColorHue,
+    /// How many degrees of hue that range covers.
+    ColorWidth,
+    /// The least saturation that range selects.
+    ColorSaturationLow,
+    /// The greatest.
+    ColorSaturationHigh,
+    /// The least brightness that range selects.
+    ColorBrightnessLow,
+    /// The greatest.
+    ColorBrightnessHigh,
+    /// How gradually the mask ends past that range.
+    ColorSoftness,
     /// The brush's size on screen.
     BrushSize,
     /// The share of the brush's radius over which its edge fades.
@@ -2070,6 +2095,9 @@ pub struct Studio {
     final_peak: f32,
     /// The export of the final picture under way, if any.
     export: Option<Arc<export::ExportRun>>,
+    /// Match at the edge under way, if any, and what the last one said.
+    edge_match: Option<Arc<edge_match::EdgeMatching>>,
+    edge_match_line: String,
     /// The file layers' planes the canvas has, and the files being added,
     /// copied and read for them.
     file_layers: file_layers::FileLayers,
@@ -2113,11 +2141,20 @@ pub struct Studio {
     /// layers use it: the inspector shows who uses it and waits for
     /// Remove anyway or Cancel.
     confirm_remove: Option<uuid::Uuid>,
+    /// The recipe a person clicked, by name: Picture setup and the layers
+    /// list show what it replaces and wait for Use this recipe or Cancel.
+    pub(crate) recipe_asked: Option<&'static str>,
+    /// The partial recipe a person clicked, with the changes it would make
+    /// to the picture, until they confirm or cancel.
+    pub(crate) partial_asked: Option<parts::PartialAsked>,
     /// Whether a TIFF export holds 32-bit floats, in place of 16 bits.
     tiff_float: bool,
     /// Whether a JPEG of an HDR picture is exported as its SDR rendition
     /// alone, with no gain map.
     jpeg_sdr_only: bool,
+    /// The long side of an exported file in pixels, for a copy smaller
+    /// than the picture. `None` exports the picture's own size.
+    export_side: Option<usize>,
     /// The export's format, by extension; `None` is AVIF for an HDR picture
     /// and TIFF otherwise.
     export_format: Option<&'static str>,
@@ -2260,6 +2297,9 @@ pub struct Studio {
     new_picture: new_picture::StackFiles,
     /// Setup's list of the open picture's stack files.
     picture_files: new_picture::PictureFiles,
+    /// The galaxies, nebulae and clusters of the object catalog on the
+    /// open picture.
+    sky: sky_objects::PictureObjects,
 }
 
 impl Studio {
@@ -2584,6 +2624,7 @@ impl Studio {
                 this.follow_picture();
                 this.follow_exact_resolve();
                 this.follow_export();
+                this.follow_edge_match();
                 this.follow_file_layers();
                 this.follow_heal_matches();
                 this.follow_workspace();
@@ -2734,6 +2775,8 @@ impl Studio {
             final_wanted: None,
             final_peak: 1.0,
             export: None,
+            edge_match: None,
+            edge_match_line: String::new(),
             file_layers: Default::default(),
             heal_matching: Vec::new(),
             workspace_task: None,
@@ -2751,8 +2794,11 @@ impl Studio {
             mask_math: None,
             mask_math_focus: None,
             confirm_remove: None,
+            recipe_asked: None,
+            partial_asked: None,
             tiff_float: false,
             jpeg_sdr_only: false,
+            export_side: None,
             export_format: None,
             last_headroom: crate::tone_step::DEFAULT_HEADROOM,
             view_stretch: panes::new_stretch("auto-mtf"),
@@ -2818,6 +2864,7 @@ impl Studio {
             server_stacks: server_stacks::ServerStacksState::default(),
             new_picture: new_picture::StackFiles::default(),
             picture_files: new_picture::PictureFiles::default(),
+            sky: sky_objects::PictureObjects::default(),
         };
         psf_studio_core::studio::layer_color::set_new_layer_colors(
             studio.canvas_settings.new_layer_colors,
@@ -3750,6 +3797,8 @@ mod control;
 mod crop_tool;
 #[path = "curve_editor.rs"]
 mod curve_editor;
+#[path = "edge_match.rs"]
+mod edge_match;
 #[path = "editor.rs"]
 mod editor;
 #[path = "exact_resolve.rs"]
@@ -3820,6 +3869,8 @@ mod settings;
 mod setup;
 #[path = "shortcuts.rs"]
 mod shortcuts;
+#[path = "sky_objects.rs"]
+mod sky_objects;
 #[path = "sliders.rs"]
 mod sliders;
 #[path = "snapshots.rs"]

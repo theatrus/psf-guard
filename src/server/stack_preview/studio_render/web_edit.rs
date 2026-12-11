@@ -53,6 +53,11 @@ use crate::studio_documents::{DocumentRecord, Save, Saved, SAVED_FROM_WEB};
 pub struct ControlValue {
     pub id: String,
     pub value: Value,
+    /// For a choice that offers this row only some of its values, such as
+    /// a Linear fit's **Fit to**, which offers the inputs of the step's
+    /// group: the values offered, in the control's order.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub choices: Option<Vec<String>>,
 }
 
 /// The numbers of a mask by brightness, and what it limits.
@@ -145,8 +150,31 @@ pub struct Offered {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub help: Option<String>,
+    /// What choosing it changes besides the layers, for a recipe that
+    /// changes steps.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changes: Option<String>,
     /// Whether the picture uses it now.
     pub chosen: bool,
+}
+
+/// A partial recipe the picture can take on this page: one thing added to
+/// the picture as it is, or some of its steps changed.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct OfferedPartial {
+    pub name: String,
+    pub help: String,
+    /// What choosing it changes in this picture, in the order the changes
+    /// are made. Empty when the picture already has what it adds.
+    pub changes: Vec<OfferedChange>,
+}
+
+/// One change a partial recipe makes, as a sentence.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct OfferedChange {
+    pub text: String,
+    /// Whether the change removes or replaces something the picture has.
+    pub replaces: bool,
 }
 
 /// Which document a tree is of.
@@ -175,11 +203,32 @@ pub struct TreeAnswer {
     pub source: Base,
     pub rows: Vec<TreeRowAnswer>,
     pub recipes: Vec<Offered>,
+    /// The partial recipes the picture can take. One that shows stars no
+    /// tool has taken out yet is left out: PSF Studio adds the tool and
+    /// runs it, and this page cannot.
+    pub partial_recipes: Vec<OfferedPartial>,
     pub palettes: Vec<Offered>,
     /// Why the rows have no notes on the tools, when the server could not
     /// look at the picture's stacks.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stacks_note: Option<String>,
+}
+
+/// The values a row's choice `control` offers, when they are fewer than
+/// the control has in `every`, the step's whole list of controls.
+fn offered_choices(
+    control: &crate::studio::Control,
+    every: &[crate::studio::Control],
+) -> Option<Vec<String>> {
+    let crate::studio::ControlKind::Choice { choices } = &control.kind else {
+        return None;
+    };
+    let all = every.iter().find(|other| other.id == control.id)?;
+    let crate::studio::ControlKind::Choice { choices: whole } = &all.kind else {
+        return None;
+    };
+    (choices.len() < whole.len())
+        .then(|| choices.iter().map(|choice| choice.value.clone()).collect())
 }
 
 /// What a step's row can set, and what of it PSF Studio edits.
@@ -200,10 +249,12 @@ fn step_edit(document: &Document, stage: StageKind, step: &StepRecord) -> RowEdi
     };
     edit.operation = Some(operation.clone());
     let context = document.control_context(step.id);
+    let every = step_controls(operation).list();
     edit.controls = shown_controls(operation, settings, &context)
         .into_iter()
         .map(|control| ControlValue {
             value: control_value(operation, settings, &control, &context),
+            choices: offered_choices(&control, &every),
             id: control.id,
         })
         .collect();
@@ -420,6 +471,23 @@ pub(crate) fn rows_of(document: &Document, notes: &HashMap<Uuid, String>) -> Vec
                     },
                     None,
                 ),
+                // What happens to a stack's empty edges changes how the
+                // picture is prepared from its stacks.
+                Row::InputStack(channel)
+                    if crate::studio::InputName::is_stack(channel.as_str()) =>
+                {
+                    (
+                        None,
+                        RowEdit {
+                            in_studio: vec![
+                            "Whether the stack's empty edges are left out is chosen in PSF Studio."
+                                .to_string(),
+                        ],
+                            ..RowEdit::default()
+                        },
+                        None,
+                    )
+                }
                 Row::InputStack(_) => (None, RowEdit::default(), None),
             };
             Some(TreeRowAnswer {
@@ -472,7 +540,30 @@ fn tree_of(
             .map(|recipe| Offered {
                 name: recipe.name.to_string(),
                 help: Some(recipe.help.to_string()),
+                changes: recipe.step_changes().map(str::to_string),
                 chosen: document.recipe.as_deref() == Some(recipe.name),
+            })
+            .collect(),
+        partial_recipes: document
+            .partial_recipes_for(&inputs)
+            .into_iter()
+            // Its stretch is matched to the picture in PSF Studio, which
+            // the page cannot do.
+            .filter(|recipe| recipe.change != crate::studio::PartialChange::CoreStretch)
+            .filter_map(|recipe| {
+                let mut changed = document.clone();
+                let changes = changed.use_partial_recipe(recipe, &inputs);
+                (!changed.shows_inputs_no_tool_has_made()).then(|| OfferedPartial {
+                    name: recipe.name.to_string(),
+                    help: recipe.help.to_string(),
+                    changes: changes
+                        .into_iter()
+                        .map(|change| OfferedChange {
+                            text: change.text,
+                            replaces: change.replaces,
+                        })
+                        .collect(),
+                })
             })
             .collect(),
         palettes: palettes_for(&inputs)
@@ -480,6 +571,7 @@ fn tree_of(
             .map(|palette| Offered {
                 name: palette.name.to_string(),
                 help: None,
+                changes: None,
                 chosen: document.uses_palette(palette),
             })
             .collect(),

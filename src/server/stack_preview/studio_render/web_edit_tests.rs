@@ -160,6 +160,229 @@ fn row<'a>(tree: &'a Value, name: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("no row {name}"))
 }
 
+/// A Linear fit's **Fit to** is offered the inputs of the step's own
+/// group, and takes one of them. An input of another group is refused.
+#[tokio::test]
+async fn a_linear_fit_offers_the_inputs_of_its_group_to_fit_to() {
+    let server = Server::new();
+    let roles = [
+        StackColorRole::Ha,
+        StackColorRole::Oiii,
+        StackColorRole::Sii,
+    ];
+    let mut document = psf_studio_core::prepare::new_document("NGC 7000", &roles).unwrap();
+    let inputs: Vec<String> = ["ha", "oiii", "sii"].map(String::from).to_vec();
+    let gold = crate::studio::recipes_for(&inputs)
+        .into_iter()
+        .find(|recipe| recipe.name == "Narrowband with sulfur in gold")
+        .unwrap();
+    assert!(document.use_recipe(gold, &inputs));
+    let id = server.save(&document, Vec::new());
+    let tree = server.tree(&id, TreeQuery::default()).await.unwrap();
+    let fit = tree["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == "Linear fit")
+        .unwrap();
+    assert_eq!(fit["edit"]["operation"], "Linear fit");
+    assert_eq!(
+        fit["edit"]["controls"],
+        json!([{ "id": "reference", "value": "ha", "choices": ["sii", "ha", "oiii"] }])
+    );
+    assert_eq!(fit["edit"]["in_studio"], json!([]));
+    // A choice that offers a row every value it has sends no list.
+    let stretch = tree["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == "Stretch" && row["input"] == "sii")
+        .unwrap();
+    assert_eq!(stretch["edit"]["controls"][0]["id"], "model/type");
+    assert!(stretch["edit"]["controls"][0].get("choices").is_none());
+    let step = fit["edit"]["step"].clone();
+    let set = |value: &str| {
+        server.edit(
+            &id,
+            Base::Revision(1),
+            vec![json!({
+                "command": "set_step_setting", "step": step, "path": "reference", "value": value,
+            })],
+        )
+    };
+    let changed = set("oiii").await.unwrap();
+    let after = changed["tree"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == "Linear fit")
+        .unwrap();
+    assert_eq!(after["edit"]["controls"][0]["value"], "oiii");
+    assert_eq!(code(set("green").await), StatusCode::BAD_REQUEST);
+}
+
+/// The tree lists the partial recipes this page can apply, each with the
+/// changes it would make to this picture. One that shows stars no tool has
+/// taken out is left out, and choosing one changes only what it is for.
+#[tokio::test]
+async fn the_tree_offers_the_partial_recipes_the_page_can_apply() {
+    let server = Server::new();
+    let roles = [StackColorRole::Ha, StackColorRole::Oiii];
+    let mut document = psf_studio_core::prepare::new_document("NGC 7000", &roles).unwrap();
+    let inputs: Vec<String> = ["ha", "oiii"].map(String::from).to_vec();
+    let recipe = crate::studio::recipes_for(&inputs)
+        .into_iter()
+        .find(|recipe| recipe.name == "Narrowband")
+        .unwrap();
+    assert!(document.use_recipe(recipe, &inputs));
+    let id = server.save(&document, Vec::new());
+    let tree = server.tree(&id, TreeQuery::default()).await.unwrap();
+    let names = |tree: &Value| -> Vec<String> {
+        tree["partial_recipes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|offered| offered["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    // The partial recipes that put stars on layers of their own need a
+    // star removal tool, which this page cannot run.
+    assert_eq!(
+        names(&tree),
+        ["Synthetic luminance", "Hydrogen as luminance"]
+    );
+    let hydrogen = &tree["partial_recipes"][1];
+    assert_eq!(
+        hydrogen["changes"],
+        json!([{
+            "text": "Adds the part Luminance from Ha above the part Nebula. It sets the lightness of the layers beneath it.",
+            "replaces": false,
+        }])
+    );
+
+    let changed = server
+        .edit(
+            &id,
+            Base::Revision(1),
+            vec![json!({ "command": "choose_recipe", "name": "Hydrogen as luminance" })],
+        )
+        .await
+        .unwrap();
+    // The picture has it now: it is still listed, with nothing to change.
+    assert_eq!(names(&changed["tree"]), names(&tree));
+    assert_eq!(changed["tree"]["partial_recipes"][1]["changes"], json!([]));
+    assert!(
+        changed["tree"]["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["name"] == "Luminance from Ha"),
+        "{}",
+        changed["tree"]
+    );
+}
+
+/// The second stretch for a bright core is not offered: the page cannot
+/// match it to the picture. A picture that has one is listed as any other.
+#[tokio::test]
+async fn the_tree_leaves_out_the_second_stretch_for_a_bright_core() {
+    let server = Server::new();
+    let roles = [
+        StackColorRole::Luminance,
+        StackColorRole::Red,
+        StackColorRole::Green,
+        StackColorRole::Blue,
+    ];
+    let mut document = psf_studio_core::prepare::new_document("M 42", &roles).unwrap();
+    let inputs: Vec<String> = ["luminance", "red", "green", "blue"]
+        .map(String::from)
+        .to_vec();
+    let recipe = crate::studio::recipes_for(&inputs)
+        .into_iter()
+        .find(|recipe| recipe.name == "LRGB")
+        .unwrap();
+    assert!(document.use_recipe(recipe, &inputs));
+    assert!(document.clone().add_core_stretch().is_some());
+    let id = server.save(&document, Vec::new());
+    let tree = server.tree(&id, TreeQuery::default()).await.unwrap();
+    let names: Vec<&str> = tree["partial_recipes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|offered| offered["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"Super luminance"), "{names:?}");
+    assert!(
+        !names.contains(&"Second stretch for a bright core"),
+        "{names:?}"
+    );
+}
+
+/// A Weighted sum's weights are measured until a person chooses to set them
+/// by hand. Each line's weight is offered only then, and takes a number
+/// from 0 to 1.
+#[tokio::test]
+async fn a_line_sum_offers_each_line_s_weight_once_they_are_set_by_hand() {
+    let server = Server::new();
+    let roles = [StackColorRole::Ha, StackColorRole::Oiii];
+    let mut document = psf_studio_core::prepare::new_document("NGC 7000", &roles).unwrap();
+    let inputs: Vec<String> = ["ha", "oiii"].map(String::from).to_vec();
+    let recipe = crate::studio::recipes_for(&inputs)
+        .into_iter()
+        .find(|recipe| recipe.name == "Narrowband with a synthetic luminance")
+        .unwrap();
+    assert!(document.use_recipe(recipe, &inputs));
+    let id = server.save(&document, Vec::new());
+    let tree = server.tree(&id, TreeQuery::default()).await.unwrap();
+    let step_row = |tree: &Value| -> Value {
+        tree["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["edit"]["operation"] == "Weighted sum")
+            .unwrap_or_else(|| panic!("no Weighted sum step in {tree}"))
+            .clone()
+    };
+    let row = step_row(&tree);
+    assert_eq!(row["input"], "ha@sum");
+    let ids = |row: &Value| -> Vec<String> {
+        row["edit"]["controls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|control| control["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(ids(&row), ["weights"]);
+    assert_eq!(row["edit"]["controls"][0]["value"], "measured");
+    let step = row["edit"]["step"].clone();
+    let set = |base: Base, path: &str, value: Value| {
+        server.edit(
+            &id,
+            base,
+            vec![json!({
+                "command": "set_step_setting", "step": step, "path": path, "value": value,
+            })],
+        )
+    };
+    let changed = set(Base::Revision(1), "weights", json!("manual"))
+        .await
+        .unwrap();
+    let draft = |changed: &Value| Base::Draft(changed["draft"].as_str().unwrap().to_string());
+    let row = step_row(&changed["tree"]);
+    // The picture has no SII, and its weight is still listed: a weight
+    // for a line the picture lacks is not read.
+    assert_eq!(ids(&row), ["weights", "ha", "oiii", "sii"]);
+    assert_eq!(row["edit"]["controls"][1]["value"], 0.45);
+    let changed = set(draft(&changed), "oiii", json!(0.2)).await.unwrap();
+    let row = step_row(&changed["tree"]);
+    assert_eq!(row["edit"]["controls"][2]["value"], 0.2);
+    assert_eq!(
+        code(set(draft(&changed), "weights", json!("loudest")).await),
+        StatusCode::BAD_REQUEST
+    );
+}
+
 #[tokio::test]
 async fn the_tree_lists_the_rows_the_core_lists_in_its_order() {
     let server = Server::new();

@@ -564,6 +564,9 @@ impl Studio {
             format!("To black {}", percent(histogram.black)),
             format!("To white {}", percent(histogram.white)),
         ];
+        if !histogram.gray {
+            counted.push(format!("Above 0.8 {}", percent(histogram.bright)));
+        }
         if histogram.above > 0.0 {
             counted.push(format!("Above SDR white {}", percent(histogram.above)));
         }

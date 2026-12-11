@@ -454,3 +454,126 @@ fn a_line_without_its_continuum_is_stretched_as_its_channel() {
     };
     assert_eq!(stretch("ha@line"), stretch("ha"));
 }
+
+/// An Output stretch step for a layer or the picture.
+fn output_stretch() -> StepRecord {
+    StepRecord::new(StepKind::Operation {
+        operation: op::OUTPUT_STRETCH.into(),
+        accepts: crate::image_steps::Accepts::Display,
+        settings: super::starting_settings(op::OUTPUT_STRETCH),
+    })
+}
+
+/// The stretch each channel of the final picture is drawn with.
+fn final_stretches(document: &Document) -> Vec<PlannedStretch> {
+    plan(document, &Place::Final.view())
+        .channels
+        .into_iter()
+        .map(|channel| channel.stretch)
+        .collect()
+}
+
+/// Turns every input's Stretch step off.
+fn stretch_no_input(document: &mut Document) {
+    let steps: Vec<Uuid> = document
+        .stage(StageKind::Stretch)
+        .steps
+        .iter()
+        .filter(|step| step.kind.name() == op::STRETCH)
+        .map(|step| step.id)
+        .collect();
+    for id in steps {
+        document.set_step_enabled(id, false);
+    }
+}
+
+#[test]
+fn an_input_under_an_output_stretch_is_not_drawn_with_the_view_stretch() {
+    let mut document = document();
+    stretch_no_input(&mut document);
+    // Nothing stretches the picture: the view stretch draws every input.
+    assert_eq!(final_stretches(&document), vec![PlannedStretch::Preview; 3]);
+    assert_eq!(
+        Place::Final.stretch_shown(&document),
+        Some(StretchShown::View)
+    );
+
+    // An Output stretch on the picture stretches every input beneath it,
+    // so the view stretch would stretch each a second time.
+    let layer = document.add_picture_step(output_stretch());
+    assert_eq!(final_stretches(&document), vec![PlannedStretch::Linear; 3]);
+    assert_eq!(
+        Place::Final.stretch_shown(&document),
+        Some(StretchShown::Document)
+    );
+    assert!(plan(&document, &Place::Final.view())
+        .description
+        .ends_with("the document's stretch."));
+
+    // One input alone is not under the Output stretch.
+    let red = plan(
+        &document,
+        &view(
+            Subject::Channel("red".into()),
+            UpTo::Final,
+            DisplayStretch::Document,
+        ),
+    );
+    assert_eq!(red.channels[0].stretch, PlannedStretch::Preview);
+
+    // Hidden, the Output stretch stretches nothing.
+    document.layer_mut(layer).unwrap().visible = false;
+    assert_eq!(final_stretches(&document), vec![PlannedStretch::Preview; 3]);
+}
+
+#[test]
+fn only_the_inputs_beneath_an_output_stretch_are_left_linear() {
+    let mut document = document();
+    stretch_no_input(&mut document);
+    let bands: Vec<Uuid> = document
+        .layers()
+        .iter()
+        .filter(|layer| matches!(layer.source, LayerSource::Band { .. }))
+        .map(|layer| layer.id)
+        .collect();
+    // An Output stretch inside a group changes the group's members beneath
+    // it, and no layer outside the group.
+    let group = document.group_layer(bands[0]).unwrap();
+    let stretch = document.add_picture_step(output_stretch());
+    let end = document
+        .layers()
+        .iter()
+        .position(|layer| layer.id == group)
+        .unwrap();
+    assert!(document.place_layer(stretch, end, Some(group)));
+    let stretches = final_stretches(&document);
+    assert_eq!(stretches[0], PlannedStretch::Linear);
+    assert_eq!(stretches[1..], vec![PlannedStretch::Preview; 2]);
+}
+
+#[test]
+fn a_group_stretched_after_combining_leaves_its_inputs_linear() {
+    let mut document = document();
+    let bands: Vec<Uuid> = document
+        .layers()
+        .iter()
+        .filter(|layer| matches!(layer.source, LayerSource::Band { .. }))
+        .map(|layer| layer.id)
+        .collect();
+    let group = document.group_layer(bands[0]).unwrap();
+    for id in &bands[1..] {
+        let end = document
+            .layers()
+            .iter()
+            .position(|layer| layer.id == group)
+            .unwrap();
+        assert!(document.place_layer(*id, end, Some(group)));
+    }
+    assert!(document.set_stretch_after_combining(group, true));
+    assert_eq!(final_stretches(&document), vec![PlannedStretch::Linear; 3]);
+    // Back to each input, the inputs' own stretches draw them.
+    assert!(document.set_stretch_after_combining(group, false));
+    assert!(final_stretches(&document)
+        .iter()
+        .all(|stretch| matches!(stretch, PlannedStretch::Document(_))));
+}

@@ -29,8 +29,10 @@ describe('stepControls', () => {
       }
     }
     // An operation with no controls here has none, and is still listed.
-    expect(STEP_OPERATIONS).toContain('Channel stack');
-    expect(stepControls('Channel stack')).toEqual([]);
+    expect(STEP_OPERATIONS).toContain('Other settings');
+    expect(stepControls('Other settings')).toEqual([]);
+    // A stack's own step has one: what happens to its empty edges.
+    expect(stepControls('Channel stack').map((control) => control.id)).toEqual(['empty_edges']);
     expect(stepControls('No such step')).toEqual([]);
   });
 

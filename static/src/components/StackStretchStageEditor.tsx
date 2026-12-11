@@ -203,6 +203,9 @@ export default function StackStretchStageEditor({
         <NumberField controlLabel={label} label="Aggressiveness" value={model.aggressiveness}
           min={0} max={1} step={0.05} disabled={disabled}
           onChange={(aggressiveness) => updateModel({ aggressiveness })} />
+        <NumberField controlLabel={label} label="Faint light" value={model.faint_light ?? 0}
+          min={0} max={1} step={0.05} disabled={disabled}
+          onChange={(faint_light) => updateModel({ faint_light })} />
         <NumberField controlLabel={label} label="Dynamic range compression"
           value={model.dynamic_range_compression} min={0} max={1} step={0.05} disabled={disabled}
           onChange={(dynamic_range_compression) => updateModel({ dynamic_range_compression })} />
@@ -234,6 +237,9 @@ export default function StackStretchStageEditor({
         <NumberField controlLabel={label} label="Black point" value={model.aggressiveness}
           min={0} max={1} step={0.05} disabled={disabled}
           onChange={(aggressiveness) => updateModel({ aggressiveness })} />
+        <NumberField controlLabel={label} label="Faint light" value={model.faint_light ?? 0}
+          min={0} max={1} step={0.05} disabled={disabled}
+          onChange={(faint_light) => updateModel({ faint_light })} />
         <NumberField controlLabel={label} label="Contrast" value={model.contrast_recovery}
           min={0} max={1} step={0.05} disabled={disabled}
           onChange={(contrast_recovery) => updateModel({ contrast_recovery })} />
@@ -256,6 +262,8 @@ export default function StackStretchStageEditor({
           <strong>Background</strong> is the brightness the sky's median is stretched to.{' '}
           <strong>Black point</strong> sets how close to the sky the black point is: 6 robust
           sigmas below the sky's median at 0, and 1.5 at 1.{' '}
+          <strong>Faint light</strong> brings out faint light where nebulosity or a galaxy fills the
+          frame; 0 turns it off.{' '}
           <strong>Contrast</strong> keeps more local contrast on bright structure.{' '}
           <strong>Knee</strong> is the brightness above which the curve rolls off toward white.{' '}
           <strong>Core compression</strong> lowers the broad brightness of a bright core, such as

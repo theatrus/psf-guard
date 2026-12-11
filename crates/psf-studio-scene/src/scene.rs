@@ -19,7 +19,7 @@ use crate::studio_model::InputName;
 use crate::studio_model::{
     band_layer, document_from_color_setup, flow_operations, plan, BlendMode, ChannelPlan, Document,
     LayerRecord, LayerSource, MaskRecord, MaskShape, Place, PlannedStretch, StackEntry, StageKind,
-    StepKind, StepRecord, Stroke, StrokeMode, Subject, UpTo, View,
+    StepKind, StepRecord, Stroke, Subject, UpTo, View,
 };
 use crate::{
     color_steps, detail_steps, multiscale_step, output_stretch, tone_curve_step, tone_step,
@@ -86,6 +86,10 @@ pub struct Scene {
         Vec<Option<MaskBand>>,
     )>,
     pub masks: Vec<Vec<MaskPart>>,
+    /// The tile channels drawn together, a list for each color the layers
+    /// make: a layer of one of them is drawn only where every channel in
+    /// the list has a sample ([`Bands::drawn_together`]).
+    pub together: Vec<Vec<usize>>,
     /// What the canvas cannot draw of the document, by name.
     pub omitted: Vec<String>,
     /// Each band's stretch analysis, at the background strength this scene
@@ -413,6 +417,7 @@ impl Scene {
                     finish: &self.finish,
                     steps: &self.steps,
                     math: &self.math,
+                    together: &self.together,
                 },
                 &self.transfers(nudges),
             )
@@ -437,11 +442,12 @@ impl Scene {
 
 /// The adjustments offered in the Combine stage, for one layer or for the
 /// layers beneath: the name and what the canvas does.
-pub const ADJUSTMENTS: [(&str, Adjustment); 4] = [
+pub const ADJUSTMENTS: [(&str, Adjustment); 5] = [
     (ADJUSTMENT_NAMES[0], Adjustment::Exposure),
     (ADJUSTMENT_NAMES[1], Adjustment::Curves),
     (ADJUSTMENT_NAMES[2], Adjustment::Saturation),
     (ADJUSTMENT_NAMES[3], Adjustment::GreenReduction),
+    (ADJUSTMENT_NAMES[4], Adjustment::BlackPoint),
 ];
 
 use crate::studio_model::{amount_key, ADJUSTMENT_NAMES};
@@ -590,6 +596,7 @@ pub fn stretched_states(document: &Document, bands: &Bands) -> Vec<BandState> {
         if bands.planes(band, state).1.is_none() {
             state.background = 0.0;
         }
+        state.link = stretch_link(document, &input.channel);
         states[band] = state;
     }
     states
@@ -660,7 +667,7 @@ pub fn sky_floor_stage(floor: f64) -> Option<StretchModel> {
 /// One of Seiza's stretches with the settings a new one starts with. The
 /// values are the core crate's, the one place that has them.
 pub fn new_stretch(kind: &str) -> serde_json::Value {
-    crate::studio_model::starting_stretch(kind)
+    crate::studio_model::new_stretch(kind)
 }
 
 /// The value a stretch has for `key`: the one its model stores, or the one
@@ -705,6 +712,13 @@ pub fn is_drawn(stage: StageKind, step: &StepRecord, bands: &Bands) -> bool {
                     || operation == flow_operations::DECONVOLUTION
                     || operation == flow_operations::LINEAR_FIT)
                     && bands.has_step_anywhere(step.id, background))
+                // A Weighted sum is drawn when the store holds the input it
+                // makes.
+                || (operation == flow_operations::LINE_SUM
+                    && step
+                        .band
+                        .as_deref()
+                        .is_some_and(|sum| bands.band_of(sum).is_some()))
         }
         // Every stretch of an input is drawn, the layered ones included.
         (StepKind::Operation { .. }, StageKind::Stretch) if stretch_model(step).is_some() => true,
@@ -998,11 +1012,14 @@ pub fn balance_source(
     })
 }
 
-/// The output stretches of adjustment layers that have other layers above
-/// them, by their steps' ids: each changes only what is beneath it, so it
-/// is resolved from samples of that. A stretch with only other steps on the
-/// picture above it is on top.
-pub fn beneath_other_layers(document: &Document) -> std::collections::HashSet<Uuid> {
+/// The output stretches that change only a part of the picture, by their
+/// steps' ids, so each is resolved from samples of that part and not of
+/// the picture. They are the stretches of adjustment layers that have
+/// other layers above them, which change what is beneath them, and the
+/// stretches among a layer's or a group's own steps, which change that
+/// layer or that group's members. A stretch of an adjustment layer with
+/// only other steps on the picture above it is on top.
+pub fn stretches_sampled_beneath(document: &Document) -> std::collections::HashSet<Uuid> {
     let layers = document.layers();
     let mut found = std::collections::HashSet::new();
     let mut above_only_steps = true;
@@ -1012,6 +1029,7 @@ pub fn beneath_other_layers(document: &Document) -> std::collections::HashSet<Uu
         if !layer.visible {
             continue;
         }
+        found.extend(own_output_stretches(layer).map(|step| step.id));
         if let Some(step) = step
             && output_stretch_config(step).is_some()
             && (!above_only_steps || layer.group.is_some())
@@ -1023,6 +1041,14 @@ pub fn beneath_other_layers(document: &Document) -> std::collections::HashSet<Uu
         }
     }
     found
+}
+
+/// The output stretches among a layer's own steps that are on, in order.
+pub fn own_output_stretches(layer: &LayerRecord) -> impl Iterator<Item = &StepRecord> {
+    layer
+        .steps
+        .iter()
+        .filter(|step| step.enabled && output_stretch_config(step).is_some())
 }
 
 /// The steps of the adjustment layers on top of the stack, by their ids: the
@@ -1504,6 +1530,8 @@ fn blend_of(blend: BlendMode) -> Blend {
         BlendMode::Lighten => Blend::Lighten,
         BlendMode::Darken => Blend::Darken,
         BlendMode::Luminance => Blend::Luminance,
+        BlendMode::SoftLight => Blend::SoftLight,
+        BlendMode::Overlay => Blend::Overlay,
     }
 }
 
@@ -1657,6 +1685,11 @@ fn band_source(
     if corrected.is_none() {
         state.background = 0.0;
     }
+    // A first stretch the document links is resolved with its partners'
+    // samples. A band drawn with the view stretch is not.
+    if matches!(plan.stretch, PlannedStretch::Document(_)) {
+        state.link = stretch_link(document, &plan.channel);
+    }
     // A band the store holds stretched for display has no stretch to draw.
     if bands.is_display(band) {
         return (
@@ -1675,6 +1708,8 @@ fn band_source(
             vec![Stretch::Unstretched]
         }
         PlannedStretch::Preview => view_stretch.iter().cloned().map(Stretch::from).collect(),
+        // An Output stretch over the channel's layer stretches it.
+        PlannedStretch::Linear => Vec::new(),
         PlannedStretch::Document(steps) => steps
             .iter()
             .filter_map(|id| document.step(*id))
@@ -1798,6 +1833,17 @@ fn stretch_source(
             ))
         })
         .unwrap_or_else(|| (band, plan.clone()))
+}
+
+/// The number of the group the document links the first stretch of `input`
+/// in, from 1 ([`Document::stretch_links`]), or 0 for an input stretched on
+/// its own.
+fn stretch_link(document: &Document, input: &str) -> u8 {
+    document
+        .stretch_links()
+        .iter()
+        .position(|group| group.iter().any(|member| member == input))
+        .map_or(0, |at| u8::try_from(at + 1).unwrap_or(0))
 }
 
 /// What a pane's label names: the place the pane draws, which is the place
@@ -1938,6 +1984,49 @@ impl Scene {
     }
 }
 
+/// The tile channels the visible layers of a scene show, and those among
+/// them that give the picture beneath their luminance: a layer blended as
+/// Luminance, or a member of a group that is. A hidden layer shows
+/// nothing, and neither do the members of a hidden group.
+fn shown_and_lit(layers: &[Layer]) -> (Vec<usize>, Vec<usize>) {
+    // Each channel shown so far, with whether it is lit; and where the
+    // members of each open group start among them.
+    let mut channels: Vec<(usize, bool)> = Vec::new();
+    let mut open: Vec<usize> = Vec::new();
+    for layer in layers {
+        let lit = layer.blend == Blend::Luminance;
+        match layer.mark {
+            Mark::GroupBegin => open.push(channels.len()),
+            Mark::GroupEnd => {
+                let Some(start) = open.pop() else {
+                    continue;
+                };
+                if layer.opacity <= 0.0 {
+                    channels.truncate(start);
+                } else if lit {
+                    channels[start..]
+                        .iter_mut()
+                        .for_each(|member| member.1 = true);
+                }
+            }
+            Mark::Layer if layer.adjustment.is_none() && layer.opacity > 0.0 => {
+                channels.push((layer.band, lit));
+                channels.extend(layer.blended.map(|(band, _)| (band, lit)));
+            }
+            _ => {}
+        }
+    }
+    let lit = channels
+        .iter()
+        .filter(|(_, lit)| *lit)
+        .map(|(channel, _)| *channel)
+        .collect();
+    (
+        channels.into_iter().map(|(channel, _)| channel).collect(),
+        lit,
+    )
+}
+
 /// What the document asks the canvas to draw for a view. Returns the scene,
 /// without its stretch analyses, and each band's background strength in it.
 /// What the canvas cannot draw is listed in the scene, and a layer whose
@@ -1957,8 +2046,9 @@ pub fn scene(
     chains: &mut output_stretch::ResolvedChains,
     view_stretch: &[StretchModel],
 ) -> (Scene, Vec<BandState>) {
+    let unmasked = without_the_mask_of_the_layer_edited(document, view);
     let (scene, states, _) = scene_sampled_at(
-        document,
+        unmasked.as_ref().unwrap_or(document),
         bands,
         view,
         version,
@@ -1967,6 +2057,29 @@ pub fn scene(
         view_stretch,
     );
     (scene, states)
+}
+
+/// `document` with no mask on the layer or group whose own edits `view`
+/// ends in, when it has one: `None` for any other view.
+///
+/// A mask limits where the finished layer shows. Each of the layer's own
+/// edits works on all of the layer, so a view that ends at one shows all
+/// of it. The samples a layer's own Output stretch is resolved from are
+/// read through such a view ([`crate::render::beneath_views`]): read
+/// through the mask, they would be black wherever the mask hides the
+/// layer, and the stretch would be worked out from the wrong image.
+fn without_the_mask_of_the_layer_edited(document: &Document, view: &View) -> Option<Document> {
+    let edited = view.own_until?.layer;
+    let layer = document.layers().iter().find(|layer| layer.id == edited)?;
+    if layer.mask.is_none() && layer.painted_too.is_none() && !layer.clipped {
+        return None;
+    }
+    let mut unmasked = document.clone();
+    let layer = unmasked.layer_mut(edited)?;
+    layer.mask = None;
+    layer.painted_too = None;
+    layer.clipped = false;
+    Some(unmasked)
 }
 
 /// The scene of the final picture that the canvas samples for the steps on
@@ -2076,10 +2189,23 @@ fn scene_sampled_at(
     // A stretch with other layers above it is resolved alone, from samples
     // of what is beneath it; the stretches on top, as a chain, from samples
     // of the picture.
-    let beneath_others = beneath_other_layers(document);
-    let (alone, chained): (Vec<&StepRecord>, Vec<&StepRecord>) = stretch_steps
+    let beneath_others = stretches_sampled_beneath(document);
+    let (mut alone, chained): (Vec<&StepRecord>, Vec<&StepRecord>) = stretch_steps
         .into_iter()
         .partition(|step| beneath_others.contains(&step.id));
+    // A layer's or a group's own stretch is resolved alone too, from
+    // samples of the layer or of the group's members. A hidden layer shows
+    // nothing, so its stretch is not resolved.
+    alone.extend(
+        document
+            .layers()
+            .iter()
+            .filter(|layer| layer.visible)
+            .flat_map(own_output_stretches)
+            .filter(|step| {
+                planned.own_steps.contains(&step.id) && is_drawn(StageKind::Finish, step, bands)
+            }),
+    );
     // The picture is sampled beneath the first step on top of the stack
     // that reads the samples: the first stretch of the chain, which is
     // resolved from them. With no chain, beneath the first Tone step whose
@@ -2588,7 +2714,10 @@ fn scene_sampled_at(
                         let key = |amount_milli: u32| DerivedKey {
                             kind: DerivedKind::ReducedStars { pick, amount_milli },
                             bands: linked.iter().map(|(band, _)| *band).collect(),
-                            states: linked.iter().map(|(_, state)| *state).collect(),
+                            states: linked
+                                .iter()
+                                .map(|(_, state)| state.samples_state())
+                                .collect(),
                             range: (0.0, 1.0),
                         };
                         let milli = reduction_milli(amount);
@@ -2717,6 +2846,11 @@ fn scene_sampled_at(
         let drawn_here = |step: &&StepRecord| {
             !step.combined || on_group.is_none() || step.band.as_ref() != on_group
         };
+        //
+        // A layer that shows the input before its stretch has none of
+        // them: they come after the stretch the layer leaves out.
+        let after_stretch = !channel.before_stretch;
+        let drawn_here = |step: &&StepRecord| after_stretch && drawn_here(step);
         let mut input_adjusted = input_adjustments(document, view.up_to, &channel.channel, true);
         input_adjusted.retain(drawn_here);
         // And its steps that work on the whole image, which run over the
@@ -3303,23 +3437,6 @@ fn scene_sampled_at(
             *slot = read_band!(input);
             found += usize::from(slot.is_some());
         }
-        // The touch-ups, and the stars measured as saturated for a mask of
-        // them: strokes that add to the mask, and strokes that take away
-        // from it, each as a mask of its own.
-        let strokes = |mode: StrokeMode| -> Vec<MaskPart> {
-            shared
-                .into_iter()
-                .flat_map(|shared| shared.strokes())
-                .filter(|stroke| stroke.mode == mode)
-                .flat_map(segments)
-                .map(|segment| {
-                    MaskPart::from(Segment {
-                        value: 1.0,
-                        ..segment
-                    })
-                })
-                .collect()
-        };
         let Some(shared) = shared else {
             // A layer is never drawn without its mask.
             layers[at].opacity = 0.0;
@@ -3367,8 +3484,12 @@ fn scene_sampled_at(
         }
         // Made only for a mask that is drawn, so an entry left out uploads
         // no strokes.
-        let added = mask_for(strokes(StrokeMode::Add));
-        let removed = mask_for(strokes(StrokeMode::Subtract));
+        //
+        // What adds to the mask, then what takes away from it, each as a
+        // mask of its own: the touch-ups, and the objects of the catalog
+        // or the saturated stars for a mask of those.
+        let added = mask_for(shared.added_parts());
+        let removed = mask_for(shared.removed_parts());
         layers[at].computed = Some(computed.len());
         computed.push(ComputedMask {
             bands: read,
@@ -3378,6 +3499,7 @@ fn scene_sampled_at(
                 MaskShape::Value => false,
             },
             reach: shared.reach,
+            grow: shared.grow,
             smoothing: shared.smoothing,
             added,
             removed,
@@ -3431,6 +3553,35 @@ fn scene_sampled_at(
     // where it is sampled up.
     let stacked_finish = sampled_finish;
     let finish = on_top;
+    // Inputs whose first stretches the document links are analysed as one
+    // set of samples. A view that draws one of them reads the others too,
+    // each as this view's steps leave it, so an input alone is stretched
+    // as it is in the picture.
+    for group in document.stretch_links() {
+        let link = stretch_link(document, &group[0]);
+        let drawn = group
+            .iter()
+            .filter_map(|input| bands.band_of(input))
+            .any(|band| states.get(band).is_some_and(|state| state.link == link));
+        if !drawn || link == 0 {
+            continue;
+        }
+        for input in &group {
+            let Some((band, plan)) = bands
+                .band_of(input)
+                .zip(planned.inputs.iter().find(|plan| plan.channel == *input))
+            else {
+                continue;
+            };
+            if states.get(band).is_none_or(|state| state.link == link) {
+                continue;
+            }
+            let (mut state, ..) =
+                band_source(document, bands, band, plan, view_stretch, &mut Vec::new());
+            state.link = link;
+            states[band] = state;
+        }
+    }
     // The narrowband balance, once resolved for these stretches.
     let balance = balance_source(document, bands, &layer_bands, &layer_stretches, &states)
         .and_then(|source| {
@@ -3445,7 +3596,9 @@ fn scene_sampled_at(
     // once.
     let mut listed = std::collections::HashSet::new();
     omitted.retain(|words| listed.insert(words.clone()));
+    let (shown, lit) = shown_and_lit(&layers);
     let scene = Scene {
+        together: bands.drawn_together(&shown, &lit),
         computed,
         layers,
         layer_bands,

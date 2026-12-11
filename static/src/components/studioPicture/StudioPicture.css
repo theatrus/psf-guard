@@ -362,7 +362,73 @@ span.studio-picture-tree-fold {
   gap: 0.5rem;
 }
 
-.studio-picture-recipes [aria-pressed='true'] {
+.studio-picture-recipe {
+  display: flex;
+  flex: 1 1 14rem;
+  flex-direction: column;
+  gap: 0.25rem;
+  max-width: 20rem;
+  padding: 0.6rem 0.75rem;
   color: var(--color-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid var(--color-border-secondary);
+  border-radius: 6px;
+}
+
+.studio-picture-recipe:hover {
+  background: var(--color-bg-hover);
+}
+
+.studio-picture-recipe:focus-visible {
+  outline: 2px solid var(--state-focus-border);
+  outline-offset: 1px;
+}
+
+.studio-picture-recipe[aria-pressed='true'] {
+  border-color: var(--state-on-border);
   background: var(--state-on-bg);
+}
+
+.studio-picture-recipe-name {
+  font-weight: 600;
+}
+
+.studio-picture-recipe-help,
+.studio-picture-recipe-in-use {
+  color: var(--color-text-secondary);
+  font-size: 0.85rem;
+}
+
+.studio-picture-recipe:disabled {
+  cursor: default;
+}
+
+.studio-picture-recipe:disabled:hover {
+  background: transparent;
+}
+
+.studio-picture-recipe-heading {
+  margin: 1rem 0 0.25rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.studio-picture-recipe-heading:first-child {
+  margin-top: 0;
+}
+
+.studio-picture-recipe-question {
+  margin-top: 0.75rem;
+}
+
+.studio-picture-recipe-changes {
+  margin: 0.25rem 0;
+  padding-left: 1.25rem;
+}
+
+.studio-picture-recipe-replaces {
+  font-weight: 600;
 }

@@ -21,7 +21,7 @@
 //! out keeps its records.
 
 use super::flow_operations as op;
-use super::stretch_defaults::{filled_stretch, starting_stretch};
+use super::stretch_defaults::{filled_stretch, new_stretch, starting_stretch};
 use crate::color::{EmissionProcessing, StackBackgroundExtraction};
 use seiza_compose::curve::ToneCurve;
 use seiza_compose::grade::{ColorGrading, ColorMixer};
@@ -50,6 +50,12 @@ pub mod step_operations {
     pub const WHITE_BALANCE: &str = "White balance";
     /// A sharpening of the luminance by a Gaussian's difference.
     pub const UNSHARP_MASK: &str = "Unsharp mask";
+    /// The picture's bright parts, blurred and added back as light.
+    pub const GLOW: &str = "Glow";
+    /// Colored speckle smoothed, each pixel keeping its brightness.
+    pub const COLOR_NOISE: &str = "Color noise reduction";
+    /// Contrast raised within a window around each pixel, up to a limit.
+    pub const LOCAL_EQUALIZATION: &str = "Local histogram equalization";
     /// The range above a knee brought under a level a person chooses, each
     /// pixel keeping its color: Seiza's roll-off to a ceiling.
     pub const COMPRESS_HIGHLIGHTS: &str = "Compress highlights";
@@ -60,6 +66,10 @@ pub mod step_operations {
     pub const EXPOSURE: &str = "Exposure";
     pub const CURVES: &str = "Curves";
     pub const SATURATION: &str = "Saturation";
+    /// A raised black point: a value at or beneath the amount becomes
+    /// black, and the values above it spread over the whole range. On one
+    /// layer it leaves only the layer's bright parts in the picture.
+    pub const BLACK_POINT: &str = "Black point";
 }
 use step_operations as own;
 
@@ -115,7 +125,7 @@ pub struct Operation {
 /// operation is added to. Its controls ([`super::step_controls`]) and its
 /// starting settings ([`starting_settings`]) are asked by its name, and a
 /// test fails when either has no answer for a listed operation.
-pub const STEP_OPERATIONS: [Operation; 31] = [
+pub const STEP_OPERATIONS: [Operation; 36] = [
     Operation {
         name: own::TONE,
         source: Source::Seiza,
@@ -157,6 +167,21 @@ pub const STEP_OPERATIONS: [Operation; 31] = [
         drawing: Drawing::Drawn,
     },
     Operation {
+        name: own::GLOW,
+        source: Source::Seiza,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
+        name: own::COLOR_NOISE,
+        source: Source::Seiza,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
+        name: own::LOCAL_EQUALIZATION,
+        source: Source::Seiza,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
         name: own::COMPRESS_HIGHLIGHTS,
         source: Source::Seiza,
         drawing: Drawing::Drawn,
@@ -183,6 +208,11 @@ pub const STEP_OPERATIONS: [Operation; 31] = [
     },
     Operation {
         name: op::GREEN_REDUCTION,
+        source: Source::Table,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
+        name: own::BLACK_POINT,
         source: Source::Table,
         drawing: Drawing::Drawn,
     },
@@ -248,12 +278,17 @@ pub const STEP_OPERATIONS: [Operation; 31] = [
     },
     Operation {
         name: op::CHANNEL_STACK,
-        source: Source::NoSettings,
+        source: Source::Table,
         drawing: Drawing::NotDrawn("it is the source of an input, which the store holds"),
     },
     Operation {
         name: op::LINEAR_FIT,
         source: Source::NoSettings,
+        drawing: Drawing::Prepared,
+    },
+    Operation {
+        name: op::LINE_SUM,
+        source: Source::Table,
         drawing: Drawing::Prepared,
     },
     Operation {
@@ -279,7 +314,8 @@ pub const STEP_OPERATIONS: [Operation; 31] = [
 /// these amounts as an argument and has no default for it: the canvas's
 /// adjustments are PSF Studio's own, and the Star stretch's 5 is the
 /// amount PSF Guard's RGB stars use.
-const STARTING_AMOUNTS: [(&str, f64); 5] = [
+const STARTING_AMOUNTS: [(&str, f64); 6] = [
+    (own::BLACK_POINT, 0.1),
     (own::EXPOSURE, 0.5),
     (own::CURVES, 0.5),
     (own::SATURATION, 1.4),
@@ -433,16 +469,18 @@ fn by_group_and_name(settings: Value) -> Value {
     Value::Object(flat)
 }
 
-/// The controls of a multiscale step: Seiza's settings without the mode,
-/// which the step's name gives, and the peak, which the picture sets when
-/// it draws the step. HDR to SDR does not read Amount or Into headroom.
+/// The controls of a multiscale step: Seiza's settings without the peak,
+/// which the picture sets when it draws the step. Multiscale HDR's mode
+/// says whether it works on bright areas or on dark structure; HDR to SDR
+/// has one mode, which the step's name gives, and reads
+/// [`super::controls::HDR_TO_SDR_KEYS`] alone.
 fn multiscale_controls(step: Multiscale) -> Value {
+    let hdr = step.mode == MultiscaleMode::Hdr;
     let keys: Vec<&str> = seiza_compose::multiscale::CONTROLS
         .iter()
         .map(|(key, ..)| *key)
-        .filter(|key| {
-            step.mode == MultiscaleMode::Hdr || !matches!(*key, "amount" | "into_headroom")
-        })
+        .filter(|key| hdr || super::controls::HDR_TO_SDR_KEYS.contains(key))
+        .chain(hdr.then_some(super::controls::MULTISCALE_MODE))
         .collect();
     only(written(step), &keys)
 }
@@ -566,6 +604,9 @@ fn fill_for(operation: &str, settings: &Value) -> Value {
         own::HDR_TO_SDR => multiscale_controls(Multiscale::to_sdr()),
         own::WHITE_BALANCE => written(seiza_compose::white_balance::WhiteBalance::default()),
         own::UNSHARP_MASK => written(seiza_compose::sharpen::UnsharpMask::default()),
+        own::GLOW => written(seiza_compose::glow::Glow::default()),
+        own::COLOR_NOISE => written(seiza_compose::color_noise::ColorNoise::default()),
+        own::LOCAL_EQUALIZATION => written(seiza_compose::equalize::LocalEqualization::default()),
         // Brought under SDR white from four fifths of it: an HDR
         // picture's headroom compressed, until a person sets the level.
         own::COMPRESS_HIGHLIGHTS => json!({
@@ -599,6 +640,16 @@ fn fill_for(operation: &str, settings: &Value) -> Value {
             .map(written)
             .unwrap_or_else(|_| written(EmissionProcessing::default())),
         op::NARROWBAND if settings[BALANCE].is_object() => json!({ BALANCE: starting_balance() }),
+        // A stack's empty edges are left out until a person keeps them.
+        op::CHANNEL_STACK => json!({ super::EMPTY_EDGES_KEY: super::EMPTY_EDGES_LEFT_OUT }),
+        // Measured weights, and the weights a person starts from.
+        op::LINE_SUM => {
+            let mut fill = json!({ crate::line_sum::WEIGHTS_KEY: crate::line_sum::MEASURED });
+            for (input, weight) in crate::line_sum::inputs() {
+                fill[input] = json!(weight);
+            }
+            fill
+        }
         _ => Value::Null,
     }
 }
@@ -624,7 +675,7 @@ fn laid_over(fill: Value, own: &Value) -> Value {
 /// for a tool step, whose settings start from its provider's schema.
 pub fn starting_settings(operation: &str) -> Value {
     let seed = match operation {
-        op::STRETCH => json!({ "model": starting_stretch(STARTING_STRETCH_KIND) }),
+        op::STRETCH => json!({ "model": new_stretch(STARTING_STRETCH_KIND) }),
         op::OUTPUT_STRETCH => {
             json!({ "model": starting_stretch(STARTING_LATER_STRETCH_KIND) })
         }
@@ -698,6 +749,7 @@ mod tests {
             op::EMISSION,
             op::COLOR_CALIBRATION,
             op::LINEAR_FIT,
+            op::LINE_SUM,
             op::STRETCH,
             op::STAR_STRETCH,
             op::NARROWBAND,
@@ -865,13 +917,15 @@ mod tests {
         assert_eq!(sky_floor(&json!({ "sky_floor": 0.1 })), 0.1);
         assert_eq!(step_setting(op::OUTPUT_STRETCH, &mtf, SKY_FLOOR), None);
         // A new step holds its whole model. An input's first stretch is
-        // Layered, HDR, with Seiza's value for every setting.
+        // Layered, HDR, with Seiza's value for every setting but Faint
+        // light.
         let first = starting_settings(op::STRETCH);
         assert_eq!(starting_stretch_kind(), "layered-hdr");
-        assert_eq!(first["model"], starting_stretch("layered-hdr"));
-        let seiza =
+        assert_eq!(first["model"], new_stretch("layered-hdr"));
+        let mut seiza =
             serde_json::to_value(seiza_stretch::StretchModel::LayeredHdr(Default::default()))
                 .unwrap();
+        seiza["faint_light"] = 0.5.into();
         assert_eq!(first["model"], seiza);
         for key in [
             "target_background",

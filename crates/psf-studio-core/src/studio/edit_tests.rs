@@ -350,6 +350,131 @@ fn a_mask_is_written_as_pixel_math() {
     );
 }
 
+/// A mask selects a range of color: the range is written as the mask's
+/// pixel math, which reads the three inputs the range reads as red, green
+/// and blue. The range stays the mask's until its pixel math is written
+/// by hand. A mask is grown by a number of pixels, which a picture saved
+/// before masks could be grown reads as none.
+#[test]
+fn a_mask_selects_a_range_of_color_and_is_grown() {
+    let names =
+        |names: &[&str]| -> Vec<String> { names.iter().map(|name| name.to_string()).collect() };
+    // The inputs a range starts with: red, green and blue; else the SHO
+    // palette's; else Ha and OIII; else the first three.
+    let starts = |channels: &[&str]| {
+        document(channels)
+            .starting_color_range()
+            .map(|range| range.inputs.to_vec())
+    };
+    assert_eq!(
+        starts(&["luminance", "red", "green", "blue"]),
+        Some(names(&["red", "green", "blue"]))
+    );
+    assert_eq!(
+        starts(&["ha", "oiii", "sii"]),
+        Some(names(&["sii", "ha", "oiii"]))
+    );
+    assert_eq!(
+        starts(&["oiii", "ha"]),
+        Some(names(&["ha", "oiii", "oiii"]))
+    );
+    assert_eq!(starts(&["ha", "sii"]), Some(names(&["ha", "sii", "sii"])));
+    assert_eq!(starts(&["luminance"]), None);
+
+    let mut document = document(&["luminance", "red", "green", "blue", "ha"]);
+    let id = document.add_mask(SharedMask::new(names(&["luminance"])));
+    let range = document.starting_color_range().unwrap();
+    document.set_mask_color(id, range.clone()).unwrap();
+    let mask = document.mask(id).unwrap();
+    assert_eq!(
+        mask.pixel_math(),
+        "near_hue(hue(red, green, blue), 240, 60, 15.0) * \
+         within(saturation(red, green, blue), 0.15, 1.00, 0.075) * \
+         within(max(red, green, blue), 0.25, 1.00, 0.050)"
+    );
+    assert_eq!(mask.inputs, names(&["red", "green", "blue"]));
+    assert_eq!(mask.color_range(), Some(&range));
+    // A name made from the inputs follows the range, and a name a person
+    // gave stays.
+    assert_eq!(mask.name, "Blue colors");
+    let reds = ColorRange {
+        hue: 350.0,
+        width: 400.0,
+        saturation: [0.9, 0.3],
+        brightness: [0.0, f32::NAN],
+        softness: 2.0,
+        ..range.clone()
+    };
+    document.set_mask_color(id, reds).unwrap();
+    let mask = document.mask(id).unwrap();
+    // Every hue leaves the hue out, and the values are kept in range.
+    assert_eq!(
+        mask.pixel_math(),
+        "within(saturation(red, green, blue), 0.30, 0.90, 0.300) * \
+         within(max(red, green, blue), 0.00, 1.00, 0.200)"
+    );
+    assert_eq!(mask.name, "Colors by saturation");
+    document.mask_mut(id).unwrap().name = "Background".to_string();
+    document
+        .set_mask_color(
+            id,
+            ColorRange {
+                hue: 28.0,
+                inputs: ["ha", "green", "blue"].map(str::to_string),
+                ..range.clone()
+            },
+        )
+        .unwrap();
+    let mask = document.mask(id).unwrap();
+    assert_eq!(mask.name, "Background");
+    assert_eq!(mask.inputs, names(&["ha", "green", "blue"]));
+    assert_eq!(ColorRange::hue_name(28.0), "Orange");
+    assert_eq!(ColorRange::hue_name(340.0), "Red");
+    assert_eq!(ColorRange::hue_name(200.0), "Cyan");
+
+    // Saved and read back, with its grow.
+    document.mask_mut(id).unwrap().grow = -3.5;
+    let read = Document::from_json(&document.to_json()).unwrap();
+    assert_eq!(read.mask(id), document.mask(id));
+    assert!(read.mask(id).unwrap().color_range().is_some());
+
+    // Pixel math written by hand, or inputs chosen, take the range's
+    // place.
+    let by_hand = document
+        .mask(id)
+        .unwrap()
+        .pixel_math()
+        .replace("240", "200");
+    document.set_mask_expression(id, &by_hand).unwrap();
+    assert_eq!(document.mask(id).unwrap().color_range(), None);
+    document.set_mask_color(id, range.clone()).unwrap();
+    document.mask_mut(id).unwrap().expression = None;
+    assert_eq!(document.mask(id).unwrap().color_range(), None);
+
+    // A range that names something that is not an input is refused, and
+    // the mask stays as it was.
+    let before = document.mask(id).unwrap().clone();
+    let refused = document
+        .set_mask_color(
+            id,
+            ColorRange {
+                inputs: ["red", "nii", "blue"].map(str::to_string),
+                ..range
+            },
+        )
+        .unwrap_err();
+    assert!(refused.starts_with("There is no input `nii`."), "{refused}");
+    assert_eq!(document.mask(id), Some(&before));
+
+    // A mask that is not grown is saved as it always was, and a picture
+    // saved before masks could be grown reads with none.
+    let plain = SharedMask::new(names(&["ha"]));
+    let saved = serde_json::to_value(&plain).unwrap();
+    assert!(saved.get("grow").is_none() && saved.get("by_color").is_none());
+    let read: SharedMask = serde_json::from_value(saved).unwrap();
+    assert_eq!((read.grow, read.by_color), (0.0, None));
+}
+
 /// Every pixel math template reads, names only the inputs it lists, and
 /// is offered only to a document that has them.
 #[test]
@@ -519,6 +644,47 @@ fn a_recipe_and_a_palette_are_chosen_from_the_ones_that_fit() {
         },
     );
     assert!(stars.contains("PSF Studio"), "{stars}");
+
+    // A partial recipe is chosen by the same command. It changes only
+    // what it is for: the Nebula part stays, and a luminance part joins
+    // it.
+    let partial = edited(
+        &recipe,
+        EditCommand::ChooseRecipe {
+            name: "Hydrogen as luminance".to_string(),
+        },
+    )
+    .unwrap();
+    assert_eq!(partial.recipe.as_deref(), Some("Narrowband"));
+    assert_eq!(partial.parts().len(), 2);
+    assert_eq!(partial.parts()[0].id, recipe.parts()[0].id);
+    // One the picture has already is refused, and so is one that shows
+    // stars no tool has taken out.
+    let twice = refusal(
+        &partial,
+        EditCommand::ChooseRecipe {
+            name: "Hydrogen as luminance".to_string(),
+        },
+    );
+    assert!(twice.contains("already has"), "{twice}");
+    let stars = refusal(
+        &recipe,
+        EditCommand::ChooseRecipe {
+            name: "Stars from Ha and OIII".to_string(),
+        },
+    );
+    assert!(stars.contains("PSF Studio"), "{stars}");
+    // The names of both kinds are listed for a name that fits neither.
+    let no_fit = refusal(
+        &recipe,
+        EditCommand::ChooseRecipe {
+            name: "LRGB".to_string(),
+        },
+    );
+    assert!(
+        no_fit.contains("Narrowband") && no_fit.contains("Hydrogen as luminance"),
+        "{no_fit}"
+    );
 }
 
 #[test]
@@ -812,4 +978,79 @@ fn saturated_stars_are_shown_as_a_mask_that_keeps_its_touch_ups() {
         set.saturated_star_touch_ups()["red"],
         document.mask(second).unwrap().touch_ups
     );
+}
+
+/// A mask of the catalog's objects is named for them until a person names
+/// it, and its ellipse is half covered at the object's own edge.
+#[test]
+fn a_mask_of_objects_covers_the_ones_chosen() {
+    let object = |name: &str, center: [f32; 2]| crate::sky_objects::SkyObject {
+        id: name.into(),
+        name: name.into(),
+        common_name: String::new(),
+        kind: "galaxy".into(),
+        center,
+        radii: [40.0, 20.0],
+        rotation: std::f32::consts::FRAC_PI_2,
+        outlines: Vec::new(),
+        discs: Vec::new(),
+    };
+    let mut mask = SharedMask::of_object(&object("A", [100.0, 100.0]));
+    assert_eq!(mask.name, "A");
+    assert!(mask.is_placed());
+    // How much of a point the parts cover together.
+    let covered = |mask: &SharedMask, at: [f32; 2]| {
+        mask.added_parts()
+            .iter()
+            .fold(0.0, |value, part| part.painted(value, part.coverage(at)))
+    };
+    // Turned by a right angle, the long axis lies up and down.
+    for softness in [0.0, 0.5, 1.0] {
+        mask.objects.as_mut().unwrap().softness = softness;
+        assert_eq!(covered(&mask, [100.5, 100.5]), 1.0);
+        assert_eq!(covered(&mask, [100.5, 190.0]), 0.0);
+        if softness > 0.0 {
+            for edge in [[100.5, 140.5], [80.5, 100.5]] {
+                let half = covered(&mask, edge);
+                assert!((half - 0.5).abs() < 0.01, "{softness} {edge:?} {half}");
+            }
+        }
+    }
+    // A smaller mask covers the core alone.
+    mask.objects.as_mut().unwrap().size = 0.5;
+    assert_eq!(covered(&mask, [100.5, 140.5]), 0.0);
+
+    let second = object("B", [300.0, 100.0]);
+    mask.toggle_object(&second);
+    assert_eq!(mask.name, "A and 1 more");
+    assert_eq!(covered(&mask, [300.5, 100.5]), 1.0);
+    mask.name = "Both galaxies".into();
+    mask.toggle_object(&second);
+    assert_eq!(mask.name, "Both galaxies", "a name a person gave stays");
+    assert_eq!(covered(&mask, [300.5, 100.5]), 0.0);
+
+    // A touch-up takes part of an object away again.
+    mask.touch_ups.push(Stroke {
+        points: vec![[100.0, 100.0]],
+        radius: 5.0,
+        hardness: 1.0,
+        mode: StrokeMode::Subtract,
+        opacity: None,
+    });
+    assert_eq!(mask.removed_parts().len(), 1);
+
+    // An outline is drawn as discs, which the mask keeps in its place.
+    let outlined = crate::sky_objects::SkyObject {
+        outlines: vec![vec![[0.0, 0.0], [80.0, 0.0], [80.0, 80.0], [0.0, 80.0]]],
+        ..object("C", [40.0, 40.0])
+    };
+    let mask = SharedMask::of_object(&outlined);
+    let kept = &mask.objects.as_ref().unwrap().objects[0];
+    assert!(kept.outlines.is_empty() && !kept.discs.is_empty());
+    assert_eq!(covered(&mask, [40.0, 40.0]), 1.0);
+    let saved = serde_json::to_string(&mask).unwrap();
+    assert_eq!(serde_json::from_str::<SharedMask>(&saved).unwrap(), mask);
+    // A mask with none saves nothing about objects.
+    let plain = serde_json::to_value(SharedMask::new(vec!["ha".into()])).unwrap();
+    assert!(plain.get("objects").is_none());
 }

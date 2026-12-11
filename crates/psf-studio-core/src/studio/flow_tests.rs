@@ -305,7 +305,7 @@ fn studio_starts_from_the_layered_hdr_stretch_and_keeps_a_chosen_one() {
     assert_eq!(later["model"]["type"], "ghs");
     let first = document.new_stretch_settings(Some("file"));
     assert_eq!(first, super::starting_settings(op::STRETCH));
-    assert_eq!(first["model"], super::starting_stretch("layered-hdr"));
+    assert_eq!(first["model"], super::new_stretch("layered-hdr"));
     assert_eq!(first["model"]["core_compression"], 0.7);
     assert_eq!(first["model"]["knee"], 0.75);
 }
@@ -694,4 +694,240 @@ fn a_drop_beside_a_step_skips_other_inputs_steps() {
         .map(|step| step.id)
         .collect();
     assert_eq!(order, [noise_id, sharpen_id, other_id]);
+}
+
+/// A Linear fit fits to the input its Fit to setting names when the
+/// picture has it, to green or H-alpha when it names none, and to the
+/// first input of the group the picture has when it has neither.
+#[test]
+fn a_linear_fit_fits_to_the_input_chosen_or_to_the_group_s_usual_one() {
+    let names = |channels: &[&str]| -> Vec<String> {
+        channels.iter().map(|channel| channel.to_string()).collect()
+    };
+    let lines = names(&["ha", "oiii", "sii"]);
+    let reference =
+        |band: &str, settings: Value, channels: &[String]| fit_reference(band, &settings, channels);
+    assert_eq!(reference("lines", json!({}), &lines).as_deref(), Some("ha"));
+    assert_eq!(
+        reference("lines", Value::Null, &lines).as_deref(),
+        Some("ha")
+    );
+    assert_eq!(
+        reference("lines", json!({ "reference": "oiii" }), &lines).as_deref(),
+        Some("oiii")
+    );
+    assert_eq!(
+        reference("rgb", json!({}), &names(&["red", "green", "blue"])).as_deref(),
+        Some("green")
+    );
+    // An input the picture lacks, or one of another group, is not fitted
+    // to: the usual one is, or the first the picture has.
+    let two = names(&["oiii", "sii"]);
+    assert_eq!(
+        reference("lines", json!({ "reference": "ha" }), &two).as_deref(),
+        Some("sii")
+    );
+    assert_eq!(
+        reference("lines", json!({ "reference": "green" }), &lines).as_deref(),
+        Some("ha")
+    );
+    // A further set of stacks is fitted to its own input of that role.
+    let second = names(&["ha.2", "oiii.2"]);
+    assert_eq!(
+        reference("lines.2", json!({ "reference": "oiii" }), &second).as_deref(),
+        Some("oiii.2")
+    );
+    // One input is nothing to fit, and a single input is no group.
+    assert_eq!(reference("lines", json!({}), &names(&["ha"])), None);
+    assert_eq!(reference("ha", json!({}), &lines), None);
+}
+
+/// A stack's empty edges are left out unless a person keeps them. The
+/// choice is a setting of the stack's own step, and an input's program
+/// lists it only when the edges are kept, so a store prepared before the
+/// choice existed still matches its document.
+#[test]
+fn keeping_a_stack_s_empty_edges_is_part_of_its_program() {
+    let mut document = document_from_color_setup(
+        "Field",
+        &json!({ "preset": "sho" }),
+        &["ha", "oiii", "sii", "ha.2"],
+    )
+    .unwrap();
+    assert!(!keeps_empty_edges(&document, "ha"));
+    let before = input_program(&document, "ha");
+    assert!(before
+        .iter()
+        .all(|entry| entry["operation"] != op::CHANNEL_STACK));
+
+    // Nothing changes when the stack is already read that way, or the
+    // picture has no such input.
+    assert!(!document.keep_empty_edges("ha", false));
+    assert!(!document.keep_empty_edges("red", true));
+
+    assert!(document.keep_empty_edges("ha", true));
+    assert!(keeps_empty_edges(&document, "ha"));
+    let kept = input_program(&document, "ha");
+    assert_eq!(
+        kept[0],
+        json!({ "operation": op::CHANNEL_STACK, "settings": "empty edges kept" })
+    );
+    assert_eq!(kept[1..], before[..]);
+    // Each stack has its own setting: another line and hydrogen's second
+    // stack are read as before.
+    assert!(!keeps_empty_edges(&document, "oiii"));
+    assert!(!keeps_empty_edges(&document, "ha.2"));
+    // The stars taken from the stack follow its setting, and their own
+    // program does not list it: the stack's program already does.
+    assert!(keeps_empty_edges(&document, &stars_channel("ha")));
+    assert!(input_program(&document, &stars_channel("ha"))
+        .iter()
+        .all(|entry| entry["operation"] != op::CHANNEL_STACK));
+
+    // The choice is a setting of the stack's own step.
+    let StepKind::Operation { settings, .. } = &source_step(&document, "ha").unwrap().kind else {
+        panic!("a stack's step is an operation");
+    };
+    assert_eq!(settings[EMPTY_EDGES_KEY], EMPTY_EDGES_KEPT);
+    assert!(document.keep_empty_edges("ha", false));
+    assert_eq!(input_program(&document, "ha"), before);
+}
+
+/// A super luminance is named for luminance and adds luminance, red, green
+/// and blue of its set. With no luminance stack, the sum of the colors is
+/// named for red. Each needs the stack it is named for and one more.
+#[test]
+fn a_sum_of_broadband_stacks_adds_luminance_and_the_colors_of_its_set() {
+    let names = |channels: &[&str]| -> Vec<String> {
+        channels.iter().map(|channel| channel.to_string()).collect()
+    };
+    let channels = names(&["luminance", "red", "green", "blue", "ha", "red.2", "blue.2"]);
+    assert_eq!(sum_input(SUPER_LUMINANCE_LEVEL, 1), "luminance@sum");
+    assert_eq!(
+        sum_inputs("luminance@sum", &channels),
+        Some(names(&["luminance", "red", "green", "blue"]))
+    );
+    assert_eq!(
+        sum_inputs("red@sum", &channels),
+        Some(names(&["red", "green", "blue"]))
+    );
+    assert_eq!(
+        sum_inputs("red.2@sum", &channels),
+        Some(names(&["red.2", "blue.2"]))
+    );
+    // Luminance alone, or the colors with no luminance, make no super
+    // luminance; green and blue with no red make no sum.
+    assert_eq!(
+        sum_inputs("luminance@sum", &names(&["luminance", "ha"])),
+        None
+    );
+    assert_eq!(sum_inputs("luminance@sum", &names(&["red", "green"])), None);
+    assert_eq!(sum_inputs("luminance.2@sum", &channels), None);
+    assert_eq!(sum_inputs("red@sum", &names(&["green", "blue"])), None);
+    assert_eq!(sum_inputs("green@sum", &channels), None);
+    // A picture is offered the super luminance when it has a luminance
+    // stack, and the sum of the colors when it has none.
+    assert_eq!(
+        broadband_sum_input(&channels, 1).as_deref(),
+        Some("luminance@sum")
+    );
+    assert_eq!(
+        broadband_sum_input(&names(&["red", "green", "blue"]), 1).as_deref(),
+        Some("red@sum")
+    );
+    assert_eq!(
+        broadband_sum_input(&channels, 2).as_deref(),
+        Some("red.2@sum")
+    );
+    assert_eq!(broadband_sum_input(&names(&["ha", "oiii"]), 1), None);
+
+    let mut document = document_from_color_setup(
+        "Field",
+        &serde_json::json!({}),
+        &["luminance", "red", "green", "blue"],
+    )
+    .unwrap();
+    assert_eq!(
+        document.add_sum("luminance@sum").as_deref(),
+        Some("luminance@sum")
+    );
+    assert_eq!(document.input_label("luminance@sum"), "Super luminance");
+    assert_eq!(
+        crate::studio::input_label("red@sum", None),
+        "Synthetic luminance from RGB"
+    );
+    // The sum is white on a new layer, though it is named for a stack that
+    // has a color.
+    assert_eq!(Document::default_tone("red@sum").1, 0.0);
+    assert_eq!(Document::default_tone("red@stars").1, 1.0);
+    // Each stack the sum adds keeps its last linear state for it.
+    for stack in ["luminance", "red", "green", "blue"] {
+        assert!(super::flow::bakes_last_state(&document, stack), "{stack}");
+    }
+    assert!(document.remove_sum("luminance@sum"));
+    assert!(!document.channels().contains(&"luminance@sum".to_string()));
+}
+
+/// A sum of lines is named for hydrogen of its set of stacks, and adds
+/// the lines of that set alone. It needs hydrogen and one line more.
+#[test]
+fn a_line_sum_adds_the_lines_of_its_own_set() {
+    let names = |channels: &[&str]| -> Vec<String> {
+        channels.iter().map(|channel| channel.to_string()).collect()
+    };
+    assert_eq!(line_sum_input(1), "ha@sum");
+    assert_eq!(line_sum_input(2), "ha.2@sum");
+    let channels = names(&["ha", "oiii", "sii", "ha.2", "oiii.2", "red"]);
+    assert_eq!(
+        sum_inputs("ha@sum", &channels),
+        Some(names(&["sii", "ha", "oiii"]))
+    );
+    assert_eq!(
+        sum_inputs("ha.2@sum", &channels),
+        Some(names(&["ha.2", "oiii.2"]))
+    );
+    assert_eq!(sum_inputs("ha@sum", &names(&["ha", "red"])), None);
+    assert_eq!(sum_inputs("ha@sum", &names(&["oiii", "sii"])), None);
+    assert_eq!(sum_inputs("oiii@sum", &channels), None);
+    assert_eq!(sum_inputs("ha", &channels), None);
+    // The sum is an input no tool runs on, and only its own Weighted sum
+    // step changes it.
+    let mut document = document_from_color_setup(
+        "Field",
+        &serde_json::json!({}),
+        &["ha", "oiii", "ha.2", "oiii.2"],
+    )
+    .unwrap();
+    assert_eq!(document.add_line_sum(2).as_deref(), Some("ha.2@sum"));
+    assert_eq!(document.input_label("ha.2@sum"), "Synthetic luminance 2");
+    let program = input_program(&document, "ha.2@sum");
+    assert_eq!(program.len(), 1);
+    assert_eq!(program[0]["operation"], flow_operations::LINE_SUM);
+    assert!(input_program(&document, "ha@sum").is_empty());
+    // While set 2 is prepared its sum goes by the plain name, and the
+    // first set's sum is not for that set.
+    assert_eq!(
+        band_in_set("ha.2@sum", 2, &["ha", "oiii"]).as_deref(),
+        Some("ha@sum")
+    );
+    assert_eq!(band_in_set("ha@sum", 2, &["ha", "oiii"]), None);
+    assert_eq!(
+        band_in_set("ha@sum", 1, &["ha", "oiii"]).as_deref(),
+        Some("ha@sum")
+    );
+    // A step a person removed is added again, and the rest stays.
+    let step = document
+        .stage(StageKind::Linear)
+        .steps
+        .iter()
+        .find(|step| step.kind.name() == flow_operations::LINE_SUM)
+        .unwrap()
+        .id;
+    document.remove_step(step);
+    assert!(input_program(&document, "ha.2@sum").is_empty());
+    assert_eq!(document.add_line_sum(2).as_deref(), Some("ha.2@sum"));
+    assert_eq!(input_program(&document, "ha.2@sum").len(), 1);
+    assert!(document.remove_line_sum(2));
+    assert!(!document.channels().contains(&"ha.2@sum".to_string()));
+    assert!(!document.remove_line_sum(2));
 }

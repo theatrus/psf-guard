@@ -107,6 +107,10 @@ fn versions_text(scene: &str, output: &str) -> String {
     format!("scene:{scene}|output:{output}")
 }
 
+/// What the name of a star removal's result ends with since its stars are
+/// unscreened: see [`keep_unscreened_stars`].
+const UNSCREENED_STARS: &str = "|stars:unscreened";
+
 /// The folder a store's late tool results are kept in.
 pub fn folder(store: &Path) -> PathBuf {
     store.with_extension("late")
@@ -403,7 +407,15 @@ fn late_steps_at(
         if let Some(settings) = made_by.as_object_mut() {
             settings.remove(STARS_SHOWN_KEY);
         }
-        let made_by = serde_json::to_string(&made_by).unwrap_or_default();
+        let mut made_by = serde_json::to_string(&made_by).unwrap_or_default();
+        // A star removal's stars are unscreened from its input
+        // ([`keep_unscreened_stars`]). Results from before that hold the
+        // stars as a difference, and are not read as this step's.
+        if crate::studio_model::tool_operation(tool["provider"].as_str().unwrap_or(""))
+            == flow_operations::STAR_REMOVAL
+        {
+            made_by.push_str(UNSCREENED_STARS);
+        }
         // The identity from `read`, the document up to the step as
         // `document` has it, and the identity from the whole store.
         let names = |document: &Document, read: Value| -> (String, String) {
@@ -845,27 +857,93 @@ pub fn run_step<H: psf_studio_core::tools::host::ToolHost + ?Sized>(
     write_fits(&input, &image).map_err(failed)?;
     drop(image);
     let output = result_path(store, &step.identity);
-    let stars = step
-        .removes_stars()
-        .then(|| stars_path(store, &step.identity));
+    // A star removal's image waits under another name until its stars are
+    // written: the result's file is how a reader knows the run is
+    // complete, stars and all.
+    let removes_stars = step.removes_stars();
+    let made = if removes_stars {
+        folder.join(format!("{}.starless.fits", step.identity))
+    } else {
+        output.clone()
+    };
     let ran = run_tool(
         host,
         &ToolRun {
             input: &input,
             tool,
-            output: &output,
-            stars: stars.as_deref(),
+            output: &made,
+            stars: None,
             cache: &folder.join("cache"),
             shifted: step.shifted(),
         },
         &|tool, fraction| tell(Running::Tool(tool, fraction)),
         cancel,
-    );
+    )
+    .map(|_| ())
+    .map_err(|error| format!("{error:#}"))
+    .and_then(|()| {
+        if !removes_stars {
+            return Ok(());
+        }
+        let stars = stars_path(store, &step.identity);
+        keep_unscreened_stars(&input, &made, &stars, document.peak())?;
+        std::fs::rename(&made, &output).map_err(|error| error.to_string())
+    });
     if std::env::var_os("PSF_STUDIO_KEEP_TOOL_INPUTS").is_none() {
         let _ = std::fs::remove_file(&input);
     }
-    ran.map(|_| ())
-        .map_err(|error| failed(format!("{error:#}")))
+    if ran.is_err() && removes_stars {
+        let _ = std::fs::remove_file(&made);
+    }
+    ran.map_err(failed)
+}
+
+/// Writes at `stars` the stars a star removal took out of the image at
+/// `input`, given the image without them at `starless`: each sample
+/// unscreened under the picture's `peak`
+/// ([`psf_studio_core::color::unscreen_under_peak`]).
+///
+/// The image the tool read is display values, and the stars go back by
+/// Screen. Stars kept as the difference of the two images come back
+/// dimmer than they were wherever the picture is not black; unscreened
+/// stars screen back onto the starless image as they were.
+fn keep_unscreened_stars(
+    input: &Path,
+    starless: &Path,
+    stars: &Path,
+    peak: f32,
+) -> Result<(), String> {
+    let read = |path: &Path| -> Result<(usize, usize, usize, Vec<f32>), String> {
+        let image = seiza_fits::FitsImage::open(path)
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        match image.pixels {
+            seiza_fits::Pixels::F32(samples) => {
+                Ok((image.width, image.height, image.planes, samples))
+            }
+            _ => Err(format!("{} is not 32-bit floats", path.display())),
+        }
+    };
+    let (width, height, planes, mut samples) = read(input)?;
+    let (starless_width, starless_height, starless_planes, without) = read(starless)?;
+    if (width, height, planes) != (starless_width, starless_height, starless_planes) {
+        return Err(format!(
+            "the tool gave an image of {starless_width} × {starless_height} in \
+             {starless_planes} channels for one of {width} × {height} in {planes}"
+        ));
+    }
+    for (sample, without) in samples.iter_mut().zip(&without) {
+        *sample = psf_studio_core::color::unscreen_under_peak(*sample, *without, peak);
+    }
+    drop(without);
+    let data = match planes {
+        1 => seiza_fits::F32ImageData::Mono(&samples),
+        3 => seiza_fits::F32ImageData::RgbPlanar(&samples),
+        other => return Err(format!("an image of {other} channels")),
+    };
+    let partial = stars.with_extension("partial.fits");
+    seiza_fits::write_f32_image(&partial, width, height, data, &[])
+        .map_err(|error| format!("writing {}: {error}", stars.display()))?;
+    std::fs::rename(&partial, stars).map_err(|error| error.to_string())
 }
 
 /// An image as a 32-bit FITS file, written beside its place and renamed.

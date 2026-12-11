@@ -51,10 +51,12 @@
 use crate::derived::{DerivedKey, DerivedKind, DerivedPlane};
 use crate::output_stretch::{ExactPicture, Resolved, ResolvedChains};
 use crate::scene::{
-    awaited, balance_source, beneath_other_layers, needs_picture, sampled_scene, scene,
+    awaited, balance_source, needs_picture, sampled_scene, scene, stretches_sampled_beneath,
     view_reads_picture, Awaited, Scene, SAMPLING_BENEATH,
 };
-use crate::store_tiles::{open_store, BandState, BandStretch, Bands, StoreSource, StoreTiles};
+use crate::store_tiles::{
+    open_store, BandState, BandStretch, Bands, MeasuredCrops, StoreSource, StoreTiles,
+};
 use crate::studio_model::{
     crop_limit, plan, CropFrame, CropRecord, DisplayStretch, Document, LayerFile, LayerSource,
     Place, StageKind, StepKind, Subject, UpTo, View,
@@ -202,19 +204,17 @@ pub struct Rendered {
 }
 
 /// The part of a document a picture keeps, as left, top, right and bottom:
-/// the person's rectangle, the store's automatic crop, or `None` for all
-/// of a frame of `size`.
+/// the person's rectangle, the store's automatic or trimmed crop, or
+/// `None` for all of a frame of `size`. A trimmed crop the store has not
+/// measured is all of the frame.
 ///
 /// For a rotated crop it is the largest upright rectangle of the document
 /// inside the turned frame, about the same centre. The picture's stretches
 /// and its histogram are worked out from this rectangle, which holds only
 /// pixels the picture keeps. The canvas and an export use the turned frame
 /// itself, from [`turned_crop`].
-pub fn crop_rect(
-    crop: CropRecord,
-    automatic: Option<[u32; 4]>,
-    size: (u32, u32),
-) -> Option<[f32; 4]> {
+pub fn crop_rect(crop: CropRecord, crops: MeasuredCrops, size: (u32, u32)) -> Option<[f32; 4]> {
+    let automatic = crops.automatic;
     if let Some(frame) = turned_crop(crop, automatic, size) {
         let within = CropFrame::largest(frame.rect(), frame.angle, None).rect();
         return Some(within.map(|value| value as f32));
@@ -231,6 +231,9 @@ pub fn crop_rect(
     match crop {
         CropRecord::Whole => None,
         CropRecord::Automatic => automatic,
+        CropRecord::Trimmed => crops
+            .trimmed
+            .map(|[x, y, width, height]| rect(x, y, width, height)),
         // A drawn rectangle stays inside what every input covers, even
         // after the store is prepared again.
         CropRecord::Region {
@@ -287,26 +290,26 @@ fn region_of(rect: Option<[f32; 4]>, size: (u32, u32)) -> ReferenceRegion {
 /// picture's crop as [`crop_rect`] gives it, or the whole frame.
 pub fn measured_region(
     crop: CropRecord,
-    automatic: Option<[u32; 4]>,
+    crops: MeasuredCrops,
     size: (u32, u32),
 ) -> ReferenceRegion {
-    region_of(crop_rect(crop, automatic, size), size)
+    region_of(crop_rect(crop, crops, size), size)
 }
 
 /// The picture a layer's file is read for: the frame of `size`, the
 /// document's crop, and where the file was placed before.
 pub fn file_frame(
     crop: CropRecord,
-    automatic: Option<[u32; 4]>,
+    crops: MeasuredCrops,
     size: (u32, u32),
     origin: Option<[u32; 2]>,
     levels: usize,
 ) -> crate::file_layers::Frame {
     // A rotated crop has no corner in the picture's upright frame to
     // place a file of its size at.
-    let rotated_crop = turned_crop(crop, automatic, size)
+    let rotated_crop = turned_crop(crop, crops.automatic, size)
         .map(|frame| (frame.size[0].round() as u32, frame.size[1].round() as u32));
-    let crop = crop_rect(crop, automatic, size)
+    let crop = crop_rect(crop, crops, size)
         .filter(|_| rotated_crop.is_none())
         .map(|[left, top, right, bottom]| {
             [
@@ -325,27 +328,51 @@ pub fn file_frame(
     }
 }
 
-/// The output stretches that have other layers above them and are resolved
-/// from samples, bottom first: each one's step, and the view of what is
-/// beneath it, which it is resolved from. In a group that is the group's
-/// members beneath the stretch; outside one, the layers beneath it.
+/// The output stretches resolved from samples of a part of the picture
+/// ([`stretches_sampled_beneath`]), bottom first: each one's step, and the
+/// view of the part it is resolved from.
+///
+/// - An adjustment layer's stretch is resolved from what is beneath the
+///   layer: in a group, the group's members beneath it; outside one, the
+///   layers beneath it.
+/// - A group's own stretch is resolved from the group's members combined,
+///   after the group's own steps before the stretch.
+/// - The own stretch of a layer that shows one input is resolved from that
+///   input in gray, after the layer's own steps before the stretch.
 pub fn beneath_views(document: &Document) -> Vec<(Uuid, View)> {
-    let wanted = beneath_other_layers(document);
+    let wanted = stretches_sampled_beneath(document);
     let layers = document.layers();
+    let needs = |step: &crate::studio_model::StepRecord| match &step.kind {
+        StepKind::Operation { settings, .. } => crate::output_stretch::config_of(settings)
+            .is_some_and(|config| crate::output_stretch::needs_samples(&config)),
+        _ => false,
+    };
     let mut views = Vec::new();
     for (at, layer) in layers.iter().enumerate() {
+        if !layer.visible {
+            continue;
+        }
+        for (place, step) in layer.steps.iter().enumerate() {
+            if !wanted.contains(&step.id) || !needs(step) {
+                continue;
+            }
+            views.push((
+                step.id,
+                View {
+                    subject: Subject::Layer(layer.id),
+                    up_to: UpTo::EndOf(StageKind::Combine),
+                    stretch: DisplayStretch::Document,
+                    own_until: Some(crate::studio_model::OwnUntil {
+                        layer: layer.id,
+                        after: place.checked_sub(1).map(|before| layer.steps[before].id),
+                    }),
+                },
+            ));
+        }
         let Some(step) = layer.source.adjustment_step() else {
             continue;
         };
-        if !wanted.contains(&step.id) {
-            continue;
-        }
-        let needs = match &step.kind {
-            StepKind::Operation { settings, .. } => crate::output_stretch::config_of(settings)
-                .is_some_and(|config| crate::output_stretch::needs_samples(&config)),
-            _ => false,
-        };
-        if !needs {
+        if !wanted.contains(&step.id) || !needs(step) {
             continue;
         }
         // The layer right beneath it, in the same group or at the top.
@@ -385,7 +412,7 @@ const WHOLE_PICTURE: u64 = 1;
 type BuildScene<'a> = dyn Fn(&Bands, &mut ResolvedChains) -> (Scene, Vec<BandState>) + 'a;
 
 /// A store opened for a render, and what has been worked out from it.
-struct Work<'a> {
+pub(crate) struct Work<'a> {
     document: &'a Document,
     store: Arc<StoreTiles>,
     /// The bands, each analysed from the whole image, with no planes.
@@ -397,11 +424,201 @@ struct Work<'a> {
     failed: Vec<DerivedKey>,
     analysed: Vec<(Vec<BandState>, Arc<Vec<BandStretch>>)>,
     chains: ResolvedChains,
-    not_drawn: Vec<String>,
+    pub(crate) not_drawn: Vec<String>,
     stop: Option<&'a CancelSignal>,
+    /// The picture's width and height.
+    pub(crate) size: (u32, u32),
+    /// What the store measured of the area its inputs cover.
+    crops: MeasuredCrops,
 }
 
-impl Work<'_> {
+impl<'a> Work<'a> {
+    /// Opens `store` to render `document` from it: the bands analysed from
+    /// the whole image, and the planes that come from files. No stretch
+    /// that reads samples of the picture is resolved yet
+    /// ([`Work::resolve`]).
+    ///
+    /// Reading the whole image takes seconds for a large picture, so work
+    /// that renders a document several ways opens it once.
+    pub(crate) fn open(
+        document: &'a Document,
+        store: &Path,
+        files: &dyn LayerFiles,
+        late: &dyn LateResults,
+        options: &'a RenderDocument,
+    ) -> Result<Self, String> {
+        let stop = options.stop.as_ref();
+        let stopped = move || stop.is_some_and(CancelSignal::is_cancelled);
+        let (tiles, bands) = open_store(store)?;
+        let tiles = Arc::new(tiles);
+        let pyramid = tiles.pyramid();
+        let size = (pyramid.width, pyramid.height);
+        // Each band analysed from the whole image, not from the patches read
+        // when the store is opened.
+        let whole = tiles.whole_samples(bands.automatic_crop, &stopped)?;
+        let mut base = bands.with_whole_samples(&whole);
+        drop(whole);
+        base.store = Some(tiles.clone());
+        // A store prepared before the trimmed crop was recorded has it
+        // measured for a picture that keeps it.
+        if document.crop == CropRecord::Trimmed && base.trimmed_crop.is_none() {
+            base.trimmed_crop = psf_studio_core::prepare::measure_trimmed_crop(store);
+        }
+        let crops = base.crops();
+        let mut work = Work {
+            document,
+            store: tiles,
+            base,
+            planes: Vec::new(),
+            failed: Vec::new(),
+            analysed: Vec::new(),
+            chains: ResolvedChains::default(),
+            not_drawn: Vec::new(),
+            stop,
+            size,
+            crops,
+        };
+        read_files(&mut work, store, files, late, crops, size);
+        Ok(work)
+    }
+
+    /// The work for `document` from what the canvas has already read:
+    /// `bands` is its store analysed from the whole image, and `planes`
+    /// are the planes worked out from it and read from files. Planes the
+    /// document needs and `planes` lacks are worked out as usual. `None`
+    /// when `bands` come from no store.
+    pub(crate) fn ready(
+        document: &'a Document,
+        bands: &Bands,
+        planes: &[Arc<DerivedPlane>],
+        options: &'a RenderDocument,
+    ) -> Option<Self> {
+        let store = bands.store.clone()?;
+        let pyramid = store.pyramid();
+        let size = (pyramid.width, pyramid.height);
+        Some(Work {
+            document,
+            store,
+            base: bands.clone(),
+            planes: planes.to_vec(),
+            failed: Vec::new(),
+            analysed: Vec::new(),
+            chains: ResolvedChains::default(),
+            not_drawn: Vec::new(),
+            stop: options.stop.as_ref(),
+            size,
+            crops: bands.crops(),
+        })
+    }
+
+    /// The part of the picture its stretches are measured over.
+    pub(crate) fn measured(&self) -> ReferenceRegion {
+        measured_region(self.document.crop, self.crops, self.size)
+    }
+
+    /// Resolves what the document's scenes read from samples of a part of
+    /// the picture: the narrowband balance, and each output stretch with
+    /// layers above it. `unit_done` is called as each is done.
+    pub(crate) fn resolve(&mut self, unit_done: &mut dyn FnMut()) -> Result<(), String> {
+        let document = self.document;
+        let measured = self.measured();
+
+        // The narrowband balance, from the bands' stretches in the final
+        // picture: output stretches do not change it, so it comes first.
+        let (final_scene, states) = self.settled(&|bands, chains| {
+            scene(document, bands, &Place::Final.view(), 0, None, chains, &[])
+        })?;
+        if !self.planes.is_empty() {
+            unit_done();
+        }
+        resolve_balance(self, &final_scene, &states);
+
+        // The samples beneath each output stretch that has layers above it,
+        // bottom first: a stretch above another reads what the lower one
+        // left.
+        for (at, (step, view)) in beneath_views(document).into_iter().enumerate() {
+            let (beneath, _) =
+                self.settled(&|bands, chains| scene(document, bands, &view, 0, None, chains, &[]))?;
+            // A stretch beneath this one that could not be resolved leaves
+            // this one unresolved too; the picture lists both.
+            if beneath
+                .omitted
+                .iter()
+                .any(|words| words.ends_with(SAMPLING_BENEATH))
+            {
+                continue;
+            }
+            let image = self.render(&beneath.picture(&[]), measured, None)?;
+            self.chains
+                .beneath
+                .insert(step, (WHOLE_PICTURE + 1 + at as u64, Arc::new(image.data)));
+            unit_done();
+        }
+        Ok(())
+    }
+
+    /// The scene of `view` of `document`, ready to render. `document` is
+    /// the one the work was opened for, or that one with changes that
+    /// alter nothing [`Work::resolve`] resolved. `unit_done` is called
+    /// after each render of the picture the scene needs first.
+    pub(crate) fn drawn(
+        &mut self,
+        document: &Document,
+        view: &View,
+        unit_done: &mut dyn FnMut(),
+    ) -> Result<Scene, String> {
+        // The whole picture beneath the steps on top that read samples of
+        // it: the output stretches resolved from the picture, and Texture.
+        // A view that stops before all of them, as an input's does, reads
+        // none.
+        let samples = if needs_picture(document) && view_reads_picture(document, view) {
+            let (sampled, _) =
+                self.settled(&|bands, chains| sampled_scene(document, bands, 0, chains, &[]))?;
+            let image = self.render(&sampled.combined(&[]), self.measured(), None)?;
+            self.chains.whole = Some((image.width, image.height));
+            unit_done();
+            #[cfg(test)]
+            SAMPLED_PICTURES.with(|count| count.set(count.get() + 1));
+            Some(image.data)
+        } else {
+            None
+        };
+        let (mut drawn, _) = self.settled(&|bands, chains| {
+            scene(
+                document,
+                bands,
+                view,
+                0,
+                samples.as_deref().map(|samples| (WHOLE_PICTURE, samples)),
+                chains,
+                &[],
+            )
+        })?;
+        drop(samples);
+        drawn.note_refused_stretches(document, &self.base.names);
+        // A Pixel math step that rescales its result needs the result's
+        // range over the whole picture, whatever part of it is rendered:
+        // measured here, one step after another, since a step's range
+        // depends on the rescaled steps beneath it.
+        while let Some((key, unscaled)) = drawn.ranges_wanted().into_iter().next() {
+            let [x, y, width, height] =
+                crate::math_range::measured_region(self.base.automatic_crop, self.size);
+            let region = ReferenceRegion {
+                x: x as usize,
+                y: y as usize,
+                width: width as usize,
+                height: height as usize,
+            };
+            let range = self.extremes(&unscaled, region)?.unwrap_or([0.0, 0.0]);
+            drawn
+                .ranges
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner())
+                .insert(key, range);
+        }
+        Ok(drawn)
+    }
+
     fn stopped(&self) -> bool {
         self.stop.is_some_and(CancelSignal::is_cancelled)
     }
@@ -509,10 +726,24 @@ impl Work<'_> {
 
     /// `region` of `picture`, rendered by Seiza on the CPU from the store
     /// and the planes in hand.
-    fn render(
+    pub(crate) fn render(
         &self,
         picture: &Picture,
         region: ReferenceRegion,
+        progress: Option<&(dyn Fn(f32) + Sync)>,
+    ) -> Result<LinearImage, String> {
+        self.render_in_tiles(picture, region, RenderOptions::default().tile, progress)
+    }
+
+    /// [`Work::render`] in tiles of `tile` pixels a side. The tiles change
+    /// no pixel. Each is rendered with a margin for the steps that read
+    /// neighbors, so where the margin is wide, as around a smoothed mask,
+    /// large tiles are faster.
+    pub(crate) fn render_in_tiles(
+        &self,
+        picture: &Picture,
+        region: ReferenceRegion,
+        tile: usize,
         progress: Option<&(dyn Fn(f32) + Sync)>,
     ) -> Result<LinearImage, String> {
         let source = StoreSource::of(self.store.clone()).with_planes(self.planes.clone());
@@ -525,9 +756,9 @@ impl Work<'_> {
             &source,
             region,
             &RenderOptions {
+                tile,
                 stop: Some(&stopped),
                 progress,
-                ..RenderOptions::default()
             },
         )
         .map_err(|error| match error {
@@ -613,125 +844,26 @@ pub fn render_view(
             progress.set(share);
         }
     };
-    let stop = options.stop.as_ref();
-    let stopped = move || stop.is_some_and(CancelSignal::is_cancelled);
     tell(0.0);
-    let (tiles, bands) = open_store(store)?;
-    let tiles = Arc::new(tiles);
-    let pyramid = tiles.pyramid();
-    let size = (pyramid.width, pyramid.height);
-    // Each band analysed from the whole image, not from the patches read
-    // when the store is opened.
-    let whole = tiles.whole_samples(bands.automatic_crop, &stopped)?;
-    let mut base = bands.with_whole_samples(&whole);
-    drop(whole);
-    base.store = Some(tiles.clone());
-    let automatic = base.automatic_crop;
-    let mut work = Work {
-        document,
-        store: tiles,
-        base,
-        planes: Vec::new(),
-        failed: Vec::new(),
-        analysed: Vec::new(),
-        chains: ResolvedChains::default(),
-        not_drawn: Vec::new(),
-        stop,
-    };
-    tell(0.02);
-    read_files(&mut work, store, files, late, automatic, size);
+    let mut work = Work::open(document, store, files, late, options)?;
+    let size = work.size;
+    let automatic = work.base.automatic_crop;
+    let measured = work.measured();
 
     // The work before the picture's own render is in units no one can
     // count ahead: each takes half of what is left of the first half.
     let mut before = 0.02_f32;
+    tell(before);
     let unit_done = |before: &mut f32| {
         *before += (0.5 - *before) / 2.0;
         tell(*before);
     };
-    let measured = measured_region(document.crop, automatic, size);
+    work.resolve(&mut || unit_done(&mut before))?;
 
-    // The narrowband balance, from the bands' stretches in the final
-    // picture: output stretches do not change it, so it comes first.
-    let (final_scene, states) = work.settled(&|bands, chains| {
-        scene(document, bands, &Place::Final.view(), 0, None, chains, &[])
-    })?;
-    if !work.planes.is_empty() {
-        unit_done(&mut before);
-    }
-    resolve_balance(&mut work, &final_scene, &states);
-
-    // The samples beneath each output stretch that has layers above it,
-    // bottom first: a stretch above another reads what the lower one left.
-    for (at, (step, view)) in beneath_views(document).into_iter().enumerate() {
-        let (beneath, _) =
-            work.settled(&|bands, chains| scene(document, bands, &view, 0, None, chains, &[]))?;
-        // A stretch beneath this one that could not be resolved leaves
-        // this one unresolved too; the picture lists both.
-        if beneath
-            .omitted
-            .iter()
-            .any(|words| words.ends_with(SAMPLING_BENEATH))
-        {
-            continue;
-        }
-        let image = work.render(&beneath.picture(&[]), measured, None)?;
-        work.chains
-            .beneath
-            .insert(step, (WHOLE_PICTURE + 1 + at as u64, Arc::new(image.data)));
-        unit_done(&mut before);
-    }
-
-    // The whole picture beneath the steps on top that read samples of it:
-    // the output stretches resolved from the picture, and Texture. A view
-    // that stops before all of them, as an input's does, reads none.
-    let samples = if needs_picture(document) && view_reads_picture(document, view) {
-        let (sampled, _) =
-            work.settled(&|bands, chains| sampled_scene(document, bands, 0, chains, &[]))?;
-        let image = work.render(&sampled.combined(&[]), measured, None)?;
-        work.chains.whole = Some((image.width, image.height));
-        unit_done(&mut before);
-        #[cfg(test)]
-        SAMPLED_PICTURES.with(|count| count.set(count.get() + 1));
-        Some(image.data)
-    } else {
-        None
-    };
-
-    let (mut drawn, _) = work.settled(&|bands, chains| {
-        scene(
-            document,
-            bands,
-            view,
-            0,
-            samples.as_deref().map(|samples| (WHOLE_PICTURE, samples)),
-            chains,
-            &[],
-        )
-    })?;
-    drop(samples);
+    let drawn = work.drawn(document, view, &mut || unit_done(&mut before))?;
     // The last scene is built: the stretches are resolved, and the samples
     // beneath them, each as large as the picture, are no longer read.
     work.chains.beneath.clear();
-    drawn.note_refused_stretches(document, &work.base.names);
-    // A Pixel math step that rescales its result needs the result's range
-    // over the whole picture, whatever part of it is rendered: measured
-    // here, one step after another, since a step's range depends on the
-    // rescaled steps beneath it.
-    while let Some((key, unscaled)) = drawn.ranges_wanted().into_iter().next() {
-        let [x, y, width, height] = crate::math_range::measured_region(automatic, size);
-        let region = ReferenceRegion {
-            x: x as usize,
-            y: y as usize,
-            width: width as usize,
-            height: height as usize,
-        };
-        let range = work.extremes(&unscaled, region)?.unwrap_or([0.0, 0.0]);
-        drawn
-            .ranges
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
-            .insert(key, range);
-    }
     let picture = drawn.picture(&[]);
     let peak = picture.peak();
 
@@ -809,7 +941,7 @@ fn read_files(
     store: &Path,
     files: &dyn LayerFiles,
     late: &dyn LateResults,
-    automatic: Option<[u32; 4]>,
+    crops: MeasuredCrops,
     size: (u32, u32),
 ) {
     // A render reads full resolution only, so the planes keep no pyramid.
@@ -838,7 +970,7 @@ fn read_files(
         let Some(path) = files.path(file) else {
             continue;
         };
-        let frame = file_frame(work.document.crop, automatic, size, file.origin, levels);
+        let frame = file_frame(work.document.crop, crops, size, file.origin, levels);
         match crate::file_layers::read_planes(&path, &file.name, layer.id, frame) {
             Ok((planes, _)) => work.planes.extend(planes.into_iter().map(Arc::new)),
             Err(error) => work.not_drawn.push(format!("{} ({error})", layer.name)),
