@@ -483,7 +483,9 @@ impl Studio {
             }
             // Opens or closes the View stretch panel: `open`.
             "view_stretch" => {
-                self.view_stretch_open = params["open"].as_bool().unwrap_or(true);
+                if params["open"].as_bool().unwrap_or(true) != self.view_stretch_open {
+                    self.toggle_view_stretch();
+                }
                 // `type`, when given, chooses the view stretch, as the
                 // panel's menu does.
                 if let Some(kind) = params["type"].as_str() {
@@ -514,6 +516,14 @@ impl Studio {
                 }
                 Ok(json!({ "show_gamut": on }))
             }
+            // The colors an export has, and the screen's: `space`
+            // (display_p3, srgb, adobe_rgb or rec2020) and `intent`
+            // (relative or perceptual) as the Export settings choose them,
+            // `screen_intent`, how the canvas reaches the screen's gamut,
+            // and `proof`, whether the canvas shows an export's colors.
+            // `panel` opens or closes the Proof panel. Answers with all of
+            // them, and with `screen`, the screen's own space.
+            "color_space" => self.control_color_space(params),
             // Marks what of an HDR picture is brighter than SDR white, as
             // In HDR range in the top bar does.
             "show_hdr_range" => {

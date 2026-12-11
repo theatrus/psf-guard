@@ -188,7 +188,7 @@ impl Studio {
         };
         let tiff_float = for_editor.map_or(self.tiff_float, |editor| editor.tiff_float);
         let jpeg_sdr_only = self.jpeg_sdr_only;
-        let space = self.document.output_space();
+        let proof = self.document.proof();
         // A file for an editor is not saved to the server's project, so it
         // needs no preview.
         let of_final = place == Place::Final;
@@ -237,7 +237,7 @@ impl Studio {
             )
             .and_then(|rendered| {
                 let not_drawn = rendered.not_drawn.clone();
-                write(&rendered, tiff_float, jpeg_sdr_only, space, &run).map(|()| not_drawn)
+                write(&rendered, tiff_float, jpeg_sdr_only, proof, &run).map(|()| not_drawn)
             });
             *run.done.lock().expect("export result") = Some(result);
         });
@@ -313,7 +313,7 @@ fn without(not_drawn: &[String]) -> String {
 }
 
 /// Writes a rendered picture to the export's file, in the format its
-/// extension names, a PNG or a JPEG in the picture's `space`, and its
+/// extension names, with the colors of `proof`, the picture's, and its
 /// preview when the export has one. The shared crate writes the file and
 /// its color profile (`psf_studio_scene::export::write_file`), as PSF
 /// Guard's server does.
@@ -321,7 +321,7 @@ fn write(
     rendered: &Rendered,
     tiff_float: bool,
     jpeg_sdr_only: bool,
-    space: seiza_compose::space::OutputSpace,
+    proof: seiza_compose::space::Proof,
     run: &ExportRun,
 ) -> Result<(), String> {
     let (image, peak) = (&rendered.image, rendered.peak);
@@ -337,7 +337,8 @@ fn write(
         &WriteFile {
             tiff_float,
             jpeg_sdr_only,
-            space,
+            space: proof.space,
+            intent: proof.intent,
         },
     )
 }

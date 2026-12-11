@@ -45,6 +45,18 @@ fn panel_left(button: f32, width: f32, window: f32) -> f32 {
     button.min(window - width - GAP).max(GAP)
 }
 
+/// A panel under one of the top bar's buttons: see [`Studio::panel_under`].
+pub(super) struct ButtonPanel {
+    pub id: &'static str,
+    /// The element that closes it.
+    pub close_id: &'static str,
+    pub title: &'static str,
+    /// Where its button is in the window.
+    pub button: gpui::Bounds<gpui::Pixels>,
+    /// Closes it.
+    pub close: fn(&mut Studio),
+}
+
 impl Studio {
     /// One setting of the tool options bar: its label with the value, then
     /// its slider. `what` is the tooltip's sentence.
@@ -464,7 +476,9 @@ impl Studio {
         Some(if of_view {
             marker
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.view_stretch_open = true;
+                    if !this.view_stretch_open {
+                        this.toggle_view_stretch();
+                    }
                     cx.stop_propagation();
                     cx.notify();
                 }))
@@ -625,44 +639,29 @@ impl Studio {
             .size_full()
     }
 
-    /// The View stretch panel, floating under its button: the stretch the
-    /// panes draw a row with while nothing in the document stretches it.
-    /// `None` while it is closed.
-    pub(super) fn view_stretch_panel(
+    /// A panel floating under its button in the top bar, with a title and
+    /// a button that closes it.
+    pub(super) fn panel_under(
         &self,
+        panel: ButtonPanel,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        if !self.view_stretch_open || self.start_shown() || self.settings_shown() {
-            return None;
-        }
-        let button = self.view_stretch_button.get();
+    ) -> gpui::Stateful<gpui::Div> {
+        let ButtonPanel {
+            id,
+            close_id,
+            title,
+            button,
+            close,
+        } = panel;
         let left = panel_left(
             f32::from(button.origin.x),
             PANEL,
             f32::from(window.viewport_size().width),
         );
         let top = f32::from(button.origin.y + button.size.height) + GAP;
-        let kind = self.view_stretch["type"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        let kinds = STRETCHES
-            .iter()
-            .enumerate()
-            .map(|(index, (name, label))| {
-                let name = *name;
-                Self::pick(
-                    *label,
-                    ("view-stretch-kind", index),
-                    name == kind,
-                    cx,
-                    move |this| this.view_stretch = new_stretch(name),
-                )
-            })
-            .collect::<Vec<_>>();
-        let mut panel = div()
-            .id("view-stretch-panel")
+        div()
+            .id(id)
             .absolute()
             .left(px(left))
             .top(px(top))
@@ -684,29 +683,68 @@ impl Studio {
                     .flex()
                     .items_center()
                     .justify_between()
+                    .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(title))
                     .child(
                         div()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child("View stretch"),
-                    )
-                    .child(
-                        div()
-                            .id("view-stretch-close")
+                            .id(close_id)
                             .px_2()
                             .rounded_sm()
                             .cursor_pointer()
                             .text_color(rgb(QUIET))
                             .hover(|button| button.bg(rgb(CONTROL)))
                             .role(gpui::Role::Button)
-                            .aria_label("Close View stretch")
+                            .aria_label(format!("Close {title}"))
                             .child("✕")
                             .tooltip(tip("Close", "Closes this panel. Escape closes it too."))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.view_stretch_open = false;
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                close(this);
                                 cx.stop_propagation();
                                 cx.notify();
                             })),
                     ),
+            )
+    }
+
+    /// The View stretch panel, floating under its button: the stretch the
+    /// panes draw a row with while nothing in the document stretches it.
+    /// `None` while it is closed.
+    pub(super) fn view_stretch_panel(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !self.view_stretch_open || self.start_shown() || self.settings_shown() {
+            return None;
+        }
+        let kind = self.view_stretch["type"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let kinds = STRETCHES
+            .iter()
+            .enumerate()
+            .map(|(index, (name, label))| {
+                let name = *name;
+                Self::pick(
+                    *label,
+                    ("view-stretch-kind", index),
+                    name == kind,
+                    cx,
+                    move |this| this.view_stretch = new_stretch(name),
+                )
+            })
+            .collect::<Vec<_>>();
+        let mut panel = self
+            .panel_under(
+                ButtonPanel {
+                    id: "view-stretch-panel",
+                    close_id: "view-stretch-close",
+                    title: "View stretch",
+                    button: self.view_stretch_button.get(),
+                    close: |this| this.view_stretch_open = false,
+                },
+                window,
+                cx,
             )
             .child(Self::note(
                 "For looking only. It is not saved with the picture or exported.",

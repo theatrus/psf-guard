@@ -9,6 +9,7 @@
 //! | J | Shows or hides clipping |
 //! | Shift-J | Shows or hides what is in HDR range |
 //! | Shift-G | Shows or hides what is out of gamut |
+//! | Shift-S | Proof on or off |
 //! | L | The loupe |
 //! | H | HDR on or off |
 //! | , and . | Less and more headroom |
@@ -48,6 +49,8 @@ pub(super) enum Shortcut {
     HdrRange,
     /// What is out of gamut.
     Gamut,
+    /// The colors an export has.
+    Proof,
     Loupe,
     Hdr,
     /// Half a stop less (`false`) or more headroom.
@@ -99,6 +102,7 @@ pub(super) fn shortcut(keystroke: &Keystroke) -> Option<Shortcut> {
         return match key {
             "j" => Some(Shortcut::HdrRange),
             "g" => Some(Shortcut::Gamut),
+            "s" => Some(Shortcut::Proof),
             // Shift-/ is the question mark.
             "/" | "?" => Some(Shortcut::Help),
             _ => None,
@@ -181,7 +185,7 @@ impl Studio {
                 self.step_headroom(if more { 0.5 } else { -0.5 });
             }
             Shortcut::Layout(split) => self.set_split(split),
-            Shortcut::ViewStretch => self.view_stretch_open = !self.view_stretch_open,
+            Shortcut::ViewStretch => self.toggle_view_stretch(),
             Shortcut::Open => {
                 // From Settings, Open goes to the start page.
                 let shown = self.start_shown() && !self.settings_shown();
@@ -202,6 +206,7 @@ impl Studio {
                 });
             }
             Shortcut::Gamut => self.toggle_gamut(),
+            Shortcut::Proof => self.toggle_proof(),
             Shortcut::Loupe => self.set_loupe(!self.loupe_on),
             Shortcut::Hdr => self.set_hdr(self.document.headroom.is_none()),
             Shortcut::Wipe => self.toggle_split(Split::Wipe),

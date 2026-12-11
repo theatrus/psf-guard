@@ -3819,7 +3819,7 @@ groups, left to right, with a line between them
 |---|---|
 | Picture | The picture's name, **Open** (the start page) and **PSF Guard** (the servers panel) |
 | History | Undo and Redo |
-| View | The four pane layouts, and **View stretch** |
+| View | The four pane layouts, **View stretch** and **Proof** |
 | HDR | The HDR switch, and the stops of headroom while it is on |
 | Inspection | Clipping and the Loupe |
 | Run, at the right end | The run's progress, **Stop**, the tools to run with **Run tools**, and Help |
@@ -3829,7 +3829,7 @@ A control's look says what kind it is:
 - **A mode** is one of a joined set on a dark ground, of which exactly one
   is lit: the pane layouts, and the tools.
 - **A toggle** is a button of its own, lit while it is on: Open, PSF
-  Guard, View stretch, HDR, Clipping, the Loupe and Help.
+  Guard, View stretch, Proof, HDR, Clipping, the Loupe and Help.
 - **An action** has no ground until the pointer is over it: Undo, Redo,
   and the plus and minus of the headroom. One that cannot be used now is
   dimmed.
@@ -3874,6 +3874,14 @@ The view stretch is a way of looking and no part of the document, so it no
 longer replaces the selected row's controls in the inspector. The panel
 says it is not saved or exported, and closes with its button, its close
 button or Escape.
+
+**Proof's panel floats under the button beside it**, in the same form
+(`studio/app/src/screen_colors.rs`), and opening either closes the other.
+The proof is Seiza's `DisplayMapping::for_screen`: the present pass brings
+each color inside the picture's output space with the picture's intent, as
+the export does, then inside the screen's gamut with the screen's intent.
+The picture's intent is saved with it (`Document::output_intent`). The
+screen's is this computer's (`canvas.json`).
 
 #### The save mark, the activity mark and the opening note
 

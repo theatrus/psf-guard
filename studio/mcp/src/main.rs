@@ -297,6 +297,17 @@ fn tools() -> Value {
             "inputSchema": object(json!({ "instance": instance, "stops": { "type": "number" }, "knee": { "type": "number" } }), &["stops"]),
         },
         {
+            "name": "studio_color_space",
+            "description": "Reads or sets the colors an export of the picture has, as Color space and Intent under Export do, and whether the canvas shows them, as Proof in the top bar does. `space` is \"display_p3\", \"srgb\", \"adobe_rgb\" or \"rec2020\". `intent` is how a color outside the space is brought inside it: \"relative\" keeps every color inside the space and moves each one outside to its edge, and \"perceptual\" compresses saturation near the edge, so saturated colors stay apart. `proof` true shows the canvas, and captures of it, in those colors. `screen_intent`, with the same two values, is how the canvas brings a color inside the screen's gamut; no export uses it. With no arguments it only reads. Answers with all of them, and with `screen`, the screen's space.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "space": { "type": "string" },
+                "intent": { "type": "string" },
+                "screen_intent": { "type": "string" },
+                "proof": { "type": "boolean" }
+            }), &[]),
+        },
+        {
             "name": "studio_export",
             "description": "Exports the final picture to `path`, as Export… does, in `format` (tif, png, avif, fits or xisf; leave out for the picture's own: AVIF when it is HDR). A path with no extension takes the format's. Follow it with studio_wait_idle, then studio_state's export status.",
             "inputSchema": object(json!({
@@ -765,6 +776,16 @@ impl Server {
                 self.instance(arguments)?,
                 "set_headroom",
                 json!({ "stops": arguments["stops"], "knee": arguments["knee"] }),
+            ),
+            "studio_color_space" => forward(
+                self.instance(arguments)?,
+                "color_space",
+                json!({
+                    "space": arguments["space"],
+                    "intent": arguments["intent"],
+                    "screen_intent": arguments["screen_intent"],
+                    "proof": arguments["proof"],
+                }),
             ),
             "studio_export" => forward(self.instance(arguments)?, "export", arguments.clone()),
             "studio_add_file_layer" => forward(

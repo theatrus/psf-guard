@@ -1313,6 +1313,20 @@ fn a_rendered_files_name_follows_what_it_is_made_from() {
     edited.layer_mut(layer).unwrap().opacity = 0.5;
     assert_ne!(key_of(&edited, PREVIEW, &Place::Final), key);
 
+    // The colors an export has change its file, and no preview.
+    let export = Output::Export(ExportFormat::Tiff);
+    let mut spaced = document.clone();
+    spaced.set_output_space(seiza_compose::space::OutputSpace::Srgb);
+    let mut meant = document.clone();
+    meant.set_output_intent(seiza_compose::space::Intent::Perceptual);
+    for changed in [&spaced, &meant] {
+        assert_eq!(key_of(changed, PREVIEW, &Place::Final), key);
+        assert_ne!(
+            key_of(changed, export, &Place::Final),
+            key_of(&document, export, &Place::Final)
+        );
+    }
+
     // The output and the place do.
     let large = key_of(
         &document,
@@ -1509,7 +1523,7 @@ fn a_rendered_file_is_served_only_with_its_record() {
         &rendered,
         &path,
         PREVIEW,
-        seiza_compose::space::OutputSpace::DisplayP3,
+        Document::new("M 31").proof(),
         &sidecar,
     )
     .unwrap();
@@ -1535,7 +1549,7 @@ fn a_rendered_file_is_served_only_with_its_record() {
         &rendered,
         &export,
         Output::Export(ExportFormat::Fits),
-        seiza_compose::space::OutputSpace::DisplayP3,
+        Document::new("M 31").proof(),
         &sidecar
     )
     .is_err());

@@ -345,6 +345,11 @@ pub struct CanvasState {
     /// the picture in gray: green outside that space, yellow inside it but
     /// outside the screen's gamut.
     pub show_gamut: Option<psf_studio_render::OutputSpace>,
+    /// The file the picture is soft proofed as, while Proof is on: the
+    /// picture's color space and intent.
+    pub proof: Option<psf_studio_render::Proof>,
+    /// How a color outside the screen's gamut is brought inside it.
+    pub screen_intent: psf_studio_render::Intent,
     /// The pixels the loupe wants read, while it follows the pointer.
     pub loupe: Option<loupe::LoupeRequest>,
     /// Set to measure the GPU's cost of the next frame with no display.
@@ -452,6 +457,8 @@ impl CanvasState {
             show_clipping: false,
             show_hdr_range: false,
             show_gamut: None,
+            proof: None,
+            screen_intent: Default::default(),
             loupe: None,
             measure_gpu: false,
             gpu_frame_ms: None,
@@ -1159,6 +1166,8 @@ fn render_thread(
             canvas.show_clipping = shared.canvas.show_clipping;
             canvas.show_hdr_range = shared.canvas.show_hdr_range;
             canvas.show_gamut = shared.canvas.show_gamut;
+            canvas.proof = shared.canvas.proof;
+            canvas.screen_intent = shared.canvas.screen_intent;
             canvas.loupe = shared.canvas.loupe;
             canvas.control_capture = shared.canvas.control_capture.take();
             if !shared.canvas.fitted && canvas.surface_size.0 > 1 {
@@ -1192,6 +1201,8 @@ fn render_thread(
                 second.sliders = canvas.sliders;
                 second.crop = canvas.crop;
                 second.turn = canvas.turn;
+                second.proof = canvas.proof;
+                second.screen_intent = canvas.screen_intent;
                 if let Some(state) = shared.second.as_mut() {
                     second.surface_size = state.surface_size;
                     second.scenes = state.scenes.clone();
@@ -1297,6 +1308,8 @@ fn render_thread(
                 show_clipping: second.show_clipping,
                 show_hdr_range: second.show_hdr_range,
                 show_gamut: second.show_gamut,
+                proof: second.proof,
+                screen_intent: second.screen_intent,
                 turn: second.turn as f32,
                 marks: None,
                 still: false,
@@ -1385,6 +1398,8 @@ fn render_thread(
             show_clipping: canvas.show_clipping,
             show_hdr_range: canvas.show_hdr_range,
             show_gamut: canvas.show_gamut,
+            proof: canvas.proof,
+            screen_intent: canvas.screen_intent,
             turn: canvas.turn as f32,
             marks: canvas.crop_marks.as_ref().map(|(guides, line)| FrameMarks {
                 guides: guides.as_slice(),
@@ -2114,6 +2129,12 @@ pub struct Studio {
     view_stretch: serde_json::Value,
     /// Whether the inspector shows the view stretch's settings.
     view_stretch_open: bool,
+    /// Whether the canvas shows the colors an export has.
+    proof: bool,
+    /// Whether the Proof panel is open.
+    proof_open: bool,
+    /// Where the Proof button is in the window.
+    proof_button: Rc<Cell<Bounds<Pixels>>>,
     /// Whether the histogram's bars are on a logarithmic scale, which
     /// shows the few bright pixels of a mostly dark picture.
     histogram_log: bool,
@@ -2736,6 +2757,9 @@ impl Studio {
             last_headroom: crate::tone_step::DEFAULT_HEADROOM,
             view_stretch: panes::new_stretch("auto-mtf"),
             view_stretch_open: false,
+            proof: false,
+            proof_open: false,
+            proof_button: Rc::default(),
             histogram_log: false,
             histogram_hovered: false,
             picking: None,
@@ -3778,6 +3802,8 @@ mod protect;
 mod scene_worker;
 #[path = "scope.rs"]
 mod scope;
+#[path = "screen_colors.rs"]
+mod screen_colors;
 #[path = "second_window.rs"]
 mod second_window;
 #[path = "server_documents.rs"]

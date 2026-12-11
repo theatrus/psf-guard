@@ -47,6 +47,16 @@
   layer's color into either. **Gamut** in the top bar (Shift-G) marks the
   pixels that an export or your screen shows less saturated. See
   [Pick a layer's color](../../studio/README.md#pick-a-layers-color).
+- PSF Studio can show a picture in the colors its export will have. Click
+  **Proof** in the top bar, beside **View stretch**, or press Shift-S. The
+  panel also chooses the rendering intent of exports and of your screen:
+  **Relative** moves only the colors outside the range, and **Perceptual**
+  compresses saturation near its edge, so saturated colors stay apart.
+  See [Proof an export's colors](../../studio/README.md#proof-an-exports-colors).
+- PSF Studio and the PSF Guard server export Studio pictures faster: each
+  pixel's color is converted to the file's color space on every core
+  instead of one. For a 60-megapixel picture, that step took about six
+  seconds before and about one after.
 - PSF Studio's **Settings → Colors** has two choices. **New RGB** sets
   whether new red, green and blue layers get Rec. 2020's pure primaries,
   the default, or the primaries of the picture's **Color space**, which

@@ -1043,6 +1043,10 @@ pub struct Document {
     /// brought inside this space.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_space: Option<seiza_compose::space::OutputSpace>,
+    /// How a color outside [`Self::output_space`] is brought inside it in
+    /// an exported file. `None` is relative colorimetric.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_intent: Option<seiza_compose::space::Intent>,
 }
 
 /// What part of the image a picture keeps.
@@ -1173,6 +1177,7 @@ impl Document {
             hdr_knee: None,
             roll_off: None,
             output_space: None,
+            output_intent: None,
         }
     }
 

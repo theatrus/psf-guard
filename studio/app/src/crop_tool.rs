@@ -915,7 +915,8 @@ impl Studio {
                 if self.layer_menu.is_none()
                     && self.color_picker.is_none()
                     && self.picking.is_none()
-                    && !self.view_stretch_open =>
+                    && !self.view_stretch_open
+                    && !self.proof_open =>
             {
                 self.cancel_crop();
                 true

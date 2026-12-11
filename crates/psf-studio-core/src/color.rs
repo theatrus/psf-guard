@@ -612,6 +612,15 @@ pub fn space_name(space: seiza_compose::space::OutputSpace) -> &'static str {
     }
 }
 
+/// What a rendering intent is called.
+pub fn intent_name(intent: seiza_compose::space::Intent) -> &'static str {
+    use seiza_compose::space::Intent;
+    match intent {
+        Intent::Relative => "Relative",
+        Intent::Perceptual => "Perceptual",
+    }
+}
+
 /// The name a role has in saved settings, such as `ha`.
 pub fn role_name(role: StackColorRole) -> Result<String, StudioError> {
     let refuse = |reason: String| StudioError::Document(reason);

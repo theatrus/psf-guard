@@ -694,8 +694,9 @@ pub(crate) fn artifact_key(
     if matches!(output, Output::Preview(_))
         && let Some(map) = pixels.as_object_mut()
     {
-        // A preview is sRGB, whatever space a PNG or JPEG is exported in.
+        // A preview is sRGB, whatever colors an export has.
         map.remove("output_space");
+        map.remove("output_intent");
     }
     let mut described = serde_json::json!({
         "version": 1,

@@ -77,8 +77,14 @@ fn document_changes(before: &Document, after: &Document, changes: &mut Vec<Strin
     }
     if before.output_space() != after.output_space() {
         changes.push(format!(
-            "PNG and JPEG export in {}",
+            "Export in {}",
             crate::color::space_name(after.output_space())
+        ));
+    }
+    if before.output_intent() != after.output_intent() {
+        changes.push(format!(
+            "{} export intent",
+            crate::color::intent_name(after.output_intent())
         ));
     }
     if before.crop != after.crop {

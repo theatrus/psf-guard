@@ -747,6 +747,7 @@ impl Studio {
         // before the edit is recorded and the scenes are built.
         self.follow_crop_tool();
         self.follow_output_space();
+        self.follow_screen_colors();
         self.note_edit();
         self.scene_version += 1;
         let selected = self.selected_place();
@@ -2089,6 +2090,7 @@ impl Render for Studio {
         self.slider_ranges.borrow_mut().clear();
         let server_panel = self.server_panel(window, cx);
         let view_stretch = self.view_stretch_panel(window, cx);
+        let proof_panel = self.proof_panel(window, cx);
         let large_histogram = self.histogram_popover();
         let layer_menu = self.layer_menu_popup(cx);
         let step_menu = self.step_menu_popup(cx);
@@ -2143,7 +2145,7 @@ impl Render for Studio {
                     return;
                 }
                 // Escape gives up an armed eyedropper, or else closes the
-                // View stretch panel.
+                // View stretch or Proof panel.
                 let escape = event.keystroke.key == "escape";
                 let closes = escape
                     && (this.layer_menu.is_some()
@@ -2152,6 +2154,7 @@ impl Render for Studio {
                         || this.save_menu.is_some()
                         || this.picking.is_some()
                         || this.view_stretch_open
+                        || this.proof_open
                         || this.problems_open);
                 if escape && this.problems_open {
                     // The list of problems closes first.
@@ -2168,6 +2171,7 @@ impl Render for Studio {
                     this.arm_pick(None);
                 } else if escape {
                     this.view_stretch_open = false;
+                    this.proof_open = false;
                 }
                 if closes
                     || this.press_brush_key(&event.keystroke)
@@ -2351,6 +2355,7 @@ impl Render for Studio {
             .children(color_picker)
             .children(save_menu)
             .children(view_stretch)
+            .children(proof_panel)
             .children(server_panel)
     }
 }

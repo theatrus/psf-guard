@@ -673,10 +673,25 @@ impl Studio {
                 "View stretch",
                 "Opens a panel under this button with the stretch the panes use to draw a row that is not stretched yet. It changes how such rows are shown and is not saved with the picture. Press S.",
                 cx,
-                |this| this.view_stretch_open = !this.view_stretch_open,
+                |this| this.toggle_view_stretch(),
             )
             .relative()
             .child(self.view_stretch_anchor())
+            .into_any_element(),
+        );
+        // The colors the canvas shows: an export's, and the screen's.
+        bar.push(
+            Self::icon_act(
+                "proof",
+                icons::PROOF,
+                Look::Toggle(self.proof || self.proof_open),
+                "Proof",
+                "Opens a panel under this button that shows the picture in the colors an export has, and chooses how colors an export or the screen cannot show are brought inside its range. Press Shift-S to turn Proof on or off.",
+                cx,
+                |this| this.toggle_proof_panel(),
+            )
+            .relative()
+            .child(self.proof_anchor())
             .into_any_element(),
         );
 

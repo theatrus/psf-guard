@@ -17,7 +17,7 @@ use seiza_compose::gpu::{
     DisplayMapping, DrawArea, GpuCompositor, GpuScene, GpuTargets, GpuView, TileDraw,
 };
 use seiza_compose::picture::Segment;
-pub use seiza_compose::space::{OutputSpace, WorkingSpace};
+pub use seiza_compose::space::{Intent, OutputSpace, Proof, WorkingSpace};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -88,6 +88,11 @@ pub struct Frame<'a> {
     /// and a pixel inside it but outside the screen's gamut in yellow.
     /// Clipping and HDR range are drawn in its place when they are on.
     pub show_gamut: Option<OutputSpace>,
+    /// The file the picture is soft proofed as: the picture is drawn in
+    /// the colors that file will have, as the screen shows them.
+    pub proof: Option<Proof>,
+    /// How a color outside the screen's gamut is brought inside it.
+    pub screen_intent: Intent,
     /// How far the picture is turned on the surface, in degrees clockwise
     /// about the view's center: a rotated crop's angle. The crop is then
     /// upright on the surface and the picture is turned under it. 0 draws
@@ -450,6 +455,8 @@ struct Screen {
     captured: Option<Captured>,
     /// Set for a surface that takes linear light.
     linear: Option<LinearSurface>,
+    /// The primaries the canvas maps the picture into.
+    display: WorkingSpace,
 }
 
 pub struct Renderer {
@@ -963,6 +970,7 @@ impl Screen {
             capture_next: false,
             captured: None,
             linear,
+            display: output.display,
         }
     }
 
@@ -1413,6 +1421,7 @@ impl Renderer {
             if (linear.white - white).abs() > 1.0e-3 || linear.display != display {
                 linear.white = white;
                 linear.display = display;
+                screen.display = display;
                 screen.base.to_display = DisplayMapping::new(linear.working, display);
                 screen.base.to_surface = linear.to_surface();
                 changed = true;
@@ -1811,6 +1820,12 @@ impl Renderer {
             uniform.frame = [1.0, OUTSIDE_FRAME, marks.line.max(1.0), count as f32];
             uniform.guides[..count].copy_from_slice(&marks.guides[..count]);
         }
+        uniform.to_display = DisplayMapping::for_screen(
+            self.working,
+            screen.display,
+            frame.screen_intent,
+            frame.proof,
+        );
         // 1 marks clipping, 2 marks what is above SDR white, 3 marks what
         // is out of gamut.
         uniform.display[0] = if frame.show_clipping {

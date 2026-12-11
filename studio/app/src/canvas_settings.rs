@@ -2,8 +2,9 @@
 //! in its settings folder: the precision the canvas holds samples at, the
 //! widths a person dragged the panes to, and the format and app of Open in
 //! external editor ([`super::editor`]), and the colors new red, green and
-//! blue layers and the color picker offer ([`ColorRange`]). The color space
-//! of an export is the picture's own (`Document::output_space`).
+//! blue layers and the color picker offer ([`ColorRange`]), and the intent
+//! the screen's gamut is reached with ([`super::screen_colors`]). The color
+//! space of an export is the picture's own (`Document::output_space`).
 //!
 //! The canvas holds each input's samples on the GPU as half floats, which
 //! keep about three significant digits. That is finer than a display
@@ -48,6 +49,9 @@ pub(super) struct CanvasSettings {
     /// space, or all of Rec. 2020 with the ones outside it hatched.
     #[serde(default = "ColorRange::picker")]
     pub picker_colors: ColorRange,
+    /// How the canvas brings a color outside the screen's gamut inside it.
+    #[serde(default)]
+    pub screen_intent: seiza_compose::space::Intent,
 }
 
 impl Default for CanvasSettings {
@@ -60,6 +64,7 @@ impl Default for CanvasSettings {
             editor_app: None,
             new_layer_colors: ColorRange::NEW_LAYERS,
             picker_colors: ColorRange::PICKER,
+            screen_intent: Default::default(),
         }
     }
 }
@@ -328,6 +333,7 @@ mod tests {
             editor_app: Some(PathBuf::from("/Applications/PixInsight/PixInsight.app")),
             new_layer_colors: ColorRange::Output,
             picker_colors: ColorRange::Working,
+            screen_intent: seiza_compose::space::Intent::Perceptual,
         };
         chosen.write(&path).unwrap();
         assert_eq!(CanvasSettings::read(&path), chosen);
@@ -341,6 +347,7 @@ mod tests {
         // picker keeps inside the Color space.
         assert_eq!(before.new_layer_colors, ColorRange::Working);
         assert_eq!(before.picker_colors, ColorRange::Output);
+        assert_eq!(before.screen_intent, Default::default());
         // Settings kept when the export's color space was one for every
         // picture are read, without it: each picture has its own.
         std::fs::write(&path, r#"{"float_tiles":true,"export_space":"srgb"}"#).unwrap();

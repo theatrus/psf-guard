@@ -1147,6 +1147,42 @@ and marks each pixel whose color is out of gamut:
 **Clipping** and **HDR range** turn **Gamut** off, and **Gamut** turns them
 off.
 
+### Proof an export's colors
+
+Proof shows the picture on the canvas in the colors an exported file will
+have, before you export it.
+
+1. Click **Proof** in the top bar, beside **View stretch**. A panel opens
+   under the button.
+2. Next to **Proof**, choose **On**. You can also press Shift-S, with the
+   panel open or closed.
+3. Choose a **Proof intent** and watch the canvas. This is the same choice
+   as **Intent** under **Export**, so it changes the exported file too.
+
+To proof another color space, select **Final picture** and choose a
+**Color space** under **Export**. The button next to **Color space** in the
+panel selects **Final picture** for you.
+
+**Screen intent** changes only the canvas, with Proof on or off. It sets
+how a color your screen cannot show is brought inside the screen's range.
+Studio keeps the choice for every picture on this computer.
+
+Both intents have the same two values:
+
+- **Relative**, the default, keeps every color inside the range as it is
+  and moves each color outside it to the edge. Colors outside the range
+  that differed only in saturation can end up the same.
+- **Perceptual** also reduces the saturation of colors near the edge, so
+  differences between saturated colors stay visible.
+
+Both keep each color's brightness and roughly its hue, and leave colors
+well inside the range unchanged. A picture with no color near the edge
+looks the same with either.
+
+Proof shows only the colors your screen can show. A file in a wider color
+space than the screen looks on the canvas as it would in another program on
+the same screen.
+
 ## Export a picture
 
 1. Select **Final picture** and click **Export**. To export what another
@@ -1170,8 +1206,11 @@ Every format is written in the picture's **Color space**:
 - **Rec. 2020**, the full range, which few screens show.
 
 Colors outside the space lose saturation but keep their brightness and
-hue. The picture keeps its choice, and a PSF Guard server that renders the
-picture writes its PNGs and JPEGs in the same space.
+hue. **Intent** sets how: see [Proof an export's
+colors](#proof-an-exports-colors), which also shows the result before you
+export. **Intent** does not appear for **Rec. 2020**, which holds every
+color of the picture. The picture keeps both choices, and a PSF Guard
+server that exports the picture uses them too.
 
 Studio keeps every color in Rec. 2020, wider than any display shows: the
 layers' colors, the calibrated red, green and blue, and each step's

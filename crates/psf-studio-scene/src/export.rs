@@ -7,9 +7,10 @@
 
 use crate::canvas::WORKING_SPACE;
 use crate::store_tiles::StoreSource;
+use rayon::prelude::*;
 use seiza_compose::picture::Picture;
 use seiza_compose::render::{render_image, RenderOptions};
-use seiza_compose::space::OutputSpace;
+use seiza_compose::space::{Intent, OutputSpace};
 use seiza_compose::ReferenceRegion;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -119,11 +120,27 @@ pub fn temporary_beside(path: &Path) -> PathBuf {
 /// primaries, as the canvas maps a picture to a display, and its curve. A
 /// color the space cannot hold keeps its luminance and hue.
 pub fn for_display(rgb: &[f32], space: OutputSpace) -> Vec<f32> {
-    rgb.as_chunks::<3>()
-        .0
-        .iter()
-        .flat_map(|pixel| WORKING_SPACE.map_to(*pixel, space))
-        .collect()
+    in_space(rgb, space, Intent::Relative)
+}
+
+/// [`for_display`], with a color `space` cannot hold brought inside it as
+/// `intent` does.
+pub fn in_space(rgb: &[f32], space: OutputSpace, intent: Intent) -> Vec<f32> {
+    mapped(rgb, |pixel| WORKING_SPACE.map_to_with(pixel, space, intent))
+}
+
+/// Interleaved RGB with `map` applied to each pixel, on the threads of the
+/// rayon pool this is called in.
+fn mapped(rgb: &[f32], map: impl Fn([f32; 3]) -> [f32; 3] + Sync) -> Vec<f32> {
+    /// Pixels to a piece of work: enough that handing it out costs little.
+    const PIECE: usize = 16 * 1024;
+    let mut out = rgb.as_chunks::<3>().0.to_vec();
+    out.par_chunks_mut(PIECE).for_each(|piece| {
+        for pixel in piece {
+            *pixel = map(*pixel);
+        }
+    });
+    out.into_flattened()
 }
 
 /// The long side of a preview, in pixels.
@@ -277,24 +294,25 @@ pub fn space_card(space: OutputSpace) -> seiza_fits::WriteHeaderCard {
 }
 
 /// Interleaved RGB in the working space with every color brought inside
-/// `space`'s gamut, as [`for_display`] brings it, and kept in the working
+/// `space`'s gamut, as [`in_space`] brings it, and kept in the working
 /// space: for a file whose format holds only the working space's
 /// primaries, such as an HDR AVIF.
-pub fn within_space(rgb: &[f32], space: OutputSpace) -> Vec<f32> {
+pub fn within_space(rgb: &[f32], space: OutputSpace, intent: Intent) -> Vec<f32> {
     let into = multiply(space.from_xyz(), WORKING_SPACE.to_xyz());
     let back = multiply(WORKING_SPACE.from_xyz(), space.to_xyz());
     let weights = space.luma_weights();
-    rgb.as_chunks::<3>()
-        .0
-        .iter()
-        .flat_map(|pixel| {
-            let light =
-                pixel.map(|value| seiza_compose::tone::extended_srgb_decode(value.max(0.0)));
-            let inside = seiza_compose::space::within_gamut(apply(into, light), weights);
-            apply(back, inside)
-                .map(|light| seiza_compose::tone::extended_srgb_encode(light.max(0.0)))
-        })
-        .collect()
+    let source_weights = WORKING_SPACE.luma_weights();
+    mapped(rgb, |pixel| {
+        let light = pixel.map(|value| seiza_compose::tone::extended_srgb_decode(value.max(0.0)));
+        let inside = seiza_compose::space::bring_inside(
+            apply(into, light),
+            weights,
+            intent,
+            light,
+            source_weights,
+        );
+        apply(back, inside).map(|light| seiza_compose::tone::extended_srgb_encode(light.max(0.0)))
+    })
 }
 
 /// The matrix that applies `b`, then `a`.
@@ -323,30 +341,34 @@ pub struct WriteFile {
     /// `COLORSPC` card. An HDR AVIF holds Rec. 2020's primaries, which its
     /// readers expect, with every color brought inside this space.
     pub space: OutputSpace,
+    /// How a color outside `space` is brought inside it.
+    pub intent: Intent,
 }
 
 impl Default for WriteFile {
-    /// 16-bit TIFFs, JPEGs with a gain map for HDR, and PNGs and JPEGs in
-    /// Display P3, the space of Apple's displays and most wide-gamut ones.
+    /// 16-bit TIFFs, JPEGs with a gain map for HDR, and every file in
+    /// Display P3, the space of Apple's displays and most wide-gamut ones,
+    /// with the relative intent.
     fn default() -> Self {
         Self {
             tiff_float: false,
             jpeg_sdr_only: false,
             space: OutputSpace::DisplayP3,
+            intent: Intent::Relative,
         }
     }
 }
 
 /// Writes a rendered picture to `path`, in the format its extension names:
-/// TIFF at 16 bits or as 32-bit floats in the working space, PNG at 16
-/// bits, JPEG at 8 bits (with a gain map for an HDR picture, unless
-/// `how.jpeg_sdr_only`), AVIF as HDR (with the `avif` feature), or FITS or
-/// XISF as 32-bit floats in the working space. Every color file says what
-/// space it is in: a TIFF, PNG or JPEG with an ICC profile, a FITS or XISF
-/// with a `COLORSPC` card, and an AVIF with its own color tags. A gray
-/// picture is written with one channel where the format has one. The file
-/// is written beside its place and renamed over it, so a write that fails
-/// leaves no part of a file there.
+/// TIFF at 16 bits or as 32-bit floats, PNG at 16 bits, JPEG at 8 bits
+/// (with a gain map for an HDR picture, unless `how.jpeg_sdr_only`), AVIF
+/// as HDR (with the `avif` feature), or FITS or XISF as 32-bit floats. Its
+/// colors are in `how.space`, as `how.intent` brings them there. Every
+/// color file says what space it is in: a TIFF, PNG or JPEG with an ICC
+/// profile, a FITS or XISF with a `COLORSPC` card, and an AVIF with its
+/// own color tags. A gray picture is written with one channel where the
+/// format has one. The file is written beside its place and renamed over
+/// it, so a write that fails leaves no part of a file there.
 ///
 /// PSF Studio's export and PSF Guard's server both write a picture's file
 /// with this.
@@ -401,10 +423,10 @@ pub fn write_file(
             &written,
             width,
             height,
-            &within_space(&image.data, how.space),
+            &within_space(&image.data, how.space, how.intent),
         ),
         Some("tif" | "tiff") => profile_of(how.space).and_then(|profile| {
-            let shown = for_display(&image.data, how.space);
+            let shown = in_space(&image.data, how.space, how.intent);
             if how.tiff_float {
                 // Every value as it is, HDR's above 1 included.
                 seiza_image_io::save_float_tiff(
@@ -420,7 +442,7 @@ pub fn write_file(
             }
         }),
         Some("jpg" | "jpeg") => profile_of(how.space).and_then(|profile| {
-            let shown = for_display(&image.data, how.space);
+            let shown = in_space(&image.data, how.space, how.intent);
             save_jpeg(
                 &written,
                 (width, height),
@@ -431,14 +453,14 @@ pub fn write_file(
             )
         }),
         Some("png") => profile_of(how.space).and_then(|profile| {
-            let shown = for_display(&image.data, how.space);
+            let shown = in_space(&image.data, how.space, how.intent);
             save(&written, width, height, &shown, Some(&profile), &[])
         }),
         _ => save(
             &written,
             width,
             height,
-            &for_display(&image.data, how.space),
+            &in_space(&image.data, how.space, how.intent),
             None,
             &[space_card(how.space)],
         ),
@@ -798,12 +820,55 @@ mod tests {
         assert!(gray.iter().all(|channel| (channel - gray[1]).abs() < 1e-4));
     }
 
+    /// The perceptual intent keeps apart two colors a space lacks, which the
+    /// relative intent makes one, in a file of the space and in one of the
+    /// working space's primaries alike. A color well inside is kept.
+    #[test]
+    fn a_file_with_the_perceptual_intent_keeps_colors_apart() {
+        let space = OutputSpace::Srgb;
+        // The same green at two saturations, both outside sRGB.
+        let weights = WORKING_SPACE.luma_weights();
+        let green = |saturation: f32| {
+            let gray = 0.4 * weights[1];
+            [0.0, 0.4, 0.0].map(|light: f32| {
+                seiza_compose::tone::extended_srgb_encode(gray + saturation * (light - gray))
+            })
+        };
+        let apart = |a: &[f32], b: &[f32]| {
+            a.iter()
+                .zip(b)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0_f32, f32::max)
+        };
+        let colors: Vec<f32> = [green(1.0), green(0.85), green(0.1)].concat();
+        for intent in Intent::ALL {
+            let file = in_space(&colors, space, intent);
+            let kept = for_display(&within_space(&colors, space, intent), space);
+            assert!(apart(&file, &kept) < 2e-3, "{intent}: {file:?}, {kept:?}");
+            assert!(
+                file.iter().all(|value| (0.0..=1.0).contains(value)),
+                "{file:?}"
+            );
+            let difference = apart(&file[..3], &file[3..6]);
+            match intent {
+                Intent::Relative => assert!(difference < 2e-3, "{file:?}"),
+                Intent::Perceptual => assert!(difference > 0.01, "{file:?}"),
+            }
+        }
+        let [relative, perceptual] = Intent::ALL.map(|intent| in_space(&colors, space, intent));
+        assert!(apart(&relative[6..], &perceptual[6..]) < 1e-6);
+    }
+
     /// An AVIF's colors stay in the working space's primaries, brought
     /// inside the picture's Color space: a red that Display P3 lacks comes
     /// back inside it, and a gray, HDR's included, stays as it is.
     #[test]
     fn colors_kept_in_the_working_space_are_brought_inside_a_space() {
-        let pixels = within_space(&[1.0, 0.0, 0.0, 2.5, 2.5, 2.5], OutputSpace::DisplayP3);
+        let pixels = within_space(
+            &[1.0, 0.0, 0.0, 2.5, 2.5, 2.5],
+            OutputSpace::DisplayP3,
+            Intent::Relative,
+        );
         let red_in_p3 = for_display(&pixels[..3], OutputSpace::DisplayP3);
         let original_in_p3 = for_display(&[1.0, 0.0, 0.0], OutputSpace::DisplayP3);
         for (a, b) in red_in_p3.iter().zip(&original_in_p3) {
