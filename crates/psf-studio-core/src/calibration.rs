@@ -1533,6 +1533,83 @@ pub fn calibrate_colors(
     }
 }
 
+/// Whether a document asks for its colors to be calibrated: it has red,
+/// green and blue, or lines whose narrowband filters are chosen, and its
+/// Color calibration step is on. A step that is off, or whose settings turn
+/// it off, asks for nothing.
+pub fn wants_calibration(picture: &Document) -> bool {
+    let channels = picture.channels();
+    let has = |channel: &str| channels.iter().any(|own| own == channel);
+    let rgb = ["red", "green", "blue"].into_iter().all(has);
+    let step = picture
+        .stage(StageKind::Linear)
+        .steps
+        .iter()
+        .find(|step| step.kind.name() == flow_operations::COLOR_CALIBRATION);
+    let Some(step) = step else {
+        return rgb;
+    };
+    let StepKind::Operation { settings, .. } = &step.kind else {
+        return rgb && step.enabled;
+    };
+    let on = step.enabled && settings["enabled"].as_bool().unwrap_or(true);
+    let lines = || {
+        narrowband_roles(|role| has(role.input_name())).is_some()
+            && serde_json::from_value::<StackColorCalibration>(settings.clone())
+                .is_ok_and(|settings| settings.calibrates_lines())
+    };
+    on && (rgb || lines())
+}
+
+/// Whether a store holds red, green and blue in the camera's colors where
+/// preparing `document` now would convert them into the picture's colors:
+/// it was calibrated through the filters' and sensor's curves before that
+/// conversion existed. Its red, green and blue then look too saturated, as
+/// the picture's layers show them in Rec. 2020's primaries.
+///
+/// `record` is the store's ([`crate::prepare::read_prepared_record`]), and
+/// `sources_folder` and `identity` are the folder and the first stack it was
+/// prepared from. A store prepared since records the conversion, or why
+/// there is none, so it is never one of these.
+pub fn prepared_in_camera_colors(
+    record: &serde_json::Value,
+    document: &Document,
+    sources_folder: &Path,
+    identity: &str,
+) -> bool {
+    let done = &record["calibration"];
+    if done["status"] != "done" || !done["into"].is_null() || !done["camera_channels"].is_null() {
+        return false;
+    }
+    let settings: StackColorCalibration = match crate::studio::calibration_settings(document) {
+        serde_json::Value::Null => StackColorCalibration::default(),
+        asked => match serde_json::from_value(asked) {
+            Ok(settings) => settings,
+            // The step is off, or its settings cannot be read.
+            Err(_) => return false,
+        },
+    };
+    let camera = read_solve::<KeptSolve>(sources_folder, identity).and_then(|kept| kept.camera);
+    settings.enabled && settings.for_camera(camera.as_deref()).uses_curves()
+}
+
+/// Gives the plate solve kept for the first stack the camera the header of
+/// `file`, that stack, names, when the solve records none: an automatic
+/// sensor is found from it without another solve.
+pub fn keep_stack_camera(folder: &Path, identity: &str, file: &Path) -> anyhow::Result<()> {
+    if read_solve::<KeptSolve>(folder, identity).is_none_or(|kept| kept.camera.is_some()) {
+        return Ok(());
+    }
+    let Some(camera) = crate::image_io::camera_of(file) else {
+        return Ok(());
+    };
+    // The server's solve records more than [`KeptSolve`] reads.
+    let mut whole = read_solve::<serde_json::Value>(folder, identity)
+        .ok_or_else(|| anyhow::anyhow!("the kept plate solve could not be read"))?;
+    whole["camera"] = camera.into();
+    write_solve(folder, identity, &whole)
+}
+
 // ---- the catalog's stars on a picture ----------------------------------
 
 /// The Gaia stars on a picture `width` by `height`, each at its pixel, for
@@ -2423,5 +2500,65 @@ mod tests {
         .unwrap();
         assert!((cropped.crpix.0 - (wcs.crpix.0 - 30.0)).abs() < 1e-9);
         assert!((cropped.crpix.1 - (wcs.crpix.1 - 20.0)).abs() < 1e-9);
+    }
+
+    /// A store calibrated through curves before they converted its colors is
+    /// prepared again; any other store is current.
+    #[test]
+    fn a_store_from_before_the_conversion_is_in_camera_colors() {
+        use StackColorRole::{Blue, Green, Red};
+        let folder = tempfile::tempdir().unwrap();
+        let picture = |settings: serde_json::Value| {
+            let mut picture = crate::prepare::new_document("M 42", &[Red, Green, Blue]).unwrap();
+            let step = picture
+                .stage(StageKind::Linear)
+                .steps
+                .iter()
+                .find(|step| step.kind.name() == flow_operations::COLOR_CALIBRATION)
+                .map(|step| step.id)
+                .unwrap();
+            assert!(picture.set_step_settings(step, settings));
+            picture
+        };
+        let old =
+            serde_json::json!({ "calibration": { "status": "done", "gains": [1.1, 1.0, 0.9] } });
+        let outdated = |record: &serde_json::Value, picture: &Document| {
+            prepared_in_camera_colors(record, picture, folder.path(), "first")
+        };
+        let chosen = serde_json::json!({ "filters": "chroma", "sensor": "sony_imx571" });
+        let curves = picture(chosen.clone());
+        assert!(outdated(&old, &curves));
+        // Without curves, the colors stay the camera's either way.
+        assert!(!outdated(&old, &picture(serde_json::json!({}))));
+        let mut off = chosen;
+        off["enabled"] = false.into();
+        assert!(!outdated(&old, &picture(off)));
+        // An automatic sensor is the one of the kept solve's camera.
+        let automatic = picture(serde_json::json!({ "filters": "chroma" }));
+        assert!(!outdated(&old, &automatic));
+        let solve = serde_json::json!({
+            "wcs": {
+                "crval": [10.0, 20.0], "crpix": [1.0, 1.0],
+                "cd": [[-0.0003, 0.0], [0.0, 0.0003]],
+                "ctype": ["RA---TAN", "DEC--TAN"], "cunit": ["deg", "deg"],
+                "radesys": "ICRS", "equinox": 2000.0
+            },
+            "camera": "ZWO ASI2600MM Pro"
+        });
+        write_solve(folder.path(), "first", &solve).unwrap();
+        assert!(outdated(&old, &automatic));
+        // A store prepared since says what became of its colors.
+        for (key, value) in [
+            ("into", serde_json::json!({ "space": "rec2020" })),
+            (
+                "camera_channels",
+                serde_json::json!("no LRGB filters are chosen"),
+            ),
+            ("status", serde_json::json!("skipped")),
+        ] {
+            let mut new = old.clone();
+            new["calibration"][key] = value;
+            assert!(!outdated(&new, &curves), "{key}");
+        }
     }
 }

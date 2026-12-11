@@ -513,9 +513,6 @@ async fn a_rigs_values_are_kept_beside_the_global_ones_and_put_in_force() {
     reset();
 }
 
-/// A save that fails changes nothing in force: the settings go into force
-/// only once the registry holds them, so a restart cannot take them back.
-#[cfg(unix)]
 #[tokio::test]
 async fn a_rigs_filters_are_kept_and_checked_and_removed() {
     let _turn = TURN.lock().await;
@@ -565,6 +562,9 @@ async fn a_rigs_filters_are_kept_and_checked_and_removed() {
     reset();
 }
 
+/// A save that fails changes nothing in force: the settings go into force
+/// only once the registry holds them, so a restart cannot take them back.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_change_the_registry_could_not_save_is_not_put_in_force() {
     use std::os::unix::fs::PermissionsExt;

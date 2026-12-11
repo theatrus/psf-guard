@@ -753,9 +753,9 @@ mod tests {
         assert!(left.is_empty(), "{left:?}");
     }
 
-    /// Every color file says what space it is in: a TIFF the working
-    /// space's ICC profile, a PNG and a JPEG the profile of the space
-    /// chosen for them, and a FITS and an XISF a `COLORSPC` card.
+    /// Every color file says what space it is in, the picture's Color
+    /// space: a TIFF, a PNG and a JPEG by its ICC profile, and a FITS and
+    /// an XISF by a `COLORSPC` card.
     #[test]
     fn every_color_file_says_what_space_it_is_in() {
         use crate::profile::profile;

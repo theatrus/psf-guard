@@ -1,7 +1,7 @@
 //! The ICC profiles of the spaces a picture is written in, built with
 //! Little CMS, so other programs read a file's colors as PSF Studio and PSF
-//! Guard mean them. Both write every color file with one: a TIFF, FITS or
-//! XISF in the working space, a PNG or JPEG in the space a person chose.
+//! Guard mean them. A TIFF, PNG or JPEG carries the profile of the
+//! picture's Color space, which it is written in.
 
 use lcms2::{CIExyY, CIExyYTRIPLE, Locale, Profile, Tag, TagSignature, ToneCurve, MLU};
 use seiza_compose::space::OutputSpace;
@@ -83,9 +83,7 @@ mod tests {
     use lcms2::{Intent, PixelFormat, Transform};
     use seiza_compose::space::WorkingSpace;
 
-    /// Every profile converts between spaces as Seiza does: Little CMS,
-    /// reading two profiles, and Seiza's own matrices agree on colors in
-    /// and out of each space.
+    /// A profile holds no time it was built at.
     #[test]
     fn a_space_s_profile_is_the_same_bytes_every_time() {
         for space in OutputSpace::ALL {
@@ -97,6 +95,9 @@ mod tests {
         }
     }
 
+    /// Every profile converts between spaces as Seiza does: Little CMS,
+    /// reading two profiles, and Seiza's own matrices agree on colors in
+    /// and out of each space.
     #[test]
     fn a_space_s_profile_converts_as_seiza_does() {
         let profiles: Vec<Profile> = OutputSpace::ALL

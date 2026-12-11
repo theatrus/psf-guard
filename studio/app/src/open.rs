@@ -364,36 +364,6 @@ pub(super) fn split_of_file(
     }
 }
 
-/// Whether a document asks for its colors to be calibrated: it has red,
-/// green and blue, or lines whose narrowband filters are chosen, and its
-/// Color calibration step is on. A step that is off, or whose settings turn
-/// it off, asks for nothing.
-pub(super) fn wants_calibration(picture: &crate::studio_model::Document) -> bool {
-    use crate::studio_model::{flow_operations, StageKind, StepKind};
-    use psf_studio_core::calibration::{narrowband_roles, StackColorCalibration};
-    let channels = picture.channels();
-    let has = |channel: &str| channels.iter().any(|own| own == channel);
-    let rgb = ["red", "green", "blue"].into_iter().all(has);
-    let step = picture
-        .stage(StageKind::Linear)
-        .steps
-        .iter()
-        .find(|step| step.kind.name() == flow_operations::COLOR_CALIBRATION);
-    let Some(step) = step else {
-        return rgb;
-    };
-    let StepKind::Operation { settings, .. } = &step.kind else {
-        return rgb && step.enabled;
-    };
-    let on = step.enabled && settings["enabled"].as_bool().unwrap_or(true);
-    let lines = || {
-        narrowband_roles(|role| has(role.input_name())).is_some()
-            && serde_json::from_value::<StackColorCalibration>(settings.clone())
-                .is_ok_and(|settings| settings.calibrates_lines())
-    };
-    on && (rgb || lines())
-}
-
 /// What a stack file holds for its channel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -759,6 +729,7 @@ mod tests {
     /// chosen; with none chosen, its colors are the palette's.
     #[test]
     fn lines_are_calibrated_through_the_filters_chosen_for_them() {
+        use psf_studio_core::calibration::wants_calibration;
         use psf_studio_core::filter_sets::FilterSets;
         use StackColorRole::{Blue, Green, Ha, Oiii, Red};
         let picture = |roles: &[StackColorRole]| {

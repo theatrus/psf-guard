@@ -30,7 +30,7 @@ use super::panes::{swatch, CONTROL, PANE, QUIET, SELECTED, TEXT, WARNING};
 use super::{Drag, Studio};
 use crate::studio_model::layer_color::{color_from_tone_in, tone_in};
 use crate::studio_model::{layer_name, outside_gamut, within_gamut, LayerSource};
-use gpui::{canvas, div, prelude::*, px, rgb, AnyElement, Context, Pixels, Point};
+use gpui::{canvas, div, prelude::*, px, rgb, AnyElement, Context, Pixels, Point, Window};
 pub(super) use psf_studio_core::color::space_name;
 use seiza_compose::space::{OutputSpace, WorkingSpace};
 use uuid::Uuid;
@@ -40,6 +40,8 @@ const WIDTH: f32 = 240.0;
 const HEIGHT: f32 = 120.0;
 /// The side of one cell of the field, in pixels.
 const CELL: f32 = 4.0;
+/// Room for the whole picker, in pixels down the window.
+const TALL: f32 = 290.0;
 
 /// The output space with `space`'s primaries.
 pub(super) fn output_space(space: WorkingSpace) -> OutputSpace {
@@ -237,7 +239,11 @@ impl Studio {
 
     /// The picker, at the point it was opened from, over a backdrop that
     /// closes it on a click.
-    pub(super) fn color_picker_popup(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn color_picker_popup(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let (id, at) = self.color_picker?;
         let layer = self.layer(id)?;
         let color = layer.color?;
@@ -346,11 +352,15 @@ impl Studio {
         // The picker opens to the left of the press, as the inspector is at
         // the window's right edge.
         let left = (f32::from(at.x) - WIDTH - 24.0).max(8.0);
+        // And higher than the press near the window's bottom edge, so its
+        // buttons stay inside the window.
+        let lowest = f32::from(window.viewport_size().height) - TALL;
+        let top = f32::from(at.y).min(lowest).max(8.0);
         let picker = div()
             .id("color-picker")
             .absolute()
             .left(px(left))
-            .top(at.y)
+            .top(px(top))
             .w(px(WIDTH + 16.0))
             .flex()
             .flex_col()

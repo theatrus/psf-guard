@@ -1491,6 +1491,69 @@ fn a_stores_name_follows_the_stacks_and_the_linear_steps() {
     assert_ne!(another_job, store);
 }
 
+/// The document's settings for color calibration, changed to `settings`.
+fn calibrated(mut document: Document, settings: serde_json::Value) -> Document {
+    let step = document
+        .stage(StageKind::Linear)
+        .steps
+        .iter()
+        .find(|step| step.kind.name() == crate::studio::flow_operations::COLOR_CALIBRATION)
+        .expect("a new picture has a Color calibration step")
+        .id;
+    assert!(document.set_step_settings(step, settings));
+    document
+}
+
+/// A store calibrated through curves before they converted its colors is
+/// prepared again, and the new store is current.
+#[test]
+fn a_store_in_the_cameras_colors_is_prepared_again() {
+    let server = Server::new(Tools::None);
+    let document = calibrated(
+        document(),
+        serde_json::json!({ "filters": "chroma", "sensor": "sony_imx571" }),
+    );
+    let id = server.save(&document);
+    server.rendered(&id, PREVIEW);
+    let store = server.stores(&id).remove(0);
+    let ready = || {
+        super::look(&server.state, &server.ctx, &id, &Wanted::Newest)
+            .unwrap()
+            .readiness
+            .store_key
+            .is_some()
+    };
+    assert!(ready());
+
+    // The record as it was written before the conversion.
+    let path = psf_studio_core::prepare::prepared_record_path(&store);
+    let mut record = psf_studio_core::prepare::read_prepared_record(&store).unwrap();
+    record["calibration"] = serde_json::json!({ "status": "done", "gains": [1.1, 1.0, 0.9] });
+    std::fs::write(&path, record.to_string()).unwrap();
+    assert!(!ready());
+
+    server.rendered(&id, PREVIEW);
+    assert!(ready());
+    assert_eq!(server.stores(&id), std::slice::from_ref(&store));
+    let again = psf_studio_core::prepare::read_prepared_record(&store).unwrap();
+    assert_ne!(again["calibration"]["status"], "done");
+}
+
+/// A picture of narrowband lines alone, calibrated through their filters,
+/// is not given the store prepared before the server solved its stack.
+#[test]
+fn only_lines_to_calibrate_are_prepared_apart() {
+    let asked =
+        |settings| super::picture::calibrates_lines_alone(&calibrated(document(), settings));
+    assert!(!asked(serde_json::json!({})));
+    assert!(asked(
+        serde_json::json!({ "narrowband_filters": "chroma_3nm" })
+    ));
+    assert!(!asked(
+        serde_json::json!({ "narrowband_filters": "chroma_3nm", "enabled": false })
+    ));
+}
+
 /// A rendered file is written beside its place and renamed, the file
 /// before its record: a file with no record is not served.
 #[test]

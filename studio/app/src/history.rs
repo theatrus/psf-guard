@@ -321,7 +321,9 @@ impl History {
                 .collect()
         };
         self.undo = edits(kept.undo);
-        if kept.current == self.current {
+        // A document an older build kept is read in this build's form, as
+        // the one that opened was.
+        if kept.current == self.current || as_read(&kept.current) == self.current {
             self.redo = edits(kept.redo);
         } else {
             self.redo = Vec::new();
@@ -373,6 +375,12 @@ impl History {
     pub(super) fn can_redo(&self) -> bool {
         !self.redo.is_empty()
     }
+}
+
+/// A document's text as this build reads it and writes it again, or the
+/// text as it is when it is not a document.
+fn as_read(text: &str) -> String {
+    Document::from_json(text).map_or_else(|_| text.to_string(), |document| document.to_json())
 }
 
 impl Studio {
@@ -536,6 +544,9 @@ impl Studio {
     fn restore(&mut self, text: &str) {
         if let Ok(document) = Document::from_json(text) {
             self.document = document;
+            // An edit from an older build is in that build's form. The
+            // document is in this build's, which is no edit of its own.
+            self.history.absorb(self.document.to_json());
             self.keep_selection();
             self.refresh_canvas();
         }
@@ -791,6 +802,45 @@ mod tests {
             history_file(std::path::Path::new("/pictures/m27.json")),
             std::path::Path::new("/pictures/m27.history.gz")
         );
+    }
+
+    /// A picture an older build saved, in its form, opens in this build's:
+    /// its history is of the same document, and Undo goes through it.
+    #[test]
+    fn an_older_build_s_history_is_of_the_document_it_kept() {
+        use psf_studio_core::color::StackColorRole::{Blue, Green, Red};
+        let start = Instant::now();
+        let mut picture =
+            psf_studio_core::prepare::new_document("M 42", &[Red, Green, Blue]).unwrap();
+        let mut older = |name: &str| {
+            picture.name = name.to_string();
+            let mut text: serde_json::Value = serde_json::from_str(&picture.to_json()).unwrap();
+            text["version"] = 1.into();
+            text.to_string()
+        };
+        let texts = ["a", "b", "c"].map(&mut older);
+        let mut history = History::default();
+        history.reset(texts[0].clone());
+        for (at, text) in texts[1..].iter().enumerate() {
+            history.note(
+                text.clone(),
+                start + MERGE * (at as u32 + 1) * 2,
+                Maker::Person,
+                |_, _| "Renamed".to_string(),
+            );
+        }
+        history.undo();
+        let mut opened = History::default();
+        opened.reset(as_read(&texts[1]));
+        assert!(opened.restore_file(&history.to_file()));
+        assert_eq!(opened.words(), (vec!["Renamed"], vec!["Renamed"]));
+        // As `Studio::restore` does: the older text becomes the document,
+        // which is no edit, so Undo has gone back and Redo is left.
+        let text = opened.undo().unwrap().to_string();
+        assert_eq!(text, texts[0]);
+        opened.absorb(as_read(&text));
+        assert!(!opened.note_plain(as_read(&text), start + MERGE * 9));
+        assert_eq!(opened.words(), (vec![], vec!["Renamed", "Renamed"]));
     }
 
     #[test]

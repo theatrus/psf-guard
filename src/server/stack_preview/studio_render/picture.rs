@@ -481,6 +481,17 @@ impl Plan {
     pub(crate) fn sources(&self) -> PathBuf {
         sources_of(&self.store)
     }
+
+    /// The first stack's identity, which the plate solve kept in
+    /// [`Self::sources`] is of.
+    pub(crate) fn first_identity(&self) -> String {
+        let first = &self.stacks.sources[0];
+        psf_studio_core::calibration::stack_identity(
+            &first.job_id,
+            first.group_index as u64,
+            &first.artifact_revision,
+        )
+    }
 }
 
 /// The folder every store of a document is prepared from ([`SOURCES`]),
@@ -565,6 +576,11 @@ pub(crate) fn plan(
     hasher.update(planned.as_bytes());
     hasher.update([0]);
     hasher.update(catalog.as_bytes());
+    if calibrates_lines_alone(&runs) {
+        // Such a picture was once prepared without a plate solve, which
+        // left its lines uncalibrated: that store goes by another name.
+        hasher.update(b"\0lines");
+    }
     let digest = hex(hasher.finalize());
     let store =
         document_cache(&ctx.cache_dir_path, &picture.id).join(format!("{}.pgtiles", &digest[..32]));
@@ -574,6 +590,16 @@ pub(crate) fn plan(
         unavailable,
         store,
     })
+}
+
+/// Whether color calibration of `document` is of narrowband lines alone:
+/// it has no red, green and blue.
+pub(super) fn calibrates_lines_alone(document: &Document) -> bool {
+    let channels = document.channels();
+    let rgb = ["red", "green", "blue"]
+        .iter()
+        .all(|name| channels.iter().any(|channel| channel == name));
+    !rgb && psf_studio_core::calibration::wants_calibration(document)
 }
 
 /// One tool step after the Linear stage, as the server finds it.
@@ -618,12 +644,20 @@ impl Readiness {
     }
 }
 
-/// The key of the store at `store`, when the store is written and the
-/// record beside it is that store's.
-pub(crate) fn prepared_store_key(store: &Path) -> Option<String> {
-    let record = psf_studio_core::prepare::read_prepared_record(store)?;
+/// The key of the plan's store, when the store is written and the record
+/// beside it is that store's. A store whose colors are still the camera's
+/// has none, so it is prepared again
+/// ([`psf_studio_core::calibration::prepared_in_camera_colors`]).
+fn prepared_store_key(plan: &Plan) -> Option<String> {
+    let record = psf_studio_core::prepare::read_prepared_record(&plan.store)?;
     let key = record.get("store_key")?.as_str()?.to_string();
-    Some(key)
+    let outdated = psf_studio_core::calibration::prepared_in_camera_colors(
+        &record,
+        &plan.runs,
+        &plan.sources(),
+        &plan.first_identity(),
+    );
+    (!outdated).then_some(key)
 }
 
 pub(crate) fn readiness<H: ToolHost + ?Sized>(
@@ -631,7 +665,7 @@ pub(crate) fn readiness<H: ToolHost + ?Sized>(
     plan: &Plan,
     host: &H,
 ) -> Readiness {
-    let store_key = prepared_store_key(&plan.store);
+    let store_key = prepared_store_key(plan);
     let steps: Vec<LateStep> = psf_studio_scene::late_tools::late_steps(document, &plan.store)
         .into_iter()
         .filter(|step| step.enabled)
