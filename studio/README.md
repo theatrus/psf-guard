@@ -2540,21 +2540,21 @@ The loupe also warns you about colors out of gamut:
 - **Out of screen by 8%**, in yellow: your screen shows the color less
   saturated. It appears only when the screen's color space is not the
   picture's.
-- **Out of gamut here** counts the pixels in the loupe that are outside the
+- **Out of gamut** counts the pixels in the loupe that are outside the
   **Color space**. Each has a green edge. A yellow edge marks a pixel only
   your screen cannot show.
 
 Click **Loupe numbers** beside it, or press Shift-L, to add:
 
-- The pixel's brightness, hue and saturation.
+- The pixel's hue and saturation.
 - The pixel's color in CIE coordinates: the 1931 **x** and **y** with the
   luminance **Y**, then **L\***, **a\*** and **b\***. A neutral gray is at
   x 0.3127, y 0.3290, with a\* and b\* at 0. White is at Y 1 and L\* 100.
-- **Average** and **Spread**: the average brightness of the 11 by 11 pixels
-  in the loupe, and how much they differ from it. Over plain sky, the spread
-  is the noise you see.
+- **Pixel**, **Average** and **Spread**: the pixel's brightness, the average
+  of the 11 by 11 pixels in the loupe, and how much they differ from it.
+  Over plain sky, the spread is the noise you see.
 - For each stack, its **Value** at the pixel, the pixel's **SNR** (signal
-  to noise), and the **Average** SNR of the 11 by 11 pixels. The average is
+  to noise), and **Avg. SNR**, the average of the 11 by 11 pixels. The average is
   the steadier number where the signal is faint.
 
 ### Check the sky's color

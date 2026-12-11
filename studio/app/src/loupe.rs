@@ -5,15 +5,13 @@
 //! The render thread reads the pixels from the scene of the pane the
 //! pointer is over, at full resolution, so the values are the picture's
 //! and not the screen's, at any zoom. It draws a wider square than the
-//! loupe shows, so a step that reads other pixels has them to read.
+//! loupe shows, so a step that reads other pixels has them to read. How the
+//! loupe is drawn is in `loupe_panel.rs`.
 
-use super::color_picker::space_name;
-use super::panes::{PANE, QUIET, TEXT};
-use super::signal_noise::{ratio_words, sample_words};
 use super::Studio;
 use crate::histogram::{clipping, Clipping};
-use gpui::{div, prelude::*, px, rgb, AnyElement, Pixels, Point};
-use psf_studio_scene::pixel_color::{cie, past_gamut};
+use gpui::{Pixels, Point};
+use psf_studio_scene::pixel_color::past_gamut;
 use psf_studio_scene::signal_map::StackSquare;
 use seiza_compose::space::OutputSpace;
 
@@ -25,26 +23,10 @@ pub(super) const LOUPE_PIXELS: u32 = 11;
 /// 128 pixels on each side. A heal that copies from further away than that
 /// reads as not healed.
 pub(super) const DRAWN_PIXELS: u32 = 257;
-/// The width and height each pixel is drawn at.
-const CELL: f32 = 12.0;
-/// How far from the pointer the loupe is drawn.
-const AWAY: f32 = 18.0;
-/// The width of the values beside the pixels.
-const VALUES: f32 = 112.0;
-/// Their width with the stacks' numbers among them.
-const WIDE_VALUES: f32 = 210.0;
-/// The height of one line of them.
-const LINE: f32 = 16.0;
 /// The color of a pixel clipped to white, as the Clipping view marks it.
 pub(super) const CLIPPED_WHITE: u32 = 0xff1414;
 /// The color of a pixel clipped to black, as the Clipping view marks it.
 pub(super) const CLIPPED_BLACK: u32 = 0x0d59ff;
-
-/// The color of a pixel the picture's Color space lacks, as the Gamut view
-/// marks it.
-const OUT_OF_OUTPUT: u32 = 0x26ff59;
-/// The color of a pixel the screen lacks, as the Gamut view marks it.
-const OUT_OF_SCREEN: u32 = 0xffd91a;
 
 /// What the loupe asks the render thread to read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -254,14 +236,14 @@ impl LoupePixels {
 
 /// A pixel's hue in degrees and its saturation from 0 to 1. `None` for one
 /// so near gray that its hue says nothing.
-fn hue_and_saturation(pixel: [f32; 3]) -> Option<(f32, f32)> {
+pub(super) fn hue_and_saturation(pixel: [f32; 3]) -> Option<(f32, f32)> {
     let (hue, saturation, _) = crate::studio_model::hue_of(pixel);
     (saturation > 0.005).then_some((hue, saturation))
 }
 
 /// A working-space pixel as an sRGB color for a swatch, with what is above
 /// SDR white drawn as white.
-fn swatch(pixel: [f32; 3]) -> u32 {
+pub(super) fn swatch(pixel: [f32; 3]) -> u32 {
     let shown = crate::canvas::WORKING_SPACE
         .map_to_display(pixel, seiza_compose::space::WorkingSpace::Srgb)
         .map(|value| (value.clamp(0.0, 1.0) * 255.0).round() as u32);
@@ -309,264 +291,6 @@ impl Studio {
             });
         self.loupe_at = request.is_some().then_some(position);
         self.ask_loupe(request);
-    }
-
-    /// The picture's and the stacks' numbers for the loupe, with how many
-    /// lines they take.
-    fn loupe_numbers_block(&self, pixels: &LoupePixels) -> (gpui::Div, usize) {
-        let line = |words: String| div().h(px(LINE)).child(words);
-        let quiet = |words: &'static str| div().h(px(LINE)).text_color(rgb(QUIET)).child(words);
-        let mut block = div().flex().flex_col();
-        let mut lines = 0;
-        if let Some(pixel) = pixels.pointed() {
-            let light = crate::canvas::WORKING_SPACE.luma(pixel);
-            block = block.child(line(format!("Brightness {light:.4}")));
-            block = block.child(line(match hue_and_saturation(pixel) {
-                Some((hue, saturation)) => {
-                    format!("Hue {hue:.0}°  Saturation {:.0}%", saturation * 100.0)
-                }
-                None => "Gray".to_string(),
-            }));
-            lines += 2;
-            if let Some(cie) = cie(pixel) {
-                let ([x, y], [l, a, b]) = (cie.xy, cie.lab);
-                block = block
-                    .child(line(format!(
-                        "CIE x {x:.4}  y {y:.4}  Y {:.4}",
-                        cie.luminance
-                    )))
-                    .child(line(format!("L* {l:.1}  a* {a:.1}  b* {b:.1}")));
-                lines += 2;
-            }
-        }
-        if let Some((mean, spread)) = pixels.spread() {
-            block = block.child(line(format!("Average {mean:.4}  Spread {spread:.4}")));
-            lines += 1;
-        }
-        if pixels.stacks.is_empty() {
-            let words = match self.stack_noise() {
-                None if self.measuring_noise() => "Measuring the stacks…",
-                Some(stacks) if !stacks.is_empty() => "",
-                _ => "No stack to measure",
-            };
-            if !words.is_empty() {
-                block = block.child(quiet(words));
-                lines += 1;
-            }
-            return (block, lines);
-        }
-        // Apart from the picture's own numbers above it.
-        block = block.child(div().h(px(LINE / 2.0)));
-        // A table: the stack, its sample, and the signal to noise of the
-        // pixel and of the mean of the square.
-        let row = |cells: [String; 4], color: u32| {
-            let [name, sample, pixel, around] = cells;
-            let number = |words: String| div().flex().justify_end().child(words);
-            div()
-                .h(px(LINE))
-                .flex()
-                .text_color(rgb(color))
-                .child(div().flex_1().min_w_0().truncate().child(name))
-                .child(number(sample).w(px(58.0)))
-                .child(number(pixel).w(px(44.0)))
-                .child(number(around).w(px(50.0)))
-        };
-        block = block.child(row(
-            ["Stack", "Value", "SNR", "Average"].map(String::from),
-            QUIET,
-        ));
-        for square in &pixels.stacks {
-            let [sample, mean] = pixels.stack_samples(square);
-            let words = |value: Option<f32>, words: fn(f32) -> String| {
-                value.map_or_else(|| "none".to_string(), words)
-            };
-            let ratio =
-                |sample: Option<f32>| sample.map(|sample| square.stack.measured.ratio(sample));
-            block = block.child(row(
-                [
-                    self.document.input_label(&square.stack.input),
-                    words(sample, sample_words),
-                    words(ratio(sample), ratio_words),
-                    words(ratio(mean), ratio_words),
-                ],
-                TEXT,
-            ));
-        }
-        // The gap and the headings take less than two lines.
-        (block, lines + 2 + pixels.stacks.len())
-    }
-
-    /// What the loupe says of colors that `output`, the picture's Color
-    /// space, or `screen` lacks: the pixel's, and how many of the square's
-    /// an export changes. Each with its color.
-    fn gamut_warnings(
-        &self,
-        pixels: &LoupePixels,
-        output: OutputSpace,
-        screen: OutputSpace,
-    ) -> Vec<(String, u32)> {
-        let mut warnings = Vec::new();
-        let past = |space| {
-            let past = pixels.past(pixels.pointed()?, space)?;
-            Some((past * 100.0).ceil())
-        };
-        if let Some(past) = past(output) {
-            warnings.push((
-                format!("Out of {} by {past:.0}%", space_name(output)),
-                OUT_OF_OUTPUT,
-            ));
-        }
-        // A screen in the picture's Color space lacks the same colors.
-        if let Some(past) = past(screen).filter(|_| screen != output) {
-            warnings.push((format!("Out of screen by {past:.0}%"), OUT_OF_SCREEN));
-        }
-        match pixels.out_of_gamut(output) {
-            0 => {}
-            count => warnings.push((format!("Out of gamut here: {count}"), QUIET)),
-        }
-        warnings
-    }
-
-    /// The loupe, beside the pointer: the pixels last read, each a square
-    /// with a red edge when it is clipped to white and a blue one when it
-    /// is clipped to black, and the values of the pixel under the pointer.
-    pub(super) fn loupe_panel(&self) -> Option<AnyElement> {
-        if !self.loupe_on {
-            return None;
-        }
-        let asked = self.canvas.read(|shared| shared.canvas.loupe)?;
-        let pixels = self
-            .canvas
-            .read(|shared| shared.loupe.clone())
-            .filter(|pixels| pixels.request.pane == asked.pane)?;
-        let bounds = self.canvas_bounds.get();
-        let side = CELL * pixels.size as f32;
-        let numbers = self
-            .loupe_numbers
-            .then(|| self.loupe_numbers_block(&pixels));
-        let values_width = if numbers.is_some() {
-            WIDE_VALUES
-        } else {
-            VALUES
-        };
-        let (output, screen) = (self.document.output_space(), self.screen_space());
-        let warnings = self.gamut_warnings(&pixels, output, screen);
-        // Seven lines without the numbers or the warnings.
-        let values_height = numbers
-            .as_ref()
-            .map_or(108.0, |(_, lines)| 108.0 + (*lines as f32 + 2.0) * LINE)
-            + warnings.len() as f32 * LINE;
-        let (width, height) = (side + values_width + 20.0, side.max(values_height) + 10.0);
-        // Below and right of the pointer, or on its other side where the
-        // canvas ends. A loupe set by the control socket has no pointer and
-        // is drawn in the canvas's bottom left corner.
-        let (left, top) = match self.loupe_at {
-            Some(at) => {
-                let x = f32::from(at.x - bounds.origin.x);
-                let y = f32::from(at.y - bounds.origin.y);
-                let fits = |from: f32, length: f32, room: f32| {
-                    if from + AWAY + length <= room {
-                        from + AWAY
-                    } else {
-                        (from - AWAY - length).max(0.0)
-                    }
-                };
-                (
-                    fits(x, width, f32::from(bounds.size.width)),
-                    fits(y, height, f32::from(bounds.size.height)),
-                )
-            }
-            None => (6.0, (f32::from(bounds.size.height) - height - 6.0).max(0.0)),
-        };
-        let [x, y] = pixels.request.pixel;
-        let rows = (0..pixels.size).map(|row| {
-            div().flex().children((0..pixels.size).map(|column| {
-                let (cell_x, cell_y) = (pixels.origin[0] + column, pixels.origin[1] + row);
-                let value = pixels.at(cell_x, cell_y);
-                let pointed = (cell_x, cell_y) == (x, y);
-                let edge = match value.and_then(|value| clipping(value, pixels.peak)) {
-                    Some(Clipping::White) => Some(CLIPPED_WHITE),
-                    Some(Clipping::Black) => Some(CLIPPED_BLACK),
-                    None if pointed => Some(TEXT),
-                    None => value.and_then(|value| {
-                        if pixels.past(value, output).is_some() {
-                            Some(OUT_OF_OUTPUT)
-                        } else {
-                            pixels.past(value, screen).map(|_| OUT_OF_SCREEN)
-                        }
-                    }),
-                };
-                div()
-                    .w(px(CELL))
-                    .h(px(CELL))
-                    .bg(rgb(value.map_or(PANE, swatch)))
-                    .when_some(edge, |cell, edge| {
-                        cell.border_color(rgb(edge))
-                            .when(pointed, |cell| cell.border_2())
-                            .when(!pointed, |cell| cell.border_1())
-                    })
-            }))
-        });
-        let pointed = pixels.pointed();
-        let values = pointed.into_iter().flat_map(|value| {
-            ["R", "G", "B"].into_iter().zip(value).map(|(name, value)| {
-                let color = if value >= pixels.peak * (1.0 - crate::histogram::CLIPPED) {
-                    CLIPPED_WHITE
-                } else if value <= crate::histogram::CLIPPED {
-                    CLIPPED_BLACK
-                } else {
-                    TEXT
-                };
-                div()
-                    .text_color(rgb(color))
-                    .child(format!("{name} {value:.4}"))
-            })
-        });
-        let verdict = match pointed.and_then(|value| clipping(value, pixels.peak)) {
-            Some(Clipping::White) => Some(("Clipped to white", CLIPPED_WHITE)),
-            Some(Clipping::Black) => Some(("Clipped to black", CLIPPED_BLACK)),
-            None => pointed
-                .filter(|value| value.iter().any(|channel| *channel > 1.0))
-                .map(|_| ("Above SDR white", QUIET)),
-        };
-        let (white, black) = pixels.clipped();
-        Some(
-            div()
-                .absolute()
-                .left(px(left))
-                .top(px(top))
-                .w(px(width))
-                .flex()
-                .gap_2()
-                .p(px(4.0))
-                .rounded_sm()
-                .border_1()
-                .border_color(rgb(QUIET))
-                .bg(gpui::rgba(0x16181cf0))
-                .text_xs()
-                .child(div().flex_none().flex().flex_col().children(rows))
-                .child(
-                    div()
-                        .w(px(values_width))
-                        .flex()
-                        .flex_col()
-                        .child(format!("x {x}  y {y}"))
-                        .children(values)
-                        .children(
-                            verdict.map(|(words, color)| div().text_color(rgb(color)).child(words)),
-                        )
-                        .children(
-                            warnings
-                                .into_iter()
-                                .map(|(words, color)| div().text_color(rgb(color)).child(words)),
-                        )
-                        .child(Self::note(format!(
-                            "Clipped here: {white} white, {black} black"
-                        )))
-                        .children(numbers.map(|(block, _)| block.mt(px(4.0)))),
-                )
-                .into_any_element(),
-        )
     }
 }
 

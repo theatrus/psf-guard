@@ -3953,6 +3953,8 @@ mod late_tools;
 mod local_tools;
 #[path = "loupe.rs"]
 mod loupe;
+#[path = "loupe_panel.rs"]
+mod loupe_panel;
 #[path = "mask_view.rs"]
 mod mask_view;
 #[path = "math_editor.rs"]
