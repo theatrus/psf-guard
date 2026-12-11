@@ -602,19 +602,9 @@ impl Studio {
             .into_any_element(),
             Self::field(
                 "Keep star color",
-                Self::act(
-                    if keeps_color { "On" } else { "Off" },
-                    "star-keep-color",
-                    keeps_color,
-                    cx,
-                    move |this| {
-                        this.set_star_setting(
-                            id,
-                            crate::studio_model::STAR_KEEP_COLOR,
-                            !keeps_color,
-                        );
-                    },
-                ),
+                Self::on_off("star-keep-color", keeps_color, cx, move |this, on| {
+                    this.set_star_setting(id, crate::studio_model::STAR_KEEP_COLOR, on);
+                }),
             )
             .into_any_element(),
         ];

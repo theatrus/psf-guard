@@ -10,10 +10,12 @@
 //! its settings folder, and opens it again when it starts with nothing else
 //! to open.
 
-use super::panes::{BACKGROUND, CONTROL, PANE, QUIET, SELECTED, WARNING};
+use super::page::Page;
+use super::panes::{CONTROL, QUIET, SELECTED, WARNING};
+use super::widgets::Panel;
 use super::{Options, Studio};
 use crate::studio_model::{Document, Row};
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, SharedString};
+use gpui::{div, prelude::*, rgb, AnyElement, Context, SharedString};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
@@ -463,172 +465,79 @@ impl Studio {
             })
             .collect();
         let has_picture = self.has_picture();
-        let button = |label: &'static str, id: &'static str| {
-            Self::action(
-                div()
-                    .id(id)
-                    .px_3()
-                    .py_2()
-                    .rounded_sm()
-                    .bg(rgb(CONTROL))
-                    .cursor_pointer()
-                    .child(label),
-            )
-        };
-        let block = || {
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .p_4()
-                .rounded_md()
-                .bg(rgb(PANE))
-        };
+        let button = |label: &'static str, id: &'static str| Self::button(label, id, false);
         let missing = &self.start.missing_catalogs;
-        div()
-            .id("start")
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .overflow_y_scroll()
-            .bg(rgb(BACKGROUND))
-            // The page covers the picture: the mouse goes no further.
-            .occlude()
-            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .flex()
-            .justify_center()
-            // The column keeps its own height, so a page taller than the
-            // window scrolls; stretched to the window, it would not.
-            .items_start()
-            .child(
-                div()
-                    .w(px(720.0))
-                    .max_w_full()
-                    .flex_none()
-                    .py_6()
-                    .px_4()
-                    .flex()
-                    .flex_col()
-                    .gap_4()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .text_xl()
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .child("Open a picture"),
-                            )
-                            .when(has_picture, |row| {
-                                row.child(Self::act(
-                                    "Back to the picture",
-                                    "start-back",
-                                    false,
-                                    cx,
-                                    |this| this.show_start(false),
-                                ))
-                            }),
-                    )
-                    .children((!missing.is_empty()).then(|| {
-                        block()
-                            .border_1()
-                            .border_color(rgb(WARNING))
-                            .child(
-                                div()
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .child(SharedString::from(format!(
-                                        "Not installed: {}",
-                                        missing.join(", ")
-                                    ))),
-                            )
-                            .child(Self::note(
-                                "Without them, a new picture is not plate solved and its colors are not calibrated.",
-                            ))
-                            .child(div().flex().child(
-                                button("Install in Settings…", "start-install").on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        this.show_settings(true);
-                                        cx.notify();
-                                    }),
-                                ),
-                            ))
-                    }))
-                    .child(
-                        block()
-                            .child(Self::heading("Recent pictures"))
-                            .when(rows.is_empty(), |block| {
-                                block.child(Self::note(
-                                    "No pictures yet.",
-                                ))
-                            })
-                            .children(rows),
-                    )
-                    .child(
-                        block()
-                            .child(Self::heading("New picture from stack files"))
-                            .children(self.stack_files_block(cx)),
-                    )
-                    .child(
-                        block()
-                            .child(Self::heading("New picture from light frames"))
-                            .children(self.stacking_block(cx)),
-                    )
-                    .child(
-                        block()
-                            .child(Self::heading("Open a workspace file"))
-                            .child(
-                                div().flex().child(
-                                    button("Import workspace…", "start-workspace").on_click(
-                                        cx.listener(|this, _, _, cx| {
-                                            this.pick_import_workspace(cx);
-                                            cx.notify();
-                                        }),
-                                    ),
-                                ),
-                            )
-                            .child(Self::note(
-                                "Opens a whole picture from a .psfstudio file: edits, history and stacks.",
-                            )),
-                    )
-                    .child(
-                        block()
-                            .child(Self::heading("Open from a PSF Guard server"))
-                            .child(
-                                div().flex().child(
-                                    button("Choose a server and target…", "start-server")
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            if !this.servers.open {
-                                                this.toggle_server_panel(window, cx);
-                                            }
-                                            cx.notify();
-                                        })),
-                                ),
-                            )
-                            .child(Self::note(
-                                "Opens a target's stacks, or a picture saved on the server.",
-                            )),
-                    )
-                    .child(
-                        block()
-                            .child(Self::heading("Catalogs and models"))
-                            .child(
-                                div().flex().child(
-                                    button("Settings…", "start-settings").on_click(cx.listener(
-                                        |this, _, _, cx| {
-                                            this.show_settings(true);
-                                            cx.notify();
-                                        },
-                                    )),
-                                ),
-                            )
-                            .child(Self::note(
-                                "Install the star catalogs and the Seiza models that color calibration, plate solving, noise reduction and sharpening need.",
-                            )),
-                    ),
-            )
+        let mut page = Page::new("start", "Open a picture").width(720.0);
+        if has_picture {
+            page = page.end(Self::action(Self::act(
+                "Back to the picture",
+                "start-back",
+                false,
+                cx,
+                |this| this.show_start(false),
+            )));
+        }
+        if !missing.is_empty() {
+            page = page.with(
+                Panel::of_cards()
+                    .named(format!("Not installed: {}", missing.join(", ")))
+                    .edge(WARNING)
+                    .child(Self::note(
+                        "Without them, a new picture is not plate solved and its colors are not calibrated.",
+                    ))
+                    .child(Self::action_line().child(
+                        button("Install in Settings…", "start-install").on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.show_settings(true);
+                                cx.notify();
+                            },
+                        )),
+                    )),
+            );
+        }
+        page.card("Recent pictures")
+            .children(rows.is_empty().then(|| Self::note("No pictures yet.")))
+            .children(rows)
+            .card("New picture from stack files")
+            .children(self.stack_files_block(cx))
+            .card("New picture from light frames")
+            .children(self.stacking_block(cx))
+            .card("Open a workspace file")
+            .child(Self::note(
+                "Opens a whole picture from a .psfstudio file: edits, history and stacks.",
+            ))
+            .child(Self::action_line().child(
+                button("Import workspace…", "start-workspace").on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.pick_import_workspace(cx);
+                        cx.notify();
+                    },
+                )),
+            ))
+            .card("Open from a PSF Guard server")
+            .child(Self::note(
+                "Opens a target's stacks, or a picture saved on the server.",
+            ))
+            .child(Self::action_line().child(
+                button("Choose a server and target…", "start-server").on_click(cx.listener(
+                    |this, _, window, cx| {
+                        if !this.servers.open {
+                            this.toggle_server_panel(window, cx);
+                        }
+                        cx.notify();
+                    },
+                )),
+            ))
+            .card("Catalogs and models")
+            .child(Self::note(
+                "Install the star catalogs and the Seiza models that color calibration, plate solving, noise reduction and sharpening need.",
+            ))
+            .child(Self::action_line().child(
+                button("Settings…", "start-settings").on_click(cx.listener(|this, _, _, cx| {
+                    this.show_settings(true);
+                    cx.notify();
+                })),
+            ))
             .into_any_element()
     }
 }

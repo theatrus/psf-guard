@@ -6,13 +6,14 @@
 //! The choices, their labels, help, defaults and sections are PSF Guard's
 //! ([`StackingChoices::choice_list`]): its Stacking settings page draws the
 //! method's from the same list, so the two apps offer and explain the same
-//! choices. A section, such as Method details, is collapsed under a
+//! choices. A section, such as Method details, is collapsed above a
 //! summary of its choices until a person opens it, or while its choices
 //! are custom ([`OpenSections`]).
 
-use super::panes::QUIET;
+use super::page::SettingRow;
+use super::widgets::{column, ButtonRow};
 use super::{servers, Studio};
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, SharedString};
+use gpui::{prelude::*, AnyElement, Context, SharedString};
 use psf_stacking::choices::{
     self, ChoiceGroup, ChoiceList, ChoiceSection, Control, Preset, Setting,
 };
@@ -39,47 +40,6 @@ impl ChoicesFor {
             ChoicesFor::OpenPicture => "setup",
         }
     }
-}
-
-/// A row of the choices: its label, then its buttons.
-pub(super) fn row(label: impl Into<SharedString>, controls: gpui::Div) -> gpui::Div {
-    div()
-        .flex()
-        .items_center()
-        .gap_2()
-        .pt_1()
-        .child(label_cell().child(label.into()))
-        .child(controls.flex().flex_wrap().gap_1().text_xs())
-}
-
-/// The cell a row's label is in, as wide in every row so the buttons line
-/// up.
-fn label_cell() -> gpui::Div {
-    div()
-        .w(px(150.0))
-        .flex_none()
-        .text_xs()
-        .text_color(rgb(QUIET))
-}
-
-/// A row whose label shows `help` when the pointer rests on it.
-fn row_with_help(
-    label: &str,
-    id: SharedString,
-    help: Option<&str>,
-    controls: gpui::Div,
-) -> gpui::Div {
-    let mut cell = label_cell().id(id).child(label.to_string());
-    if let Some(help) = help {
-        cell = cell.tooltip(super::top_bar::tip(label.to_string(), help.to_string()));
-    }
-    div()
-        .flex()
-        .items_center()
-        .gap_2()
-        .pt_1()
-        .child(cell)
-        .child(controls.flex().flex_wrap().gap_1().text_xs())
 }
 
 /// `choices` with a preset of the method chosen.
@@ -177,7 +137,7 @@ impl Studio {
         place: ChoicesFor,
         items: Vec<(String, bool, StackingChoices)>,
         cx: &mut Context<Self>,
-    ) -> gpui::Div {
+    ) -> ButtonRow {
         let buttons: Vec<_> = items
             .into_iter()
             .enumerate()
@@ -188,14 +148,14 @@ impl Studio {
                 })
             })
             .collect();
-        div().children(buttons)
+        Self::choice_flow().children(buttons)
     }
 
     /// The rows that set how a picture is stacked: the method's presets,
     /// each of the method's choices, then frame selection. A group that
     /// does not apply to the current choices, such as the drop size without
-    /// a drizzle, is left out. A closed section shows a Show button and a
-    /// summary of its choices in place of its groups.
+    /// a drizzle, is left out. A closed section shows a summary of its
+    /// choices in place of its groups.
     pub(super) fn stack_choice_rows(
         &self,
         choices: StackingChoices,
@@ -219,17 +179,14 @@ impl Studio {
             })
             .collect();
         rows.push(
-            row(
+            SettingRow::new(
                 "Method",
                 Self::choice_buttons("preset", place, preset_buttons, cx),
             )
-            .into_any_element(),
-        );
-        rows.push(
-            Self::note(SharedString::from(match chosen {
+            .note(match chosen {
                 Some(preset) => preset.help.clone(),
                 None => "Custom: the choices differ from every preset.".to_string(),
-            }))
+            })
             .into_any_element(),
         );
 
@@ -245,56 +202,56 @@ impl Studio {
                 let open = self.stack_sections.is_open(&list, section, &current);
                 if !headed.contains(&section.key) {
                     headed.push(section.key.clone());
-                    rows.extend(Self::section_rows(
-                        &list, section, open, &current, place, cx,
-                    ));
+                    rows.push(Self::section_row(&list, section, open, &current, place, cx));
                 }
                 if !open {
                     continue;
                 }
             }
             if shown(group) {
-                rows.extend(Self::group_rows(group, choices, &current, place, cx));
+                rows.push(Self::group_row(group, choices, &current, place, cx));
             }
         }
         rows
     }
 
-    /// A section's row: its legend and a button that opens or closes it,
-    /// then, while it is closed, a summary of its choices.
-    fn section_rows(
+    /// A section's line, which opens or closes it, and while it is closed
+    /// a summary of its choices.
+    fn section_row(
         list: &ChoiceList,
         section: &ChoiceSection,
         open: bool,
         current: &serde_json::Value,
         place: ChoicesFor,
         cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
+    ) -> AnyElement {
         let key = section.key.clone();
         let id = SharedString::from(format!("stack-{}-section-{key}", place.id()));
-        let label = if open { "Hide" } else { "Show" };
-        let toggle = Self::act(label, id, false, cx, move |this| {
-            this.stack_sections.set(&key, !open)
-        });
-        let mut rows = vec![row(section.legend.clone(), div().child(toggle)).into_any_element()];
-        if !open {
-            let summary = list.summary(&section.key, current, false);
-            if !summary.is_empty() {
-                rows.push(Self::note(SharedString::from(summary)).into_any_element());
-            }
-        }
-        rows
+        let summary = (!open)
+            .then(|| list.summary(&section.key, current, false))
+            .filter(|summary| !summary.is_empty());
+        column()
+            .pt_1()
+            .child(Self::fold(
+                id,
+                section.legend.clone(),
+                open,
+                cx,
+                move |this| this.stack_sections.set(&key, !open),
+            ))
+            .children(summary.map(Self::note))
+            .into_any_element()
     }
 
     /// One group's row of buttons, and a note with the chosen option's
     /// help. The group's help shows when the pointer rests on its label.
-    fn group_rows(
+    fn group_row(
         group: &ChoiceGroup,
         choices: StackingChoices,
         current: &serde_json::Value,
         place: ChoicesFor,
         cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
+    ) -> AnyElement {
         let (items, note) = match &group.control {
             Control::Options { options } => {
                 let items = options
@@ -332,17 +289,13 @@ impl Studio {
             }
         };
         let label_id = SharedString::from(format!("stack-{}-{}-label", place.id(), group.key));
-        let mut rows = vec![row_with_help(
-            &group.legend,
-            label_id,
-            group.help.as_deref(),
+        SettingRow::new(
+            group.legend.clone(),
             Self::choice_buttons(&group.key, place, items, cx),
         )
-        .into_any_element()];
-        if let Some(note) = note {
-            rows.push(Self::note(SharedString::from(note)).into_any_element());
-        }
-        rows
+        .help(label_id, group.help.clone())
+        .note(note.unwrap_or_default())
+        .into_any_element()
     }
 }
 

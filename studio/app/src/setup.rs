@@ -9,7 +9,9 @@
 //! same layers the tree lists, so the tree stays in view and agrees with it.
 //! Choosing any other row of the tree shows the canvas again.
 
+use super::page::{ListRow, Page};
 use super::panes::{swatch, CONTROL, PANE, QUIET, SELECTED, TEXT};
+use super::widgets::Panel;
 use super::Studio;
 use crate::studio_model::{color_word, LayerRecord, LayerSource, PartKind, Row};
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, SharedString};
@@ -36,6 +38,18 @@ fn stack_facts_due(selected: &Row, read: Option<&ReadStackFacts>, store: Option<
 
 fn id(text: String) -> SharedString {
     SharedString::from(text)
+}
+
+/// Where a recipe's card stands.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CardState {
+    Offered,
+    /// Clicked, and waiting for the person to confirm.
+    Asked,
+    /// The recipe the picture is made with.
+    InUse,
+    /// A partial recipe the picture has already.
+    Added,
 }
 
 impl Studio {
@@ -106,7 +120,7 @@ impl Studio {
 
     /// The one-shot-color stacks of the picture, each with its mode and the
     /// other modes to open it in.
-    fn osc_block(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn osc_block(&self, cx: &mut Context<Self>) -> Option<Panel> {
         if self.osc_sources.is_empty() {
             return None;
         }
@@ -149,29 +163,20 @@ impl Studio {
                             .into_any_element()
                     })
                     .collect();
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .py_2()
-                    .border_b_1()
-                    .border_color(rgb(CONTROL))
-                    .child(div().child(name))
-                    .child(Self::note(filter))
+                ListRow::new(name)
+                    .note(filter)
                     .child(div().flex().flex_wrap().gap_2().children(modes))
                     .into_any_element()
             })
             .collect();
         Some(
-            div()
-                .flex()
-                .flex_col()
-                .child(Self::heading("One-shot-color stacks: what each is split into"))
+            Panel::of_cards()
+                .named("One-shot-color stacks")
+                .child(Self::note("What each stack is split into."))
                 .children(rows)
                 .child(Self::note(
                     "Choosing another mode opens the same stack files as another picture, with that mode's inputs. This picture stays as it is.",
-                ))
-                .into_any_element(),
+                )),
         )
     }
 
@@ -270,52 +275,14 @@ impl Studio {
             .map(|(index, recipe)| {
                 let chosen = recipe_now.as_deref() == Some(recipe.name);
                 let asked = self.recipe_asked == Some(recipe.name);
-                // The whole card is the control: it is outlined, it
-                // lights up under the pointer, and its last line is what a
-                // click does.
-                div()
-                    .id(("setup-recipe", index))
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .w(px(230.0))
-                    .p_2()
-                    .rounded_md()
-                    .border_2()
-                    .border_color(rgb(if chosen || asked { SELECTED } else { QUIET }))
-                    .bg(rgb(if chosen { SELECTED } else { CONTROL }))
-                    .cursor_pointer()
-                    .hover(|card| card.border_color(rgb(TEXT)))
-                    .child(
-                        div()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(recipe.name),
-                    )
-                    // The help fills the card, so the last line of every
-                    // card in a row sits at the same height.
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_xs()
-                            .text_color(rgb(if chosen { TEXT } else { QUIET }))
-                            .child(recipe.help),
-                    )
-                    .child(
-                        div()
-                            .mt_1()
-                            .px_2()
-                            .py_1()
-                            .rounded_sm()
-                            .text_xs()
-                            .bg(rgb(if chosen { SELECTED } else { PANE }))
-                            .child(if asked {
-                                "Chosen. Confirm below."
-                            } else if chosen {
-                                "In use"
-                            } else {
-                                "Choose"
-                            }),
-                    )
+                let state = if asked {
+                    CardState::Asked
+                } else if chosen {
+                    CardState::InUse
+                } else {
+                    CardState::Offered
+                };
+                Self::recipe_card(("setup-recipe", index), recipe.name, recipe.help, state)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.open_menu = None;
                         this.partial_asked = None;
@@ -340,50 +307,14 @@ impl Studio {
                     .partial_asked
                     .as_ref()
                     .is_some_and(|asked| asked.name == recipe.name);
-                div()
-                    .id(("setup-partial", index))
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .w(px(230.0))
-                    .p_2()
-                    .rounded_md()
-                    .border_2()
-                    .border_color(rgb(if asked { SELECTED } else { QUIET }))
-                    .bg(rgb(CONTROL))
-                    .when(!has, |card| {
-                        card.cursor_pointer()
-                            .hover(|card| card.border_color(rgb(TEXT)))
-                    })
-                    .child(
-                        div()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(recipe.name),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_xs()
-                            .text_color(rgb(QUIET))
-                            .child(recipe.help),
-                    )
-                    .child(
-                        div()
-                            .mt_1()
-                            .px_2()
-                            .py_1()
-                            .rounded_sm()
-                            .text_xs()
-                            .bg(rgb(PANE))
-                            .when(has, |line| line.text_color(rgb(QUIET)))
-                            .child(if asked {
-                                "Chosen. Confirm below."
-                            } else if has {
-                                "In the picture"
-                            } else {
-                                "Choose"
-                            }),
-                    )
+                let state = if asked {
+                    CardState::Asked
+                } else if has {
+                    CardState::Added
+                } else {
+                    CardState::Offered
+                };
+                Self::recipe_card(("setup-partial", index), recipe.name, recipe.help, state)
                     .when(!has, |card| {
                         card.on_click(cx.listener(move |this, _, _, cx| {
                             this.open_menu = None;
@@ -425,11 +356,12 @@ impl Studio {
             })
             .collect();
 
-        let cards: Vec<AnyElement> = self
-            .top_parts()
-            .into_iter()
+        let parts = self.top_parts();
+        let last = parts.len().saturating_sub(1);
+        let cards: Vec<AnyElement> = parts
+            .iter()
             .enumerate()
-            .map(|(index, part)| self.part_card(index, &part, cx))
+            .map(|(index, part)| self.part_card(index, part, (index > 0, index < last), cx))
             .collect();
         let kinds = PartKind::ALL
             .into_iter()
@@ -448,39 +380,14 @@ impl Studio {
             })
             .collect();
 
-        div()
-            .id("setup")
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .overflow_y_scroll()
-            .bg(rgb(PANE))
-            .p_4()
-            .flex()
-            .flex_col()
-            .gap_3()
-            // Setup covers the canvas: the mouse goes no further.
-            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text_lg()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child("Picture setup"),
-                    )
-                    .child(Self::act("Show the canvas", "setup-close", false, cx, |this| {
-                        this.setup_open = false;
-                    })),
-            )
+        Page::new("setup", "Picture setup")
+            .end(Self::action(Self::act("Show the canvas", "setup-close", false, cx, |this| {
+                this.setup_open = false;
+            })))
             .child(Self::note(
                 "What the picture is made of. Each line is read from the layers in the tree, and each control changes them, so the tree and Picture setup always agree.",
             ))
-            .child(Self::heading("Recipe"))
+            .card("Recipe")
             .child(div().flex().flex_wrap().gap_2().children(recipes))
             .children(self.recipe_confirmation(0, cx))
             .child(Self::note(match recipe_now {
@@ -489,37 +396,105 @@ impl Studio {
                 ),
                 None => "Click a recipe to choose it. PSF Studio shows what the recipe replaces and asks before it changes the picture.".to_string(),
             }))
-            .when(!partial.is_empty(), |setup| {
-                setup
-                    .child(Self::heading(super::parts::PARTIAL_RECIPES_HEADING))
+            .with_all((!partial.is_empty()).then(|| {
+                Panel::of_cards()
+                    .named(super::parts::PARTIAL_RECIPES_HEADING)
                     .child(div().flex().flex_wrap().gap_2().children(partial))
                     .children(self.partial_recipe_confirmation(0, cx))
                     .child(Self::note(
                         "Each of these adds one thing to the picture, or changes some of its steps. The rest of the picture stays as it is. Click one to read what it changes; PSF Studio asks before it changes the picture.",
                     ))
-            })
-            .children(self.setup_stacking_block(cx))
-            .children(self.setup_server_stacks_block(cx))
-            .children(self.setup_files_block(cx))
-            .children(self.osc_block(cx))
-            .child(Self::heading("Inputs: their tools, and where each goes"))
-            .child(div().flex().flex_col().children(input_rows))
-            .child(Self::heading("Parts, top first"))
+            }))
+            .with_all(self.setup_stacking_block(cx))
+            .with_all(self.setup_server_stacks_block(cx))
+            .with_all(self.setup_files_block(cx))
+            .with_all(self.osc_block(cx))
+            .card("Inputs")
+            .child(Self::note("The tools of each input, and where it goes."))
+            .children(input_rows)
+            .card("Parts, top first")
             .child(div().flex().flex_wrap().gap_3().children(cards))
             .child(div().w(px(240.0)).child(self.menu("setup-add-part", "Add part", kinds, cx)))
             .into_any_element()
     }
 
+    /// A recipe Setup offers. The whole card is the control: it is
+    /// outlined, it lights up under the pointer, and its last line is what
+    /// a click does. One the picture has already cannot be clicked.
+    fn recipe_card(
+        id: (&'static str, usize),
+        name: &'static str,
+        help: &'static str,
+        state: CardState,
+    ) -> gpui::Stateful<gpui::Div> {
+        let in_use = state == CardState::InUse;
+        let added = state == CardState::Added;
+        div()
+            .id(id)
+            .flex()
+            .flex_col()
+            .gap_1()
+            .w(px(230.0))
+            .p_2()
+            .rounded_md()
+            .border_2()
+            .border_color(rgb(if in_use || state == CardState::Asked {
+                SELECTED
+            } else {
+                QUIET
+            }))
+            .bg(rgb(if in_use { SELECTED } else { CONTROL }))
+            .when(!added, |card| {
+                card.cursor_pointer()
+                    .hover(|card| card.border_color(rgb(TEXT)))
+            })
+            .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(name))
+            // The help fills the card, so the last line of every card in a
+            // row sits at the same height.
+            .child(
+                div()
+                    .flex_1()
+                    .text_xs()
+                    .text_color(rgb(if in_use { TEXT } else { QUIET }))
+                    .child(help),
+            )
+            .child(
+                div()
+                    .mt_1()
+                    .px_2()
+                    .py_1()
+                    .rounded_sm()
+                    .text_xs()
+                    .bg(rgb(if in_use { SELECTED } else { PANE }))
+                    .when(added, |line| line.text_color(rgb(QUIET)))
+                    .child(match state {
+                        CardState::Offered => "Choose",
+                        CardState::Asked => "Chosen. Confirm below.",
+                        CardState::InUse => "In use",
+                        CardState::Added => "In the picture",
+                    }),
+            )
+    }
+
     /// One part's card: what it shows, its blend and palette, and what can
     /// be done with it.
-    fn part_card(&self, index: usize, part: &LayerRecord, cx: &mut Context<Self>) -> AnyElement {
+    /// `moves` is whether the part can go up and down.
+    fn part_card(
+        &self,
+        index: usize,
+        part: &LayerRecord,
+        moves: (bool, bool),
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let part_id = part.id;
         let color = part.color.unwrap_or([1.0; 3]);
         div()
+            // The bar's buttons have the same ids in every card.
+            .id(("setup-part-card", index))
             .w(px(320.0))
             .p_3()
             .rounded_md()
-            .bg(rgb(CONTROL))
+            .bg(rgb(PANE))
             .flex()
             .flex_col()
             .gap_2()
@@ -557,39 +532,7 @@ impl Studio {
             .child(Self::note(self.part_members(part_id)))
             .child(Self::field("Blend", self.blend_menu(part, cx)))
             .child(self.palette_block(Some(part_id), cx))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_1()
-                    .child(Self::act(
-                        "Move up",
-                        ("setup-part-up", index),
-                        false,
-                        cx,
-                        move |this| {
-                            this.document.step_layer(part_id, true);
-                        },
-                    ))
-                    .child(Self::act(
-                        "Move down",
-                        ("setup-part-down", index),
-                        false,
-                        cx,
-                        move |this| {
-                            this.document.step_layer(part_id, false);
-                        },
-                    ))
-                    .child(Self::act(
-                        "Remove part",
-                        ("setup-part-remove", index),
-                        false,
-                        cx,
-                        move |this| {
-                            this.remove_part(part_id);
-                        },
-                    )),
-            )
+            .child(self.layer_bar(part, moves, cx))
             .into_any_element()
     }
 }

@@ -1993,25 +1993,7 @@ impl Studio {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .w(px(120.0))
-                                    .h(px(6.0))
-                                    .rounded_sm()
-                                    .bg(rgb(CONTROL))
-                                    .child(
-                                        div()
-                                            .h_full()
-                                            .rounded_sm()
-                                            .bg(rgb(SELECTED))
-                                            // Without a share, the bar fills
-                                            // and empties each second.
-                                            .w(relative(share.unwrap_or(
-                                                (elapsed.as_millis() % 1000) as f32 / 1000.0,
-                                            ))),
-                                    ),
-                            )
+                            .child(Self::progress_bar(120.0, share, elapsed))
                             .child(format!("{}:{:02}", seconds / 60, seconds % 60))
                             .child(div().overflow_hidden().child(what))
                     })

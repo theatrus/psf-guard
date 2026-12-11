@@ -246,7 +246,7 @@ The Tools controls explain why a tool cannot run, such as a missing license.
      A file whose name has `stars` in it is **Stars only**, and a stack
      whose headers record its comet is **A comet stack**. Studio shows
      that as text, and you cannot change it.
-   - **Remove** takes the file off the list. The file itself is not
+   - The trash can takes the file off the list. The file itself is not
      changed.
 4. Click **Open picture**.
 
@@ -421,8 +421,8 @@ are stacked without calibration.
    files…** adds single frames. Each time you add or remove a folder,
    Studio reads the frames' headers again.
 3. Check the list of folders. Under each folder, Studio shows how many
-   light frames and calibration frames it found there. **Remove** takes a
-   folder off the list.
+   light frames and calibration frames it found there. Click the trash can
+   to take a folder off the list. Its files are not deleted.
 4. When the frames are of more than one target, choose what the picture
    is of beside **Picture of**:
    - **One target**: click the target to stack beside **Target**. The
@@ -436,8 +436,9 @@ are stacked without calibration.
      have calibration frames that match them: **All**, **None**, or a
      count such as **30 of 45**. Add the folder with the missing
      calibration frames to raise a count.
-   - **Stack** and **Leave out** choose whether the picture gets a stack
-     of that filter.
+   - **Stacked**, at the end of a row, shows that the picture gets a stack
+     of that filter. Click it to leave the filter out, and click **Left
+     out** to stack the filter again.
 6. Choose the **Calibration**:
    - **Automatic** applies every master Studio can build from the matching
      frames. A flat with no bias or dark master is applied only when Studio
@@ -617,7 +618,7 @@ pointer on a row's label to read what the choice is for.
 
 **Method details** and **Selection limits** are collapsed while a preset
 or a selection level holds. A line under each shows its current choices.
-Click **Show** to change them, and **Hide** to collapse them again. When
+Click the section's name to open it, and again to collapse it. When
 the choices are custom, the section is open. Studio keeps each section as
 you last left it, on the start page and in Picture setup.
 
@@ -688,7 +689,7 @@ or after you imported the picture's workspace on another computer.
 
 1. Open the picture and click **Picture setup**.
 2. Under **Light frames**, click **Add folders…** or **Add frame files…**
-   to add an input. Click **Remove** beside a folder to take it off the
+   to add an input. Click the trash can beside a folder to take it off the
    list. A picture keeps at least one folder, so add the new folder before
    you remove the last old one.
 3. Click **Update stacks**. Nothing is stacked until you do.
@@ -2572,8 +2573,8 @@ have, before you export it.
 
 1. Click **Proof** in the top bar, beside **View stretch**. A panel opens
    under the button.
-2. Next to **Proof**, choose **On**. You can also press Shift-S, with the
-   panel open or closed.
+2. Click **Off** next to **Proof** to turn it on. You can also press
+   Shift-S, with the panel open or closed.
 3. Choose a **Proof intent** and watch the canvas. This is the same choice
    as **Intent** under **Export**, so it changes the exported file too.
 

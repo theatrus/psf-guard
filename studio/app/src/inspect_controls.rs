@@ -16,31 +16,25 @@ impl Studio {
         let on = balance.is_object();
         let switch = Self::field(
             "Balance",
-            Self::act(
-                if on { "On" } else { "Off" },
-                "balance-on",
-                on,
-                cx,
-                move |this| {
-                    let Some((
-                        _,
-                        StepRecord {
-                            kind: StepKind::Operation { settings, .. },
-                            ..
-                        },
-                    )) = this.document.step(id)
-                    else {
-                        return;
-                    };
-                    let mut settings = settings.clone();
-                    settings["balance"] = if on {
-                        serde_json::Value::Null
-                    } else {
-                        crate::studio_model::starting_balance()
-                    };
-                    this.document.set_step_settings(id, settings);
-                },
-            ),
+            Self::on_off("balance-on", on, cx, move |this, on| {
+                let Some((
+                    _,
+                    StepRecord {
+                        kind: StepKind::Operation { settings, .. },
+                        ..
+                    },
+                )) = this.document.step(id)
+                else {
+                    return;
+                };
+                let mut settings = settings.clone();
+                settings["balance"] = if on {
+                    crate::studio_model::starting_balance()
+                } else {
+                    serde_json::Value::Null
+                };
+                this.document.set_step_settings(id, settings);
+            }),
         );
         let sliders = super::super::panes::BALANCE_CONTROLS
             .iter()
@@ -189,15 +183,9 @@ impl Studio {
         let heal = self.heal_step_options(step, cx);
         Panel::new()
             .group()
-            .child(Self::field("Step", Self::act(
-                if enabled { "On" } else { "Off" },
-                "step-on",
-                enabled,
-                cx,
-                move |this| {
-                    this.document.set_step_enabled(id, !enabled);
-                },
-            )))
+            .child(Self::field("Step", Self::on_off("step-on", enabled, cx, move |this, on| {
+                this.document.set_step_enabled(id, on);
+            })))
             .children(slider)
             .when(name == flow_operations::STAR_STRETCH, |pane| {
                 pane.children(self.star_hdr_sliders(cx))
@@ -470,16 +458,11 @@ impl Studio {
                 }
                 ControlKind::Switch => {
                     let on = current.as_bool() == Some(true);
-                    block.child(Self::field(
-                        control.label.clone(),
-                        Self::act(
-                            if on { "On" } else { "Off" },
-                            SharedString::from(format!("{key}-{}", control.id)),
-                            on,
-                            cx,
-                            setter(serde_json::Value::Bool(!on)),
-                        ),
-                    ))
+                    block.child(Self::field(control.label.clone(), {
+                        let set = setter(serde_json::Value::Bool(!on));
+                        let id = SharedString::from(format!("{key}-{}", control.id));
+                        Self::on_off(id, on, cx, move |this, _| set(this))
+                    }))
                 }
                 ControlKind::Slider { .. } => block,
             };

@@ -14,7 +14,8 @@
 //! choice is kept for the next start and applied at once: the canvas makes
 //! its tiles again.
 
-use super::panes::PANE;
+use super::page::SettingRow;
+use super::widgets::{ButtonRow, Panel};
 use super::{servers, Studio};
 use gpui::{div, prelude::*, rgb, Context};
 use psf_studio_core::studio::layer_color::{set_new_layer_colors, ColorRange};
@@ -194,10 +195,10 @@ impl Studio {
         id: &'static str,
         pick: fn(&mut Self, ColorRange),
         cx: &mut Context<Self>,
-    ) -> gpui::Div {
+    ) -> ButtonRow {
         ColorRange::ALL
             .into_iter()
-            .fold(Self::segmented(), |row, range| {
+            .fold(Self::choice_row(), |row, range| {
                 row.child(Self::act(
                     range.label(),
                     format!("{id}-{}", range.as_word()),
@@ -210,43 +211,33 @@ impl Studio {
 
     /// The Settings page's Colors block: the colors new red, green and blue
     /// layers get, and those the color picker offers.
-    pub(super) fn color_settings_block(&self, cx: &mut Context<Self>) -> gpui::Div {
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_4()
-            .rounded_md()
-            .bg(rgb(PANE))
+    pub(super) fn color_settings_block(&self, cx: &mut Context<Self>) -> Panel {
+        Panel::of_cards()
+            .named("Colors")
             .child(
-                div()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child("Colors"),
+                SettingRow::new(
+                    "New RGB",
+                    Self::range_choices(
+                        self.canvas_settings.new_layer_colors,
+                        "new-rgb",
+                        Self::choose_new_layer_colors,
+                        cx,
+                    ),
+                )
+                .note("The primaries of new red, green and blue layers. Rec. 2020 uses its own primaries. Studio adds the layers up in Rec. 2020, so red, green and blue keep their full saturation. Color space uses the primaries of the picture's Color space, set under Export. The colors stay inside that space, but the three primaries overlap, so the picture looks less saturated."),
             )
-            .child(Self::field(
-                "New RGB",
-                Self::range_choices(
-                    self.canvas_settings.new_layer_colors,
-                    "new-rgb",
-                    Self::choose_new_layer_colors,
-                    cx,
-                ),
-            ))
-            .child(Self::field(
-                "Picker",
-                Self::range_choices(
-                    self.canvas_settings.picker_colors,
-                    "picker-colors",
-                    Self::choose_picker_colors,
-                    cx,
-                ),
-            ))
-            .child(Self::note(
-                "New RGB: the primaries of new red, green and blue layers. Rec. 2020 uses its own primaries. Studio adds the layers up in Rec. 2020, so red, green and blue keep their full saturation. Color space uses the primaries of the picture's Color space, set under Export. The colors stay inside that space, but the three primaries overlap, so the picture looks less saturated.",
-            ))
-            .child(Self::note(
-                "Picker: Color space offers only colors inside the picture's Color space. Rec. 2020 offers all colors and hatches the ones outside the Color space.",
-            ))
+            .child(
+                SettingRow::new(
+                    "Picker",
+                    Self::range_choices(
+                        self.canvas_settings.picker_colors,
+                        "picker-colors",
+                        Self::choose_picker_colors,
+                        cx,
+                    ),
+                )
+                .note("The colors the color picker offers. Color space offers only colors inside the picture's Color space. Rec. 2020 offers all colors and hatches the ones outside the Color space."),
+            )
     }
 
     /// Whether the canvas holds 32-bit samples now.
@@ -272,7 +263,7 @@ impl Studio {
 
     /// The Settings page's Canvas block: the precision of the canvas's
     /// samples.
-    pub(super) fn canvas_settings_block(&self, cx: &mut Context<Self>) -> gpui::Div {
+    pub(super) fn canvas_settings_block(&self, cx: &mut Context<Self>) -> Panel {
         let chosen = self.canvas_settings.float_tiles;
         let now = self.canvas_is_float();
         let state = match (chosen, now) {
@@ -282,32 +273,22 @@ impl Studio {
             (true, false) => "The canvas uses 16-bit samples. If this message stays, this computer's graphics cannot draw 32-bit samples.",
             (false, true) => "The canvas is changing to 16-bit samples.",
         };
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_4()
-            .rounded_md()
-            .bg(rgb(PANE))
+        Panel::of_cards()
+            .named("Canvas")
             .child(
-                div()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child("Canvas"),
+                SettingRow::new(
+                    "Samples",
+                    Self::choice_row()
+                        .child(Self::act("16-bit", "canvas-half", !chosen, cx, |this| {
+                            this.choose_float_tiles(false)
+                        }))
+                        .child(Self::act("32-bit", "canvas-float", chosen, cx, |this| {
+                            this.choose_float_tiles(true)
+                        })),
+                )
+                .note(state)
+                .note("16-bit samples keep about three significant digits. A steep stretch can leave gaps in the histogram, so Studio smooths it at this setting. Choose 32-bit to see each sample at full precision. It uses twice the GPU memory. Exports always use full precision."),
             )
-            .child(Self::field(
-                "Samples",
-                Self::segmented()
-                    .child(Self::act("16-bit", "canvas-half", !chosen, cx, |this| {
-                        this.choose_float_tiles(false)
-                    }))
-                    .child(Self::act("32-bit", "canvas-float", chosen, cx, |this| {
-                        this.choose_float_tiles(true)
-                    })),
-            ))
-            .child(Self::note(state))
-            .child(Self::note(
-                "16-bit samples keep about three significant digits. A steep stretch can leave gaps in the histogram, so Studio smooths it at this setting. Choose 32-bit to see each sample at full precision. It uses twice the GPU memory. Exports always use full precision.",
-            ))
     }
 }
 

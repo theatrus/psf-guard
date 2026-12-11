@@ -143,6 +143,29 @@ pub(super) fn icon_button(
     name: impl Into<SharedString>,
     what: impl Into<SharedString>,
 ) -> gpui::Stateful<gpui::Div> {
+    let disabled = look == Look::Disabled;
+    let color = if disabled { QUIET } else { TEXT };
+    icon_button_of(id, icon(drawing, color), look, name, what)
+}
+
+/// An icon button whose icon is drawn in `color`.
+pub(super) fn tinted_icon_button(
+    id: impl Into<gpui::ElementId>,
+    drawing: &'static str,
+    color: u32,
+    name: impl Into<SharedString>,
+    what: impl Into<SharedString>,
+) -> gpui::Stateful<gpui::Div> {
+    icon_button_of(id, icon(drawing, color), Look::Action, name, what)
+}
+
+fn icon_button_of(
+    id: impl Into<gpui::ElementId>,
+    icon: gpui::Svg,
+    look: Look,
+    name: impl Into<SharedString>,
+    what: impl Into<SharedString>,
+) -> gpui::Stateful<gpui::Div> {
     let name = name.into();
     let disabled = look == Look::Disabled;
     div()
@@ -164,10 +187,7 @@ pub(super) fn icon_button(
                     button.hover(|button| button.bg(rgb(CONTROL)))
                 })
         })
-        .child(
-            icon(drawing, if disabled { QUIET } else { TEXT })
-                .when(disabled, |icon| icon.opacity(0.45)),
-        )
+        .child(icon.when(disabled, |icon| icon.opacity(0.45)))
         .tooltip(tip(name, what))
 }
 

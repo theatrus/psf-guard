@@ -3964,6 +3964,8 @@ mod mcp_feed;
 mod new_picture;
 #[path = "open.rs"]
 mod open;
+#[path = "page.rs"]
+mod page;
 #[path = "panes.rs"]
 mod panes;
 #[path = "parts.rs"]

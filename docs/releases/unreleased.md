@@ -354,6 +354,11 @@
   the buttons that do something, such as **Export…**. A bar at the bottom
   has the buttons that move, copy or remove the selected row. The trash
   can asks before it removes anything.
+- PSF Studio's Settings, start page, stacking page and **Picture setup**
+  have the same look: each part has a card of its own, and settings and
+  tables line up. To leave a filter out of a new picture, click
+  **Stacked** in its row. The trash can beside a folder or file takes it
+  off the list and deletes nothing.
 - In PSF Studio, **Settings for** on a step of the inputs replaces **Own
   settings**. Choose **All inputs** to change them together, or one input
   to change it by itself.

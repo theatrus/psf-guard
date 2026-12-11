@@ -5965,6 +5965,25 @@ In the spike app (`parts.rs`, `widgets.rs`), all in the workspace:
   folding sections, and help text hidden until “?” is on. The processing
   tools use the same fields and menus.
 
+### Building a panel or a page (2026-12-11)
+
+Build a new panel or page from these, rather than from bare `div`s, so it
+looks like the rest:
+
+| For | Use | In |
+|---|---|---|
+| A row's inspector | `Panel`: `.group()` or `.named(…)` begins a group | `widgets.rs` |
+| Settings, the start page, a run, Picture setup | `Page`: `.card(…)` begins a card, `.end(…)` adds a button beside the title. A block of a page returns a `Panel::of_cards()` | `page.rs` |
+| A label and its control | `field` in the inspector, `SettingRow` on a page | both |
+| On or off | `on_off`, which is one button; `SettingRow::switch` on a page | both |
+| Choices | `choice_row` for two or three, `choice_flow` for more, `menu` for many | `widgets.rs` |
+| Buttons that do something | `actions` in the inspector, `action_line` on a page, with `main_action` for the one a person came for and `unavailable` for one that cannot be used yet | both |
+| A list of files or folders | `ListRow`, with `trash` at its end | both |
+| A table | `Table`, whose number columns line up at their right | `page.rs` |
+| A question before a change | `question` | `widgets.rs` |
+| A warning, a progress bar, a section that folds | `warning`, `progress_bar`, `fold` | `widgets.rs` |
+| What can be done with a layer as a whole | `layer_bar` | `row_bar.rs` |
+
 Tried on the Sh2-157 Ha, OIII and SII stacks (recipe “Narrowband with its
 own stars”, then Ha added to the Nebula part) and on the RGB stacks.
 
@@ -6589,7 +6608,7 @@ A picture stacked from lights has a folder beside its tile store, named
 
 | Path | Contents |
 |---|---|
-| `workspace.json` | The request: the folders, the target, the filters left out, the calibration mode. Setup's **Add folders…** and **Remove** rewrite it. |
+| `workspace.json` | The request: the folders, the target, the filters left out, the calibration mode. Setup's **Add folders…** and the trash can beside a folder rewrite it. |
 | `index.sqlite` | The calibration frames of the folders, in PSF Guard's calibration schema, and the lights' ids. |
 | `masters/` | The masters built from the calibration frames. |
 | `stacks/` | One FITS stack for each filter, named `Target_Filter.fits`. |
@@ -6696,7 +6715,7 @@ of inputs, and each change reads the headers again. The block then shows:
   `LibrarySnapshot::select`, the selection a run starts from. No master is
   built, so a count can be higher than what a run applies when a master
   cannot be built from the matched frames;
-- **Stack** and **Leave out** for each filter (`Request::leave_out`). A
+- **Stacked** or **Left out** for each filter (`Request::leave_out`). A
   filter left out has no stack, and a stack an earlier run built for it is
   removed. The filters left out are part of the picture's name: a picture
   without a filter has other inputs than the picture with it;
@@ -7158,7 +7177,7 @@ Gaps to fix, roughly in the order they got in the way:
   the canvas, not the tree, with the recipes that fit (the one the layers
   started from marked), each input's tools and where it goes (with **Add
   to**), and a card per top-level part with its blend, palette slots,
-  **Move up**, **Move down** and **Remove part**, then **Add part**. It
+  and the inspector's bottom bar to move or remove it, then **Add part**. It
   stores nothing: every line is read from the layers and every control
   edits them, so Undo covers it. Any other row of the tree shows the canvas
   again (`studio/app/src/setup.rs`).

@@ -2358,13 +2358,7 @@ impl Studio {
                     let on = crate::studio_model::shifted_pass(step);
                     let (channel, key) = (channel.to_string(), provider.clone());
                     block = block
-                        .child(Self::field("Second pass, shifted", Self::act(
-                            if on { "On" } else { "Off" },
-                            ("tool-shifted", index),
-                            on,
-                            cx,
-                            move |this| this.set_shifted_pass(&channel, &key, !on),
-                        )))
+                        .child(Self::field("Second pass, shifted", Self::on_off(("tool-shifted", index), on, cx, move |this, on| this.set_shifted_pass(&channel, &key, on))))
                         .children(Self::help(
                             "Runs the tool a second time on the input moved by half a tile, and averages the two, so the seams between BlurXTerminator's tiles fall in different places. On the Cat's Eye it took about 80% of the seams' pattern out. It doubles the tool's time.",
                         ));
@@ -2395,15 +2389,9 @@ impl Studio {
                     let (channel, name) = (channel.to_string(), setting.name.clone());
                     block.child(Self::field(
                         setting.label.clone(),
-                        Self::act(
-                            if now { "On" } else { "Off" },
-                            ("tool-switch", index),
-                            now,
-                            cx,
-                            move |this| {
-                                this.set_tool_value(&channel, &provider, &name, (!now).into())
-                            },
-                        ),
+                        Self::on_off(("tool-switch", index), now, cx, move |this, on| {
+                            this.set_tool_value(&channel, &provider, &name, on.into())
+                        }),
                     ))
                 }
                 SettingKind::Other => block,

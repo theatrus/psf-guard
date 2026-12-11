@@ -15,7 +15,9 @@
 //! stacks they belong to, and prepares the picture again with its edits
 //! kept.
 
-use super::panes::{CONTROL, QUIET, TEXT};
+use super::page::{unavailable, ListRow, Page, RowLook, SettingRow, Table, TableColumn, TableRow};
+use super::panes::{QUIET, TEXT, WARNING};
+use super::widgets::{column, Panel};
 use super::Studio;
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, PathPromptOptions, SharedString};
 use psf_stacking::calibration::CalibrationMode;
@@ -1219,9 +1221,7 @@ impl Studio {
     pub(super) fn stacking_block(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut rows: Vec<AnyElement> = Vec::new();
         rows.push(
-            div()
-                .flex()
-                .gap_2()
+            Self::action_line()
                 .child(
                     Self::button("Add folders…", "start-frames", false).on_click(cx.listener(
                         |this, _, _, cx| {
@@ -1268,31 +1268,19 @@ impl Studio {
                     )
                 });
             let path = input.clone();
+            let mut row = ListRow::new(input.display().to_string());
+            if let Some(frames) = frames {
+                row = row.note(frames);
+            }
             rows.push(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .py_1()
-                    .border_b_1()
-                    .border_color(rgb(CONTROL))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .min_w_0()
-                            .child(SharedString::from(input.display().to_string()))
-                            .children(frames.map(|frames| Self::note(SharedString::from(frames)))),
-                    )
-                    .child(div().flex_none().text_xs().child(Self::act(
-                        "Remove",
-                        ("start-frames-remove", index),
-                        false,
-                        cx,
-                        move |this| this.remove_frame_input(&path),
-                    )))
-                    .into_any_element(),
+                row.end(Self::trash(
+                    ("start-frames-remove", index),
+                    "Remove from the list",
+                    "Deletes no files",
+                    cx,
+                    move |this| this.remove_frame_input(&path),
+                ))
+                .into_any_element(),
             );
         }
         let Some(found) = found else {
@@ -1319,8 +1307,6 @@ impl Studio {
         };
         let target = &target;
         let mosaic = request.is_mosaic() || self.stacking.panels.is_some();
-        // Labelled like the stacking choices below them, so the buttons line up.
-        let choice = super::stack_choices::row;
         if found.targets.len() > 1 {
             // One target, or several targets as the panels of a mosaic.
             let kinds = [("One target", false), ("Mosaic", true)]
@@ -1335,7 +1321,10 @@ impl Studio {
                         move |this| this.choose_frames_mosaic(several),
                     )
                 });
-            rows.push(choice("Picture of", div().children(kinds)).into_any_element());
+            rows.push(
+                SettingRow::new("Picture of", Self::choice_row().children(kinds))
+                    .into_any_element(),
+            );
             let buttons = found.targets.iter().enumerate().map(|(index, other)| {
                 let name = other.name.clone();
                 let chosen = if mosaic {
@@ -1364,51 +1353,30 @@ impl Studio {
                     },
                 )
             });
-            rows.push(
-                choice(
-                    if mosaic { "Panels" } else { "Target" },
-                    div().children(buttons),
-                )
-                .into_any_element(),
+            let mut row = SettingRow::new(
+                if mosaic { "Panels" } else { "Target" },
+                Self::choice_flow().children(buttons),
             );
             if mosaic {
-                rows.push(
-                    Self::note(
-                        "Stacks the chosen panels onto one canvas. Neighboring panels must overlap.",
-                    )
-                    .into_any_element(),
+                row = row.note(
+                    "Stacks the chosen panels onto one canvas. Neighboring panels must overlap.",
                 );
             }
+            rows.push(row.into_any_element());
         }
         rows.push(
-            div()
-                .pt_1()
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .child(SharedString::from(format!(
-                    "{}: {}, {}",
-                    capitalized(display_target(&target.name)),
-                    count(target.frames(), "light frame", "light frames"),
-                    exposure_words(target.exposure_seconds())
-                )))
-                .into_any_element(),
+            Self::card_name(SharedString::from(format!(
+                "{}: {}, {}",
+                capitalized(display_target(&target.name)),
+                count(target.frames(), "light frame", "light frames"),
+                exposure_words(target.exposure_seconds())
+            )))
+            .pt_2()
+            .into_any_element(),
         );
 
         // A row for each filter: its lights, the lights each kind of
         // calibration frame matches, and whether it is stacked.
-        let cell = |text: SharedString, width: f32| div().w(px(width)).flex_none().child(text);
-        let header = div()
-            .flex()
-            .gap_3()
-            .pb_1()
-            .text_color(rgb(QUIET))
-            .border_b_1()
-            .border_color(rgb(CONTROL))
-            .children(
-                FILTER_COLUMNS
-                    .into_iter()
-                    .zip(FILTER_COLUMN_WIDTHS)
-                    .map(|(name, width)| cell(name.into(), width)),
-            );
         let mut stacked = (0, 0, 0.0);
         let filters = target.channels.iter().enumerate().map(|(index, channel)| {
             let label = filter_label(channel).to_string();
@@ -1433,55 +1401,29 @@ impl Studio {
                 matched(|matched| matched.dark),
                 matched(|matched| matched.flat),
             ];
-            let buttons = [("Stack", false), ("Leave out", true)]
-                .into_iter()
-                .enumerate()
-                .map(|(side, (words, leaves))| {
-                    let label = label.clone();
-                    Self::act(
-                        words,
-                        ("start-filter", index * 2 + side),
-                        out == leaves,
-                        cx,
-                        move |this| this.leave_filter_out(&label, leaves),
-                    )
-                })
-                .collect::<Vec<_>>();
-            let mut line = div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .py_1()
-                .border_b_1()
-                .border_color(rgb(CONTROL));
-            if out {
-                line = line.text_color(rgb(QUIET));
-            }
-            line.children(
-                cells
-                    .into_iter()
-                    .zip(FILTER_COLUMN_WIDTHS)
-                    .map(|(text, width)| cell(text.into(), width)),
+            let chosen = Self::act(
+                if out { "Left out" } else { "Stacked" },
+                ("start-filter", index),
+                !out,
+                cx,
+                move |this| this.leave_filter_out(&label, !out),
             )
-            // The buttons keep their own color in a row that is left out.
-            .child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .text_xs()
-                    .text_color(rgb(TEXT))
-                    .children(buttons),
-            )
+            .w(px(84.0))
+            .text_center()
+            .tooltip(super::top_bar::tip(
+                if out { "Left out" } else { "Stacked" },
+                if out {
+                    "Click to stack it"
+                } else {
+                    "Click to leave it out"
+                },
+            ));
+            TableRow::new(cells)
+                .look(if out { RowLook::Quiet } else { RowLook::Plain })
+                .end(chosen)
         });
         let filters: Vec<_> = filters.collect();
-        rows.push(
-            div()
-                .flex()
-                .flex_col()
-                .child(header)
-                .children(filters)
-                .into_any_element(),
-        );
+        rows.push(Table::new(FILTER_COLUMNS).rows(filters).into_any_element());
         rows.push(
             Self::note(match &found.unmatched {
                 Some(why) => {
@@ -1511,8 +1453,11 @@ impl Studio {
                 move |this| this.choose_frames_calibration(mode),
             )
         });
-        rows.push(choice("Calibration", div().children(modes)).into_any_element());
-        rows.push(Self::note(calibration_help(self.stacking.calibration)).into_any_element());
+        rows.push(
+            SettingRow::new("Calibration", Self::choice_row().children(modes))
+                .note(calibration_help(self.stacking.calibration))
+                .into_any_element(),
+        );
         rows.extend(self.stack_choice_rows(
             self.stacking.stack_with,
             super::stack_choices::ChoicesFor::NewPicture,
@@ -1545,20 +1490,17 @@ impl Studio {
         let stack = Self::button("Stack and open", "start-stack", false);
         rows.push(Self::note(SharedString::from(summary)).into_any_element());
         rows.push(
-            div()
-                .flex()
+            Self::action_line()
                 .child(if ready {
-                    stack
-                        .flex_none()
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            // When a run is under way the top bar gives the
-                            // reason this one did not start.
-                            this.stack_frames(request.clone());
-                            cx.notify();
-                        }))
+                    Self::main_action(stack).on_click(cx.listener(move |this, _, _, cx| {
+                        // When a run is under way the top bar gives the
+                        // reason this one did not start.
+                        this.stack_frames(request.clone());
+                        cx.notify();
+                    }))
                 } else {
                     // Disabled until a filter is stacked.
-                    stack.flex_none().cursor_default().opacity(0.45)
+                    unavailable(stack)
                 })
                 .into_any_element(),
         );
@@ -1603,48 +1545,31 @@ impl Studio {
     /// The table of a stacking run's filters: each filter's lights and how
     /// far the run has got with its stack.
     fn run_filters_table(filters: &[FilterStep], run_ended: bool) -> AnyElement {
-        const COLUMNS: [(&str, f32); 3] =
-            [("Filter", 110.0), ("Lights", 60.0), ("Exposure", 100.0)];
-        let cell = |text: SharedString, width: f32| div().w(px(width)).flex_none().child(text);
-        let header = div()
-            .flex()
-            .gap_3()
-            .pb_1()
-            .text_color(rgb(QUIET))
-            .border_b_1()
-            .border_color(rgb(CONTROL))
-            .children(COLUMNS.map(|(name, width)| cell(name.into(), width)))
-            .child(div().flex_1().child("Progress"));
         let rows = filters.iter().map(|step| {
             let (progress, working) = step.progress(run_ended);
             let waiting = step.result.is_none() && !working;
-            div()
-                .flex()
-                .gap_3()
-                .py_1()
-                .border_b_1()
-                .border_color(rgb(CONTROL))
-                .text_color(rgb(if waiting { QUIET } else { TEXT }))
-                // The filter the run is working on stands out from the
-                // filters that are stacked and the filters that wait.
-                .when(working, |row| {
-                    row.bg(rgb(CONTROL)).font_weight(gpui::FontWeight::SEMIBOLD)
-                })
-                .child(cell(step.plan.filter.clone().into(), COLUMNS[0].1))
-                .child(cell(step.plan.frames.to_string().into(), COLUMNS[1].1))
-                .child(cell(
-                    exposure_words(step.plan.exposure_seconds).into(),
-                    COLUMNS[2].1,
-                ))
-                .child(div().flex_1().min_w_0().child(SharedString::from(progress)))
+            TableRow::new([
+                step.plan.filter.clone(),
+                step.plan.frames.to_string(),
+                exposure_words(step.plan.exposure_seconds),
+                progress,
+            ])
+            .look(if working {
+                RowLook::Current
+            } else if waiting {
+                RowLook::Quiet
+            } else {
+                RowLook::Plain
+            })
         });
-        div()
-            .flex()
-            .flex_col()
-            .text_sm()
-            .child(header)
-            .children(rows)
-            .into_any_element()
+        Table::new([
+            TableColumn::text("Filter", 110.0),
+            TableColumn::number("Lights", 60.0),
+            TableColumn::number("Exposure", 100.0),
+            TableColumn::rest("Progress"),
+        ])
+        .rows(rows)
+        .into_any_element()
     }
 
     /// The page of a stacking run started on the start page: what the run
@@ -1662,15 +1587,6 @@ impl Studio {
                 format!("Stacking {}", mosaic_name(&run.request.panels))
             }
             None => "Stacking light frames".to_string(),
-        };
-        let block = || {
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .p_4()
-                .rounded_md()
-                .bg(rgb(super::panes::PANE))
         };
         // A step's line: what the run is doing in it, or that it waits.
         let line = |text: String, quiet: bool| {
@@ -1712,14 +1628,13 @@ impl Studio {
             )
             .into_any_element(),
         };
-        let stack_heading = match &steps.filters {
-            Some(filters) => format!(
-                "2. Stack each filter: {} of {} done",
+        let stacks_done = steps.filters.as_ref().map(|filters| {
+            format!(
+                "{} of {} done",
                 filters.iter().filter(|step| step.result.is_some()).count(),
                 filters.len()
-            ),
-            None => "2. Stack each filter".to_string(),
-        };
+            )
+        });
         let prepared = if steps.ended == Some(Ok(())) {
             line("Opening the picture".to_string(), false)
         } else if steps.preparing && failed.is_none() {
@@ -1752,114 +1667,72 @@ impl Studio {
                 run.request.panels.join(", ")
             )))
         });
-        let page = div()
-            .w(px(720.0))
-            .max_w_full()
-            .flex_none()
-            .py_6()
-            .px_4()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .child(
-                        div()
-                            .text_xl()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(SharedString::from(title)),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_3()
-                            .children(elapsed.map(|elapsed| {
-                                div()
-                                    .text_sm()
-                                    .text_color(rgb(QUIET))
-                                    .child(SharedString::from(elapsed))
-                            }))
-                            .when(running, |row| {
-                                row.child(Self::act(
-                                    "Stop",
-                                    "stacking-run-stop",
-                                    false,
-                                    cx,
-                                    |this| this.stop_run(),
-                                ))
-                            }),
-                    ),
-            )
-            .child(block().children(folders).children(panels))
-            .children(failed.map(|error| {
-                block()
-                    .child(Self::heading("The picture was not made"))
+        let quiet = |words: String| {
+            div()
+                .text_sm()
+                .text_color(rgb(QUIET))
+                .child(SharedString::from(words))
+        };
+        let mut page = Page::new("stacking-run", title).width(720.0);
+        if let Some(elapsed) = elapsed {
+            page = page.end(quiet(elapsed));
+        }
+        if running {
+            page = page.end(Self::action(Self::act(
+                "Stop",
+                "stacking-run-stop",
+                false,
+                cx,
+                |this| this.stop_run(),
+            )));
+        }
+        if let Some(error) = failed {
+            page = page.with(
+                Panel::of_cards()
+                    .named("The picture was not made")
+                    .edge(WARNING)
                     .child(line(error, false))
                     .child(Self::note(
                         "Finished stacks are kept. Stack again builds only the missing ones.",
                     ))
                     .child(
-                        div()
-                            .flex()
-                            .gap_2()
+                        Self::action_line()
+                            .child(Self::main_action(Self::act(
+                                "Stack again",
+                                "stacking-run-again",
+                                false,
+                                cx,
+                                |this| this.stack_again(),
+                            )))
                             .child(Self::act(
                                 "Back to the choices",
                                 "stacking-run-back",
                                 false,
                                 cx,
                                 |this| this.leave_stacking_run(),
-                            ))
-                            .child(Self::act(
-                                "Stack again",
-                                "stacking-run-again",
-                                false,
-                                cx,
-                                |this| this.stack_again(),
                             )),
-                    )
-            }))
-            .child(
-                block()
-                    .child(Self::heading("1. Read the frames"))
-                    .child(read),
-            )
-            .child(
-                block()
-                    .child(Self::heading(SharedString::from(stack_heading)))
-                    .child(stacks),
-            )
-            .child(
-                block()
-                    .child(Self::heading("3. Prepare the picture"))
-                    .child(prepared)
-                    .child(Self::note("Aligns the stacks, then opens the picture.")),
-            )
-            .when(running, |page| {
-                page.child(Self::note("Stop keeps the finished stacks."))
-            });
-        Some(
-            div()
-                .id("stacking-run")
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .overflow_y_scroll()
-                .bg(rgb(super::panes::BACKGROUND))
-                // The page covers the picture: the mouse goes no further.
-                .occlude()
-                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .flex()
-                .justify_center()
-                .items_start()
-                .child(page)
-                .into_any_element(),
-        )
+                    ),
+            );
+        }
+        page = page
+            .card("Light frames")
+            .children(folders)
+            .children(panels)
+            .card("1. Read the frames")
+            .child(read)
+            .card("2. Stack each filter");
+        if let Some(done) = stacks_done {
+            page = page.card_end(quiet(done));
+        }
+        page = page
+            .child(stacks)
+            .card("3. Prepare the picture")
+            .child(prepared)
+            .child(Self::note("Aligns the stacks, then opens the picture."));
+        if running {
+            page = page.child(Self::note("Stop keeps the finished stacks."));
+        }
+        Some(page.into_any_element())
     }
 
     /// The stacking run under way, or the one from the start page that did
@@ -1897,7 +1770,7 @@ impl Studio {
     /// Setup's block for a picture stacked here: the folders it reads, how
     /// each filter's stack was built, and **Update stacks**. `None` for any
     /// other picture.
-    pub(super) fn setup_stacking_block(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn setup_stacking_block(&self, cx: &mut Context<Self>) -> Option<Panel> {
         let request = self.stacking_request()?;
         let folders: Vec<AnyElement> = request
             .inputs
@@ -1905,20 +1778,11 @@ impl Studio {
             .enumerate()
             .map(|(index, input)| {
                 let path = input.clone();
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .child(
-                        div()
-                            .min_w_0()
-                            .child(SharedString::from(input.display().to_string())),
-                    )
-                    .child(div().flex_none().text_xs().child(Self::act(
-                        "Remove",
+                ListRow::new(input.display().to_string())
+                    .end(Self::trash(
                         ("setup-stacking-remove", index),
-                        false,
+                        "Remove from the list",
+                        "Deletes no files",
                         cx,
                         move |this| {
                             if let Err(why) = this
@@ -1927,7 +1791,7 @@ impl Studio {
                                 this.say(&why);
                             }
                         },
-                    )))
+                    ))
                     .into_any_element()
             })
             .collect();
@@ -1962,11 +1826,8 @@ impl Studio {
                     }))
                     .into_any_element(),
                 };
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(Self::heading(if steps.preparing {
+                column()
+                    .child(Self::group_name(if steps.preparing {
                         "The run under way: preparing the picture"
                     } else {
                         "The run under way"
@@ -1992,18 +1853,13 @@ impl Studio {
             }))
         };
         Some(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(Self::heading("Light frames: the folders this picture is stacked from"))
+            Panel::of_cards()
+                .named("Light frames")
+                .child(Self::note("The folders this picture is stacked from."))
                 .children(folders)
+                .children(request_line(&request).map(|line| Self::note(SharedString::from(line))))
                 .child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .py_1()
-                        .text_xs()
+                    Self::action_line()
                         .child(add("Add folders…", "setup-stacking-add", true))
                         .child(add("Add frame files…", "setup-stacking-add-files", false))
                         .child(Self::act(
@@ -2014,32 +1870,39 @@ impl Studio {
                             |this| this.check_stacking_folders(),
                         )),
                 )
-                .children(request_line(&request).map(|line| Self::note(SharedString::from(line))))
-                .child(Self::heading("Stacking: applies at the next update"))
+                .named("Stacking")
+                .child(Self::note(
+                    "A change here applies the next time you click Update stacks.",
+                ))
                 .children(self.stack_choice_rows(
                     request.stacking,
                     super::stack_choices::ChoicesFor::OpenPicture,
                     cx,
                 ))
-                .child(div().pt_2().child(SharedString::from(folders_line)))
+                .named("Stacks")
+                .child(div().text_sm().child(SharedString::from(folders_line)))
                 .children(failure)
                 .children(table)
                 .children(last_run)
                 .children(this_run)
                 .child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .pt_1()
-                        .child(Self::act(
-                            "Update stacks",
-                            "setup-update-stacks",
-                            wants_run,
-                            cx,
-                            |this| {
-                                this.update_stacks(false);
-                            },
-                        ))
+                    Self::action_line()
+                        .child({
+                            let update = Self::act(
+                                "Update stacks",
+                                "setup-update-stacks",
+                                false,
+                                cx,
+                                |this| {
+                                    this.update_stacks(false);
+                                },
+                            );
+                            if wants_run {
+                                Self::main_action(update)
+                            } else {
+                                update
+                            }
+                        })
                         .child(Self::act(
                             "Stack everything again",
                             "setup-restack",
@@ -2052,75 +1915,41 @@ impl Studio {
                 )
                 .child(Self::note(
                     "Update stacks adds new frames and rebuilds the stacks whose frames changed. Stack everything again rebuilds every stack. Both keep your edits.",
-                ))
-                .into_any_element(),
+                )),
         )
     }
 }
 
-/// The widths of the columns of Setup's table of stacks.
-const STACK_COLUMN_WIDTHS: [f32; 5] = [90.0, 130.0, 110.0, 260.0, 90.0];
-
-/// The start page's table of a target's filters, before the buttons that
-/// stack a filter or leave it out.
-const FILTER_COLUMNS: [&str; 6] = ["Filter", "Lights", "Exposure", "Bias", "Darks", "Flats"];
-const FILTER_COLUMN_WIDTHS: [f32; 6] = [100.0, 50.0, 90.0, 65.0, 65.0, 65.0];
+/// The start page's table of a target's filters, before the button that
+/// stacks a filter or leaves it out.
+const FILTER_COLUMNS: [TableColumn; 6] = [
+    TableColumn::text("Filter", 100.0),
+    TableColumn::number("Lights", 50.0),
+    TableColumn::number("Exposure", 90.0),
+    TableColumn::text("Bias", 60.0),
+    TableColumn::text("Darks", 60.0),
+    TableColumn::text("Flats", 60.0),
+];
 
 impl Studio {
     /// Setup's table of a picture's stacks: a row for each filter, and
     /// under a row what needs saying about it.
     fn stacks_table(rows: &[StackRow]) -> AnyElement {
-        let cells = |cells: [&str; 5], muted: bool| {
-            let mut line = div().flex().gap_3();
-            if muted {
-                line = line.text_color(rgb(QUIET));
-            }
-            line.children(
-                cells
-                    .into_iter()
-                    .zip(STACK_COLUMN_WIDTHS)
-                    .map(|(cell, width)| {
-                        div()
-                            .w(px(width))
-                            .flex_none()
-                            .child(SharedString::from(cell.to_string()))
-                    }),
+        let rows = rows.iter().map(|row| {
+            row.details.iter().fold(
+                TableRow::new(row.cells().map(str::to_string)),
+                |line, (about, detail)| line.detail(*about, detail.clone()),
             )
-        };
-        div()
-            .flex()
-            .flex_col()
-            .py_1()
-            .child(
-                cells(STACK_COLUMNS, true)
-                    .pb_1()
-                    .border_b_1()
-                    .border_color(rgb(CONTROL)),
-            )
-            .children(rows.iter().map(|row| {
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .py_2()
-                    .border_b_1()
-                    .border_color(rgb(CONTROL))
-                    .child(cells(row.cells(), false))
-                    .children(row.details.iter().map(|(about, detail)| {
-                        div()
-                            .flex()
-                            .gap_3()
-                            .text_color(rgb(QUIET))
-                            .child(
-                                div()
-                                    .w(px(STACK_COLUMN_WIDTHS[0]))
-                                    .flex_none()
-                                    .child(SharedString::from(*about)),
-                            )
-                            .child(div().child(SharedString::from(detail.clone())))
-                    }))
-            }))
-            .into_any_element()
+        });
+        Table::new([
+            TableColumn::text(STACK_COLUMNS[0], 90.0),
+            TableColumn::text(STACK_COLUMNS[1], 130.0),
+            TableColumn::number(STACK_COLUMNS[2], 110.0),
+            TableColumn::rest(STACK_COLUMNS[3]),
+            TableColumn::text(STACK_COLUMNS[4], 90.0),
+        ])
+        .rows(rows)
+        .into_any_element()
     }
 }
 

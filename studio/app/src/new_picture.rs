@@ -8,9 +8,10 @@
 //! from the list as it stands.
 
 use super::open::Holds;
-use super::panes::{CONTROL, QUIET};
+use super::page::{unavailable, ListRow, SettingRow};
+use super::widgets::Panel;
 use super::Studio;
-use gpui::{div, prelude::*, rgb, AnyElement, Context, PathPromptOptions, SharedString};
+use gpui::{div, prelude::*, AnyElement, Context, PathPromptOptions, SharedString};
 use psf_studio_core::color::StackColorRole;
 use psf_studio_core::osc::OscMode;
 use psf_studio_core::prepare::{channel_of_file, default_split_of_file, FileMarks};
@@ -623,7 +624,7 @@ impl Studio {
     /// Setup's block for the stack files of a picture from files: a row
     /// for each file with what it holds, the button that adds files, and
     /// the button that prepares the picture again from the list.
-    pub(super) fn setup_files_block(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn setup_files_block(&self, cx: &mut Context<Self>) -> Option<Panel> {
         let list = &self.picture_files;
         if list.files.is_empty() || list.store.as_deref() != self.store_path() {
             return None;
@@ -636,25 +637,12 @@ impl Studio {
             .collect();
         let problems = problems(&list.files);
         let ready = list.edited && problems.is_empty();
-        let prepare = Self::button("Prepare the picture again", "setup-files-apply", ready);
+        let prepare = Self::button("Prepare the picture again", "setup-files-apply", false);
         Some(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(Self::heading("Stack files: what each file of this picture holds"))
-                .child(
-                    div().flex().py_1().text_xs().child(
-                        Self::button("Add input from a file…", "setup-files-add", false).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.pick_picture_files(cx);
-                                cx.notify();
-                            }),
-                        ),
-                    ),
-                )
+            Panel::of_cards()
+                .named("Stack files")
                 .child(Self::note(
-                    "Add a stacked file, then choose what it holds. Prepare the picture again applies the list.",
+                    "What each file of this picture holds. Add a stacked file, then choose what it holds. Prepare the picture again applies the list.",
                 ))
                 .children(rows)
                 .children(
@@ -663,19 +651,23 @@ impl Studio {
                         .map(|problem| div().text_xs().child(SharedString::from(problem.clone()))),
                 )
                 .child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .pt_1()
+                    Self::action_line()
+                        .child(
+                            Self::button("Add input from a file…", "setup-files-add", false)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.pick_picture_files(cx);
+                                    cx.notify();
+                                })),
+                        )
                         .child(if ready {
-                            prepare.on_click(cx.listener(|this, _, _, cx| {
+                            Self::main_action(prepare).on_click(cx.listener(|this, _, _, cx| {
                                 this.apply_picture_files();
                                 cx.notify();
                             }))
                         } else {
                             // Disabled until the list changed and has no
                             // problems.
-                            prepare.cursor_default().opacity(0.45)
+                            unavailable(prepare)
                         })
                         .children(list.edited.then(|| {
                             Self::act(
@@ -691,8 +683,7 @@ impl Studio {
                     Self::note(
                         "Not applied yet. Prepare the picture again keeps your layers and steps.",
                     )
-                }))
-                .into_any_element(),
+                })),
         )
     }
 
@@ -764,65 +755,24 @@ impl Studio {
                 holds: "setup-file-holds",
             },
         };
-        let choice = |label: &'static str, controls: gpui::Div| {
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(
-                    div()
-                        .w(gpui::px(70.0))
-                        .flex_none()
-                        .text_xs()
-                        .text_color(rgb(QUIET))
-                        .child(label),
-                )
-                .child(controls.flex().flex_wrap().gap_1().text_xs())
-        };
+        let plain = |words: &'static str| div().pt(gpui::px(3.0)).child(words);
         let path = file.path.clone();
         let folder = file
             .path
             .parent()
             .map(|folder| folder.display().to_string())
             .unwrap_or_default();
-        let mut row = div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .py_2()
-            .border_b_1()
-            .border_color(rgb(CONTROL))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .child(SharedString::from(file.name())),
-                            )
-                            .child(Self::note(SharedString::from(folder))),
-                    )
-                    .children((!file.kept).then(|| {
-                        div().flex_none().text_xs().child(Self::act(
-                            "Remove",
-                            (ids.remove, index),
-                            false,
-                            cx,
-                            {
-                                let path = path.clone();
-                                move |this| this.remove_listed_files(list, Some(&path))
-                            },
-                        ))
-                    })),
-            );
+        let mut row = ListRow::new(file.name()).strong().note(folder);
+        if !file.kept {
+            let path = path.clone();
+            row = row.end(Self::trash(
+                (ids.remove, index),
+                "Remove from the list",
+                "Deletes no files",
+                cx,
+                move |this| this.remove_listed_files(list, Some(&path)),
+            ));
+        }
         match &file.read {
             Read::Unreadable(why) => {
                 row = row.child(Self::note(SharedString::from(format!(
@@ -833,11 +783,11 @@ impl Studio {
             // has are the picture's.
             Read::Channel(read) if file.kept => {
                 let label = file.role.or(*read).map_or("Not known", |role| role.label());
-                row = row.child(choice("Channel", div().child(label)));
+                row = row.child(SettingRow::new("Channel", plain(label)));
             }
             Read::OneShotColor(suggested) if file.kept => {
                 let chosen = file.mode.unwrap_or(*suggested);
-                row = row.child(choice("Split into", div().child(mode_words(chosen))));
+                row = row.child(SettingRow::new("Split into", plain(mode_words(chosen))));
             }
             Read::Channel(read) => {
                 let chosen = file.role.or(*read);
@@ -853,7 +803,10 @@ impl Studio {
                         },
                     )
                 });
-                row = row.child(choice("Channel", div().children(buttons)));
+                row = row.child(SettingRow::new(
+                    "Channel",
+                    Self::choice_flow().children(buttons),
+                ));
                 if read.is_none() && file.role.is_none() {
                     row = row.child(Self::note(
                         "Neither the FILTER header nor the file's name gives a channel. Choose one.",
@@ -875,7 +828,10 @@ impl Studio {
                     )
                 });
                 row = row
-                    .child(choice("Split into", div().children(buttons)))
+                    .child(SettingRow::new(
+                        "Split into",
+                        Self::choice_flow().children(buttons),
+                    ))
                     .child(Self::note(SharedString::from(format!(
                         "A one-shot-color stack. {}",
                         chosen.help()
@@ -883,9 +839,9 @@ impl Studio {
             }
         }
         if !matches!(file.read, Read::Unreadable(_)) {
-            if file.shown {
+            let holds = if file.shown {
                 // The file's name or its headers show what it holds.
-                row = row.child(choice("Holds", div().child(file.holds.label())));
+                SettingRow::new("Holds", plain(file.holds.label()))
             } else {
                 let contents = Holds::ALL.into_iter().enumerate().map(|(at, holds)| {
                     let path = path.clone();
@@ -899,11 +855,9 @@ impl Studio {
                         },
                     )
                 });
-                row = row.child(choice("Holds", div().children(contents)));
-            }
-            if let Some(help) = file.holds.help() {
-                row = row.child(Self::note(help));
-            }
+                SettingRow::new("Holds", Self::choice_flow().children(contents))
+            };
+            row = row.child(holds.note(file.holds.help().unwrap_or_default()));
         }
         row.into_any_element()
     }
@@ -915,9 +869,7 @@ impl Studio {
         let files = &self.new_picture.files;
         let mut rows: Vec<AnyElement> = Vec::new();
         rows.push(
-            div()
-                .flex()
-                .gap_2()
+            Self::action_line()
                 .child(
                     Self::button("Add stack files…", "start-files", false).on_click(cx.listener(
                         |this, _, _, cx| {
@@ -926,15 +878,11 @@ impl Studio {
                         },
                     )),
                 )
-                .when(files.len() > 1, |line| {
-                    line.child(Self::act(
-                        "Remove all",
-                        "start-files-clear",
-                        false,
-                        cx,
-                        |this| this.remove_stack_files(None),
-                    ))
-                })
+                .children((files.len() > 1).then(|| {
+                    Self::act("Remove all", "start-files-clear", false, cx, |this| {
+                        this.remove_stack_files(None)
+                    })
+                }))
                 .into_any_element(),
         );
         rows.push(
@@ -958,13 +906,9 @@ impl Studio {
         }
         let open = Self::button("Open picture", "start-files-open", false);
         rows.push(
-            div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .pt_1()
+            Self::action_line()
                 .child(if ready {
-                    Self::action(open).on_click(cx.listener(|this, _, _, cx| {
+                    Self::main_action(open).on_click(cx.listener(|this, _, _, cx| {
                         // When a run is under way the top bar gives the
                         // reason this one did not start.
                         this.open_chosen_stacks();
@@ -972,16 +916,19 @@ impl Studio {
                     }))
                 } else {
                     // Disabled until the list has no problems.
-                    open.cursor_default().opacity(0.45)
-                })
-                .when(ready, |line| {
-                    line.child(Self::note(SharedString::from(format!(
-                        "Channels: {}. Files are registered to the first stack.",
-                        channels_line(files)
-                    ))))
+                    unavailable(open)
                 })
                 .into_any_element(),
         );
+        if ready {
+            rows.push(
+                Self::note(SharedString::from(format!(
+                    "Channels: {}. Files are registered to the first stack.",
+                    channels_line(files)
+                )))
+                .into_any_element(),
+            );
+        }
         rows
     }
 }

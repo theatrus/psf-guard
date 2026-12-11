@@ -415,13 +415,7 @@ impl Studio {
                 })
                 .child(Self::field(
                     "Overlay",
-                    Self::act(
-                        if shown { "On" } else { "Off" },
-                        "mask-shown",
-                        shown,
-                        cx,
-                        move |this| this.mask_shown = !shown,
-                    ),
+                    Self::on_off("mask-shown", shown, cx, |this, on| this.mask_shown = on),
                 ))
                 .children(Self::help(
                     "The overlay marks on the picture where the selected row's mask is painted. Turning it off does not change the mask.",

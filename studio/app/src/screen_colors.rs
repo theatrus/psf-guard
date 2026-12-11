@@ -131,13 +131,7 @@ impl Studio {
             )
             .child(Self::field(
                 "Proof",
-                Self::segmented()
-                    .child(Self::act("Off", "proof-off", !self.proof, cx, |this| {
-                        this.proof = false
-                    }))
-                    .child(Self::act("On", "proof-on", self.proof, cx, |this| {
-                        this.proof = true
-                    })),
+                Self::on_off("proof-on", self.proof, cx, |this, on| this.proof = on),
             ))
             .child(Self::field(
                 "Proof intent",

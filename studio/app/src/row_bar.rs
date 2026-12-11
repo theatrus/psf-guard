@@ -7,17 +7,12 @@
 //! row's name and what else the removal changes, until **Remove** or
 //! **Cancel** is clicked.
 
-use super::panes::{CONTROL, PANE, WARNING};
-use super::top_bar::{icon, icon_button, tip, Look};
+use super::panes::{CONTROL, PANE};
+use super::top_bar::{icon_button, Look};
 use super::{icons, Studio};
 use crate::studio_model::{LayerRecord, LayerSource, Row, StageKind};
-use gpui::{div, prelude::*, px, rgb, Context, Role};
+use gpui::{div, prelude::*, rgb, Context};
 use uuid::Uuid;
-
-/// The trash can, and the button that removes the row.
-const REMOVES: u32 = 0xe07a6e;
-/// The ground of the button that removes the row.
-const REMOVE: u32 = 0xa33a30;
 
 /// What a click on one of the bar's buttons does.
 type Change = Box<dyn Fn(&mut Studio)>;
@@ -51,84 +46,73 @@ impl Studio {
     /// moved nor removed, such as the final picture or an input.
     pub(super) fn row_bar(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let bar = self.row_changes()?;
-        let frame = div()
-            .flex_none()
-            .w_full()
-            .p_2()
-            .flex()
-            .border_t_1()
-            .border_color(rgb(CONTROL))
-            .bg(rgb(PANE));
+        Some(
+            div()
+                .flex_none()
+                .w_full()
+                .p_2()
+                .border_t_1()
+                .border_color(rgb(CONTROL))
+                .bg(rgb(PANE))
+                .child(self.changes_bar(bar, cx)),
+        )
+    }
+
+    /// What can be done with a layer or a group as a whole, as the bar
+    /// offers it while the row is selected. `up` and `down` are whether
+    /// there is a place to move it to.
+    pub(super) fn layer_bar(
+        &self,
+        layer: &LayerRecord,
+        (up, down): (bool, bool),
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let mut bar = self.layer_changes(layer);
+        bar.up = bar.up.filter(|_| up);
+        bar.down = bar.down.filter(|_| down);
+        self.changes_bar(bar, cx)
+    }
+
+    /// The buttons of `bar`, or its question once the trash can is clicked.
+    fn changes_bar(&self, bar: RowBar, cx: &mut Context<Self>) -> gpui::Div {
         if self.confirm_remove == Some(bar.id) {
-            return Some(
-                frame
-                    .flex_col()
-                    .gap_2()
-                    .child(
-                        div()
-                            .px_2()
-                            .py_1()
-                            .rounded_sm()
-                            .bg(rgb(WARNING))
-                            .text_xs()
-                            .child(bar.question),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .gap_1()
-                            .child(
-                                Self::changes("Remove", "row-remove-yes", cx, move |this| {
-                                    this.confirm_remove = None;
-                                    (bar.remove)(this);
-                                })
-                                .bg(rgb(REMOVE)),
-                            )
-                            .child(Self::changes("Cancel", "row-remove-no", cx, |this| {
-                                this.confirm_remove = None;
-                            })),
-                    ),
+            return Self::question(
+                bar.question,
+                ("Remove", "row-remove-yes".into()),
+                true,
+                cx,
+                move |this| {
+                    this.confirm_remove = None;
+                    (bar.remove)(this);
+                },
+                |this| this.confirm_remove = None,
             );
         }
         let id = bar.id;
-        Some(
-            frame
-                .items_center()
-                .gap_1()
-                .child(Self::mover("row-up", icons::MOVE_UP, "Move up", bar.up, cx))
-                .child(Self::mover(
-                    "row-down",
-                    icons::MOVE_DOWN,
-                    "Move down",
-                    bar.down,
-                    cx,
-                ))
-                .children(bar.extras.into_iter().map(|extra| {
-                    icon_button(extra.id, extra.icon, Look::Action, extra.name, extra.what)
-                        .on_click(Self::clicked(cx, extra.change))
-                }))
-                .child(div().flex_1())
-                .child(
-                    div()
-                        .id("row-remove")
-                        .flex_none()
-                        .size(px(28.0))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_sm()
-                        .cursor_pointer()
-                        .role(Role::Button)
-                        .aria_label("Remove")
-                        .hover(|button| button.bg(rgb(CONTROL)))
-                        .child(icon(icons::TRASH, REMOVES))
-                        .tooltip(tip("Remove", "Asks first"))
-                        .on_click(Self::clicked(
-                            cx,
-                            Box::new(move |this| this.confirm_remove = Some(id)),
-                        )),
-                ),
-        )
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(Self::mover("row-up", icons::MOVE_UP, "Move up", bar.up, cx))
+            .child(Self::mover(
+                "row-down",
+                icons::MOVE_DOWN,
+                "Move down",
+                bar.down,
+                cx,
+            ))
+            .children(bar.extras.into_iter().map(|extra| {
+                icon_button(extra.id, extra.icon, Look::Action, extra.name, extra.what)
+                    .on_click(Self::clicked(cx, extra.change))
+            }))
+            .child(div().flex_1())
+            .child(Self::trash(
+                "row-remove",
+                "Remove",
+                "Asks first",
+                cx,
+                move |this| this.confirm_remove = Some(id),
+            ))
     }
 
     /// A click that changes the document, then redraws.
@@ -143,18 +127,6 @@ impl Studio {
             cx.stop_propagation();
             cx.notify();
         })
-    }
-
-    /// One of the two buttons the bar asks with, as wide as the other.
-    fn changes(
-        label: &'static str,
-        id: &'static str,
-        cx: &mut Context<Self>,
-        change: impl Fn(&mut Self) + 'static,
-    ) -> gpui::Stateful<gpui::Div> {
-        Self::act(label, id, false, cx, change)
-            .flex_1()
-            .text_center()
     }
 
     /// One of the bar's arrows, disabled for a row that cannot move.

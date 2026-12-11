@@ -1002,13 +1002,7 @@ impl Studio {
             .child(editing)
             .children(offers)
             .children(edit.problem.clone().map(|problem| {
-                div()
-                    .px_2()
-                    .py_1()
-                    .rounded_sm()
-                    .bg(rgb(super::panes::WARNING))
-                    .text_xs()
-                    .child(problem)
+                Self::warning(problem)
             }))
             .child(Self::note(
                 "Press Return to apply or Esc to cancel. Press Shift-Return to start a new line, and Tab to accept the highlighted suggestion. Click in the text to move the cursor, and drag to select text. Undo and Redo apply to the text until you press Return.".to_string(),
@@ -1871,13 +1865,9 @@ impl Studio {
         let headroom = self.document.headroom;
         let mut block = column().child(Self::field(
             "HDR",
-            Self::act(
-                if headroom.is_some() { "On" } else { "Off" },
-                "picture-hdr",
-                headroom.is_some(),
-                cx,
-                move |this| this.set_hdr(headroom.is_none()),
-            ),
+            Self::on_off("picture-hdr", headroom.is_some(), cx, |this, on| {
+                this.set_hdr(on)
+            }),
         ));
         if let Some(headroom) = headroom {
             let (_, label, low, high) = crate::tone_step::HEADROOM;
@@ -1891,15 +1881,7 @@ impl Studio {
                 .child(self.knee_slider(cx));
         }
         if let Some(warning) = self.hdr_warning() {
-            block = block.child(
-                div()
-                    .px_2()
-                    .py_1()
-                    .rounded_sm()
-                    .bg(rgb(super::panes::WARNING))
-                    .text_xs()
-                    .child(warning),
-            );
+            block = block.child(Self::warning(warning));
         }
         block = block.child(self.above_white_block(cx));
         block.children(Self::help(
