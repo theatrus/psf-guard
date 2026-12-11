@@ -8771,9 +8771,11 @@ are mostly sky looked the same at each.
   0.08 to 0.14, so a person darkens the sky later. A floor of 0.07 gives
   that look at once, but clips what is under it before anything else is
   done to the picture.
-- **Background extraction where the object fills the frame**: open. The
-  catalog's protection covers emission regions, not galaxies, and needs a
-  plate solve; these stacks had none. The automatic surface chose
+- **Background extraction where the object fills the frame**: a click
+  since the same day, with **Add catalog objects**
+  ([A mask from the catalog](#a-mask-from-the-catalog)), which left that
+  galaxy's corners dark and neutral. Doing it without a click is open.
+  As tried first, the automatic surface chose
   a degree-2 polynomial for a galaxy that fills its frame, and left a
   dark ring and bright corners; a tilted plane left a clean sky. In a
   field of nebulosity it removed part of the nebulosity. In three other
@@ -8824,8 +8826,9 @@ person can change.
 - How linked stretches should generalize further. Copies kept equal
   are decided; see the remaining questions under
   [Linked stretches](#linked-stretches).
-- Whether an automatic background extraction should fit at most a tilted
-  plane where the object fills the frame: see
+- Whether a new picture should protect the catalog's objects from its
+  background extraction without a click. It would have to plate solve
+  the first stack before the background is extracted. See
   [Values tried on real stacks](#values-tried-on-real-stacks-2026-12-10).
 - Whether the gold recipes should offer the red sky as a choice, for a
   frame hydrogen fills, instead of leaving it to a Black point a person
@@ -8996,32 +8999,32 @@ clicks. Each is a candidate for a
 | **Synthetic luminance from red, green and blue** | For a picture with no luminance stack: the three colors added into one image, which is sharpened, compressed and denoised as a luminance and put back over the color. | The **Weighted sum** step makes it. The other **RGB** recipes process the three colors as color only. | **Built on 2026-12-10**: the recipe **RGB with a synthetic luminance**. Not tried on real stacks. |
 | **A luminance built from several stretches** | One input stretched two or three ways, such as one stretch for faint outer parts and one for the core, joined under masks into one image. | An input has one chain of stretches. **Multiscale HDR** and **Core compression** hold a core within one stretch. | **Built on 2026-12-10** for two stretches: a layer that shows the input before its stretch has a second stretch of its own, joined to the first under the layer's mask; see [A second curve under a mask](#a-second-curve-under-a-mask). A third stretch is a third such layer, added by hand. |
 | **Stretch under a mask** | A further stretch that a painted or range mask keeps off the core, or off the sky, with no step at the mask's edge. | A display step takes a mask. A Stretch step of an input does not. | **Built on 2026-12-10** as a layer that shows its input before the input's stretch, with **Match at the edge**; see [A second curve under a mask](#a-second-curve-under-a-mask). |
-| **Short exposures for a saturated core** | A stack of short exposures replaces a long stack where the long one is saturated, while both are linear. | Several stacks of one filter open as separate inputs. Studio measures where a stack is saturated. **RGB with a narrowband core** fills a core from narrowband. | A step that joins two stacks of one filter by the measured saturation, scaled to each other by their exposure. |
+| **Short exposures for a saturated core** | A stack of short exposures replaces a long stack where the long one is saturated, while both are linear. | Several stacks of one filter open as separate inputs. Studio measures where a stack is saturated. **RGB with a narrowband core** fills a core from narrowband. | **Built on 2026-12-10** as **Fill from** on an input's Channel stack step; see [Short exposures for a saturated core](#short-exposures-for-a-saturated-core). |
 | **High pass under Overlay** | The picture less a blurred copy, blended back with Overlay or Soft light under a mask. The radius sets the size of the detail it raises. | **Unsharp mask** up to 8 pixels. Tone's **Texture** and **Clarity**. | **Built on 2026-12-10** as **Texture scale** and **Clarity scale**, in place of a High pass step; see [Dark structure and the size of detail](#dark-structure-and-the-size-of-detail). |
-| **Deepen by multiplying** | The picture multiplied by itself, or by a smoothed copy, under a mask. It darkens dust lanes and gives a bright center depth. | The **Multiply** blend, and a Pixel math layer that can multiply the picture so far. | A step with one Amount and a mask, and a place in a recipe. Open question since 2026-12-09. |
+| **Deepen by multiplying** | The picture multiplied by itself, or by a smoothed copy, under a mask. It darkens dust lanes and gives a bright center depth. | The **Multiply** blend, and a Pixel math layer that can multiply the picture so far. | **Built on 2026-12-10** as the Pixel math template **Deepen**. The layer's opacity is its Amount, and a mask limits it. No recipe uses it. |
 | **Contrast in dark structure** | Multiscale HDR applied to the inverted picture, or a step that darkens small dark features, to bring out dust against a bright background. | **Multiscale HDR** compressed bright structure only. | **Built on 2026-12-10** as **Dark structure** under **Areas** on Multiscale HDR, by darkening; inverting was tried and left out. See [Dark structure and the size of detail](#dark-structure-and-the-size-of-detail). |
 | **Emission lines in a broadband picture** | Hydrogen less its continuum, colored red and screened onto the color picture. Oxygen the same in teal. | Built: **Subtract continuum**, **RGB with emission lines** and **LRGB with emission lines**. | The mask by color was built on 2026-12-10, so blue regions can keep their color under the red; see [Masks](#masks-for-the-setups). No recipe uses it yet. The result has not been compared with a reference picture. |
-| **Star halos and color fringes** | The halo of a bright star made smaller or less saturated, and a blue or magenta fringe removed, without changing the rest. | Stars are a part of their own with their own stretch, saturation and green reduction. **Star reduction** shrinks stars. | The mask of the stars grown past their halos and the mask by hue were built on 2026-12-10; see [Masks](#masks-for-the-setups). No recipe or step uses them for halos yet. Whether BlurXTerminator's halo setting is offered in Studio was not checked. |
+| **Star halos and color fringes** | The halo of a bright star made smaller or less saturated, and a blue or magenta fringe removed, without changing the rest. | Stars are a part of their own with their own stretch, saturation and green reduction. **Star reduction** shrinks stars. | The mask of the stars grown past their halos and the mask by hue were built on 2026-12-10; see [Masks](#masks-for-the-setups). The partial recipe **Less color fringing on stars** was built the same day. A halo is not made smaller; that is open. |
 
 ### Single steps not built
 
 | Step | What it does | Closest in Studio | Note |
 |---|---|---|---|
-| **Local histogram equalization** | Raises contrast within a window, up to a limit. Used on a core, under a mask, at a large radius. | **Multiscale HDR** and Tone's **Clarity**. | Not in Seiza. A step in `seiza-compose` first. |
-| **Noise reduction by scale** | Removes noise at one size of detail and leaves the others, under a mask that follows brightness. | Seiza's noise model separates pixel-scale grain from wider mottle. NoiseXTerminator is offered. | Check which of the model's bands Studio offers as settings. |
-| **Color noise reduction** | Smooths color and leaves lightness, so a sky loses colored speckle and keeps its grain. | **Green reduction** removes one color of noise. | Not built. |
+| **Local histogram equalization** | Raises contrast within a window, up to a limit. Used on a core, under a mask, at a large radius. | **Multiscale HDR** and Tone's **Clarity**. | **Built on 2026-12-10** in `seiza_compose::equalize`, as the step **Local histogram equalization**. |
+| **Noise reduction by scale** | Removes noise at one size of detail and leaves the others, under a mask that follows brightness. | Seiza's noise model separates pixel-scale grain from wider mottle. NoiseXTerminator is offered. | Checked on 2026-12-10: the noise model's **Grain** and **Mottle** amounts are the two sizes. Nothing more is planned. |
+| **Color noise reduction** | Smooths color and leaves lightness, so a sky loses colored speckle and keeps its grain. | **Green reduction** removes one color of noise. | **Built on 2026-12-10** in `seiza_compose::color_noise`, as the step **Color noise reduction**. |
 | **Add grain** | Adds noise matched to the sky's own after heavy smoothing or a repair, so the texture is even. | The Heal tool keeps the grain of what it copies. | Not built. Low priority. |
 | **Clone** | Copies one area over another by hand. | The **Heal** tool. | Open question in this record. |
 | **Background model from a starless copy** | The background is modeled on a copy without stars, and subtracted from the picture with its stars. | **Background extraction** runs on the input. | Check whether the extraction leaves stars out of its samples well enough that this adds nothing. |
 | **A survey image as the background reference** | The gradient is measured against a sky survey's image of the field. | A person supplies the reference file. | Fetching the image was set aside on 2026-11-29. |
 | **Object names over the picture** | Catalog names and outlines drawn on an export. | PSF Guard draws sky overlays on a frame. | Not in Studio. Low priority. |
-| **Export at a chosen size** | A smaller copy for the web, sharpened a little after it is reduced. | Export writes the picture's own size. | Not built. |
+| **Export at a chosen size** | A smaller copy for the web, sharpened a little after it is reduced. | Export wrote the picture's own size only. | **Built on 2026-12-10** as **Size** in the Export section: a long side of 4096, 2560 or 1600 pixels, each pixel the mean of those it covers, then Unsharp mask. |
 
 ### Masks for the setups
 
 Studio has painted masks, range masks, gradient masks, masks of the
 saturated stars, and shared masks computed from inputs by pixel math.
-Two of the four gaps listed here on 2026-12-10 were built the same day.
+The four gaps listed here on 2026-12-10 were built the same day.
 
 - **A mask by hue and saturation.** Built on 2026-12-10; see
   [A mask by color, and a mask that is grown](#a-mask-by-color-and-a-mask-that-is-grown).
@@ -9030,9 +9033,8 @@ Two of the four gaps listed here on 2026-12-10 were built the same day.
   **Smoothing**.
 - **Grow and shrink for any mask.** Built on 2026-12-10 for shared
   masks. Painted masks and range masks are not grown.
-- **A mask from the catalog object's outline.** Not built. An ellipse
-  placed from the plate solve and the catalog's size for the object, as
-  a starting mask for the object or for its core.
+- **A mask from the catalog object's outline.** Built on 2026-12-10; see
+  [A mask from the catalog](#a-mask-from-the-catalog).
 
 #### A mask by color, and a mask that is grown
 
@@ -9094,6 +9096,64 @@ shared mask), a tool in PSF Studio's MCP server for these settings (the
 app's control socket has `add_mask`, `set_mask` and `set_mask_color`),
 and a brightness floor measured from the picture's sky.
 
+#### A mask from the catalog
+
+A shared mask can list objects of Seiza's object catalog
+(`SharedMask::objects`, an `ObjectMask`). Each object is kept in the
+document as it lies on the picture: a center, two radii, a rotation and
+its outlines, in picture pixels. The mask therefore needs the catalog
+and the plate solve only when the objects are chosen, and the server
+draws it without either.
+
+- **Finding them** (`psf_studio_core::sky_objects::objects_on`): the
+  plate solve kept with the picture's first stack places the catalog's
+  objects on the picture. Studio solves the stack when nothing has.
+- **Which outline.** The catalog gives some nebulae several outlines, at
+  several brightnesses. The largest can cover the whole picture, which
+  makes no mask. `one_outline` takes the largest group of outlines that
+  covers at most 70% of the picture, counted on a grid of 40 by 40, and
+  the ellipse when there is none. On one real nebula whose outermost
+  outline covered the frame, it chose one of a third of that size.
+- **Size** scales each object about its center, from 10% to 300%.
+  **Soft edge** is a share of the object's radius.
+- **Protected regions** of a Background extraction take the same
+  objects, through **Add catalog objects**. PSF Guard's color previews
+  keep the catalog's emission out by themselves
+  (`protect_catalog_emission`). Studio does not, because the background
+  is extracted before the stacks are plate solved, so there the regions
+  are added by a click.
+
+Limits: the catalog's sizes of a galaxy are those of its bright part, so
+a faint halo needs a larger **Size**; a stack of small, distant objects
+lists only tiny galaxies; and the web has no control for the mask,
+though a server draws it.
+
+### Short exposures for a saturated core
+
+A Channel stack step's setting `short_exposures` names another of the
+picture's stacks of the same channel. The two are joined when the
+channel is read, before the empty edges and everything after them
+(`psf_studio_core::short_exposures::join`).
+
+- The scale and the offset between the two are fitted over the light
+  both show below saturation, not taken from exposure times, since a
+  stack's values depend on how it was normalized. The squares of the two
+  stacks are sorted into steps of brightness, and a line goes through
+  the steps' medians. On four real stacks, saturated by hand at four
+  levels and filled from a tenth of themselves with three times the
+  noise, the scale was within 0.25% wherever the two were joined. The
+  first fit tried, over the bright light of the sum of the lines, was up
+  to 10% off, and far off on a faint galaxy.
+- The long stack's brightest light above its sky sets where the join
+  is. From 25% to 50% of it the short stack takes over, with a smooth
+  ramp, so a pixel the long stack clipped in a few of its frames only
+  is replaced too.
+- The short stack is not used, and the input's line says why, when its
+  brightness cannot be fitted or when it reaches less than 1.05 times
+  the brightest light of the long one.
+- The stars of the short stack come with it. Its noise is higher, which
+  the ramp keeps out of everything dimmer than a quarter of the core.
+
 ### Starting values and checks
 
 These are proposed in
@@ -9132,6 +9192,23 @@ satellite trails are built.
 - **Mosaic panels are corrected together**, not one at a time; see
   [What stays different from common practice](#what-stays-different-from-common-practice).
 
+### The new steps on real stacks
+
+Tried on 2026-12-10 on three real pictures, in a headless render:
+
+- **Color noise reduction** as it starts took the spread of color among
+  the darker half of the pixels to 0.38, 0.50 and 0.81 of what it was.
+  The picture's median brightness did not change. At full Amount with
+  **Protect above** at 1, small blue stars and red knots inside a galaxy
+  lost their color too.
+- **Local histogram equalization** as it starts showed a galaxy's arms
+  and dust more clearly, and made the sky's grain visible. The
+  picture's median moved by 0.006 at most.
+- **Add catalog objects**, on a galaxy that fills its frame: without a
+  region, the automatic fit read the galaxy's faint arms as sky and left
+  the corners purple. With the galaxy protected, the corners were dark
+  and neutral.
+
 ### Built but not compared with a reference result
 
 Only the gold recipe was compared with a finished picture of the same
@@ -9154,7 +9231,7 @@ one setup to the picture as it is, or changes some of its steps, and
 leaves the rest. Built on 2026-12-10 (`partial_recipe.rs`); the guide's
 section is "Add one thing to a picture without starting again".
 
-**The eleven that are built**, each offered only to a picture that can
+**The twelve that are built**, each offered only to a picture that can
 take it (`Document::partial_recipe_fits`):
 
 | Partial recipe | Change |
@@ -9164,6 +9241,7 @@ take it (`Document::partial_recipe_fits`):
 | Emission lines | `PartialChange::Lines`: the lines are screened over the color. |
 | Masked stretch with a Curves layer | `PartialChange::MaskedStretches`: the change the **LRGB with a Masked stretch** recipe makes to steps. |
 | Second stretch for a bright core | `PartialChange::CoreStretch`: a layer in the luminance part that shows the luminance before its stretch, with a Masked stretch of its own, behind a mask of the bright core. Added on 2026-12-10 with [A second curve under a mask](#a-second-curve-under-a-mask). |
+| Less color fringing on stars | `PartialChange::StarFringes`: a Color mixer step on the part that shows the stars in color, with purple and magenta at a saturation of −0.8 and blue at −0.2. |
 
 **The rules they follow.**
 
@@ -9243,7 +9321,7 @@ set to Masked at a Background of 0.17:
   after the stretch is set up beyond hiding its stars layer.
 - A partial recipe does not change the recipe the picture is recorded
   as using, so Picture setup still shows that recipe as **In use**.
-- Not built: short exposures joined into a core, a setup that uses the mask by color (weak
+- Not built: a setup that uses the mask by color (weak
   color saturated, blue kept under added hydrogen), star removal moved
   after the stretch as one choice (it is one click on each step
   today), and a person's own steps saved as a partial recipe.
@@ -9300,9 +9378,10 @@ is on Bright.
 6. Measured starting values, one at a time, each tried on real stacks.
 7. The checks, then the rejection maps.
 8. Local histogram equalization and color noise reduction, in Seiza
-   first.
-9. Short exposures for a saturated core.
-10. The small items: export at a chosen size, add grain, object names.
+   first. Built.
+9. Short exposures for a saturated core. Built.
+10. The small items: export at a chosen size, which is built; add grain
+    and object names, which are not.
 
 ## Status and gaps (2026-12-06)
 

@@ -947,7 +947,9 @@ impl Studio {
         settings: &serde_json::Value,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        use crate::detail_steps::{controls, COMPRESS_HIGHLIGHTS, GLOW, WHITE_BALANCE};
+        use crate::detail_steps::{
+            controls, COLOR_NOISE, COMPRESS_HIGHLIGHTS, GLOW, LOCAL_EQUALIZATION, WHITE_BALANCE,
+        };
         let mut block = column();
         for (index, control) in controls(operation).into_iter().enumerate() {
             let value = control.value(settings);
@@ -962,6 +964,10 @@ impl Studio {
             "Changes the balance of red, green and blue. Temperature below 0 makes the picture bluer and above 0 yellower. Tint below 0 makes it greener and above 0 more magenta. Each control at 1 is a change of one and a half stops between the channels. Both at 0 leave the picture as it is, and opposite settings undo each other exactly. In an HDR picture, areas above SDR white change the same way and are not clipped."
         } else if operation == COMPRESS_HIGHLIGHTS {
             "Brings everything brighter than the knee under Compress to, and leaves the rest of the picture as it is. Compress to is a brightness of the picture: 1.00 is SDR white, and an HDR picture goes above it. Knee is where the compression starts, as a share of Compress to: at 0.80 it starts at four fifths of that brightness. A lower knee compresses more of the picture and keeps more contrast in what is compressed. Each pixel keeps its color. Use it for a bright range that the stretch's HDR controls do not bring down, and add a mask by brightness to limit it further."
+        } else if operation == COLOR_NOISE {
+            "Takes colored speckle out of the sky and keeps the picture's grain. Each pixel takes the color of the pixels around it and keeps its own brightness. Amount is how much of the color is replaced. Radius is how far around each pixel it looks, in pixels of the picture: raise it for larger blotches of color. Protect above keeps the color of everything brighter than it, so raise it to include brighter parts. Stars keep their own color."
+        } else if operation == LOCAL_EQUALIZATION {
+            "Brings out detail in a part of the picture that looks flat, such as a bright core or a dust lane. It raises the contrast inside a square around each pixel and keeps that square's brightness. Amount is how much of the change is made. Contrast limit is the most that contrast may rise: 2 doubles it at most. Radius is half the width of the square, in pixels of the picture. It raises noise in the sky as well, so add a mask that covers only the part you want."
         } else if operation == GLOW {
             "Adds a soft light around the bright parts of the picture. PSF Studio blurs a copy of the bright parts and adds it back as light, so bright nebula gains a halo and the faint parts beside it get brighter. Amount is how much light is added; 0 changes nothing, so raise it to see the glow. Radius is how far the light spreads, in pixels of the picture. Black point sets how bright a part must be to glow: nothing darker than it adds light, so raise it until the sky stays dark. Stars glow too. To leave them out, put the step on a part without stars, such as Nebula: choose the part under Applies to."
         } else {

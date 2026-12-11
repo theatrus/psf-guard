@@ -52,6 +52,10 @@ pub mod step_operations {
     pub const UNSHARP_MASK: &str = "Unsharp mask";
     /// The picture's bright parts, blurred and added back as light.
     pub const GLOW: &str = "Glow";
+    /// Colored speckle smoothed, each pixel keeping its brightness.
+    pub const COLOR_NOISE: &str = "Color noise reduction";
+    /// Contrast raised within a window around each pixel, up to a limit.
+    pub const LOCAL_EQUALIZATION: &str = "Local histogram equalization";
     /// The range above a knee brought under a level a person chooses, each
     /// pixel keeping its color: Seiza's roll-off to a ceiling.
     pub const COMPRESS_HIGHLIGHTS: &str = "Compress highlights";
@@ -121,7 +125,7 @@ pub struct Operation {
 /// operation is added to. Its controls ([`super::step_controls`]) and its
 /// starting settings ([`starting_settings`]) are asked by its name, and a
 /// test fails when either has no answer for a listed operation.
-pub const STEP_OPERATIONS: [Operation; 34] = [
+pub const STEP_OPERATIONS: [Operation; 36] = [
     Operation {
         name: own::TONE,
         source: Source::Seiza,
@@ -164,6 +168,16 @@ pub const STEP_OPERATIONS: [Operation; 34] = [
     },
     Operation {
         name: own::GLOW,
+        source: Source::Seiza,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
+        name: own::COLOR_NOISE,
+        source: Source::Seiza,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
+        name: own::LOCAL_EQUALIZATION,
         source: Source::Seiza,
         drawing: Drawing::Drawn,
     },
@@ -591,6 +605,8 @@ fn fill_for(operation: &str, settings: &Value) -> Value {
         own::WHITE_BALANCE => written(seiza_compose::white_balance::WhiteBalance::default()),
         own::UNSHARP_MASK => written(seiza_compose::sharpen::UnsharpMask::default()),
         own::GLOW => written(seiza_compose::glow::Glow::default()),
+        own::COLOR_NOISE => written(seiza_compose::color_noise::ColorNoise::default()),
+        own::LOCAL_EQUALIZATION => written(seiza_compose::equalize::LocalEqualization::default()),
         // Brought under SDR white from four fifths of it: an HDR
         // picture's headroom compressed, until a person sets the level.
         own::COMPRESS_HIGHLIGHTS => json!({

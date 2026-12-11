@@ -539,6 +539,55 @@ fn a_masked_stretch_changes_the_stretches_and_keeps_the_parts() {
     );
 }
 
+/// The stars in color of a picture lose their purple and magenta, in a
+/// step of their part; stars in white have none to lose.
+#[test]
+fn color_fringes_are_mixed_out_of_the_stars() {
+    let rgb = ["red", "green", "blue"];
+    let inputs = names(&rgb);
+    let recipe = partial("Less color fringing on stars");
+    let mut picture = document(&rgb, "RGB with RGB stars");
+    let changes = picture.use_partial_recipe(recipe, &inputs);
+    assert_eq!(changes.len(), 1);
+    assert!(!changes[0].replaces);
+    let part = picture
+        .layers()
+        .iter()
+        .find(|layer| {
+            layer
+                .steps
+                .iter()
+                .any(|step| step.kind.name() == "Color mixer")
+        })
+        .unwrap();
+    assert!(changes[0].text.contains(&part.name), "{changes:?}");
+    let Some(step) = part
+        .steps
+        .iter()
+        .find(|step| step.kind.name() == "Color mixer")
+    else {
+        panic!("the part has a Color mixer");
+    };
+    let StepKind::Operation { settings, .. } = &step.kind else {
+        panic!("a Color mixer has settings");
+    };
+    let started = starting_settings(step_operations::COLOR_MIXER);
+    for (control, saturation) in [
+        ("purple_saturation", -0.8),
+        ("magenta_saturation", -0.8),
+        ("red_saturation", 0.0),
+    ] {
+        assert!(started[control].is_number(), "{control}");
+        assert_eq!(settings[control], saturation, "{control}");
+    }
+
+    let lines = ["ha", "oiii", "sii"];
+    let white = document(&lines, "Narrowband with its own stars");
+    assert!(!offered(&white, &lines)
+        .iter()
+        .any(|(name, _)| *name == recipe.name));
+}
+
 /// For every partial recipe a picture can take, the changes read before
 /// are the changes made, reading them changes nothing, and the picture
 /// then has what the partial recipe makes.

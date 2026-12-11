@@ -1030,6 +1030,7 @@ PSF Studio lists only the choices the picture can take.
 | **Emission lines** | Adds your narrowband stacks over the color, each in its own color, at 50% opacity. |
 | **Masked stretch with a Curves layer** | Replaces the first Stretch step of luminance, red, green and blue with a **Masked** stretch at a **Background** of 0.20, and adds a **Curves** layer on top unless the picture has one. A super luminance's Stretch step changes too. The settings those Stretch steps had are not kept. See [Hold bright stars and cores below white with a Masked stretch](#hold-bright-stars-and-cores-below-white-with-a-masked-stretch). |
 | **Second stretch for a bright core** | For a picture with a luminance part. Adds a layer to that part that stretches the luminance a second time, more gently, and a mask that shows the layer only in the bright core. Nothing else changes. See [Give a bright core a second stretch](#give-a-bright-core-a-second-stretch). |
+| **Less color fringing on stars** | For a picture with stars in color on layers of their own. Adds a **Color mixer** step to that part, which takes most of the color out of purple and magenta and a little out of blue. Use it when bright stars have purple edges. |
 
 Where a new part goes:
 
@@ -1080,6 +1081,13 @@ applied, and needs no run.
 
 Regions you draw with **Draw a region** are kept out of the Surface and
 Multiscale fits. They do not apply to GraXpert.
+
+To add a region for each large galaxy, nebula and cluster in the picture,
+click **Add catalog objects**. Do this when a nebula or a galaxy fills
+much of the frame: without a region, its faint light can be measured as
+sky and taken out. Studio may have to plate solve the picture first,
+which can take a minute, and it needs the **Object catalog** from
+**Settings**.
 
 ### Use a reference image
 
@@ -1907,6 +1915,30 @@ Match the two pictures where they meet: change the **Nebula** part's
 **Opacity**, or the stretch of Ha and OIII, until the center does not
 look pasted in.
 
+## Fill a saturated core from short exposures
+
+The core of a bright nebula or galaxy can be saturated in a stack of
+long exposures: it is as bright as the camera can record, so it has no
+detail. A second stack of the same filter, made of short exposures,
+still shows the core. PSF Studio can join the two.
+
+1. Open the picture with both stacks, such as a long and a short stack
+   of luminance. Both must be of the same filter. Studio opens the
+   second as an input of its own.
+2. In the tree, select the **Channel stack** row of the long stack.
+3. Under **Saturated parts**, set **Fill from** to the short stack.
+4. Click **Run tools**.
+
+PSF Studio matches the brightness of the two stacks and blends from one
+to the other, so no edge shows. The rest of the picture keeps the long
+stack, which has less noise. For a color picture, do the same for red,
+green and blue.
+
+After the tools run, a line under **Fill from** shows how much of the
+stack came from the short one, or why none did. The short stack is not
+used when its brightness cannot be matched to the long one's, or when
+its core is saturated as well.
+
 ## Set a layer's black point
 
 **Black point** makes the dark parts of a layer or of the picture black
@@ -2000,6 +2032,57 @@ A scale changes nothing while the slider above it is at 0.
 
 Texture and Clarity also change the sky's noise. To keep the sky as it
 is, give the step a mask.
+
+## Bring out flat detail with local histogram equalization
+
+**Local histogram equalization** brings out detail in a part of the
+picture that looks flat, such as a bright core or a dust lane. It raises
+the contrast inside a square around each pixel, and keeps that square's
+brightness.
+
+1. Select the part to change, such as **Nebula** or **Luminance**.
+2. Click **Adjustment** in the **Add** row above the layers and choose
+   **Local histogram equalization**. Choose the part under **Applies
+   to**.
+3. Set **Amount**, which is how much of the change is made. A new step
+   starts at 0.5.
+
+The other two settings:
+
+- **Contrast limit** is the most the contrast may rise. At 2 it doubles
+  at most. Raise it for stronger detail, and lower it when noise starts
+  to show.
+- **Radius** is half the width of the square, in pixels of the picture.
+  A small square brings out fine detail; a large one brings out broad
+  shapes.
+
+The step makes noise stronger too. Give it a mask so it changes only the
+bright part: a mask by brightness, or
+[a mask of the object](#make-a-mask-of-a-galaxy-nebula-or-cluster).
+
+## Remove colored speckle from the sky
+
+A sky that is stretched hard is often speckled with red, green and blue.
+**Color noise reduction** takes that color out. Each pixel takes the
+color of the pixels around it and keeps its own brightness, so the sky
+keeps its fine grain and does not look smeared.
+
+1. Select the final picture, or a part in color.
+2. Click **Adjustment** in the **Add** row above the layers and choose
+   **Color noise reduction**.
+3. Raise **Amount** until the speckle is gone. A new step starts at 0.7.
+
+The other two settings:
+
+- **Radius** is how far around each pixel the step reads, in pixels of
+  the picture. Raise it when the patches of color are large.
+- **Protect above** keeps the color of everything brighter than this, so
+  the nebula and the galaxy keep theirs. Lower it to protect more of the
+  picture.
+
+The step does not change a star's color, and does not spread it into the
+sky. To reduce the grain too, run a noise model on the inputs; see
+[Install catalogs and models](#install-catalogs-and-models).
 
 ## Bring out dark nebulae and dust lanes
 
@@ -2150,6 +2233,32 @@ Put a layer behind this mask to change only the stars, or choose
 In a field crowded with stars, a mask grown by more than a few pixels
 covers most of the picture. To keep only the bright stars, write the
 mask as pixel math with a threshold, such as `luminance@stars > 0.3`.
+
+### Make a mask of a galaxy, nebula or cluster
+
+PSF Studio can make a mask of what is in your picture from a catalog of
+galaxies, nebulae and clusters. Use it to sharpen a galaxy and leave the
+sky alone, or to reduce noise everywhere except in the nebula.
+
+1. Click **From catalog** in the **Masks** section of the tree. PSF
+   Studio adds a mask of the largest object in the picture. It may have
+   to plate solve the picture first, which can take a minute.
+2. Under **1 · Catalog objects**, click each object the mask should
+   cover. Click it again to leave it out.
+3. Set **Size**. At 100% the mask has the size the catalog gives. Make
+   it smaller to cover only the core, or larger to cover a faint halo.
+4. Set **Soft edge**, which is how gradually the mask ends.
+5. Select a layer or an adjustment and choose the mask under **Mask**.
+
+To change everything except the object, choose **Weak** on the layer.
+
+The places and sizes come from the catalog and the picture's plate
+solution, not from what the picture shows. Most objects are an ellipse;
+some nebulae have the outline of the nebula. Where the mask does not fit
+the object, paint on it.
+
+The object catalog is under **Catalogs and models** in
+[Settings](#install-catalogs-and-models).
 
 ## Choose what the picture keeps
 
@@ -2437,6 +2546,12 @@ folder for a picture and in your Documents folder for a workspace.
 To share a picture, choose **JPEG**. A picture that is not HDR is written
 as an 8-bit JPEG.
 
+To write a smaller copy, such as one to post on the web, choose a
+**Size**: **4096 px**, **2560 px** or **1600 px**. The copy's long side is
+that many pixels, and PSF Studio sharpens the copy a little. **Full**
+writes every pixel. A picture that is already smaller than the size is
+written as it is.
+
 Every format is written in the picture's **Color space**:
 
 - **Display P3**, the default, for most wide-gamut screens.
@@ -2693,6 +2808,7 @@ model. Each needs files on your computer:
 | Gaia photometry | Color calibration |
 | Star catalog | Plate solving a picture made from stack files |
 | Blind index | Plate solving a stack file whose header does not record where it points |
+| Object catalog | A mask of a galaxy, nebula or cluster, and protecting them from a background extraction |
 | Seiza noise model | The Seiza noise model tool, which reduces noise |
 | Seiza sharpen model | The Seiza sharpen model tool, which sharpens stars and detail |
 | ONNX Runtime | Running the Seiza noise model and the Seiza sharpen model |

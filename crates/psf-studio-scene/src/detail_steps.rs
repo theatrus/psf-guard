@@ -1,14 +1,20 @@
-//! The White balance, Unsharp mask, Glow and Compress highlights steps of
-//! a document: adjustment layers Seiza draws. Seiza's [`WhiteBalance`],
-//! [`UnsharpMask`], [`Glow`] and [`RollOff`] do the work; this file reads
-//! and writes the steps' settings.
+//! The White balance, Unsharp mask, Glow, Color noise reduction, Local
+//! histogram equalization and Compress highlights steps of a document:
+//! adjustment layers Seiza draws. Seiza's [`WhiteBalance`],
+//! [`UnsharpMask`], [`Glow`], [`ColorNoise`], [`LocalEqualization`] and
+//! [`RollOff`] do the work; this file reads and writes the steps'
+//! settings.
 //!
 //! A step's settings are one number per control, keyed by the control's
 //! name in Seiza: `temperature` and `tint` for White balance; `amount`,
 //! `radius`, `threshold` and `masking` for Unsharp mask; `amount`,
-//! `radius` and `black_point` for Glow; `ceiling` and `knee` for Compress
-//! highlights.
+//! `radius` and `black_point` for Glow; `amount`, `radius` and
+//! `protect_above` for Color noise reduction; `amount`, `limit` and
+//! `radius` for Local histogram equalization; `ceiling` and `knee` for
+//! Compress highlights.
 
+use seiza_compose::color_noise::{self, ColorNoise};
+use seiza_compose::equalize::{self, LocalEqualization};
 use seiza_compose::glow::{self, Glow};
 use seiza_compose::picture::FinishKind;
 use seiza_compose::roll_off::RollOff;
@@ -19,6 +25,8 @@ use seiza_compose::white_balance::{self, WhiteBalance};
 pub const WHITE_BALANCE: &str = crate::studio_model::step_operations::WHITE_BALANCE;
 pub const UNSHARP_MASK: &str = crate::studio_model::step_operations::UNSHARP_MASK;
 pub const GLOW: &str = crate::studio_model::step_operations::GLOW;
+pub const COLOR_NOISE: &str = crate::studio_model::step_operations::COLOR_NOISE;
+pub const LOCAL_EQUALIZATION: &str = crate::studio_model::step_operations::LOCAL_EQUALIZATION;
 pub const COMPRESS_HIGHLIGHTS: &str = crate::studio_model::step_operations::COMPRESS_HIGHLIGHTS;
 
 /// One control of a step: its key in the settings, its label, its range,
@@ -83,10 +91,19 @@ impl Control {
     }
 }
 
-/// Whether a step of this name is a White balance, an Unsharp mask, a
-/// Glow or a Compress highlights step.
+/// The steps this file reads.
+const DETAIL_STEPS: [&str; 6] = [
+    WHITE_BALANCE,
+    UNSHARP_MASK,
+    GLOW,
+    COLOR_NOISE,
+    LOCAL_EQUALIZATION,
+    COMPRESS_HIGHLIGHTS,
+];
+
+/// Whether a step of this name is one this file reads.
 pub fn is_detail_step(operation: &str) -> bool {
-    [WHITE_BALANCE, UNSHARP_MASK, GLOW, COMPRESS_HIGHLIGHTS].contains(&operation)
+    DETAIL_STEPS.contains(&operation)
 }
 
 fn listed<const N: usize>(
@@ -128,6 +145,16 @@ pub fn controls(operation: &str) -> Vec<Control> {
             &glow::CONTROL_DEFAULTS,
             &glow::CONTROL_STEPS,
         ),
+        COLOR_NOISE => listed(
+            &color_noise::CONTROLS,
+            &color_noise::CONTROL_DEFAULTS,
+            &color_noise::CONTROL_STEPS,
+        ),
+        LOCAL_EQUALIZATION => listed(
+            &equalize::CONTROLS,
+            &equalize::CONTROL_DEFAULTS,
+            &equalize::CONTROL_STEPS,
+        ),
         COMPRESS_HIGHLIGHTS => listed(
             &crate::studio_model::compress_controls(),
             &crate::studio_model::COMPRESS_DEFAULTS,
@@ -168,6 +195,16 @@ pub fn finish_kind(operation: &str, settings: &serde_json::Value) -> Option<Fini
             amount: value("amount"),
             radius: value("radius"),
             black_point: value("black_point"),
+        })),
+        COLOR_NOISE => Some(FinishKind::ColorNoise(ColorNoise {
+            amount: value("amount"),
+            radius: value("radius"),
+            protect_above: value("protect_above"),
+        })),
+        LOCAL_EQUALIZATION => Some(FinishKind::LocalEqualization(LocalEqualization {
+            amount: value("amount"),
+            limit: value("limit"),
+            radius: value("radius"),
         })),
         // The range above the knee comes under the level chosen, whatever
         // the picture's peak, which Seiza sets.
@@ -214,7 +251,7 @@ mod tests {
                 ceiling: Some(1.0),
             }))
         );
-        for operation in [WHITE_BALANCE, UNSHARP_MASK, GLOW, COMPRESS_HIGHLIGHTS] {
+        for operation in DETAIL_STEPS {
             let settings = new_settings(operation);
             assert_eq!(
                 settings.as_object().unwrap().len(),

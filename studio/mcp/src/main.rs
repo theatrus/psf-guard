@@ -352,11 +352,12 @@ fn tools() -> Value {
         },
         {
             "name": "studio_export",
-            "description": "Exports the final picture to `path`, as Export… does, in `format` (tif, png, avif, fits or xisf; leave out for the picture's own: AVIF when it is HDR). A path with no extension takes the format's. Follow it with studio_wait_idle, then studio_state's export status.",
+            "description": "Exports the final picture to `path`, as Export… does, in `format` (tif, png, jpg, avif, fits or xisf; leave out for the picture's own: AVIF when it is HDR). `side` writes a smaller copy whose long side is that many pixels, sharpened a little, and null the picture's own size; the window keeps the size for later exports. A path with no extension takes the format's. Follow it with studio_wait_idle, then studio_state's export status.",
             "inputSchema": object(json!({
                 "instance": instance,
                 "path": { "type": "string" },
-                "format": { "type": "string" }
+                "format": { "type": "string" },
+                "side": { "type": ["integer", "null"] }
             }), &["path"]),
         },
         {

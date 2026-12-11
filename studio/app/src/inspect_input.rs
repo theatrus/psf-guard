@@ -275,8 +275,64 @@ impl Studio {
                     "This picture's folder does not list the stack's file: a picture opened from a server reads the server's stacks.",
                 ))
             })
+            .children(self.short_exposures_block(channel, cx))
             .children(channel.is_stack().then(|| self.empty_edges_block(channel, cx)))
             .into_any_element()
+    }
+
+    /// For an input's stack: which of the picture's other stacks of the
+    /// same channel fills its saturated parts. `None` for a channel with
+    /// one stack.
+    fn short_exposures_block(&self, channel: &str, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        use crate::studio_model::{short_exposures, short_exposures_offered};
+        if !channel.is_stack() {
+            return None;
+        }
+        let offered = short_exposures_offered(&self.document, channel);
+        if offered.is_empty() {
+            return None;
+        }
+        let chosen = short_exposures(&self.document, channel);
+        let picks = std::iter::once(None)
+            .chain(offered.into_iter().map(Some))
+            .enumerate()
+            .map(|(at, from)| {
+                let label = match &from {
+                    Some(from) => self.document.input_label(from),
+                    None => "None".to_string(),
+                };
+                let channel = channel.to_string();
+                Self::pick(
+                    label,
+                    (SharedString::from("short-exposures"), at),
+                    from == chosen,
+                    cx,
+                    move |this| {
+                        this.document.set_short_exposures(&channel, from.as_deref());
+                    },
+                )
+            })
+            .collect();
+        let waits = self.inputs_to_run().iter().any(|input| input == channel);
+        let found = match (&chosen, self.short_exposures_as_made(channel), waits) {
+            (_, _, true) => {
+                Some("PSF Studio reads the stack again when the tools next run.".to_string())
+            }
+            (Some(_), Some(words), false) => Some(words.to_string()),
+            _ => None,
+        };
+        Some(
+            column()
+                .child(Self::heading("Saturated parts"))
+                .child(Self::field(
+                    "Fill from",
+                    self.menu("short-exposures", "Choose", picks, cx),
+                ))
+                .children(found.map(|found| div().text_xs().child(found)))
+                .children(Self::help(
+                    "Where this stack is too bright to show detail, such as the core of a nebula or of a bright galaxy, PSF Studio can use another stack of the same filter, made of shorter exposures. It matches the brightness of the two stacks and blends them, so no edge shows. The rest of the picture keeps this stack, which has less noise. For a color picture, choose one for red, green and blue alike. A change takes effect when the tools next run.",
+                )),
+        )
     }
 
     /// For an input's stack: how much of it is empty edge, and whether

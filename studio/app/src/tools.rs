@@ -177,6 +177,8 @@ pub(super) struct Tools {
     /// when the store was prepared before empty edges were looked for,
     /// and while there is no store.
     empty_edges: Option<std::collections::BTreeMap<String, f64>>,
+    /// How the store's stacks had their saturated parts filled, by input.
+    short_exposures: std::collections::BTreeMap<String, String>,
     /// Whether Run tools was asked for while a run was under way: one more
     /// run starts with the document as it is then, once the store the run
     /// prepared is open.
@@ -230,6 +232,7 @@ impl Tools {
             prepared: None,
             line_sums: Default::default(),
             empty_edges: None,
+            short_exposures: Default::default(),
             queued: false,
             late_after: false,
             derive_failed: Vec::new(),
@@ -463,6 +466,17 @@ impl Studio {
         self.tools.empty_edges = store
             .as_deref()
             .and_then(psf_studio_core::prepare::read_empty_edges);
+        self.tools.short_exposures = store
+            .as_deref()
+            .map(psf_studio_core::prepare::read_short_exposures)
+            .unwrap_or_default();
+    }
+
+    /// How the saturated parts of the stack of the input `channel` were
+    /// filled when the store was prepared, or why they were not. `None`
+    /// when no stack was chosen for it then.
+    pub(super) fn short_exposures_as_made(&self, channel: &str) -> Option<&str> {
+        self.tools.short_exposures.get(channel).map(String::as_str)
     }
 
     /// The share of the stack of the input `channel` that is empty edge,

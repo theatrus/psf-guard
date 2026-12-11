@@ -1687,6 +1687,74 @@ fn a_mask_by_color_and_a_grown_mask_are_drawn() {
     );
 }
 
+/// A mask of a catalog object is drawn: a layer behind it shows over the
+/// object and nowhere else, and a touch-up takes part of it away.
+#[test]
+fn a_mask_of_a_catalog_object_is_drawn() {
+    use crate::studio_model::{MaskRecord, SharedMask, Stroke, StrokeMode};
+    let folder = tempfile::tempdir().unwrap();
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &["ha"], &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&["ha"]));
+    stretch_inputs_with(&mut document, "asinh");
+    let object = psf_studio_core::sky_objects::SkyObject {
+        id: "a".into(),
+        name: "A 1".into(),
+        common_name: String::new(),
+        kind: "galaxy".into(),
+        center: [SIZE.0 as f32 / 2.0, SIZE.1 as f32 / 2.0],
+        radii: [SIZE.0 as f32 / 4.0, SIZE.1 as f32 / 8.0],
+        rotation: 0.0,
+        outlines: Vec::new(),
+        discs: Vec::new(),
+    };
+    let whole = render(&document, &store, &Place::Final);
+    let mask = document.add_mask(SharedMask::of_object(&object));
+    document
+        .mask_mut(mask)
+        .unwrap()
+        .objects
+        .as_mut()
+        .unwrap()
+        .softness = 0.0;
+    let layer = document.layers()[0].id;
+    document.layer_mut(layer).unwrap().mask = Some(MaskRecord::Shared {
+        mask,
+        inverted: false,
+    });
+    // Compares the whole picture with one behind the mask: which pixels
+    // are the same, inside the object and outside it.
+    let check = |document: &Document, erased: bool| {
+        let masked = render(document, &store, &Place::Final);
+        assert!(masked.not_drawn.is_empty(), "{:?}", masked.not_drawn);
+        let channels = whole.image.channels;
+        let at = |picture: &Rendered, x: usize, y: usize| {
+            picture.image.data[(y * SIZE.0 + x) * channels]
+        };
+        let (cx, cy) = (SIZE.0 / 2, SIZE.1 / 2);
+        let center = at(&masked, cx, cy);
+        if erased {
+            assert!(center < at(&whole, cx, cy));
+        } else {
+            assert_eq!(center, at(&whole, cx, cy));
+        }
+        // Along the long axis, inside; along the short one, outside.
+        assert_eq!(
+            at(&masked, cx + SIZE.0 / 6, cy),
+            at(&whole, cx + SIZE.0 / 6, cy)
+        );
+        assert!(at(&masked, cx, cy + SIZE.1 / 6) < at(&whole, cx, cy + SIZE.1 / 6));
+    };
+    check(&document, false);
+    document.mask_mut(mask).unwrap().touch_ups.push(Stroke {
+        points: vec![object.center],
+        radius: 3.0,
+        hardness: 1.0,
+        mode: StrokeMode::Subtract,
+        opacity: None,
+    });
+    check(&document, true);
+}
+
 /// A mask and a Pixel math step each read six inputs, and one that names
 /// nine is refused.
 #[test]

@@ -3,6 +3,7 @@ use super::{
     StudioError,
 };
 use crate::image_steps::{Accepts, Domain};
+use crate::sky_objects::SkyObject;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -244,6 +245,11 @@ pub struct SharedMask {
     /// away, and the run reads them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub saturated_stars: Option<SaturatedStarsMask>,
+    /// For a mask of objects of the catalog, such as a galaxy: the
+    /// objects and how they are covered. The touch-ups are painted over
+    /// them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub objects: Option<ObjectMask>,
 }
 
 /// A range of color a mask selects: the pixels whose hue is near one hue,
@@ -399,6 +405,107 @@ pub struct SaturatedStarsMask {
     pub stars: Vec<Stroke>,
 }
 
+/// Objects of the catalog as a mask ([`SharedMask::objects`]): galaxies,
+/// nebulae and clusters, each covered by its ellipse or its outline.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ObjectMask {
+    /// The objects covered.
+    pub objects: Vec<SkyObject>,
+    /// How much of each object is covered, as a share of the size the
+    /// catalog gives it: below 1 its core alone, above 1 its halo too.
+    pub size: f32,
+    /// How softly the mask falls at an object's edge, from 0, a hard
+    /// edge, to 1, falling all the way from its center.
+    pub softness: f32,
+}
+
+impl ObjectMask {
+    /// The least and the greatest [`ObjectMask::size`].
+    pub const SIZES: [f32; 2] = [0.1, 3.0];
+
+    /// A mask of these objects at their catalog size, with soft edges.
+    pub fn of(objects: Vec<SkyObject>) -> Self {
+        Self {
+            objects,
+            size: 1.0,
+            softness: 0.5,
+        }
+    }
+
+    /// The mask's name, from the objects it covers.
+    pub fn name(&self) -> String {
+        match self.objects.as_slice() {
+            [] => "No objects".to_string(),
+            [object] => object.label(),
+            [first, rest @ ..] => format!("{} and {} more", first.name, rest.len()),
+        }
+    }
+
+    /// Whether the mask covers the object `id`.
+    pub fn covers(&self, id: &str) -> bool {
+        self.objects.iter().any(|object| object.id == id)
+    }
+
+    /// The objects as parts of a mask, for Seiza's compositor. Each raises
+    /// the mask to its own coverage, so objects that overlap are covered
+    /// once. An edge is half covered at the size chosen.
+    fn parts(&self) -> Vec<seiza_compose::picture::MaskPart> {
+        use seiza_compose::picture::{MaskPart, RadialGradient, Segment, SegmentBlend};
+        let size = if self.size.is_finite() {
+            self.size.clamp(Self::SIZES[0], Self::SIZES[1])
+        } else {
+            1.0
+        };
+        let softness = if self.softness.is_finite() {
+            self.softness.clamp(0.0, 1.0)
+        } else {
+            0.5
+        };
+        let mut parts = Vec::new();
+        for object in &self.objects {
+            // A pixel's center is on a whole number here, and half a pixel
+            // further along for Seiza.
+            let center = object.center.map(|value| value + 0.5);
+            let discs = &object.discs;
+            if discs.is_empty() {
+                let radii = object
+                    .radii
+                    .map(|radius| radius * size / (1.0 - softness / 2.0));
+                parts.push(
+                    RadialGradient {
+                        rotation: object.rotation,
+                        feather: softness,
+                        blend: SegmentBlend::Raise,
+                        ..RadialGradient::new(center, radii)
+                    }
+                    .into(),
+                );
+                continue;
+            }
+            // Discs cover the outline to its edge in full and fall beyond
+            // it, so that the discs' own edges do not show inside.
+            let broadest = discs.iter().map(|disc| disc[2]).fold(0.0_f32, f32::max);
+            let fall = softness * broadest * size;
+            parts.extend(discs.iter().map(|[x, y, radius]| {
+                let at = [
+                    center[0] + (x + 0.5 - center[0]) * size,
+                    center[1] + (y + 0.5 - center[1]) * size,
+                ];
+                let inner = radius * size;
+                MaskPart::from(Segment {
+                    from: at,
+                    to: at,
+                    radius: inner + fall,
+                    hardness: inner / (inner + fall),
+                    value: 1.0,
+                    blend: SegmentBlend::Raise,
+                })
+            }));
+        }
+        parts
+    }
+}
+
 impl SharedMask {
     /// A new mask of these inputs, with no touch-ups.
     pub fn new(inputs: Vec<String>) -> Self {
@@ -416,7 +523,76 @@ impl SharedMask {
             slots: Vec::new(),
             part: None,
             saturated_stars: None,
+            objects: None,
         }
+    }
+
+    /// A mask of `object` of the catalog.
+    pub fn of_object(object: &SkyObject) -> Self {
+        Self {
+            name: object.label(),
+            expression: Some("0".to_string()),
+            shape: MaskShape::Value,
+            smoothing: 0.0,
+            objects: Some(ObjectMask::of(vec![object.for_mask()])),
+            ..Self::new(Vec::new())
+        }
+    }
+
+    /// Covers `object` with a mask of objects, or leaves it out when the
+    /// mask covers it. A name made from the objects follows them. Does
+    /// nothing to another mask.
+    pub fn toggle_object(&mut self, object: &SkyObject) {
+        let Some(of) = self.objects.as_mut() else {
+            return;
+        };
+        let named = of.name() == self.name;
+        match of.objects.iter().position(|known| known.id == object.id) {
+            Some(at) => {
+                of.objects.remove(at);
+            }
+            None => of.objects.push(object.for_mask()),
+        }
+        if named {
+            self.name = of.name();
+        }
+    }
+
+    /// Whether the mask is made of what was measured or placed on the
+    /// picture, and not computed from inputs.
+    pub fn is_placed(&self) -> bool {
+        self.saturated_stars.is_some() || self.objects.is_some()
+    }
+
+    /// The parts of the mask that add to it, for Seiza's compositor: the
+    /// objects of the catalog, the stars measured as saturated, and the
+    /// touch-ups that add.
+    pub fn added_parts(&self) -> Vec<seiza_compose::picture::MaskPart> {
+        let objects = self.objects.iter().flat_map(ObjectMask::parts);
+        objects.chain(self.stroke_parts(StrokeMode::Add)).collect()
+    }
+
+    /// The parts of the mask that take away from it, after those that
+    /// add: the touch-ups that subtract.
+    pub fn removed_parts(&self) -> Vec<seiza_compose::picture::MaskPart> {
+        self.stroke_parts(StrokeMode::Subtract).collect()
+    }
+
+    /// The strokes of `mode`, each segment at full coverage: whether the
+    /// segments add or take away is the list they are in.
+    fn stroke_parts(
+        &self,
+        mode: StrokeMode,
+    ) -> impl Iterator<Item = seiza_compose::picture::MaskPart> + '_ {
+        self.strokes()
+            .filter(move |stroke| stroke.mode == mode)
+            .flat_map(Stroke::segments)
+            .map(|segment| {
+                seiza_compose::picture::MaskPart::from(seiza_compose::picture::Segment {
+                    value: 1.0,
+                    ..segment
+                })
+            })
     }
 
     /// The mask of the stars of `input`'s stack whose cores saturated:
@@ -548,7 +724,7 @@ pub enum TemplateExpressions {
 }
 
 /// The canned Pixel math steps, in the order a menu lists them.
-pub const PIXEL_MATH_TEMPLATES: [PixelMathTemplate; 11] = [
+pub const PIXEL_MATH_TEMPLATES: [PixelMathTemplate; 12] = [
     PixelMathTemplate {
         name: "Exposure",
         does: "Brighten by half a stop",
@@ -567,6 +743,12 @@ pub const PIXEL_MATH_TEMPLATES: [PixelMathTemplate; 11] = [
         expressions: TemplateExpressions::Rgb(
             "x = range(t, 0, 1); iif(x < 0.5, 2 * x ^ 2, 1 - 2 * (1 - x) ^ 2)",
         ),
+        needs: &[],
+    },
+    PixelMathTemplate {
+        name: "Deepen",
+        does: "Multiply the picture by itself",
+        expressions: TemplateExpressions::Rgb("x = range(t, 0, 1); t * (0.6 + 0.4 * x)"),
         needs: &[],
     },
     PixelMathTemplate {

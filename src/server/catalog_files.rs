@@ -30,11 +30,12 @@ use crate::server::state::AppState;
 /// [`psf_studio_core::calibration::catalog_files`] lists them. A test checks
 /// that the two lists are the same length, as a catalog without a key is
 /// left out of the list.
-const CATALOG_KEYS: [&str; 4] = [
+const CATALOG_KEYS: [&str; 5] = [
     "gaia_photometry",
     "star_catalog",
     "blind_index",
     "gaia_spectra",
+    "object_catalog",
 ];
 /// The kind of a noise model's file, and the start of its key; the file's
 /// path under the models folder follows the key's `/`.
@@ -535,12 +536,20 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let source = GaiaSource::At(folder.path().to_path_buf());
         assert_eq!(catalog_files(&source).len(), CATALOG_KEYS.len());
-        // The Gaia spectra catalog, the last one added, is listed when
-        // installed.
+        // The last two added are listed when installed.
         std::fs::write(folder.path().join("stars-gaia-spectra.bin"), b"spectra").unwrap();
+        std::fs::write(folder.path().join("objects.bin"), b"objects").unwrap();
         let listed = listed_catalogs(&source);
-        assert_eq!(listed.len(), 1);
-        assert_eq!(listed[0].file.key, "gaia_spectra");
-        assert_eq!(listed[0].file.label, "Gaia spectra");
+        let named: Vec<(&str, &str)> = listed
+            .iter()
+            .map(|listed| (listed.file.key.as_str(), listed.file.label.as_str()))
+            .collect();
+        assert_eq!(
+            named,
+            [
+                ("gaia_spectra", "Gaia spectra"),
+                ("object_catalog", "Object catalog"),
+            ]
+        );
     }
 }

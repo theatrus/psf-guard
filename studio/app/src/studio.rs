@@ -248,6 +248,11 @@ enum SliderId {
     Smoothing,
     /// How far the selected shared mask is grown, or shrunk.
     MaskGrow,
+    /// How much of each object the selected mask of catalog objects
+    /// covers.
+    ObjectSize,
+    /// How softly that mask ends.
+    ObjectSoftness,
     /// The hue in the middle of the range of color the selected shared
     /// mask selects.
     ColorHue,
@@ -2147,6 +2152,9 @@ pub struct Studio {
     /// Whether a JPEG of an HDR picture is exported as its SDR rendition
     /// alone, with no gain map.
     jpeg_sdr_only: bool,
+    /// The long side of an exported file in pixels, for a copy smaller
+    /// than the picture. `None` exports the picture's own size.
+    export_side: Option<usize>,
     /// The export's format, by extension; `None` is AVIF for an HDR picture
     /// and TIFF otherwise.
     export_format: Option<&'static str>,
@@ -2289,6 +2297,9 @@ pub struct Studio {
     new_picture: new_picture::StackFiles,
     /// Setup's list of the open picture's stack files.
     picture_files: new_picture::PictureFiles,
+    /// The galaxies, nebulae and clusters of the object catalog on the
+    /// open picture.
+    sky: sky_objects::PictureObjects,
 }
 
 impl Studio {
@@ -2787,6 +2798,7 @@ impl Studio {
             partial_asked: None,
             tiff_float: false,
             jpeg_sdr_only: false,
+            export_side: None,
             export_format: None,
             last_headroom: crate::tone_step::DEFAULT_HEADROOM,
             view_stretch: panes::new_stretch("auto-mtf"),
@@ -2852,6 +2864,7 @@ impl Studio {
             server_stacks: server_stacks::ServerStacksState::default(),
             new_picture: new_picture::StackFiles::default(),
             picture_files: new_picture::PictureFiles::default(),
+            sky: sky_objects::PictureObjects::default(),
         };
         psf_studio_core::studio::layer_color::set_new_layer_colors(
             studio.canvas_settings.new_layer_colors,
@@ -3856,6 +3869,8 @@ mod settings;
 mod setup;
 #[path = "shortcuts.rs"]
 mod shortcuts;
+#[path = "sky_objects.rs"]
+mod sky_objects;
 #[path = "sliders.rs"]
 mod sliders;
 #[path = "snapshots.rs"]

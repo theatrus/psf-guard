@@ -60,6 +60,23 @@ impl Studio {
         self.document.set_step_settings(step, settings);
     }
 
+    /// Adds regions to those the Background extraction step `step` keeps
+    /// out, leaving out the ones it has. Returns how many were added.
+    pub(super) fn add_protected_regions(&mut self, step: Uuid, added: Vec<Value>) -> usize {
+        let mut regions = self.protected_regions(step);
+        let before = regions.len();
+        for region in added {
+            if !regions.contains(&region) {
+                regions.push(region);
+            }
+        }
+        let count = regions.len() - before;
+        if count > 0 {
+            self.set_protected_regions(step, regions);
+        }
+        count
+    }
+
     /// Adds an ellipse centred at `center` that reaches `edge`, both in
     /// document pixels, to the selected Background extraction step. A drag
     /// too short to see makes none.
@@ -144,8 +161,26 @@ impl Studio {
                 cx,
                 |this| this.tool = super::Tool::Protect,
             ))
+            .child(
+                Self::button(
+                    if self.looking_for_objects() {
+                        "Finding objects…"
+                    } else {
+                        "Add catalog objects"
+                    },
+                    "protected-objects",
+                    false,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.open_menu = None;
+                    this.find_objects(super::sky_objects::Wanted::Regions(step), cx);
+                    this.refresh_canvas();
+                    cx.stop_propagation();
+                    cx.notify();
+                })),
+            )
             .children(Self::help(
-                "The background is measured outside these regions, so a faint halo is not measured as sky. With Protect, press at a region's center and drag out to set its width and height. The canvas outlines them while this step is selected. The change takes effect when the tools run.",
+                "The background is measured outside these regions, so a faint halo is not measured as sky. Draw a region: press at its center and drag out to set its width and height. Add catalog objects adds the large galaxies, nebulae and clusters on this picture, from Seiza's object catalog. The canvas outlines the regions while this step is selected. The change takes effect when the tools run.",
             ))
     }
 }

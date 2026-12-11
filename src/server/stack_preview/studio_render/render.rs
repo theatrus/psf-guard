@@ -587,6 +587,7 @@ pub(super) fn write_artifact(
                 jpeg_sdr_only: false,
                 space: proof.space,
                 intent: proof.intent,
+                long_side: None,
             },
         )?,
     }

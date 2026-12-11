@@ -979,3 +979,78 @@ fn saturated_stars_are_shown_as_a_mask_that_keeps_its_touch_ups() {
         document.mask(second).unwrap().touch_ups
     );
 }
+
+/// A mask of the catalog's objects is named for them until a person names
+/// it, and its ellipse is half covered at the object's own edge.
+#[test]
+fn a_mask_of_objects_covers_the_ones_chosen() {
+    let object = |name: &str, center: [f32; 2]| crate::sky_objects::SkyObject {
+        id: name.into(),
+        name: name.into(),
+        common_name: String::new(),
+        kind: "galaxy".into(),
+        center,
+        radii: [40.0, 20.0],
+        rotation: std::f32::consts::FRAC_PI_2,
+        outlines: Vec::new(),
+        discs: Vec::new(),
+    };
+    let mut mask = SharedMask::of_object(&object("A", [100.0, 100.0]));
+    assert_eq!(mask.name, "A");
+    assert!(mask.is_placed());
+    // How much of a point the parts cover together.
+    let covered = |mask: &SharedMask, at: [f32; 2]| {
+        mask.added_parts()
+            .iter()
+            .fold(0.0, |value, part| part.painted(value, part.coverage(at)))
+    };
+    // Turned by a right angle, the long axis lies up and down.
+    for softness in [0.0, 0.5, 1.0] {
+        mask.objects.as_mut().unwrap().softness = softness;
+        assert_eq!(covered(&mask, [100.5, 100.5]), 1.0);
+        assert_eq!(covered(&mask, [100.5, 190.0]), 0.0);
+        if softness > 0.0 {
+            for edge in [[100.5, 140.5], [80.5, 100.5]] {
+                let half = covered(&mask, edge);
+                assert!((half - 0.5).abs() < 0.01, "{softness} {edge:?} {half}");
+            }
+        }
+    }
+    // A smaller mask covers the core alone.
+    mask.objects.as_mut().unwrap().size = 0.5;
+    assert_eq!(covered(&mask, [100.5, 140.5]), 0.0);
+
+    let second = object("B", [300.0, 100.0]);
+    mask.toggle_object(&second);
+    assert_eq!(mask.name, "A and 1 more");
+    assert_eq!(covered(&mask, [300.5, 100.5]), 1.0);
+    mask.name = "Both galaxies".into();
+    mask.toggle_object(&second);
+    assert_eq!(mask.name, "Both galaxies", "a name a person gave stays");
+    assert_eq!(covered(&mask, [300.5, 100.5]), 0.0);
+
+    // A touch-up takes part of an object away again.
+    mask.touch_ups.push(Stroke {
+        points: vec![[100.0, 100.0]],
+        radius: 5.0,
+        hardness: 1.0,
+        mode: StrokeMode::Subtract,
+        opacity: None,
+    });
+    assert_eq!(mask.removed_parts().len(), 1);
+
+    // An outline is drawn as discs, which the mask keeps in its place.
+    let outlined = crate::sky_objects::SkyObject {
+        outlines: vec![vec![[0.0, 0.0], [80.0, 0.0], [80.0, 80.0], [0.0, 80.0]]],
+        ..object("C", [40.0, 40.0])
+    };
+    let mask = SharedMask::of_object(&outlined);
+    let kept = &mask.objects.as_ref().unwrap().objects[0];
+    assert!(kept.outlines.is_empty() && !kept.discs.is_empty());
+    assert_eq!(covered(&mask, [40.0, 40.0]), 1.0);
+    let saved = serde_json::to_string(&mask).unwrap();
+    assert_eq!(serde_json::from_str::<SharedMask>(&saved).unwrap(), mask);
+    // A mask with none saves nothing about objects.
+    let plain = serde_json::to_value(SharedMask::new(vec!["ha".into()])).unwrap();
+    assert!(plain.get("objects").is_none());
+}

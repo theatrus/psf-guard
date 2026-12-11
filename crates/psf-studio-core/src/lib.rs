@@ -60,6 +60,8 @@ pub mod release_notice;
 #[cfg(feature = "downloads")]
 pub mod run_download;
 pub mod saturated_stars;
+pub mod short_exposures;
+pub mod sky_objects;
 pub mod stacked_comet;
 pub mod studio;
 pub mod studio_frames;

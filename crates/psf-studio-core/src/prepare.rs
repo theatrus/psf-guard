@@ -245,6 +245,7 @@ where
         &stars,
         None,
         &[],
+        &short_stacks(document, stacks, first),
         &document.for_stack_set(1, &first.own),
         tools,
         folder,
@@ -302,6 +303,7 @@ where
             &[],
             grid,
             &twins,
+            &short_stacks(document, stacks, set),
             &document.for_stack_set(set.number, &set.own),
             tools,
             folder,
@@ -506,6 +508,13 @@ where
             .collect::<BTreeMap<String, String>>(),
         // The share of each stack that is empty edge, from 0 to 1, by
         // input, for the stacks that have any ([`read_empty_edges`]).
+        // How each stack's saturated parts were filled, by input
+        // ([`read_short_exposures`]).
+        "short_exposures": registered
+            .short_exposures
+            .iter()
+            .cloned()
+            .collect::<BTreeMap<String, String>>(),
         "empty_edges": registered
             .empty_edges
             .iter()
@@ -592,6 +601,28 @@ fn stack_sets(stacks: &[PrepareStack]) -> Vec<StackSet<'_>> {
         .collect()
 }
 
+/// The stacks of shorter exposures that fill the saturated parts of the
+/// stacks of `set` ([`crate::studio::short_exposures`]), by channel, each
+/// with its input's name.
+fn short_stacks<'a>(
+    document: &Document,
+    stacks: &'a [PrepareStack],
+    set: &StackSet<'_>,
+) -> BTreeMap<StackColorRole, (String, &'a PrepareStack)> {
+    let names = stack_input_names(stacks);
+    set.stacks
+        .iter()
+        .filter_map(|stack| {
+            let at = stacks
+                .iter()
+                .position(|other| std::ptr::eq(other, *stack))?;
+            let from = crate::studio::short_exposures(document, &names[at])?;
+            let short = names.iter().position(|name| *name == from)?;
+            Some((stack.role, (from, &stacks[short])))
+        })
+        .collect()
+}
+
 /// The name of each stack's input in the picture, in the stacks' order:
 /// its role's name, numbered from the second stack of a channel on.
 pub fn stack_input_names(stacks: &[PrepareStack]) -> Vec<String> {
@@ -628,6 +659,7 @@ fn prepare_set<R: LinearTools>(
     stars: &[PrepareStack],
     grid: Option<&Path>,
     comet_twins: &[Option<&Path>],
+    short: &BTreeMap<StackColorRole, (String, &PrepareStack)>,
     document: &Document,
     tools: Option<&R>,
     folder: &Path,
@@ -698,7 +730,20 @@ where
         tools,
         sources: stacks
             .iter()
-            .map(|stack| (stack.role, (stack.source.clone(), stack.revision.clone())))
+            .map(|stack| {
+                // A tool's result on a stack filled from another is not
+                // the stack's own.
+                let revision = match short.get(&stack.role) {
+                    Some((_, short)) => {
+                        format!(
+                            "{}:filled:{}:{}",
+                            stack.revision, short.source, short.revision
+                        )
+                    }
+                    None => stack.revision.clone(),
+                };
+                (stack.role, (stack.source.clone(), revision))
+            })
             .collect(),
         steps,
         sums: line_sums(document, &roles),
@@ -709,6 +754,10 @@ where
                     .is_ok_and(|name| crate::studio::keeps_empty_edges(document, &name))
             })
             .map(|stack| stack.role)
+            .collect(),
+        short_exposures: short
+            .iter()
+            .map(|(role, (from, stack))| (*role, (from.clone(), stack.path.clone())))
             .collect(),
         progress,
         stopped,
@@ -861,6 +910,9 @@ where
                 share_words(found.share())
             ));
         }
+    }
+    for (name, words) in &prepared.short_exposures {
+        report(&format!("  {}: {words}", document.input_label(name)));
     }
     for (name, words) in &prepared.sums {
         report(&format!("  {}: {words}", document.input_label(name)));
@@ -1175,10 +1227,17 @@ fn channel_keys(
             .into_iter()
             .map(|(channel, steps)| {
                 let stack = stack_keys.get(&channel).copied().unwrap_or_default();
-                (
-                    channel,
-                    serde_json::json!({ "stack": stack, "steps": steps }),
-                )
+                // The stack that fills its saturated parts.
+                let short: Vec<&str> = steps
+                    .iter()
+                    .filter_map(|entry| entry[crate::studio::SHORT_EXPOSURES_KEY].as_str())
+                    .filter_map(|from| stack_keys.get(from).copied())
+                    .collect();
+                let mut key = serde_json::json!({ "stack": stack, "steps": steps });
+                if !short.is_empty() {
+                    key["short_exposures"] = serde_json::json!(short);
+                }
+                (channel, key)
             })
             .collect();
         Ok(serde_json::Value::String(short_digest(
@@ -1462,6 +1521,16 @@ pub fn read_line_sums(store: &Path) -> BTreeMap<String, String> {
     read_prepared_record(store)
         .and_then(|record| record.get("line_sums").cloned())
         .and_then(|sums| serde_json::from_value(sums).ok())
+        .unwrap_or_default()
+}
+
+/// How preparing a store filled each stack's saturated parts from shorter
+/// exposures, or why it did not, in words by the input's name
+/// ([`crate::short_exposures`]).
+pub fn read_short_exposures(store: &Path) -> BTreeMap<String, String> {
+    read_prepared_record(store)
+        .and_then(|record| record.get("short_exposures").cloned())
+        .and_then(|found| serde_json::from_value(found).ok())
         .unwrap_or_default()
 }
 
@@ -4086,6 +4155,105 @@ mod tests {
         );
     }
 
+    /// A stack whose core is saturated takes it from the stack of shorter
+    /// exposures a person chose, and the keys of the store and of the
+    /// input say so. The other stack stays an input as it is.
+    #[test]
+    fn a_saturated_core_is_filled_from_shorter_exposures() {
+        let folder = tempfile::tempdir().unwrap();
+        let (width, height) = (512, 384);
+        let sky = line_field((0.8, 0.0), 3.0, None);
+        let long: Vec<f32> = sky.iter().map(|sample| sample.min(1.0)).collect();
+        let short: Vec<f32> = sky.iter().map(|sample| sample * 0.1).collect();
+        let long = write_field(folder.path(), "Field_Ha.xisf", "Ha", &long, None);
+        let short = write_field(folder.path(), "Field_Ha_short.xisf", "Ha", &short, None);
+        let stacks: Vec<PrepareStack> = [&long, &short]
+            .iter()
+            .map(|path| StackFile::new(StackColorRole::Ha, path).unwrap().stack())
+            .collect();
+        let mut document =
+            new_document("Field", &[StackColorRole::Ha, StackColorRole::Ha]).unwrap();
+        let prepare = |document: &Document, output: &Path| -> Vec<String> {
+            let lines = Mutex::new(Vec::new());
+            prepare_store(Prepare {
+                stacks: &stacks,
+                document,
+                tools: None::<&NoTools>,
+                folder: &output.with_extension("sources"),
+                output,
+                calibrate: &|_| Calibration::NotAsked,
+                report: &|line| lines.lock().unwrap().push(line.to_string()),
+                progress: &|_, _, _| {},
+                stopped: &|| false,
+            })
+            .unwrap();
+            lines.into_inner().unwrap()
+        };
+        let plane = |store: &Path, name: &str| -> Vec<f32> {
+            let store = TileStore::open(store).unwrap();
+            let at = store
+                .channel_names()
+                .iter()
+                .position(|other| other == name)
+                .unwrap();
+            let whole = crate::image_steps::Region {
+                x: 0,
+                y: 0,
+                width,
+                height,
+            };
+            store.level(0).unwrap().read_planes(whole, &[at]).unwrap()
+        };
+        let alone = folder.path().join("alone.pgtiles");
+        prepare(&document, &alone);
+        let core = 192 * width + 256;
+        assert!((plane(&alone, "ha")[core] - 1.0).abs() < 0.001);
+
+        assert_eq!(
+            crate::studio::short_exposures_offered(&document, "ha"),
+            ["ha.2"]
+        );
+        assert!(document.set_short_exposures("ha", Some("ha.2")));
+        assert!(!document.set_short_exposures("ha", Some("ha.2")));
+        assert!(!document.set_short_exposures("ha", Some("oiii")));
+        let filled = folder.path().join("filled.pgtiles");
+        let lines = prepare(&document, &filled);
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("Saturated parts, from Ha 2")),
+            "{lines:#?}"
+        );
+        let samples = plane(&filled, "ha");
+        assert!(
+            (samples[core] / sky[core] - 1.0).abs() < 0.05,
+            "{}",
+            samples[core]
+        );
+        // The sky is the stack's own, and the other stack is as it was.
+        assert_eq!(samples[4 * width + 4], plane(&alone, "ha")[4 * width + 4]);
+        let bits = |store: &Path| -> Vec<u32> {
+            plane(store, "ha.2")
+                .iter()
+                .map(|sample| sample.to_bits())
+                .collect()
+        };
+        assert!(bits(&filled) == bits(&alone));
+        assert!(read_short_exposures(&filled)["ha"].contains("of the stack filled"));
+        assert!(read_short_exposures(&alone).is_empty());
+        let keys = |store: &Path| read_prepared_record(store).unwrap()["channel_keys"].clone();
+        assert_ne!(keys(&alone)["ha"], keys(&filled)["ha"]);
+        assert_ne!(
+            TileStore::open(&alone).unwrap().key(),
+            TileStore::open(&filled).unwrap().key()
+        );
+        // None again: the first keys.
+        assert!(document.set_short_exposures("ha", None));
+        let again = folder.path().join("again.pgtiles");
+        prepare(&document, &again);
+        assert_eq!(keys(&alone)["ha"], keys(&again)["ha"]);
+    }
+
     /// A picture with a Weighted sum step is prepared with the sum of its
     /// lines as an input of its own: at hydrogen's level, with a faint
     /// line as bright in it as hydrogen. The store's key and the sum's own
@@ -4700,6 +4868,7 @@ mod tests {
             steps,
             sums: Vec::new(),
             keep_empty_edges: Default::default(),
+            short_exposures: Default::default(),
             progress: &|_, _, _| {},
             stopped: &|| false,
             masks: Default::default(),

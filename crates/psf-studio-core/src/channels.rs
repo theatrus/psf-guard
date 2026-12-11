@@ -117,6 +117,9 @@ pub struct RegisteredChannels {
     /// What each sum of lines was made from, in words, by the sum's name:
     /// the weight each line had, and whether the weights were measured.
     pub sums: Vec<(String, String)>,
+    /// How each stack's saturated parts were filled from shorter
+    /// exposures, or why they were not, by the input's name.
+    pub short_exposures: Vec<(String, String)>,
     /// The empty edges found in each stack that has them, by the input's
     /// name ([`crate::empty_edges`]): pixels no measurement reads and the
     /// automatic crop removes.
@@ -353,6 +356,10 @@ pub struct LinearProgram<'a, R: LinearTools> {
     /// as pixels of the picture. Every other stack has its empty edges
     /// left out ([`crate::empty_edges`]).
     pub keep_empty_edges: BTreeSet<StackColorRole>,
+    /// The stack of shorter exposures that fills a stack's saturated parts,
+    /// by the channel ([`crate::short_exposures`]), with the name its
+    /// input has.
+    pub short_exposures: BTreeMap<StackColorRole, (String, std::path::PathBuf)>,
     /// Hears the channel, the tool running on it, and how far the tool's
     /// chain has got, from 0 to 1.
     pub progress: &'a dyn Fn(&str, &str, f32),
@@ -2109,6 +2116,47 @@ impl<'a, 'b, R: LinearTools> Run<'a, 'b, R> {
         Ok(())
     }
 }
+/// Fills the saturated parts of `long`, a channel's stack, from the stack
+/// of shorter exposures at `path`, registered to it. Returns what was done,
+/// in words.
+fn join_short_exposures(
+    role: StackColorRole,
+    long: &mut LinearImage,
+    path: &Path,
+    gpu: &GpuOptions,
+) -> Result<String> {
+    use crate::short_exposures::{join, NotJoined};
+    let mut short = open_mono(path)?.image;
+    let registration = register_channels((role, long), &[(role, &short)], gpu, |_, _| Ok(()))
+        .map_err(anyhow::Error::msg)?
+        .remove(0)
+        .1;
+    crate::empty_edges::leave_out(&mut short);
+    let placed = place_on_reference(
+        role,
+        &short,
+        (role, long.width, long.height),
+        &registration,
+        gpu,
+    )
+    .map_err(anyhow::Error::msg)?;
+    let width = long.width;
+    Ok(match join(&mut long.data, &placed.data, width) {
+        Ok(joined) => format!(
+            "{} of the stack filled, at {:.1} times its brightness; the stack now reaches {:.1} times as bright",
+            crate::prepare::share_words(joined.share),
+            joined.gain,
+            joined.range
+        ),
+        Err(NotJoined::NotMatched) => {
+            "not filled: the two stacks share too little light to match".to_string()
+        }
+        Err(NotJoined::NotShorter) => {
+            "not filled: that stack is saturated as well, or is not of shorter exposures".to_string()
+        }
+    })
+}
+
 impl RegisteredChannels {
     /// Reads each channel stack, runs the program's steps on the channels
     /// in order, and places every result on the first stack's grid.
@@ -2184,6 +2232,11 @@ impl RegisteredChannels {
                 .into_iter()
                 .filter(|(role, _)| own.contains(role)),
         );
+        for (name, words) in other.short_exposures {
+            if let Some(name) = renamed(&name) {
+                self.short_exposures.push((name, words));
+            }
+        }
         for (name, words) in other.sums {
             if let Some(name) = renamed(&name) {
                 self.sums.push((name, words));
@@ -2269,6 +2322,22 @@ impl RegisteredChannels {
             .map(|(_, path)| open_mono(path))
             .collect::<Result<Vec<_>>>()?;
         let roles: Vec<StackColorRole> = stacks.iter().map(|(role, _)| *role).collect();
+        // A stack's saturated parts are filled from shorter exposures
+        // before anything reads it.
+        let mut joined_words: Vec<(String, String)> = Vec::new();
+        for (frame, role) in frames.iter_mut().zip(&roles) {
+            let Some((from, path)) = program.and_then(|program| program.short_exposures.get(role))
+            else {
+                continue;
+            };
+            let words = join_short_exposures(*role, &mut frame.image, path, gpu)
+                .unwrap_or_else(|error| format!("not filled: {error:#}"));
+            let from = crate::studio::input_label(from, None);
+            joined_words.push((
+                role_name(*role)?,
+                format!("Saturated parts, from {from}: {words}"),
+            ));
+        }
         // A stack's empty edges are given no sample before anything reads
         // it, so every step and measurement leaves them out as it leaves
         // out the pixels registration does not reach. `zeroed` says which
@@ -2596,6 +2665,7 @@ impl RegisteredChannels {
             tools: tool_runs,
             continuum: Vec::new(),
             sums: Vec::new(),
+            short_exposures: joined_words,
             empty_edges: channel_names
                 .iter()
                 .zip(&found_edges)
@@ -3588,6 +3658,7 @@ impl RegisteredChannels {
             tools: Vec::new(),
             continuum: Vec::new(),
             sums: Vec::new(),
+            short_exposures: Vec::new(),
             empty_edges: Vec::new(),
             saturated: BTreeMap::new(),
             states: BTreeMap::new(),
@@ -3932,6 +4003,7 @@ mod tests {
             tools: Vec::new(),
             continuum: Vec::new(),
             sums: Vec::new(),
+            short_exposures: Vec::new(),
             empty_edges: Vec::new(),
             saturated: BTreeMap::new(),
             states: BTreeMap::new(),

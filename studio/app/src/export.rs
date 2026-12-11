@@ -188,6 +188,11 @@ impl Studio {
         };
         let tiff_float = for_editor.map_or(self.tiff_float, |editor| editor.tiff_float);
         let jpeg_sdr_only = self.jpeg_sdr_only;
+        // A file for an editor has every pixel of the picture.
+        let long_side = match for_editor {
+            Some(_) => None,
+            None => self.export_side,
+        };
         let proof = self.document.proof();
         // A file for an editor is not saved to the server's project, so it
         // needs no preview.
@@ -237,7 +242,18 @@ impl Studio {
             )
             .and_then(|rendered| {
                 let not_drawn = rendered.not_drawn.clone();
-                write(&rendered, tiff_float, jpeg_sdr_only, proof, &run).map(|()| not_drawn)
+                write(
+                    &rendered,
+                    &WriteFile {
+                        tiff_float,
+                        jpeg_sdr_only,
+                        space: proof.space,
+                        intent: proof.intent,
+                        long_side,
+                    },
+                    &run,
+                )
+                .map(|()| not_drawn)
             });
             *run.done.lock().expect("export result") = Some(result);
         });
@@ -313,17 +329,10 @@ fn without(not_drawn: &[String]) -> String {
 }
 
 /// Writes a rendered picture to the export's file, in the format its
-/// extension names, with the colors of `proof`, the picture's, and its
-/// preview when the export has one. The shared crate writes the file and
+/// extension names, as `how` says, and its preview when the export has one. The shared crate writes the file and
 /// its color profile (`psf_studio_scene::export::write_file`), as PSF
 /// Guard's server does.
-fn write(
-    rendered: &Rendered,
-    tiff_float: bool,
-    jpeg_sdr_only: bool,
-    proof: seiza_compose::space::Proof,
-    run: &ExportRun,
-) -> Result<(), String> {
+fn write(rendered: &Rendered, how: &WriteFile, run: &ExportRun) -> Result<(), String> {
     let (image, peak) = (&rendered.image, rendered.peak);
     if let Some(preview) = &run.preview {
         // A preview that fails costs the list its image, not the export.
@@ -331,16 +340,7 @@ fn write(
             eprintln!("the preview was not written: {reason}");
         }
     }
-    write_file(
-        rendered,
-        &run.path,
-        &WriteFile {
-            tiff_float,
-            jpeg_sdr_only,
-            space: proof.space,
-            intent: proof.intent,
-        },
-    )
+    write_file(rendered, &run.path, how)
 }
 
 fn file_name(path: &Path) -> String {

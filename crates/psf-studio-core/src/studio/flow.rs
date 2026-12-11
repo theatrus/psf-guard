@@ -337,7 +337,20 @@ pub fn input_program(document: &Document, channel: &str) -> Vec<Value> {
             "settings": "empty edges kept",
         })
     });
+    // The stack of short exposures joined into this one, which the store's
+    // key counts as well ([`short_exposures`]).
+    let short = channel
+        .is_stack()
+        .then(|| short_exposures(document, channel))
+        .flatten()
+        .map(|from| {
+            serde_json::json!({
+                "operation": op::CHANNEL_STACK,
+                SHORT_EXPOSURES_KEY: from,
+            })
+        });
     kept.into_iter()
+        .chain(short)
         .chain(
             steps
                 .iter()
@@ -800,6 +813,43 @@ pub fn keeps_empty_edges(document: &Document, channel: &str) -> bool {
         StepKind::Operation { settings, .. } => settings[EMPTY_EDGES_KEY] == EMPTY_EDGES_KEPT,
         StepKind::Heal { .. } => false,
     })
+}
+
+/// The setting of an input's Channel stack step that names another stack
+/// of the same channel, made of shorter exposures. Preparing the picture
+/// fills this stack's saturated parts from it
+/// ([`crate::short_exposures`]). A step without it joins nothing.
+pub const SHORT_EXPOSURES_KEY: &str = "short_exposures";
+
+/// The input whose shorter exposures fill the saturated parts of the stack
+/// `channel` ([`SHORT_EXPOSURES_KEY`]): another of the picture's stacks of
+/// the same channel.
+pub fn short_exposures(document: &Document, channel: &str) -> Option<String> {
+    let StepKind::Operation { settings, .. } = &source_step(document, channel)?.kind else {
+        return None;
+    };
+    let from = settings[SHORT_EXPOSURES_KEY].as_str()?;
+    short_exposures_offered(document, channel)
+        .into_iter()
+        .find(|input| input == from)
+}
+
+/// The inputs that may fill the saturated parts of the stack `channel`:
+/// the picture's other stacks of the same channel, but not the set made on
+/// a comet, where the stars are trails.
+pub fn short_exposures_offered(document: &Document, channel: &str) -> Vec<String> {
+    let stack = channel.stack();
+    let on_comet = |input: &str| document.comet_set == Some(input.role_and_number().1);
+    if on_comet(stack) {
+        return Vec::new();
+    }
+    document
+        .channels()
+        .into_iter()
+        .filter(|input| {
+            input.is_stack() && input != stack && input.role() == stack.role() && !on_comet(input)
+        })
+        .collect()
 }
 
 /// The line a sum of lines is named for and brought to the level of:
@@ -1371,6 +1421,39 @@ impl Document {
             EMPTY_EDGES_LEFT_OUT
         }
         .into();
+        self.set_step_settings(id, settings);
+        true
+    }
+
+    /// Says which of the picture's stacks fills the saturated parts of the
+    /// stack `channel` ([`short_exposures`]), or that none does. It takes
+    /// effect when the store is prepared again. `false` when `from` is not
+    /// offered for the stack, or nothing changed.
+    pub fn set_short_exposures(&mut self, channel: &str, from: Option<&str>) -> bool {
+        if short_exposures(self, channel).as_deref() == from
+            || from.is_some_and(|from| {
+                !short_exposures_offered(self, channel)
+                    .iter()
+                    .any(|input| input == from)
+            })
+        {
+            return false;
+        }
+        let Some(step) = source_step(self, channel) else {
+            return false;
+        };
+        let id = step.id;
+        let mut settings = match &step.kind {
+            StepKind::Operation { settings, .. } if settings.is_object() => settings.clone(),
+            _ => serde_json::json!({}),
+        };
+        match (from, settings.as_object_mut()) {
+            (Some(from), _) => settings[SHORT_EXPOSURES_KEY] = from.into(),
+            (None, Some(settings)) => {
+                settings.remove(SHORT_EXPOSURES_KEY);
+            }
+            (None, None) => {}
+        }
         self.set_step_settings(id, settings);
         true
     }

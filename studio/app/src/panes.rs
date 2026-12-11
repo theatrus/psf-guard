@@ -1406,6 +1406,21 @@ impl Studio {
                     mask.grow = ((position * 2.0 - 1.0) * most * 2.0).round() / 2.0;
                 }
             }
+            SliderId::ObjectSize | SliderId::ObjectSoftness => {
+                if let Row::Mask(id) = &self.selected
+                    && let Some(of) = self
+                        .document
+                        .mask_mut(*id)
+                        .and_then(|mask| mask.objects.as_mut())
+                {
+                    match slider {
+                        SliderId::ObjectSize => {
+                            of.size = super::sky_objects::object_size_at(position)
+                        }
+                        _ => of.softness = (position.clamp(0.0, 1.0) * 100.0).round() / 100.0,
+                    }
+                }
+            }
             SliderId::ColorHue => {
                 // A whole turn of the color wheel, in degrees.
                 self.change_mask_color(|range| range.hue = (position * 360.0).round() % 360.0);

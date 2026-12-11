@@ -1781,6 +1781,34 @@ impl Studio {
                 ))
             }))
             .into_any_element()];
+        rows.push(
+            div()
+                .flex()
+                .justify_end()
+                .child(
+                    Self::button(
+                        if self.looking_for_objects() {
+                            "Finding objects…"
+                        } else {
+                            "From catalog"
+                        },
+                        "mask-from-catalog",
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.open_menu = None;
+                        this.find_objects(super::sky_objects::Wanted::Mask, cx);
+                        this.refresh_canvas();
+                        cx.stop_propagation();
+                        cx.notify();
+                    }))
+                    .tooltip(super::top_bar::tip(
+                        "From catalog",
+                        "A mask of a galaxy, nebula or cluster",
+                    )),
+                )
+                .into_any_element(),
+        );
         // A layer's mask row, at `indent`, with `words` after its name.
         let layer_row = |index: usize,
                          mask: &crate::studio_model::LayerMask,

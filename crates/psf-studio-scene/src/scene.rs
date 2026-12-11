@@ -19,7 +19,7 @@ use crate::studio_model::InputName;
 use crate::studio_model::{
     band_layer, document_from_color_setup, flow_operations, plan, BlendMode, ChannelPlan, Document,
     LayerRecord, LayerSource, MaskRecord, MaskShape, Place, PlannedStretch, StackEntry, StageKind,
-    StepKind, StepRecord, Stroke, StrokeMode, Subject, UpTo, View,
+    StepKind, StepRecord, Stroke, Subject, UpTo, View,
 };
 use crate::{
     color_steps, detail_steps, multiscale_step, output_stretch, tone_curve_step, tone_step,
@@ -3437,23 +3437,6 @@ fn scene_sampled_at(
             *slot = read_band!(input);
             found += usize::from(slot.is_some());
         }
-        // The touch-ups, and the stars measured as saturated for a mask of
-        // them: strokes that add to the mask, and strokes that take away
-        // from it, each as a mask of its own.
-        let strokes = |mode: StrokeMode| -> Vec<MaskPart> {
-            shared
-                .into_iter()
-                .flat_map(|shared| shared.strokes())
-                .filter(|stroke| stroke.mode == mode)
-                .flat_map(segments)
-                .map(|segment| {
-                    MaskPart::from(Segment {
-                        value: 1.0,
-                        ..segment
-                    })
-                })
-                .collect()
-        };
         let Some(shared) = shared else {
             // A layer is never drawn without its mask.
             layers[at].opacity = 0.0;
@@ -3501,8 +3484,12 @@ fn scene_sampled_at(
         }
         // Made only for a mask that is drawn, so an entry left out uploads
         // no strokes.
-        let added = mask_for(strokes(StrokeMode::Add));
-        let removed = mask_for(strokes(StrokeMode::Subtract));
+        //
+        // What adds to the mask, then what takes away from it, each as a
+        // mask of its own: the touch-ups, and the objects of the catalog
+        // or the saturated stars for a mask of those.
+        let added = mask_for(shared.added_parts());
+        let removed = mask_for(shared.removed_parts());
         layers[at].computed = Some(computed.len());
         computed.push(ComputedMask {
             bands: read,

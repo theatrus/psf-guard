@@ -32,7 +32,8 @@ pub mod canvas;
 pub mod color_steps;
 /// Planes worked out from the whole image.
 pub mod derived;
-/// The White balance, Unsharp mask, Glow and Compress highlights steps'
+/// The White balance, Unsharp mask, Glow, Color noise reduction, Local histogram
+/// equalization and Compress highlights steps'
 /// settings.
 pub mod detail_steps;
 /// Match at the edge, for a layer's second stretch.

@@ -638,6 +638,13 @@ impl Studio {
                         })
                         .unwrap_or_else(|| self.export_format());
                     let path = super::export::with_format(PathBuf::from(path), format);
+                    // With `side`, a smaller copy that many pixels long.
+                    if let Some(side) = params.get("side") {
+                        self.export_side = side
+                            .as_u64()
+                            .filter(|side| *side > 0)
+                            .map(|side| side as usize);
+                    }
                     // With `row`, what the selected row's pane shows; the
                     // final picture otherwise.
                     let place = if params["row"].as_bool().unwrap_or(false) {
@@ -1352,6 +1359,41 @@ impl Studio {
                 self.refresh_canvas();
                 Ok(json!({ "inputs": self.document.mask(mask).map(|mask| mask.inputs.clone()) }))
             }),
+            // The galaxies, nebulae and clusters of the object catalog on
+            // the open picture, placed by the plate solution it keeps.
+            "catalog_objects" => self.control_objects(),
+            // Adds a mask of the catalog's `objects`, by id or name, as
+            // From catalog does; with none, of the picture's main object.
+            // `layer` is put behind it when one is given, and `inverted`
+            // uses the mask's inverse. `size` is the share of the
+            // catalog's size covered, and `softness` how gradually the
+            // edge falls. Answers with the mask's id.
+            "add_object_mask" => {
+                let ids: Vec<String> =
+                    serde_json::from_value(params["objects"].clone()).unwrap_or_default();
+                self.control_object_mask(&ids).map(|mask| {
+                    if let Some(of) = self
+                        .document
+                        .mask_mut(mask)
+                        .and_then(|mask| mask.objects.as_mut())
+                    {
+                        let [least, most] = crate::studio_model::ObjectMask::SIZES;
+                        if let Some(size) = params["size"].as_f64() {
+                            of.size = (size as f32).clamp(least, most);
+                        }
+                        if let Some(softness) = params["softness"].as_f64() {
+                            of.softness = (softness as f32).clamp(0.0, 1.0);
+                        }
+                    }
+                    if let Ok(layer) = uuid_param(params, "layer") {
+                        let inverted = params["inverted"].as_bool().unwrap_or(false);
+                        self.document
+                            .set_layer_shared_mask(layer, Some((mask, inverted)));
+                    }
+                    self.refresh_canvas();
+                    json!({ "mask": mask })
+                })
+            }
             // Adds a shared mask computed from `inputs`, as New mask does,
             // and puts `layer` behind it when one is given; `inverted`
             // puts the layer behind the mask's inverse. Answers with the

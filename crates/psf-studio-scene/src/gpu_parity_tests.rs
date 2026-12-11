@@ -275,6 +275,16 @@ fn adjustments() -> Vec<(&'static str, &'static str, Value)> {
             json!({ "amount": 0.8, "radius": 4.0, "black_point": 0.1 }),
         ),
         (
+            "Color noise reduction",
+            "Color noise reduction",
+            json!({ "amount": 1.0, "radius": 3.0, "protect_above": 1.0 }),
+        ),
+        (
+            "Local histogram equalization",
+            "Local histogram equalization",
+            json!({ "amount": 1.0, "limit": 3.0, "radius": 16.0 }),
+        ),
+        (
             "Compress highlights",
             "Compress highlights",
             json!({ "knee": 0.2, "ceiling": 0.6 }),
@@ -363,7 +373,8 @@ fn cases() -> Vec<Case> {
                 cases.push(Case {
                     name: format!("on one layer: {name}"),
                     document,
-                    without: Some(base()),
+                    // A layer of one color has no color to smooth.
+                    without: (operation != "Color noise reduction").then(base),
                 });
             }
             Err(error) => eprintln!("on one layer: {name}: not added: {error}"),

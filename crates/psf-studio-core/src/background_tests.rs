@@ -244,6 +244,7 @@ fn graxpert_extracts_the_background_of_a_background_extraction_step() {
                 steps,
                 sums: Vec::new(),
                 keep_empty_edges: Default::default(),
+                short_exposures: Default::default(),
                 progress: &|channel, tool, _| {
                     heard.lock().unwrap().push(format!("{channel}: {tool}"))
                 },
@@ -748,6 +749,7 @@ fn extract(
             steps,
             sums: Vec::new(),
             keep_empty_edges: Default::default(),
+            short_exposures: Default::default(),
             progress: &|_, _, _| {},
             stopped: &|| false,
             masks: Default::default(),
@@ -1034,6 +1036,7 @@ fn gradient_methods_on_real_stacks() {
                 steps,
                 sums: Vec::new(),
                 keep_empty_edges: Default::default(),
+                short_exposures: Default::default(),
                 progress: &|_, _, _| {},
                 stopped: &|| false,
                 masks: Default::default(),

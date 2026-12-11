@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 /// The steps offered on the combined picture: the core crate's list, which
 /// PSF Guard's web page offers too.
-pub(super) const FINISH_STEPS: [(&str, Accepts); 14] = crate::studio_model::PICTURE_STEPS;
+pub(super) const FINISH_STEPS: [(&str, Accepts); 16] = crate::studio_model::PICTURE_STEPS;
 
 /// The label of a layer's or a step's opacity, as the core crate has it.
 fn opacity_label() -> String {
@@ -1423,12 +1423,9 @@ impl Studio {
             .saturated_stars
             .as_ref()
             .map(|of| (of.stars.len(), self.document.input_label(&of.input)));
-        let numbered = |at: usize, heading: &str| {
-            format!(
-                "{} · {heading}",
-                if measured.is_some() { at - 1 } else { at }
-            )
-        };
+        let placed = mask.is_placed();
+        let numbered =
+            |at: usize, heading: &str| format!("{} · {heading}", if placed { at - 1 } else { at });
         let smoothing = mask.smoothing;
         let grow = mask.grow;
         // The range of color the mask selects, with its controls.
@@ -1548,6 +1545,10 @@ impl Studio {
                 by_color.push(Self::field(label, wrap().children(choices)).into_any_element());
             }
         }
+        let objects = mask.objects.clone();
+        let object_block = objects
+            .map(|of| self.object_mask_block(id, &of, cx))
+            .unwrap_or_default();
         let removes = self.brush_removes;
         let set_shape = move |this: &mut Self, shape| {
             if let Some(mask) = this.document.mask_mut(id) {
@@ -1558,7 +1559,11 @@ impl Studio {
         column()
             .child(Self::title(
                 format!("Mask: {}", mask.name),
-                "A mask computed from inputs at each pixel. Any layer can use this mask or its inverse.",
+                if placed {
+                    "A mask of what is on the picture. Any layer can use this mask or its inverse."
+                } else {
+                    "A mask computed from inputs at each pixel. Any layer can use this mask or its inverse."
+                },
             ))
             .child(Self::heading("View"))
             .child(
@@ -1591,8 +1596,9 @@ impl Studio {
                         "Each run measures the stars that saturated in the {label} stack and covers each with a disc. Continuum subtraction leaves out the stars under this mask when it fits how much of each stack lies under a line. Paint with Adds to leave out more stars, or with Removes to keep a star in the fit; the next run keeps your strokes."
                     )))
             })
+            .children(object_block)
             // 1. What the mask is computed from.
-            .when(measured.is_none(), |pane| pane
+            .when(!placed, |pane| pane
             .child(Self::heading("1 · Computed from"))
             .child(Self::field("Pixel math", self.mask_math_field(id, cx)))
             .child(Self::field("Inputs", wrap().children(inputs)))
@@ -2250,6 +2256,28 @@ impl Studio {
         ))
     }
 
+    /// The sizes an export is written at: the picture's own, or a smaller
+    /// copy's long side in pixels.
+    fn export_sizes(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let sizes = [None, Some(4096), Some(2560), Some(1600)];
+        gpui::div()
+            .flex()
+            .flex_wrap()
+            .children(sizes.into_iter().enumerate().map(|(index, side)| {
+                let label = match side {
+                    Some(side) => format!("{side} px"),
+                    None => "Full".to_string(),
+                };
+                Self::act(
+                    label,
+                    ("export-size", index),
+                    self.export_side == side,
+                    cx,
+                    move |this| this.export_side = side,
+                )
+            }))
+    }
+
     /// The Export controls for the picture at `place`.
     fn export_block_of(
         &self,
@@ -2293,6 +2321,12 @@ impl Studio {
                         }),
                 ),
             ))
+            .child(Self::field("Size", self.export_sizes(cx)))
+            .children(self.export_side.is_some().then(|| {
+                Self::help(
+                    "Writes a smaller copy, such as one to post on the web. PSF Studio makes the picture smaller so its long side is this many pixels, and sharpens it a little.",
+                )
+            }).flatten())
             .when(self.export_format() == "tif", |block| {
                 block.child(Self::field(
                     "TIFF",

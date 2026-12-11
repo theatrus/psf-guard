@@ -103,10 +103,11 @@ pub(crate) use document::StepScope;
 pub use document::{
     can_be_own, is_generated_name, layer_files_folder, pixel_math_expressions, pixel_math_is_split,
     pixel_math_rescales, shown_name, stored_file_name, BlendMode, ColorRange, CropRecord, Document,
-    LayerFile, LayerRecord, LayerSource, MaskRecord, MaskShape, PaletteUse, PixelMathTemplate,
-    SaturatedStarsMask, SharedMask, Stage, StageKind, StarCatalogChange, StepKind, StepRecord,
-    TemplateExpressions, DOCUMENT_VERSION, EDITED_LAYER_NAME, MAX_GROUP_DEPTH, PIXEL_MATH_CHANNELS,
-    PIXEL_MATH_RGB, PIXEL_MATH_TEMPLATES, STAR_CATALOG_COLOR_MOST, UNTITLED_PICTURE,
+    LayerFile, LayerRecord, LayerSource, MaskRecord, MaskShape, ObjectMask, PaletteUse,
+    PixelMathTemplate, SaturatedStarsMask, SharedMask, Stage, StageKind, StarCatalogChange,
+    StepKind, StepRecord, TemplateExpressions, DOCUMENT_VERSION, EDITED_LAYER_NAME,
+    MAX_GROUP_DEPTH, PIXEL_MATH_CHANNELS, PIXEL_MATH_RGB, PIXEL_MATH_TEMPLATES,
+    STAR_CATALOG_COLOR_MOST, UNTITLED_PICTURE,
 };
 pub use edit::{apply_edits, EditCommand, EDITOR_ONLY};
 pub use error::StudioError;
@@ -114,12 +115,13 @@ pub use flow::{
     adjustment_layer, broadband_sum_input, calibration_settings, changes_input,
     color_setup_from_document, document_from_color_setup, fit_reference, flow_operations,
     input_program, input_step_drop_index, is_tool_step, keeps_empty_edges, line_sum_input,
-    move_input_step_beside, move_linear_step, new_tool_step_index, source_step, split_tool_chains,
-    star_stretch_members, star_stretch_step, stars_channel, stars_follow_star_stretch, stars_layer,
-    step_channel, stretched_channel, sum_input, sum_inputs, tool_of, tool_operation, tool_step,
+    move_input_step_beside, move_linear_step, new_tool_step_index, short_exposures,
+    short_exposures_offered, source_step, split_tool_chains, star_stretch_members,
+    star_stretch_step, stars_channel, stars_follow_star_stretch, stars_layer, step_channel,
+    stretched_channel, sum_input, sum_inputs, tool_of, tool_operation, tool_step,
     usual_fit_reference, COLOR_SUM_LEVEL, EMPTY_EDGES_KEPT, EMPTY_EDGES_KEY, EMPTY_EDGES_LEFT_OUT,
-    FIT_REFERENCE_KEY, LINE_SUM_LEVEL, SHIFTED_PASS_KEY, STARS_SHOWN_KEY, SUPER_LUMINANCE_LEVEL,
-    TOOL_PROVIDERS,
+    FIT_REFERENCE_KEY, LINE_SUM_LEVEL, SHIFTED_PASS_KEY, SHORT_EXPOSURES_KEY, STARS_SHOWN_KEY,
+    SUPER_LUMINANCE_LEVEL, TOOL_PROVIDERS,
 };
 pub use input_name::{made_input, numbered, InputName, Made};
 pub(crate) use input_scope::InputScope;

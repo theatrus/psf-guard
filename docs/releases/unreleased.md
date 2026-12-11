@@ -314,6 +314,25 @@
   frame. The new **Faint light** slider sets how much: it starts at 0.5
   for a new stretch, and at 0 in pictures you already have, so they stay
   the same. Frames that are mostly sky change little.
+- PSF Studio can make a mask of a galaxy, nebula or cluster from a
+  catalog. Click **From catalog** under **Masks**, then choose which
+  objects the mask covers. **Add catalog objects** in a Background
+  extraction step protects the same objects. See
+  [Make a mask of a galaxy, nebula or cluster](../../studio/README.md#make-a-mask-of-a-galaxy-nebula-or-cluster).
+- PSF Studio can fill a saturated core from a stack of shorter exposures
+  of the same filter. See
+  [Fill a saturated core from short exposures](../../studio/README.md#fill-a-saturated-core-from-short-exposures).
+- Two new steps in PSF Studio and on the web: **Color noise reduction**
+  takes colored speckle out of the sky, and **Local histogram
+  equalization** brings out detail in a part that looks flat. See
+  [Remove colored speckle from the sky](../../studio/README.md#remove-colored-speckle-from-the-sky)
+  and
+  [Bring out flat detail](../../studio/README.md#bring-out-flat-detail-with-local-histogram-equalization).
+- PSF Studio can export a smaller copy of a picture, such as one to post
+  on the web. Choose a **Size** in the **Export** section.
+- PSF Studio has a new choice under **Add to this picture**, **Less color
+  fringing on stars**, and a new **Deepen** template for pixel math,
+  which darkens dust lanes and adds depth.
 - A **Multiscale HDR** step in PSF Studio can bring out dark nebulae and
   dust lanes: beside **Areas**, choose **Dark structure**. A new step
   still starts on **Bright**. See

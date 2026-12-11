@@ -116,6 +116,14 @@ fn document_with(operation: &str) -> (Document, Uuid, Inputs) {
             &mut document,
             json!({ "amount": 0.8, "radius": 3.0, "black_point": 0.1 }),
         ),
+        own::COLOR_NOISE => on_picture(
+            &mut document,
+            json!({ "amount": 1.0, "radius": 2.0, "protect_above": 1.0 }),
+        ),
+        own::LOCAL_EQUALIZATION => on_picture(
+            &mut document,
+            json!({ "amount": 0.8, "limit": 3.0, "radius": 12.0 }),
+        ),
         // Under a level the test picture reaches, so the step changes it.
         own::COMPRESS_HIGHLIGHTS => {
             on_picture(&mut document, json!({ "ceiling": 0.6, "knee": 0.3 }))
@@ -729,6 +737,22 @@ fn everything(folder: &Path) -> (Document, PathBuf, PathBuf) {
         None,
         0.9,
     );
+    // The color smoothed, up to a brightness.
+    on_picture(
+        &mut document,
+        own::COLOR_NOISE,
+        json!({ "amount": 0.8, "radius": 3.0, "protect_above": 0.9 }),
+        None,
+        0.8,
+    );
+    // Contrast raised within a window.
+    on_picture(
+        &mut document,
+        own::LOCAL_EQUALIZATION,
+        json!({ "amount": 0.6, "limit": 2.5, "radius": 16.0 }),
+        None,
+        0.7,
+    );
     // The top of the range brought under a level, at part strength.
     on_picture(
         &mut document,
@@ -1100,13 +1124,13 @@ fn every_part_of_the_document_with_everything_changes_the_picture() {
 /// only that part, after the old digest passed on the same build, so the
 /// change of pixels is the new part's alone. Compress highlights was added
 /// so on 2026-12-02, the Soft light and Overlay blends with a Black point
-/// on 2026-12-09, and Glow and a shared mask grown by 3 pixels on
-/// 2026-12-10. On 2026-12-10 layers' colors also moved from Display P3 to
+/// on 2026-12-09, and Glow, a shared mask grown by 3 pixels, Color noise
+/// reduction and Local histogram equalization on 2026-12-10. On 2026-12-10 layers' colors also moved from Display P3 to
 /// Rec. 2020, which made every color layer more saturated.
 const PINNED: [(&str, &str, &str); 1] = [(
     "aarch64",
     "macos",
-    "98a8476edca75c25306d7cf91ad0b79c4a5b347aebaaa74ecc627c7c544ef0f2",
+    "98f4dad81ddc2ad747bda7bf3919a79c94850aa07691bd51a45acbc65d19c525",
 )];
 
 /// [`crate::SCENE_VERSION`] and `seiza_compose::OUTPUT_VERSION` when
@@ -1117,10 +1141,10 @@ const PINNED_AT: (&str, &str) = ("6", "0.5.0");
 /// nebula's middle and side, and a place under the file layer's mask.
 /// Every computer checks these within [`EVERYTHING_WITHIN`].
 const EVERYTHING_AT: [((usize, usize), [f32; 3]); 4] = [
-    ((20, 20), [0.63467205, 0.6474371, 0.07465249]),
-    ((190, 140), [0.8492894, 0.8573481, 0.4460503]),
-    ((150, 110), [0.84745806, 0.88551915, 0.0072725406]),
-    ((300, 60), [0.19819644, 0.33628744, 0.0069082575]),
+    ((20, 20), [0.6428606, 0.6427257, 0.07763037]),
+    ((190, 140), [0.85226524, 0.8571295, 0.27875626]),
+    ((150, 110), [0.84861183, 0.8850896, 0.00723276]),
+    ((300, 60), [0.26150808, 0.34548673, 0.01592]),
 ];
 
 /// How far a pixel of [`EVERYTHING_AT`] may be from its value on a

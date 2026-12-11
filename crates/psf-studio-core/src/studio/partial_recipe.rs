@@ -14,7 +14,9 @@
 
 use uuid::Uuid;
 
-use super::document::{BlendMode, Document, LayerRecord, LayerSource, StageKind, StepKind};
+use super::document::{
+    BlendMode, Document, LayerRecord, LayerSource, StageKind, StepKind, StepRecord,
+};
 use super::flow::{flow_operations, stars_channel};
 use super::recipe::{
     masked_stretch_inputs, narrowband, star_band, PartKind, COLOR, LINES, LINE_LUMINANCE_OPACITY,
@@ -43,7 +45,19 @@ pub enum PartialChange {
     /// The picture's luminance gets a second stretch, shown only in the
     /// bright core ([`Document::add_core_stretch`]).
     CoreStretch,
+    /// The parts that show stars in color get a Color mixer step that
+    /// takes the color out of purple and magenta, which are fringes on
+    /// stars and not the color of any.
+    StarFringes,
 }
+
+/// The saturation of each color a Color mixer step for star fringes
+/// starts with. Some stars are blue, so blue loses a little of its color.
+const FRINGE_SATURATION: [(&str, f64); 3] = [
+    ("blue_saturation", -0.2),
+    ("purple_saturation", -0.8),
+    ("magenta_saturation", -0.8),
+];
 
 /// One setup to add to a picture, or one set of steps to change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,7 +95,7 @@ impl RecipeChange {
     }
 }
 
-pub const PARTIAL_RECIPES: [PartialRecipe; 11] = [
+pub const PARTIAL_RECIPES: [PartialRecipe; 12] = [
     PartialRecipe {
         name: "Super luminance",
         help: "Adds your luminance, red, green and blue stacks together and uses the sum as the picture's luminance. The sum has less noise than the luminance stack alone.",
@@ -136,6 +150,11 @@ pub const PARTIAL_RECIPES: [PartialRecipe; 11] = [
         name: "Second stretch for a bright core",
         help: "Stretches the luminance a second time, more gently, and shows that stretch only in the bright core, through a soft mask. A galaxy's core or the middle of a bright nebula keeps the detail that one stretch turns white. The rest of the picture does not change.",
         change: PartialChange::CoreStretch,
+    },
+    PartialRecipe {
+        name: "Less color fringing on stars",
+        help: "Takes the purple and magenta out of the stars. Lenses and some telescopes put fringes of those colors around bright stars. The rest of the picture keeps its colors.",
+        change: PartialChange::StarFringes,
     },
 ];
 
@@ -253,6 +272,28 @@ impl Document {
             .collect()
     }
 
+    /// The parts of stars ([`Self::stars_parts`]) that show them in color.
+    fn color_stars_parts(&self) -> Vec<Uuid> {
+        let mut parts = self.stars_parts();
+        parts.retain(|part| self.bands_in(*part).len() > 1);
+        parts
+    }
+
+    /// The parts that show stars in color and have no Color mixer step of
+    /// their own.
+    fn parts_with_fringes(&self) -> Vec<Uuid> {
+        let mut parts = self.color_stars_parts();
+        parts.retain(|part| {
+            !self.layers().iter().any(|layer| {
+                layer.id == *part
+                    && layer.steps.iter().any(|step| {
+                        step.kind.name() == super::step_operations::COLOR_MIXER && step.enabled
+                    })
+            })
+        });
+        parts
+    }
+
     /// The part that shows narrowband lines over a color picture: a
     /// screened group in no group whose layers show narrowband stacks, or
     /// those lines with their continuum subtracted.
@@ -349,6 +390,7 @@ impl Document {
                         .any(|input| self.first_stretch(input).is_some())
             }
             PartialChange::CoreStretch => self.core_stretch_place().is_some(),
+            PartialChange::StarFringes => !self.color_stars_parts().is_empty(),
         }
     }
 
@@ -380,6 +422,7 @@ impl Document {
                     })
             }
             PartialChange::CoreStretch => self.has_core_stretch(),
+            PartialChange::StarFringes => self.parts_with_fringes().is_empty(),
         }
     }
 
@@ -427,6 +470,7 @@ impl Document {
             PartialChange::Lines => self.add_lines(inputs),
             PartialChange::MaskedStretches => self.mask_stretches(),
             PartialChange::CoreStretch => self.stretch_core(),
+            PartialChange::StarFringes => self.mix_out_fringes(),
         }
     }
 
@@ -770,6 +814,32 @@ impl Document {
                 "The new stretch starts at a Background of {SECOND_STRETCH_BACKGROUND:.2}. Match at the edge, on the new layer, then sets the Background so that the two stretches are equally bright where the mask fades out."
             )),
         ]
+    }
+
+    /// Gives each part of stars in color a Color mixer step without purple
+    /// and magenta.
+    fn mix_out_fringes(&mut self) -> Vec<RecipeChange> {
+        use super::step_operations::COLOR_MIXER;
+        let mut changes = Vec::new();
+        for part in self.parts_with_fringes() {
+            let mut settings = super::starting_settings(COLOR_MIXER);
+            for (control, saturation) in FRINGE_SATURATION {
+                settings[control] = serde_json::json!(saturation);
+            }
+            let Some(group) = self.layer_mut(part) else {
+                continue;
+            };
+            group.steps.push(StepRecord::new(StepKind::Operation {
+                operation: COLOR_MIXER.to_string(),
+                accepts: crate::image_steps::Accepts::Display,
+                settings,
+            }));
+            changes.push(RecipeChange::adds(format!(
+                "Adds a Color mixer step to the part {}. It takes most of the color out of purple and magenta, and a little out of blue.",
+                group.name
+            )));
+        }
+        changes
     }
 
     /// Makes the first stretches Masked under a Curves layer.

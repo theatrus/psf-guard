@@ -127,10 +127,12 @@
     "Color mixer",
     "Color grading",
     "Green reduction",
+    "Color noise reduction",
     "Compress highlights",
     "Multiscale HDR",
     "HDR to SDR",
     "Unsharp mask",
+    "Local histogram equalization",
     "Glow"
   ],
   "range_brightest": 1000000.0,
@@ -999,6 +1001,47 @@
         }
       ]
     },
+    "Color noise reduction": {
+      "controls": [
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "amount",
+          "kind": "slider",
+          "label": "Amount",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "amount",
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 0,
+          "id": "radius",
+          "kind": "slider",
+          "label": "Radius",
+          "max": 32.0,
+          "min": 1.0,
+          "path": "radius",
+          "signed": false,
+          "step": 1.0,
+          "unit": "px"
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "protect_above",
+          "kind": "slider",
+          "label": "Protect above",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "protect_above",
+          "signed": false,
+          "step": 0.01
+        }
+      ]
+    },
     "Compress highlights": {
       "controls": [
         {
@@ -1294,6 +1337,47 @@
           "kind": "choice",
           "label": "Fit to",
           "path": "reference"
+        }
+      ]
+    },
+    "Local histogram equalization": {
+      "controls": [
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "amount",
+          "kind": "slider",
+          "label": "Amount",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "amount",
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 1,
+          "id": "limit",
+          "kind": "slider",
+          "label": "Contrast limit",
+          "max": 4.0,
+          "min": 1.0,
+          "path": "limit",
+          "signed": false,
+          "step": 0.1
+        },
+        {
+          "by_ratio": false,
+          "decimals": 0,
+          "id": "radius",
+          "kind": "slider",
+          "label": "Radius",
+          "max": 256.0,
+          "min": 8.0,
+          "path": "radius",
+          "signed": false,
+          "step": 1.0,
+          "unit": "px"
         }
       ]
     },

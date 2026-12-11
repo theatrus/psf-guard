@@ -58,17 +58,19 @@ pub enum Item {
     GaiaSpectra,
     StarCatalog,
     BlindIndex,
+    ObjectCatalog,
     NoiseModel,
     SharpenModel,
     OnnxRuntime,
 }
 
 impl Item {
-    pub const ALL: [Item; 7] = [
+    pub const ALL: [Item; 8] = [
         Item::GaiaPhotometry,
         Item::GaiaSpectra,
         Item::StarCatalog,
         Item::BlindIndex,
+        Item::ObjectCatalog,
         Item::NoiseModel,
         Item::SharpenModel,
         Item::OnnxRuntime,
@@ -82,6 +84,7 @@ impl Item {
             Item::GaiaSpectra => "gaia_spectra",
             Item::StarCatalog => "star_catalog",
             Item::BlindIndex => "blind_index",
+            Item::ObjectCatalog => "object_catalog",
             Item::NoiseModel => "noise_model",
             Item::SharpenModel => "sharpen_model",
             Item::OnnxRuntime => "onnx_runtime",
@@ -111,6 +114,7 @@ impl Item {
             Item::GaiaSpectra => "Gaia spectra",
             Item::StarCatalog => "Star catalog",
             Item::BlindIndex => "Blind index",
+            Item::ObjectCatalog => "Object catalog",
             Item::NoiseModel => model::NAME,
             Item::SharpenModel => model::SHARPEN_NAME,
             Item::OnnxRuntime => "ONNX Runtime",
@@ -132,6 +136,9 @@ impl Item {
             Item::BlindIndex => {
                 "Use the blind index to plate solve stacks with no sky position in the header."
             }
+            Item::ObjectCatalog => {
+                "The galaxies, nebulae and clusters in your picture. Studio masks them, and keeps them out of a background extraction."
+            }
             Item::NoiseModel => "Reduces noise in a channel stack.",
             Item::SharpenModel => {
                 "Sharpens stars and fine detail in a channel stack."
@@ -149,6 +156,7 @@ impl Item {
             Item::StarCatalog => Some(1),
             Item::BlindIndex => Some(2),
             Item::GaiaSpectra => Some(3),
+            Item::ObjectCatalog => Some(4),
             Item::NoiseModel | Item::SharpenModel | Item::OnnxRuntime => None,
         }
     }
@@ -161,6 +169,7 @@ impl Item {
             Item::GaiaSpectra => &[Dataset::GaiaSpectra],
             Item::StarCatalog => &[Dataset::StarsDeepGaia17],
             Item::BlindIndex => &[Dataset::BlindGaia16],
+            Item::ObjectCatalog => &[Dataset::Objects],
             Item::NoiseModel | Item::SharpenModel | Item::OnnxRuntime => &[],
         }
     }
@@ -174,6 +183,7 @@ impl Item {
             Item::GaiaSpectra => "720 MB",
             Item::StarCatalog => "1.5 GB",
             Item::BlindIndex => "1.6 GB",
+            Item::ObjectCatalog => "240 MB",
             Item::NoiseModel => "560 MB",
             Item::SharpenModel => "1 GB",
             Item::OnnxRuntime => "",
@@ -278,6 +288,11 @@ pub(super) fn photometry_source() -> GaiaSource {
 /// or a PSF Guard server's on this computer when only it has them.
 pub(super) fn spectra_source() -> GaiaSource {
     catalog_source(3, &GaiaSource::Standard, &Kept::in_use())
+}
+
+/// Where the objects on a picture are read from.
+pub(super) fn object_source() -> GaiaSource {
+    catalog_source(4, &GaiaSource::Standard, &Kept::in_use())
 }
 
 /// The folder a plate solve reads the star catalog and the blind index

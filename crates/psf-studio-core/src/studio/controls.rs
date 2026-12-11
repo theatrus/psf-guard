@@ -441,7 +441,7 @@ pub const ADJUSTMENT_NAMES: [&str; 5] = [
 
 /// The steps offered on the combined picture, each with the samples it
 /// works on.
-pub const PICTURE_STEPS: [(&str, Accepts); 14] = [
+pub const PICTURE_STEPS: [(&str, Accepts); 16] = [
     (op::OUTPUT_STRETCH, Accepts::Display),
     (own::WHITE_BALANCE, Accepts::Display),
     (own::TONE, Accepts::Display),
@@ -452,6 +452,8 @@ pub const PICTURE_STEPS: [(&str, Accepts); 14] = [
     (own::HDR_TO_SDR, Accepts::Display),
     (own::UNSHARP_MASK, Accepts::Display),
     (own::GLOW, Accepts::Display),
+    (own::COLOR_NOISE, Accepts::Display),
+    (own::LOCAL_EQUALIZATION, Accepts::Display),
     (own::COMPRESS_HIGHLIGHTS, Accepts::Display),
     (own::PIXEL_MATH, Accepts::Display),
     (own::CURVES, Accepts::Display),
@@ -481,6 +483,7 @@ pub const PICTURE_STEP_GROUPS: [(&str, &[&str]); 4] = [
             own::COLOR_MIXER,
             own::COLOR_GRADING,
             op::GREEN_REDUCTION,
+            own::COLOR_NOISE,
         ],
     ),
     (
@@ -491,7 +494,15 @@ pub const PICTURE_STEP_GROUPS: [(&str, &[&str]); 4] = [
             own::HDR_TO_SDR,
         ],
     ),
-    ("More", &[own::UNSHARP_MASK, own::GLOW, own::PIXEL_MATH]),
+    (
+        "More",
+        &[
+            own::UNSHARP_MASK,
+            own::LOCAL_EQUALIZATION,
+            own::GLOW,
+            own::PIXEL_MATH,
+        ],
+    ),
 ];
 
 /// The steps a person can add to the picture without a canvas tool, in the
@@ -1116,6 +1127,14 @@ pub fn step_controls(operation: &str) -> StepControls {
         own::GLOW => Controls(seiza_sliders(
             &seiza_compose::glow::CONTROLS,
             &seiza_compose::glow::CONTROL_STEPS,
+        )),
+        own::COLOR_NOISE => Controls(seiza_sliders(
+            &seiza_compose::color_noise::CONTROLS,
+            &seiza_compose::color_noise::CONTROL_STEPS,
+        )),
+        own::LOCAL_EQUALIZATION => Controls(seiza_sliders(
+            &seiza_compose::equalize::CONTROLS,
+            &seiza_compose::equalize::CONTROL_STEPS,
         )),
         op::STRETCH => Controls(stretch_controls(false)),
         op::OUTPUT_STRETCH => Controls(stretch_controls(true)),
@@ -2681,14 +2700,19 @@ mod tests {
         assert_eq!(schema["picture"][1]["max"], 4.0);
         assert_eq!(schema["range_mask"][2]["max"], 0.5);
         let steps = schema["picture_steps"].as_array().unwrap();
-        assert_eq!(steps.len(), 16);
+        assert_eq!(steps.len(), 18);
         assert_eq!(steps[0], "Exposure");
         assert_eq!(steps[1], "Black point");
         assert_eq!(steps[5], "Output stretch");
         assert_eq!(steps[6], "White balance");
-        assert_eq!(steps[11], "Compress highlights");
-        assert_eq!(steps[14], "Unsharp mask");
-        assert_eq!(steps[15], "Glow");
+        assert_eq!(steps[11], "Color noise reduction");
+        assert_eq!(steps[12], "Compress highlights");
+        assert_eq!(steps[15], "Unsharp mask");
+        assert_eq!(steps[16], "Local histogram equalization");
+        assert_eq!(steps[17], "Glow");
+        let equalized = &schema["steps"]["Local histogram equalization"]["controls"];
+        assert_eq!(equalized[1]["label"], "Contrast limit");
+        assert_eq!(equalized[2]["unit"], "px");
         let glow = &schema["steps"]["Glow"]["controls"];
         assert_eq!(glow[0]["label"], "Amount");
         assert_eq!(glow[1]["label"], "Radius");
