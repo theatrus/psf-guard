@@ -57,6 +57,8 @@ pub mod multiscale_step;
 pub mod output_stretch;
 #[cfg(test)]
 mod parity_tests;
+/// A pixel's CIE coordinates, and whether a color space holds its color.
+pub mod pixel_color;
 /// The ICC profiles of the spaces a picture is written in.
 pub mod profile;
 /// A document rendered from its store on the calling thread: what PSF

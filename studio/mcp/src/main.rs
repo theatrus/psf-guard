@@ -535,7 +535,7 @@ fn tools() -> Value {
         },
         {
             "name": "studio_loupe",
-            "description": "Turns the pixel loupe on, as the Loupe toggle does, and reads the picture's own pixels around document pixel `x`, `y` in pane `pane` (0, the first, unless given). `studio_state` then lists the reading under `loupe`: the pixel's red, green and blue in the working space, the pane's peak, and how many of the pixels read are clipped to white and to black. studio_signal_map with `loupe_numbers` true adds each stack's signal to noise there. `on` false turns the loupe off.",
+            "description": "Turns the pixel loupe on, as the Loupe toggle does, and reads the picture's own pixels around document pixel `x`, `y` in pane `pane` (0, the first, unless given). `studio_state` then lists the reading under `loupe`: the pixel's red, green and blue in the working space, the pane's peak, its CIE coordinates (`cie`: 1931 `x`, `y` and `luminance`, and `lab`, for D65 white), how far its color is outside the picture's Color space and the screen's gamut (`gamut`; null for inside), and how many of the pixels read are clipped to white and to black. studio_signal_map with `loupe_numbers` true adds each stack's signal to noise there. `on` false turns the loupe off.",
             "inputSchema": object(json!({ "instance": instance, "on": { "type": "boolean" }, "x": { "type": "integer" }, "y": { "type": "integer" }, "pane": { "type": "integer" } }), &[]),
         },
         {

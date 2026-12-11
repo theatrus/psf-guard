@@ -6938,7 +6938,12 @@ is within 1/1024 of 0.
   from further away reads as not healed, and a step with a Scale above
   128 reads what there is. They are what the canvas draws; an export
   draws on the CPU and can differ from the GPU in the third decimal place.
-  **Loupe numbers** adds the pixel's brightness, hue and saturation, the
+  A pixel whose color the picture's Color space lacks has a green edge and
+  one only the screen lacks a yellow edge, by the Gamut view's rule
+  (`psf-studio-scene`'s `pixel_color.rs`), and the pointed pixel's warning
+  says how far past the gamut's edge it is.
+  **Loupe numbers** adds the pixel's brightness, hue and saturation, its
+  CIE 1931 x, y and Y and CIE 1976 L*, a* and b* for D65 white, the
   square's mean and spread, and a line for each stack with its sample and
   its signal to noise, which the render thread reads from the store's
   full-resolution file.

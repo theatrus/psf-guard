@@ -7,12 +7,15 @@
 //! and not the screen's, at any zoom. It draws a wider square than the
 //! loupe shows, so a step that reads other pixels has them to read.
 
+use super::color_picker::space_name;
 use super::panes::{PANE, QUIET, TEXT};
 use super::signal_noise::{ratio_words, sample_words};
 use super::Studio;
 use crate::histogram::{clipping, Clipping};
 use gpui::{div, prelude::*, px, rgb, AnyElement, Pixels, Point};
+use psf_studio_scene::pixel_color::{cie, past_gamut};
 use psf_studio_scene::signal_map::StackSquare;
+use seiza_compose::space::OutputSpace;
 
 /// The pixels across and down the loupe. Odd, so one is in the middle.
 pub(super) const LOUPE_PIXELS: u32 = 11;
@@ -36,6 +39,12 @@ const LINE: f32 = 16.0;
 pub(super) const CLIPPED_WHITE: u32 = 0xff1414;
 /// The color of a pixel clipped to black, as the Clipping view marks it.
 pub(super) const CLIPPED_BLACK: u32 = 0x0d59ff;
+
+/// The color of a pixel the picture's Color space lacks, as the Gamut view
+/// marks it.
+const OUT_OF_OUTPUT: u32 = 0x26ff59;
+/// The color of a pixel the screen lacks, as the Gamut view marks it.
+const OUT_OF_SCREEN: u32 = 0xffd91a;
 
 /// What the loupe asks the render thread to read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -210,6 +219,22 @@ impl LoupePixels {
         Some((mean as f32, variance.sqrt() as f32))
     }
 
+    /// How far the pixel `color` is past the gamut of `space`, as the
+    /// canvas shows it: no brighter than the pane's peak.
+    pub(super) fn past(&self, color: [f32; 3], space: OutputSpace) -> Option<f32> {
+        past_gamut(color.map(|value| value.min(self.peak)), space)
+    }
+
+    /// How many of the pixels read that the picture keeps have a color
+    /// `space` lacks.
+    pub(super) fn out_of_gamut(&self, space: OutputSpace) -> usize {
+        (0..self.size)
+            .flat_map(|row| (0..self.size).map(move |column| (column, row)))
+            .filter_map(|(column, row)| self.at(self.origin[0] + column, self.origin[1] + row))
+            .filter(|pixel| self.past(*pixel, space).is_some())
+            .count()
+    }
+
     /// How many of the pixels read are clipped to white and to black.
     pub(super) fn clipped(&self) -> (usize, usize) {
         let (mut white, mut black) = (0, 0);
@@ -303,6 +328,16 @@ impl Studio {
                 None => "Gray".to_string(),
             }));
             lines += 2;
+            if let Some(cie) = cie(pixel) {
+                let ([x, y], [l, a, b]) = (cie.xy, cie.lab);
+                block = block
+                    .child(line(format!(
+                        "CIE x {x:.4}  y {y:.4}  Y {:.4}",
+                        cie.luminance
+                    )))
+                    .child(line(format!("L* {l:.1}  a* {a:.1}  b* {b:.1}")));
+                lines += 2;
+            }
         }
         if let Some((mean, spread)) = pixels.spread() {
             block = block.child(line(format!("Average {mean:.4}  Spread {spread:.4}")));
@@ -361,6 +396,37 @@ impl Studio {
         (block, lines + 2 + pixels.stacks.len())
     }
 
+    /// What the loupe says of colors that `output`, the picture's Color
+    /// space, or `screen` lacks: the pixel's, and how many of the square's
+    /// an export changes. Each with its color.
+    fn gamut_warnings(
+        &self,
+        pixels: &LoupePixels,
+        output: OutputSpace,
+        screen: OutputSpace,
+    ) -> Vec<(String, u32)> {
+        let mut warnings = Vec::new();
+        let past = |space| {
+            let past = pixels.past(pixels.pointed()?, space)?;
+            Some((past * 100.0).ceil())
+        };
+        if let Some(past) = past(output) {
+            warnings.push((
+                format!("Out of {} by {past:.0}%", space_name(output)),
+                OUT_OF_OUTPUT,
+            ));
+        }
+        // A screen in the picture's Color space lacks the same colors.
+        if let Some(past) = past(screen).filter(|_| screen != output) {
+            warnings.push((format!("Out of screen by {past:.0}%"), OUT_OF_SCREEN));
+        }
+        match pixels.out_of_gamut(output) {
+            0 => {}
+            count => warnings.push((format!("Out of gamut here: {count}"), QUIET)),
+        }
+        warnings
+    }
+
     /// The loupe, beside the pointer: the pixels last read, each a square
     /// with a red edge when it is clipped to white and a blue one when it
     /// is clipped to black, and the values of the pixel under the pointer.
@@ -383,10 +449,13 @@ impl Studio {
         } else {
             VALUES
         };
-        // Seven lines without the numbers.
-        let values_height = numbers.as_ref().map_or(108.0, |(_, lines)| {
-            108.0 + 2.0 * LINE + *lines as f32 * LINE
-        });
+        let (output, screen) = (self.document.output_space(), self.screen_space());
+        let warnings = self.gamut_warnings(&pixels, output, screen);
+        // Seven lines without the numbers or the warnings.
+        let values_height = numbers
+            .as_ref()
+            .map_or(108.0, |(_, lines)| 108.0 + (*lines as f32 + 2.0) * LINE)
+            + warnings.len() as f32 * LINE;
         let (width, height) = (side + values_width + 20.0, side.max(values_height) + 10.0);
         // Below and right of the pointer, or on its other side where the
         // canvas ends. A loupe set by the control socket has no pointer and
@@ -418,7 +487,14 @@ impl Studio {
                 let edge = match value.and_then(|value| clipping(value, pixels.peak)) {
                     Some(Clipping::White) => Some(CLIPPED_WHITE),
                     Some(Clipping::Black) => Some(CLIPPED_BLACK),
-                    None => pointed.then_some(TEXT),
+                    None if pointed => Some(TEXT),
+                    None => value.and_then(|value| {
+                        if pixels.past(value, output).is_some() {
+                            Some(OUT_OF_OUTPUT)
+                        } else {
+                            pixels.past(value, screen).map(|_| OUT_OF_SCREEN)
+                        }
+                    }),
                 };
                 div()
                     .w(px(CELL))
@@ -478,6 +554,11 @@ impl Studio {
                         .children(values)
                         .children(
                             verdict.map(|(words, color)| div().text_color(rgb(color)).child(words)),
+                        )
+                        .children(
+                            warnings
+                                .into_iter()
+                                .map(|(words, color)| div().text_color(rgb(color)).child(words)),
                         )
                         .child(Self::note(format!(
                             "Clipped here: {white} white, {black} black"
@@ -614,6 +695,25 @@ mod tests {
         assert_eq!(read.stack_samples(&square), [Some(6.0), Some(3.0)]);
         let (mean, spread) = read.spread().expect("pixels");
         assert!((mean - 0.5).abs() < 0.1 && spread < 0.1, "{mean} {spread}");
+    }
+
+    #[test]
+    fn a_pixel_out_of_gamut_is_counted_as_the_gamut_view_marks_it() {
+        let mut read = pixels(None);
+        assert_eq!(read.out_of_gamut(OutputSpace::DisplayP3), 0);
+        // The pixel under the pointer, pure Rec. 2020 red.
+        read.rgb[6..9].copy_from_slice(&[0.8, 0.0, 0.0]);
+        assert_eq!(read.out_of_gamut(OutputSpace::DisplayP3), 1);
+        assert_eq!(read.out_of_gamut(OutputSpace::Rec2020), 0);
+        // Not of a pixel the crop leaves out.
+        read.crop = Some([10.0, 20.0, 12.0, 40.0]);
+        assert_eq!(read.out_of_gamut(OutputSpace::DisplayP3), 0);
+        // The loupe's limits are the view's.
+        let view = include_str!("../../render/src/present.wgsl");
+        assert!(view.contains("const OUT_OF_GAMUT: f32 = 1.0 / 512.0;"));
+        assert!(view.contains("const GAMUT_FLOOR: f32 = 1.0 / 2048.0;"));
+        assert_eq!(psf_studio_scene::pixel_color::OUT_OF_GAMUT, 1.0 / 512.0);
+        assert_eq!(psf_studio_scene::pixel_color::GAMUT_FLOOR, 1.0 / 2048.0);
     }
 
     #[test]

@@ -349,8 +349,9 @@
   noise. Click **Signal to noise** in the top bar (Shift-N) to color the
   picture by it. See
   [Show the signal to noise](../../studio/README.md#show-the-signal-to-noise).
-- The loupe in PSF Studio can show more numbers: brightness, hue,
-  saturation, and each stack's value and signal to noise. Click **Loupe
-  numbers** (Shift-L). The histogram also shows whether the sky is neutral
+- The loupe in PSF Studio warns you when a pixel's color is out of the
+  picture's **Color space** or out of your screen's gamut. Click **Loupe
+  numbers** (Shift-L) to also show brightness, hue, saturation, CIE
+  coordinates, and each stack's value and signal to noise. The histogram also shows whether the sky is neutral
   or leans to a color. See
   [Read a pixel's numbers](../../studio/README.md#read-a-pixels-numbers).

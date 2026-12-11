@@ -2532,9 +2532,24 @@ Click **Loupe** in the top bar or press L, then move the pointer over the
 picture. The loupe shows the pixels under the pointer enlarged, with the
 red, green and blue of the one in the middle.
 
+The loupe also warns you about colors out of gamut:
+
+- **Out of Display P3 by 8%**, in green: the pixel's color is 8% more
+  saturated than the picture's **Color space** holds, so an export shows it
+  less saturated. The warning shows the name of your **Color space**.
+- **Out of screen by 8%**, in yellow: your screen shows the color less
+  saturated. It appears only when the screen's color space is not the
+  picture's.
+- **Out of gamut here** counts the pixels in the loupe that are outside the
+  **Color space**. Each has a green edge. A yellow edge marks a pixel only
+  your screen cannot show.
+
 Click **Loupe numbers** beside it, or press Shift-L, to add:
 
 - The pixel's brightness, hue and saturation.
+- The pixel's color in CIE coordinates: the 1931 **x** and **y** with the
+  luminance **Y**, then **L\***, **a\*** and **b\***. A neutral gray is at
+  x 0.3127, y 0.3290, with a\* and b\* at 0. White is at Y 1 and L\* 100.
 - **Average** and **Spread**: the average brightness of the 11 by 11 pixels
   in the loupe, and how much they differ from it. Over plain sky, the spread
   is the noise you see.
