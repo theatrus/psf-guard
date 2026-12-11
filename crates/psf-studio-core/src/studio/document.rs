@@ -1037,10 +1037,10 @@ pub struct Document {
     /// after every layer and step.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub roll_off: Option<f32>,
-    /// The color space a PNG or a JPEG of the picture is written in, with
-    /// its ICC profile, by PSF Studio and by PSF Guard's server alike.
-    /// `None` is Display P3. A TIFF, FITS or XISF keeps the working space,
-    /// and an AVIF is Rec. 2020 with the PQ curve.
+    /// The color space every exported file of the picture is written in, by
+    /// PSF Studio and by PSF Guard's server alike. `None` is Display P3. An
+    /// HDR AVIF is tagged Rec. 2020 with the PQ curve, with every color
+    /// brought inside this space.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_space: Option<seiza_compose::space::OutputSpace>,
 }
