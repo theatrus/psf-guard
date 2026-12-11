@@ -21,9 +21,8 @@ use crate::studio_model::InputName;
 use crate::image_steps::Accepts;
 use crate::store_tiles::{BandState, BandStretch};
 use crate::studio_model::{
-    color_from_hue, flow_operations, hue_of, layer_name, panes, ColorRange, LayerRecord,
-    LayerSource, MaskRecord, Place, Row, SharedMask, Split, StageKind, StepKind, StepRecord,
-    Stroke, StrokeMode,
+    flow_operations, layer_name, panes, ColorRange, LayerRecord, LayerSource, MaskRecord, Place,
+    Row, SharedMask, Split, StageKind, StepKind, StepRecord, Stroke, StrokeMode,
 };
 use crate::{color_steps, detail_steps, multiscale_step, tone_curve_step, tone_step};
 use gpui::{

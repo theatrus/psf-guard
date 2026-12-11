@@ -1091,11 +1091,12 @@ fn every_part_of_the_document_with_everything_changes_the_picture() {
 /// change of pixels is the new part's alone. Compress highlights was added
 /// so on 2026-12-02, the Soft light and Overlay blends with a Black point
 /// on 2026-12-09, and Glow and a shared mask grown by 3 pixels on
-/// 2026-12-10.
+/// 2026-12-10. On 2026-12-10 layers' colors also moved from Display P3 to
+/// Rec. 2020, which made every color layer more saturated.
 const PINNED: [(&str, &str, &str); 1] = [(
     "aarch64",
     "macos",
-    "486476c94ad5a6a8c7b0e70b5a1550ed16a1219968b4def92b632bbbe3a094c7",
+    "98a8476edca75c25306d7cf91ad0b79c4a5b347aebaaa74ecc627c7c544ef0f2",
 )];
 
 /// [`crate::SCENE_VERSION`] and `seiza_compose::OUTPUT_VERSION` when
@@ -1106,10 +1107,10 @@ const PINNED_AT: (&str, &str) = ("6", "0.5.0");
 /// nebula's middle and side, and a place under the file layer's mask.
 /// Every computer checks these within [`EVERYTHING_WITHIN`].
 const EVERYTHING_AT: [((usize, usize), [f32; 3]); 4] = [
-    ((20, 20), [0.64273757, 0.6429082, 0.01211364]),
-    ((190, 140), [0.8477415, 0.8577124, 0.47829473]),
+    ((20, 20), [0.63467205, 0.6474371, 0.07465249]),
+    ((190, 140), [0.8492894, 0.8573481, 0.4460503]),
     ((150, 110), [0.84745806, 0.88551915, 0.0072725406]),
-    ((300, 60), [0.2672993, 0.40026283, 0.010665997]),
+    ((300, 60), [0.19819644, 0.33628744, 0.0069082575]),
 ];
 
 /// How far a pixel of [`EVERYTHING_AT`] may be from its value on a

@@ -14,9 +14,9 @@ use crate::image_steps::Accepts;
 use crate::studio::MathField;
 use crate::studio_model::InputName;
 use crate::studio_model::{
-    flow_operations, hue_of, input_steps, layer_name, level_for_zoom, own_step_for_channel,
-    BlendMode, ColorRange, CropRecord, LayerRecord, LayerSource, MaskRecord, MaskShape, Row,
-    SharedMask, StageKind, StepKind, StepRecord,
+    flow_operations, input_steps, layer_name, level_for_zoom, own_step_for_channel, BlendMode,
+    ColorRange, CropRecord, LayerRecord, LayerSource, MaskRecord, MaskShape, Row, SharedMask,
+    StageKind, StepKind, StepRecord,
 };
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, SharedString};
 use uuid::Uuid;
