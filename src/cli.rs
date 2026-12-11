@@ -765,7 +765,7 @@ pub enum Commands {
         registry: Option<String>,
     },
 
-    /// Merge lights catalogued twice because their file was renamed after
+    /// Merge lights cataloged twice because their file was renamed after
     /// it was imported: the first light, whose file is gone, takes the
     /// renamed file, and the second light is removed.
     ///
@@ -792,8 +792,8 @@ pub enum Commands {
         registry: Option<String>,
     },
 
-    /// Remove lights an import catalogued beside Target Scheduler's records
-    /// of the same files: the same file name, capture time, exposure and
+    /// Remove lights an import cataloged beside Target Scheduler's records
+    /// of the same files: the same file name, capture time, exposure, and
     /// filter, in another project or target. Target Scheduler's light stays
     /// and takes the copy's grade when it has none. Then delete the
     /// projects an import created that a merge left with no lights.
@@ -1608,7 +1608,7 @@ pub enum Commands {
     /// Catalogs are copied with SQLite's online backup, a few pages at a
     /// time, so N.I.N.A. and a running server may keep writing. Peer keys,
     /// collaboration tokens and server tokens are left out unless
-    /// `--include-secrets`. See docs/BACKUPS.md, which also says how to
+    /// `--include-secrets`. See docs/BACKUPS.md, which also explains how to
     /// restore by hand.
     Backup {
         /// Folder the archive goes to. Created if missing.
@@ -1624,7 +1624,7 @@ pub enum Commands {
         #[arg(long)]
         include_secrets: bool,
 
-        /// Say what would be copied and where, and write nothing.
+        /// Show what would be copied and where, without writing anything.
         #[arg(long)]
         dry_run: bool,
 
@@ -1690,12 +1690,12 @@ pub enum Commands {
         #[arg(long)]
         report: Option<String>,
 
-        /// Also say how every light's flats are chosen (reads each light's
+        /// Also show how each light's flats are chosen (reads each light's
         /// header).
         #[arg(long)]
         lights: bool,
 
-        /// Copy the catalog again even when WORK already holds a copy, and
+        /// Copy the catalog again even when WORK already contains a copy, and
         /// measure everything again.
         #[arg(long)]
         fresh: bool,
@@ -1924,9 +1924,9 @@ pub enum Commands {
 
         /// Serve a network address with no user accounts, granting every
         /// caller the access a localhost server grants. Off by default: a
-        /// server bound anywhere but loopback answers 401 until an operator
-        /// adds a user. Use this only on a network you trust as much as the
-        /// machine itself. Adding accounts is the better fix — see
+        /// server bound anywhere but loopback returns HTTP 401 until an
+        /// operator adds a user. Use this only on a network you trust as much
+        /// as the machine itself. Adding accounts is the better fix — see
         /// `psf-guard users add`.
         #[arg(long)]
         allow_anonymous_access: bool,
@@ -1960,8 +1960,8 @@ pub enum CalibrationCommand {
 pub enum SkyMapsCommand {
     /// Download a set, check it, and install it in the offline sky maps
     /// folder, as Settings › Offline sky maps does. `full` is the whole-sky
-    /// DSS set (3.3 GB), `nsns-ohs` the Northern Sky Narrowband Survey in
-    /// SHO colour (1.4 GB), `nsns-ohs-starless` its starless version
+    /// DSS set (3.3 GB), `nsns-ohs` is the Northern Sky Narrowband Survey in
+    /// SHO color (1.4 GB), and `nsns-ohs-starless` is its starless version
     /// (0.5 GB). A published set is checked against its recorded size and
     /// SHA-256; any other value is read as a zip URL and is not checked.
     Install {

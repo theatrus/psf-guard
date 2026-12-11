@@ -21,7 +21,7 @@ type Texts = Record<ScoringField, string>;
 const HINTS: Record<ScoringField, string> = {
   satellite: 'The score penalty for a pixel-confirmed trail. At 0% trails neither lower the score nor drive reject recommendations.',
   pointing: 'The score penalty for off-target, pointing-jump and drift evidence, and the solve failures it corroborates.',
-  temporal: 'The score penalty when a frame suddenly departs from its neighbours.',
+  temporal: 'The score penalty when a frame suddenly departs from its neighbors.',
   hfrRise: 'Penalty for HFR above the sequence\'s sharpest frames. At 200%, half the HFR increase produces the same penalty. At 0%, this penalty is disabled. Sudden jumps count under Temporal anomalies.',
   starLoss: 'Penalty for fewer stars than the sequence\'s best frames. At 200%, half the star-count decrease produces the same penalty. At 0%, this penalty is disabled. Sudden drops count under Temporal anomalies.',
   hfrRejectAbove: 'Recommend rejecting a frame whose measured HFR is over this. Leave blank to disable this limit.',

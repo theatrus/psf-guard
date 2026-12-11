@@ -16,7 +16,7 @@ soft band marks the Milky Way.
 
 ![The same sky in galactic coordinates](sky-coverage-galactic.jpg)
 
-Each target is drawn as its field on the sky, coloured by the mix of filters
+Each target is drawn as its field on the sky, colored by the mix of filters
 that went into it and brighter the more hours it has. Hover a field for its
 card: rig, project, coordinates, hours per filter, a sparkline of hours per
 night, frames, nights, first and last night, where the field size came from,
@@ -27,28 +27,26 @@ and which stack preview is shown. Click it to open the target in **Images**.
 Behind the fields sit every star to magnitude 5.5, and the constellation
 figures and names, which the **Constellations** switch hides.
 
-**Flat** is the sky seen from inside the sphere, the whole of it at once at
-first; **Globe** is the same sphere seen from outside. In both, a drag turns
-the sky in any direction, sideways and up or down, at every zoom, and the
-projection is centred on wherever you have turned it, so what you look at
-is drawn with the least distortion. Scroll to zoom about the centre of the
-view. The buttons in the corner step the zoom and return to the whole sky
-as it first stood, and a double click does the same. The page remembers
-its frame, shape, turn, zoom, and cuts for the browser session, so coming
-back from Images lands on the same sky.
+**Flat** is the sky seen from inside the sphere, showing the whole sky at once
+initially; **Globe** is the same sphere seen from outside. In both views, drag
+to rotate the sky in any direction at any zoom level. The projection stays
+centered on wherever you rotate it, keeping distortion lowest at the center of
+the view. Scroll to zoom around the center of the view. The corner buttons step
+the zoom or reset to the full sky, and double-clicking resets the view as well.
+The page remembers its frame, shape, orientation, zoom, and filters for the
+browser session, so returning from Images restores the same view.
 
 ![The globe, turned toward Cygnus and the pole](sky-coverage-globe.jpg)
 
-Zoomed in past three times, each field that has a stack preview shows the
-picture itself inside its outline (**Stacks when zoomed**): the latest
-colour stack of the target when one exists, else the mono stack with the
-most integration. A preview is placed by its reference frame's plate solution
-when the astrometry cache holds one, carried through the stack's own
-orientation, so it lands where the pixels really are; without a solve it is
-laid into the field by the planned rotation, north up and east left, which
-can be a flip out.
+Zoomed in past 3×, each field with a stack preview shows the image itself
+inside its outline (**Stacks when zoomed**): the latest color stack of the
+target when one exists, or the mono stack with the most integration. A preview
+is placed by its reference frame's plate solution when the astrometry cache has
+one, carried through the stack's own orientation, so it aligns with the actual
+pixels; without a solve, it is placed using the planned rotation (north up and
+east left), which can be flipped.
 
-![Zoomed in on the Iris Nebula: the colour stack drawn inside its solved outline](sky-coverage-zoomed.jpg)
+![Zoomed in on the Iris Nebula: the color stack drawn inside its solved outline](sky-coverage-zoomed.jpg)
 
 The field size comes from the best source at hand:
 
@@ -84,10 +82,9 @@ the Moon's illumination that night. With more than one rig, an **All rigs**
 lane on top sums them. The slider spans the nights the selected rigs and
 filters captured on and has two thumbs: the right one shows the map as it
 stood at the end of a night, the left one sets where the story starts, and
-the year chips under it jump the start to January of a year. Press play to
-replay from the start thumb: fields appear as their first frames arrive and
-brighten as hours accumulate. The band above reads "from" and "as of" while
-the range is narrowed.
+the year chips under it jump the start to January of a year. Press play to replay from the start thumb: fields appear as their first frames
+arrive and brighten as hours accumulate. The summary band shows "from" and
+"as of" while the range is narrowed.
 
 A night is the civil date it began on. Each catalog's day is split at its
 quietest hour, the middle of the longest stretch of the UTC day in which it
@@ -99,20 +96,18 @@ split it chose.
 ## Live
 
 With Director on, the **Live** chip in the controls (or **Show the rigs on
-the sky** on the Rigs page) draws each rig that reports to Director on the
-map where it points now: a green ring while it exposes, gold while it does
-anything else, dashed red with "(quiet)" when it has stopped talking or
-"(old report)" when it talks but its last status is over ten minutes old.
-A dotted ring labelled "at target" sits on the rig's target, not on a
-position its mount reported. Saved pictures leave the
-rigs out. A list beside the map shows each rig, whether it is
-online, and what it says it is doing; choosing one turns the map to it and
-comes in close. The full Live table, and each rig's plans for tonight and
-the coming nights, are on the Rigs page, which the list links to and the
-header's **Rigs** opens. A rig is
-placed from the mount position its plugin reports, or failing that at its
-target; see the status payload in [DIRECTOR.md](DIRECTOR.md).
-The choice lives in the URL (`live=1`).
+the sky** on the Rigs page) draws each rig reporting to Director at its current
+pointing on the map: a green ring while exposing, gold for other activity,
+dashed red with "(quiet)" when it stops reporting, or "(old report)" when it is
+connected but its last status is over ten minutes old. A dotted ring labeled
+"at target" sits on the rig's target rather than a reported mount position.
+Saved pictures omit live rigs. A list beside the map shows each rig, whether it
+is online, and its reported activity; choosing a rig centers and zooms the map
+on it. The full Live table and each rig's plans for tonight and upcoming nights
+are on the Rigs page, which the list links to and the header's **Rigs** button
+opens. A rig is placed from the mount position its plugin reports, or at its
+target when mount coordinates are unavailable; see the status payload in
+[DIRECTOR.md](DIRECTOR.md). The toggle state is stored in the URL (`live=1`).
 
 ## Saving a picture
 
@@ -129,7 +124,7 @@ its coordinates in degrees, per-filter frame and second totals, the nights it
 was shot, and its footprint; every (night, target, filter) row; the filters
 seen; and the totals. Seconds come from each frame's recorded exposure. A
 target with a finished stack also carries `preview`: the preview URL, the
-pixel grid it covers, whether it is colour or one filter, and a TAN solution
+pixel grid it covers, whether it is color or one filter, and a TAN solution
 on that grid when the reference frame was solved.
 
 ## Third-party data

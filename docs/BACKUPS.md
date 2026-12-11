@@ -4,14 +4,15 @@ PSF Guard can back up its own settings and the catalogs it works on, now or
 on a schedule. Open **Settings › Storage & backups › Backups**, or run `psf-guard backup`.
 
 Backups need an editor on a server that allows database management: the
-desktop app, or a server started with `--allow-database-management`. An
-archive holds every catalog and the server's settings, so a read-only
-account cannot start, list or download one.
+desktop app, or a server started with `--allow-database-management`. Because an
+archive contains every catalog and the server's settings, a read-only account
+cannot start, list, or download one.
 
-## What a backup holds
+<a id="what-a-backup-holds"></a>
+## What a backup contains
 
 One zip archive, named `psf-guard-backup-<UTC time>-<scope>.zip` (`-auto`
-for a scheduled one). It holds:
+for a scheduled backup). It contains:
 
 - `manifest.json`: the PSF Guard version, when and how the backup was made,
   every file with its SHA-256, size and source path, and, for each SQLite
@@ -25,7 +26,7 @@ for a scheduled one). It holds:
 
 There are two scopes:
 
-| Scope | Holds | Size on a scratch setup |
+| Scope | Contains | Size on a scratch setup |
 |---|---|---|
 | Settings only (`meta`) | PSF Guard's own files | 702 KB, mostly Planning's store |
 | Settings and catalogs (`full`) | The same, plus every catalog and its PSF Studio pictures | 731 MB before compression for two catalogs, one with a million frames |
@@ -77,7 +78,7 @@ journal, because the write-ahead log needs a local disk.
 
 ### PSF Studio pictures
 
-A full backup holds the project data of every picture PSF Studio saved to
+A full backup contains the project data of every picture PSF Studio saved to
 a catalog, under `catalogs/<slug>/studio/`:
 
 - `<document id>/record.json`: the picture's name, project and target, its
@@ -90,9 +91,9 @@ copies it back as it is. `manifest.json` lists each file with its SHA-256,
 size and source path, and gives the PSF Studio folder as `studio_folder` on
 the catalog. A catalog with no PSF Studio pictures adds nothing.
 
-A backup holds no image files, and that includes a picture's image files:
-exports, previews, files saved from an external editor and image files that
-layers show. `manifest.json` lists each of them under `studio_left_out`,
+A backup contains no image files, including a picture's image files:
+exports, previews, files saved from an external editor, and image files used by
+layers. `manifest.json` lists each of them under `studio_left_out`,
 with the picture it belongs to, its SHA-256, its size and where it is. A
 picture restored without them opens with its steps and history; its layers
 that show an image file, and its exports, need those files. To keep them,
@@ -132,18 +133,18 @@ secrets are excluded:
 - peer keys are blanked;
 - the collaboration credentials file is left out whole;
 - TOML tokens become `REDACTED`, which is too short to be a valid token, so
-  a restored server says what is missing rather than accepting a known key.
+  a restored server reports what is missing rather than accepting a known key.
 
-Account password hashes, API token hashes and remote upload key hashes are
+Account password hashes, API token hashes, and remote upload key hashes are
 kept either way: they are what PSF Guard itself stores, and a restore
-without them would lose every account. The manifest says whether secrets are
+without them would lose every account. The manifest records whether secrets are
 in the archive and what was removed.
 
-Secrets go only into a server folder, at a person's request: someone signed
-in to the server, or the desktop app. An API token can neither ask for them
-nor schedule them. An archive that holds them is never offered as a
-download, to anyone, nor is one whose manifest cannot be read: it stays on
-the server's disk, and the Backups list says so in place of the Download
+Secrets go only into a server folder at a person's request: someone signed
+in to the server, or the desktop app. An API token can neither request them
+nor schedule them. An archive that contains secrets is never offered as a
+download to anyone, nor is one whose manifest cannot be read: it stays on
+the server's disk, and the Backups list notes this in place of the Download
 link.
 
 On a local macOS or Linux disk, archives are written readable only by their
@@ -225,7 +226,7 @@ with browser download links for archives without secrets.
 ```bash
 psf-guard backup /mnt/backups                      # settings and catalogs
 psf-guard backup /mnt/backups --scope meta         # settings only
-psf-guard backup /mnt/backups --dry-run            # say what it would copy
+psf-guard backup /mnt/backups --dry-run            # show what would be copied
 psf-guard backup /mnt/backups --include-secrets
 psf-guard backup /mnt/backups --registry /etc/psf-guard/config.json \
   --config /etc/psf-guard/psf-guard.toml

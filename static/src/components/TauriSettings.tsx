@@ -1319,7 +1319,7 @@ export default function TauriSettings({
                         className="cancel-button"
                         onClick={() => {
                           setConfirmImport(null);
-                          setStatusMessage('Import cancelled — nothing was written.');
+                          setStatusMessage('Import canceled — nothing was written.');
                         }}
                         disabled={isApplying}
                       >

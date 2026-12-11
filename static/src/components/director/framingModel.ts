@@ -1029,7 +1029,7 @@ export function framingBackdrop(view: StageView, viewFov: number, stage: Stage =
  *  still offers the whole list. */
 const CHIP_LABELS: Record<string, string> = {
   dss2_color: 'DSS2', finkbeiner_halpha: 'Hα Finkbeiner', nsns_halpha: 'Hα NSNS', nsns_oiii: 'O III NSNS',
-  nsns_ohs: 'SHO NSNS', nsns_halpha_continuum: 'Hα + continuum', nsns_dr01_color: 'NSNS colour',
+  nsns_ohs: 'SHO NSNS', nsns_halpha_continuum: 'Hα + continuum', nsns_dr01_color: 'NSNS color',
 };
 export function chipSurveys(surveys: DirectorSurvey[]): Array<{ survey: DirectorSurvey; label: string }> {
   // Offline maps first: they answer at once and need no network.

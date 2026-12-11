@@ -76,7 +76,7 @@ export default function CollaborationReports({ connection, canWrite, embedded = 
           <div><dt>Moon illumination</dt><dd>{measured(reviewed.result.report.moonIllumination == null ? null : reviewed.result.report.moonIllumination * 100, '%')}</dd></div>
           <div><dt>Moon separation</dt><dd>{measured(reviewed.result.report.moonSeparation, 'degrees')}</dd></div>
           <div><dt>Bandpass</dt><dd>{measured(reviewed.result.report.bandpass, 'nm')}</dd></div>
-          <div><dt>Camera</dt><dd>{reviewed.result.report.colour == null ? 'Unknown' : reviewed.result.report.colour ? 'Colour' : 'Mono'}</dd></div>
+          <div><dt>Camera</dt><dd>{reviewed.result.report.colour == null ? 'Unknown' : reviewed.result.report.colour ? 'Color' : 'Mono'}</dd></div>
         </dl>
         <p>Measured shared coverage: {reviewed.result.report.footprint.width.toFixed(3)} x {reviewed.result.report.footprint.height.toFixed(3)} degrees</p>
         <button type="button" disabled={busy || candidates.isFetching} onClick={() => operation.mutate({ operation: 'queue_report', selection: reviewed.selection, review_digest: reviewed.result.review_digest! })}><Upload size={16} />Queue finalized contribution</button>

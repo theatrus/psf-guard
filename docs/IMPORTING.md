@@ -145,9 +145,9 @@ else in the folder, including plate-solve `.json` and other sidecars, is left
 alone.
 
 PixInsight normalizes float images, writing samples between 0 and 1 where a
-camera writes thousands of ADU. A frame that says so — `bounds="0:1"` — is put
-on a 16-bit scale as PSF Guard reads it, so its background and star flux can be
-compared against camera frames in the same sequence. A frame declaring any
+camera writes thousands of ADU. A frame that declares `bounds="0:1"` is scaled
+to a 16-bit range when PSF Guard reads it, so its background and star flux can
+be compared against camera frames in the same sequence. A frame declaring any
 other range is left exactly as stored, because writers disagree about what that
 range means.
 
@@ -186,7 +186,7 @@ Choose **New Database from Images**.
 1. Enter a display name. If you leave it blank, PSF Guard uses **Imported
    Images**.
 2. Add one or more absolute paths. Each path must exist and must be a directory;
-   an invalid path stays in the form, and the error says which path is missing.
+   an invalid path stays in the form, and the error identifies which path is missing.
 3. Leave **Queue background quality analysis** off for a quick first import.
 4. Choose **Create & Import**. The settings panel shows header-scan and import
    progress. If you close or reload the page, opening Settings finds the active
@@ -285,10 +285,10 @@ missing solver catalog from blocking the initial catalog build.
 
 Use the **Import** button on a configured database. PSF Guard first runs a dry
 preview and lists frames that will attach to existing targets and frames that
-will create new projects. It also says what the import changes in what Target
+will create new projects. It also shows what the import changes in what Target
 Scheduler will shoot: each existing target's line ends with, for example,
-"adds 1 exposure plan" or "raises acquired on 2 plans", and a line gives any
-new exposure templates. Confirm the preview to write it.
+"adds 1 exposure plan" or "raises acquired on 2 plans", and a separate line
+lists any new exposure templates. Confirm the preview to write it.
 
 The preview runs at once. Previewing again, for example with other folders,
 stops a preview still running and replaces it, and confirming the import
@@ -332,12 +332,12 @@ The preview also carries the run's scope controls:
   night's folder imports exactly that folder. A folder inside a configured
   root needs no extra grant; only a path outside every configured root
   requires database management.
-- **Calibrated and registered copies** are paired, not catalogued. A copy
-  that PixInsight's WBPP, Siril, ASTAP, DeepSkyStacker or another tool
+- **Calibrated and registered copies** are paired, not cataloged. A copy
+  that PixInsight's WBPP, Siril, ASTAP, DeepSkyStacker, or another tool
   wrote is recorded with the light it came from, matched by capture time,
-  exposure, filter, target and camera (see
+  exposure, filter, target, and camera (see
   [calibrated subs](design/calibrated-subs.md) for how a copy is
-  recognised). A calibrated copy with no raw light becomes the light, one
+  recognized). A calibrated copy with no raw light becomes the light, one
   per exposure, and a raw frame imported or synced later takes that row
   over, keeping its grade. A registered copy with no light is left out.
   The database's **Pair calibrated and registered copies** setting turns
@@ -492,7 +492,7 @@ stay as they were. A frame that would need a new template or plan there is
 held, "no exposure plan", and **Review** previews it with the rest. In
 projects an import made, a run adds plans and raises counts as it always
 has. **Create a project** and every import a person starts keep doing both
-everywhere; the preview says which plans they add or raise.
+everywhere; the preview lists which plans they add or update.
 
 A run takes the configured image directories only, never a path it was not
 given, so it works without `--allow-database-management`. The database's scan
@@ -570,7 +570,7 @@ least one of those two readings must be on both. A focuser position
 belongs to one rig, so another rig's frame from the same second does not
 match.
 
-**Settings** shows such a pair as *catalogued 2 times*, and the merge keeps
+**Settings** shows such a pair as *cataloged 2 times*, and the merge keeps
 one frame, chosen in this order:
 
 1. a frame in a collaboration report;
@@ -593,7 +593,8 @@ Close N.I.N.A. on that rig before merging. To merge from the command line,
 run `psf-guard merge-renamed-lights --db <slug>` to see the pairs, then
 again with `--apply`.
 
-### Frames catalogued twice after a merge
+<a id="frames-catalogued-twice-after-a-merge"></a>
+### Frames cataloged twice after a merge
 
 A catalog can hold a frame twice: once as Target Scheduler recorded it, and
 once from an import of the same file. This happens when you merge a catalog

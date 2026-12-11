@@ -32,7 +32,7 @@ export default function CollaborationCaptureSettings({ connection, canWrite, onS
         <label className="rig-profile-field"><span>Hours per night</span><input type="number" min="0.01" max="24" step="0.01" required value={hours} onChange={e => setHours(Number(e.target.value))} /></label>
       </div>
       <div className="collaboration-options">
-        <label><input type="checkbox" checked={colour} onChange={e => setColour(e.target.checked)} />Colour camera</label>
+        <label><input type="checkbox" checked={colour} onChange={e => setColour(e.target.checked)} />Color camera</label>
         <label><input type="checkbox" checked={status} onChange={e => setStatus(e.target.checked)} />Share current activity</label>
       </div>
       <div className="collaboration-filter-list">

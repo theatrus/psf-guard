@@ -14,7 +14,7 @@ loopback server already means reaching the machine, so it stays open:
 | Bind address | No accounts configured |
 |---|---|
 | `127.0.0.1`, `::1`, `localhost` | Full access, as before. The desktop app and local development use this. |
-| Anything else, including the `0.0.0.0` default | Every API request answers 401, including reads. |
+| Anything else, including the `0.0.0.0` default | Every API request returns HTTP 401, including reads. |
 
 A network server therefore needs at least one account before it serves
 anything. `psf-guard server --allow-database-management` goes further and

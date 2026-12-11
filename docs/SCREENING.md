@@ -100,7 +100,7 @@ metadata is used as recorded. Frames scanned before this measurement existed
 have no SNR until **Rescan All Quality** runs.
 
 A low relative score alone gives no cause and does not recommend rejection. The
-UI labels catalog-only results as **Catalog-relative score** and says which
+UI labels catalog-only results as **Catalog-relative score** and shows which
 comparison produced them. A frame gets a cause such as clouds, obstruction,
 focus drift, tracking error, or off-target only when that detector has enough
 evidence. Reviewed rejection recommendations use those causes, not the score
@@ -163,7 +163,7 @@ PSF Guard is the default. The choice decides:
   stars.
 
 A frame without the chosen value uses the other, and its reject reason
-says which one it was, such as "Max HFR - 3.46 px (PSF Guard) over limit 2".
+identifies which source was used, such as "Max HFR - 3.46 px (PSF Guard) over limit 2".
 Values the scan wrote into an imported frame's metadata count as PSF
 Guard's.
 
@@ -230,8 +230,7 @@ from the FITS header. API callers can change the margin with
 The quality scan measures each frame's stars the way its rig's N.I.N.A.
 did, so its star count and HFR compare with the ones N.I.N.A. recorded.
 Choose how in **Settings › Review › Grading & display › Star detection**.
-The **Default** row applies to every rig without settings of its own. Each
-rig an open database records has a row below it, labelled as in
+The **Default** row applies to every rig without settings of its own. Each rig an open database records has a row below it, labeled as in
 Settings › Processing › Calibration › Rigs. A rig's row uses the default
 until you clear **Use the default** on it.
 
@@ -323,8 +322,8 @@ Hocus Focus measured the frame, and `NaN` means it did not. Hocus Focus's
 options follow Hocus Focus 4's own rules: Simple mode derives them from its
 preset, and Advanced mode uses the stored values, with Hocus Focus's
 defaults for the rest. PSF Guard does not reproduce Hocus Focus's per-filter
-settings, structure dilation or donut detection; an import that finds them
-says so. N.I.N.A. applies **Use brightest n stars** to every frame's HFR
+settings, structure dilation, or donut detection; an import that finds them
+reports this. N.I.N.A. applies **Use brightest n stars** to every frame's HFR
 with either detector, but PSF Guard cannot yet reproduce it for N.I.N.A.'s
 own detector, so on a rig that sets it and does not run Hocus Focus, the
 HFR can differ from what N.I.N.A. recorded.
@@ -412,9 +411,9 @@ profiles is therefore scored as two. With one profile, nothing changes: rows
 with no profile, which Target Scheduler leaves on frames from before it
 recorded one, score with that profile's rows as they always did. Beside two
 or more profiles, rows with no profile form a set of their own. Frames measured from calibrated pixels (a light
-catalogued from its [calibrated copy](design/calibrated-subs.md), or measured
+cataloged from its [calibrated copy](design/calibrated-subs.md), or measured
 from one) form sessions and stack comparisons of their own, since their
-background, flux and star counts differ from raw frames of the same sky. CLI screening still reports **OK**, **WARN**, and
+background, flux, and star counts differ from raw frames of the same sky. CLI screening still reports **OK**, **WARN**, and
 **REJECT** verdicts for its file-screening workflow.
 
 ## Quick start
@@ -456,14 +455,14 @@ across restarts. The
 sequence analysis shows coverage badges, classifications, solved-center
 scatter, a session view, and an all-session stack comparison for each filter.
 In its score chart, a dot under each bar shows the frame's grade: green for
-accepted, red for rejected, faint grey for pending. The dots follow grading,
-undo and redo.
+accepted, red for rejected, faint gray for pending. The dots follow grading,
+undo, and redo.
 Click a suspect pill in the summary (cloud events, focus drift, tracking
-issues, off target or unsolved) to list its frames in strip order, with each
+issues, off target, or unsolved) to list its frames in strip order, with each
 frame's time and score. Click a frame to move the cursor to it without
 changing your selection. Click the pill again or press Escape to close the
 list. Each filter's **All sessions** tab starts its row and uses the filter's
-colour.
+color.
 
 The summary and score chart stay below the toolbar as you scroll through
 frames. An open suspect list overlays the chart and scrolls independently,
@@ -473,7 +472,7 @@ On a short window, such as a phone in landscape, the summary and chart
 scroll with the page if docking them would leave less than roughly half the
 window for frames. Phone layouts use smaller summary text and a shorter chart.
 
-The **Solved pointing** chart plots solved frame centres around the target
+The **Solved pointing** chart plots solved frame centers around the target
 and marks the current frame with a ring. Click a point, or focus it and
 press Enter, to move to that frame. Arrow-key navigation continues from
 that frame. Click the chart heading to collapse or expand it. The collapsed
@@ -573,9 +572,9 @@ older versions used opens the nights holding that date's frames. A date that
 is a night's key today names that night alone, so folding a night stays
 folded even west of Greenwich, where a night's small hours fall on the next
 night's date. The boundary moves only when frames arrive in an hour the
-catalog had never captured in. That can move some frames to the neighbouring
-night, and a link naming only nights that no longer exist opens the default
-groups.
+catalog had never captured in. That can move some frames to the neighboring
+night, and a link referencing only nights that no longer exist opens the
+default groups.
 
 ### Night and hour marks
 

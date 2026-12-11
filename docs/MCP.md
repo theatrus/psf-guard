@@ -62,7 +62,7 @@ use on a later start, the app reports the conflict and lets you change it
 instead of choosing another port. The CLI server already supports `--port`
 and `[server].port` in its TOML configuration.
 
-A network server with no accounts answers 401 here as it does everywhere
+A network server with no accounts returns HTTP 401 here as it does everywhere
 else. See [server authentication](AUTHENTICATION.md).
 
 ## What a token may do
@@ -128,7 +128,7 @@ read, below `/api`, as you.
 | `list_plans` | Planning: every plan with its target, rigs, goals and state | |
 | `get_plan` | One plan: framing, rigs, exposures per band | |
 | `get_plan_progress` | Frames per rig and objective against the goals | |
-| `get_framing` | The framing draft: centre, rotation, mosaic panels | |
+| `get_framing` | The framing draft: center, rotation, mosaic panels | |
 | `get_activation` | What was last written to the rigs, and whether the plan changed since | |
 | `list_rigs` | Rig profiles and live status | |
 | `get_rig_preferences` | A rig's effective observing preferences, and where each value comes from | |
@@ -229,10 +229,9 @@ A typical question is "where does this pattern in the SII stack come from?"
 `stretch: "background"` shows the pattern; a crop shows it at full detail.
 `get_stack_calibration` shows whether some sessions had no flat or a dark
 master built from two frames, and the temperatures those frames were shot
-at; `get_stack` gives each light's to set against them. `explain_calibration`
-on one of their lights says why: a flat set marked for later lights, flats
-at another rotator angle, darks of another exposure, or darks shot warmer
-than the light. `get_stack` also shows, per night,
+at; `get_stack` gives each light's to set against them. `explain_calibration` on one of their lights explains why: a flat set marked
+for later lights, flats at another rotator angle, darks of another exposure, or
+darks shot warmer than the light. `get_stack` also shows, per night,
 whether the frames were dithered: frames that walk one way without dithers
 turn anything fixed to the sensor into streaks.
 
@@ -245,8 +244,8 @@ picture, as a person does in the app:
    frames. PSF Guard makes the project and target from the frames'
    headers. To add the frames to a catalog that is already open, use
    `start_import` with `image_dirs` instead. `get_jobs` shows the import.
-2. `get_target_comet` says whether the target is the comet. A target named
-   for the comet, such as "C/2025 A6 (Lemmon)", is one. When the name
+2. `get_target_comet` reports whether the target is a comet. A target named
+   for the comet, such as "C/2025 A6 (Lemmon)", is recognized automatically. When the name
    differs, `set_target_comet` with `mark: "comet"` and the comet's
    designation marks it. The server needs Seiza's minor-body catalog,
    which **Settings › Seiza catalogs** installs.
@@ -273,28 +272,28 @@ heights toward its top. To leave room for the tail above the nucleus, set
 ## Flats and their changes
 
 "Why did these lights get last month's flats?" `explain_calibration` with
-`kinds: ["flat"]` names the family, the change the light sits beside and
+`kinds: ["flat"]` identifies the family, the change the light sits beside, and
 the side its flats came from. `get_flat_groups` shows the rig's groups and
-why each split: dust, light pattern or vignetting against the limits, with
+why each split: dust, light pattern, or vignetting against the limits, with
 the dust counted by kind (new, gone, moved) and shape (compact, disk,
-donut, patch) and the deepest three named. The counts cover every mark
+donut, patch) and the deepest three listed. The counts cover every mark
 the comparison found; the route lists only the deepest 12. Dust that
 moved only as far as focus travel explains is counted apart and does not
 split groups.
 `get_calibration_frame` shows one flat's own dust beside its session's.
 
-A person's choices change which flats lights take, and need write access
+A person's choices change which flats lights use, and need write access
 and database management as in the app: `set_flat_group_override` splits or
 joins groups by the sessions' `response_key`, and `set_light_flat_choice`
 puts lights on a side of a change by its `key`, which
-`get_light_flat_options` lists for a set of lights. A reset names the
+`get_light_flat_options` lists for a set of lights. A reset identifies the
 choice by its `anchor_frame`. Use anyway (`set_calibration_frame_choice`)
 needs write access only.
 
 A duplicate repair needs a check first. `check_calibration_duplicates`
 starts it; `get_calibration_duplicates` shows the plan and its `token`;
 `repair_calibration_duplicates` takes that token and applies nothing if
-the library changed since, saying what changed.
+the library changed since, explaining what changed.
 
 ## Backups
 

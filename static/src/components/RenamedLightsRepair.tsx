@@ -7,9 +7,9 @@ function plural(count: number, one: string, many: string): string {
   return `${count.toLocaleString()} ${count === 1 ? one : many}`;
 }
 
-/** How many times a light is catalogued, when more than once. */
+/** How many times a light is cataloged, when more than once. */
 function times(copies: number): string {
-  return copies > 0 ? ` (catalogued ${copies + 1} times)` : '';
+  return copies > 0 ? ` (cataloged ${copies + 1} times)` : '';
 }
 
 function baseName(path: string): string {
@@ -71,7 +71,7 @@ export default function RenamedLightsRepair({ dbId, dbName, canManage }: { dbId:
           </button>{' '}
           Copies the database beside itself first. Each first light then uses the renamed file and keeps its grade,
           or takes the second light's grade when it had none, and the second light is removed. When a light is
-          catalogued more than once, one copy stays, Target Scheduler's if there is one, and the others are
+          cataloged more than once, one copy stays, Target Scheduler's if there is one, and the others are
           removed. Close N.I.N.A. on
           that rig before merging.
         </p>

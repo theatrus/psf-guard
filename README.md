@@ -40,7 +40,7 @@ standalone Studio disk image is available for a Mac whose PSF Guard runs on a
 server. See the [PSF Studio guide](https://psf.studio/guide.html).
 
 PSF Guard 0.15 also calibrates **overscan**, splits color-camera stacks into
-channels, exports lights without calibration frames, and says which lights
+channels, exports lights without calibration frames, and identifies lights that
 have no matching flat.
 
 Read the [0.15 release notes](docs/releases/v0.15.0.md), including the worker
@@ -485,7 +485,7 @@ color of an RGB image, and its right ascension and declination from the plate
 solution. The image viewer and the stack inspector share these settings. PSF
 Guard reads only the pixels near the pointer from the file, so a large stack
 does not have to load. RA/Dec needs a plate solution: solve the frame, or the
-stack, in **Sky context**. A stack also takes a solved frame's position.
+stack, in **Sky context**. A stack can also use a solved frame's position.
 
 ![A frame's linear value and RA/Dec under the pointer in the image viewer](docs/images/image-detail-readout-desktop.png)
 
@@ -769,9 +769,9 @@ curl -X POST http://localhost:3000/api/astrometry/catalogs/validate
 For a server with accounts, include an API token as described under
 [REST API](#rest-api). Validation reads each catalog file and can take time.
 
-PSF Studio reads the same catalogs, the Seiza noise model and the Seiza
-sharpen model on its own computer. A connected PSF Studio asks the server which of these files it
-has, and downloads them when it runs on another computer:
+PSF Studio reads the same catalogs, the Seiza noise model, and the Seiza
+sharpen model on its own computer. A connected PSF Studio checks which of these
+files the server has and downloads them when running on another computer:
 
 ```bash
 # The files, with each one's key, name, size and modified time, and the
@@ -784,7 +784,7 @@ curl -H "Range: bytes=1048576-" http://localhost:3000/api/astrometry/catalogs/fi
 
 The keys are `gaia_photometry`, `star_catalog`, `blind_index`, and
 `noise_model/` followed by a model file's path. The server sends only the
-files in this list and answers 404 for any other key.
+files in this list and returns HTTP 404 for any other key.
 Solves are cached per database and invalidated when the source image,
 relevant catalogs, or solver version changes. See
 [astrometry quality](docs/ASTROMETRY_QUALITY.md).
@@ -1130,7 +1130,7 @@ psf-guard list-removed --db <slug>
 psf-guard empty-reject-trash --db <slug>
 psf-guard purge-removed --db <slug> [--batch ID]
 
-# Two-database sync (see "Syncing between machines" above)
+# Two-database sync (see "Syncing between machines")
 psf-guard sync pull --from telescope.sqlite --to my-db
 psf-guard sync planning --from my-db --to telescope.sqlite
 psf-guard sync grades --from my-db --to telescope.sqlite

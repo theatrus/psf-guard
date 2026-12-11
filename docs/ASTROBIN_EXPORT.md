@@ -66,15 +66,16 @@ split by binning and gain, since AstroBin records those per row.
 
 The f-number and calibration counts come from one light per night and
 filter (the median one, read header-only from disk). When that file is
-missing, the export tries its neighbours and reports how many lights had
+missing, the export tries its neighbors and reports how many lights had
 no file. Columns PSF Guard cannot know (`iso`, `bortle`, `meanSqm`,
 `meanFwhm`) are left out; AstroBin treats an absent column as blank.
 
 With **Leave out lights that can't be calibrated** on (Settings › Processing › Calibration ›
 Stacks and exports), either level counts only the lights a stack would
 integrate: each light's header is read and judged as a stack judges it, and
-the export notes how many it left out, with one and its reason. That needs the
-image folders; without them the export counts every light and says so.
+the export notes how many it left out, with one example and its reason. That
+needs the image folders; without them the export counts every light and notes
+this in the preview.
 
 ## Filter ids
 
@@ -111,8 +112,8 @@ The export dialog lists the filters the map does not cover and saves what
 you enter as open-ended entries in this catalog's map; give them nights in
 Settings when a filter changed over time.
 
-**Settings → Exports & integrations → AstroBin** holds server-wide defaults by name, used
-for a name no catalog entry covers. A filter with no id anywhere gets a
+**Settings → Exports & integrations → AstroBin** stores server-wide defaults by
+name, used for any filter name not covered by a catalog entry. A filter with no id anywhere gets a
 blank cell, which AstroBin ignores, so the rest of the row still imports.
 
 ## Importing on AstroBin

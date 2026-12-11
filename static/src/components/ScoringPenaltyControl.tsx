@@ -231,7 +231,7 @@ export default function ScoringPenaltyControl() {
         )}
         {slider(
           'temporal',
-          'Score penalty when a frame suddenly deviates from its neighbours.'
+          'Score penalty when a frame suddenly deviates from its neighbors.'
         )}
         {slider(
           'hfrRise',

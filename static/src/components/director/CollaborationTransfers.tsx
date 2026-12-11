@@ -7,7 +7,7 @@ import type { TransferAction, TransferJob, TransferManifest } from '../../api/tr
 import { TRANSFER_QUERY_KEY } from '../../api/transferTypes';
 import './CollaborationTransfers.css';
 
-const transferLabel = (state: TransferJob['state']) => ({ preparing: 'Checking files', review: 'Review required', queued: 'Pending', uploading: 'Uploading', paused: 'Paused', retry: 'Retry scheduled', needs_review: 'Needs attention', complete: 'Uploaded', cancelled: 'Cancelled' })[state];
+const transferLabel = (state: TransferJob['state']) => ({ preparing: 'Checking files', review: 'Review required', queued: 'Pending', uploading: 'Uploading', paused: 'Paused', retry: 'Retry scheduled', needs_review: 'Needs attention', complete: 'Uploaded', cancelled: 'Canceled' })[state];
 const transferBytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
 
 export function TransferControls({ job, busy, run }: { job: TransferJob; busy: boolean; run: (action: TransferAction) => void }) {

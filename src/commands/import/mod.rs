@@ -1996,7 +1996,7 @@ pub fn print_outcome(outcome: &ImportOutcome) {
     }
     if outcome.calibrated_lights > 0 {
         println!(
-            "  Calibrated copies catalogued as lights (no raw frame): {}",
+            "  Calibrated copies cataloged as lights (no raw frame): {}",
             outcome.calibrated_lights
         );
     }

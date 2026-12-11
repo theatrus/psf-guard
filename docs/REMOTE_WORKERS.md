@@ -606,8 +606,8 @@ It exits 0 when RC-Astro gave a report with no error, 77 when RC-Astro
 reported an error, and 1 when rc-astro could not be started, took too long
 or printed no report.
 `--json` prints the report as JSON, and `--rc-astro PATH` checks another
-executable. An rc-astro from before RC-Astro's account system has no such
-check; the command says so.
+executable. An `rc-astro` build from before RC-Astro's account system has no
+such check; the command reports that instead.
 
 For this server's own rc-astro, use **Check license** in **Settings ›
 Processing › Processing tools**.

@@ -1,13 +1,13 @@
-# PSF-Studio
+# PSF Studio
 
-PSF-Studio is the native editor that starts from PSF Guard's channel stacks
+PSF Studio is the native editor that starts from PSF Guard's channel stacks
 and does the color processing as a document of layers. Its program is
-`psf-studio`. The [design record](../docs/design/psf-studio.md) says what is
+`psf-studio`. The [design record](../docs/design/psf-studio.md) lists what is
 built and what is not.
 
-PSF-Studio is its own Cargo workspace. It is not part of the PSF Guard
+PSF Studio is its own Cargo workspace. It is not part of the PSF Guard
 build: GPUI is a git dependency on Zed and needs Rust 1.100. The document
-model, the tile store and frame reading come from `crates/psf-studio-core`,
+model, the tile store, and frame reading come from `crates/psf-studio-core`,
 and the code that turns a document into the picture that is drawn comes
 from `crates/psf-studio-scene`. Both workspaces build the two crates, so
 both programs read and write the same documents and build the same picture
@@ -27,9 +27,9 @@ On macOS, build the application:
 ./bundle-macos.sh
 ```
 
-The script prints where it wrote `PSF Studio.app`. The application answers
+The script prints where it wrote `PSF Studio.app`. The application handles
 `psf-studio://` links, which is how **Open in PSF Studio** on PSF Guard's
-color stacks reaches it. Move it to `/Applications` so macOS registers the
+color stacks launches it. Move it to `/Applications` so macOS registers the
 link; an application in a temporary folder is not registered.
 
 The application's icon comes from `icons/psf-studio.svg`, PSF Guard's mark
@@ -201,7 +201,7 @@ Open a picture in any of six ways:
   from light frames**, and add the folders with a target's light frames
   and calibration frames. PSF Studio stacks them; see
   [Stack light frames into a picture](#stack-light-frames-into-a-picture).
-- In PSF-Studio, click **Open**, then **Import workspace…**, and choose a
+- In PSF Studio, click **Open**, then **Import workspace…**, and choose a
   workspace file; see [Move a picture to another computer](#move-a-picture-to-another-computer).
 - From a terminal, run `psf-guard studio`; see `psf-guard studio --help`.
 
@@ -218,7 +218,7 @@ needs no PSF Guard program on the computer. RC-Astro's BlurXTerminator,
 NoiseXTerminator and StarXTerminator run through RC-Astro's `rc-astro`
 command-line program, which Studio looks for in the `PSF_GUARD_RC_ASTRO`
 environment variable, on your PATH and in RC-Astro's own install folders.
-The Tools controls say why a tool cannot run, such as a missing license.
+The Tools controls explain why a tool cannot run, such as a missing license.
 
 ## Start a picture from stack files
 
@@ -548,7 +548,7 @@ you last left it, on the start page and in Setup.
   pixel's footprint: smaller drops are sharper but leave more noise. A
   drizzle follows the final pass, so choosing a scale sets **Final pass**
   to **Reintegrate**. A filter with fewer than 3 lights, and a mosaic, are
-  stacked without a drizzle, and the stack's notes say so.
+  stacked without a drizzle, and the stack's notes explain this.
 - **Color cameras** chooses **Demosaic** or **Bayer drizzle** for one-shot
   color lights.
 - **Frame selection** leaves out poor lights before stacking. Studio
@@ -669,8 +669,8 @@ The stars must fit the starless stack:
 Registration matches stars, so PSF Studio registers a starless stack with
 its stars added back, and registers the other stacks to a stack that has
 no stars file. A starless stack opened without its stars, next to other
-stacks, cannot be registered; PSF Studio says so and the picture does not
-open.
+stacks, cannot be registered; PSF Studio reports the error and does not
+open the picture.
 
 To add stars to a picture that is already open, click **Add input from a
 file…** at the foot of **Inputs** and choose the file. A file whose name
@@ -753,8 +753,8 @@ Before you start, build the comet target's stacks in PSF Guard. See
 1. Click **Open**, then **Add stack files…**, and add each channel's
    stack made on the stars and its stack made on the comet. PSF Studio
    reads each file's channel from its `FILTER` header or its name.
-2. PSF Studio takes a stack as made on the comet when its headers say where
-   the comet is, as stacks from PSF Guard and Seiza's `stack --comet` do.
+2. PSF Studio treats a stack as a comet stack when its headers record the
+   comet's position, as stacks from PSF Guard and Seiza's `stack --comet` do.
    The file's row shows **A comet stack** beside **Holds**.
 3. A stack from another program, such as PixInsight's CometAlignment, has
    no such headers. Click **A comet stack** in its row. To add one to a
@@ -964,21 +964,21 @@ cropped only when you commit the frame.
    cropped picture. Press Escape or click **Cancel crop** to leave the
    picture's crop as it was.
 
-If you take another tool in hand before you commit, Studio commits the
-frame and the status line says so. Undo restores the crop the picture had.
+If you choose another tool before committing, Studio commits the crop and
+confirms this in the status line. Undo restores the previous crop.
 
 The bar above the canvas has the tool's settings:
 
 - **Ratio** keeps the frame to a shape while you resize it: **Free**,
   **Original** (the picture's own shape), **1:1**, **4:5**, **5:4**,
   **3:2**, **2:3**, **4:3**, **3:4**, **16:9**, **9:16** or **Custom**.
-  Choosing a ratio fits the frame to it about its centre. With **Custom**,
+  Choosing a ratio fits the frame to it about its center. With **Custom**,
   click either number beside the menu, type a value and press Return.
 - **Swap** changes the ratio's width and height, so 3:2 becomes 2:3. With
   **Free**, the frame's own width and height change.
 - **Guides** draws lines inside the frame to compose the picture by:
   **None**, **Rule of thirds**, **Grid**, **Diagonals**, **Golden ratio**,
-  **Golden spiral** or **Centre cross**. With **Golden spiral**, click
+  **Golden spiral** or **Center cross**. With **Golden spiral**, click
   **Flip spiral** to turn the spiral to the next of its eight orientations.
   Guides follow the frame. They are not part of the picture, and no export
   has them.
@@ -1225,12 +1225,11 @@ layer of pure red, green or blue takes Rec. 2020's, to match color
 calibration. The picture is saved in the new form, and earlier releases
 cannot open it after that.
 
-Every file says which color space it is in, so other programs show its
-colors as Studio does. A TIFF, PNG or JPEG carries its space's ICC profile.
-A FITS or XISF file names the space in its `COLORSPC` keyword, since
-neither format carries a profile here. An AVIF is tagged Rec. 2020 with the
-PQ curve, as HDR readers expect, and holds only the colors of the
-**Color space**.
+Every file records its color space so other programs show its colors as
+Studio does. A TIFF, PNG, or JPEG embeds its space's ICC profile. A FITS or
+XISF file records the space in its `COLORSPC` keyword, since neither format
+carries an ICC profile here. An AVIF is tagged Rec. 2020 with the PQ curve, as
+HDR readers expect, and contains only the colors of the **Color space**.
 
 For an HDR picture, choose under **JPEG**:
 
@@ -1543,7 +1542,7 @@ The canvas draws from the document:
 - **Finish:** Curves, Saturation and Heal steps in order, each limited by its
   own painted mask.
 
-Each step's line says whether it is drawn or only recorded. Linear-stage
+Each step's line shows whether it is drawn or only recorded. Linear-stage
 steps are recorded only: they are heavy steps for the tile path.
 
 A heal copies from a source that Seiza chooses near the stroke, or from the

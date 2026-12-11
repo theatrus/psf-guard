@@ -69,7 +69,7 @@ fn write_color_preview(
     }
 
     let buffer = image::RgbImage::from_raw(frame.width as u32, frame.height as u32, interleaved)
-        .context("Failed to create colour image buffer")?;
+        .context("Failed to create color image buffer")?;
     let buffer = match max_dimensions {
         Some((max_width, max_height)) => resize_to_fit(buffer, max_width, max_height),
         None => buffer,
@@ -156,7 +156,7 @@ pub fn render_preview(
         // A float master's decoded planes are twice the size of the frame
         // kept here; free them before stretching.
         drop(fits);
-        println!("Colour image dimensions: {}x{}", frame.width, frame.height);
+        println!("Color image dimensions: {}x{}", frame.width, frame.height);
         let output_path = output.map_or_else(
             // Name the file after what is about to be written to it, not
             // after the format this function used to be able to produce.

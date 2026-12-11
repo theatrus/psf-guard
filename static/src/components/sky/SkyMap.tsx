@@ -560,7 +560,7 @@ function TargetCard({ item, x, y, width }: { item: ShownTarget; x: number; y: nu
       }`
     : 'field size unknown';
   const stack = target.preview
-    ? `${target.preview.kind === 'color' ? 'Colour' : target.preview.filter ?? 'Mono'} stack preview${
+    ? `${target.preview.kind === 'color' ? 'Color' : target.preview.filter ?? 'Mono'} stack preview${
         target.preview.wcs ? ', placed by its plate solve' : ', placed by the planned rotation'
       }`
     : null;

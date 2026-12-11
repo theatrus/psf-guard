@@ -133,7 +133,7 @@ function remember(key: string, value: string) {
 /** Where to point when the project has no catalog target yet: a name the
  *  catalogs know, or coordinates typed in. */
 /** How the picker names a stack. */
-const stackName = (stack: SkyPreview) => stack.kind === 'color' ? `Colour ${stack.label}` : stack.label;
+const stackName = (stack: SkyPreview) => stack.kind === 'color' ? `Color ${stack.label}` : stack.label;
 /** The stack a panel shows: the one picked, or its best. */
 const shownStack = (panel: DirectorMosaicPanel, choice: string): SkyPreview | null =>
   choice ? panel.stacks.find(stack => stack.key === choice) ?? null : panel.stacks[0] ?? panel.preview;
