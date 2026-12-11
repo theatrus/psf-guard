@@ -733,20 +733,30 @@ impl BandStretch {
             let range = self.domain.input_range();
             let mut quarter = self.quarter.as_ref();
             let mut luminance = None;
+            let mut average = None;
             if let (ResolvedCurve::Layered(_), Some(linked), 0) = (curve, &self.linked, at) {
-                let key = DerivedKey {
-                    kind: DerivedKind::Luminance,
+                let key = |kind| DerivedKey {
+                    kind,
                     bands: linked.bands.clone(),
                     states: linked.states.clone(),
                     range,
                 };
-                match (planes(&key), config.resolve(&linked.analysis)) {
+                match (
+                    planes(&key(DerivedKind::Luminance)),
+                    config.resolve(&linked.analysis),
+                ) {
                     (Some(channel), Ok(plan)) => {
                         curve = plan.curves()[0];
                         quarter = linked.quarter.as_ref();
                         luminance = Some(channel);
                     }
-                    _ => missing.push(key),
+                    _ => missing.push(key(DerivedKind::Luminance)),
+                }
+                // In the sky each channel reads the mean of the three, so
+                // the sky's noise stays neutral.
+                average = planes(&key(DerivedKind::Average));
+                if average.is_none() {
+                    missing.push(key(DerivedKind::Average));
                 }
             }
             // A layered stretch reads maps of the whole band, so it is
@@ -779,7 +789,9 @@ impl BandStretch {
                     }
                     channel
                 });
-                let stage = LayeredStage::new(layered, maps).with_guides(luminance, fine.flatten());
+                let stage = LayeredStage::new(layered, maps)
+                    .with_guides(luminance, fine.flatten())
+                    .with_average(average.filter(|_| luminance.is_some()));
                 peak = stage.peak();
                 transfer.extend([
                     TransferStage::Layered(stage),

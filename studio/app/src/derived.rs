@@ -153,6 +153,7 @@ impl DeriveTask {
     pub fn describe(&self) -> &'static str {
         match self.key.kind {
             DerivedKind::Luminance => "Measuring the luminance of red, green and blue",
+            DerivedKind::Average => "Measuring the mean of red, green and blue",
             DerivedKind::Fine => "Measuring star cores",
             DerivedKind::ReducedStars { .. } => "Reducing stars",
             DerivedKind::StretchedStars { .. } => "Stretching stars",

@@ -50,6 +50,12 @@
 - On Windows, PSF Studio's canvas shows Display P3 colors in SDR mode
   when Windows manages color for the display. This has not been checked
   on a Windows display yet.
+- When red, green and blue share a layered stretch, a noisy sky now stays
+  neutral. In the sky each channel follows the plain mean of the three
+  instead of their luminance, which weighs green most and gave the sky a
+  green tint where the channels' noise differs. Nebulae and stars look as
+  before. Color calibration also matches the three skies again after the
+  camera's color matrix. Pictures render again with the change.
 
 - Stacks can be drizzled. Under **Settings → Processing → Stacking →
   Stacking method**, **Drizzle** places each frame's pixels on a grid 1 to

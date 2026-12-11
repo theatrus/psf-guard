@@ -22,6 +22,10 @@ pub enum DerivedKind {
     /// The luminance of three bands stretched together, red, green and
     /// blue in that order.
     Luminance,
+    /// The plain mean of three bands stretched together, red, green and
+    /// blue, which each reads in the sky instead of their luminance so the
+    /// sky's noise stays neutral.
+    Average,
     /// The fine blur of one band, or of the luminance of three, for
     /// star-core compression.
     Fine,
@@ -397,6 +401,9 @@ pub fn work_out(
                 continue;
             }
             values[y * width + pixel] = match reads {
+                [red, green, blue] if key.kind == DerivedKind::Average => {
+                    (band(red, pixel) + band(green, pixel) + band(blue, pixel)) / 3.0
+                }
                 [red, green, blue] => seiza_stretch::rgb_luminance(
                     band(red, pixel),
                     band(green, pixel),

@@ -294,8 +294,8 @@ fn an_input_stretch_is_resolved_from_the_whole_band() {
 }
 
 /// Red, green and blue that color calibration balanced share one layered
-/// stretch, which reads their luminance: a plane worked out from the whole
-/// image before the picture is rendered.
+/// stretch, which reads their luminance, and their mean in the sky: planes
+/// worked out from the whole image before the picture is rendered.
 #[test]
 fn a_layered_stretch_of_calibrated_colors_has_its_planes_worked_out() {
     let folder = tempfile::tempdir().unwrap();
@@ -307,7 +307,10 @@ fn a_layered_stretch_of_calibrated_colors_has_its_planes_worked_out() {
     )
     .unwrap();
     let document = bare(document(&names));
-    assert!(planes_wanted(&document, &store).contains(&crate::derived::DerivedKind::Luminance));
+    let wanted = planes_wanted(&document, &store);
+    assert!(wanted.contains(&crate::derived::DerivedKind::Luminance));
+    // Each channel reads the mean of the three in the sky.
+    assert!(wanted.contains(&crate::derived::DerivedKind::Average));
     let rendered = render(&document, &store, &Place::Final);
     assert!(rendered.not_drawn.is_empty(), "{:?}", rendered.not_drawn);
     let (sky, nebula) = (at(&rendered, 10, 10), at(&rendered, 350, 300));
@@ -328,9 +331,9 @@ fn a_layered_stretch_of_calibrated_colors_has_its_planes_worked_out() {
 /// [`a_layered_stretch_of_calibrated_colors_has_its_planes_worked_out`]'s
 /// picture at [`PLACES`].
 const LAYERED_RGB: [[f32; 3]; 4] = [
-    [0.045961007, 0.030152192, 0.018328229],
-    [0.70199156, 0.53890723, 0.20615132],
-    [0.6383046, 0.26064047, 0.28272685],
+    [0.04305809, 0.028636351, 0.01784983],
+    [0.69799864, 0.53584194, 0.20497875],
+    [0.6454569, 0.263561, 0.28589487],
     [0.99999994, 0.84017074, 0.5709482],
 ];
 

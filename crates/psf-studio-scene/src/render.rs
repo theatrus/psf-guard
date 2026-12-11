@@ -550,6 +550,7 @@ fn worked_out_from_the_store(key: &DerivedKey) -> bool {
 fn plane_words(kind: DerivedKind) -> &'static str {
     match kind {
         DerivedKind::Luminance => "the luminance of red, green and blue",
+        DerivedKind::Average => "the mean of red, green and blue",
         DerivedKind::Fine => "star-core compression",
         DerivedKind::ReducedStars { .. } => "reduced stars",
         DerivedKind::StretchedStars { .. } => "stretched stars",
