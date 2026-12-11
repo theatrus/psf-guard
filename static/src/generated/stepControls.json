@@ -3112,6 +3112,27 @@
         {
           "by_ratio": false,
           "decimals": 2,
+          "id": "layered/faint_light",
+          "kind": "slider",
+          "label": "Faint light",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "model/faint_light",
+          "shown_when": [
+            {
+              "any_of": [
+                "layered"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
           "id": "layered/contrast_recovery",
           "kind": "slider",
           "label": "Contrast",
@@ -3181,6 +3202,27 @@
           "max": 1.0,
           "min": 0.0,
           "path": "model/aggressiveness",
+          "shown_when": [
+            {
+              "any_of": [
+                "layered-hdr"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "layered-hdr/faint_light",
+          "kind": "slider",
+          "label": "Faint light",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "model/faint_light",
           "shown_when": [
             {
               "any_of": [

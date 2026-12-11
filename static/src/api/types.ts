@@ -1729,6 +1729,9 @@ export type StackStretchModel =
       /** The stretched level, 0 through 0.5, that is drawn as black. 0 keeps
        *  every level. The web UI has no control for it. */
       sky_floor?: number;
+      /** How far the background is read from the darkest areas instead of
+       *  the median, 0 through 1. A stretch saved without it runs at 0. */
+      faint_light?: number;
     }
   | {
       /** The layered stretch with a compression of bright cores. PSF Studio
@@ -1750,6 +1753,9 @@ export type StackStretchModel =
       /** The stretched level, 0 through 0.5, that is drawn as black. 0 keeps
        *  every level. */
       sky_floor: number;
+      /** How far the background is read from the darkest areas instead of
+       *  the median, 0 through 1. A stretch saved without it runs at 0. */
+      faint_light?: number;
       /** Stops above SDR white that PSF Studio's HDR picture reaches, 0
        *  through 4. The server does not read it. */
       headroom: number;

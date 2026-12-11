@@ -23,7 +23,7 @@ use super::step_defaults::{
     core_compression, filled_settings, sky_floor, starting_balance, starting_settings,
     step_operations as own, BALANCE, CORE_COMPRESSION, SKY_FLOOR, STEP_OPERATIONS,
 };
-use super::stretch_defaults::{starting_stretch, stretch_setting};
+use super::stretch_defaults::{new_stretch, stretch_setting, FAINT_LIGHT};
 use super::BlendMode;
 use crate::background_method::{self, Method};
 use crate::image_steps::Accepts;
@@ -160,12 +160,14 @@ pub fn stretch_settings(kind: &str) -> &'static [(&'static str, &'static str, f6
             ("target_background", "Background", 0.05, 0.5),
             ("aggressiveness", "Black point", 0.0, 1.0),
             ("dynamic_range_compression", "Star cores", 0.0, 1.0),
+            (FAINT_LIGHT, "Faint light", 0.0, 1.0),
             ("contrast_recovery", "Contrast", 0.0, 1.0),
             ("sky_floor", "Sky floor", 0.0, 0.5),
         ],
         "layered-hdr" => &[
             ("target_background", "Background", 0.05, 0.5),
             ("aggressiveness", "Black point", 0.0, 1.0),
+            (FAINT_LIGHT, "Faint light", 0.0, 1.0),
             ("contrast_recovery", "Contrast", 0.0, 1.0),
             ("knee", "Knee", 0.5, 0.95),
             ("core_compression", "Core compression", 0.0, 1.0),
@@ -1796,7 +1798,7 @@ pub fn set_control(
             if stretch && path == STRETCH_KIND {
                 // A stretch of another kind starts with that kind's values.
                 if changed["model"]["type"] != word {
-                    changed["model"] = starting_stretch(word);
+                    changed["model"] = new_stretch(word);
                 }
             } else if operation == op::BACKGROUND && path == BACKGROUND_METHOD {
                 if let Some(method) = Method::ALL
@@ -2165,6 +2167,7 @@ mod tests {
                 "Stretch",
                 "Background",
                 "Black point",
+                "Faint light",
                 "Contrast",
                 "Knee",
                 "Core compression",
@@ -2325,7 +2328,7 @@ mod tests {
             &context,
         )
         .unwrap();
-        assert_eq!(ghs["model"], starting_stretch("ghs"));
+        assert_eq!(ghs["model"], new_stretch("ghs"));
         assert_eq!(ghs["color_strategy"], settings["color_strategy"]);
         // A setting of another kind is refused.
         let refused = set_control(
@@ -2382,7 +2385,7 @@ mod tests {
             &context,
         )
         .unwrap();
-        assert_eq!(masked["model"], starting_stretch("masked"));
+        assert_eq!(masked["model"], new_stretch("masked"));
         assert_eq!(masked["model"]["target_background"], 0.125);
         assert_eq!(masked["model"]["iterations"], 100);
         let labels: Vec<String> = shown_controls(op::STRETCH, &masked, &context)
@@ -2436,7 +2439,7 @@ mod tests {
     #[test]
     fn core_compression_and_the_sky_floor_are_set_beside_the_model() {
         let context = ControlContext::default();
-        let ghs = json!({ "model": starting_stretch("ghs") });
+        let ghs = json!({ "model": new_stretch("ghs") });
         let floor = set_control(op::STRETCH, &ghs, SKY_FLOOR, &json!(0.9), &context).unwrap();
         assert_eq!(floor[SKY_FLOOR], MAX_SKY_FLOOR);
         // The threshold is shown once the amount is above 0.

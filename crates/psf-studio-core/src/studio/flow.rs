@@ -1344,7 +1344,7 @@ impl Document {
         for (id, mut settings) in automatic {
             // Every setting written out, so the step holds what it runs
             // with.
-            settings["model"] = super::starting_stretch(super::starting_stretch_kind());
+            settings["model"] = super::new_stretch(super::starting_stretch_kind());
             self.set_step_settings(id, settings);
         }
     }

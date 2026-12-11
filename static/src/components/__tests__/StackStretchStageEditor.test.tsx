@@ -86,6 +86,7 @@ describe('StackStretchStageEditor', () => {
         lightness_mask: true,
         // Seiza writes its sky floor out; 0 keeps every level.
         sky_floor: 0,
+        faint_light: 0.5,
       },
       color_strategy: 'linked',
     });
@@ -123,6 +124,7 @@ describe('StackStretchStageEditor', () => {
         saturation_boost: 0.5,
         lightness_mask: true,
         sky_floor: 0,
+        faint_light: 0.5,
         headroom: 2,
         knee: 0.75,
         core_compression: 0.7,
@@ -134,7 +136,7 @@ describe('StackStretchStageEditor', () => {
     expect(screen.queryByLabelText('Stack stretch color strategy')).not.toBeInTheDocument();
     // PSF Studio's labels, in its order.
     const shown: [string, number][] = [
-      ['Background', 0.15], ['Black point', 0.5], ['Contrast', 0], ['Knee', 0.75],
+      ['Background', 0.15], ['Black point', 0.5], ['Faint light', 0.5], ['Contrast', 0], ['Knee', 0.75],
       ['Core compression', 0.7], ['Core from, σ', 100], ['Core size, px', 12], ['Sky floor', 0],
     ];
     for (const [label, value] of shown) {

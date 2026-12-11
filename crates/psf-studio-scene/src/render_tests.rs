@@ -165,7 +165,7 @@ pub(crate) fn bare(mut document: Document) -> Document {
     document
 }
 
-/// Gives every input's Stretch step the stretch `kind` at its starting
+/// Gives every input's Stretch step the stretch `kind` at Seiza's
 /// settings.
 pub(crate) fn stretch_inputs_with(document: &mut Document, kind: &str) {
     let steps: Vec<_> = document
@@ -178,7 +178,10 @@ pub(crate) fn stretch_inputs_with(document: &mut Document, kind: &str) {
     for id in steps {
         document.set_step_settings(
             id,
-            json!({ "color_strategy": "linked", "model": crate::scene::new_stretch(kind) }),
+            json!({
+                "color_strategy": "linked",
+                "model": crate::studio_model::starting_stretch(kind),
+            }),
         );
     }
 }
@@ -450,7 +453,8 @@ fn a_layered_stretch_of_calibrated_colors_has_its_planes_worked_out() {
         r#"{"calibration": {"status": "done", "stars": 12}}"#,
     )
     .unwrap();
-    let document = bare(document(&names));
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "layered-hdr");
     let wanted = planes_wanted(&document, &store);
     assert!(wanted.contains(&crate::derived::DerivedKind::Luminance));
     // Each channel reads the mean of the three in the sky.
@@ -470,6 +474,88 @@ fn a_layered_stretch_of_calibrated_colors_has_its_planes_worked_out() {
             at(&rendered, x, y)
         );
     }
+}
+
+/// Where nebulosity fills all but the left of the frame, Faint light draws
+/// the nebula brighter over the same dark sky. Red, green and blue that
+/// share a stretch keep their balance, and a stretch saved without the
+/// setting draws as one at 0.
+#[test]
+fn faint_light_brings_out_nebulosity_that_fills_the_frame() {
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["red", "green", "blue"];
+    let filled = |channel: usize, x: usize, y: usize| {
+        let balance = [1.0, 0.7, 0.4][channel];
+        // The nebula brightens from 0.004 to 0.034 across the frame.
+        let nebula = if x < SIZE.0 / 8 {
+            0.0
+        } else {
+            0.004 + 0.03 * x as f32 / SIZE.0 as f32
+        };
+        0.05 + balance * nebula + 0.002 * noise(channel, x, y)
+    };
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &filled);
+    std::fs::write(
+        psf_studio_core::prepare::prepared_record_path(&store),
+        r#"{"calibration": {"status": "done", "stars": 12}}"#,
+    )
+    .unwrap();
+    let drawn = |faint_light: Option<f64>| {
+        let mut document = bare(document(&names));
+        stretch_inputs_with(&mut document, "layered-hdr");
+        let steps: Vec<_> = document
+            .stage(StageKind::Stretch)
+            .steps
+            .iter()
+            .map(|step| (step.id, step.kind.clone()))
+            .collect();
+        for (id, kind) in steps {
+            let StepKind::Operation { mut settings, .. } = kind else {
+                continue;
+            };
+            let model = settings["model"].as_object_mut().unwrap();
+            model.remove("faint_light");
+            if let Some(faint_light) = faint_light {
+                model.insert("faint_light".to_string(), json!(faint_light));
+            }
+            document.set_step_settings(id, settings);
+        }
+        let rendered = render(&document, &store, &Place::Final);
+        assert!(rendered.not_drawn.is_empty(), "{:?}", rendered.not_drawn);
+        rendered
+    };
+    // The mean of an area's pixels, so the noise does not decide.
+    let area = |rendered: &Rendered, left: usize| {
+        let mut mean = [0.0_f32; 3];
+        for y in 100..150 {
+            for x in left..left + 20 {
+                for (mean, value) in mean.iter_mut().zip(at(rendered, x, y)) {
+                    *mean += value / 1000.0;
+                }
+            }
+        }
+        mean
+    };
+    let (saved, none, half, all) = (
+        drawn(None),
+        drawn(Some(0.0)),
+        drawn(Some(0.5)),
+        drawn(Some(1.0)),
+    );
+    assert_eq!(bytes(&saved), bytes(&none));
+    let faint = SIZE.0 / 4;
+    let [before, after, most] = [&none, &half, &all].map(|rendered| area(rendered, faint));
+    assert!(after[0] > before[0] + 0.05, "{before:?} then {after:?}");
+    assert!(most[0] > after[0], "{after:?} then {most:?}");
+    // The sky stays dark, and the nebula stands further from it.
+    let [dark, lit] = [&none, &half].map(|rendered| area(rendered, 10));
+    assert!(lit[0] < 0.2, "{lit:?}");
+    assert!(
+        after[0] - lit[0] > before[0] - dark[0],
+        "{dark:?} to {before:?}, then {lit:?} to {after:?}"
+    );
+    // Red stays the strongest and blue the weakest.
+    assert!(after[0] > after[1] && after[1] > after[2], "{after:?}");
 }
 
 /// [`a_layered_stretch_of_calibrated_colors_has_its_planes_worked_out`]'s

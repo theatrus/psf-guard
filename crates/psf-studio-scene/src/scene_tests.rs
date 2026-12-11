@@ -1325,7 +1325,7 @@ fn a_new_stretch_step_is_layered_hdr_with_every_setting_written() {
     };
     assert_eq!(label("layered-hdr"), Some("Layered, HDR"));
     let sliders = super::stretch_settings("layered-hdr");
-    assert_eq!(sliders.len(), 8);
+    assert_eq!(sliders.len(), 9);
     for (key, label, low, high) in sliders {
         let value = model[*key].as_f64().unwrap_or(f64::NAN);
         assert!((*low..=*high).contains(&value), "{label}: {value}");

@@ -8720,6 +8720,67 @@ hand. Studio's default order already follows the first three.
    hard to see in a crowded field. Studio compares the two plate solves
    when it has them, and says so when they differ.
 
+### Faint light (2026-12-10)
+
+A layered stretch places the median of an image at its Background, and
+sets its black point by the lower-half noise: the spread of the samples
+below the median. Measured on more than 50 real stacks, that spread is 1.1 to 1.6
+times the noise of a pixel in most frames, and 2 to 12 times it where
+nebulosity or a galaxy fills the frame. There the median lies in the
+object, the spread measures the object's own structure, and the stretch
+is weaker than the noise allows: faint light is drawn dark.
+
+**Faint light** (`faint_light` of Seiza's `LayeredParams`, 0 to 1) moves
+both numbers toward the sky: the median by its share of the way, and the
+spread, on a logarithmic scale, toward that of the samples under the sky.
+The sky is `seiza_stretch::sky_level`: the level 2% of the image's blocks
+are under, with the blocks' noise added back. A sky at or above the
+median changes nothing.
+
+- Seiza's default is 0, and a stretch saved without the setting runs at
+  0, so pictures that exist keep their look.
+- A new layered stretch is written with 0.5
+  (`stretch_defaults::STARTING_FAINT_LIGHT`), in PSF Studio and in PSF
+  Guard's web editor.
+- The scene reads each band's sky from the quarter-size plane it already
+  keeps for the layered maps, in the state the stretch reads. Bands
+  stretched together share the darkest of their skies, so one stretch
+  still serves them all.
+- A stretch of a whole image, as PSF Guard's previews and a preparation
+  run it, measures the sky in Seiza.
+
+Rendered on eight pictures at 0, 0.5 and 1: in the five that nebulosity
+or a galaxy fills, 0.5 drew faint light that 0 left dark, and kept the
+palette's balance. At 1, two narrowband frames turned green from edge to
+edge and a bright ridge and a galaxy's middle washed out. The three that
+are mostly sky looked the same at each.
+
+### Values tried on real stacks (2026-12-10)
+
+- **A brighter Background for a faint object**: stays 0.15. At 0.20 and
+  0.25 the sky turned gray and bright cores whitened, with little more
+  to see in the faint light: the stretch already scales contrast by the
+  noise.
+- **A luminance held at or below 0.8**: the Layered, HDR start already
+  does it. Of eight pictures, 0.0% to 1.4% of the pixels are above 0.8,
+  most of them stars.
+- **`scale_separation` by the object's size**: no effect, as Contrast
+  starts at 0.
+- **Sky floor from the noise**: stays 0. Finished pictures of real
+  fields have their darkest 2% at 0.01 to 0.11, and the start has it at
+  0.08 to 0.14, so a person darkens the sky later. A floor of 0.07 gives
+  that look at once, but clips what is under it before anything else is
+  done to the picture.
+- **Background extraction where the object fills the frame**: open. The
+  catalog's protection covers emission regions, not galaxies, and needs a
+  plate solve; these stacks had none. The automatic surface chose
+  a degree-2 polynomial for a galaxy that fills its frame, and left a
+  dark ring and bright corners; a tilted plane left a clean sky. In a
+  field of nebulosity it removed part of the nebulosity. In three other
+  pictures the two looked alike. Leftover vignetting has the same shape
+  as a centered object, so the shape alone cannot tell them apart, and a
+  plane would leave the vignetting in.
+
 ### Starting values measured from the lines
 
 Proposed. Each is a value Studio can set when a recipe is chosen, and a
@@ -8763,13 +8824,9 @@ person can change.
 - How linked stretches should generalize further. Copies kept equal
   are decided; see the remaining questions under
   [Linked stretches](#linked-stretches).
-- Whether a stretch should read its sky from the darkest part of a
-  frame that nebula fills. An estimate from the sorted samples alone
-  matched the darkest regions of five of six real stacks and left plain
-  noise unchanged, but it failed on a frame with almost no empty sky.
-  The Linear fit reads its skies that way since 2026-12-10
-  ([The sky of a fitted line](#the-sky-of-a-fitted-line)); a stretch
-  does not.
+- Whether an automatic background extraction should fit at most a tilted
+  plane where the object fills the frame: see
+  [Values tried on real stacks](#values-tried-on-real-stacks-2026-12-10).
 - Whether the gold recipes should offer the red sky as a choice, for a
   frame hydrogen fills, instead of leaving it to a Black point a person
   adds to the oxygen layer.
@@ -9043,11 +9100,13 @@ These are proposed in
 [Starting values measured from the picture](#starting-values-measured-from-the-picture),
 [Starting values measured from the lines](#starting-values-measured-from-the-lines)
 and [Checks that report a number](#checks-that-report-a-number). Built
-so far: the sky a Linear fit brings together, and the share of a
-luminance above 0.8. The rest is open:
+so far: the sky a Linear fit brings together, the share of a luminance
+above 0.8, and the sky a layered stretch reads
+([Faint light](#faint-light-2026-12-10)). Four values were tried and stay
+fixed: see
+[Values tried on real stacks](#values-tried-on-real-stacks-2026-12-10).
+The rest is open:
 
-- the sky level a stretch is anchored on, where nebula fills the frame;
-- a background target that follows how faint the object is;
 - noise reduction by each input's own noise;
 - deconvolution left off a line that is too faint for it;
 - a check that stars from another file have the picture's orientation;

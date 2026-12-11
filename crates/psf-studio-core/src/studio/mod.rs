@@ -163,7 +163,10 @@ pub use step_defaults::{
 };
 pub use step_target::{InHand, StepTarget, TargetChoice};
 pub use store::{SampleFormat, StoreLevel, StoreOptions, TileStore};
-pub use stretch_defaults::{filled_stretch, starting_stretch, stretch_setting};
+pub use stretch_defaults::{
+    filled_stretch, new_stretch, starting_stretch, stretch_setting, FAINT_LIGHT,
+    STARTING_FAINT_LIGHT,
+};
 pub use stroke::{GradientShape, Heal, HealSurface, MaskGradient, PaintedMask, Stroke, StrokeMode};
 pub use view::{
     own_step_for_channel, plan, step_shown_for, ChannelPlan, DisplayStretch, OwnUntil,

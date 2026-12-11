@@ -667,7 +667,7 @@ pub fn sky_floor_stage(floor: f64) -> Option<StretchModel> {
 /// One of Seiza's stretches with the settings a new one starts with. The
 /// values are the core crate's, the one place that has them.
 pub fn new_stretch(kind: &str) -> serde_json::Value {
-    crate::studio_model::starting_stretch(kind)
+    crate::studio_model::new_stretch(kind)
 }
 
 /// The value a stretch has for `key`: the one its model stores, or the one

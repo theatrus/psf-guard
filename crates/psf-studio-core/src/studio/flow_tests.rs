@@ -305,7 +305,7 @@ fn studio_starts_from_the_layered_hdr_stretch_and_keeps_a_chosen_one() {
     assert_eq!(later["model"]["type"], "ghs");
     let first = document.new_stretch_settings(Some("file"));
     assert_eq!(first, super::starting_settings(op::STRETCH));
-    assert_eq!(first["model"], super::starting_stretch("layered-hdr"));
+    assert_eq!(first["model"], super::new_stretch("layered-hdr"));
     assert_eq!(first["model"]["core_compression"], 0.7);
     assert_eq!(first["model"]["knee"], 0.75);
 }

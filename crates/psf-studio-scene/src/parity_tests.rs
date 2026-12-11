@@ -425,8 +425,8 @@ fn everything(folder: &Path) -> (Document, PathBuf, PathBuf) {
     });
     let mut document = bare(document(&EVERY_INPUT));
 
-    // The Stretch stage: red, green and blue keep the layered stretch a
-    // new input starts with; the lines have a stretch each, one of them
+    // The Stretch stage: red, green and blue have the layered stretch an
+    // input started with before it had Faint light; the lines have a stretch each, one of them
     // resolved from the band; the stars have Seiza's star stretch.
     let stretch_of = |document: &Document, band: &str| {
         document
@@ -442,6 +442,16 @@ fn everything(folder: &Path) -> (Document, PathBuf, PathBuf) {
         document.set_step_settings(
             step,
             json!({ "color_strategy": "linked", "model": crate::scene::new_stretch(kind) }),
+        );
+    }
+    for band in ["red", "green", "blue"] {
+        let step = stretch_of(&document, band);
+        document.set_step_settings(
+            step,
+            json!({
+                "color_strategy": "linked",
+                "model": crate::studio_model::starting_stretch("layered-hdr"),
+            }),
         );
     }
     let end = document.stage(StageKind::Stretch).steps.len();

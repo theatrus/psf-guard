@@ -309,6 +309,11 @@
   clouds. They start at the sizes used before, so your pictures stay
   the same. See
   [Add contrast to detail of one size](../../studio/README.md#add-contrast-to-detail-of-one-size).
+- A new **Layered** or **Layered, HDR** stretch in PSF Studio and PSF
+  Guard draws faint nebulae and galaxies brighter when they fill the
+  frame. The new **Faint light** slider sets how much: it starts at 0.5
+  for a new stretch, and at 0 in pictures you already have, so they stay
+  the same. Frames that are mostly sky change little.
 - A **Multiscale HDR** step in PSF Studio can bring out dark nebulae and
   dust lanes: beside **Areas**, choose **Dark structure**. A new step
   still starts on **Bright**. See

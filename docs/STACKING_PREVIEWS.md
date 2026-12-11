@@ -2407,8 +2407,11 @@ the target, **Highlight compression** (0–1) softly lowers the tones above its
 **Layered** applies the median anchor curve to luminance and treats large
 structure and fine detail apart. **Target background** (0.15 by default) sets
 where the background median lands. **Aggressiveness** (0–1) moves the black
-point from 6 robust sigmas below the median at 0 to 1.5 at 1. **Contrast
-recovery** (0–1) keeps more local contrast on bright structure, which the
+point from 6 robust sigmas below the median at 0 to 1.5 at 1. **Faint
+light** (0–1, 0.5 to start) brings out faint light where nebulosity or a
+galaxy fills the frame. It reads the background from the darkest areas
+instead of the whole frame; 0 turns it off, as in stretches you have already
+saved. **Contrast recovery** (0–1) keeps more local contrast on bright structure, which the
 global curve would otherwise flatten; **Scale (px)** sets the size, in stack
 pixels, that separates structure from detail. **Dynamic range compression**
 (0–1) lowers star cores without dimming broad nebulosity. Color follows
@@ -2422,7 +2425,8 @@ keeps dark background noise from gaining color.
 in place of **Dynamic range compression**. **Background** (0.15 to start)
 is the brightness the sky's median is stretched to. **Black point** (0–1)
 sets how close to the sky the black point is: 6 robust sigmas below the
-sky's median at 0, and 1.5 at 1. **Contrast** (0–1) keeps more local
+sky's median at 0, and 1.5 at 1. **Faint light** (0–1, 0.5 to start) works
+as for Layered. **Contrast** (0–1) keeps more local
 contrast on bright structure. **Knee** (0.75 to start) is the brightness
 above which the curve rolls off toward white. **Core compression** (0–1,
 0.7 to start) lowers the broad brightness of a bright core, such as a

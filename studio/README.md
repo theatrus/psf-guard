@@ -1156,6 +1156,24 @@ GraXpert runs once for each input, which takes about ten seconds for a
 version, its model's version and these settings, so running the tools
 again with the same settings does not start GraXpert.
 
+## Bring out faint light that fills the frame
+
+A Layered or Layered, HDR stretch treats the middle brightness of the
+frame as background. Where a nebula or galaxy fills most of the frame,
+that middle brightness is part of the object, and its faint parts come
+out too dark. **Faint light** measures the background from the darkest
+areas instead.
+
+1. Select an input's Stretch step.
+2. Raise **Faint light** to show more of the faint parts, or lower it if
+   the background looks gray or a bright core loses detail.
+
+A new stretch starts at 0.5, and 0 turns it off. A picture you already
+have stays at 0 until you change it. In a frame that is mostly sky, the
+slider changes little. If the background is uneven, correct it with
+**Background extraction** first: the stretch takes the brighter end of a
+gradient for faint light.
+
 ## Hold bright stars and cores below white with a Masked stretch
 
 A **Masked** stretch brightens the faint parts of an input about as far
@@ -2820,8 +2838,8 @@ cargo run -- studio-store /path/to/master.fits --output /tmp/master.pgtiles
 The canvas takes the document's size, pyramid levels and bands from the
 store. One band is shown as a gray layer, three as red, green and blue, and
 any other count as that many layers, up to eight. Each band starts with
-Seiza's **Layered, HDR** stretch at Seiza's values; **Background** sets
-where the sky lands. With the picture's HDR off, the stretch rolls off to
+Seiza's **Layered, HDR** stretch, with **Faint light** at 0.5 and Seiza's
+values for the rest; **Background** sets where the sky lands. With the picture's HDR off, the stretch rolls off to
 SDR white. A stretch you add after a band's first one, and a new Output
 stretch, start as **Generalized hyperbolic**.
 

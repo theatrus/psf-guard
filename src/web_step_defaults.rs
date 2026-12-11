@@ -15,7 +15,7 @@
 
 use crate::studio::flow_operations as op;
 use crate::studio::{
-    starting_background_model, starting_balance, starting_settings, starting_stretch,
+    new_stretch, starting_background_model, starting_balance, starting_settings,
     starting_stretch_kind,
 };
 use serde_json::{json, Map, Value};
@@ -72,7 +72,7 @@ pub fn web_step_defaults() -> Value {
     let stretch = starting_settings(op::STRETCH);
     let stretch_models: Map<String, Value> = WEB_STRETCH_KINDS
         .iter()
-        .map(|kind| (kind.to_string(), starting_stretch(kind)))
+        .map(|kind| (kind.to_string(), new_stretch(kind)))
         .collect();
     let background_models: Map<String, Value> = WEB_BACKGROUND_KINDS
         .iter()

@@ -6,6 +6,7 @@ use crate::image_steps::Region;
 use crate::studio_model::{numbered, InputName};
 use crate::studio_model::{RegionReader, StoreLevel, StudioError, TileStore};
 use crate::tiles::{Pyramid, TileKey, TileSource, TILE};
+use rayon::prelude::*;
 use seiza_compose::picture::{
     CoreStage, LayeredStage, LuminanceCurveStage, Transfer, TransferStage,
 };
@@ -655,6 +656,20 @@ impl BandStretch {
         if let Ok(unit) = self.domain.apply(samples, 1) {
             self.quarter = Some(Arc::new((unit, width, height)));
         }
+    }
+
+    /// `level`, as a sample is in the image, from 0 to 1 as the stretch
+    /// reads it.
+    fn in_range(&self, level: f64) -> Option<f64> {
+        let unit = self.domain.apply(&[level as f32], 1).ok()?;
+        unit.first().map(|unit| f64::from(*unit))
+    }
+
+    /// Gives the analysis the level of the sky, from 0 to 1 as the stretch
+    /// reads it: what a layered stretch that reads its background from the
+    /// sky is resolved from.
+    fn set_sky(&mut self, sky: Option<f64>) {
+        self.analysis = self.analysis.clone().with_sky(sky);
     }
 
     /// The band's stretch as a transfer of its samples, as they are in the
@@ -1715,6 +1730,14 @@ impl Bands {
             .into_values()
             .filter(|group| group.len() >= 2)
             .collect();
+        // The level of each band's sky, as its samples are in the image.
+        let skies: Vec<Option<f64>> = (0..self.samples.len())
+            .into_par_iter()
+            .map(|band| {
+                let quarter = self.quarter_in(band, states)?;
+                seiza_stretch::sky_level(&quarter, self.quarter_size.0)
+            })
+            .collect();
         let calibrated = self.linked.len();
         for (at, group) in self.linked.iter().chain(&document_linked).enumerate() {
             let together: Vec<f32> = group
@@ -1769,12 +1792,16 @@ impl Bands {
                         .flatten()
                         .map(|plane| brightest(plane))
                         .fold(brightest(&together), f32::max);
+                    let mut sky = None;
                     let quarter = quarters.and_then(|planes| {
                         let physical = luminance([&planes[0], &planes[1], &planes[2]]);
                         let unit = shared.domain.apply(&physical, 1).ok()?;
                         let (width, height) = self.quarter_size;
+                        sky = seiza_stretch::sky_level(&physical, width)
+                            .and_then(|level| shared.in_range(level));
                         Some(Arc::new((unit, width, height)))
                     });
+                    let analysis = analysis.with_sky(sky);
                     Some(Arc::new(LinkedLuminance {
                         reads: group
                             .iter()
@@ -1819,6 +1846,16 @@ impl Bands {
                     let (width, height) = self.quarter_size;
                     stretch.set_quarter(&quarter, width, height);
                 }
+                // Bands stretched together share one sky, the darkest of
+                // theirs, so they keep one stretch.
+                let sky = match group {
+                    Some((group, _, _)) => group
+                        .iter()
+                        .filter_map(|band| skies[*band])
+                        .reduce(f64::min),
+                    None => skies[band],
+                };
+                stretch.set_sky(sky.and_then(|level| stretch.in_range(level)));
                 stretch.brightest = group
                     .map_or_else(|| vec![band], |(group, _, _)| group.to_vec())
                     .iter()

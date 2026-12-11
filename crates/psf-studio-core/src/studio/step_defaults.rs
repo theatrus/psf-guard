@@ -21,7 +21,7 @@
 //! out keeps its records.
 
 use super::flow_operations as op;
-use super::stretch_defaults::{filled_stretch, starting_stretch};
+use super::stretch_defaults::{filled_stretch, new_stretch, starting_stretch};
 use crate::color::{EmissionProcessing, StackBackgroundExtraction};
 use seiza_compose::curve::ToneCurve;
 use seiza_compose::grade::{ColorGrading, ColorMixer};
@@ -659,7 +659,7 @@ fn laid_over(fill: Value, own: &Value) -> Value {
 /// for a tool step, whose settings start from its provider's schema.
 pub fn starting_settings(operation: &str) -> Value {
     let seed = match operation {
-        op::STRETCH => json!({ "model": starting_stretch(STARTING_STRETCH_KIND) }),
+        op::STRETCH => json!({ "model": new_stretch(STARTING_STRETCH_KIND) }),
         op::OUTPUT_STRETCH => {
             json!({ "model": starting_stretch(STARTING_LATER_STRETCH_KIND) })
         }
@@ -901,13 +901,15 @@ mod tests {
         assert_eq!(sky_floor(&json!({ "sky_floor": 0.1 })), 0.1);
         assert_eq!(step_setting(op::OUTPUT_STRETCH, &mtf, SKY_FLOOR), None);
         // A new step holds its whole model. An input's first stretch is
-        // Layered, HDR, with Seiza's value for every setting.
+        // Layered, HDR, with Seiza's value for every setting but Faint
+        // light.
         let first = starting_settings(op::STRETCH);
         assert_eq!(starting_stretch_kind(), "layered-hdr");
-        assert_eq!(first["model"], starting_stretch("layered-hdr"));
-        let seiza =
+        assert_eq!(first["model"], new_stretch("layered-hdr"));
+        let mut seiza =
             serde_json::to_value(seiza_stretch::StretchModel::LayeredHdr(Default::default()))
                 .unwrap();
+        seiza["faint_light"] = 0.5.into();
         assert_eq!(first["model"], seiza);
         for key in [
             "target_background",
