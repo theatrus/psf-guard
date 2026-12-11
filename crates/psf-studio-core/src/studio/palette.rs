@@ -348,6 +348,64 @@ pub fn hue_of(color: [f32; 3]) -> (f32, f32, f32) {
     (sector * 60.0, chroma / value, value)
 }
 
+/// The share of a color's brightest light by which a channel of it in
+/// another space may fall below 0 and the color still count as inside that
+/// space: rounding, not a color the space lacks.
+const GAMUT_TOLERANCE: f32 = 1e-3;
+
+/// A layer's color, Rec. 2020's primaries on the sRGB curve as the working
+/// space holds it, as linear light in `space`. A color outside `space` has
+/// a channel below 0.
+fn light_in(color: [f32; 3], space: seiza_compose::space::OutputSpace) -> [f32; 3] {
+    use seiza_compose::space::{OutputSpace, WorkingSpace};
+    let matrix = matrix_product(space.from_xyz(), WorkingSpace::Rec2020.to_xyz());
+    let light = color.map(|value| OutputSpace::Srgb.decode(value.max(0.0)));
+    apply_matrix(matrix, light)
+}
+
+/// The matrix that applies `b`, then `a`.
+fn matrix_product(a: [[f32; 3]; 3], b: [[f32; 3]; 3]) -> [[f32; 3]; 3] {
+    let mut product = [[0.0_f32; 3]; 3];
+    for (row, out) in product.iter_mut().enumerate() {
+        for (column, value) in out.iter_mut().enumerate() {
+            *value = (0..3).map(|at| a[row][at] * b[at][column]).sum();
+        }
+    }
+    product
+}
+
+fn apply_matrix(matrix: [[f32; 3]; 3], light: [f32; 3]) -> [f32; 3] {
+    matrix.map(|row| row[0] * light[0] + row[1] * light[1] + row[2] * light[2])
+}
+
+/// Whether a layer's color, in the working space, lies outside `space`'s
+/// gamut: a screen or a file in `space` shows it less saturated.
+pub fn outside_gamut(color: [f32; 3], space: seiza_compose::space::OutputSpace) -> bool {
+    let light = light_in(color, space);
+    let brightest = light.iter().copied().fold(0.0_f32, f32::max);
+    light
+        .iter()
+        .any(|channel| *channel < -GAMUT_TOLERANCE * brightest.max(f32::MIN_POSITIVE))
+}
+
+/// A layer's color brought inside `space`'s gamut as a screen or a file in
+/// `space` shows it: desaturated toward the gray of its own luminance until
+/// no channel is negative, which keeps its luminance. This is Seiza's
+/// mapping for every pixel on the canvas and in exported files
+/// (`seiza_compose::space::within_gamut`), so a pixel lit by this layer
+/// alone looks the same before and after. A pixel the layer shares with
+/// others changes: the color gains the other primaries, which add to every
+/// pixel the layer lights. A color inside stays as it is.
+pub fn within_gamut(color: [f32; 3], space: seiza_compose::space::OutputSpace) -> [f32; 3] {
+    use seiza_compose::space::{OutputSpace, WorkingSpace};
+    if !outside_gamut(color, space) {
+        return color;
+    }
+    let mapped = seiza_compose::space::within_gamut(light_in(color, space), space.luma_weights());
+    let back = matrix_product(WorkingSpace::Rec2020.from_xyz(), space.to_xyz());
+    apply_matrix(back, mapped).map(|light| OutputSpace::Srgb.encode(light.max(0.0)))
+}
+
 /// The everyday word for a color, for a layer's name.
 pub fn color_word(color: [f32; 3]) -> &'static str {
     let (hue, saturation, _) = hue_of(color);

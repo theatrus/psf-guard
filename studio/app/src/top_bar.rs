@@ -762,6 +762,7 @@ impl Studio {
                     this.canvas.edit(|canvas| {
                         canvas.show_clipping = !canvas.show_clipping;
                         canvas.show_hdr_range = false;
+                        canvas.show_gamut = None;
                     })
                 },
             )
@@ -781,12 +782,30 @@ impl Studio {
                         this.canvas.edit(|canvas| {
                             canvas.show_hdr_range = !canvas.show_hdr_range;
                             canvas.show_clipping = false;
+                            canvas.show_gamut = None;
                         })
                     },
                 )
                 .into_any_element(),
             );
         }
+        // What the picture's color space or the screen lacks.
+        let output = super::color_picker::space_name(self.document.output_space());
+        let screen = super::color_picker::space_name(self.screen_space());
+        bar.push(
+            Self::icon_act(
+                "show-gamut",
+                icons::GAMUT,
+                Look::Toggle(self.canvas.read(|shared| shared.canvas.show_gamut.is_some())),
+                "Gamut",
+                format!(
+                    "Green: out of {output}. Yellow: out of screen ({screen}). Shift-G."
+                ),
+                cx,
+                |this| this.toggle_gamut(),
+            )
+            .into_any_element(),
+        );
         bar.push(
             Self::icon_act(
                 "loupe",

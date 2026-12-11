@@ -62,6 +62,12 @@ pub(super) const CLIPPING: &str = icon!(
     r#"<path d="M3 16.5v-5h3.5v5M8.25 16.5V8h3.5v8.5"/><rect x="13.5" y="3.5" width="3.5" height="13" fill="black"/><path d="M12 3.5h6.5"/>"#
 );
 
+/// A triangle of colors with a smaller one filled inside it: a gamut
+/// within the working space's.
+pub(super) const GAMUT: &str = icon!(
+    r#"<path d="M10 2.5 17.5 16.5h-15z"/><path d="M10 7.5l3.75 6.5h-7.5z" fill="black" fill-opacity="0.45"/>"#
+);
+
 /// A magnifying glass.
 pub(super) const LOUPE: &str =
     icon!(r#"<circle cx="8.5" cy="8.5" r="5"/><path d="M12.2 12.2 17 17"/>"#);

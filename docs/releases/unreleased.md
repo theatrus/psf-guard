@@ -33,12 +33,23 @@
   blue takes Rec. 2020's, to match the new color calibration. The picture
   is saved in the new form, and earlier PSF Studio releases cannot open
   it after that.
-- In PSF Studio, the color space of a PNG or JPEG export belongs to each
-  picture: choose **Color space** beside the format in **Export**. **Adobe
-  RGB** joins Display P3, sRGB and Rec. 2020. The setting that applied to
+- In PSF Studio, each picture has its own export **Color space**, chosen
+  in **Export**, and every format uses it: TIFF, PNG, JPEG, FITS and XISF
+  are written in it, and an AVIF holds only its colors. A TIFF, FITS or
+  XISF was written in Rec. 2020 before. **Adobe RGB** joins Display P3,
+  sRGB and Rec. 2020. The setting that applied to
   every picture under **Settings → Export** is gone, so a picture exports
   in Display P3 until you choose otherwise. See
   [Export a picture](../../studio/README.md#export-a-picture).
+- In PSF Studio, **Pick color** under a layer's **Color** opens a color
+  field that hatches the colors outside the picture's **Color space** and
+  marks your screen's gamut. **Fit output** and **Fit screen** lower the
+  layer's color into either. **Gamut** in the top bar (Shift-G) marks the
+  pixels that an export or your screen shows less saturated. See
+  [Pick a layer's color](../../studio/README.md#pick-a-layers-color).
+- On Windows, PSF Studio's canvas shows Display P3 colors in SDR mode
+  when Windows manages color for the display. This has not been checked
+  on a Windows display yet.
 
 - Stacks can be drizzled. Under **Settings → Processing → Stacking →
   Stacking method**, **Drizzle** places each frame's pixels on a grid 1 to

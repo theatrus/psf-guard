@@ -5,7 +5,8 @@
 struct Present {
     // The working space to the surface's primaries.
     to_display: DisplayMapping,
-    // x: 1 when clipped pixels are marked.
+    // x: 1 when clipped pixels are marked, 2 when what is above SDR white
+    // is, 3 when what is out of gamut is.
     // y: 1 when the surface takes values above SDR white (EDR).
     // z: how many of `panes` are in use. w: the peak outside them.
     display: vec4f,
@@ -37,6 +38,9 @@ struct Present {
     // primaries to the surface's, by columns, times the surface value of
     // SDR white. The first column's w is 1 for such a surface.
     to_surface: array<vec4f, 3>,
+    // While out-of-gamut pixels are marked: linear working-space light to
+    // linear light in the picture's color space, by columns.
+    to_output: array<vec4f, 3>,
 }
 
 @group(0) @binding(0) var<uniform> present: Present;
@@ -47,6 +51,14 @@ struct Present {
 // the peak, and how close to 0 it is clipped to black: as the histogram
 // counts them.
 const CLIPPED: f32 = 1.0 / 1024.0;
+
+// How far below 0 a channel may fall, as a share of the pixel's brightest
+// channel, and the pixel still count as in gamut: rounding, not a color the
+// space lacks.
+const OUT_OF_GAMUT: f32 = 1.0 / 512.0;
+// The darkest light whose gamut is marked. Below it the noise of the sky
+// has colors no space holds, but too dark to see.
+const GAMUT_FLOOR: f32 = 1.0 / 2048.0;
 
 @vertex
 fn present_vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
@@ -102,6 +114,31 @@ fn present_color(position: vec4f) -> vec4f {
     // Clipping, when it is asked for, inside the picture: red where a
     // channel is at the peak, blue where every channel is at black, and
     // the rest gray and dim, so the two colors are the only ones there.
+    // Out of gamut, when it is asked for: green where the picture's color
+    // space lacks a pixel's color, yellow where the screen lacks it and the
+    // picture's space holds it, and the rest gray and dim.
+    if present.display.x > 2.5 && pane >= 0 && inside(position.xy, present.pictures[pane]) {
+        let light = vec3f(
+            display_decode(max(color.r, 0.0)),
+            display_decode(max(color.g, 0.0)),
+            display_decode(max(color.b, 0.0)),
+        );
+        if max(light.r, max(light.g, light.b)) > GAMUT_FLOOR {
+            let to_output = mat3x3f(
+                present.to_output[0].xyz,
+                present.to_output[1].xyz,
+                present.to_output[2].xyz,
+            );
+            if out_of_gamut(to_output * light) {
+                return vec4f(0.15, 1.0, 0.35, 1.0);
+            }
+            if out_of_gamut(present.to_display.matrix * light) {
+                return vec4f(1.0, 0.85, 0.1, 1.0);
+            }
+        }
+        let gray = dot(min(shown, vec3f(1.0)), present.to_display.weights.xyz);
+        return vec4f(vec3f(0.08 + 0.42 * gray), 1.0);
+    }
     if present.display.x > 1.5 && pane >= 0 && inside(position.xy, present.pictures[pane]) {
         // What is above SDR white, when that is asked for: amber just
         // above white to magenta at the pane's peak, and the rest gray and
@@ -211,6 +248,13 @@ fn with_frame_marks(shown: vec3f, position: vec2f, rect: vec4f) -> vec3f {
 // line that reaches `reach` each side: 1 inside it, fading over one pixel.
 fn coverage(away: f32, reach: f32) -> f32 {
     return clamp(reach + 0.5 - away, 0.0, 1.0);
+}
+
+// Whether linear `light` in some space's primaries has a channel below 0:
+// a color the space lacks.
+fn out_of_gamut(light: vec3f) -> bool {
+    let brightest = max(light.r, max(light.g, light.b));
+    return min(light.r, min(light.g, light.b)) < -OUT_OF_GAMUT * brightest;
 }
 
 // Whether `position` is inside `rect`: left, top, right and bottom.

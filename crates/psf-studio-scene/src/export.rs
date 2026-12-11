@@ -9,7 +9,7 @@ use crate::canvas::WORKING_SPACE;
 use crate::store_tiles::StoreSource;
 use seiza_compose::picture::Picture;
 use seiza_compose::render::{render_image, RenderOptions};
-use seiza_compose::space::{OutputSpace, WorkingSpace};
+use seiza_compose::space::OutputSpace;
 use seiza_compose::ReferenceRegion;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -263,16 +263,49 @@ pub fn save(
 
 /// The card that names the space a FITS or XISF file's color samples are
 /// in, [`crate::profile::SPACE_KEYWORD`]: neither carries an ICC profile.
-pub fn space_card(space: WorkingSpace) -> seiza_fits::WriteHeaderCard {
+pub fn space_card(space: OutputSpace) -> seiza_fits::WriteHeaderCard {
     seiza_fits::WriteHeaderCard::new(
         crate::profile::SPACE_KEYWORD,
         seiza_fits::HeaderValue::String(space.as_word().into()),
     )
     .with_comment(match space {
-        WorkingSpace::Rec2020 => "Rec. 2020 primaries, sRGB curve, D65 white",
-        WorkingSpace::DisplayP3 => "Display P3 primaries, sRGB curve, D65 white",
-        WorkingSpace::Srgb => "sRGB primaries and curve, D65 white",
+        OutputSpace::Rec2020 => "Rec. 2020 primaries, sRGB curve, D65 white",
+        OutputSpace::DisplayP3 => "Display P3 primaries, sRGB curve, D65 white",
+        OutputSpace::Srgb => "sRGB primaries and curve, D65 white",
+        OutputSpace::AdobeRgb => "Adobe RGB (1998) primaries and curve, D65 white",
     })
+}
+
+/// Interleaved RGB in the working space with every color brought inside
+/// `space`'s gamut, as [`for_display`] brings it, and kept in the working
+/// space: for a file whose format holds only the working space's
+/// primaries, such as an HDR AVIF.
+pub fn within_space(rgb: &[f32], space: OutputSpace) -> Vec<f32> {
+    let into = multiply(space.from_xyz(), WORKING_SPACE.to_xyz());
+    let back = multiply(WORKING_SPACE.from_xyz(), space.to_xyz());
+    let weights = space.luma_weights();
+    rgb.as_chunks::<3>()
+        .0
+        .iter()
+        .flat_map(|pixel| {
+            let light =
+                pixel.map(|value| seiza_compose::tone::extended_srgb_decode(value.max(0.0)));
+            let inside = seiza_compose::space::within_gamut(apply(into, light), weights);
+            apply(back, inside)
+                .map(|light| seiza_compose::tone::extended_srgb_encode(light.max(0.0)))
+        })
+        .collect()
+}
+
+/// The matrix that applies `b`, then `a`.
+fn multiply(a: [[f32; 3]; 3], b: [[f32; 3]; 3]) -> [[f32; 3]; 3] {
+    std::array::from_fn(|row| {
+        std::array::from_fn(|column| (0..3).map(|at| a[row][at] * b[at][column]).sum())
+    })
+}
+
+fn apply(matrix: [[f32; 3]; 3], light: [f32; 3]) -> [f32; 3] {
+    matrix.map(|row| row[0] * light[0] + row[1] * light[1] + row[2] * light[2])
 }
 
 /// How a rendered picture is written as a file.
@@ -285,8 +318,10 @@ pub struct WriteFile {
     /// this off, such a JPEG also carries a gain map, which an HDR reader
     /// shows the picture's highlights above SDR white with.
     pub jpeg_sdr_only: bool,
-    /// The space a PNG or a JPEG is written in, with its ICC profile. A
-    /// TIFF, FITS or XISF keeps the working space, and says so.
+    /// The picture's Color space. A PNG, JPEG or TIFF is written in it,
+    /// with its ICC profile; a FITS or XISF in it, naming it in a
+    /// `COLORSPC` card. An HDR AVIF holds Rec. 2020's primaries, which its
+    /// readers expect, with every color brought inside this space.
     pub space: OutputSpace,
 }
 
@@ -362,20 +397,26 @@ pub fn write_file(
     }
     let profile_of = crate::profile::profile;
     let saved = match format.as_deref() {
-        Some("avif") => save_hdr_avif(&written, width, height, &image.data),
-        Some("tif" | "tiff") => profile_of(WORKING_SPACE.into()).and_then(|profile| {
+        Some("avif") => save_hdr_avif(
+            &written,
+            width,
+            height,
+            &within_space(&image.data, how.space),
+        ),
+        Some("tif" | "tiff") => profile_of(how.space).and_then(|profile| {
+            let shown = for_display(&image.data, how.space);
             if how.tiff_float {
                 // Every value as it is, HDR's above 1 included.
                 seiza_image_io::save_float_tiff(
                     &written,
                     width,
                     height,
-                    seiza_fits::F32ImageData::RgbInterleaved(&image.data),
+                    seiza_fits::F32ImageData::RgbInterleaved(&shown),
                     Some(&profile),
                 )
                 .map_err(|error| error.to_string())
             } else {
-                save(&written, width, height, &image.data, Some(&profile), &[])
+                save(&written, width, height, &shown, Some(&profile), &[])
             }
         }),
         Some("jpg" | "jpeg") => profile_of(how.space).and_then(|profile| {
@@ -397,9 +438,9 @@ pub fn write_file(
             &written,
             width,
             height,
-            &image.data,
+            &for_display(&image.data, how.space),
             None,
-            &[space_card(WORKING_SPACE)],
+            &[space_card(how.space)],
         ),
     };
     finish_written(saved, &written, path)
@@ -665,9 +706,10 @@ mod tests {
                 }
             }
         }
-        // A float TIFF keeps a value above SDR white.
+        // A float TIFF keeps a value above SDR white: a gray, which every
+        // color space holds as it is.
         let mut bright = rendered(false);
-        bright.image.data[0] = 3.5;
+        bright.image.data[..3].copy_from_slice(&[3.5; 3]);
         bright.peak = 4.0;
         let path = folder.path().join("bright.tif");
         write_file(
@@ -679,7 +721,8 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(seiza_image_io::open(&path).unwrap().samples[0], 3.5);
+        let first = seiza_image_io::open(&path).unwrap().samples[0];
+        assert!((first - 3.5).abs() < 1e-4, "{first}");
         let left: Vec<String> = std::fs::read_dir(folder.path())
             .unwrap()
             .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
@@ -730,19 +773,19 @@ mod tests {
             let jpeg = folder.path().join(format!("{space}.jpg"));
             write_file(&rendered, &jpeg, &how).unwrap();
             assert!(holds(&jpeg, &icc), "{space}");
-            // A TIFF keeps the working space whatever was chosen.
-            let tiff = folder.path().join(format!("{space}.tif"));
-            write_file(&rendered, &tiff, &how).unwrap();
-            assert!(
-                holds(&tiff, &profile(WORKING_SPACE.into()).unwrap()),
-                "{space}"
-            );
-        }
-        for format in ["fits", "xisf"] {
-            let path = folder.path().join(format!("picture.{format}"));
-            write_file(&rendered, &path, &WriteFile::default()).unwrap();
-            assert!(holds(&path, b"COLORSPC"), "{format}");
-            assert!(holds(&path, WORKING_SPACE.as_word().as_bytes()), "{format}");
+            // So is a TIFF, at 16 bits or as floats.
+            for tiff_float in [false, true] {
+                let tiff = folder.path().join(format!("{space}-{tiff_float}.tif"));
+                write_file(&rendered, &tiff, &WriteFile { tiff_float, ..how }).unwrap();
+                assert!(holds(&tiff, &icc), "{space}");
+            }
+            // A FITS or XISF names the space it is in.
+            for format in ["fits", "xisf"] {
+                let path = folder.path().join(format!("{space}.{format}"));
+                write_file(&rendered, &path, &how).unwrap();
+                assert!(holds(&path, b"COLORSPC"), "{format}");
+                assert!(holds(&path, space.as_word().as_bytes()), "{space} {format}");
+            }
         }
         // An Adobe RGB PNG holds the working space's gray as gray, on its
         // own curve: middle gray's light is the same.
@@ -753,6 +796,23 @@ mod tests {
             "{gray:?}"
         );
         assert!(gray.iter().all(|channel| (channel - gray[1]).abs() < 1e-4));
+    }
+
+    /// An AVIF's colors stay in the working space's primaries, brought
+    /// inside the picture's Color space: a red that Display P3 lacks comes
+    /// back inside it, and a gray, HDR's included, stays as it is.
+    #[test]
+    fn colors_kept_in_the_working_space_are_brought_inside_a_space() {
+        let pixels = within_space(&[1.0, 0.0, 0.0, 2.5, 2.5, 2.5], OutputSpace::DisplayP3);
+        let red_in_p3 = for_display(&pixels[..3], OutputSpace::DisplayP3);
+        let original_in_p3 = for_display(&[1.0, 0.0, 0.0], OutputSpace::DisplayP3);
+        for (a, b) in red_in_p3.iter().zip(&original_in_p3) {
+            assert!((a - b).abs() < 1e-3, "{red_in_p3:?} and {original_in_p3:?}");
+        }
+        assert!(pixels[1] > 0.0 && pixels[2] > 0.0, "{pixels:?}");
+        for value in &pixels[3..] {
+            assert!((value - 2.5).abs() < 1e-3, "{pixels:?}");
+        }
     }
 
     /// A JPEG of a picture that is not HDR is one image. An HDR picture's

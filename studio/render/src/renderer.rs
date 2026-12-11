@@ -17,7 +17,7 @@ use seiza_compose::gpu::{
     DisplayMapping, DrawArea, GpuCompositor, GpuScene, GpuTargets, GpuView, TileDraw,
 };
 use seiza_compose::picture::Segment;
-pub use seiza_compose::space::WorkingSpace;
+pub use seiza_compose::space::{OutputSpace, WorkingSpace};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -83,6 +83,11 @@ pub struct Frame<'a> {
     /// color that goes from amber just above white to magenta at its
     /// pane's peak. Clipping is drawn in its place when both are on.
     pub show_hdr_range: bool,
+    /// The picture's color space while out-of-gamut pixels are marked: the
+    /// picture is drawn gray and dim, a pixel outside this space in green,
+    /// and a pixel inside it but outside the screen's gamut in yellow.
+    /// Clipping and HDR range are drawn in its place when they are on.
+    pub show_gamut: Option<OutputSpace>,
     /// How far the picture is turned on the surface, in degrees clockwise
     /// about the view's center: a rotated crop's angle. The crop is then
     /// upright on the surface and the picture is turned under it. 0 draws
@@ -249,7 +254,8 @@ struct PresentUniform {
     /// Linear working-space RGB to linear target RGB, as a std140
     /// `mat3x3f`.
     to_display: DisplayMapping,
-    /// x: 1 when clipped pixels are marked.
+    /// x: 1 when clipped pixels are marked, 2 when what is above SDR white
+    /// is, 3 when what is out of gamut is.
     /// y: 1 when the surface takes values above SDR white (EDR).
     /// z: how many of `panes` are in use. w: the peak outside them.
     display: [f32; 4],
@@ -285,6 +291,22 @@ struct PresentUniform {
     /// the display's SDR white. The first column's w is 1 for such a
     /// surface and 0 for one that takes values on the display's curve.
     to_surface: [[f32; 4]; 3],
+    /// While out-of-gamut pixels are marked: linear working-space light to
+    /// linear light in the picture's color space, by columns.
+    to_output: [[f32; 4]; 3],
+}
+
+/// The matrix from linear light in `working` to linear light in `space`,
+/// by columns, as the present pass reads it.
+fn to_output(working: WorkingSpace, space: OutputSpace) -> [[f32; 4]; 3] {
+    let (from, to) = (space.from_xyz(), working.to_xyz());
+    let mut columns = [[0.0; 4]; 3];
+    for (column, out) in columns.iter_mut().enumerate() {
+        for (row, value) in out.iter_mut().take(3).enumerate() {
+            *value = (0..3).map(|at| from[row][at] * to[at][column]).sum();
+        }
+    }
+    columns
 }
 
 /// A surface that takes linear light in sRGB's primaries, where 1 is 80
@@ -437,6 +459,11 @@ pub struct Renderer {
     present: PresentParts,
     /// The canvases, by [`CanvasId`]. The main one is always there.
     screens: [Option<Screen>; 2],
+    /// The primaries the main canvas maps the picture into: the display's
+    /// gamut, as far as the canvas shows it ([`Self::display_space`]).
+    display: WorkingSpace,
+    /// The working space the picture is composed in.
+    working: WorkingSpace,
     /// Called after a canvas's frame is presented.
     presented: Presented,
     /// Held while this thread submits work to the GPU, so no surface is
@@ -1202,6 +1229,8 @@ impl Renderer {
             float_tiles,
         );
         Ok(Self {
+            display: output.display,
+            working: output.working,
             device,
             queue,
             compositor,
@@ -1371,6 +1400,12 @@ impl Renderer {
     pub fn set_display(&mut self, sdr_white_nits: f32, display: WorkingSpace) -> bool {
         let white = (sdr_white_nits / 80.0).clamp(0.5, 16.0);
         let mut changed = false;
+        if self.screens[0]
+            .as_ref()
+            .is_some_and(|screen| screen.linear.is_some())
+        {
+            self.display = display;
+        }
         for screen in self.screens.iter_mut().flatten() {
             let Some(linear) = &mut screen.linear else {
                 continue;
@@ -1384,6 +1419,13 @@ impl Renderer {
             }
         }
         changed
+    }
+
+    /// The primaries the main canvas maps the picture into: Display P3 on
+    /// a wide-gamut display the canvas can reach, else sRGB. A color
+    /// outside them is shown less saturated.
+    pub fn display_space(&self) -> WorkingSpace {
+        self.display
     }
 
     pub fn adapter_summary(&self) -> String {
@@ -1769,11 +1811,15 @@ impl Renderer {
             uniform.frame = [1.0, OUTSIDE_FRAME, marks.line.max(1.0), count as f32];
             uniform.guides[..count].copy_from_slice(&marks.guides[..count]);
         }
-        // 1 marks clipping, 2 marks what is above SDR white.
+        // 1 marks clipping, 2 marks what is above SDR white, 3 marks what
+        // is out of gamut.
         uniform.display[0] = if frame.show_clipping {
             1.0
         } else if frame.show_hdr_range {
             2.0
+        } else if let Some(space) = frame.show_gamut {
+            uniform.to_output = to_output(self.working, space);
+            3.0
         } else {
             0.0
         };

@@ -382,6 +382,13 @@ impl Studio {
                 });
                 Ok(json!({ "open": self.step_menu.is_some() }))
             }
+            // Opens the color picker of the layer `layer` at the window point
+            // `x`, `y`, as its swatch does; with no layer, closes it. With
+            // `hue` and `saturation`, a place in the field from 0 to 1, the
+            // picker is pressed there; with `into`, "output" or "screen", its
+            // Fit output or Fit screen button is clicked.
+            // Gives what the picker reports of the layer's color.
+            "color_picker" => self.control_color_picker(params),
             // Marks where the layer `dragged` would go if dropped on the row
             // of `over`, on its lower half when `lower`, as a drag over that
             // row does; with no `over`, takes the mark away.
@@ -462,8 +469,21 @@ impl Studio {
                 self.canvas.edit(|canvas| {
                     canvas.show_clipping = on;
                     canvas.show_hdr_range &= !on;
+                    if on {
+                        canvas.show_gamut = None;
+                    }
                 });
                 Ok(json!({ "show_clipping": on }))
+            }
+            // Marks what is out of gamut, as Out of gamut in the top bar
+            // does: what the picture's Color space lacks, and what the
+            // screen lacks.
+            "show_gamut" => {
+                let on = params["on"].as_bool().unwrap_or(true);
+                if on != self.canvas.read(|shared| shared.canvas.show_gamut.is_some()) {
+                    self.toggle_gamut();
+                }
+                Ok(json!({ "show_gamut": on }))
             }
             // Marks what of an HDR picture is brighter than SDR white, as
             // In HDR range in the top bar does.
@@ -472,6 +492,9 @@ impl Studio {
                 self.canvas.edit(|canvas| {
                     canvas.show_hdr_range = on;
                     canvas.show_clipping &= !on;
+                    if on {
+                        canvas.show_gamut = None;
+                    }
                 });
                 Ok(json!({ "show_hdr_range": on }))
             }
@@ -2047,6 +2070,48 @@ impl Studio {
     }
 
     /// Merges `settings` into a step's settings, and turns it on or off.
+    /// The control socket's `color_picker`: see its arm in `answer`.
+    fn control_color_picker(&mut self, params: &Value) -> Result<Value, String> {
+        let layer = uuid_param(params, "layer").ok();
+        self.open_color_picker(layer.map(|layer| {
+            let at = |name: &str| gpui::px(params[name].as_f64().unwrap_or(600.0) as f32);
+            (layer, gpui::point(at("x"), at("y")))
+        }));
+        let Some(layer) = layer else {
+            return Ok(json!({ "open": false }));
+        };
+        if let (Some(across), Some(up)) = (params["hue"].as_f64(), params["saturation"].as_f64()) {
+            let bounds = self.color_field_bounds.get();
+            if f32::from(bounds.size.width) <= 0.0 {
+                return Err("the color picker has not been drawn yet".to_string());
+            }
+            self.color_press += 1;
+            self.color_field_moved(
+                layer,
+                gpui::point(
+                    bounds.origin.x + bounds.size.width * across as f32,
+                    bounds.origin.y + bounds.size.height * (1.0 - up as f32),
+                ),
+            );
+        }
+        match params["into"].as_str() {
+            Some("screen") => {
+                let screen = self.screen_space();
+                self.bring_color_inside(layer, screen);
+            }
+            Some("output") => {
+                let output = self.document.output_space();
+                self.bring_color_inside(layer, output);
+            }
+            _ => {}
+        }
+        self.refresh_canvas();
+        let report = self
+            .color_report(layer)
+            .ok_or_else(|| "the layer has no color".to_string())?;
+        Ok(json!({ "open": true, "color": report }))
+    }
+
     fn control_set_step(&mut self, params: &Value) -> Result<Value, String> {
         let id = uuid_param(params, "step")?;
         let (_, step) = self.document.step(id).ok_or("no step has that id")?;

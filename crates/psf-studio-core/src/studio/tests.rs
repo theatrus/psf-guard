@@ -671,6 +671,51 @@ fn a_document_from_before_file_layers_still_loads() {
 }
 
 #[test]
+fn a_layer_color_says_which_spaces_lack_it() {
+    use seiza_compose::space::OutputSpace::{AdobeRgb, DisplayP3, Rec2020, Srgb};
+    let red = [1.0, 0.0, 0.0];
+    // Rec. 2020's red is outside Display P3, Adobe RGB and sRGB, inside its
+    // own space.
+    assert!(outside_gamut(red, DisplayP3));
+    assert!(outside_gamut(red, AdobeRgb));
+    assert!(outside_gamut(red, Srgb));
+    assert!(!outside_gamut(red, Rec2020));
+    // Gray is inside every space, and a pale red inside sRGB too.
+    assert!(!outside_gamut([0.5; 3], Srgb));
+    assert!(!outside_gamut(color_from_hue(0.0, 0.5, 1.0), Srgb));
+}
+
+#[test]
+fn a_layer_color_brought_inside_a_space_looks_as_the_screen_showed_it() {
+    use seiza_compose::space::OutputSpace::{DisplayP3, Srgb};
+    use seiza_compose::space::WorkingSpace;
+    let red = [1.0, 0.0, 0.0];
+    for (space, screen) in [
+        (DisplayP3, WorkingSpace::DisplayP3),
+        (Srgb, WorkingSpace::Srgb),
+    ] {
+        let inside = within_gamut(red, space);
+        assert!(!outside_gamut(inside, space), "{inside:?} in {space:?}");
+        // A screen in `space` shows the color brought inside as it showed
+        // the color itself.
+        let shown = WorkingSpace::Rec2020.map_to_display(red, screen);
+        let shown_inside = WorkingSpace::Rec2020.map_to_display(inside, screen);
+        for (a, b) in shown.iter().zip(shown_inside) {
+            assert!(
+                (a - b).abs() < 2e-3,
+                "{shown:?} and {shown_inside:?} in {space:?}"
+            );
+        }
+        // Still red, and less saturated.
+        let (hue, saturation, _) = hue_of(inside);
+        assert!(hue < 15.0 || hue > 345.0, "{hue}");
+        assert!(saturation < 1.0);
+    }
+    // A color inside stays as it is.
+    assert_eq!(within_gamut([0.6, 0.5, 0.4], Srgb), [0.6, 0.5, 0.4]);
+}
+
+#[test]
 fn a_document_from_before_format_2_has_its_colors_carried_into_rec_2020() {
     let mut document = Document::new("Iris");
     let layers = [

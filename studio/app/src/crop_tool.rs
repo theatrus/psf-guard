@@ -913,6 +913,7 @@ impl Studio {
             }
             "escape"
                 if self.layer_menu.is_none()
+                    && self.color_picker.is_none()
                     && self.picking.is_none()
                     && !self.view_stretch_open =>
             {

@@ -30,6 +30,9 @@ pub(super) struct Opened {
     /// A surface made from the window itself. Nothing is presented to it:
     /// the renderer asks it which display the window is on.
     pub window: Option<wgpu::Surface<'static>>,
+    /// The window's handle, an `HWND`, to ask Windows whether it
+    /// color-manages that display in SDR ([`super::windows_display`]).
+    pub window_handle: Option<isize>,
 }
 
 /// Opens a surface for a canvas in `window`, or says why the window has
@@ -100,6 +103,12 @@ mod windows {
             canvas: ComposedCanvas { native_view },
             surface,
             window: window_surface(instance, window),
+            window_handle: match HasWindowHandle::window_handle(window)
+                .map(|handle| handle.as_raw())
+            {
+                Ok(RawWindowHandle::Win32(handle)) => Some(handle.hwnd.get()),
+                _ => None,
+            },
         })
     }
 

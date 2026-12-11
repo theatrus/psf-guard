@@ -746,6 +746,7 @@ impl Studio {
         // A crop being set starts, or is committed, with the tool in hand,
         // before the edit is recorded and the scenes are built.
         self.follow_crop_tool();
+        self.follow_output_space();
         self.note_edit();
         self.scene_version += 1;
         let selected = self.selected_place();
@@ -1421,7 +1422,7 @@ impl Studio {
         let Some(layer) = self.document.layer_mut(id) else {
             return;
         };
-        let (hue, saturation, value) = hue_of(layer.color.unwrap_or([1.0; 3]));
+        let (hue, saturation, _) = hue_of(layer.color.unwrap_or([1.0; 3]));
         // A gray keeps the hue last set for it, which its color cannot.
         let hue = if saturation > 0.0 {
             hue
@@ -1433,6 +1434,16 @@ impl Studio {
         } else {
             (hue, position)
         };
+        self.set_layer_tone(id, hue, saturation);
+    }
+
+    /// Sets a layer's hue, in degrees, and its saturation, from 0 to 1. The
+    /// color keeps its brightness, and its name follows its new color.
+    pub(super) fn set_layer_tone(&mut self, id: Uuid, hue: f32, saturation: f32) {
+        let Some(layer) = self.document.layer_mut(id) else {
+            return;
+        };
+        let (_, _, value) = hue_of(layer.color.unwrap_or([1.0; 3]));
         if saturation > 0.0 {
             self.gray_hues.remove(&id);
         } else {
@@ -2079,6 +2090,7 @@ impl Render for Studio {
         let layer_menu = self.layer_menu_popup(cx);
         let step_menu = self.step_menu_popup(cx);
         let save_menu = self.save_menu_popup(cx);
+        let color_picker = self.color_picker_popup(cx);
         div()
             .size_full()
             .relative()
@@ -2132,6 +2144,7 @@ impl Render for Studio {
                 let escape = event.keystroke.key == "escape";
                 let closes = escape
                     && (this.layer_menu.is_some()
+                        || this.color_picker.is_some()
                         || this.step_menu.is_some()
                         || this.save_menu.is_some()
                         || this.picking.is_some()
@@ -2140,8 +2153,10 @@ impl Render for Studio {
                 if escape && this.problems_open {
                     // The list of problems closes first.
                     this.problems_open = false;
+                } else if escape && this.color_picker.take().is_some() {
+                    // The color picker closes first.
                 } else if escape && this.layer_menu.take().is_some() {
-                    // The layer menu closes first.
+                    // Then the layer menu.
                 } else if escape && this.save_menu.take().is_some() {
                     // The save mark's menu closes like the others.
                 } else if escape && this.step_menu.take().is_some() {
@@ -2330,6 +2345,7 @@ impl Render for Studio {
             .children(large_histogram)
             .children(layer_menu)
             .children(step_menu)
+            .children(color_picker)
             .children(save_menu)
             .children(view_stretch)
             .children(server_panel)

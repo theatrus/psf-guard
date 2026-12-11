@@ -74,11 +74,13 @@ Display and turn on **Use HDR**. SDR white on the canvas follows the **SDR
 content brightness** setting on that page, so the canvas matches the panels
 around it.
 
-When the display is in HDR mode and shows Display P3's colors or more, the
-canvas maps the picture into Display P3. Otherwise it maps the picture into
-sRGB. Windows converts the canvas's colors for the display only in HDR
-mode, so a wide-gamut display in SDR mode gets sRGB, as the rest of the
-window does.
+When the display shows Display P3's colors or more, and Windows converts
+colors for it, the canvas maps the picture into Display P3. Windows
+converts colors in HDR mode, and in SDR mode when **Automatically manage
+color for apps** is on for the display, in Windows Settings › System ›
+Display. Otherwise the canvas maps the picture into sRGB,
+as the rest of the window is drawn. Display P3 in SDR mode has not yet
+been checked on a Windows display.
 
 The HDR canvas needs a GPU with DirectX 12. Without one, or when started
 with `--output srgb8`, Studio draws the canvas in SDR sRGB and prints the
@@ -1066,6 +1068,58 @@ above 1 for an HDR picture. Studio does not read a color profile from the
 file, so a file in another color space shows the wrong colors. A TIFF
 exported from Studio is in the working space.
 
+## Pick a layer's color
+
+1. Select a layer and click **Pick color** under **Color**.
+2. Drag in the field: hue across, saturation up. The layer's color changes
+   on the canvas as you drag.
+3. Click **Done**, click outside the picker or press Escape.
+
+Studio keeps layer colors in Rec. 2020, which holds more saturated colors
+than most screens and files. The picker shows where the colors stop:
+
+- Hatched cells are out of gamut: outside the picture's **Color space**,
+  which **Export** sets for every format.
+- A dotted line marks the edge of your screen's gamut when the screen
+  shows fewer colors than the **Color space**.
+- The **Output** and **Screen** lines say whether the layer's color is in
+  gamut. The **Pick color** button shows **Out of gamut** or
+  **Off screen** beside it.
+
+A color out of gamut is not an error. The canvas and every export bring
+each finished pixel into gamut: they lower the pixel's saturation toward
+the gray of its own brightness until the screen or file holds it, which
+keeps its brightness and roughly its hue. A layer's color is only one part
+of each pixel, so a saturated layer color often leaves every pixel of the
+picture in gamut.
+
+**Fit output** and **Fit screen** lower the layer's color to the
+saturation that the output or screen shows it at. The canvas can still
+change a little, for two reasons:
+
+- A pixel that mixes several layers was in gamut with the full color, and
+  now gets the paler one.
+- A layer's color multiplies the stretched brightness, so a faint pixel
+  is not a dimmer copy of a bright one. A paler color shifts more in faint
+  parts than the pixel-by-pixel mapping did.
+
+On a sample narrowband picture, with the red layer shown alone, the canvas
+changed by at most 8 of 255 levels after **Fit output**; with the green and
+blue layers shown too, by up to 107.
+
+### Show the colors out of gamut
+
+Click **Gamut** in the top bar or press Shift-G. The canvas turns gray
+and marks each pixel whose color is out of gamut:
+
+- Green: outside the picture's **Color space**. An export shows the
+  pixel less saturated.
+- Yellow: inside the **Color space** but outside your screen's gamut. The
+  canvas shows the pixel less saturated, but an export keeps it.
+
+**Clipping** and **HDR range** turn **Gamut** off, and **Gamut** turns them
+off.
+
 ## Export a picture
 
 1. Select **Final picture** and click **Export**. To export what another
@@ -1081,8 +1135,7 @@ folder for a picture and in your Documents folder for a workspace.
 To share a picture, choose **JPEG**. A picture that is not HDR is written
 as an 8-bit JPEG.
 
-A PNG or a JPEG is written in the picture's **Color space**, which appears
-beside the format when you choose PNG or JPEG:
+Every format is written in the picture's **Color space**:
 
 - **Display P3**, the default, for most wide-gamut screens.
 - **sRGB**, for apps and sites that ignore color profiles.
@@ -1103,11 +1156,11 @@ calibration. The picture is saved in the new form, and earlier releases
 cannot open it after that.
 
 Every file says which color space it is in, so other programs show its
-colors as Studio does. A PNG or a JPEG carries its space's ICC profile. A
-TIFF carries the profile of Studio's working space: Rec. 2020's primaries on
-the sRGB curve. A FITS or XISF file names that space in its `COLORSPC`
-keyword, since neither format carries a profile here. An AVIF is Rec. 2020
-with the PQ curve, and says so in its own color tags.
+colors as Studio does. A TIFF, PNG or JPEG carries its space's ICC profile.
+A FITS or XISF file names the space in its `COLORSPC` keyword, since
+neither format carries a profile here. An AVIF is tagged Rec. 2020 with the
+PQ curve, as HDR readers expect, and holds only the colors of the
+**Color space**.
 
 For an HDR picture, choose under **JPEG**:
 
