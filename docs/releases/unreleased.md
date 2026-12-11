@@ -6,6 +6,8 @@
 
 ## Changes
 
+- PSF Studio shows **Shown in SDR** only when the picture has HDR enabled
+  and the canvas displays it in SDR.
 - PSF Studio no longer stops responding for up to a third of a second when
   you select a row in a large picture, and a row you return to is drawn in
   one pass instead of up to three. The histogram and the activity list

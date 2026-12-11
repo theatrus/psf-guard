@@ -3459,42 +3459,29 @@ impl Studio {
         self.brush_view_changed(event.position);
     }
 
-    /// Why the canvas cannot show an HDR picture's highlights brighter than
-    /// white, when it cannot: it then draws them clipped at white. `None`
-    /// when the canvas shows them.
+    /// Why an HDR picture is shown in SDR.
     pub(super) fn hdr_not_shown(&self) -> Option<&'static str> {
-        #[cfg(target_os = "macos")]
-        {
-            if !self.canvas.read(|shared| shared.readout.layer_extended) {
-                return Some("The canvas is drawing in SDR.");
+        hdr_display_warning(self.document.headroom, || {
+            #[cfg(target_os = "macos")]
+            {
+                let extended = self.canvas.read(|shared| shared.readout.layer_extended);
+                // SAFETY: the view is alive, and the panes are drawn on the
+                // main thread.
+                let display_hdr = extended && unsafe { screen_shows_hdr(&self._ns_view) };
+                (extended, display_hdr)
             }
-            // SAFETY: the view is alive, and the panes are drawn on the
-            // main thread.
-            if !unsafe { screen_shows_hdr(&self._ns_view) } {
-                return Some("This display does not show HDR.");
+            #[cfg(not(target_os = "macos"))]
+            {
+                self.canvas
+                    .read(|shared| (shared.readout.layer_extended, shared.readout.display_hdr))
             }
-            None
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let (extended, display_hdr) = self
-                .canvas
-                .read(|shared| (shared.readout.layer_extended, shared.readout.display_hdr));
-            if !extended {
-                return Some("The canvas is drawing in SDR.");
-            }
-            if !display_hdr {
-                return Some("This display is not in HDR mode.");
-            }
-            None
-        }
+        })
     }
 
     /// The warning for an HDR picture on a canvas that cannot show it
     /// brighter than white: why, what the canvas does, and that the picture
     /// keeps its highlights.
     pub(super) fn hdr_warning(&self) -> Option<String> {
-        self.document.headroom?;
         let why = self.hdr_not_shown()?;
         Some(format!(
             "{why} On screen, this picture's highlights are clipped at white. The picture keeps them: export it as AVIF, a 32-bit float TIFF, FITS or XISF."
@@ -3592,6 +3579,37 @@ unsafe impl objc2::encode::RefEncode for CGColorSpace {
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGColorSpaceCopyName(space: *const CGColorSpace) -> *mut AnyObject;
+}
+
+fn hdr_display_warning(
+    headroom: Option<f32>,
+    display: impl FnOnce() -> (bool, bool),
+) -> Option<&'static str> {
+    headroom?;
+    let (extended, display_hdr) = display();
+    if !extended {
+        Some("The canvas is drawing in SDR.")
+    } else if !display_hdr {
+        Some(if cfg!(target_os = "macos") {
+            "This display does not show HDR."
+        } else {
+            "This display is not in HDR mode."
+        })
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn only_hdr_pictures_get_an_sdr_display_warning() {
+    assert_eq!(
+        hdr_display_warning(None, || panic!("SDR pictures do not need a display probe")),
+        None
+    );
+    assert!(hdr_display_warning(Some(2.0), || (false, true)).is_some());
+    assert!(hdr_display_warning(Some(2.0), || (true, false)).is_some());
+    assert_eq!(hdr_display_warning(Some(2.0), || (true, true)), None);
 }
 
 /// Whether the display the view's window is on can show brighter than SDR
