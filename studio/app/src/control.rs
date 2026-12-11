@@ -318,8 +318,8 @@ impl Studio {
             "select" => serde_json::from_value::<Row>(params["row"].clone())
                 .map_err(|error| format!("`row` is not a row: {error}"))
                 .map(|row| {
+                    // Selecting a row draws it.
                     self.select(row);
-                    self.refresh_canvas();
                     json!({ "selected": self.selected })
                 }),
             "set_split" => serde_json::from_value::<Split>(params["split"].clone())

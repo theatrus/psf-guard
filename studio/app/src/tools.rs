@@ -147,6 +147,14 @@ const QUIT_STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 /// of red, green and blue together. Each reads the whole store.
 const DERIVE_SLOTS: usize = 3;
 
+/// How much memory the planes no scene reads now may take: they are kept
+/// so a row selected again soon draws at once, rather than waiting for its
+/// planes to be worked out again ([`kept_unread`]).
+const KEEP_UNREAD_BYTES: usize = 1 << 30;
+
+/// How long a plane no scene reads is kept after it was last read.
+const KEEP_UNREAD_FOR: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
 /// The processing tools of the app.
 pub(super) struct Tools {
     /// The tools on this computer: what lists them and runs them.
@@ -1563,12 +1571,36 @@ impl Studio {
                 .all(|version| *version == self.scene_version);
         // The pictures sampled for the output stretches and the histogram
         // read planes too.
-        let read: Vec<crate::derived::DerivedKey> =
-            if settled && self.derived.iter().any(|plane| worked_out_here(&plane.key)) {
-                listed.read.clone()
-            } else {
-                Vec::new()
-            };
+        let judged = settled && self.derived.iter().any(|plane| worked_out_here(&plane.key));
+        let mut read: Vec<crate::derived::DerivedKey> = if judged {
+            listed.read.clone()
+        } else {
+            Vec::new()
+        };
+        if settled {
+            let now = std::time::Instant::now();
+            for key in listed.read.iter().chain(&missing) {
+                match self.plane_reads.iter_mut().find(|(known, _)| known == key) {
+                    Some((_, at)) => *at = now,
+                    None => self.plane_reads.push((key.clone(), now)),
+                }
+            }
+            // Planes read a moment ago stay a while, so a row selected
+            // again soon does not wait for them.
+            if judged {
+                let held: Vec<_> = self
+                    .derived
+                    .iter()
+                    .map(|plane| (&plane.key, plane.bytes()))
+                    .collect();
+                read.extend(kept_unread(&held, &self.plane_reads, &read, &missing, now));
+            }
+            self.plane_reads.retain(|(key, _)| {
+                read.contains(key)
+                    || missing.contains(key)
+                    || self.derived.iter().any(|plane| plane.key == *key)
+            });
+        }
         if settled {
             // A failed plane the scenes no longer ask for may be tried
             // again when they ask for it again.
@@ -2843,6 +2875,39 @@ fn worked_out_here(key: &crate::derived::DerivedKey) -> bool {
     )
 }
 
+/// The planes no scene reads that are kept anyway, read most recently
+/// first: each read in the last [`KEEP_UNREAD_FOR`], together taking no
+/// more than [`KEEP_UNREAD_BYTES`]. `held` is each plane worked out and
+/// its size, `reads` when each plane was last read, and `read` and
+/// `missing` the planes the scenes read and wait for.
+fn kept_unread(
+    held: &[(&crate::derived::DerivedKey, usize)],
+    reads: &[(crate::derived::DerivedKey, std::time::Instant)],
+    read: &[crate::derived::DerivedKey],
+    missing: &[crate::derived::DerivedKey],
+    now: std::time::Instant,
+) -> Vec<crate::derived::DerivedKey> {
+    let mut unread: Vec<_> = held
+        .iter()
+        .filter(|(key, _)| worked_out_here(key) && !read.contains(key) && !missing.contains(key))
+        .filter_map(|(key, bytes)| {
+            let (_, at) = reads.iter().find(|(known, _)| known == *key)?;
+            (now.saturating_duration_since(*at) <= KEEP_UNREAD_FOR).then_some((*key, *bytes, *at))
+        })
+        .collect();
+    unread.sort_by_key(|(_, _, at)| std::cmp::Reverse(*at));
+    let mut total = 0;
+    let mut kept = Vec::new();
+    for (key, bytes, _) in unread {
+        total += bytes;
+        if total > KEEP_UNREAD_BYTES {
+            break;
+        }
+        kept.push(key.clone());
+    }
+    kept
+}
+
 /// The planes worked out from the whole image and their tasks, as
 /// [`plan_derived`] reads them.
 struct DerivedState<'a> {
@@ -3079,6 +3144,45 @@ fn stars_await_separation(stars_missing: bool, any_removal: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A plane no scene reads stays while it was read recently and the
+    /// planes kept fit in memory, the most recently read first.
+    #[test]
+    fn planes_read_a_moment_ago_are_kept_for_a_while() {
+        let now = std::time::Instant::now();
+        let ago = |seconds| now - std::time::Duration::from_secs(seconds);
+        let (shown, recent, older, stale, waited) = (
+            stars_at(100),
+            stars_at(200),
+            stars_at(300),
+            stars_at(400),
+            stars_at(500),
+        );
+        let reads = vec![
+            (shown.clone(), now),
+            (recent.clone(), ago(5)),
+            (older.clone(), ago(60)),
+            (stale.clone(), ago(3600)),
+        ];
+        let small = 1 << 20;
+        let held = [
+            (&shown, small),
+            (&recent, small),
+            (&older, small),
+            (&stale, small),
+            (&waited, small),
+        ];
+        let read = [shown.clone()];
+        let missing = [waited.clone()];
+        assert_eq!(
+            kept_unread(&held, &reads, &read, &missing, now),
+            [recent.clone(), older.clone()]
+        );
+        // Over the budget, the plane read longest ago goes first.
+        let large = KEEP_UNREAD_BYTES / 2 + 1;
+        let held = [(&recent, large), (&older, large)];
+        assert_eq!(kept_unread(&held, &reads, &read, &missing, now), [recent]);
+    }
 
     /// Stars are separated as a picture opens only the first time: once an
     /// input has a star removal, opening the picture starts nothing, even

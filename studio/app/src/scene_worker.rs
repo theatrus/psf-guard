@@ -33,6 +33,9 @@ pub(super) struct SceneJob {
     pub second_places: Vec<Place>,
     pub view_stretch: Vec<StretchModel>,
     pub picture_samples: Option<(u64, Arc<Vec<f32>>)>,
+    /// The last few samplings the UI read, newest first: the one of the
+    /// picture the scenes ask for is drawn with at once.
+    pub kept_samples: Vec<(u64, Arc<Vec<f32>>)>,
     pub scene_version: u64,
     /// The place the histogram counts: what the selected row's pane shows.
     /// `None` for a row with no histogram, such as a mask.
@@ -523,11 +526,16 @@ fn build(
     canvas: &CanvasHandle,
     superseded: &dyn Fn() -> bool,
 ) -> Option<SceneOutcome> {
-    let samples = job
-        .picture_samples
-        .as_ref()
-        .map(|(id, samples)| (*id, samples.as_slice()));
     let probe = picture_request(job, caches);
+    // A sampling of the picture asked for that was read before, as when a
+    // row is selected again, is drawn with now. Otherwise the last sampling
+    // stands in until the new one is read.
+    let samples = job
+        .kept_samples
+        .iter()
+        .find(|(id, _)| Some(*id) == caches.picture_wanted)
+        .or(job.picture_samples.as_ref())
+        .map(|(id, samples)| (*id, samples.as_slice()));
     let mut chains = std::mem::take(&mut caches.chains);
     let mut scene_of = |place: &Place| {
         let (mut scene, states) = scene(

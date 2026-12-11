@@ -1931,6 +1931,9 @@ pub struct Studio {
     /// The planes the canvas's scenes wait for and read, as the scene
     /// worker last listed them ([`Studio::scene_planes`]).
     scene_planes: Arc<tools::ScenePlanes>,
+    /// When each plane worked out from the whole image was last read, so
+    /// one read a moment ago is kept a while.
+    plane_reads: Vec<(crate::derived::DerivedKey, Instant)>,
     /// How many measures of a layered stretch's white the store had ended
     /// when the scenes were last built for them
     /// (`StoreTiles::highlights_measured`).
@@ -2075,6 +2078,9 @@ pub struct Studio {
     /// sampling they came from, for the output stretches Seiza resolves
     /// from the picture.
     picture_samples: Option<(u64, Arc<Vec<f32>>)>,
+    /// The last few samplings of the combined picture, newest first, so a
+    /// row selected again draws with its samples at once.
+    picture_kept: Vec<(u64, Arc<Vec<f32>>)>,
     /// The id of the sampling last asked for.
     picture_wanted: Option<u64>,
     /// Counts the stores shown, so a sampling of the picture follows a store
@@ -2708,6 +2714,7 @@ impl Studio {
             tick_mark: 0,
             tick_drawn: Instant::now(),
             scene_planes: Default::default(),
+            plane_reads: Vec::new(),
             whites_measured: 0,
             scale_factor: window.scale_factor(),
             document,
@@ -2768,6 +2775,7 @@ impl Studio {
             whole_samples: None,
             store_opening: None,
             picture_samples: None,
+            picture_kept: Vec::new(),
             picture_wanted: None,
             source_generation: 0,
             resolved_chains: Default::default(),

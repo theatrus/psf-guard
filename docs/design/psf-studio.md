@@ -4947,6 +4947,16 @@ Until 2026-12-11 the UI thread made this list while it drew the window,
 which stopped the window for up to a third of a second when a row was
 selected.
 
+A row selected again draws with what it had before, so it is built once.
+The UI keeps the last four samplings of the combined picture, and the
+scene thread draws with the one whose id the new scenes ask for. A plane
+worked out from the whole image that no scene reads any more stays for ten
+minutes after it was last read, the most recently read first, as long as
+those planes together take no more than 1 GiB. Before, both were dropped
+when another row was selected. A layer whose linked stretch reads the
+luminance of red, green and blue was then built three times on every
+visit, and took about 1.2 s to settle instead of 0.24 s.
+
 A store a tool run prepared opens on a thread of its own as well, with
 **Opening the store** in the status line. The canvas shows the picture it
 had until the store is open, then the new document and store together. A
