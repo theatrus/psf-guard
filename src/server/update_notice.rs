@@ -54,7 +54,10 @@ impl UpdateNoticeManager {
     fn new(cache_ttl: Duration, urls: Vec<String>) -> Self {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(12))
-            .user_agent(concat!("psf-guard/", env!("CARGO_PKG_VERSION")))
+            .user_agent(release_notice::user_agent(
+                "psf-guard",
+                env!("CARGO_PKG_VERSION"),
+            ))
             .build()
             .expect("update notice HTTP client should build");
         Self {
@@ -154,6 +157,34 @@ mod tests {
         manager.run_marked_refresh().await;
         assert!(!manager.mark_refresh_started_if_stale());
         assert!(manager.snapshot().checked_at_unix_seconds.is_some());
+    }
+
+    /// The request a feed gets carries the version and the operating system.
+    #[tokio::test]
+    async fn a_check_sends_the_version_and_the_operating_system() {
+        use axum::http::{header, HeaderMap};
+        let agents = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&agents);
+        let app = axum::Router::new().route(
+            "/notice.json",
+            axum::routing::get(move |headers: HeaderMap| async move {
+                let agent = headers[header::USER_AGENT].to_str().unwrap().to_owned();
+                seen.lock().unwrap().push(agent);
+                "{}"
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/notice.json", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+
+        let manager = UpdateNoticeManager::new(Duration::from_secs(60), vec![url]);
+        assert!(manager.fetch_notice().await.is_none());
+        let expected = format!(
+            "psf-guard/{} ({})",
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::OS
+        );
+        assert_eq!(*agents.lock().unwrap(), [expected]);
     }
 
     #[tokio::test]

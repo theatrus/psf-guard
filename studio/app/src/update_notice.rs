@@ -180,7 +180,7 @@ fn came_with_psf_guard() -> bool {
 fn read_feeds() -> Option<ReleaseNotice> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(TIMEOUT))
-        .user_agent(format!("psf-studio/{BUILD_VERSION}"))
+        .user_agent(release_notice::user_agent("psf-studio", BUILD_VERSION))
         .build()
         .into();
     let found = NOTICE_URLS.iter().filter_map(|url| {
@@ -469,7 +469,7 @@ impl Studio {
                 div()
                     .text_xs()
                     .text_color(rgb(QUIET))
-                    .child("Studio checks updates.psf-guard.com and GitHub once a day. It sends only the app version. You choose when to download and install an update."),
+                    .child("Studio checks updates.psf-guard.com and GitHub once a day. It sends only the app version and your operating system. You choose when to download and install an update."),
             )
     }
 }

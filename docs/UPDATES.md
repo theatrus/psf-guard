@@ -18,6 +18,18 @@ Browser/server mode never downloads or installs an executable. A server started
 with `PSF_GUARD_UPDATE_NOTICE=off` reads neither feed and shows no notice; the
 end-to-end tests run that way so a new release does not change their pages.
 
+Each update check sends the program, its version and its operating system in
+the `User-Agent` header, to both `updates.psf-guard.com` and GitHub. The system
+is `macos`, `windows` or `linux`:
+
+| Request | Example `User-Agent` |
+|---|---|
+| The server's check for `notice.json` | `psf-guard/0.15.5 (linux)` |
+| The desktop app's check for `updater.json`, and its download | `psf-guard-desktop/0.15.5 (windows)` |
+| PSF Studio's check for `notice.json` | `psf-studio/0.15.5 (macos)` |
+
+The desktop app runs the server too, so it sends both of the first two.
+
 ## Check the running version and folders
 
 Open **Menu › Server information** to see the running version, cache folder
