@@ -11,7 +11,10 @@
   nebula colors are closer to what the eye sees: sRGB in PSF Guard's
   previews, Rec. 2020 in PSF Studio. Narrowband stays false color, and a
   calibration without curves is unchanged. One-shot-color previews
-  calibrated through their sensor's curves before show as out of date. See
+  calibrated through their sensor's curves before show as out of date.
+  Studio pictures calibrated through curves before are prepared again: by
+  PSF Guard when it next renders them, and by PSF Studio when you open
+  them, or when you click **Run tools** if automatic runs are off. See
   [Color space](../STACKING_PREVIEWS.md#color-space).
 - When no LRGB filters are chosen, or the camera's sensor is not known,
   PSF Guard and PSF Studio now say that the colors stay as the camera
@@ -61,8 +64,12 @@
   and new PSF Studio pictures start their color calibration with them. Stacks
   built from now on also record the filters in their header.
 - PSF Studio now calibrates H-alpha, OIII and SII in a picture without red,
-  green and blue when you choose its narrowband filters.
+  green and blue when you choose its narrowband filters, and so does PSF
+  Guard when it renders the picture.
 - PSF Studio's button descriptions are a few words each.
+- In PSF Studio, **Undo** and **Redo** again go through every edit of a
+  picture that an earlier release saved. Before, Undo stopped at the first
+  edit made in that release, and Redo was lost.
 - PSF Studio and the PSF Guard server export Studio pictures faster: each
   pixel's color is converted to the file's color space on every core
   instead of one. For a 60-megapixel picture, that step took about six

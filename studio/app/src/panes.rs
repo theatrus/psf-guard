@@ -2095,7 +2095,7 @@ impl Render for Studio {
         let layer_menu = self.layer_menu_popup(cx);
         let step_menu = self.step_menu_popup(cx);
         let save_menu = self.save_menu_popup(cx);
-        let color_picker = self.color_picker_popup(cx);
+        let color_picker = self.color_picker_popup(window, cx);
         div()
             .size_full()
             .relative()

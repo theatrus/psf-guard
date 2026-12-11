@@ -25,8 +25,8 @@ pub(super) fn calibrate(
     channels: &mut RegisteredChannels,
     folder: &Path,
 ) -> Calibration {
-    use psf_studio_core::calibration::{calibrate_colors, FirstStack};
-    if !super::open::wants_calibration(picture) {
+    use psf_studio_core::calibration::{calibrate_colors, wants_calibration, FirstStack};
+    if !wants_calibration(picture) {
         return Calibration::NotAsked;
     }
     match FirstStack::read(folder) {
@@ -76,8 +76,8 @@ pub(super) fn solve_first_file(
     solving: &dyn Fn(),
 ) -> Result<Option<String>, String> {
     use psf_studio_core::calibration::{
-        read_solve, solve_stack_file, write_solve, write_solve_failure, FirstStack, KeptSolve,
-        PointingHint,
+        keep_stack_camera, read_solve, solve_stack_file, wants_calibration, write_solve,
+        write_solve_failure, FirstStack, KeptSolve, PointingHint,
     };
     // The solve places Gaia's stars for color calibration and for a star
     // layer's Catalog color, and a background extraction's reference image
@@ -86,7 +86,7 @@ pub(super) fn solve_first_file(
         .layers()
         .iter()
         .any(|layer| layer.star_catalog_color > 0.0);
-    if !super::open::wants_calibration(picture) && !has_reference(picture) && !catalog_color {
+    if !wants_calibration(picture) && !has_reference(picture) && !catalog_color {
         return Ok(None);
     }
     let first = FirstStack::read(folder)?;
@@ -99,17 +99,7 @@ pub(super) fn solve_first_file(
     if let Some(kept) = read_solve::<KeptSolve>(folder, &first.identity)
         && (kept.of_stack || !mosaic)
     {
-        // A solve that records no camera gets the stack's, so an automatic
-        // sensor is found without another solve.
-        if kept.camera.is_none()
-            && let Some(camera) = psf_studio_core::image_io::camera_of(file)
-        {
-            // The server's solve records more than Studio reads.
-            let mut whole = read_solve::<serde_json::Value>(folder, &first.identity)
-                .ok_or("the kept plate solve could not be read")?;
-            whole["camera"] = camera.into();
-            write_solve(folder, &first.identity, &whole).map_err(|error| format!("{error:#}"))?;
-        }
+        keep_stack_camera(folder, &first.identity, file).map_err(|error| format!("{error:#}"))?;
         return Ok(None);
     }
     let catalogs = super::settings::solve_folder();

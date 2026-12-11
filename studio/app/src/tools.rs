@@ -403,7 +403,11 @@ impl Studio {
         // steps, and is not read; the store's own record of the steps it
         // was prepared with is, with continuum subtraction as it is now.
         let recorded = |record: serde_json::Value| (record["format"] == 2).then_some(record);
-        let prepared = ran
+        let in_camera_colors = ran.is_none()
+            && store
+                .as_deref()
+                .is_some_and(|store| self.in_camera_colors(store));
+        let mut prepared = ran
             .or_else(|| {
                 store
                     .as_deref()
@@ -419,10 +423,27 @@ impl Studio {
                 Some(serde_json::Value::Object(program))
             })
             .unwrap_or(now);
+        if in_camera_colors {
+            // No document asks for this, so Run tools lists red, green and
+            // blue until the store is prepared again.
+            prepared[CALIBRATION_KEY] = "camera colors".into();
+        }
         if let Some(store) = &store {
             prepared_record::write(store, &prepared);
         }
         self.tools.prepared = Some(prepared);
+    }
+
+    /// Whether the store holds red, green and blue in the camera's colors,
+    /// which preparing it again now converts into the picture's.
+    fn in_camera_colors(&self, store: &std::path::Path) -> bool {
+        use psf_studio_core::calibration::{prepared_in_camera_colors, FirstStack};
+        let folder = store.with_extension("sources");
+        psf_studio_core::prepare::read_prepared_record(store)
+            .zip(FirstStack::read(&folder).ok())
+            .is_some_and(|(record, first)| {
+                prepared_in_camera_colors(&record, &self.document, &folder, &first.identity)
+            })
     }
 
     /// The inputs whose tools changed since the store was prepared, which

@@ -801,11 +801,7 @@ fn write_store(
     std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
     let first_source = &plan.stacks.sources[0];
     let first = FirstStack {
-        identity: psf_studio_core::calibration::stack_identity(
-            &first_source.job_id,
-            first_source.group_index as u64,
-            &first_source.artifact_revision,
-        ),
+        identity: plan.first_identity(),
         layout: first_source
             .sky_orientation
             .as_ref()
@@ -817,8 +813,11 @@ fn write_store(
             }),
     };
     let has = |role: StackColorRole| plan.stacks.prepare.iter().any(|stack| stack.role == role);
-    let colors =
-        has(StackColorRole::Red) && has(StackColorRole::Green) && has(StackColorRole::Blue);
+    // Red, green and blue may be calibrated, or lines through narrowband
+    // filters: either rests on the first stack's plate solve.
+    let solves =
+        has(StackColorRole::Red) && has(StackColorRole::Green) && has(StackColorRole::Blue)
+            || psf_studio_core::calibration::wants_calibration(&plan.runs);
     let gaia = crate::server::catalog_files::catalog_source(state);
     let cancel = halt.signal();
     let (_lease, pool) = leased_pool(
@@ -828,7 +827,7 @@ fn write_store(
         "studio-prepare",
     )?;
     pool.install(|| {
-        if colors {
+        if solves {
             if first_source.reference_image_id.is_some() {
                 tell("Finding the reference frame's plate solve", None);
                 keep_solve(
@@ -975,8 +974,18 @@ fn keep_stack_solve(
     solving: &dyn Fn(),
 ) {
     use super::super::canvas_astrometry;
-    use psf_studio_core::calibration::{read_solve, write_solve, KeptSolve};
+    use psf_studio_core::calibration::{keep_stack_camera, read_solve, write_solve, KeptSolve};
+    // An automatic sensor is found from the camera the stack's header names.
+    let keep_camera = || {
+        if let Err(error) = keep_stack_camera(folder, identity, path) {
+            tracing::warn!(
+                "The camera of the stack {} was not kept: {error:#}",
+                path.display()
+            );
+        }
+    };
     if read_solve::<KeptSolve>(folder, identity).is_some_and(|kept| kept.of_stack) {
+        keep_camera();
         return;
     }
     solving();
@@ -999,6 +1008,7 @@ fn keep_stack_solve(
                     path.display()
                 );
             }
+            keep_camera();
         }
         Err(error) => tracing::warn!("The plate solve could not be written: {error}"),
     }

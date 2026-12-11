@@ -28,10 +28,9 @@ use std::fmt::Write as _;
 use super::StackSkyOrientation;
 use crate::astrometry::{AstrometryCatalogFileSignature, AstrometrySolutionResponse};
 
-/// The primaries of PSF Guard's color previews: sRGB. Their PNGs carry no
-/// color profile, and a browser shows a PNG without one as sRGB, so a
-/// calibration through filters' curves carries red, green and blue into
-/// sRGB for them.
+/// The primaries of PSF Guard's color previews: sRGB, whose profile their
+/// PNGs carry. A calibration through filters' curves carries red, green and
+/// blue into it.
 pub(crate) const PREVIEW_SPACE: WorkingSpace = WorkingSpace::Srgb;
 
 /// What a calibration rests on, fixed when the job is prepared. It is part

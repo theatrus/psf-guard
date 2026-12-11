@@ -900,6 +900,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "calibration")]
     #[test]
     fn a_stack_file_s_camera_is_read_from_its_header() {
         let directory = tempfile::tempdir().unwrap();
