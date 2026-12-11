@@ -655,6 +655,11 @@ impl Studio {
         histogram.gray = self.histogram_place().is_some_and(|place| {
             place.is_input() || crate::studio_model::plan(&self.document, &place.view()).gray
         });
+        // The sky is the whole picture's, whatever the mask's area is.
+        let side = (pixels.len() / PICTURE_PATCHES).isqrt();
+        self.picture_sky = (!histogram.gray)
+            .then(|| psf_studio_core::signal_noise::patch_sky(&samples, side))
+            .flatten();
         self.histogram = Some(Arc::new(histogram));
     }
 
@@ -1368,6 +1373,10 @@ impl Studio {
             }
             SliderId::BrushFeather => {
                 self.brush_feather = position.clamp(0.0, 1.0);
+            }
+            SliderId::SignalMap => {
+                self.signal.strength = position;
+                self.refresh_signal();
             }
             SliderId::BrushOpacity => {
                 // Down to 1%: at none, a stroke would paint nothing.
@@ -2426,6 +2435,7 @@ impl Render for Studio {
                                                         )
                                                         .children(highlight_labels)
                                                         .children(self.pane_labels(cx))
+                                                        .children(self.signal_legend(cx))
                                                         .children(self.loupe_panel())
                                                         .children(self.canvas_progress())
                                                         .children(self.mcp_feed_panel(

@@ -798,6 +798,18 @@ impl Studio {
         );
         bar.push(
             Self::icon_act(
+                "signal-map",
+                icons::SIGNAL_MAP,
+                Look::Toggle(self.signal.on),
+                "Signal to noise",
+                "Color the picture by signal to noise (Shift-N)",
+                cx,
+                |this| this.show_signal_map(!this.signal.on),
+            )
+            .into_any_element(),
+        );
+        bar.push(
+            Self::icon_act(
                 "loupe",
                 icons::LOUPE,
                 Look::Toggle(self.loupe_on),
@@ -808,6 +820,21 @@ impl Studio {
             )
             .into_any_element(),
         );
+        // The stacks' numbers, beside the loupe that shows them.
+        if self.loupe_on {
+            bar.push(
+                Self::icon_act(
+                    "loupe-numbers",
+                    icons::LOUPE_NUMBERS,
+                    Look::Toggle(self.loupe_numbers),
+                    "Loupe numbers",
+                    "Show each stack's signal to noise (Shift-L)",
+                    cx,
+                    |this| this.show_loupe_numbers(!this.loupe_numbers),
+                )
+                .into_any_element(),
+            );
+        }
         bar
     }
 

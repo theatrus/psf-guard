@@ -470,6 +470,11 @@ fn tools() -> Value {
             "inputSchema": object(json!({ "instance": instance, "on": { "type": "boolean" } }), &[]),
         },
         {
+            "name": "studio_signal_map",
+            "description": "Measures the signal to noise of the picture's stacks, and colors the picture by it, as the Signal to noise toggle does. A pixel's signal to noise is how far the stack is above the sky there, in units of the sky's noise, before any step in this picture: below 1 it cannot be told from noise, from about 3 it shows real light, and from 10 it can take strong contrast. Answers with each stack's `sky`, `noise`, and the share of the picture above 3 (`above_3`) and above 10 (`above_10`); `stacks` is null while they are being measured, so ask again. `on` true draws the map of one stack over the picture, on the canvas alone, and `on` false takes it off; without `on` the canvas stays as it is. `input` picks the stack mapped, `strength` (0 to 1) how much of the picture the map covers. `loupe_numbers` true also shows each stack's numbers in the loupe, and studio_state then lists them under `loupe.stacks` (`sample`, `snr` of the pixel and `snr_around` of the mean of the square around it).",
+            "inputSchema": object(json!({ "instance": instance, "on": { "type": "boolean" }, "input": { "type": "string" }, "strength": { "type": "number" }, "loupe_numbers": { "type": "boolean" } }), &[]),
+        },
+        {
             "name": "studio_set_view",
             "description": "Moves the canvas's view, as panning and zooming do: `center` is the document pixel at the middle of each pane, `zoom` the screen pixels per document pixel (kept between half the fit and 8), and `fit` true shows the whole picture first: the crop, or while the Crop tool is in hand the whole uncropped picture. Answers with the view and its `turn`, the degrees a rotated crop turns the picture clockwise about the center.",
             "inputSchema": object(json!({ "instance": instance, "center": { "type": "array", "items": { "type": "number" } }, "zoom": { "type": "number" }, "fit": { "type": "boolean" } }), &[]),
@@ -530,7 +535,7 @@ fn tools() -> Value {
         },
         {
             "name": "studio_loupe",
-            "description": "Turns the pixel loupe on, as the Loupe toggle does, and reads the picture's own pixels around document pixel `x`, `y` in pane `pane` (0, the first, unless given). `studio_state` then lists the reading under `loupe`: the pixel's red, green and blue in the working space, the pane's peak, and how many of the pixels read are clipped to white and to black. `on` false turns the loupe off.",
+            "description": "Turns the pixel loupe on, as the Loupe toggle does, and reads the picture's own pixels around document pixel `x`, `y` in pane `pane` (0, the first, unless given). `studio_state` then lists the reading under `loupe`: the pixel's red, green and blue in the working space, the pane's peak, and how many of the pixels read are clipped to white and to black. studio_signal_map with `loupe_numbers` true adds each stack's signal to noise there. `on` false turns the loupe off.",
             "inputSchema": object(json!({ "instance": instance, "on": { "type": "boolean" }, "x": { "type": "integer" }, "y": { "type": "integer" }, "pane": { "type": "integer" } }), &[]),
         },
         {
@@ -946,6 +951,9 @@ impl Server {
                 "show_clipping",
                 json!({ "on": arguments["on"].as_bool().unwrap_or(true) }),
             ),
+            "studio_signal_map" => {
+                forward(self.instance(arguments)?, "signal_map", arguments.clone())
+            }
             "studio_set_view" => forward(self.instance(arguments)?, "set_view", arguments.clone()),
             "studio_start" => forward(
                 self.instance(arguments)?,

@@ -345,3 +345,12 @@
   dust lanes: beside **Areas**, choose **Dark structure**. A new step
   still starts on **Bright**. See
   [Bring out dark nebulae and dust lanes](../../studio/README.md#bring-out-dark-nebulae-and-dust-lanes).
+- PSF Studio can show where a stack has real light and where it has only
+  noise. Click **Signal to noise** in the top bar (Shift-N) to color the
+  picture by it. See
+  [Show the signal to noise](../../studio/README.md#show-the-signal-to-noise).
+- The loupe in PSF Studio can show more numbers: brightness, hue,
+  saturation, and each stack's value and signal to noise. Click **Loupe
+  numbers** (Shift-L). The histogram also shows whether the sky is neutral
+  or leans to a color. See
+  [Read a pixel's numbers](../../studio/README.md#read-a-pixels-numbers).

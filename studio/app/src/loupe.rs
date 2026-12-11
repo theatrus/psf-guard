@@ -8,9 +8,11 @@
 //! loupe shows, so a step that reads other pixels has them to read.
 
 use super::panes::{PANE, QUIET, TEXT};
+use super::signal_noise::{ratio_words, sample_words};
 use super::Studio;
 use crate::histogram::{clipping, Clipping};
 use gpui::{div, prelude::*, px, rgb, AnyElement, Pixels, Point};
+use psf_studio_scene::signal_map::StackSquare;
 
 /// The pixels across and down the loupe. Odd, so one is in the middle.
 pub(super) const LOUPE_PIXELS: u32 = 11;
@@ -26,6 +28,10 @@ const CELL: f32 = 12.0;
 const AWAY: f32 = 18.0;
 /// The width of the values beside the pixels.
 const VALUES: f32 = 112.0;
+/// Their width with the stacks' numbers among them.
+const WIDE_VALUES: f32 = 210.0;
+/// The height of one line of them.
+const LINE: f32 = 16.0;
 /// The color of a pixel clipped to white, as the Clipping view marks it.
 pub(super) const CLIPPED_WHITE: u32 = 0xff1414;
 /// The color of a pixel clipped to black, as the Clipping view marks it.
@@ -51,6 +57,9 @@ pub struct LoupePixels {
     /// Each pixel's red, green and blue, row after row, in the working
     /// space, as the pane draws them.
     pub rgb: Vec<f32>,
+    /// The samples of each of the picture's stacks over the square, while
+    /// the loupe shows their numbers.
+    pub stacks: Vec<StackSquare>,
     /// The brightest value the pane's picture shows: 1 for SDR.
     pub peak: f32,
     /// The part of the document the picture keeps, as left, top, right and
@@ -160,6 +169,47 @@ impl LoupePixels {
         self.at(self.request.pixel[0], self.request.pixel[1])
     }
 
+    /// A stack's sample at the pixel under the pointer, and the mean of its
+    /// samples over the part of the square the picture keeps.
+    pub(super) fn stack_samples(&self, square: &StackSquare) -> [Option<f32>; 2] {
+        let size = self.size as usize;
+        let place = |at: usize| {
+            [
+                self.origin[0] + (at % size) as u32,
+                self.origin[1] + (at / size) as u32,
+            ]
+        };
+        [
+            square.mean(|at| place(at) == self.request.pixel),
+            square.mean(|at| {
+                let [x, y] = place(at);
+                self.at(x, y).is_some()
+            }),
+        ]
+    }
+
+    /// The mean luminance of the pixels read that the picture keeps, and
+    /// how far they spread about it, as a standard deviation.
+    pub(super) fn spread(&self) -> Option<(f32, f32)> {
+        let lights: Vec<f64> = (0..self.size)
+            .flat_map(|row| (0..self.size).map(move |column| (column, row)))
+            .filter_map(|(column, row)| self.at(self.origin[0] + column, self.origin[1] + row))
+            .map(|pixel| f64::from(crate::canvas::WORKING_SPACE.luma(pixel)))
+            .filter(|light| light.is_finite())
+            .collect();
+        if lights.is_empty() {
+            return None;
+        }
+        let count = lights.len() as f64;
+        let mean = lights.iter().sum::<f64>() / count;
+        let variance = lights
+            .iter()
+            .map(|light| (light - mean).powi(2))
+            .sum::<f64>()
+            / count;
+        Some((mean as f32, variance.sqrt() as f32))
+    }
+
     /// How many of the pixels read are clipped to white and to black.
     pub(super) fn clipped(&self) -> (usize, usize) {
         let (mut white, mut black) = (0, 0);
@@ -175,6 +225,13 @@ impl LoupePixels {
         }
         (white, black)
     }
+}
+
+/// A pixel's hue in degrees and its saturation from 0 to 1. `None` for one
+/// so near gray that its hue says nothing.
+fn hue_and_saturation(pixel: [f32; 3]) -> Option<(f32, f32)> {
+    let (hue, saturation, _) = crate::studio_model::hue_of(pixel);
+    (saturation > 0.005).then_some((hue, saturation))
 }
 
 /// A working-space pixel as an sRGB color for a swatch, with what is above
@@ -229,6 +286,81 @@ impl Studio {
         self.ask_loupe(request);
     }
 
+    /// The picture's and the stacks' numbers for the loupe, with how many
+    /// lines they take.
+    fn loupe_numbers_block(&self, pixels: &LoupePixels) -> (gpui::Div, usize) {
+        let line = |words: String| div().h(px(LINE)).child(words);
+        let quiet = |words: &'static str| div().h(px(LINE)).text_color(rgb(QUIET)).child(words);
+        let mut block = div().flex().flex_col();
+        let mut lines = 0;
+        if let Some(pixel) = pixels.pointed() {
+            let light = crate::canvas::WORKING_SPACE.luma(pixel);
+            block = block.child(line(format!("Brightness {light:.4}")));
+            block = block.child(line(match hue_and_saturation(pixel) {
+                Some((hue, saturation)) => {
+                    format!("Hue {hue:.0}°  Saturation {:.0}%", saturation * 100.0)
+                }
+                None => "Gray".to_string(),
+            }));
+            lines += 2;
+        }
+        if let Some((mean, spread)) = pixels.spread() {
+            block = block.child(line(format!("Average {mean:.4}  Spread {spread:.4}")));
+            lines += 1;
+        }
+        if pixels.stacks.is_empty() {
+            let words = match self.stack_noise() {
+                None if self.measuring_noise() => "Measuring the stacks…",
+                Some(stacks) if !stacks.is_empty() => "",
+                _ => "No stack to measure",
+            };
+            if !words.is_empty() {
+                block = block.child(quiet(words));
+                lines += 1;
+            }
+            return (block, lines);
+        }
+        // Apart from the picture's own numbers above it.
+        block = block.child(div().h(px(LINE / 2.0)));
+        // A table: the stack, its sample, and the signal to noise of the
+        // pixel and of the mean of the square.
+        let row = |cells: [String; 4], color: u32| {
+            let [name, sample, pixel, around] = cells;
+            let number = |words: String| div().flex().justify_end().child(words);
+            div()
+                .h(px(LINE))
+                .flex()
+                .text_color(rgb(color))
+                .child(div().flex_1().min_w_0().truncate().child(name))
+                .child(number(sample).w(px(58.0)))
+                .child(number(pixel).w(px(44.0)))
+                .child(number(around).w(px(50.0)))
+        };
+        block = block.child(row(
+            ["Stack", "Value", "SNR", "Average"].map(String::from),
+            QUIET,
+        ));
+        for square in &pixels.stacks {
+            let [sample, mean] = pixels.stack_samples(square);
+            let words = |value: Option<f32>, words: fn(f32) -> String| {
+                value.map_or_else(|| "none".to_string(), words)
+            };
+            let ratio =
+                |sample: Option<f32>| sample.map(|sample| square.stack.measured.ratio(sample));
+            block = block.child(row(
+                [
+                    self.document.input_label(&square.stack.input),
+                    words(sample, sample_words),
+                    words(ratio(sample), ratio_words),
+                    words(ratio(mean), ratio_words),
+                ],
+                TEXT,
+            ));
+        }
+        // The gap and the headings take less than two lines.
+        (block, lines + 2 + pixels.stacks.len())
+    }
+
     /// The loupe, beside the pointer: the pixels last read, each a square
     /// with a red edge when it is clipped to white and a blue one when it
     /// is clipped to black, and the values of the pixel under the pointer.
@@ -243,7 +375,19 @@ impl Studio {
             .filter(|pixels| pixels.request.pane == asked.pane)?;
         let bounds = self.canvas_bounds.get();
         let side = CELL * pixels.size as f32;
-        let (width, height) = (side + VALUES + 20.0, side.max(108.0) + 10.0);
+        let numbers = self
+            .loupe_numbers
+            .then(|| self.loupe_numbers_block(&pixels));
+        let values_width = if numbers.is_some() {
+            WIDE_VALUES
+        } else {
+            VALUES
+        };
+        // Seven lines without the numbers.
+        let values_height = numbers.as_ref().map_or(108.0, |(_, lines)| {
+            108.0 + 2.0 * LINE + *lines as f32 * LINE
+        });
+        let (width, height) = (side + values_width + 20.0, side.max(values_height) + 10.0);
         // Below and right of the pointer, or on its other side where the
         // canvas ends. A loupe set by the control socket has no pointer and
         // is drawn in the canvas's bottom left corner.
@@ -327,7 +471,7 @@ impl Studio {
                 .child(div().flex_none().flex().flex_col().children(rows))
                 .child(
                     div()
-                        .w(px(VALUES))
+                        .w(px(values_width))
                         .flex()
                         .flex_col()
                         .child(format!("x {x}  y {y}"))
@@ -337,7 +481,8 @@ impl Studio {
                         )
                         .child(Self::note(format!(
                             "Clipped here: {white} white, {black} black"
-                        ))),
+                        )))
+                        .children(numbers.map(|(block, _)| block.mt(px(4.0)))),
                 )
                 .into_any_element(),
         )
@@ -374,6 +519,7 @@ mod tests {
             origin: [10, 20],
             size: 3,
             rgb,
+            stacks: Vec::new(),
             peak: 1.0,
             crop,
             turn: 0.0,
@@ -443,6 +589,41 @@ mod tests {
         assert_eq!(read.clipped(), (0, 1));
         read.rgb[6] = 4.0;
         assert_eq!(read.clipped(), (1, 1));
+    }
+
+    #[test]
+    fn the_numbers_are_of_the_pixel_and_of_the_square() {
+        use psf_studio_core::signal_noise::SkyNoise;
+        let mut read = pixels(None);
+        let square = StackSquare {
+            stack: psf_studio_scene::signal_map::StackNoise {
+                input: "ha".to_string(),
+                plane: 0,
+                measured: SkyNoise {
+                    sky: 1.0,
+                    noise: 0.5,
+                },
+                shares: [0.0; 2],
+            },
+            samples: vec![1.0, 2.0, 6.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0],
+        };
+        // The pointer is at the third pixel of the first row.
+        assert_eq!(read.stack_samples(&square), [Some(6.0), Some(2.0)]);
+        // The mean is of what a crop keeps: here the last column.
+        read.crop = Some([12.0, 20.0, 40.0, 40.0]);
+        assert_eq!(read.stack_samples(&square), [Some(6.0), Some(3.0)]);
+        let (mean, spread) = read.spread().expect("pixels");
+        assert!((mean - 0.5).abs() < 0.1 && spread < 0.1, "{mean} {spread}");
+    }
+
+    #[test]
+    fn a_pixel_s_hue_is_its_place_on_the_color_wheel() {
+        assert_eq!(hue_and_saturation([0.5, 0.5, 0.5]), None);
+        assert_eq!(hue_and_saturation([0.0, 0.0, 0.0]), None);
+        assert_eq!(hue_and_saturation([1.0, 0.0, 0.0]), Some((0.0, 1.0)));
+        assert_eq!(hue_and_saturation([0.0, 0.8, 0.0]), Some((120.0, 1.0)));
+        let (hue, saturation) = hue_and_saturation([0.8, 0.4, 0.8]).expect("a color");
+        assert!((hue - 300.0).abs() < 0.01 && (saturation - 0.5).abs() < 1e-5);
     }
 
     #[test]

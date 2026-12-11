@@ -2496,6 +2496,59 @@ and marks each pixel whose color is out of gamut:
 **Clipping** and **HDR range** turn **Gamut** off, and **Gamut** turns them
 off.
 
+### Show the signal to noise
+
+Signal to noise tells you where a stack has real light and where it has
+only noise. Use it to decide where a stretch can be stronger, where noise
+reduction is needed, and whether a target needs more exposure.
+
+Click **Signal to noise** in the top bar or press Shift-N. The canvas
+colors the picture by the signal to noise of one stack:
+
+| Signal to noise | Color | What it means |
+|---|---|---|
+| Under 1 | Dark | The pixel cannot be told from noise |
+| About 3 | Blue | Faint, but real |
+| About 10 | Teal | Clear, and can take strong contrast |
+| 30 and more | Green to yellow | Bright, with little noise to see |
+
+In the panel at the bottom left of the canvas, choose the stack and how
+strongly the colors cover the picture. The panel also shows how much of the
+picture is above 3 and above 10, and the stack's sky and noise.
+
+For each pixel, Studio subtracts the sky from the stack and divides by the
+noise of the sky. It measures the stack before noise reduction and every
+other step except background extraction, so the numbers show what you
+captured. A bright pixel has more noise than the sky has, so its true
+signal to noise is lower than the one shown. Zoomed out, each pixel on the
+screen is the average of several, which has less noise.
+
+The colors are never in an export. **Clipping**, **HDR range** and **Gamut**
+turn **Signal to noise** off, and **Signal to noise** turns them off.
+
+### Read a pixel's numbers
+
+Click **Loupe** in the top bar or press L, then move the pointer over the
+picture. The loupe shows the pixels under the pointer enlarged, with the
+red, green and blue of the one in the middle.
+
+Click **Loupe numbers** beside it, or press Shift-L, to add:
+
+- The pixel's brightness, hue and saturation.
+- **Average** and **Spread**: the average brightness of the 11 by 11 pixels
+  in the loupe, and how much they differ from it. Over plain sky, the spread
+  is the noise you see.
+- For each stack, its **Value** at the pixel, the pixel's **SNR** (signal
+  to noise), and the **Average** SNR of the 11 by 11 pixels. The average is
+  the steadier number where the signal is faint.
+
+### Check the sky's color
+
+The line under the histogram that begins with **Sky** shows the red, green
+and blue of the darkest part of the picture, and whether it is neutral or
+leans to a color. When nebulosity fills the picture there is no empty sky,
+so its faintest part is measured instead, and may rightly have a color.
+
 ### Proof an export's colors
 
 Proof shows the picture on the canvas in the colors an exported file will

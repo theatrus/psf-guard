@@ -526,6 +526,10 @@ impl Studio {
             // `panel` opens or closes the Proof panel. Answers with all of
             // them, and with `screen`, the screen's own space.
             "color_space" => self.control_color_space(params),
+            // The map of a stack's signal to noise over the picture, and the
+            // stacks' numbers in the loupe, as Signal to noise and Loupe
+            // numbers in the top bar show them.
+            "signal_map" => self.control_signal(params),
             // Marks what of an HDR picture is brighter than SDR white, as
             // In HDR range in the top bar does.
             "show_hdr_range" => {
@@ -2330,6 +2334,8 @@ impl Studio {
                 "mean": histogram.mean,
                 "pixels": histogram.pixels,
                 "masked": histogram.masked,
+                // Null for a gray picture.
+                "sky": self.picture_sky,
             })
         });
         // The loupe's last reading, when it answers what is asked for.
@@ -2349,6 +2355,23 @@ impl Studio {
                 "size": pixels.size,
                 "clipped_white": white,
                 "clipped_black": black,
+                // Each stack's sample at the pixel with its signal to
+                // noise, and that of the mean of the square, while the
+                // loupe shows the stacks' numbers.
+                "stacks": pixels
+                    .stacks
+                    .iter()
+                    .map(|square| {
+                        let [sample, mean] = pixels.stack_samples(square);
+                        let ratio = |sample| square.stack.measured.ratio(sample);
+                        json!({
+                            "input": square.stack.input,
+                            "sample": sample,
+                            "snr": sample.map(ratio),
+                            "snr_around": mean.map(ratio),
+                        })
+                    })
+                    .collect::<Vec<_>>(),
             }))
         });
         json!({

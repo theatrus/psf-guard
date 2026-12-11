@@ -3829,7 +3829,7 @@ groups, left to right, with a line between them
 | History | Undo and Redo |
 | View | The four pane layouts, **View stretch** and **Proof** |
 | HDR | The HDR switch, and the stops of headroom while it is on |
-| Inspection | Clipping and the Loupe |
+| Inspection | Clipping, Signal to noise and the Loupe |
 | Run, at the right end | The run's progress, **Stop**, the tools to run with **Run tools**, and Help |
 
 A control's look says what kind it is:
@@ -3837,14 +3837,16 @@ A control's look says what kind it is:
 - **A mode** is one of a joined set on a dark ground, of which exactly one
   is lit: the pane layouts, and the tools.
 - **A toggle** is a button of its own, lit while it is on: Open, PSF
-  Guard, View stretch, Proof, HDR, Clipping, the Loupe and Help.
+  Guard, View stretch, Proof, HDR, Clipping, Signal to noise, the Loupe
+  and Help.
 - **An action** has no ground until the pointer is over it: Undo, Redo,
   and the plus and minus of the headroom. One that cannot be used now is
   dimmed.
 
 Controls a person learns once are icons: Undo, Redo, the pane layouts,
-HDR, Clipping, the Loupe, Help and the tools. Each has a tooltip with its
-name and what it does; a pane layout's says what each pane shows. Words
+HDR, Clipping, Signal to noise, the Loupe, Help and the tools. Each has a
+tooltip with its name and what it does; a pane layout's says what each pane
+shows. Words
 stay where an icon would not be understood: the picture's name, Open, PSF
 Guard, View stretch, Stop and Run tools. The icons are line drawings made
 for Studio on a 20 by 20 grid (`studio/app/src/icons.rs`), built into the
@@ -6936,6 +6938,22 @@ is within 1/1024 of 0.
   from further away reads as not healed, and a step with a Scale above
   128 reads what there is. They are what the canvas draws; an export
   draws on the CPU and can differ from the GPU in the third decimal place.
+  **Loupe numbers** adds the pixel's brightness, hue and saturation, the
+  square's mean and spread, and a line for each stack with its sample and
+  its signal to noise, which the render thread reads from the store's
+  full-resolution file.
+- **Signal to noise** draws a map of one stack's signal to noise over the
+  picture in false color. The ratio is the sample less the sky, over the
+  noise of one pixel: Seiza's `frame_noise` of the middle of 64 squares,
+  and Seiza's `sky_level` of the quarter-resolution plane. Both are of the
+  stack before any tool, or after background extraction when that comes
+  first; noise reduction lowers the noise that can be measured and adds no
+  light. A thread of its own measures them when a store opens. The map is a
+  Pixel math step of Seiza's compositor that reads the stack's plane
+  (`psf-studio-scene`'s `signal_map.rs`), so it follows the zoom, crop and
+  turn. The canvas adds it to the picture it packs for the GPU and to
+  nothing else: the document, the histogram, the loupe's own colors and
+  exports do not have it. The loupe reads a second packing without it.
 
 An assistant working on Studio needs to see what Studio shows, not what a
 screenshot of a covered window or an SDR capture leaves of it. Each window
@@ -6953,8 +6971,8 @@ standard input and output that forwards its tools to these sockets.
   prepared; the histogram's clipping; the loupe's last reading; and what
   Studio is still busy with.
 - **View.** Move the view to a document pixel and a zoom, turn the
-  Clipping view on or off, and read the pixels around a document pixel
-  with the loupe.
+  Clipping view or the map of signal to noise on or off, and read the
+  pixels around a document pixel with the loupe.
 - **Edits.** Select a row, divide the canvas, merge settings into a step
   or a layer, run the tools. In a merge a `null` removes its key, and a
   stretch switched to another kind starts from that kind's settings. Edits go through the document as a person's

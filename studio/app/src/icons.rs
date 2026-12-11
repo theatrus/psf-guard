@@ -77,6 +77,16 @@ pub(super) const PROOF: &str = icon!(
 pub(super) const LOUPE: &str =
     icon!(r#"<circle cx="8.5" cy="8.5" r="5"/><path d="M12.2 12.2 17 17"/>"#);
 
+/// A signal's peak above the rough line of its noise.
+pub(super) const SIGNAL_MAP: &str = icon!(
+    r#"<path d="M2.5 14l1.5-1.5L5.5 14 7 12.5l3-9.5 3 9.5 1.5 1.5 1.5-1.5 1.5 1.5"/><path d="M2.5 17h15"/>"#
+);
+
+/// A magnifying glass over two lines of text.
+pub(super) const LOUPE_NUMBERS: &str = icon!(
+    r#"<circle cx="7.5" cy="7.5" r="4.5"/><path d="M10.8 10.8l3 3"/><path d="M14 4.5h3.5M14 8h3.5M3 16.5h8"/>"#
+);
+
 /// A question mark in a circle.
 pub(super) const HELP: &str = icon!(
     r#"<circle cx="10" cy="10" r="7.5"/><path d="M7.9 8a2.2 2.2 0 1 1 3.3 1.9c-.8.5-1.2.9-1.2 1.8"/><path d="M10 14.3h0"/>"#
@@ -239,6 +249,8 @@ mod tests {
             super::HDR_RANGE,
             super::PICTURE_SETUP,
             super::LOUPE,
+            super::SIGNAL_MAP,
+            super::LOUPE_NUMBERS,
             super::HELP,
             super::SETTINGS,
             super::TOOL_PAN,

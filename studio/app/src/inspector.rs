@@ -2121,6 +2121,15 @@ impl Studio {
             .children(bright.map(|bright| {
                 Self::note(format!("Bright: {bright:.2}% above 0.8, below white"))
             }))
+            .children(
+                self.picture_sky
+                    .map(|sky| Self::note(super::signal_noise::sky_words(sky))),
+            )
+            .children(self.picture_sky.and_then(|_| {
+                Self::help(
+                    "Sky is the red, green and blue of the darkest part of the picture. When the three are about equal, the sky is gray and the colors above it are balanced. In a picture that nebulosity fills there is no empty sky, so its faintest part is measured instead and may rightly have a color.",
+                )
+            }))
             .children(Self::help(
                 "A logarithmic scale draws each bar by the logarithm of its count, so the few bright pixels of a mostly dark picture show beside the sky. Hold the pointer over the chart for a larger one. Bright is the share of pixels with a channel above 0.8: there a pixel has little room left for color. Stars are always among them. When a large area is, stretch the colored parts less.",
             ))

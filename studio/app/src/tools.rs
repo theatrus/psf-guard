@@ -2149,6 +2149,8 @@ impl Studio {
         self.note_opening();
         self.band_info = Arc::new(bands);
         self.base_bands = self.band_info.clone();
+        let bands = self.base_bands.clone();
+        self.measure_noise(&bands);
         // A picture that keeps the trimmed crop, on a store prepared
         // before that crop was recorded: it is measured as the store is
         // shown. Choosing Trimmed measures it, so this is a store that
