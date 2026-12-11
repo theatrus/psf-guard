@@ -224,7 +224,13 @@ fn a_group_of_layers_lists_the_combined_steps_drawn_on_it() {
     }
     let mut made = std::collections::BTreeMap::new();
     for band in ["red", "green", "blue", "ha"] {
-        let layer = band_layer(band, 0.0, 0.0, BlendMode::Add);
+        let layer = band_layer(
+            band,
+            0.0,
+            0.0,
+            BlendMode::Add,
+            seiza_compose::space::OutputSpace::Rec2020,
+        );
         made.insert(band, layer.id);
         document.insert_layer(usize::MAX, layer).unwrap();
     }

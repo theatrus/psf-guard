@@ -29,6 +29,7 @@ mod flow;
 mod input_name;
 mod input_scope;
 mod junction;
+pub mod layer_color;
 mod layer_masks;
 mod palette;
 mod pipeline;

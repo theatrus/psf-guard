@@ -1513,6 +1513,7 @@ impl Studio {
                             .children(rows),
                     )
                     .child(self.canvas_settings_block(cx))
+                    .child(self.color_settings_block(cx))
                     .child(self.editor_settings_block(cx))
                     .child(
                         block()

@@ -1076,10 +1076,15 @@ exported from Studio is in the working space.
 3. Click **Done**, click outside the picker or press Escape.
 
 Studio keeps layer colors in Rec. 2020, which holds more saturated colors
-than most screens and files. The picker shows where the colors stop:
+than most screens and files. The picker's field covers the colors inside
+the picture's **Color space**, which **Export** sets for every format. A
+layer whose color is outside it, such as a red layer of Rec. 2020's pure
+red, keeps that color until you drag in the field. To pick from all of
+Rec. 2020, see [Choose the colors Studio offers](#choose-the-colors-studio-offers).
+The picker shows where the colors stop:
 
-- Hatched cells are out of gamut: outside the picture's **Color space**,
-  which **Export** sets for every format.
+- With **Picker** set to **Rec. 2020**, hatched cells are out of gamut:
+  outside the picture's **Color space**.
 - A dotted line marks the edge of your screen's gamut when the screen
   shows fewer colors than the **Color space**.
 - The **Output** and **Screen** lines say whether the layer's color is in
@@ -1106,6 +1111,28 @@ change a little, for two reasons:
 On a sample narrowband picture, with the red layer shown alone, the canvas
 changed by at most 8 of 255 levels after **Fit output**; with the green and
 blue layers shown too, by up to 107.
+
+### Choose the colors Studio offers
+
+Open **Settings** and find **Colors**. Each choice is **Color space**,
+the picture's export **Color space**, or **Rec. 2020**:
+
+- **New RGB** sets the primaries that new red, green and blue layers get,
+  from a recipe or **Add to this picture**. **Rec. 2020**, the default,
+  gives each layer Rec. 2020's pure primary. Studio adds the layers up in
+  Rec. 2020, so red, green and blue keep their full saturation, and a pixel
+  outside the **Color space** is brought into it when the canvas or an
+  export shows it. **Color space** gives that space's primaries instead,
+  scaled so the three add up to white. Every layer color stays inside the
+  **Color space**, but the primaries overlap when Studio adds them up in
+  Rec. 2020, so the picture looks less saturated. Layers you already have
+  keep their colors.
+- **Picker** sets the colors the picker's field covers. **Color space**,
+  the default, covers only the colors inside the picture's **Color
+  space**. **Rec. 2020** covers all of Rec. 2020 and hatches the colors
+  outside the **Color space**.
+
+Studio keeps both choices for every picture on this computer.
 
 ### Show the colors out of gamut
 

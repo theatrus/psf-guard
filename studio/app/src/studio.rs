@@ -2795,6 +2795,9 @@ impl Studio {
             new_picture: new_picture::StackFiles::default(),
             picture_files: new_picture::PictureFiles::default(),
         };
+        psf_studio_core::studio::layer_color::set_new_layer_colors(
+            studio.canvas_settings.new_layer_colors,
+        );
         // The row selected when Studio last ran, while the document has it.
         if let Some(row) = remembered_row.filter(|row| start::row_in(&studio.document, row)) {
             studio.selected = row;

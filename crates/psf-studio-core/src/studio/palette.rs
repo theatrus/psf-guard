@@ -353,35 +353,10 @@ pub fn hue_of(color: [f32; 3]) -> (f32, f32, f32) {
 /// space: rounding, not a color the space lacks.
 const GAMUT_TOLERANCE: f32 = 1e-3;
 
-/// A layer's color, Rec. 2020's primaries on the sRGB curve as the working
-/// space holds it, as linear light in `space`. A color outside `space` has
-/// a channel below 0.
-fn light_in(color: [f32; 3], space: seiza_compose::space::OutputSpace) -> [f32; 3] {
-    use seiza_compose::space::{OutputSpace, WorkingSpace};
-    let matrix = matrix_product(space.from_xyz(), WorkingSpace::Rec2020.to_xyz());
-    let light = color.map(|value| OutputSpace::Srgb.decode(value.max(0.0)));
-    apply_matrix(matrix, light)
-}
-
-/// The matrix that applies `b`, then `a`.
-fn matrix_product(a: [[f32; 3]; 3], b: [[f32; 3]; 3]) -> [[f32; 3]; 3] {
-    let mut product = [[0.0_f32; 3]; 3];
-    for (row, out) in product.iter_mut().enumerate() {
-        for (column, value) in out.iter_mut().enumerate() {
-            *value = (0..3).map(|at| a[row][at] * b[at][column]).sum();
-        }
-    }
-    product
-}
-
-fn apply_matrix(matrix: [[f32; 3]; 3], light: [f32; 3]) -> [f32; 3] {
-    matrix.map(|row| row[0] * light[0] + row[1] * light[1] + row[2] * light[2])
-}
-
 /// Whether a layer's color, in the working space, lies outside `space`'s
 /// gamut: a screen or a file in `space` shows it less saturated.
 pub fn outside_gamut(color: [f32; 3], space: seiza_compose::space::OutputSpace) -> bool {
-    let light = light_in(color, space);
+    let light = super::layer_color::light_in(color, space);
     let brightest = light.iter().copied().fold(0.0_f32, f32::max);
     light
         .iter()
@@ -397,18 +372,20 @@ pub fn outside_gamut(color: [f32; 3], space: seiza_compose::space::OutputSpace) 
 /// others changes: the color gains the other primaries, which add to every
 /// pixel the layer lights. A color inside stays as it is.
 pub fn within_gamut(color: [f32; 3], space: seiza_compose::space::OutputSpace) -> [f32; 3] {
-    use seiza_compose::space::{OutputSpace, WorkingSpace};
+    use super::layer_color::{from_light_in, light_in};
     if !outside_gamut(color, space) {
         return color;
     }
     let mapped = seiza_compose::space::within_gamut(light_in(color, space), space.luma_weights());
-    let back = matrix_product(WorkingSpace::Rec2020.from_xyz(), space.to_xyz());
-    apply_matrix(back, mapped).map(|light| OutputSpace::Srgb.encode(light.max(0.0)))
+    from_light_in(mapped, space)
 }
 
-/// The everyday word for a color, for a layer's name.
+/// The everyday word for a color, for a layer's name: by its hue as a
+/// wide-gamut screen shows it, in Display P3, so Rec. 2020's red and P3's
+/// are both red.
 pub fn color_word(color: [f32; 3]) -> &'static str {
-    let (hue, saturation, _) = hue_of(color);
+    let (hue, saturation, _) =
+        super::layer_color::tone_in(color, seiza_compose::space::OutputSpace::DisplayP3);
     if saturation < 0.15 {
         return "gray";
     }
@@ -443,8 +420,27 @@ pub fn layer_name_of(label: &str, color: [f32; 3], blend: BlendMode) -> String {
 }
 
 /// A new layer that shows `channel` in the color of this hue and saturation.
-pub fn band_layer(channel: &str, hue: f32, saturation: f32, blend: BlendMode) -> LayerRecord {
-    let color = color_from_hue(hue, saturation, 1.0);
+/// A red, green or blue input in its own pure hue gets `primaries`' primary
+/// ([`super::layer_color::primaries_in`]), so red, green and blue together
+/// stay inside that space and add up to white. See
+/// [`Document::new_layer_space`].
+pub fn band_layer(
+    channel: &str,
+    hue: f32,
+    saturation: f32,
+    blend: BlendMode,
+    primaries: seiza_compose::space::OutputSpace,
+) -> LayerRecord {
+    let own = ["red", "green", "blue"]
+        .iter()
+        .position(|role| channel.role() == *role)
+        .filter(|at| {
+            saturation >= 1.0 && (hue.rem_euclid(360.0) - 120.0 * *at as f32).abs() < 1e-3
+        });
+    let color = match own {
+        Some(at) => super::layer_color::primaries_in(primaries)[at],
+        None => color_from_hue(hue, saturation, 1.0),
+    };
     let mut layer = LayerRecord::new(
         &layer_name(channel, color, blend),
         LayerSource::Band {
@@ -479,6 +475,13 @@ fn shows_an_input(layer: &LayerRecord) -> bool {
 }
 
 impl Document {
+    /// The space whose primaries red, green and blue layers made now get:
+    /// the picture's Color space or Rec. 2020, as
+    /// [`super::layer_color::new_layer_colors`] says.
+    pub fn new_layer_space(&self) -> seiza_compose::space::OutputSpace {
+        super::layer_color::new_layer_colors().space(self.output_space())
+    }
+
     /// Carries the layers' colors of a document from before format 2 from
     /// Display P3, the space they were kept in, into the working space,
     /// Rec. 2020, so the picture keeps its look. A color P3 has and Rec.
@@ -678,7 +681,13 @@ impl Document {
         let mut layers: Vec<LayerRecord> = Vec::new();
         for (at, entry) in palette.layers.iter().enumerate() {
             let input = input_of(entry.channel);
-            let mut layer = band_layer(&input, entry.hue, entry.saturation, entry.blend);
+            let mut layer = band_layer(
+                &input,
+                entry.hue,
+                entry.saturation,
+                entry.blend,
+                self.new_layer_space(),
+            );
             layer.name =
                 self.input_layer_name(&input, layer.color.unwrap_or([1.0; 3]), layer.blend);
             if by_place {

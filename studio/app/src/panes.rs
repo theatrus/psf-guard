@@ -21,8 +21,8 @@ use crate::studio_model::InputName;
 use crate::image_steps::Accepts;
 use crate::store_tiles::{BandState, BandStretch};
 use crate::studio_model::{
-    color_from_hue, flow_operations, hue_of, layer_name, panes, LayerRecord, LayerSource,
-    MaskRecord, Place, Row, SharedMask, Split, StageKind, StepKind, StepRecord, Stroke, StrokeMode,
+    flow_operations, layer_name, panes, LayerRecord, LayerSource, MaskRecord, Place, Row,
+    SharedMask, Split, StageKind, StepKind, StepRecord, Stroke, StrokeMode,
 };
 use crate::{color_steps, detail_steps, multiscale_step, tone_curve_step, tone_step};
 use gpui::{
@@ -1419,10 +1419,10 @@ impl Studio {
     /// to 1. The color keeps its brightness, which is the layer's share of
     /// the layers' sum.
     fn set_tone(&mut self, id: Uuid, hue_moved: bool, position: f32) {
-        let Some(layer) = self.document.layer_mut(id) else {
+        let Some(layer) = self.layer(id) else {
             return;
         };
-        let (hue, saturation, _) = hue_of(layer.color.unwrap_or([1.0; 3]));
+        let (hue, saturation, _) = self.layer_tone(layer.color.unwrap_or([1.0; 3]));
         // A gray keeps the hue last set for it, which its color cannot.
         let hue = if saturation > 0.0 {
             hue
@@ -1440,16 +1440,19 @@ impl Studio {
     /// Sets a layer's hue, in degrees, and its saturation, from 0 to 1. The
     /// color keeps its brightness, and its name follows its new color.
     pub(super) fn set_layer_tone(&mut self, id: Uuid, hue: f32, saturation: f32) {
-        let Some(layer) = self.document.layer_mut(id) else {
+        let Some(layer) = self.layer(id) else {
             return;
         };
-        let (_, _, value) = hue_of(layer.color.unwrap_or([1.0; 3]));
+        let (_, _, value) = self.layer_tone(layer.color.unwrap_or([1.0; 3]));
+        let color = self.tone_color(hue, saturation, value);
         if saturation > 0.0 {
             self.gray_hues.remove(&id);
         } else {
             self.gray_hues.insert(id, hue);
         }
-        let color = color_from_hue(hue, saturation, value);
+        let Some(layer) = self.document.layer_mut(id) else {
+            return;
+        };
         layer.color = Some(color);
         if let LayerSource::Band { band } = &layer.source {
             layer.name = layer_name(band, color, layer.blend);

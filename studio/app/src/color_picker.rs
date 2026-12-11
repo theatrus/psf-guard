@@ -2,7 +2,12 @@
 //! saturations up, at the layer's brightness.
 //!
 //! A layer's color is in Rec. 2020, which holds more saturated colors than
-//! most screens and files show. The picker checks it against two gamuts:
+//! most screens and files show. Settings › Colors › Picker sets the colors
+//! the field offers ([`ColorRange`]): by default only those inside the
+//! picture's Color space, its hues and saturations read in that space, so
+//! full saturation is the space's edge; or all of Rec. 2020. The hue and
+//! saturation sliders read colors the same way. The picker checks a color
+//! against two gamuts:
 //!
 //! - the picture's **Color space**, set under Export, which its PNG and
 //!   JPEG files are saved in. A color outside it is out of gamut: the field
@@ -23,9 +28,8 @@
 
 use super::panes::{swatch, CONTROL, PANE, QUIET, SELECTED, TEXT, WARNING};
 use super::{Drag, Studio};
-use crate::studio_model::{
-    color_from_hue, hue_of, layer_name, outside_gamut, within_gamut, LayerSource,
-};
+use crate::studio_model::layer_color::{color_from_tone_in, tone_in};
+use crate::studio_model::{layer_name, outside_gamut, within_gamut, LayerSource};
 use gpui::{canvas, div, prelude::*, px, rgb, AnyElement, Context, Pixels, Point};
 pub(super) use psf_studio_core::color::space_name;
 use seiza_compose::space::{OutputSpace, WorkingSpace};
@@ -46,21 +50,22 @@ pub(super) fn output_space(space: WorkingSpace) -> OutputSpace {
     }
 }
 
-/// For each column of the field, the lowest saturation, from 0 to 1, at
-/// which that hue leaves `space`: more than 1 when the whole column is
-/// inside.
-fn edges(space: OutputSpace) -> Vec<f32> {
+/// For each column of the field, whose hues and saturations are read in
+/// `field`, the lowest saturation, from 0 to 1, at which that hue leaves
+/// `space`: more than 1 when the whole column is inside.
+fn edges(space: OutputSpace, field: OutputSpace) -> Vec<f32> {
     let columns = (WIDTH / CELL) as usize;
+    let color = |hue: f32, saturation: f32| color_from_tone_in(hue, saturation, 1.0, field);
     (0..columns)
         .map(|column| {
             let hue = (column as f32 + 0.5) / columns as f32 * 360.0;
-            if !outside_gamut(color_from_hue(hue, 1.0, 1.0), space) {
+            if !outside_gamut(color(hue, 1.0), space) {
                 return 1.5;
             }
             let (mut inside, mut outside) = (0.0_f32, 1.0_f32);
             for _ in 0..16 {
                 let middle = (inside + outside) / 2.0;
-                if outside_gamut(color_from_hue(hue, middle, 1.0), space) {
+                if outside_gamut(color(hue, middle), space) {
                     outside = middle;
                 } else {
                     inside = middle;
@@ -96,6 +101,26 @@ impl GamutCheck {
 }
 
 impl Studio {
+    /// The space the picker's field and the hue and saturation sliders read
+    /// colors in, as Settings › Colors › Picker sets it.
+    pub(super) fn picker_space(&self) -> OutputSpace {
+        self.canvas_settings
+            .picker_colors
+            .space(self.document.output_space())
+    }
+
+    /// A layer's color as hue in degrees, saturation and brightest
+    /// component, read in [`Self::picker_space`].
+    pub(super) fn layer_tone(&self, color: [f32; 3]) -> (f32, f32, f32) {
+        tone_in(color, self.picker_space())
+    }
+
+    /// The layer's color of this hue, saturation and brightest component,
+    /// read in [`Self::picker_space`].
+    pub(super) fn tone_color(&self, hue: f32, saturation: f32, value: f32) -> [f32; 3] {
+        color_from_tone_in(hue, saturation, value, self.picker_space())
+    }
+
     /// The space the canvas's screen shows: the space the canvas maps the
     /// picture into, sRGB until the canvas has drawn.
     pub(super) fn screen_space(&self) -> OutputSpace {
@@ -197,11 +222,12 @@ impl Studio {
     /// socket.
     pub(super) fn color_report(&self, id: Uuid) -> Option<serde_json::Value> {
         let color = self.layer(id)?.color?;
-        let (hue, saturation, _) = hue_of(color);
+        let (hue, saturation, _) = self.layer_tone(color);
         let check = self.gamut_check(color);
         Some(serde_json::json!({
             "hue": hue,
             "saturation": saturation,
+            "picker": self.canvas_settings.picker_colors.as_word(),
             "output": space_name(check.output),
             "out_of_gamut": check.out_of_output,
             "screen": space_name(check.screen),
@@ -215,15 +241,16 @@ impl Studio {
         let (id, at) = self.color_picker?;
         let layer = self.layer(id)?;
         let color = layer.color?;
-        let (hue, saturation, _) = hue_of(color);
+        let (hue, saturation, _) = self.layer_tone(color);
         let hue = if saturation > 0.0 {
             hue
         } else {
             self.gray_hues.get(&id).copied().unwrap_or(hue)
         };
         let check = self.gamut_check(color);
-        let output_edges = edges(check.output);
-        let screen_edges = edges(check.screen);
+        let field_space = self.picker_space();
+        let output_edges = edges(check.output, field_space);
+        let screen_edges = edges(check.screen, field_space);
         // The screen's edge is drawn only where the screen shows less than
         // the picture's Color space.
         let screen_marked = output_edges
@@ -251,7 +278,7 @@ impl Studio {
                     let edge = output_edges[column];
                     for row in 0..rows {
                         let up = 1.0 - (row as f32 + 0.5) / rows as f32;
-                        let cell = color_from_hue(cell_hue, up, 1.0);
+                        let cell = color_from_tone_in(cell_hue, up, 1.0, field_space);
                         let (x, y) = (column as f32 * CELL, row as f32 * CELL);
                         window.paint_quad(quad(x, y, CELL, CELL, swatch(cell, 1.0)));
                         // Hatched: out of the picture's gamut.

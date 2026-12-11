@@ -359,6 +359,35 @@ impl Studio {
                 }
                 Ok(json!({ "float": self.canvas_is_float() }))
             }
+            // The Colors settings, as Settings sets them: `new_rgb` and
+            // `picker`, each `output` for the picture's Color space or
+            // `working` for Rec. 2020.
+            "color_settings" => {
+                use psf_studio_core::studio::layer_color::ColorRange;
+                let range = |name: &str| -> Result<Option<ColorRange>, String> {
+                    match params[name].as_str() {
+                        None => Ok(None),
+                        Some(word) => ColorRange::from_word(word)
+                            .map(Some)
+                            .ok_or_else(|| format!("`{name}` is `output` or `working`, not `{word}`")),
+                    }
+                };
+                match (range("new_rgb"), range("picker")) {
+                    (Ok(new_rgb), Ok(picker)) => {
+                        if let Some(new_rgb) = new_rgb {
+                            self.choose_new_layer_colors(new_rgb);
+                        }
+                        if let Some(picker) = picker {
+                            self.choose_picker_colors(picker);
+                        }
+                        Ok(json!({
+                            "new_rgb": self.canvas_settings.new_layer_colors.as_word(),
+                            "picker": self.canvas_settings.picker_colors.as_word(),
+                        }))
+                    }
+                    (Err(why), _) | (_, Err(why)) => Err(why),
+                }
+            }
             // Opens the menu a right click on the layer's row opens, at the
             // window point `x`, `y`; with no layer, closes it.
             "layer_menu" => {

@@ -47,6 +47,13 @@
   layer's color into either. **Gamut** in the top bar (Shift-G) marks the
   pixels that an export or your screen shows less saturated. See
   [Pick a layer's color](../../studio/README.md#pick-a-layers-color).
+- PSF Studio's **Settings → Colors** has two choices. **New RGB** sets
+  whether new red, green and blue layers get Rec. 2020's pure primaries,
+  the default, or the primaries of the picture's **Color space**, which
+  stay inside it but look less saturated. **Picker** sets whether the
+  color picker covers only the colors inside the **Color space**, the
+  default, or all of Rec. 2020 with the colors outside it hatched. See
+  [Choose the colors Studio offers](../../studio/README.md#choose-the-colors-studio-offers).
 - On Windows, PSF Studio's canvas shows Display P3 colors in SDR mode
   when Windows manages color for the display. This has not been checked
   on a Windows display yet.

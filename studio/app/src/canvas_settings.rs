@@ -1,8 +1,9 @@
 //! What Studio remembers about its canvas and its window, in `canvas.json`
 //! in its settings folder: the precision the canvas holds samples at, the
 //! widths a person dragged the panes to, and the format and app of Open in
-//! external editor ([`super::editor`]). The color space of a PNG or JPEG
-//! export is the picture's own (`Document::output_space`).
+//! external editor ([`super::editor`]), and the colors new red, green and
+//! blue layers and the color picker offer ([`ColorRange`]). The color space
+//! of an export is the picture's own (`Document::output_space`).
 //!
 //! The canvas holds each input's samples on the GPU as half floats, which
 //! keep about three significant digits. That is finer than a display
@@ -15,11 +16,12 @@
 use super::panes::PANE;
 use super::{servers, Studio};
 use gpui::{div, prelude::*, rgb, Context};
+use psf_studio_core::studio::layer_color::{set_new_layer_colors, ColorRange};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// The canvas's settings.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct CanvasSettings {
     /// Whether the canvas holds its samples as 32-bit floats.
     #[serde(default)]
@@ -38,6 +40,28 @@ pub(super) struct CanvasSettings {
     /// default app.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub editor_app: Option<PathBuf>,
+    /// The primaries new red, green and blue layers get: Rec. 2020's, or
+    /// the picture's Color space's.
+    #[serde(default = "ColorRange::new_layers")]
+    pub new_layer_colors: ColorRange,
+    /// The colors the picker offers: those inside the picture's Color
+    /// space, or all of Rec. 2020 with the ones outside it hatched.
+    #[serde(default = "ColorRange::picker")]
+    pub picker_colors: ColorRange,
+}
+
+impl Default for CanvasSettings {
+    fn default() -> Self {
+        Self {
+            float_tiles: false,
+            panel_width: None,
+            tree_width: None,
+            editor_format: Default::default(),
+            editor_app: None,
+            new_layer_colors: ColorRange::NEW_LAYERS,
+            picker_colors: ColorRange::PICKER,
+        }
+    }
 }
 
 /// The narrowest the right pane goes, and the most of the window it takes.
@@ -146,6 +170,83 @@ impl Studio {
             )
     }
 
+    /// Gives new red, green and blue layers the primaries of `range` from
+    /// now on, and keeps the choice for the next start.
+    pub(super) fn choose_new_layer_colors(&mut self, range: ColorRange) {
+        self.canvas_settings.new_layer_colors = range;
+        set_new_layer_colors(range);
+        self.keep_canvas_settings("The color setting");
+    }
+
+    /// Has the color picker offer the colors of `range`, and keeps the
+    /// choice for the next start.
+    pub(super) fn choose_picker_colors(&mut self, range: ColorRange) {
+        self.canvas_settings.picker_colors = range;
+        self.keep_canvas_settings("The color setting");
+    }
+
+    /// A choice of [`ColorRange`], `chosen` marked, that calls `pick` with
+    /// the range clicked.
+    fn range_choices(
+        chosen: ColorRange,
+        id: &'static str,
+        pick: fn(&mut Self, ColorRange),
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        ColorRange::ALL
+            .into_iter()
+            .fold(Self::segmented(), |row, range| {
+                row.child(Self::act(
+                    range.label(),
+                    format!("{id}-{}", range.as_word()),
+                    chosen == range,
+                    cx,
+                    move |this| pick(this, range),
+                ))
+            })
+    }
+
+    /// The Settings page's Colors block: the colors new red, green and blue
+    /// layers get, and those the color picker offers.
+    pub(super) fn color_settings_block(&self, cx: &mut Context<Self>) -> gpui::Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_4()
+            .rounded_md()
+            .bg(rgb(PANE))
+            .child(
+                div()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child("Colors"),
+            )
+            .child(Self::field(
+                "New RGB",
+                Self::range_choices(
+                    self.canvas_settings.new_layer_colors,
+                    "new-rgb",
+                    Self::choose_new_layer_colors,
+                    cx,
+                ),
+            ))
+            .child(Self::field(
+                "Picker",
+                Self::range_choices(
+                    self.canvas_settings.picker_colors,
+                    "picker-colors",
+                    Self::choose_picker_colors,
+                    cx,
+                ),
+            ))
+            .child(Self::note(
+                "New RGB: the primaries of new red, green and blue layers. Rec. 2020 uses its own primaries. Studio adds the layers up in Rec. 2020, so red, green and blue keep their full saturation. Color space uses the primaries of the picture's Color space, set under Export. The colors stay inside that space, but the three primaries overlap, so the picture looks less saturated.",
+            ))
+            .child(Self::note(
+                "Picker: Color space offers only colors inside the picture's Color space. Rec. 2020 offers all colors and hatches the ones outside the Color space.",
+            ))
+    }
+
     /// Whether the canvas holds 32-bit samples now.
     pub(super) fn canvas_is_float(&self) -> bool {
         self.canvas.read(|shared| shared.readout.float_tiles)
@@ -225,6 +326,8 @@ mod tests {
             tree_width: Some(360.0),
             editor_format: super::super::editor::EditorFormat::Xisf,
             editor_app: Some(PathBuf::from("/Applications/PixInsight/PixInsight.app")),
+            new_layer_colors: ColorRange::Output,
+            picker_colors: ColorRange::Working,
         };
         chosen.write(&path).unwrap();
         assert_eq!(CanvasSettings::read(&path), chosen);
@@ -234,6 +337,10 @@ mod tests {
         let before = CanvasSettings::read(&path);
         assert_eq!(before.editor_format, Default::default());
         assert_eq!(before.editor_app, None);
+        // New red, green and blue layers get Rec. 2020's primaries, and the
+        // picker keeps inside the Color space.
+        assert_eq!(before.new_layer_colors, ColorRange::Working);
+        assert_eq!(before.picker_colors, ColorRange::Output);
         // Settings kept when the export's color space was one for every
         // picture are read, without it: each picture has its own.
         std::fs::write(&path, r#"{"float_tiles":true,"export_space":"srgb"}"#).unwrap();

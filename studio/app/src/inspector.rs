@@ -14,9 +14,9 @@ use crate::image_steps::Accepts;
 use crate::studio::MathField;
 use crate::studio_model::InputName;
 use crate::studio_model::{
-    flow_operations, hue_of, input_steps, layer_name, level_for_zoom, own_step_for_channel,
-    BlendMode, CropRecord, LayerRecord, LayerSource, MaskRecord, MaskShape, Row, SharedMask,
-    StageKind, StepKind, StepRecord,
+    flow_operations, input_steps, layer_name, level_for_zoom, own_step_for_channel, BlendMode,
+    CropRecord, LayerRecord, LayerSource, MaskRecord, MaskShape, Row, SharedMask, StageKind,
+    StepKind, StepRecord,
 };
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, SharedString};
 use uuid::Uuid;
@@ -183,7 +183,7 @@ impl Studio {
         let LayerSource::Band { band } = &layer.source else {
             return div().into_any_element();
         };
-        let (hue, saturation, _) = hue_of(layer.color.unwrap_or([1.0; 3]));
+        let (hue, saturation, _) = self.layer_tone(layer.color.unwrap_or([1.0; 3]));
         let colored = layer.blend != BlendMode::Luminance;
         let inputs = self
             .showable()

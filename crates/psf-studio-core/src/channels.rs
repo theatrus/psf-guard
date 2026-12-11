@@ -3353,11 +3353,11 @@ mod tests {
                 .wrapping_add(1_442_695_040_888_963_407);
             (state >> 40) as f32 / (1_u64 << 24) as f32
         };
-        for pixel in 0..width * height {
-            let star = if pixel % 7 == 0 { 0.004 } else { 0.0 };
-            for plane in 0..3 {
+        for plane in &mut channels.planes {
+            for (pixel, value) in plane.iter_mut().enumerate() {
+                let star = if pixel % 7 == 0 { 0.004 } else { 0.0 };
                 let noise = (0..4).map(|_| uniform()).sum::<f32>() - 2.0;
-                channels.planes[plane][pixel] = 0.002 + 0.003 * noise + star;
+                *value = 0.002 + 0.003 * noise + star;
             }
         }
         channels.level_sky(Green, &[Red, Blue]);

@@ -720,12 +720,36 @@ fn a_document_from_before_format_2_has_its_colors_carried_into_rec_2020() {
     let mut document = Document::new("Iris");
     let layers = [
         // Red's own primary: Rec. 2020's red from now on.
-        band_layer("red", 0.0, 1.0, BlendMode::Add),
+        band_layer(
+            "red",
+            0.0,
+            1.0,
+            BlendMode::Add,
+            seiza_compose::space::OutputSpace::Rec2020,
+        ),
         // A line's red, and red shown in green: Display P3's colors,
         // carried over.
-        band_layer("ha", 0.0, 1.0, BlendMode::Add),
-        band_layer("red", 120.0, 1.0, BlendMode::Add),
-        band_layer("luminance", 0.0, 0.0, BlendMode::Luminance),
+        band_layer(
+            "ha",
+            0.0,
+            1.0,
+            BlendMode::Add,
+            seiza_compose::space::OutputSpace::Rec2020,
+        ),
+        band_layer(
+            "red",
+            120.0,
+            1.0,
+            BlendMode::Add,
+            seiza_compose::space::OutputSpace::Rec2020,
+        ),
+        band_layer(
+            "luminance",
+            0.0,
+            0.0,
+            BlendMode::Luminance,
+            seiza_compose::space::OutputSpace::Rec2020,
+        ),
     ];
     for (index, layer) in layers.into_iter().enumerate() {
         document.insert_layer(index, layer).unwrap();
@@ -1307,4 +1331,69 @@ fn erasing_where_there_is_no_mask_is_refused_and_leaves_the_layer_whole() {
         .paint_layer_mask(id, dab(12.0, 10.0, 2.0, StrokeMode::Subtract))
         .unwrap();
     assert_eq!(document.stroke_count(id), 2);
+}
+
+/// A new RGB picture's red, green and blue layers take Rec. 2020's pure
+/// primaries; with new layers set to the picture's Color space, that space's
+/// primaries, which stay inside it and add up to white.
+#[test]
+fn new_red_green_and_blue_layers_take_the_primaries_of_their_range() {
+    use seiza_compose::space::OutputSpace;
+    // Other tests run at the same time, so the program's range is read,
+    // not changed. Unless a person chooses otherwise, new red, green and
+    // blue layers get Rec. 2020's pure primaries.
+    let rgb = PALETTES
+        .iter()
+        .find(|palette| palette.name == "RGB")
+        .unwrap();
+    let mut document = Document::new("M 31");
+    assert_eq!(document.new_layer_space(), OutputSpace::Rec2020);
+    document.apply_palette(rgb);
+    let colors: Vec<[f32; 3]> = document
+        .layers()
+        .iter()
+        .filter_map(|layer| layer.color)
+        .collect();
+    assert_eq!(colors.len(), 3);
+    for at in 0..3 {
+        let pure = |color: &[f32; 3]| {
+            (0..3).all(|channel| {
+                let want = if channel == at { 1.0 } else { 0.0 };
+                (color[channel] - want).abs() < 1e-4
+            })
+        };
+        assert!(colors.iter().any(pure), "{colors:?}");
+    }
+    assert!(colors
+        .iter()
+        .all(|color| outside_gamut(*color, OutputSpace::DisplayP3)));
+    let names: Vec<&str> = document
+        .layers()
+        .iter()
+        .map(|layer| layer.name.as_str())
+        .collect();
+    assert!(names.contains(&"R as red"), "{names:?}");
+    // Display P3's primaries stay inside Display P3 and add up to white.
+    let p3: Vec<[f32; 3]> = ["red", "green", "blue"]
+        .iter()
+        .enumerate()
+        .map(|(at, band)| {
+            band_layer(
+                band,
+                120.0 * at as f32,
+                1.0,
+                BlendMode::Add,
+                OutputSpace::DisplayP3,
+            )
+            .color
+            .unwrap()
+        })
+        .collect();
+    for channel in 0..3 {
+        let sum: f32 = p3.iter().map(|color| color[channel]).sum();
+        assert!((sum - 1.0).abs() < 1e-4, "{p3:?}");
+    }
+    assert!(p3
+        .iter()
+        .all(|color| !outside_gamut(*color, OutputSpace::DisplayP3)));
 }

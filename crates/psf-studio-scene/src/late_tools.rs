@@ -917,10 +917,11 @@ mod tests {
     #[test]
     fn a_tool_on_one_channels_layer_follows_that_channel_only() {
         use crate::studio_model::{band_layer, BlendMode};
+        use seiza_compose::space::OutputSpace;
         let inputs = ["ha".to_string(), "oiii".to_string()];
         let mut document = crate::scene::flow_document(&inputs);
         let mut tool_on = |band: &str| {
-            let layer = band_layer(band, 0.0, 0.0, BlendMode::Add);
+            let layer = band_layer(band, 0.0, 0.0, BlendMode::Add, OutputSpace::Rec2020);
             let id = layer.id;
             document.insert_layer(usize::MAX, layer).unwrap();
             let tool = tool_step(serde_json::json!({ "provider": "bxt" }));
