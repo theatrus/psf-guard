@@ -33,7 +33,9 @@ env:
 jobs:
   test:
     name: Test on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+    # macOS jobs run on our self-hosted Apple silicon runner, except for pull
+    # requests from forks, which stay on GitHub's runners.
+    runs-on: ${{ matrix.os == 'macos-latest' && !github.event.pull_request.head.repo.fork && fromJSON('["self-hosted","macos","arm64","ghr-macos-arm64"]') || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -41,6 +43,9 @@ jobs:
 
     steps: &test-steps
     - uses: actions/checkout@v7
+      with:
+        # Self-hosted: keep target/ from earlier jobs (the runner's cleanup removes everything else).
+        clean: ${{ runner.environment == 'github-hosted' }}
 
     - name: Install Node.js
       uses: actions/setup-node@v7
@@ -87,6 +92,8 @@ jobs:
     # every branch from keeping its own copy of the same 2 GB.
     - name: Cache cargo build
       uses: Swatinem/rust-cache@v2
+      # The self-hosted VM keeps target/ itself; GitHub's cache would only overwrite it.
+      if: runner.environment == 'github-hosted'
       with:
         key: test
         save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -238,7 +245,12 @@ jobs:
 
   test-tauri:
     name: Test Tauri Build on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+    # macOS jobs run on our self-hosted Apple silicon runner, except for pull
+    # requests from forks, which stay on GitHub's runners. The runner's VM
+    # outlives a job, so it deletes every keychain but the login keychain, and
+    # empties the workspace, before and after each job: the certificate the
+    # signing steps import does not stay behind.
+    runs-on: ${{ matrix.os == 'macos-latest' && !github.event.pull_request.head.repo.fork && fromJSON('["self-hosted","macos","arm64","ghr-macos-arm64"]') || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -246,6 +258,9 @@ jobs:
 
     steps:
     - uses: actions/checkout@v7
+      with:
+        # Self-hosted: keep target/ from earlier jobs (the runner's cleanup removes everything else).
+        clean: ${{ runner.environment == 'github-hosted' }}
 
     - name: Install Node.js
       uses: actions/setup-node@v7
@@ -309,6 +324,8 @@ jobs:
 
     - name: Cache cargo build
       uses: Swatinem/rust-cache@v2
+      # The self-hosted VM keeps target/ itself; GitHub's cache would only overwrite it.
+      if: runner.environment == 'github-hosted'
       with:
         key: tauri
         save-if: ${{ github.ref == 'refs/heads/main' }}
