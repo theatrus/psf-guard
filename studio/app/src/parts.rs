@@ -424,7 +424,7 @@ impl Studio {
                         .child(partial_recipe_closing(changes)),
                 )
                 .child(
-                    Self::segmented()
+                    Self::actions()
                         .child(Self::act(
                             "Make these changes",
                             ("partial-use", place),
@@ -476,7 +476,7 @@ impl Studio {
                         .child(recipe_question(recipe)),
                 )
                 .child(
-                    Self::segmented()
+                    Self::actions()
                         .child(Self::act(
                             "Use this recipe",
                             ("recipe-use", place),

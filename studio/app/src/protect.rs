@@ -145,16 +145,13 @@ impl Studio {
                     },
                 ))
         });
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(Self::heading("Protected regions"))
+        super::widgets::column()
+            .child(Self::group_name("Protected regions"))
             .when(regions.is_empty(), |block| {
                 block.child(Self::note("None drawn."))
             })
             .children(rows)
-            .child(Self::act(
+            .child(Self::actions().child(Self::act(
                 "Draw a region",
                 "protected-draw",
                 self.tool == super::Tool::Protect,
@@ -178,7 +175,7 @@ impl Studio {
                     cx.stop_propagation();
                     cx.notify();
                 })),
-            )
+            ))
             .children(Self::help(
                 "The background is measured outside these regions, so a faint halo is not measured as sky. Draw a region: press at its center and drag out to set its width and height. Add catalog objects adds the large galaxies, nebulae and clusters on this picture, from Seiza's object catalog. The canvas outlines the regions while this step is selected. The change takes effect when the tools run.",
             ))

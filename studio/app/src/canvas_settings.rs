@@ -70,7 +70,7 @@ impl Default for CanvasSettings {
 }
 
 /// The narrowest the right pane goes, and the most of the window it takes.
-const NARROWEST_PANEL: f32 = 280.0;
+const NARROWEST_PANEL: f32 = 320.0;
 const WIDEST_SHARE: f32 = 0.5;
 
 /// A width for the right pane that a drag asks for, kept between the

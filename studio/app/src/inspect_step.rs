@@ -41,16 +41,18 @@ impl Studio {
     ) -> Option<gpui::Div> {
         let choices = self.scope_choices(step, channel)?;
         let help = choices.help;
-        let row = choices.choices.into_iter().fold(wrap(), |row, choice| {
-            let on = choice.on;
-            row.child(Self::act(choice.label, choice.id, on, cx, move |this| {
-                this.choose_scope(step, &choice.scope);
-            }))
-        });
+        let row = choices
+            .choices
+            .into_iter()
+            .fold(Self::choice_flow(), |row, choice| {
+                let on = choice.on;
+                row.child(Self::act(choice.label, choice.id, on, cx, move |this| {
+                    this.choose_scope(step, &choice.scope);
+                }))
+            });
         Some(
             column()
-                .child(Self::heading("Applies to"))
-                .child(row)
+                .child(Self::field("Applies to", row))
                 .children(Self::help(help)),
         )
     }
@@ -143,16 +145,14 @@ impl Studio {
         // Its controls. An adjustment layer shows while it is visible, at
         // its layer's opacity, which are what a step's own switch and
         // opacity are elsewhere; its mask has a block of its own.
-        let controls: Vec<AnyElement> = match &at {
+        let controls = match &at {
             StepAt::Holder(_) if self.selected_step_layer().is_some() => {
                 let mut shown = self
                     .document
                     .step_as_applied(id)
                     .map_or_else(|| step.clone(), |(_, applied)| applied);
                 shown.mask = None;
-                vec![self
-                    .step_controls(StageKind::Finish, &shown, cx)
-                    .into_any_element()]
+                self.step_controls(StageKind::Finish, &shown, cx)
             }
             StepAt::Holder(layer) => {
                 let slider = match &step.kind {
@@ -175,19 +175,17 @@ impl Studio {
                     }),
                     StepKind::Heal { .. } => None,
                 };
-                slider
-                    .into_iter()
-                    .chain([self
-                        .labelled_slider(
-                            format!("{} {:.0}%", opacity_label(), layer.opacity * 100.0),
-                            SliderId::Opacity,
-                            layer.opacity,
-                            cx,
-                        )
-                        .into_any_element()])
-                    .collect()
+                Panel::new()
+                    .group()
+                    .children(slider)
+                    .child(self.labelled_slider(
+                        format!("{} {:.0}%", opacity_label(), layer.opacity * 100.0),
+                        SliderId::Opacity,
+                        layer.opacity,
+                        cx,
+                    ))
             }
-            _ => vec![self.step_controls(stage, step, cx).into_any_element()],
+            _ => self.step_controls(stage, step, cx),
         };
         // A tool's settings and whether it has run.
         let tool_block = tool.then(|| match &at {
@@ -245,35 +243,29 @@ impl Studio {
         // What only a step of the inputs has: a background extraction's
         // method and protected regions, and, among the row's actions,
         // settings of its own in place of the ones every input shares.
-        let mut extras: Vec<AnyElement> = Vec::new();
-        let mut actions: Vec<AnyElement> = Vec::new();
+        let mut protected = None;
+        let mut actions: Vec<gpui::Stateful<gpui::Div>> = Vec::new();
         if let StepAt::Input { channel, .. } = &at {
             if name == flow_operations::BACKGROUND {
-                extras.push(self.background_method_block(id, cx).into_any_element());
-                extras.push(self.protect_block(id, cx).into_any_element());
+                protected = Some(self.protect_block(id, cx));
             }
             let adds = crate::studio_model::is_input_adjustment(stage, step);
             if step.band.is_none() && !heal && !adds {
                 let channel = channel.to_string();
-                actions.push(
-                    Self::act(
-                        "Own settings".to_string(),
-                        "own-settings",
-                        false,
-                        cx,
-                        move |this| {
-                            if let Some(own) =
-                                own_step_for_channel(&mut this.document, id, &channel)
-                            {
-                                this.selected = Row::InputStep {
-                                    channel: channel.clone(),
-                                    step: own,
-                                };
-                            }
-                        },
-                    )
-                    .into_any_element(),
-                );
+                actions.push(Self::act(
+                    "Own settings".to_string(),
+                    "own-settings",
+                    false,
+                    cx,
+                    move |this| {
+                        if let Some(own) = own_step_for_channel(&mut this.document, id, &channel) {
+                            this.selected = Row::InputStep {
+                                channel: channel.clone(),
+                                step: own,
+                            };
+                        }
+                    },
+                ));
             }
         }
         // Removing it, and the row selected afterwards.
@@ -302,26 +294,26 @@ impl Studio {
             }
             this.selected = after.clone();
         });
-        column()
+        Panel::new()
             .child(Self::title(title, words))
-            .children(controls)
-            .children(tool_block)
+            .with(controls)
+            .group()
+            .children(protected)
+            .when_some(tool_block, |pane, block| pane.named("Tool").child(block))
+            .group()
             .children(runs)
             .children(applies_to)
             .children(combined)
+            .named("Mask")
             .children(mask)
-            .children(extras)
+            .named(if matches!(at, StepAt::Holder(_)) {
+                "Layer"
+            } else {
+                "Step"
+            })
             .child(Self::row_block(
-                if matches!(at, StepAt::Holder(_)) {
-                    "Layer"
-                } else {
-                    "Step"
-                },
                 order,
-                actions
-                    .into_iter()
-                    .chain([remove.into_any_element()])
-                    .collect(),
+                actions.into_iter().chain([remove]).collect(),
                 order_help,
             ))
             .into_any_element()
@@ -338,22 +330,22 @@ impl Studio {
     ) -> Option<gpui::Div> {
         use crate::studio_model::{StarRemovalRuns, STAR_REMOVAL_RUNS_HELP};
         let now = self.document.star_removal_runs(step)?;
-        // A row that wraps, as Applies to has: the two labels are wider
-        // than a narrow inspector.
-        let choices = StarRemovalRuns::ALL.into_iter().fold(wrap(), |row, runs| {
-            let id = match runs {
-                StarRemovalRuns::BeforeStretch => "runs-before-stretch",
-                StarRemovalRuns::AfterStretch => "runs-after-stretch",
-            };
-            row.child(Self::act(runs.label(), id, runs == now, cx, move |this| {
-                // A refusal is shown in the status line.
-                let _ = this.set_star_removal_runs(step, runs);
-            }))
-        });
+        // A row that wraps, as Applies to has, in a narrow inspector.
+        let choices = StarRemovalRuns::ALL
+            .into_iter()
+            .fold(Self::choice_flow(), |row, runs| {
+                let id = match runs {
+                    StarRemovalRuns::BeforeStretch => "runs-before-stretch",
+                    StarRemovalRuns::AfterStretch => "runs-after-stretch",
+                };
+                row.child(Self::act(runs.label(), id, runs == now, cx, move |this| {
+                    // A refusal is shown in the status line.
+                    let _ = this.set_star_removal_runs(step, runs);
+                }))
+            });
         Some(
             column()
-                .child(Self::heading("Removes stars"))
-                .child(choices)
+                .child(Self::field("Removes stars", choices))
                 .children(Self::help(STAR_REMOVAL_RUNS_HELP)),
         )
     }
@@ -412,7 +404,7 @@ impl Studio {
             column()
                 .child(Self::field(
                     "Works on",
-                    Self::segmented()
+                    Self::choice_row()
                         .child(Self::act(
                             "Each input",
                             "inputs-each",

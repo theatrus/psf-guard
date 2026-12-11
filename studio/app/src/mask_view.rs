@@ -9,6 +9,7 @@
 //! and edits made with the row selected are edits of the layer: the mask
 //! brush paints the layer's own mask.
 
+use super::widgets::Panel;
 use super::Studio;
 use crate::studio_model::{layer_masks, StrokeMode};
 use crate::studio_model::{Document, LayerMask, Row, Stroke};
@@ -149,20 +150,17 @@ impl Studio {
     /// and the way to the layers that hold its parts.
     pub(super) fn inspect_layer_mask(&self, id: Uuid, cx: &mut Context<Self>) -> AnyElement {
         let Some(mask) = LayerMask::of(&self.document, id) else {
-            return div()
-                .flex()
-                .flex_col()
-                .gap_1()
+            return super::widgets::column()
                 .child(Self::note(
                     "No mask limits this layer any more: it applies everywhere.",
                 ))
-                .child(Self::act(
+                .child(Self::actions().child(Self::act(
                     "Select the layer",
                     "layer-mask-layer",
                     false,
                     cx,
                     move |this| this.selected = Row::Layer(id),
-                ))
+                )))
                 .into_any_element();
         };
         let layer_name = mask.layer_name.clone();
@@ -186,17 +184,13 @@ impl Studio {
             let users = self.document.layers_using_mask(mask).count();
             (mask, inverted, users)
         });
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
+        Panel::new()
             .child(format!("Mask: {}", mask.title()))
             .children(Self::help(
                 "What limits where this layer applies, drawn as the picture uses it: white where the layer applies in full, black where it does not apply. The mask brush paints the layer's own mask.",
             ))
-            .child(Self::heading("View"))
-            .child(
-                Self::segmented()
+            .group()
+            .child(Self::field("View", Self::choice_row()
                     .child(Self::act(
                         "Mask",
                         "layer-mask-view-mask",
@@ -210,12 +204,11 @@ impl Studio {
                         self.mask_shows_picture,
                         cx,
                         |this| this.mask_shows_picture = true,
-                    )),
-            )
+                    ))))
             .children(Self::help(
                 "Picture shows the final picture in place of the mask while you paint, with one pane. The With final view shows both side by side.",
             ))
-            .child(Self::heading(format!("{layer_name}'s own mask")))
+            .named(format!("{layer_name}'s own mask"))
             .child(div().text_xs().child(if own.is_empty() {
                 format!("None. Paint one with the mask brush, or select {layer_name} to give it a shared mask or a range of brightness.")
             } else {
@@ -236,7 +229,7 @@ impl Studio {
                     this.document
                         .set_layer_shared_mask(id, Some((mask, inverted)));
                 };
-                pane.child(Self::heading("How this layer uses the mask"))
+                pane.named("How this layer uses the mask")
                     .child(div().text_xs().child(if inverted {
                         format!("This layer's mask = 1 - ({name}). The layer shows where {name} is black.")
                     } else {
@@ -244,7 +237,7 @@ impl Studio {
                     }))
                     .child(Self::field(
                         "Shows where",
-                        Self::segmented()
+                        Self::choice_row()
                             .child(Self::act(
                                 "Strong",
                                 "layer-mask-strong",
@@ -263,31 +256,31 @@ impl Studio {
                     .children(Self::help(
                         "Strong uses the mask as it is. Weak uses its inverse, 1 - the mask, after the mask's Reach, Grow, Smoothing and touch-ups. The inverse is this layer's setting and is not written in the pixel math, so two layers that use one mask, one Strong and one Weak, always cover the picture between them.",
                     ))
-                    .child(Self::heading(format!("{name} · pixel math")))
+                    .named(format!("{name} · pixel math"))
                     .child(self.mask_math_field(mask, cx))
                     .when(users > 1, |pane| {
                         pane.child(Self::note(format!(
                             "{users} layers use {name}. If you edit the expression, the mask changes for all of them."
                         )))
                     })
-                    .child(Self::act(
+                    .child(Self::actions().child(Self::act(
                         format!("Edit {name}"),
                         "layer-mask-shared",
                         false,
                         cx,
                         move |this| this.selected = Row::Mask(mask),
-                    ))
+                    )))
                     .children(Self::help(
                         "Edit selects the mask itself, where you can also set its Reach, Grow and Smoothing and touch it up by hand.",
                     ))
             })
-            .child(Self::act(
+            .child(Self::actions().child(Self::act(
                 format!("Select {layer_name}"),
                 "layer-mask-layer",
                 false,
                 cx,
                 move |this| this.selected = Row::Layer(id),
-            ))
+            )))
             .children(Self::help(
                 "The layer's inspector has the rest of its mask's controls: a shared mask, a range of brightness, and removing the mask.",
             ))
@@ -315,10 +308,10 @@ impl Studio {
                         clip.parts.words().join(", ")
                     )
                 };
-                pane.child(Self::heading(format!("Clipped to {}", clip.base_name)))
+                pane.named(format!("Clipped to {}", clip.base_name))
                     .child(div().text_xs().child(words))
                     .child(
-                        Self::segmented()
+                        Self::actions()
                             .child(Self::act(
                                 format!("Select {}", clip.base_name),
                                 "layer-mask-base",

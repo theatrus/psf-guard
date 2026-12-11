@@ -41,6 +41,9 @@ const PICTURE_SAMPLINGS_KEPT: usize = 4;
 
 pub(super) const BACKGROUND: u32 = 0x16181c;
 pub(super) const PANE: u32 = 0x1e2126;
+/// The ground of a group of related controls in the inspector: darker
+/// than the pane, so the controls on it stand out.
+pub(super) const GROUP: u32 = 0x181a1f;
 pub(super) const CONTROL: u32 = 0x2a2e34;
 pub(super) const SELECTED: u32 = 0x3b6ea8;
 pub(super) const TEXT: u32 = 0xd8dee6;
@@ -1623,10 +1626,6 @@ impl Studio {
     /// A thin line across the inspector that sets a block apart from the
     /// controls above it: the controls that add to a row, and the row's
     /// own block of order and actions.
-    pub(super) fn divider() -> gpui::Div {
-        div().mt_2().h(px(1.0)).w_full().bg(rgb(CONTROL))
-    }
-
     pub(super) fn heading(text: impl Into<SharedString>) -> gpui::Div {
         div()
             .pt_2()

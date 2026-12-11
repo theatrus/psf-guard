@@ -14,30 +14,33 @@ impl Studio {
         };
         let balance = settings["balance"].clone();
         let on = balance.is_object();
-        let switch = Self::act(
-            if on { "Balance on" } else { "Balance off" },
-            "balance-on",
-            on,
-            cx,
-            move |this| {
-                let Some((
-                    _,
-                    StepRecord {
-                        kind: StepKind::Operation { settings, .. },
-                        ..
-                    },
-                )) = this.document.step(id)
-                else {
-                    return;
-                };
-                let mut settings = settings.clone();
-                settings["balance"] = if on {
-                    serde_json::Value::Null
-                } else {
-                    crate::studio_model::starting_balance()
-                };
-                this.document.set_step_settings(id, settings);
-            },
+        let switch = Self::field(
+            "Balance",
+            Self::act(
+                if on { "On" } else { "Off" },
+                "balance-on",
+                on,
+                cx,
+                move |this| {
+                    let Some((
+                        _,
+                        StepRecord {
+                            kind: StepKind::Operation { settings, .. },
+                            ..
+                        },
+                    )) = this.document.step(id)
+                    else {
+                        return;
+                    };
+                    let mut settings = settings.clone();
+                    settings["balance"] = if on {
+                        serde_json::Value::Null
+                    } else {
+                        crate::studio_model::starting_balance()
+                    };
+                    this.document.set_step_settings(id, settings);
+                },
+            ),
         );
         let sliders = super::super::panes::BALANCE_CONTROLS
             .iter()
@@ -65,7 +68,6 @@ impl Studio {
             })
             .collect::<Vec<_>>();
         column()
-            .child(Self::heading("Balance"))
             .child(switch)
             .children(sliders)
             .children(Self::help(
@@ -80,7 +82,7 @@ impl Studio {
         stage: StageKind,
         step: &StepRecord,
         cx: &mut Context<Self>,
-    ) -> gpui::Div {
+    ) -> Panel {
         let id = step.id;
         let enabled = step.enabled;
         let name = step.kind.name().to_string();
@@ -89,6 +91,8 @@ impl Studio {
         // opacity and no mask of its own.
         let own_heal = matches!(step.kind, StepKind::Heal { .. })
             && matches!(self.selected, Row::LayerStep { .. });
+        // An adjustment layer's mask is its layer's, in a group of its own.
+        let of_layer = self.selected_step_layer().is_some();
         let slider = match &step.kind {
             StepKind::Operation {
                 operation,
@@ -183,8 +187,9 @@ impl Studio {
             StepKind::Heal { .. } => None,
         };
         let heal = self.heal_step_options(step, cx);
-        column()
-            .child(Self::act(
+        Panel::new()
+            .group()
+            .child(Self::field("Step", Self::act(
                 if enabled { "On" } else { "Off" },
                 "step-on",
                 enabled,
@@ -192,12 +197,15 @@ impl Studio {
                 move |this| {
                     this.document.set_step_enabled(id, !enabled);
                 },
-            ))
+            )))
             .children(slider)
             .when(name == flow_operations::STAR_STRETCH, |pane| {
                 pane.children(self.star_hdr_sliders(cx))
             })
             .children(heal)
+            .when(name == flow_operations::BACKGROUND, |pane| {
+                pane.child(self.background_method_block(id, cx))
+            })
             .when(name == flow_operations::NARROWBAND, |pane| {
                 pane.child(self.balance_block(step, cx))
             })
@@ -225,10 +233,7 @@ impl Studio {
                             self.calibration_needs_settings(&self.band_info.calibration),
                             |pane| {
                                 pane.child(
-                                    div().flex().child(Self::open_settings_button(
-                                        "calibration-settings",
-                                        cx,
-                                    )),
+                                    Self::actions().child(Self::open_settings_button("calibration-settings", cx)),
                                 )
                             },
                         )
@@ -244,7 +249,7 @@ impl Studio {
                 },
             )
             .when_some(mask_words(&self.document, &step.mask), |pane, words| {
-                pane.child(Self::heading("Mask"))
+                pane.named("Mask")
                     .child(div().text_xs().child(words))
             })
             // An input's tool or deconvolution takes a painted mask, which
@@ -253,7 +258,7 @@ impl Studio {
             .when(
                 stage == StageKind::Linear && self.input_step_masks(id),
                 |pane| {
-                    pane.when(step.mask.is_none(), |pane| pane.child(Self::heading("Mask")))
+                    pane.when(step.mask.is_none(), |pane| pane.named("Mask"))
                         .children(Self::help(
                             "Paint with the mask brush where this step should leave the input as it was, such as a small nebula that sharpening would shrink. The mask applies when the picture is prepared: after you finish with the mask brush, the tools run automatically, or when you click Run tools if automatic runs are off. The tool's result is kept, so a mask change does not run it again.",
                         ))
@@ -262,16 +267,19 @@ impl Studio {
             // A step on layers or on the picture can be limited by
             // brightness; an input's steps are baked into the input.
             .when(
-                stage != StageKind::Linear && stage != StageKind::Stretch && !own_heal,
+                stage != StageKind::Linear
+                    && stage != StageKind::Stretch
+                    && !own_heal
+                    && !of_layer,
                 |pane| {
                     pane.when(step.mask.is_none(), |pane| {
-                        pane.child(Self::heading("Mask"))
+                        pane.named("Mask")
                     })
                     .child(self.range_block(&step.mask, cx))
                 },
             )
             .when(masked, |pane| {
-                pane.child(Self::act(
+                pane.child(Self::actions().child(Self::act(
                     "Remove mask",
                     "step-unmask",
                     false,
@@ -279,7 +287,7 @@ impl Studio {
                     move |this| {
                         this.document.clear_step_mask(id);
                     },
-                ))
+                )))
             })
     }
 
@@ -462,13 +470,16 @@ impl Studio {
                 }
                 ControlKind::Switch => {
                     let on = current.as_bool() == Some(true);
-                    block.child(div().flex().child(Self::act(
-                        format!("{}: {}", control.label, if on { "on" } else { "off" }),
-                        SharedString::from(format!("{key}-{}", control.id)),
-                        on,
-                        cx,
-                        setter(serde_json::Value::Bool(!on)),
-                    )))
+                    block.child(Self::field(
+                        control.label.clone(),
+                        Self::act(
+                            if on { "On" } else { "Off" },
+                            SharedString::from(format!("{key}-{}", control.id)),
+                            on,
+                            cx,
+                            setter(serde_json::Value::Bool(!on)),
+                        ),
+                    ))
                 }
                 ControlKind::Slider { .. } => block,
             };
@@ -511,7 +522,7 @@ impl Studio {
             column()
                 .child(Self::field(
                     "Link with",
-                    div().flex().flex_wrap().gap_1().children(buttons),
+                    Self::choice_flow().children(buttons),
                 ))
                 .children(Self::help(
                     "A stretch is worked out from its own input: it puts that input's sky at the Background level, so every input ends with the same sky. Linked stretches are worked out from the linked inputs together, as if they were one image, and share one kind of stretch and its settings. An input that is brighter everywhere, such as hydrogen in a frame it fills, then stays brighter than the others. Red, green and blue that color calibration matched are already stretched together.",
@@ -741,7 +752,7 @@ impl Studio {
                 ));
             if own_start {
                 let settings = settings.clone();
-                block = block.child(Self::act(
+                block = block.child(Self::actions().child(Self::act(
                     "Use the picture's Knee",
                     "ghs-headroom-start-clear",
                     false,
@@ -753,7 +764,7 @@ impl Studio {
                         }
                         this.document.set_step_settings(id, settings);
                     },
-                ));
+                )));
             }
         }
         // In an HDR picture every other stretch continues into the headroom
@@ -766,7 +777,7 @@ impl Studio {
                     "Above the knee, this stretch continues into the picture's headroom, up to the band's brightest sample. A lower knee gives the bright core more of the headroom and more contrast there. The knee is the picture's, so it moves every stretch.",
                 ));
         }
-        block.child(Self::act(
+        block.child(Self::actions().child(Self::act(
             "Add stretch",
             "stretch-add",
             false,
@@ -802,7 +813,7 @@ impl Studio {
                     };
                 }
             },
-        ))
+        )))
         .children(Self::help(if output {
             "Output stretches apply in order to the combined picture. Each is resolved from what the one before it left."
         } else {
@@ -994,7 +1005,7 @@ impl Studio {
         let works_on = MultiscaleOf::of(settings);
         let mut block = column();
         if !to_sdr {
-            let mut choices = Self::segmented();
+            let mut choices = Self::choice_row();
             for (index, (choice, label)) in MULTISCALE_MODES.into_iter().enumerate() {
                 let operation = operation.to_string();
                 let settings = settings.clone();
@@ -1067,7 +1078,7 @@ impl Studio {
         let filled =
             crate::studio_model::filled_settings(flow_operations::OUTPUT_STRETCH, settings);
         let current = filled["color_strategy"].as_str().unwrap_or_default();
-        let mut choices = Self::segmented();
+        let mut choices = Self::choice_row();
         for (index, (strategy, label)) in crate::studio_model::COLOR_STRATEGIES
             .into_iter()
             .enumerate()

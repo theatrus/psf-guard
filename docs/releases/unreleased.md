@@ -349,9 +349,11 @@
   noise. Click **Signal to noise** in the top bar (Shift-N) to color the
   picture by it. See
   [Show the signal to noise](../../studio/README.md#show-the-signal-to-noise).
-- In PSF Studio, the **Final picture** panel is easier to read: its
-  controls line up, and a bright edge marks the buttons that do something,
-  such as **Export…**.
+- In PSF Studio, the panel on the right is easier to read. Its controls
+  line up, related controls are grouped together, and a bright edge marks
+  the buttons that do something, such as **Export…**.
+- In PSF Studio, you can change the opacity, blend and mask of the stars
+  that a **Star removal** layer adds back.
 - The loupe in PSF Studio warns you when a pixel's color is out of the
   picture's **Color space** or out of your screen's gamut. Click **Loupe
   numbers** (Shift-L) to also show brightness, hue, saturation, CIE

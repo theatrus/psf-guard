@@ -58,18 +58,20 @@ impl Studio {
             ),
         };
         let stack = self.document.input_stack_label(channel);
-        column()
+        Panel::new()
             .child(Self::title(format!("{label} input"), applied))
             .children(Self::help(format!(
                 "Its steps are listed under it, the last to run on top. {stack}, the bottom row, shows it before any step."
             )))
+            .group()
             .children(channel.is_stack().then(|| self.input_name_block(channel, cx)))
             .child(self.routes_block(channel, cx))
             .children(self.stars_stretch_block(channel, cx))
             .children(self.continuum_block(channel, cx))
+            .child(self.zoom_notes(channel))
+            .named("Tools")
             .children(self.deconvolution_block(channel, cx))
             .child(self.tools_block(channel, cx))
-            .child(self.zoom_notes(channel))
             .into_any_element()
     }
 
@@ -84,7 +86,7 @@ impl Studio {
             .as_ref()
             .filter(|(input, _)| input == channel)
             .map(|(_, typed)| typed.clone());
-        let block = column().child(Self::heading("Name"));
+        let block = column();
         let Some(typed) = typing else {
             let input = channel.to_string();
             let field = div()
@@ -112,12 +114,12 @@ impl Studio {
                 }));
             let input = channel.to_string();
             return block
-                .child(field)
+                .child(Self::field("Name", field))
                 .child(Self::note(format!(
                     "Click the name to change it. Tools and the MCP server still refer to this input as {channel}."
                 )))
                 .when(named, |block| {
-                    block.child(Self::act(
+                    block.child(Self::actions().child(Self::act(
                         "Use the default name",
                         "input-name-default",
                         false,
@@ -125,7 +127,7 @@ impl Studio {
                         move |this| {
                             this.rename_input(&input, "");
                         },
-                    ))
+                    )))
                 });
         };
         let focus = self
@@ -257,7 +259,7 @@ impl Studio {
         let (width, height) = self.canvas.read(|shared| shared.canvas.document_size);
         let mut facts = vec![format!("Input: {}", self.document.input_label(of))];
         if width > 0 && height > 0 {
-            facts.push(format!("{width} × {height} pixels"));
+            facts.push(format!("Size: {width} × {height} pixels"));
         }
         let recorded = self.stack_facts_of(of);
         // The facts are read within a moment of the row being selected.
@@ -266,16 +268,21 @@ impl Studio {
         if let Some(recorded) = recorded {
             facts.extend(stack_fact_lines(recorded));
         }
-        column()
+        Panel::new()
             .child(Self::title(title, what))
-            .child(Self::heading("File"))
-            .children(facts.into_iter().map(|line| div().text_xs().child(line)))
+            .named("File")
+            .children(facts.iter().map(|line| {
+                let (label, value) = line.split_once(": ").unwrap_or(("", line));
+                Self::reading(label.to_string(), value.to_string())
+            }))
             .when(unlisted, |pane| {
                 pane.child(Self::note(
                     "This picture's folder does not list the stack's file: a picture opened from a server reads the server's stacks.",
                 ))
             })
+            .group()
             .children(self.short_exposures_block(channel, cx))
+            .group()
             .children(channel.is_stack().then(|| self.empty_edges_block(channel, cx)))
             .into_any_element()
     }
@@ -323,7 +330,7 @@ impl Studio {
         };
         Some(
             column()
-                .child(Self::heading("Saturated parts"))
+                .child(Self::group_name("Saturated parts"))
                 .child(Self::field(
                     "Fill from",
                     self.menu("short-exposures", "Choose", picks, cx),
@@ -352,7 +359,7 @@ impl Studio {
                 "Not looked for yet. PSF Studio looks when the tools next run.".to_string()
             }
         };
-        let mut block = column().child(Self::heading("Empty edges"));
+        let mut block = column();
         if let Some(step) = crate::studio_model::source_step(&self.document, channel)
             && let StepKind::Operation { settings, .. } = &step.kind
         {
@@ -395,18 +402,17 @@ impl Studio {
         let channel = channel.to_string();
         Some(
             column()
-                .child(Self::heading("Deconvolution"))
-                .child(match own {
-                    None => Self::act("Add deconvolution", "add-deconvolution", false, cx, move |this| {
+                .child(Self::field("Deconvolution", match own {
+                    None => Self::actions().child(Self::act("Add deconvolution", "add-deconvolution", false, cx, move |this| {
                         this.add_deconvolution(&channel)
-                    }),
-                    Some(step) => Self::act("Show Deconvolution settings", "show-deconvolution", false, cx, move |this| {
+                    })),
+                    Some(step) => Self::actions().child(Self::act("Show Deconvolution settings", "show-deconvolution", false, cx, move |this| {
                         this.selected = Row::InputStep {
                             channel: channel.clone(),
                             step,
                         };
-                    }),
-                })
+                    })),
+                }))
                 .children(Self::help(
                     "Sharpens this input before its tools and its stretch, with Seiza's damped Richardson–Lucy deconvolution. It runs when the tools run; the toolbar lists the input until then.",
                 )),
@@ -477,7 +483,7 @@ impl Studio {
         let as_input = !by_star_stretch && own.is_none();
         let (follows, owns) = (channel.to_string(), channel.to_string());
         let source = input.clone();
-        let choices = Self::segmented()
+        let choices = Self::choice_row()
             .child(Self::act(
                 "Star stretch",
                 "stars-star-stretch",
@@ -670,7 +676,7 @@ impl Studio {
             column()
                 .child(Self::field(
                     "Stretch",
-                    Self::segmented()
+                    Self::choice_row()
                         .child(Self::act(
                             "Star stretch",
                             "group-star-stretch",
@@ -763,7 +769,7 @@ impl Studio {
                     block
                         .child(Self::field(
                             "Continuum",
-                            Self::segmented()
+                            Self::choice_row()
                                 .child(Self::act("Keep", "continuum-keep", !on, cx, |this| {
                                     this.set_continuum(false)
                                 }))
@@ -840,7 +846,7 @@ impl Studio {
             .children((!note.is_empty()).then(|| div().text_xs().child(note)))
             .children(measured.map(|words| div().text_xs().child(words)))
             .children(set.is_some().then(|| {
-                Self::segmented().child(Self::act(
+                Self::actions().child(Self::act(
                     if mapped || declared.is_some() {
                         "Use the file's"
                     } else {

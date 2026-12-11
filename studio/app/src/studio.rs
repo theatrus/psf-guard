@@ -83,7 +83,7 @@ impl Default for Options {
     }
 }
 
-const PANEL_WIDTH: f32 = 320.0;
+const PANEL_WIDTH: f32 = 348.0;
 const STEPS_WIDTH: f32 = 300.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
