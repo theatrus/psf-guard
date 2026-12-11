@@ -506,8 +506,6 @@ where
             .iter()
             .cloned()
             .collect::<BTreeMap<String, String>>(),
-        // The share of each stack that is empty edge, from 0 to 1, by
-        // input, for the stacks that have any ([`read_empty_edges`]).
         // How each stack's saturated parts were filled, by input
         // ([`read_short_exposures`]).
         "short_exposures": registered
@@ -515,6 +513,8 @@ where
             .iter()
             .cloned()
             .collect::<BTreeMap<String, String>>(),
+        // The share of each stack that is empty edge, from 0 to 1, by
+        // input, for the stacks that have any ([`read_empty_edges`]).
         "empty_edges": registered
             .empty_edges
             .iter()

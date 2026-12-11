@@ -329,9 +329,9 @@ fn without(not_drawn: &[String]) -> String {
 }
 
 /// Writes a rendered picture to the export's file, in the format its
-/// extension names, as `how` says, and its preview when the export has one. The shared crate writes the file and
-/// its color profile (`psf_studio_scene::export::write_file`), as PSF
-/// Guard's server does.
+/// extension names, as `how` says, and its preview when the export has one.
+/// The shared crate writes the file and its color profile
+/// (`psf_studio_scene::export::write_file`), as PSF Guard's server does.
 fn write(rendered: &Rendered, how: &WriteFile, run: &ExportRun) -> Result<(), String> {
     let (image, peak) = (&rendered.image, rendered.peak);
     if let Some(preview) = &run.preview {
