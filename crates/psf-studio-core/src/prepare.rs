@@ -382,22 +382,24 @@ where
         }),
     )?;
     let key = {
-        let neutral_sky = matches!(
-            calibration,
+        let sky = match &calibration {
+            // Levelled again after the matrix: a store prepared before
+            // that has a tinted sky.
             Calibration::Done {
                 neutral_sky: true,
+                into: Some(_),
                 ..
-            }
-        );
+            } => "neutral-sky-after-matrix",
+            Calibration::Done {
+                neutral_sky: true, ..
+            } => "neutral-sky",
+            _ => "own-sky",
+        };
         format!(
             "{key}{}|calibration:{}|{}|stretches:{}",
             calibration_asked(document)?,
             short_digest(&serde_json::to_string(&calibration)?),
-            if neutral_sky {
-                "neutral-sky"
-            } else {
-                "own-sky"
-            },
+            sky,
             baked_stretches(&input_stretches)?
         )
     };
@@ -753,13 +755,25 @@ where
     // Into the picture's primaries once the sky is level, so the sky's
     // color does not pass through the matrix.
     if let Calibration::Done {
-        into: Some(into), ..
-    } = calibration
-        && let Err(why) = prepared.carry_rgb_into(into.matrix, into.space)
+        into: Some(into),
+        neutral_sky,
+        ..
+    } = &calibration
     {
-        report(&format!(
-            "  Red, green and blue kept in the camera's colors: {why}"
-        ));
+        match prepared.carry_rgb_into(into.matrix, into.space) {
+            // The matrix keeps the sky's mean neutral but not its median,
+            // which the sky is levelled by: a sky with faint stars and
+            // nebula in it is skewed, and each channel mixes the others'
+            // skew and noise differently. Levelled again, the sky is gray.
+            Ok(()) if *neutral_sky => prepared.level_sky(
+                StackColorRole::Green,
+                &[StackColorRole::Red, StackColorRole::Blue],
+            ),
+            Ok(()) => {}
+            Err(why) => report(&format!(
+                "  Red, green and blue kept in the camera's colors: {why}"
+            )),
+        }
     }
     let calibrated = matches!(calibration, Calibration::Done { .. });
     // The stars of red, green and blue under a Star stretch stay linear:

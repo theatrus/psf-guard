@@ -3331,6 +3331,56 @@ impl RegisteredChannels {
 mod tests {
     use super::*;
 
+    /// A sky levelled before a camera matrix is not level after it: the
+    /// matrix keeps each channel's mean but mixes the others' noise and
+    /// faint stars into it, and the level is the median. Levelled again,
+    /// the three medians agree.
+    #[test]
+    fn a_sky_levelled_again_after_the_matrix_is_gray() {
+        use seiza_compose::space::WorkingSpace;
+        use StackColorRole::{Blue, Green, Red};
+        let (width, height) = (200, 200);
+        let mut channels = RegisteredChannels::flat_for_tests(
+            width,
+            height,
+            &[(Red, 0.0), (Green, 0.0), (Blue, 0.0)],
+        );
+        // A neutral sky with noise, and faint stars in every channel.
+        let mut state = 7_u64;
+        let mut uniform = move || {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 40) as f32 / (1_u64 << 24) as f32
+        };
+        for pixel in 0..width * height {
+            let star = if pixel % 7 == 0 { 0.004 } else { 0.0 };
+            for plane in 0..3 {
+                let noise = (0..4).map(|_| uniform()).sum::<f32>() - 2.0;
+                channels.planes[plane][pixel] = 0.002 + 0.003 * noise + star;
+            }
+        }
+        channels.level_sky(Green, &[Red, Blue]);
+        let median = |channels: &RegisteredChannels, name: &str| {
+            let mut data = channels.plane(name).unwrap().data;
+            data.sort_by(f32::total_cmp);
+            data[data.len() / 2]
+        };
+        // A matrix like a fit to astronomical RGB filters: rows sum to 1.
+        let matrix = [[0.72, 0.32, -0.04], [0.05, 1.0, -0.05], [0.0, -0.1, 1.1]];
+        channels
+            .carry_rgb_into(matrix, WorkingSpace::Rec2020)
+            .unwrap();
+        let apart = |channels: &RegisteredChannels| {
+            let levels = ["red", "green", "blue"].map(|name| median(channels, name));
+            levels.iter().copied().fold(f32::MIN, f32::max)
+                - levels.iter().copied().fold(f32::MAX, f32::min)
+        };
+        assert!(apart(&channels) > 1e-5, "{}", apart(&channels));
+        channels.level_sky(Green, &[Red, Blue]);
+        assert!(apart(&channels) < 1e-6, "{}", apart(&channels));
+    }
+
     #[test]
     fn red_green_and_blue_are_carried_into_a_space_in_every_state() {
         use seiza_compose::space::WorkingSpace;
