@@ -461,7 +461,7 @@ impl Studio {
                 .child(label[start..end].to_string())
                 .tooltip(super::top_bar::tip(
                     "Type a value",
-                    "Click to type a value, then press Return. Hold Shift while dragging the slider to move it finely.",
+                    "Shift-drag the slider for fine steps",
                 ))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     let focus = this
@@ -612,11 +612,13 @@ impl Studio {
                     .border_color(rgb(SELECTED))
                     .cursor_text()
                     .child(format!("{text}▏"))
-                    .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
-                        this.type_in_slider(id, Some(range), &event.keystroke, window, cx);
-                        cx.stop_propagation();
-                        cx.notify();
-                    }))
+                    .on_key_down(cx.listener(
+                        move |this, event: &gpui::KeyDownEvent, window, cx| {
+                            this.type_in_slider(id, Some(range), &event.keystroke, window, cx);
+                            cx.stop_propagation();
+                            cx.notify();
+                        },
+                    ))
             }
             None => div()
                 .id(("slider-value", key))
@@ -627,7 +629,7 @@ impl Studio {
                 .child(shown(value, signed))
                 .tooltip(super::top_bar::tip(
                     "Type a value",
-                    "Click to type a value, with as many digits as you want, then press Return. Hold Shift while dragging the slider to move it finely.",
+                    "Shift-drag the slider for fine steps",
                 ))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     let focus = this

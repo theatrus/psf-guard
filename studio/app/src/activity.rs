@@ -417,7 +417,7 @@ impl Studio {
                 CONTROL,
                 None,
                 "Up to date",
-                "The canvas shows the picture as the document has it.".to_string(),
+                "The canvas matches the document".to_string(),
             )
         } else {
             Self::bar_mark(
@@ -483,7 +483,7 @@ impl Studio {
                 .when_some(ground, |mark, ground| mark.bg(rgb(ground)))
                 .hover(|mark| mark.bg(rgb(CONTROL)))
                 .child(icon(drawing, color).size(px(16.0)))
-                .tooltip(tip(name, format!("{line}. Click for Save as a variant.")))
+                .tooltip(tip(name, line))
                 .on_click(cx.listener(|this, event: &gpui::ClickEvent, _, cx| {
                     this.save_menu = Some(event.position());
                     cx.stop_propagation();
@@ -528,7 +528,7 @@ impl Studio {
                     .child("Save as a variant")
                     .tooltip(tip(
                         "Save as a variant",
-                        "Saves this picture as a new document in PSF Guard, on the same target, named as a variant of this one. The original document stays on the server as last saved. PSF Studio continues with the variant, and saves unsaved edits to the variant only.",
+                        "Save a separate copy on the server",
                     ))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.save_menu = None;

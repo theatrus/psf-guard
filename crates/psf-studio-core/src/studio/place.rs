@@ -545,14 +545,14 @@ impl StretchShown {
         }
     }
 
-    /// What the marker means, as a sentence or two.
+    /// What the marker means, in a few words.
     pub fn explained(self) -> String {
         match self {
-            StretchShown::Document => "This pane is drawn with the document's Stretch steps, as an export has it.".to_string(),
-            StretchShown::View => "Nothing in the document stretches what this pane shows, so it is drawn with the View stretch. The View stretch is for looking only: it is not saved or exported. Click to change it.".to_string(),
-            StretchShown::Both { view, of } => format!(
-                "{view} of the {of} inputs this pane shows have no Stretch step here and are drawn with the View stretch, which is not saved or exported. The others are drawn with the document's Stretch steps. Click to change the View stretch."
-            ),
+            StretchShown::Document => "As exported".to_string(),
+            StretchShown::View => "For viewing only, click to change".to_string(),
+            StretchShown::Both { view, of } => {
+                format!("{view} of {of} inputs use the view stretch")
+            }
         }
     }
 }

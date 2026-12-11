@@ -96,8 +96,18 @@ pub(super) fn solve_first_file(
         .layout
         .as_ref()
         .is_some_and(|layout| psf_studio_core::calibration::is_mosaic_source(&layout.source));
-    if read_solve::<KeptSolve>(folder, &first.identity).is_some_and(|kept| kept.of_stack || !mosaic)
+    if let Some(mut kept) = read_solve::<KeptSolve>(folder, &first.identity)
+        && (kept.of_stack || !mosaic)
     {
+        // A solve made before Studio read the stack's camera gets it now,
+        // so an automatic sensor is found without another solve.
+        if kept.of_stack
+            && kept.camera.is_none()
+            && let Some(camera) = psf_studio_core::image_io::camera_of(file)
+        {
+            kept.camera = Some(camera);
+            write_solve(folder, &first.identity, &kept).map_err(|error| format!("{error:#}"))?;
+        }
         return Ok(None);
     }
     let catalogs = super::settings::solve_folder();

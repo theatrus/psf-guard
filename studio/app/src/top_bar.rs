@@ -85,7 +85,9 @@ pub(super) const COMMAND: &str = if cfg!(target_os = "macos") {
     "Ctrl+"
 };
 
-/// A tooltip with a control's name and what it does.
+/// A tooltip with a control's name and what it does, in a few words: one
+/// phrase with no full stop, and the shortcut in parentheses. Longer
+/// explanations belong in the guide, `studio/README.md`.
 pub(super) fn tip(
     name: impl Into<SharedString>,
     what: impl Into<SharedString>,
@@ -191,26 +193,11 @@ fn separator() -> gpui::Div {
 /// The name of a pane layout and what its panes show, for its tooltip.
 pub(super) fn layout_words(split: Split) -> (&'static str, &'static str) {
     match split {
-        Split::WithPicture => (
-            split.name(),
-            "Two panes. Left: the picture after the selected row. Right: the final picture. Press D.",
-        ),
-        Split::BeforeAndAfter => (
-            split.name(),
-            "Three panes. Left: the picture before the selected row. Middle: the picture after it. Right: the final picture. Press Y; press it again to go back.",
-        ),
-        Split::Wipe => (
-            split.name(),
-            "One pane with a divider to drag. Left: the picture before the selected row. Right: the picture after it. Press \\; press it again to go back.",
-        ),
-        Split::One => (
-            split.name(),
-            "One pane: the picture after the selected row. Press E.",
-        ),
-        Split::Final => (
-            split.name(),
-            "One pane: the final picture. It does not change with the selected row. Press P.",
-        ),
+        Split::WithPicture => (split.name(), "Two panes (D)"),
+        Split::BeforeAndAfter => (split.name(), "Three panes (Y)"),
+        Split::Wipe => (split.name(), "Drag the divider (\\)"),
+        Split::One => (split.name(), "One pane (E)"),
+        Split::Final => (split.name(), "One pane (P)"),
     }
 }
 
@@ -262,28 +249,16 @@ impl Tool {
         }
     }
 
-    /// What the tool does, in a sentence or two.
+    /// What the tool does, in a few words.
     pub(super) fn what(self) -> &'static str {
         match self {
-            Tool::Pan => "Drag to move the view. Every pane moves together.",
-            Tool::Brush => {
-                "Drag to paint the selected row's mask, which limits where the row applies. Size, Feather and Opacity are in the bar above the canvas; Blur is in the inspector."
-            }
-            Tool::Heal => {
-                "Drag over a blemish to replace it with a copy of the picture nearby. Each stroke becomes a Heal step. Source and Copy are in the bar above the canvas."
-            }
-            Tool::Crop => {
-                "Shows the whole picture with a frame over it. Drag a handle to resize the frame, inside it to move it, and outside it to rotate the picture. Studio crops the picture when you commit: press Return or click Commit crop. Escape cancels."
-            }
-            Tool::Gradient => {
-                "Drag to add a gradient to the selected row's mask, which limits where the row applies. For a linear gradient, press where the row starts to apply and drag to where it applies in full. For a radial gradient, press at the centre and drag out to set its width and height. Shape and Gradient are in the bar above the canvas."
-            }
-            Tool::Highlight => {
-                "Press at the centre of the part to point at and drag out to set its width and height. An assistant connected to Studio reads your highlights. A highlight changes nothing in the picture and is not saved. Press G."
-            }
-            Tool::Protect => {
-                "Press at a region's centre and drag out to set its width and height. The selected Background extraction step leaves the region out when it measures the sky."
-            }
+            Tool::Pan => "Drag to move the view",
+            Tool::Brush => "Paint the selected row's mask",
+            Tool::Heal => "Paint over blemishes",
+            Tool::Crop => "Crop and rotate the picture",
+            Tool::Gradient => "Drag a gradient onto the selected row's mask",
+            Tool::Highlight => "Point an assistant at an area (G)",
+            Tool::Protect => "Drag out regions the sky measurement skips",
         }
     }
 }
@@ -301,15 +276,15 @@ impl Studio {
     /// Why `tool` cannot be taken in hand now, if it cannot.
     pub(super) fn tool_unavailable(&self, tool: Tool) -> Option<&'static str> {
         match tool {
-            Tool::Brush if !self.can_mask() => Some(
-                "Not available for the selected row, which has no mask to paint. Select a layer, a layer's adjustment, a Finish step or a shared mask.",
-            ),
-            Tool::Gradient if self.gradient_target().is_none() => Some(
-                "Not available for the selected row, which cannot have a gradient. Select a layer, a layer's adjustment or a Finish step.",
-            ),
-            Tool::Protect if self.selected_background_step().is_none() => Some(
-                "Not available until a Background extraction step is selected: the regions you draw are the ones that step leaves out when it measures the sky.",
-            ),
+            Tool::Brush if !self.can_mask() => {
+                Some("Select a layer, adjustment, Finish step or mask first")
+            }
+            Tool::Gradient if self.gradient_target().is_none() => {
+                Some("Select a layer, adjustment or Finish step first")
+            }
+            Tool::Protect if self.selected_background_step().is_none() => {
+                Some("Select a Background extraction step first")
+            }
             _ => None,
         }
     }
@@ -380,7 +355,7 @@ impl Studio {
             icons::HELP,
             Look::Toggle(Self::help_shown()),
             "Help",
-            "Shows a sentence under each control that says what it does. Press ? or F1.",
+            "Explain each control (? or F1)",
             cx,
             |_| Self::toggle_help(),
         )
@@ -394,7 +369,7 @@ impl Studio {
             icons::SETTINGS,
             Look::Toggle(shown),
             "Settings",
-            format!("Shows the catalogs and models Studio reads for color calibration, plate solving, the Seiza noise model and the Seiza sharpen model: where each is, and how to install one that is missing. A second click shows the picture again. {COMMAND}comma."),
+            format!("Catalogs, models and preferences ({COMMAND}comma)"),
             cx,
             move |this| this.show_settings(!shown),
         )
@@ -471,7 +446,7 @@ impl Studio {
                     .child(line)
                     .tooltip(tip(
                         "A newer version is on the server",
-                        "This picture was saved on the server after this computer opened it. Open the newer version to continue from it; PSF Studio discards the edits made here since. If you keep editing, the next save here is refused and Studio offers Save as a copy.",
+                        "Opening it discards the edits made here",
                     ))
                     .into_any_element(),
             );
@@ -494,15 +469,15 @@ impl Studio {
                 icons::OPEN,
                 Look::Toggle(self.start_shown() && !self.settings_shown()),
                 "Open",
-                format!("Shows the start page: the pictures Studio keeps, a new picture from stack files, and a target from a PSF Guard server. A second click shows the picture again. {COMMAND}O."),
+                format!("Pictures, files and server targets ({COMMAND}O)"),
             )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    // From Settings, Open goes to the start page.
-                    let shown = this.start_shown() && !this.settings_shown();
-                    this.show_start(!shown);
-                    cx.notify();
-                }))
-                .into_any_element(),
+            .on_click(cx.listener(|this, _, _, cx| {
+                // From Settings, Open goes to the start page.
+                let shown = this.start_shown() && !this.settings_shown();
+                this.show_start(!shown);
+                cx.notify();
+            }))
+            .into_any_element(),
         );
         bar.push(
             icon_button(
@@ -510,13 +485,13 @@ impl Studio {
                 icons::SERVER,
                 Look::Toggle(self.servers.open),
                 "PSF Guard",
-                format!("Shows the PSF Guard servers Studio is connected to, with their targets and the pictures saved on them. Shift-{COMMAND}O."),
+                format!("Server targets and pictures (Shift-{COMMAND}O)"),
             )
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.toggle_server_panel(window, cx);
-                    cx.notify();
-                }))
-                .into_any_element(),
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.toggle_server_panel(window, cx);
+                cx.notify();
+            }))
+            .into_any_element(),
         );
         // Undo, the view and the picture's own switches are for a picture:
         // with none open, the start page is all there is.
@@ -536,7 +511,7 @@ impl Studio {
                 "undo",
                 icons::UNDO,
                 "Undo",
-                format!("Reverses the last edit ({undo_keys}). The History list in the tree shows every edit."),
+                format!("Reverse the last edit ({undo_keys})"),
                 false,
                 Self::undo as fn(&mut Self),
             ),
@@ -544,7 +519,7 @@ impl Studio {
                 "redo",
                 icons::REDO,
                 "Redo",
-                format!("Applies again the last edit you undid ({redo_keys})."),
+                format!("Restore the undone edit ({redo_keys})"),
                 true,
                 Self::redo as fn(&mut Self),
             ),
@@ -595,7 +570,7 @@ impl Studio {
                     icons::ZOOM_FIT,
                     Look::Mode(fit),
                     "Fit",
-                    format!("Shows the whole picture in its pane. {COMMAND}0. Press Z to switch between this and the zoom you chose last."),
+                    format!("Show the whole picture ({COMMAND}0)"),
                     cx,
                     |this| this.zoom_fit(),
                 ))
@@ -604,7 +579,7 @@ impl Studio {
                     icons::ZOOM_FILL,
                     Look::Mode(fill),
                     "Fill",
-                    format!("Fills the pane with the picture: its longer side runs past the pane's edges. Shift-{COMMAND}0. Press Z to switch between this and the zoom you chose last."),
+                    format!("Fill the pane (Shift-{COMMAND}0)"),
                     cx,
                     |this| this.zoom_fill(),
                 ))
@@ -613,7 +588,7 @@ impl Studio {
                     icons::ZOOM_ACTUAL,
                     Look::Mode(hundred),
                     "100%",
-                    format!("Draws one pixel of the picture on one pixel of the screen. {COMMAND}1. {COMMAND}= zooms in and {COMMAND}minus zooms out."),
+                    format!("One picture pixel per screen pixel ({COMMAND}1)"),
                     cx,
                     |this| this.zoom_to(1.0),
                 ))
@@ -630,7 +605,7 @@ impl Studio {
                     icons::TURN_LEFT,
                     Look::Action,
                     "Turn 90° left",
-                    "Turns the picture a quarter turn counter-clockwise without cropping it. Exports show the turned picture. Undo turns it back. Click twice for 180°.",
+                    "Rotate counter-clockwise",
                     cx,
                     |this| this.turn_picture(-1),
                 ))
@@ -639,7 +614,7 @@ impl Studio {
                     icons::TURN_RIGHT,
                     Look::Action,
                     "Turn 90° right",
-                    "Turns the picture a quarter turn clockwise without cropping it. Exports show the turned picture. Undo turns it back. Click twice for 180°.",
+                    "Rotate clockwise",
                     cx,
                     |this| this.turn_picture(1),
                 ))
@@ -652,18 +627,18 @@ impl Studio {
                 icons::SECOND_WINDOW,
                 Look::Toggle(self.second.open()),
                 "Second window",
-                "Opens another window with the picture and nothing else, to put on a second display. A bar in that window chooses what it shows: the row selected here, the final picture, or what it shows now, pinned. A second click closes it. Press F11.",
+                "The picture on a second display (F11)",
             )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    if this.second.open() {
-                        this.close_second_window(cx);
-                    } else {
-                        this.open_second_window(cx);
-                    }
-                    cx.stop_propagation();
-                    cx.notify();
-                }))
-                .into_any_element(),
+            .on_click(cx.listener(|this, _, _, cx| {
+                if this.second.open() {
+                    this.close_second_window(cx);
+                } else {
+                    this.open_second_window(cx);
+                }
+                cx.stop_propagation();
+                cx.notify();
+            }))
+            .into_any_element(),
         );
         bar.push(
             Self::icon_act(
@@ -671,7 +646,7 @@ impl Studio {
                 icons::STRETCH,
                 Look::Toggle(self.view_stretch_open),
                 "View stretch",
-                "Opens a panel under this button with the stretch the panes use to draw a row that is not stretched yet. It changes how such rows are shown and is not saved with the picture. Press S.",
+                "Stretch for viewing only (S)",
                 cx,
                 |this| this.toggle_view_stretch(),
             )
@@ -686,7 +661,7 @@ impl Studio {
                 icons::PROOF,
                 Look::Toggle(self.proof || self.proof_open),
                 "Proof",
-                "Opens a panel under this button that shows the picture in the colors an export has, and chooses how colors an export or the screen cannot show are brought inside its range. Press Shift-S to turn Proof on or off.",
+                "Show an export's colors (Shift-S)",
                 cx,
                 |this| this.toggle_proof_panel(),
             )
@@ -704,7 +679,7 @@ impl Studio {
                 icons::HDR,
                 Look::Toggle(self.document.headroom.is_some()),
                 "HDR",
-                "Makes the picture HDR: its brightest parts go above white on a display that can show them, by the number of stops beside this button. Off, the picture ends at white. Press H.",
+                "Show highlights above white (H)",
                 cx,
                 |this| {
                     let on = this.document.headroom.is_none();
@@ -715,7 +690,7 @@ impl Studio {
         );
         // An HDR picture on a canvas that cannot show it brighter than
         // white: say so beside the switch.
-        if let Some(warning) = self.hdr_warning() {
+        if let Some(why) = self.hdr_not_shown() {
             bar.push(
                 div()
                     .id("hdr-not-shown")
@@ -727,7 +702,7 @@ impl Studio {
                     .text_xs()
                     .whitespace_nowrap()
                     .child("Shown in SDR")
-                    .tooltip(tip("Shown in SDR", warning))
+                    .tooltip(tip("Shown in SDR", why.trim_end_matches('.')))
                     .into_any_element(),
             );
         }
@@ -742,7 +717,7 @@ impl Studio {
                         "headroom-less",
                         "−",
                         "Less headroom",
-                        "Lowers how far above white the picture reaches, by half a stop. Press comma.",
+                        "Half a stop less (comma)",
                         cx,
                         |this| this.step_headroom(-0.5),
                     ))
@@ -755,7 +730,7 @@ impl Studio {
                         "headroom-more",
                         "+",
                         "More headroom",
-                        "Raises how far above white the picture reaches, by half a stop. Press period.",
+                        "Half a stop more (period)",
                         cx,
                         |this| this.step_headroom(0.5),
                     ))
@@ -771,7 +746,7 @@ impl Studio {
                 icons::CLIPPING,
                 Look::Toggle(self.canvas.read(|shared| shared.canvas.show_clipping)),
                 "Clipping",
-                "Draws the picture gray, with pixels clipped to white in red and pixels clipped to black in blue. Press J.",
+                "Clipped white in red, black in blue (J)",
                 cx,
                 |this| {
                     this.canvas.edit(|canvas| {
@@ -791,7 +766,7 @@ impl Studio {
                     icons::HDR_RANGE,
                     Look::Toggle(self.canvas.read(|shared| shared.canvas.show_hdr_range)),
                     "In HDR range",
-                    "Draws the picture gray, with pixels brighter than SDR white in color: amber just above white, through to magenta at the brightest value the headroom allows. Press Shift-J.",
+                    "Color what is above SDR white (Shift-J)",
                     cx,
                     |this| {
                         this.canvas.edit(|canvas| {
@@ -806,7 +781,6 @@ impl Studio {
         }
         // What the picture's color space or the screen lacks.
         let output = super::color_picker::space_name(self.document.output_space());
-        let screen = super::color_picker::space_name(self.screen_space());
         bar.push(
             Self::icon_act(
                 "show-gamut",
@@ -816,7 +790,7 @@ impl Studio {
                         .read(|shared| shared.canvas.show_gamut.is_some()),
                 ),
                 "Gamut",
-                format!("Green: out of {output}. Yellow: out of screen ({screen}). Shift-G."),
+                format!("Green outside {output}, yellow outside the screen (Shift-G)"),
                 cx,
                 |this| this.toggle_gamut(),
             )
@@ -828,7 +802,7 @@ impl Studio {
                 icons::LOUPE,
                 Look::Toggle(self.loupe_on),
                 "Loupe",
-                "Shows the picture's own pixels around the pointer, enlarged, with the red, green and blue of the pixel under it. Press L.",
+                "Enlarge the pixels under the pointer (L)",
                 cx,
                 |this| this.set_loupe(!this.loupe_on),
             )
@@ -863,11 +837,7 @@ impl Studio {
                             tool.icon(),
                             look,
                             tool.name(),
-                            match unavailable {
-                                // Why it cannot be used comes first.
-                                Some(why) => format!("{why} What it does: {}", tool.what()),
-                                None => tool.what().to_string(),
-                            },
+                            unavailable.unwrap_or(tool.what()),
                             cx,
                             move |this| this.pick_tool(tool),
                         )
@@ -893,12 +863,17 @@ mod tests {
         assert_eq!(Look::Disabled.ground(), None);
     }
 
+    /// Whether a description is one short phrase.
+    fn a_few_words(what: &str) -> bool {
+        !what.is_empty() && !what.contains('.') && what.split_whitespace().count() <= 10
+    }
+
     #[test]
     fn every_layout_and_tool_has_a_name_and_says_what_it_shows_or_does() {
         for split in Split::ALL {
             let (name, what) = layout_words(split);
-            assert!(!name.is_empty() && what.ends_with('.'), "{name}: {what}");
-            assert!(what.contains("selected row"), "{what}");
+            assert!(!name.is_empty(), "{what}");
+            assert!(a_few_words(what), "{name}: {what}");
             assert!(layout_icon(split).starts_with("<svg "));
         }
         let names: Vec<&str> = TOOLS.iter().map(|tool| tool.name()).collect();
@@ -915,7 +890,7 @@ mod tests {
             ]
         );
         for tool in TOOLS {
-            assert!(tool.what().ends_with('.'));
+            assert!(a_few_words(tool.what()), "{}", tool.what());
             assert!(tool.icon().starts_with("<svg "));
         }
     }

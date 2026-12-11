@@ -157,17 +157,14 @@ impl Studio {
                     Self::act(space, "proof-color-space", false, cx, |this| {
                         this.select(Row::Final)
                     })
-                    .tooltip(tip(
-                        "Color space",
-                        "Selects Final picture, where Color space sets the colors of exports.",
-                    )),
+                    .tooltip(tip("Color space", "Open Final picture")),
                 ),
             ))
             .child(Self::note(
-                "To change the color space, select Final picture and choose one under Export.",
+                "Change the color space in Final picture › Export.",
             ))
             .children(Self::help(
-                "Proof shows the picture in the colors an export has. The Color space sets which colors those are: to change it, select Final picture and choose one under Export. Proof intent changes the export too: it sets how a color outside the Color space is brought inside it. Screen intent changes only the canvas: it sets how a color the screen cannot show is brought inside its range. Relative keeps every color inside exactly and moves each color outside to the edge. Perceptual also reduces the saturation of colors near the edge, so differences between saturated colors stay visible. Press Shift-S to turn Proof on or off.",
+                "Proof intent changes the export too. Screen intent changes only the canvas.",
             ))
             .into_any_element(),
         )

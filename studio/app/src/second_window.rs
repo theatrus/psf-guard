@@ -559,29 +559,33 @@ impl SecondWindow {
                 icons::FOLLOW_SELECTION,
                 Look::Mode(shows == SecondShows::Selection),
                 "Follow selection",
-                "Shows the row selected in the main window, and follows it as the selection changes.",
+                "The row selected in the main window",
                 cx,
-                |this, cx| this.tell_studio(cx, |studio| {
-                    studio.set_second_shows(SecondShows::Selection);
-                }),
+                |this, cx| {
+                    this.tell_studio(cx, |studio| {
+                        studio.set_second_shows(SecondShows::Selection);
+                    })
+                },
             ))
             .child(Self::button(
                 "second-final",
                 icons::FINAL_PICTURE,
                 Look::Mode(shows == SecondShows::Final),
                 "Final picture",
-                "Shows the final picture, whatever is selected in the main window.",
+                "Whatever is selected",
                 cx,
-                |this, cx| this.tell_studio(cx, |studio| {
-                    studio.set_second_shows(SecondShows::Final);
-                }),
+                |this, cx| {
+                    this.tell_studio(cx, |studio| {
+                        studio.set_second_shows(SecondShows::Final);
+                    })
+                },
             ))
             .child(Self::button(
                 "second-pin",
                 icons::PIN,
                 Look::Toggle(pinned),
                 "Pin",
-                "Keeps this window on its current row while the selection in the main window changes. Click again to follow the selection.",
+                "Keep the current row",
                 cx,
                 move |this, cx| {
                     this.tell_studio(cx, move |studio| {
@@ -600,7 +604,7 @@ impl SecondWindow {
                 icons::PANES_ONE,
                 Look::Mode(split == Split::One),
                 "Selected row only",
-                "Shows one pane.",
+                "One pane",
                 cx,
                 |this, cx| this.tell_studio(cx, |studio| studio.set_second_split(Split::One)),
             ))
@@ -609,7 +613,7 @@ impl SecondWindow {
                 icons::PANES_WITH_FINAL,
                 Look::Mode(split == Split::WithPicture),
                 "Selected row and final picture",
-                "Shows the selected row and the final picture side by side.",
+                "Two panes",
                 cx,
                 |this, cx| {
                     this.tell_studio(cx, |studio| studio.set_second_split(Split::WithPicture));
@@ -620,7 +624,7 @@ impl SecondWindow {
                 icons::PANES_BEFORE_AFTER,
                 Look::Mode(split == Split::BeforeAndAfter),
                 "Before, selected row and final picture",
-                "Shows before, the selected row and the final picture side by side.",
+                "Three panes",
                 cx,
                 |this, cx| {
                     this.tell_studio(cx, |studio| studio.set_second_split(Split::BeforeAndAfter));
@@ -632,7 +636,7 @@ impl SecondWindow {
                 icons::ZOOM_FIT,
                 Look::Mode(same(zoom, fit)),
                 "Fit",
-                "Shows the whole picture in its pane.",
+                "Show the whole picture",
                 cx,
                 |this, _| this.edit(CanvasState::fit),
             ))
@@ -641,7 +645,7 @@ impl SecondWindow {
                 icons::ZOOM_FILL,
                 Look::Mode(same(zoom, fill) && !same(fit, fill)),
                 "Fill",
-                "Fills the pane with the picture.",
+                "Fill the pane",
                 cx,
                 |this, _| this.edit(CanvasState::fill),
             ))
@@ -650,7 +654,7 @@ impl SecondWindow {
                 icons::ZOOM_ACTUAL,
                 Look::Mode(same(zoom, 1.0)),
                 "100%",
-                "Draws one pixel of the picture on one pixel of the screen. A double click on the picture goes between this and the view before it.",
+                "One picture pixel per screen pixel",
                 cx,
                 |this, _| this.edit(|canvas| canvas.view.zoom = canvas.allowed_zoom(1.0)),
             ))

@@ -1146,7 +1146,8 @@ pub struct KeptSolve {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub of_stack: bool,
     /// The camera the reference frame's FITS file names (`INSTRUME`), when
-    /// the server said: what an automatic sensor is found from.
+    /// the server said, or the solved stack file's own header names: what
+    /// an automatic sensor is found from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub camera: Option<String>,
 }
@@ -1623,7 +1624,7 @@ pub fn solve_stack_file(
             matched_stars: solution.matched_stars,
             rms_arcsec: solution.rms_arcsec,
             of_stack: true,
-            camera: None,
+            camera: crate::image_io::camera_of(path),
         }
     };
 

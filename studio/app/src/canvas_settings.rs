@@ -161,10 +161,7 @@ impl Studio {
             .hover(|edge| edge.bg(rgb(super::panes::SELECTED)))
             .role(gpui::Role::Splitter)
             .aria_label(format!("Width of the {side} pane"))
-            .tooltip(super::top_bar::tip(
-                "Pane width",
-                format!("Drag to make the {side} pane wider or narrower."),
-            ))
+            .tooltip(super::top_bar::tip("Pane width", "Drag to resize"))
             .on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {

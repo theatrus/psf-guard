@@ -147,17 +147,7 @@ impl FitsImage {
 
     /// Extract camera model from FITS headers
     pub fn extract_camera_model(path: &Path) -> Option<String> {
-        let headers = seiza_image_io::read_header(path)
-            .map(|header| header.cards)
-            .ok()?;
-        let camera_keywords = ["INSTRUME", "CAMERA", "DETECTOR", "CCD_NAME", "CCDNAME"];
-        camera_keywords.iter().find_map(|keyword| {
-            headers
-                .iter()
-                .find(|(k, _)| k == keyword)
-                .and_then(|(_, v)| v.as_str())
-                .map(str::to_string)
-        })
+        crate::image_io::camera_of(path)
     }
 
     /// Load FITS image data from file.

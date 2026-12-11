@@ -53,6 +53,9 @@
   **Relative** moves only the colors outside the range, and **Perceptual**
   compresses saturation near its edge, so saturated colors stay apart.
   See [Proof an export's colors](../../studio/README.md#proof-an-exports-colors).
+- Color calibration of stacks opened from files now finds the camera's
+  sensor from the stack's header. Choose only the LRGB filters.
+- PSF Studio's button descriptions are a few words each.
 - PSF Studio and the PSF Guard server export Studio pictures faster: each
   pixel's color is converted to the file's color space on every core
   instead of one. For a 60-megapixel picture, that step took about six

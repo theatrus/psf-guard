@@ -127,28 +127,22 @@ impl Studio {
             (
                 Some(WARNING),
                 "Problems",
-                format!(
-                    "{} {}. Click to list {} and what is under way.",
-                    problems.len(),
-                    if problems.len() == 1 {
-                        "problem"
-                    } else {
-                        "problems"
-                    },
-                    if problems.len() == 1 { "it" } else { "them" },
-                ),
+                match problems.len() {
+                    1 => "Click to see it".to_string(),
+                    count => format!("Click to see all {count}"),
+                },
             )
         } else if busy {
             (
                 Some(CONTROL),
                 "Under way",
-                "Click to list what Studio is doing.".to_string(),
+                "Click to see what Studio is doing".to_string(),
             )
         } else {
             (
                 None,
                 "No problems",
-                "Click to list problems and what is under way.".to_string(),
+                "Click to see what Studio is doing".to_string(),
             )
         };
         let count = problems.len();

@@ -154,19 +154,13 @@ impl Overlay {
     /// What the guides are, for the menu's tooltip.
     fn what(self) -> &'static str {
         match self {
-            Overlay::None => "No guides are drawn inside the frame.",
-            Overlay::Thirds => "Two lines across and two down divide the frame into thirds.",
-            Overlay::Grid => "A grid of near-square cells, eight along the frame's longer side.",
-            Overlay::Diagonals => {
-                "The frame's two diagonals, and a line at 45° from each corner."
-            }
-            Overlay::GoldenRatio => {
-                "Two lines across and two down divide the frame by the golden ratio, 0.382 and 0.618 of the way."
-            }
-            Overlay::GoldenSpiral => {
-                "A golden spiral fitted to the frame. Flip spiral turns it to its next orientation."
-            }
-            Overlay::CentreCross => "One line across and one down through the frame's centre.",
+            Overlay::None => "No guides",
+            Overlay::Thirds => "Thirds across and down",
+            Overlay::Grid => "Eight cells along the longer side",
+            Overlay::Diagonals => "Diagonals and 45° corner lines",
+            Overlay::GoldenRatio => "Lines at 0.382 and 0.618",
+            Overlay::GoldenSpiral => "A spiral fitted to the frame",
+            Overlay::CentreCross => "Lines through the frame's centre",
         }
     }
 }
@@ -966,7 +960,7 @@ impl Studio {
         let mut settings = vec![self.bar_menu(
             RATIO_MENU,
             "Ratio",
-            "Sets the frame's shape while you resize it. Free allows any shape. Original uses the picture's own shape. When you choose a ratio, PSF Studio fits the frame to it around the frame's centre.",
+            "The frame's shape",
             ratio.label(),
             ratio_picks,
             cx,
@@ -1002,16 +996,13 @@ impl Studio {
             })
             .flex_none()
             .text_xs()
-            .tooltip(tip(
-                "Swap width and height",
-                "Changes the ratio's width and height, so 3:2 becomes 2:3, and fits the frame to it. With Free, the frame's own width and height change.",
-            ))
+            .tooltip(tip("Swap width and height", "Such as 3:2 to 2:3"))
             .into_any_element(),
         );
         settings.push(self.bar_menu(
             OVERLAY_MENU,
             "Guides",
-            "Shows guide lines inside the frame to help you compose the picture. The lines follow the frame and are not exported.",
+            "Lines for composing, not exported",
             overlay.label().to_string(),
             overlay_picks,
             cx,
@@ -1023,10 +1014,7 @@ impl Studio {
                 })
                 .flex_none()
                 .text_xs()
-                .tooltip(tip(
-                    "Flip spiral",
-                    "Turns the golden spiral to the next of its eight orientations: mirrored across, mirrored down, and on its side.",
-                ))
+                .tooltip(tip("Flip spiral", "Next orientation"))
                 .into_any_element(),
             );
         }
@@ -1045,10 +1033,7 @@ impl Studio {
                     0,
                     cx,
                 ))
-                .tooltip(tip(
-                    "Angle",
-                    "How far the picture is turned under the frame, in degrees clockwise, from -45 to 45. Drag outside the frame to turn the picture, or click the number to type an angle. The frame is made smaller where the turned picture does not fill it.",
-                ))
+                .tooltip(tip("Angle", "Drag, or click the number to type"))
                 .into_any_element(),
         );
         settings.push(
@@ -1059,19 +1044,13 @@ impl Studio {
                     Self::act("90° left", "crop-turn-left", false, cx, |this| {
                         this.quarter_turn_crop(false)
                     })
-                    .tooltip(tip(
-                        "Rotate 90° left",
-                        "Turns the picture a quarter turn counter-clockwise. The frame still covers the same part of the picture, so its width and height swap.",
-                    )),
+                    .tooltip(tip("Rotate 90° left", "Rotate counter-clockwise")),
                 )
                 .child(
                     Self::act("90° right", "crop-turn-right", false, cx, |this| {
                         this.quarter_turn_crop(true)
                     })
-                    .tooltip(tip(
-                        "Rotate 90° right",
-                        "Turns the picture a quarter turn clockwise. The frame still covers the same part of the picture, so its width and height swap.",
-                    )),
+                    .tooltip(tip("Rotate 90° right", "Rotate clockwise")),
                 )
                 .into_any_element(),
         );
@@ -1081,10 +1060,7 @@ impl Studio {
             })
             .flex_none()
             .text_xs()
-            .tooltip(tip(
-                "Reset angle",
-                "Straightens the picture: sets the angle to 0° and undoes any quarter turns.",
-            ))
+            .tooltip(tip("Reset angle", "Back to 0°"))
             .into_any_element(),
         );
         let turned = if quarters == 0.0 {
@@ -1103,10 +1079,7 @@ impl Studio {
                     "{:.0} × {:.0} px{turned}",
                     frame.size[0], frame.size[1]
                 ))
-                .tooltip(tip(
-                    "Cropped size",
-                    "The cropped picture's width and height in pixels.",
-                ))
+                .tooltip(tip("Cropped size", "Width and height in pixels"))
                 .into_any_element(),
         );
         settings.push(
@@ -1121,10 +1094,7 @@ impl Studio {
                         .cursor_pointer()
                         .bg(rgb(super::panes::SELECTED))
                         .child("Commit crop")
-                        .tooltip(tip(
-                            "Commit crop",
-                            "Crops the picture to the frame and closes the Crop tool. The crop is one edit, which Undo reverses. You can also press Return.",
-                        ))
+                        .tooltip(tip("Commit crop", "Apply the crop (Return)"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.open_menu = None;
                             this.commit_crop();
@@ -1140,10 +1110,7 @@ impl Studio {
                         .cursor_pointer()
                         .bg(rgb(super::panes::CONTROL))
                         .child("Cancel crop")
-                        .tooltip(tip(
-                            "Cancel crop",
-                            "Closes the Crop tool without changing the picture's crop. You can also press Escape.",
-                        ))
+                        .tooltip(tip("Cancel crop", "Leave the picture as it was (Escape)"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.open_menu = None;
                             this.cancel_crop();
@@ -1302,10 +1269,7 @@ impl Studio {
                 .role(gpui::Role::Button)
                 .aria_label(name)
                 .child(super::sliders::shown(value, false))
-                .tooltip(tip(
-                    name,
-                    "Click to type a number, then press Return. The frame keeps the two numbers' ratio.",
-                ))
+                .tooltip(tip(name, "Click to type"))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     let focus = this
                         .entry_focus
