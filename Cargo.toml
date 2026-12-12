@@ -46,7 +46,7 @@ half = "2"
 argon2 = "0.6.0"
 chrono = { version = "0.4", features = ["serde"] }
 # IANA time zones, for the local times in a rig's plan for tonight.
-jiff = "0.2"
+jiff = "1.1"
 uuid = { version = "1", features = ["v4", "v5"] }
 regex = "1.12"
 # N.I.N.A. profile import. Already in the tree; read with DTDs refused.
