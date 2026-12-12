@@ -240,6 +240,62 @@ in [calibrated subs](design/calibrated-subs.md#2-classifying-a-frame).
   built by `seiza master` in Seiza 0.48.1 or earlier records its kind only in
   `SEIZAMST`, and PSF Guard reads the kind from there.
 - A stack is left out. The import result lists how many stacks it left out.
+- A master light that WBPP wrote becomes a WBPP stack of its target. See
+  [WBPP master lights](#wbpp-master-lights).
+
+### WBPP master lights
+
+WBPP writes its master lights to `master/` in its output folder, with names
+such as `masterLight_BIN-1_6248x4176_EXPOSURE-60.00s_FILTER-L_mono.xisf`,
+and its log to `logs/`. When an import finds such a master, PSF Guard does
+not catalog it as a light. After the import, it adds the master as a WBPP
+stack of its target, as it does for a WBPP run that PSF Guard started. The
+stack appears under **WBPP stacks** in the project's **Stacks** view, and
+color previews can use it as a channel.
+
+PSF Guard finds each master's target this way:
+
+1. When the output folder has a WBPP log, the log lists the lights each
+   master integrated. If those lights are in the catalog, or in the same
+   import, and all belong to one target, the master belongs to that target.
+   WBPP copies `OBJECT` from one frame, so the log is more reliable than the
+   master's own name for the target.
+2. Otherwise PSF Guard matches the master's `OBJECT` name, then its
+   coordinates, as it matches a light to an existing target.
+3. A master whose lights belong to several targets, or which matches no
+   target, is listed with the reason and not added. WBPP integrates by
+   filter and exposure, not by target, so such a master mixes targets.
+
+Import the lights before the masters, or in the same import, so that the
+log can find them. A master's target must already exist; an import does not
+create a target for a master alone.
+
+From each output folder PSF Guard takes one master per filter and exposure:
+without drizzle first, then cropped. The import result counts the other
+versions it left out. WBPP's local normalization references
+(`LN_Reference_Light_...`) are not masters to keep and are left out with the
+other stacks.
+
+The import preview lists each master, its target, how the target was found,
+and how many lights the log lists. Confirming the import adds them. When the
+folder holds only masters, the confirm button reads, for example, **Add 4
+WBPP masters**. PSF Guard
+stores a copy of the run's log with each stack. A master already added is
+left as it is, so importing the folder again changes nothing. **Skip
+processed files** does not leave WBPP master lights out. A calibration-only
+import leaves them out.
+
+`psf-guard import` adds the masters too, into the database's stack folder.
+It looks for the folder the server uses: the one chosen in Settings, else
+`./cache` (the server's default) or the desktop app's cache folder,
+whichever already holds the database's stacks. When the server runs with
+`--stack-dir` or `--cache-dir`, pass the same option to `psf-guard import`.
+A database that is not in the registry has no stack folder, so the import
+lists its masters without adding them. A dry run adds nothing.
+
+```bash
+psf-guard import --cache-dir /srv/psf-guard/cache my-catalog "/data/WBPP/NGC 3310"
+```
 
 Other frames without an image-type header still default to lights; check
 those headers before importing a mixed archive.
@@ -344,7 +400,8 @@ The preview also carries the run's scope controls:
   this off; the CLI takes `--no-pairing`.
 - **Skip processed files** (opt-in): skip calibration masters. When pairing
   is off, also skip calibrated and registered copies. Leave this off to
-  catalog masters as well as raw images. Stacks are left out either way.
+  catalog masters as well as raw images. Stacks are left out either way,
+  except WBPP master lights, which become WBPP stacks.
 - **Include frames from other rigs** (opt-in): import lights from a telescope
   the catalog has not seen before. By default, PSF Guard learns telescope
   and camera names from the calibration frames and lights already in the

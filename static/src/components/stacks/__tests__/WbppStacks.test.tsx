@@ -73,6 +73,28 @@ describe('WbppStacks', () => {
     expect(screen.getAllByRole('link', { name: 'FITS' })).toHaveLength(2);
   });
 
+  it('shows how many lights a master integrated and offers the run\'s log', async () => {
+    const logged = entry(10, 'NGC 7331', 'L');
+    Object.assign(logged.wbpp, { frames: 3, log_name: '20260711052333.log' });
+    server.use(
+      http.get('/api/db/:dbId/projects/:projectId/stack-previews/wbpp', () =>
+        ok({ schema_version: 1, database_id: 'test', project_id: 1, updated_unix_seconds: 1, groups: [
+          logged,
+          entry(10, 'NGC 7331', 'R'),
+        ] })
+      )
+    );
+    renderSection(10);
+    expect(await screen.findByText('3 lights · 75 s subs · cropped')).toBeInTheDocument();
+    const logs = screen.getAllByRole('link', { name: 'WBPP log' });
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toHaveAttribute(
+      'href',
+      expect.stringMatching(new RegExp(`/api/db/test/projects/1/stack-previews/wbpp/${logged.job_id}/log$`))
+    );
+    expect(logs[0]).toHaveAttribute('download', '20260711052333.log');
+  });
+
   it('offers no import unless the last run failed to come in', async () => {
     server.use(
       http.get('/api/db/:dbId/projects/:projectId/stack-previews/wbpp', () =>

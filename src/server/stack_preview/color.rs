@@ -9821,6 +9821,8 @@ mod tests {
                 drizzle: false,
                 autocrop: true,
                 imported_unix_seconds: 1,
+                frames: None,
+                log_name: None,
             });
             let path = super::super::fits_path(cache.path(), &group.job_id, group.group.index);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();

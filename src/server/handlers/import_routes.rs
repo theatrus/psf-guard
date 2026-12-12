@@ -421,7 +421,7 @@ pub(crate) fn run_import(
     // the rigs this import touched.
     let flats_before = crate::server::flat_measure::rig_state_at(&ctx.database_path);
     let dir_paths: Vec<std::path::PathBuf> = dirs.iter().map(std::path::PathBuf::from).collect();
-    let outcome = match run_import_blocking(
+    let mut outcome = match run_import_blocking(
         &state.autoimport,
         &ctx,
         &dir_paths,
@@ -449,6 +449,31 @@ pub(crate) fn run_import(
     for id in &outcome.attached_target_ids {
         if !target_ids.contains(id) {
             target_ids.push(*id);
+        }
+    }
+    // WBPP master lights the import matched to a target become WBPP stacks
+    // of that target, as a run PSF Guard started does.
+    if !outcome.dry_run
+        && outcome
+            .wbpp_masters
+            .iter()
+            .any(|plan| plan.target_id.is_some())
+    {
+        job::set_stage(&job_store, claim, "wbpp");
+        crate::server::stack_preview::wbpp_stacks::import_planned(
+            crate::server::stack_preview::wbpp_stacks::StackStore::from(&*ctx),
+            &mut outcome.wbpp_masters,
+        );
+        let added = outcome
+            .wbpp_masters
+            .iter()
+            .filter(|plan| plan.added)
+            .count();
+        if added > 0 {
+            tracing::info!(
+                "📥 Import for db={} added {added} WBPP master(s) as stacks",
+                ctx.id
+            );
         }
     }
     let imported_any = outcome.imported > 0;
