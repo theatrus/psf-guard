@@ -283,16 +283,35 @@ impl GaiaPhotometry {
     /// DR3 catalog covers every image. When none covers the image, the
     /// first is returned, and a calibration against it says why it cannot
     /// run.
+    ///
+    /// `observation_epoch` is the Julian year the calibration is given
+    /// ([`observation_epoch`]), or `None` for a read at the catalog's own
+    /// year, as a listing of the stars makes. With a year, Seiza asks a
+    /// sky cell for the image and a margin for proper motion, so a cell
+    /// covers the image only when it holds both.
     pub fn for_image(
         &self,
         wcs: &seiza::Wcs,
         width: usize,
         height: usize,
+        observation_epoch: Option<f64>,
     ) -> (GaiaRelease, GaiaColors<'_>) {
         let mut order = self.in_order();
         let covering = order.iter().position(|(release, colors)| {
             if matches!(colors, GaiaColors::Catalog(_)) {
                 return true;
+            }
+            if let (GaiaColors::Dr4Catalog(catalog), Some(_)) = (colors, observation_epoch)
+                && let Some(cell) = catalog.cell()
+            {
+                let needed = seiza_compose::gaia_dr4_cells(wcs, width, height, observation_epoch);
+                let covers = needed == [cell];
+                if !covers {
+                    tracing::debug!(
+                        "a Gaia DR4 sky cell does not hold this image and its proper-motion margin"
+                    );
+                }
+                return covers;
             }
             match colors.stars_on(wcs, width, height, seiza_compose::GaiaColorUse::Calibrate) {
                 Ok(_) => true,
@@ -309,19 +328,34 @@ impl GaiaPhotometry {
     }
 }
 
-/// The numbers of the published Gaia DR4 sky cells that a `width` ×
-/// `height` image solved by `wcs` touches, sorted: the cells a calibration
-/// against DR4 reads. An image inside one cell touches that cell alone,
-/// and that cell's catalog serves it.
+/// The Julian year of a capture time as a FITS header or a plate solve
+/// records it (`2025-11-11T08:52:21.616`): the year Gaia DR4 positions are
+/// moved to for a picture taken then. `None` for text that is not a date,
+/// or a date no picture has.
+pub fn observation_epoch(capture_time: &str) -> Option<f64> {
+    let year =
+        seiza::catalog::julian_year(seiza::field_objects::capture_julian_date(capture_time)?);
+    // A header with a wrong clock must not widen a query across the sky.
+    (1950.0..=2100.0).contains(&year).then_some(year)
+}
+
+/// The numbers of the published Gaia DR4 sky cells that a calibration of
+/// a `width` × `height` image solved by `wcs` reads, sorted. One cell
+/// means that cell's catalog serves the image.
 ///
-/// Seiza widens a calibration's catalog query for proper motion when the
-/// calibration is given an observation epoch, and an image near a cell
-/// edge then needs more cells. PSF Guard's calibrations give none
-/// ([`GaiaPhotometry::for_image`] chooses a catalog without one too), so
-/// the cells here are asked for without one. A calibration that passes an
-/// epoch must ask for its cells with the same year.
-pub fn dr4_cells(wcs: &seiza::Wcs, width: usize, height: usize) -> Vec<u16> {
-    seiza_compose::gaia_dr4_cells(wcs, width, height, None)
+/// `observation_epoch` is the Julian year the calibration is given. With
+/// one, Seiza widens the calibration's catalog query for proper motion, by
+/// 12″ for each year from J2017.5, and an image near a cell edge then
+/// needs more cells. Ask with the year the calibration and
+/// [`GaiaPhotometry::for_image`] are given, so that the cell offered is
+/// the one the calibration reads.
+pub fn dr4_cells(
+    wcs: &seiza::Wcs,
+    width: usize,
+    height: usize,
+    observation_epoch: Option<f64>,
+) -> Vec<u16> {
+    seiza_compose::gaia_dr4_cells(wcs, width, height, observation_epoch)
         .into_iter()
         .filter_map(|cell| u16::try_from(cell.pixel).ok())
         .collect()
@@ -466,6 +500,75 @@ pub(crate) mod tests {
             [GaiaRelease::Dr4, GaiaRelease::Dr4, GaiaRelease::Dr3]
         );
         assert_eq!(open.dr4_limits(), [20.0, 17.0]);
+    }
+
+    #[test]
+    fn a_capture_time_gives_the_year_gaia_dr4_positions_are_moved_to() {
+        for (text, year) in [
+            ("2026-01-01T00:00:00", 2026.0),
+            ("2026-01-01T00:00:00.000Z", 2026.0),
+            ("2026-01-01", 2026.0),
+            ("2024-07-02T12:00:00", 2024.5),
+        ] {
+            let epoch = observation_epoch(text).unwrap();
+            assert!((epoch - year).abs() < 0.01, "{text}: {epoch}");
+        }
+        // No date, or a clock that was never set: the catalog's own year
+        // is used.
+        for text in ["", "last night", "0001-01-01T00:00:00", "2300-01-01"] {
+            assert_eq!(observation_epoch(text), None, "{text}");
+        }
+    }
+
+    /// With the picture's year, a sky cell serves an image only when it
+    /// holds the image and its margin for proper motion, as Seiza's
+    /// calibration asks; the cells offered for the image say the same.
+    #[test]
+    fn a_sky_cell_serves_a_dated_image_only_with_its_proper_motion_margin() {
+        let folder = tempfile::tempdir().unwrap();
+        let dr3 = folder.path().join(GAIA_PHOTOMETRY_FILE);
+        write_dr3(&dr3);
+        let (width, height) = (144, 112);
+        let at = |dec: f64| seiza::Wcs {
+            crval: (0.0, dec),
+            crpix: (71.5, 55.5),
+            cd: [[-1.0 / 3600.0, 0.0], [0.0, 1.0 / 3600.0]],
+            sip: None,
+        };
+        // 270″ from the southern corner of a sky cell, and well inside it.
+        let (near_an_edge, inside) = (at(0.075), at(3.0));
+        let needed = seiza_compose::gaia_dr4_cells(&near_an_edge, width, height, None);
+        let [cell] = needed.as_slice() else {
+            panic!("expected one sky cell, found {needed:?}");
+        };
+        let number = u16::try_from(cell.pixel).unwrap();
+        let file = folder
+            .path()
+            .join(format!("gaia-dr4-g20-science-pixel-{number:08}.bin"));
+        GaiaDr4Catalog::write_cell(
+            std::fs::File::create(&file).unwrap(),
+            *cell,
+            20.0,
+            Vec::new(),
+        )
+        .unwrap();
+        let catalogs = GaiaPhotometry::open(&files(&dr3)).unwrap();
+        assert_eq!(catalogs.releases(), [GaiaRelease::Dr4, GaiaRelease::Dr3]);
+
+        let year = Some(2026.0);
+        for (wcs, epoch, release, cells) in [
+            (&near_an_edge, None, GaiaRelease::Dr4, 1),
+            // Eight and a half years at 12″ a year reach past the edge.
+            (&near_an_edge, year, GaiaRelease::Dr3, 2),
+            (&inside, None, GaiaRelease::Dr4, 1),
+            (&inside, year, GaiaRelease::Dr4, 1),
+        ] {
+            let (chosen, _) = catalogs.for_image(wcs, width, height, epoch);
+            assert_eq!(chosen, release, "{:?} at {epoch:?}", wcs.crval);
+            let offered = dr4_cells(wcs, width, height, epoch);
+            assert!(offered.contains(&number), "{offered:?}");
+            assert_eq!(offered.len() == 1, cells == 1, "{offered:?}");
+        }
     }
 
     #[test]

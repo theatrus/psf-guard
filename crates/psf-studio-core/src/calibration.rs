@@ -840,10 +840,17 @@ pub fn recolor_clipped(image: &mut LinearImage, clipped: Option<&LinearImage>) {
 /// What a calibration measures stars against: the installed Gaia catalogs,
 /// open, and where the Gaia spectra catalog is, which a calibration through
 /// curves reads the stars' own spectra from when it is installed there.
+/// Also the year the catalogs' stars are read at.
 #[derive(Clone, Copy)]
 pub struct GaiaCatalogs<'a> {
     pub photometry: &'a GaiaPhotometry,
     pub spectra: &'a GaiaSource,
+    /// The Julian year the picture was taken
+    /// ([`crate::gaia_photometry::observation_epoch`]), when it is known.
+    /// A Gaia DR4 star is moved to that year by its proper motion; with
+    /// `None` it is read where it was at J2017.5. The DR3 catalog has no
+    /// proper motions and is read as written either way.
+    pub observation_epoch: Option<f64>,
 }
 
 /// Calibrate the registered red, green and blue channels in place against
@@ -896,16 +903,21 @@ pub fn calibrate_roles(
             );
         }
     };
-    let options =
-        settings.options_for_image(roles, wcs, (rgb.width, rgb.height), catalogs.spectra, space);
+    let epoch = catalogs.observation_epoch;
+    let options = seiza_compose::ColorCalibrationOptions {
+        observation_epoch: epoch,
+        ..settings.options_for_image(roles, wcs, (rgb.width, rgb.height), catalogs.spectra, space)
+    };
     // A DR4 catalog's own spectra come first, and the spectra in `options`
     // fill in for the stars it has none for.
-    let (release, colors) = catalogs.photometry.for_image(wcs, rgb.width, rgb.height);
+    let (release, colors) = catalogs
+        .photometry
+        .for_image(wcs, rgb.width, rgb.height, epoch);
     let outcome = seiza_compose::calibrate_color_image(&mut rgb, Some(wcs), colors, &options);
     let mut outcome = StackColorCalibrationOutcome::from(outcome)
         .against(release)
         .touching(crate::gaia_photometry::dr4_cells(
-            wcs, rgb.width, rgb.height,
+            wcs, rgb.width, rgb.height, epoch,
         ));
     if let StackColorCalibrationOutcome::Calibrated(report) = &mut outcome {
         let narrowband = roles.iter().all(|role| line_nm(*role).is_some());
@@ -1195,9 +1207,23 @@ pub struct KeptSolve {
     /// an automatic sensor is found from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub camera: Option<String>,
+    /// When the solved frame was taken, as its header records it: the
+    /// server's solve of the reference frame says, and a solve of a stack
+    /// file reads the stack's own header. `None` when neither has a date.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capture_time: Option<String>,
 }
 
 impl KeptSolve {
+    /// The Julian year the picture was taken, which Gaia DR4 positions are
+    /// moved to ([`crate::gaia_photometry::observation_epoch`]). `None`
+    /// when the solve records no usable date.
+    pub fn observation_epoch(&self) -> Option<f64> {
+        self.capture_time
+            .as_deref()
+            .and_then(crate::gaia_photometry::observation_epoch)
+    }
+
     /// The solution of the stack's own pixels: this solve as it is when it
     /// was made from the stack, or carried from the reference frame
     /// through `layout`. A mosaic's stack is its canvas, which the
@@ -1521,6 +1547,7 @@ pub fn calibrate_colors(
             GaiaCatalogs {
                 photometry: &catalog,
                 spectra,
+                observation_epoch: solve.observation_epoch(),
             },
             &settings,
             space,
@@ -1711,7 +1738,8 @@ pub fn catalog_stars(
         .ok_or("the sources have no plate solve of the first stack; run the tools to solve it")?;
     let wcs = solve.on_stack(layout)?;
     let catalog = gaia.photometry()?;
-    let (_, colors) = catalog.for_image(&wcs, width, height);
+    // A listing reads the stars at the catalog's own year.
+    let (_, colors) = catalog.for_image(&wcs, width, height, None);
     colors
         .stars_on(&wcs, width, height, seiza_compose::GaiaColorUse::Show)
         .map_err(|error| error.to_string())
@@ -1720,8 +1748,9 @@ pub fn catalog_stars(
 /// The numbers of the published Gaia DR4 sky cells that the picture
 /// prepared in `sources_folder` touches
 /// ([`crate::gaia_photometry::dr4_cells`]), through the plate solve the
-/// folder keeps for the picture's first stack. The error says what is
-/// missing, in words for a person.
+/// folder keeps for the picture's first stack, and for the date that
+/// solve records, as the picture's calibration asks. The error says what
+/// is missing, in words for a person.
 pub fn picture_dr4_cells(sources_folder: &Path) -> Result<Vec<u16>, String> {
     let first = FirstStack::read(sources_folder)?;
     let layout = first
@@ -1735,6 +1764,7 @@ pub fn picture_dr4_cells(sources_folder: &Path) -> Result<Vec<u16>, String> {
         &wcs,
         layout.output_width,
         layout.output_height,
+        solve.observation_epoch(),
     ))
 }
 
@@ -1803,6 +1833,7 @@ pub fn solve_stack_file(
             rms_arcsec: solution.rms_arcsec,
             of_stack: true,
             camera: crate::image_io::camera_of(path),
+            capture_time: crate::image_io::capture_time_of(path),
         }
     };
 
@@ -2211,6 +2242,7 @@ mod tests {
             pixel_scale_arcsec_per_pixel: 0.9,
             of_stack: false,
             camera: None,
+            capture_time: None,
         }
     }
 
@@ -2276,8 +2308,38 @@ mod tests {
         write_solve(folder.path(), &identity, &kept()).unwrap();
         let cells = picture_dr4_cells(folder.path()).unwrap();
         let wcs = wcs_from_response(&kept().wcs);
-        assert_eq!(cells, crate::gaia_photometry::dr4_cells(&wcs, 200, 160));
+        assert_eq!(
+            cells,
+            crate::gaia_photometry::dr4_cells(&wcs, 200, 160, None)
+        );
         assert_eq!(cells.len(), 1, "{cells:?}");
+        // A solve that records when the frame was taken asks for the cells
+        // of that year, as the picture's calibration does. Near a cell
+        // edge the margin for proper motion reaches the next cell.
+        let at_an_edge = WcsResponse::tan(&seiza::Wcs {
+            crval: (0.0, 0.075),
+            crpix: (100.0, 80.0),
+            cd: [[-1.0 / 3600.0, 0.0], [0.0, 1.0 / 3600.0]],
+            sip: None,
+        });
+        let undated = KeptSolve {
+            wcs: at_an_edge,
+            ..kept()
+        };
+        write_solve(folder.path(), &identity, &undated).unwrap();
+        let alone = picture_dr4_cells(folder.path()).unwrap();
+        assert_eq!(alone.len(), 1, "{alone:?}");
+        let dated = KeptSolve {
+            capture_time: Some("2026-01-01T00:00:00".into()),
+            ..undated
+        };
+        assert!((dated.observation_epoch().unwrap() - 2026.0).abs() < 0.01);
+        write_solve(folder.path(), &identity, &dated).unwrap();
+        let with_margin = picture_dr4_cells(folder.path()).unwrap();
+        assert!(
+            with_margin.len() > 1 && with_margin.contains(&alone[0]),
+            "{with_margin:?}"
+        );
     }
 
     #[test]

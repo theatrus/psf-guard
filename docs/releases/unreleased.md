@@ -12,6 +12,8 @@
   gives a picture with a narrow field several times as many stars to
   measure. Gaia colors is still used for a picture the DR4 files do not
   cover. The calibration line shows `Gaia DR4 stars` when DR4 was used.
+  DR4 stars are measured where they were on the date the picture was
+  taken, so stars that move quickly across the sky still match.
   To install the sky cell a picture lies in, click **Check Gaia DR4** on a
   preview card's calibration line or on PSF Studio's Color calibration
   step, then **Download Gaia DR4**; the button shows the size first. See

@@ -4968,6 +4968,7 @@ fn only_a_color_stack_preview_goes_out_of_date_with_the_calibration() {
         sensor: None,
         gaia_spectra: None,
         space: None,
+        observation_epoch: None,
     });
     assert_eq!(
         preview_calibration_outdated(&color, current).as_deref(),

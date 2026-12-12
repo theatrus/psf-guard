@@ -2939,6 +2939,9 @@ note:
 
 The step says so when Seiza has not published the sky cell yet, and when
 the picture crosses the edge of a sky cell, which no single cell covers.
+A picture whose plate solve records its date also needs a margin inside
+the cell, about 100″ for a picture taken in 2026: see
+[Stars are measured where they were when the picture was taken](../docs/STACKING_PREVIEWS.md#stars-are-measured-where-they-were-when-the-picture-was-taken).
 Studio does not offer the download while it reads a PSF Guard server's
 catalog folder in place. See
 [Calibrate against Gaia DR4](../docs/STACKING_PREVIEWS.md#calibrate-against-gaia-dr4).

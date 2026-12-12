@@ -5193,7 +5193,7 @@ fn calibrate_registered_channels(
     let outcome = color_calibration::calibrate_channels(
         [&mut red, &mut green, &mut blue],
         &wcs,
-        catalog.catalogs(),
+        catalog.catalogs(placement.observation_epoch),
         settings,
         clipped,
         color_calibration::PREVIEW_SPACE,
@@ -5447,9 +5447,10 @@ fn calibrate_and_stretch_composition(
             )
         }
     };
+    let epoch = placement.observation_epoch;
     let (release, gaia) = catalog
         .photometry
-        .for_image(&wcs, image.width, image.height);
+        .for_image(&wcs, image.width, image.height, epoch);
     // The map is on the registered grid; the composition is its crop.
     let clipped = clipped.and_then(|clipped| match clipped.crop(crop) {
         Ok(clipped) => Some(clipped),
@@ -5458,14 +5459,17 @@ fn calibrate_and_stretch_composition(
             None
         }
     });
-    let options = settings.options_for_rgb(
-        &wcs,
-        (image.width, image.height),
-        &catalog.spectra,
-        color_calibration::PREVIEW_SPACE,
-    );
+    let options = seiza_compose::ColorCalibrationOptions {
+        observation_epoch: epoch,
+        ..settings.options_for_rgb(
+            &wcs,
+            (image.width, image.height),
+            &catalog.spectra,
+            color_calibration::PREVIEW_SPACE,
+        )
+    };
     // What the card offers the picture's Gaia DR4 sky cell from.
-    let cells = psf_studio_core::gaia_photometry::dr4_cells(&wcs, image.width, image.height);
+    let cells = psf_studio_core::gaia_photometry::dr4_cells(&wcs, image.width, image.height, epoch);
     let Some(stack) = stack else {
         let mut image = image;
         let outcome = seiza_compose::calibrate_color_image(&mut image, Some(&wcs), gaia, &options);
@@ -10642,6 +10646,7 @@ mod tests {
                 sha256: None,
                 companions: None,
             }),
+            observation_epoch: None,
         }
     }
 
@@ -10782,6 +10787,7 @@ mod tests {
         let placement = color_calibration::StarPlacement {
             wcs: wcs(),
             orientation: orientation(1200, 1000),
+            observation_epoch: None,
         };
         let (stacks, gaia) = field(&placement);
         let root = tempfile::tempdir().unwrap();

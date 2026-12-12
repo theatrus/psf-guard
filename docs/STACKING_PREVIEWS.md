@@ -3367,7 +3367,9 @@ from that server's preview card.
 
 When Seiza has not published the sky cell yet, the line or the step says
 so. A picture that crosses the edge of a sky cell gets no download,
-because no single sky cell covers it.
+because no single sky cell covers it. The same applies to a dated picture
+that lies within the margin described in
+[Stars are measured where they were when the picture was taken](#stars-are-measured-where-they-were-when-the-picture-was-taken).
 
 #### Install a file yourself
 
@@ -3394,6 +3396,24 @@ calibration stars that covers the whole picture:
 A picture that crosses the edge of a sky cell is not covered by that cell,
 so calibration uses `gaia-dr4.bin` or Gaia colors for it. Keep Gaia colors
 installed: it covers every picture.
+
+#### Stars are measured where they were when the picture was taken
+
+A Gaia DR4 file records each star's position in mid-2017 and how fast the
+star moves across the sky. When the plate solve records the date of the
+picture, calibration moves each DR4 star to where it was on that date, so
+a fast-moving star is still measured at its own pixels. The date comes
+from the reference frame's `DATE-OBS` header, or from the `DATE-AVG` or
+`DATE-OBS` header of a stack file that PSF Studio solved. Without a date,
+calibration uses the positions of mid-2017. Gaia colors records no
+motions, so its stars are measured where that catalog places them.
+
+To find the moved stars, calibration reads a margin around a dated
+picture: 12″ for each year between mid-2017 and the picture's date. A sky
+cell covers a dated picture only when the picture and that margin lie
+inside the cell. For a picture taken in 2026, the margin is about 100″.
+The buttons that offer a sky cell use the same date, so they offer a cell
+only when calibration would use it.
 
 In a calibration through filter and sensor curves against a DR4 catalog, a
 star is predicted from its XP spectrum in an installed
