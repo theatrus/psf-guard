@@ -2233,6 +2233,7 @@ pub struct Studio {
     /// The Settings page: the catalogs and models Studio reads, and the
     /// installs under way.
     settings: settings::Settings,
+    gaia_dr4: gaia_dr4::GaiaDr4,
     rename_focus: Option<gpui::FocusHandle>,
     /// A mask's pixel math while a person types it: the mask, the text so
     /// far, and what is wrong with the text they last tried to apply.
@@ -2752,6 +2753,7 @@ impl Studio {
                 this.follow_store_opening();
                 this.follow_start();
                 this.follow_settings();
+                this.follow_gaia_dr4();
                 this.follow_update_check();
                 this.follow_late();
                 this.follow_auto_run();
@@ -2912,6 +2914,7 @@ impl Studio {
             osc_sources: Vec::new(),
             stack_facts: None,
             settings: settings::Settings::new(),
+            gaia_dr4: gaia_dr4::GaiaDr4::default(),
             rename_focus: None,
             mask_math: None,
             mask_math_focus: None,
@@ -3952,6 +3955,8 @@ mod export_folder;
 mod eyedropper;
 #[path = "file_layers.rs"]
 mod file_layers;
+#[path = "gaia_dr4.rs"]
+mod gaia_dr4;
 #[path = "gradient.rs"]
 mod gradient;
 #[path = "heal.rs"]

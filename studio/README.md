@@ -3094,7 +3094,8 @@ the picture's snapshots; `studio_take_snapshot`, `studio_restore_snapshot`,
 one, name one and delete one. `studio_rename_input` names a stack as the
 picture shows it, or gives it back its default name. `studio_settings`
 returns the rows of Settings, `studio_install` installs one row, and
-`studio_stop_install` stops an install. `studio_add_file_layer` adds a layer
+`studio_stop_install` stops an install. `studio_gaia_dr4` returns the Color
+calibration step's Gaia DR4 block and clicks its button. `studio_add_file_layer` adds a layer
 that shows an image file. `studio_set_background_reference` gives a
 Background extraction step its reference image, or removes it. `studio_open_in_editor` exports a picture for an
 external editor and adds its layer; it opens no app unless `launch` is

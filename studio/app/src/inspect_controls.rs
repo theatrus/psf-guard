@@ -225,6 +225,9 @@ impl Studio {
                                 )
                             },
                         )
+                        // Fainter stars to measure, where Seiza publishes
+                        // Gaia DR4 for the picture's part of the sky.
+                        .children(self.gaia_dr4_block(cx))
                 },
             )
             .when(

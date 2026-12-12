@@ -1686,6 +1686,27 @@ pub fn catalog_stars(
         .map_err(|error| error.to_string())
 }
 
+/// The numbers of the published Gaia DR4 sky cells that the picture
+/// prepared in `sources_folder` touches
+/// ([`crate::gaia_photometry::dr4_cells`]), through the plate solve the
+/// folder keeps for the picture's first stack. The error says what is
+/// missing, in words for a person.
+pub fn picture_dr4_cells(sources_folder: &Path) -> Result<Vec<u16>, String> {
+    let first = FirstStack::read(sources_folder)?;
+    let layout = first
+        .layout
+        .as_ref()
+        .ok_or("the first stack records no sky layout")?;
+    let solve = read_solve::<KeptSolve>(sources_folder, &first.identity)
+        .ok_or("the sources have no plate solve of the first stack")?;
+    let wcs = solve.on_stack(layout)?;
+    Ok(crate::gaia_photometry::dr4_cells(
+        &wcs,
+        layout.output_width,
+        layout.output_height,
+    ))
+}
+
 // ---- solving a stack file ---------------------------------------------
 
 /// How long [`solve_stack_file`] searches before it gives up.

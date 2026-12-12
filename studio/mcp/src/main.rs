@@ -609,6 +609,14 @@ fn tools() -> Value {
             }), &["key"]),
         },
         {
+            "name": "studio_gaia_dr4",
+            "description": "The Gaia DR4 block of the Color calibration step: `words` is its sentence and `button` its button (check, download, stop or calibrate_again), with `cells`, the Gaia DR4 sky cells the picture touches, and `working` while a check or a download runs. `shown` is false when the picture is calibrated against Gaia DR4 already, has no plate solve, or needs a catalog from Settings first. With `action`, clicks the button of that name when the block shows it: check reads what Seiza publishes for the picture's sky cell, download installs it (6 MB to 580 MB; the button's label has the size) and then calibrates the picture again. Follow with studio_gaia_dr4 until `working` is null.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "action": { "type": "string", "enum": ["check", "download", "stop", "calibrate_again"] },
+            }), &[]),
+        },
+        {
             "name": "studio_stop_install",
             "description": "Stops the install of the Settings row `key`, or every install when `key` is left out, as the row's Stop does. A stopped install removes its partial files.",
             "inputSchema": object(json!({ "instance": instance, "key": { "type": "string" } }), &[]),
@@ -1083,6 +1091,11 @@ impl Server {
                     "source": arguments["source"],
                     "address": arguments["address"],
                 }),
+            ),
+            "studio_gaia_dr4" => forward(
+                self.instance(arguments)?,
+                "gaia_dr4",
+                json!({ "action": arguments["action"] }),
             ),
             "studio_stop_install" => forward(
                 self.instance(arguments)?,
