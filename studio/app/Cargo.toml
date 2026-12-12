@@ -12,14 +12,14 @@ psf-studio-render = { path = "../render" }
 # an export.
 seiza-compose.workspace = true
 # An export is written by Seiza.
-seiza-fits = "0.14.0"
-seiza-image-io = { version = "0.19.0", features = ["avif"] }
+seiza-fits = "0.15.0"
+seiza-image-io = { version = "0.20.0", features = ["avif"] }
 wgpu.workspace = true
 gpui = { git = "https://github.com/theatrus/zed", rev = "5a287ca74f3d2212eb713b892bfbfed9e1591cff" }
 gpui_platform = { git = "https://github.com/theatrus/zed", rev = "5a287ca74f3d2212eb713b892bfbfed9e1591cff", features = ["runtime_shaders", "font-kit"] }
 pollster = "0.4"
 # The stretch the canvas shows is resolved and evaluated by Seiza.
-seiza-stretch = "0.8.0"
+seiza-stretch = "0.9.0"
 serde_json = "1"
 png = "0.17"
 # The document model, image steps and frame reading, shared with PSF Guard.

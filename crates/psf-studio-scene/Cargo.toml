@@ -29,15 +29,15 @@ avif = ["seiza-image-io/avif"]
 # solve for a star layer's Catalog color.
 psf-studio-core = { path = "../psf-studio-core", features = ["calibration"] }
 # Seiza's compositor, without its GPU unless the `gpu` feature asks for it.
-seiza-compose = { version = "0.12.0", default-features = false }
+seiza-compose = { version = "0.13.0", default-features = false }
 # The stretches a picture is drawn with are resolved and evaluated by Seiza.
-seiza-stretch = "0.8.0"
+seiza-stretch = "0.9.0"
 # Match at the edge smooths a shrunken mask as Seiza smooths the mask.
 seiza-imgproc = { version = "0.3.2", features = ["parallel"] }
 # A tool's result is read and written as FITS by Seiza.
-seiza-fits = "0.14.0"
+seiza-fits = "0.15.0"
 # A layer's file is read, and an export written, by Seiza.
-seiza-image-io = "0.19.0"
+seiza-image-io = "0.20.0"
 # The small preview of a picture.
 png = "0.18"
 # The ICC profiles every color file is written with. Built in, so neither
