@@ -13,6 +13,7 @@ import type { DbEntry, DbRegistry } from '../utils/tauri';
 import { apiClient } from '../api/client';
 import { useAccess } from '../auth/access';
 import DatabaseRemoveDialog from './DatabaseRemoveDialog';
+import WbppMasterList from './WbppMasterList';
 import type { SettingsIntent, SettingsRig } from '../utils/settingsIntent';
 import ReviewPreferences from './ReviewPreferences';
 import DirectorRigs from './director/DirectorRigs';
@@ -45,7 +46,7 @@ import PixInsightSettings from './PixInsightSettings';
 import ProcessingToolsSettings from './ProcessingToolsSettings';
 import type { DatabaseSummary, ScanRules } from '../api/types';
 import { DEFAULT_SCAN_RULES } from '../api/types';
-import { planChanges, scanRuleNotes } from '../utils/importNotes';
+import { importButtonLabel, planChanges, scanRuleNotes, wbppMastersToAdd } from '../utils/importNotes';
 import {
   describeImportProgress,
   importFinishedMessage,
@@ -1184,7 +1185,8 @@ export default function TauriSettings({
                   Skip processed files. Skip calibration masters. When pairing
                   is off, also skip calibrated and registered copies. Use this
                   when the folder contains processing results as well as raw
-                  images. Stacks are always left out.
+                  images. Stacks are always left out, except WBPP master
+                  lights, which become WBPP stacks of their target.
                 </small>
               </span>
             </label>
@@ -1230,6 +1232,9 @@ export default function TauriSettings({
                 {importProgress.outcome.skipped_stacks} stack(s) left out. PSF Guard
                 imports single exposures and calibration masters, not stacks.
               </div>
+            )}
+            {(importProgress.outcome.wbpp_masters ?? []).length > 0 && (
+              <WbppMasterList outcome={importProgress.outcome} />
             )}
             {(importProgress.outcome.skipped_out_of_scope ?? 0) > 0 && (
               <div className="muted">
@@ -1282,7 +1287,8 @@ export default function TauriSettings({
                   {importProgress.outcome.imported +
                     (importProgress.outcome.renamed ?? 0) +
                     importProgress.outcome.calibration.imported +
-                    importProgress.outcome.calibration.updated >
+                    importProgress.outcome.calibration.updated +
+                    wbppMastersToAdd(importProgress.outcome) >
                   0 ? (
                     <div className="import-confirm-content">
                       {importProgress.outcome.imported > 0 && <label className="quality-analysis-option">
@@ -1308,12 +1314,13 @@ export default function TauriSettings({
                         onClick={handleConfirmImport}
                         disabled={isApplying}
                       >
-                        Import{' '}
-                        {importProgress.outcome.imported +
-                          (importProgress.outcome.renamed ?? 0) +
-                          importProgress.outcome.calibration.imported +
-                          importProgress.outcome.calibration.updated}{' '}
-                        frame(s)
+                        {importButtonLabel(
+                          importProgress.outcome.imported +
+                            (importProgress.outcome.renamed ?? 0) +
+                            importProgress.outcome.calibration.imported +
+                            importProgress.outcome.calibration.updated,
+                          wbppMastersToAdd(importProgress.outcome)
+                        )}
                       </button>
                       <button
                         className="cancel-button"

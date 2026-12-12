@@ -8,3 +8,7 @@
 
 - Images and Sequence scroll more smoothly in Safari and the macOS app,
   most of all with simplified cards.
+- A folder import now adds WBPP master lights it finds as WBPP stacks of
+  their target, for WBPP runs that PSF Guard did not start. PSF Guard
+  reads WBPP's log to find which target each master's lights belong to, and
+  keeps a copy of the log with the stack for download.

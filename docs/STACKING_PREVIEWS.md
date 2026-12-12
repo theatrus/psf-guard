@@ -1159,8 +1159,12 @@ editor, like starting a run.
   are tied to a target only when a project's run covered one: a run for one
   target of the project, or for a project with one target. A run across
   several targets mixes them, and its masters are not taken in.
-- WBPP records no frame count in a master, so its cards say *WBPP master*
-  instead.
+- WBPP records no frame count in a master. When the run left a log, PSF
+  Guard reads from it how many lights each master integrated, and **WBPP
+  stacks** shows that count. Other cards say *WBPP master*.
+- PSF Guard keeps a copy of the run's log with each stack. **WBPP log** on
+  the stack's card downloads it, and it stays available after the WBPP
+  output folder is deleted.
 - WBPP stacks live in their own index, `wbpp-project-<id>.json`, so they never
   replace PSF Guard's stack of the same channel. A newer master for the same
   target, filter and exposure replaces the older one there.
@@ -1183,6 +1187,16 @@ editor, like starting a run.
   says so and stays disabled. Choose the master in **Custom combination**,
   or in the card's source lists when the project does not split exposures.
 - A master that cannot be read is listed as skipped and the rest go in.
+
+### Add masters from a WBPP run you ran yourself
+
+A folder import also adds WBPP master lights it finds, for a WBPP run that
+PSF Guard did not start. Click **Import** on the database and choose
+the WBPP output folder, or a folder that contains it. The preview lists each
+master with the target it belongs to. Confirming the import adds the lights
+and calibration frames as usual, then adds each master as a WBPP stack of
+its target. See
+[WBPP master lights](IMPORTING.md#wbpp-master-lights).
 
 ## Stop a build
 

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiClient } from '../../api/client';
+import { apiClient, wbppStackLogUrl } from '../../api/client';
 import type { LatestStackPreviewGroup, WbppStacksTakenIn } from '../../api/types';
 
 function wbppStacksQueryKey(dbId: string, projectId: number) {
@@ -10,6 +10,7 @@ function treatment(entry: LatestStackPreviewGroup): string {
   const source = entry.wbpp;
   if (!source) return '';
   return [
+    source.frames != null ? `${source.frames} ${source.frames === 1 ? 'light' : 'lights'}` : '',
     source.exposure_seconds != null ? `${source.exposure_seconds} s subs` : '',
     source.drizzle ? 'drizzled' : '',
     source.autocrop ? 'cropped' : '',
@@ -21,8 +22,10 @@ function treatment(entry: LatestStackPreviewGroup): string {
 /**
  * The stacks WBPP made for this project. A run started from **Stack in WBPP**
  * is taken in when it ends; **Take in the last run** appears only when that
- * failed, with the reason, to try again. PSF Guard composes their color in the color
- * section above, where each appears as a channel marked WBPP.
+ * failed, with the reason, to try again. A folder import adds the master
+ * lights it finds in a WBPP output folder too. PSF Guard composes their color
+ * in the color section above, where each appears as a channel marked WBPP.
+ * A stack whose run left a log offers it for download.
  */
 export default function WbppStacks({
   dbId,
@@ -106,7 +109,7 @@ export default function WbppStacks({
       {stacks.isLoading ? null : entries.length === 0 ? (
         <p className="muted">
           {canImport
-            ? 'No WBPP stacks yet. Choose Stack in WBPP above, and its master lights show here when the run ends.'
+            ? 'No WBPP stacks yet. Choose Stack in WBPP above, or import a folder that holds a WBPP run. Their master lights show here.'
             : 'No WBPP stacks yet.'}
         </p>
       ) : (
@@ -131,6 +134,15 @@ export default function WbppStacks({
                 {entry.group.fits_url && (
                   <a href={entry.group.fits_url} download>
                     FITS
+                  </a>
+                )}
+                {entry.wbpp?.log_name && (
+                  <a
+                    href={wbppStackLogUrl(dbId, projectId, entry.job_id)}
+                    download={entry.wbpp.log_name}
+                    title="The log WBPP wrote for this run"
+                  >
+                    WBPP log
                   </a>
                 )}
               </div>

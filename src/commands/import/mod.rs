@@ -21,6 +21,7 @@
 pub mod grouping;
 pub use psf_stacking::frame_headers as headers;
 pub mod scan_rules;
+pub mod wbpp_masters;
 
 use crate::ts_schema::new_guid;
 use anyhow::{bail, Context, Result};
@@ -89,7 +90,8 @@ pub struct ImportOptions {
     /// calibrated or registered copies that pairing does not take. Off by
     /// default, so external masters reach the calibration library, but a
     /// sweep over a processing tree can opt in. Stacks are left out either
-    /// way; see [`ImportOutcome::skipped_stacks`].
+    /// way; see [`ImportOutcome::skipped_stacks`]. WBPP master lights are
+    /// found either way; see [`ImportOutcome::wbpp_masters`].
     pub skip_processed: bool,
     /// Pair calibrated and registered copies with the light they were made
     /// from instead of cataloguing them as lights of their own (see
@@ -271,6 +273,15 @@ pub struct ImportOutcome {
     /// never a light.
     #[serde(default)]
     pub skipped_stacks: usize,
+    /// Master lights WBPP wrote, with the target each belongs to. They are
+    /// stacks, not lights: the server takes each one with a target in as a
+    /// WBPP stack after the import.
+    #[serde(default)]
+    pub wbpp_masters: Vec<wbpp_masters::WbppMasterPlan>,
+    /// Other versions of those masters (drizzled or uncropped) left out:
+    /// one master per filter and exposure is taken from each run.
+    #[serde(default)]
+    pub wbpp_other_versions: usize,
     /// Calibrated and registered copies paired with their lights.
     #[serde(default)]
     pub derivatives: crate::frame_derivatives::PairingReport,
@@ -610,9 +621,14 @@ pub fn import_frames(
     let mut lights: Vec<FrameMeta> = Vec::new();
     let mut calibrations: Vec<FrameMeta> = Vec::new();
     let mut derivatives: Vec<FrameMeta> = Vec::new();
+    let mut wbpp_masters: Vec<FrameMeta> = Vec::new();
     for frame in frames {
         if !frame.readable {
             outcome.unreadable += 1;
+        } else if options.scope != ImportScope::Calibration
+            && crate::wbpp_output::is_master_light(&frame)
+        {
+            wbpp_masters.push(frame);
         } else if options.pair_derivatives
             && frame.class.kind.is_derivative()
             && frame.is_light()
@@ -988,6 +1004,12 @@ pub fn import_frames(
         outcome.skipped_processed += unmatched.len();
     }
 
+    // Every light of this run is in, so a master finds the target its lights
+    // went to.
+    let (plans, other_versions) = wbpp_masters::plan(&tx, wbpp_masters, options)?;
+    outcome.wbpp_masters = plans;
+    outcome.wbpp_other_versions = other_versions;
+
     outcome.profile_id = profile_id;
     if options.dry_run {
         tx.rollback().context("rolling back dry-run transaction")?;
@@ -996,6 +1018,10 @@ pub fn import_frames(
         // the frames weren't kept, so clear those too.
         outcome.created_target_ids.clear();
         outcome.attached_target_ids.clear();
+        for plan in &mut outcome.wbpp_masters {
+            plan.project_id = None;
+            plan.target_id = None;
+        }
     } else {
         tx.commit().context("committing import transaction")?;
     }
@@ -1980,6 +2006,32 @@ pub fn print_outcome(outcome: &ImportOutcome) {
             outcome.skipped_stacks
         );
     }
+    if !outcome.wbpp_masters.is_empty() {
+        println!(
+            "  WBPP masters:     {} (the server's folder import adds them as WBPP stacks)",
+            outcome.wbpp_masters.len()
+        );
+        for plan in &outcome.wbpp_masters {
+            match (&plan.project, &plan.target, &plan.reason) {
+                (Some(project), Some(target), _) => println!(
+                    "    {} → {project} / {target} ({} match)",
+                    plan.file,
+                    plan.matched_by.as_deref().unwrap_or("name")
+                ),
+                (_, _, reason) => println!(
+                    "    {} → no target: {}",
+                    plan.file,
+                    reason.as_deref().unwrap_or("not matched")
+                ),
+            }
+        }
+        if outcome.wbpp_other_versions > 0 {
+            println!(
+                "    {} other version(s) left out (one master per filter and exposure)",
+                outcome.wbpp_other_versions
+            );
+        }
+    }
     if outcome.skipped_out_of_scope > 0 {
         println!("  Out of scope:     {}", outcome.skipped_out_of_scope);
     }
@@ -2461,7 +2513,7 @@ mod tests {
             class: crate::image_io::FrameClass {
                 kind,
                 evidence: crate::image_io::KindEvidence::Header,
-                producer: crate::image_io::Producer::Pixinsight,
+                producer: crate::image_io::Producer::Unknown,
                 steps: suffix.split('_').fold(
                     crate::image_io::ProcessingSteps::NONE,
                     |steps, token| {
@@ -3099,6 +3151,146 @@ mod tests {
         assert_eq!(outcome.imported, 0);
         assert_eq!(outcome.skipped_stacks, 1);
         assert_eq!(outcome.skipped_out_of_scope, 2);
+    }
+
+    /// A master light WBPP wrote into `<run>/master/`.
+    fn wbpp_master(run: &std::path::Path, file: &str, object: &str) -> FrameMeta {
+        FrameMeta {
+            path: run.join("master").join(file),
+            image_type: Some("MASTER LIGHT".into()),
+            processed: true,
+            class: crate::image_io::FrameClass {
+                kind: crate::image_io::FrameKind::Integration,
+                evidence: crate::image_io::KindEvidence::Header,
+                producer: crate::image_io::Producer::Pixinsight,
+                steps: Default::default(),
+            },
+            ..light(object, "L", 9_000)
+        }
+    }
+
+    #[test]
+    fn a_wbpp_master_goes_to_the_target_its_logged_lights_went_to() {
+        let temp = tempfile::tempdir().unwrap();
+        let run = temp.path().join("run");
+        std::fs::create_dir_all(run.join("logs")).unwrap();
+        // The log lists the calibrated, registered copies of two lights.
+        let lights = [light("M31", "L", 1_000), light("M31", "L", 2_000)];
+        let entries = lights
+            .iter()
+            .map(|frame| {
+                let stem = frame.path.file_stem().unwrap().to_string_lossy();
+                format!("[2026-01-01 00:00:00]    [true, \"/w/registered/{stem}_c_r.xisf\", \"\", \"\"],\n")
+            })
+            .collect::<String>();
+        let master = "masterLight_BIN-1_EXPOSURE-300.00s_FILTER-L_mono.xisf";
+        std::fs::write(
+            run.join("logs").join("20260101000000.log"),
+            format!(
+                "[2026-01-01 00:00:00] * Begin integration of Light frames\n\
+                 [2026-01-01 00:00:00] II.images = [\n{entries}\
+                 [2026-01-01 00:00:00] ];\n\
+                 [2026-01-01 00:00:00] * Writing master Light frame:\n\
+                 [2026-01-01 00:00:00] /w/master/{master}\n\
+                 [2026-01-01 00:00:00] * End integration of Light frames\n"
+            ),
+        )
+        .unwrap();
+        // WBPP copied OBJECT from somewhere else: the log decides.
+        let mut frames = lights.to_vec();
+        frames.push(wbpp_master(&run, master, "Something else"));
+        frames.push(wbpp_master(
+            &run,
+            "masterLight_BIN-1_EXPOSURE-300.00s_FILTER-L_mono_drizzle_2x.xisf",
+            "Something else",
+        ));
+
+        let mut conn = fresh_conn();
+        let outcome = import_frames(&mut conn, frames.clone(), &ImportOptions::default()).unwrap();
+        assert_eq!(outcome.imported, 2, "the master is not a light");
+        assert_eq!(outcome.skipped_stacks, 0);
+        assert_eq!(
+            outcome.wbpp_other_versions, 1,
+            "the drizzled copy is left out"
+        );
+        assert_eq!(outcome.wbpp_masters.len(), 1);
+        let plan = &outcome.wbpp_masters[0];
+        assert_eq!(plan.file, master);
+        assert_eq!(plan.filter, "L");
+        assert_eq!(plan.frames, Some(2));
+        assert_eq!(plan.matched_by.as_deref(), Some("log"));
+        assert_eq!(plan.target.as_deref(), Some("M31"));
+        assert_eq!(plan.output_dir, run.display().to_string());
+        let target_id: i32 = conn
+            .query_row("SELECT targetId FROM acquiredimage LIMIT 1", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(plan.target_id, Some(target_id));
+        let count = |sql: &str| -> i64 { conn.query_row(sql, [], |row| row.get(0)).unwrap() };
+        assert_eq!(count("SELECT COUNT(*) FROM acquiredimage"), 2);
+
+        // A preview names the target but no rolled-back row.
+        let preview = import_frames(
+            &mut fresh_conn(),
+            frames,
+            &ImportOptions {
+                dry_run: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(preview.wbpp_masters[0].target.as_deref(), Some("M31"));
+        assert_eq!(preview.wbpp_masters[0].target_id, None);
+    }
+
+    #[test]
+    fn a_wbpp_master_without_a_log_matches_by_name_and_otherwise_says_why() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut conn = fresh_conn();
+        seed_existing_target(&conn, "M31", 10.68, 41.27);
+        let master = wbpp_master(
+            temp.path(),
+            "masterLight_BIN-1_EXPOSURE-300.00s_FILTER-Ha_mono.xisf",
+            "M31",
+        );
+        let far = FrameMeta {
+            object: Some("NGC 7000".into()),
+            ra_deg: Some(314.0),
+            dec_deg: Some(44.0),
+            ..wbpp_master(
+                &temp.path().join("other"),
+                "masterLight_BIN-1_EXPOSURE-300.00s_FILTER-Ha_mono.xisf",
+                "M31",
+            )
+        };
+        let outcome =
+            import_frames(&mut conn, vec![master, far], &ImportOptions::default()).unwrap();
+        assert_eq!(outcome.imported, 0);
+        assert_eq!(outcome.wbpp_masters.len(), 2);
+        let near = &outcome.wbpp_masters[0];
+        assert_eq!(near.matched_by.as_deref(), Some("name"));
+        assert_eq!((near.project_id, near.target_id), (Some(10), Some(20)));
+        assert_eq!(near.log, None);
+        let far = &outcome.wbpp_masters[1];
+        assert_eq!(far.target_id, None);
+        assert!(far.reason.is_some());
+
+        // A calibration-only run leaves masters out.
+        let outcome = import_frames(
+            &mut conn,
+            vec![wbpp_master(
+                temp.path(),
+                "masterLight_BIN-1_EXPOSURE-300.00s_FILTER-Ha_mono.xisf",
+                "M31",
+            )],
+            &ImportOptions {
+                scope: ImportScope::Calibration,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(outcome.wbpp_masters.is_empty());
     }
 
     #[test]

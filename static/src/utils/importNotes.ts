@@ -72,3 +72,15 @@ export function planChanges(attach: { plans_created?: number; plans_raised?: num
   if (raised > 0) changes.push(`raises acquired on ${raised} plan${raised === 1 ? '' : 's'}`);
   return changes;
 }
+
+/** The WBPP masters an import would add as stacks: those with a target. */
+export function wbppMastersToAdd(outcome: ImportOutcome): number {
+  return (outcome.wbpp_masters ?? []).filter((plan) => plan.target).length;
+}
+
+/** The Import button's label, for frames and WBPP masters to add. */
+export function importButtonLabel(frames: number, masters: number): string {
+  const masterWords = `${masters} WBPP ${masters === 1 ? 'master' : 'masters'}`;
+  if (frames === 0) return `Add ${masterWords}`;
+  return masters > 0 ? `Import ${frames} frame(s) and ${masterWords}` : `Import ${frames} frame(s)`;
+}

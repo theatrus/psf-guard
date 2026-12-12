@@ -328,6 +328,10 @@ function fitsSiblingUrl(fitsUrl: string, leaf: string, params: URLSearchParams):
 
 const withServerUrl = (path: string): string => `${getCachedServerUrl()}${path}`;
 
+/** The WBPP log stored with one of a project's WBPP stacks, as a download URL. */
+export const wbppStackLogUrl = (dbId: string, projectId: number, jobId: string): string =>
+  `${getCachedServerUrl()}/api${dbPath(dbId, `/projects/${projectId}/stack-previews/wbpp/${encodeURIComponent(jobId)}/log`)}`;
+
 export interface AstroBinExportParams {
   project_id?: number;
   target_id?: number;

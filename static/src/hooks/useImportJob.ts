@@ -61,6 +61,8 @@ export function describeImportProgress(
       return `Scanning headers… ${progress.scanned_files}/${progress.total_files}`;
     case 'importing':
       return `Importing ${progress.total_files} frame(s) into the database…`;
+    case 'wbpp':
+      return 'Adding WBPP master lights as stacks…';
     case 'complete': {
       const o = progress.outcome;
       if (!o) return 'Import complete.';
