@@ -31,10 +31,10 @@ tempfile = "3.27"
 dunce = "1"
 # `Stop::stopped`, which async work races against.
 tokio = { version = "1", features = ["time"] }
-seiza = "0.68.0"
-seiza-fits = "=0.14.0"
-seiza-image-io = "0.19.0"
-seiza-stacking = "0.76.0"
+seiza = "0.69.0"
+seiza-fits = "=0.15.0"
+seiza-image-io = "0.20.0"
+seiza-stacking = "0.77.0"
 seiza-calibration = "0.13.0"
 psf-studio-core = { path = "../psf-studio-core" }
 
