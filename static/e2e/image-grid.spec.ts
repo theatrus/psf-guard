@@ -139,6 +139,19 @@ test('Simplify cards chooses which cards show only their preview, facts and grad
       drawn: node.offsetHeight,
     }));
     expect(Math.abs(held - drawn)).toBeLessThanOrEqual(4);
+    // A simplified card takes that room as its height, so Safari lays out a
+    // card coming into view without laying out the rest of the grid. Its
+    // preview and facts line still fit inside it.
+    const fit = await card.evaluate((node: HTMLElement) => ({
+      contained: getComputedStyle(node).contain,
+      content: node.scrollHeight,
+      box: node.clientHeight,
+      grid: getComputedStyle(node.closest('.filter-images')!).contain,
+    }));
+    expect(fit.grid).toContain('layout');
+    if (yes) expect(fit.contained).toContain('size');
+    else expect(fit.contained).not.toContain('size');
+    expect(fit.content).toBeLessThanOrEqual(fit.box);
   };
   const open = async (view: 'grid' | 'sequence', size: number) => {
     await page.goto(`/#/${view}?db=${encodeURIComponent(dbId)}&project=1&size=${size}`);

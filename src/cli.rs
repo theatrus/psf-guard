@@ -464,6 +464,19 @@ pub enum Commands {
         /// config directory).
         #[arg(long)]
         registry: Option<String>,
+
+        /// Where the server keeps stacks (its `--stack-dir`). WBPP master
+        /// lights the import finds become WBPP stacks there. Without this or
+        /// `--cache-dir`, the import uses the folder chosen in Settings, or
+        /// the server's or the desktop app's default, whichever already holds
+        /// this database's stacks.
+        #[arg(long)]
+        stack_dir: Option<String>,
+
+        /// The server's cache folder (its `--cache-dir`), where stacks go
+        /// unless a stack folder is set. See `--stack-dir`.
+        #[arg(long)]
+        cache_dir: Option<String>,
     },
 
     /// Remove everything a PSF Guard import created from a database.

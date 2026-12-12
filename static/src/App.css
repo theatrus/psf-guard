@@ -1258,11 +1258,40 @@
 .filter-images .image-card {
   --card-border: 2px;
   --card-info-height: var(--card-info-height-full);
-  content-visibility: auto;
-  contain-intrinsic-height: auto calc(
+  --card-height: calc(
     (100cqi - 2 * var(--card-border)) / var(--card-preview-ratio, 1.5)
     + 2 * var(--card-border) + var(--card-info-height)
   );
+  content-visibility: auto;
+  contain-intrinsic-height: auto var(--card-height);
+}
+
+/* A simplified card's height is known before it is drawn: the preview and
+   one line of facts. Giving the card that height, with 2px to spare for the
+   line's rounding, lets Safari and the macOS app lay out a card that comes
+   into view without laying out the rest of the grid again. The lines under
+   a full card vary, so a full card keeps its natural height. The height
+   includes the border, as the room held off screen does. */
+.filter-images .image-card.simplify-all {
+  box-sizing: border-box;
+  height: calc(var(--card-height) + 2px);
+  contain: size layout style;
+}
+
+@container card-slot (max-width: 400px) {
+  .filter-images .image-card.simplify-medium {
+    box-sizing: border-box;
+    height: calc(var(--card-height) + 2px);
+    contain: size layout style;
+  }
+}
+
+@container card-slot (max-width: 240px) {
+  .filter-images .image-card.simplify-small {
+    box-sizing: border-box;
+    height: calc(var(--card-height) + 2px);
+    contain: size layout style;
+  }
 }
 
 /* The lines under a preview, as measured in Chromium and WebKit (within a
@@ -6275,6 +6304,10 @@
   padding: 1.5rem;
   transition: grid-template-columns 0.3s;
   align-items: start;
+  /* A change inside one group's grid, such as a card coming into view or a
+     preview loading, lays out that grid alone. In Safari and the macOS app
+     this halves the slow frames while scrolling past full cards. */
+  contain: layout style;
 }
 
 /* A phone: a group's name and counts share a line where they fit, and

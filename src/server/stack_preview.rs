@@ -1850,6 +1850,47 @@ pub async fn get_wbpp_stacks(
     )))
 }
 
+/// `GET /api/db/{db}/projects/{project}/stack-previews/wbpp/{job}/log` —
+/// the WBPP log stored with one of this project's WBPP stacks.
+pub async fn download_wbpp_stack_log(
+    ctx: DbContext,
+    Path((_db_id, project_id, job_id)): Path<(String, i32, String)>,
+) -> Result<Response, AppError> {
+    let index = wbpp_stacks::load_index(&ctx, project_id);
+    let source = index
+        .groups
+        .iter()
+        .find(|entry| entry.job_id == job_id)
+        .and_then(|entry| entry.wbpp.as_ref())
+        .ok_or(AppError::NotFound)?;
+    let name = source
+        .log_name
+        .as_deref()
+        .ok_or_else(|| AppError::NotFoundMessage("This WBPP stack has no log.".into()))?
+        .replace(['"', '\\', '/'], "");
+    validate_job_id(&job_id)?;
+    let path = wbpp_stacks::stored_log_path(&ctx.stack_root, &job_id);
+    let file = tokio::fs::File::open(&path)
+        .await
+        .map_err(|_| AppError::NotFoundMessage("The stored WBPP log is missing.".into()))?;
+    let length = file
+        .metadata()
+        .await
+        .map_err(|error| AppError::InternalError(format!("Failed to stat WBPP log: {error}")))?
+        .len();
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(CONTENT_TYPE, "text/plain; charset=utf-8")
+        .header(CONTENT_LENGTH, length)
+        .header(
+            CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{name}\""),
+        )
+        .header(CACHE_CONTROL, "private, no-cache")
+        .body(file_body(file))
+        .map_err(|error| AppError::InternalError(format!("Failed to build log response: {error}")))
+}
+
 #[derive(Debug, Deserialize)]
 pub struct ImportWbppStacksRequest {
     /// The target the masters belong to; omitted takes the run's own target,

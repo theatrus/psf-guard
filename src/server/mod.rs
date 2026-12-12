@@ -611,6 +611,10 @@ pub fn api_router(state: Arc<AppState>) -> Router {
             post(stack_preview::import_wbpp_stacks),
         )
         .route(
+            "/projects/{project_id}/stack-previews/wbpp/{job_id}/log",
+            get(stack_preview::download_wbpp_stack_log),
+        )
+        .route(
             "/projects/{project_id}/stack-previews/{job_id}/cancel",
             post(stack_preview::cancel_stack_preview_job),
         )

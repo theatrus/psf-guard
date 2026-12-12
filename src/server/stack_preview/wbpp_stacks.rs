@@ -12,6 +12,11 @@
 //! master is only tied to a target when the run covered one: a run for one
 //! target, or for a project with a single target. A run across several
 //! targets mixes them, and its masters are not taken in.
+//!
+//! A folder import finds masters too, and the lights the run's log lists
+//! tell it their target (see `crate::commands::import::wbpp_masters`).
+//! Either way the run's log is copied beside the stacks, so the stack keeps
+//! a record of how WBPP made it after the output folder is gone.
 
 use super::{
     LatestStackPreviewGroup, LatestStackPreviews, StackGroupState, StackGroupStatus, StackJobState,
@@ -35,85 +40,95 @@ pub struct WbppStackSource {
     pub drizzle: bool,
     pub autocrop: bool,
     pub imported_unix_seconds: i64,
+    /// How many lights the run's log says the master integrated.
+    #[serde(default)]
+    pub frames: Option<usize>,
+    /// The run's log, copied into the stack's folder (see
+    /// [`stored_log_path`]): its own file name, such as
+    /// `20260711052333.log`. None when the run folder had no log.
+    #[serde(default)]
+    pub log_name: Option<String>,
 }
 
-/// What a master light's name says. WBPP writes, for example,
-/// `masterLight_BIN-1_6248x4176_EXPOSURE-75.00s_FILTER-L_mono_autocrop.xisf`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct MasterName {
-    pub filter: String,
-    pub exposure_seconds: Option<f64>,
-    pub drizzle: bool,
-    pub autocrop: bool,
-}
-
-pub fn parse_master_name(file_name: &str) -> Option<MasterName> {
-    let stem = file_name
-        .strip_suffix(".xisf")
-        .or_else(|| file_name.strip_suffix(".fits"))
-        .or_else(|| file_name.strip_suffix(".fit"))?;
-    let rest = stem.strip_prefix("masterLight")?;
-    let parts = rest
-        .split('_')
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>();
-    let filter = parts
-        .iter()
-        .find_map(|part| part.strip_prefix("FILTER-"))
-        .map(str::to_string)
-        .unwrap_or_default();
-    let exposure_seconds = parts
-        .iter()
-        .find_map(|part| part.strip_prefix("EXPOSURE-"))
-        .and_then(|value| value.trim_end_matches('s').parse::<f64>().ok());
-    Some(MasterName {
-        filter,
-        exposure_seconds,
-        drizzle: parts.iter().any(|part| part.starts_with("drizzle")),
-        autocrop: parts.contains(&"autocrop"),
-    })
-}
-
-/// One master per filter and exposure. Without drizzle comes first, since
-/// drizzle changes the scale and color composition aligns channels of one
-/// scale; then cropped, since the edges WBPP crops are the thin ones.
-pub fn choose_masters(files: &[PathBuf]) -> Vec<(PathBuf, MasterName)> {
-    let mut chosen: Vec<(PathBuf, MasterName)> = Vec::new();
-    let rank = |name: &MasterName| (name.drizzle, !name.autocrop);
-    for path in files {
-        let Some(name) = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .and_then(parse_master_name)
-        else {
-            continue;
-        };
-        let key = |other: &MasterName| {
-            other.filter == name.filter && other.exposure_seconds == name.exposure_seconds
-        };
-        match chosen.iter_mut().find(|(_, existing)| key(existing)) {
-            Some(slot) if rank(&name) < rank(&slot.1) => *slot = (path.clone(), name),
-            Some(_) => {}
-            None => chosen.push((path.clone(), name)),
-        }
-    }
-    chosen.sort_by(|left, right| left.1.filter.cmp(&right.1.filter));
-    chosen
-}
+pub use crate::wbpp_output::{choose_masters, parse_master_name, MasterName};
 
 pub(super) fn wbpp_index_path(stack_root: &Path, project_id: i32) -> PathBuf {
     crate::server::storage::stacks(stack_root).join(format!("wbpp-project-{project_id}.json"))
 }
 
+/// Where one database's stacks are kept: what taking WBPP masters in needs,
+/// so the CLI import can do it without a running server.
+#[derive(Debug, Clone, Copy)]
+pub struct StackStore<'a> {
+    /// The database's stack folder (`DatabaseContext::stack_root`).
+    pub stack_root: &'a Path,
+    /// The database's id, which stack URLs and indexes carry.
+    pub database_id: &'a str,
+}
+
+impl<'a> From<&'a DatabaseContext> for StackStore<'a> {
+    fn from(ctx: &'a DatabaseContext) -> Self {
+        Self {
+            stack_root: &ctx.stack_root,
+            database_id: &ctx.id,
+        }
+    }
+}
+
+/// The stack folder of a registered database, for the CLI import, which
+/// runs without a server.
+///
+/// `stack_dir` and `cache_dir` are the folders the server runs with
+/// (`--stack-dir`, `--cache-dir`); either one decides. Without them, the
+/// folders saved in Settings and the server's and the desktop app's default
+/// cache folders are tried, and the first where the database's stack folder
+/// exists is used: the server creates that folder for every database it
+/// opens.
+pub fn find_stack_root(
+    storage: Option<&crate::db_registry::StorageSettings>,
+    database_id: &str,
+    stack_dir: Option<&Path>,
+    cache_dir: Option<&Path>,
+    default_caches: &[PathBuf],
+) -> Result<PathBuf, String> {
+    let resolve = |default_cache: &Path, fixed_cache: Option<&Path>| {
+        let config = crate::server::storage::StorageConfig {
+            default_cache: default_cache.to_path_buf(),
+            cache: fixed_cache.map(Path::to_path_buf),
+            stacks: stack_dir.map(Path::to_path_buf),
+            calibration: None,
+        };
+        config.resolve(storage).0.stacks.join(database_id)
+    };
+    if stack_dir.is_some() || cache_dir.is_some() {
+        let cache = cache_dir.unwrap_or_else(|| Path::new("."));
+        return Ok(resolve(cache, cache_dir));
+    }
+    default_caches
+        .iter()
+        .map(|cache| resolve(cache, None))
+        .find(|root| root.is_dir())
+        .ok_or_else(|| {
+            format!(
+                "no stack folder for database {database_id} was found; \
+                 pass --stack-dir or --cache-dir as the server runs with"
+            )
+        })
+}
+
 /// A project's WBPP stacks, empty when it has none.
 pub fn load_index(ctx: &DatabaseContext, project_id: i32) -> LatestStackPreviews {
-    std::fs::read(wbpp_index_path(&ctx.stack_root, project_id))
+    load_store_index(StackStore::from(ctx), project_id)
+}
+
+fn load_store_index(store: StackStore<'_>, project_id: i32) -> LatestStackPreviews {
+    std::fs::read(wbpp_index_path(store.stack_root, project_id))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<LatestStackPreviews>(&bytes).ok())
-        .filter(|index| index.database_id == ctx.id && index.project_id == project_id)
+        .filter(|index| index.database_id == store.database_id && index.project_id == project_id)
         .unwrap_or_else(|| LatestStackPreviews {
             schema_version: 1,
-            database_id: ctx.id.clone(),
+            database_id: store.database_id.to_string(),
             project_id,
             updated_unix_seconds: 0,
             groups: Vec::new(),
@@ -154,6 +169,10 @@ pub fn run_target(
 pub struct WbppImport {
     pub imported: Vec<String>,
     pub skipped: Vec<String>,
+    /// Masters already taken in, with their files in place, left as they
+    /// were.
+    #[serde(default)]
+    pub unchanged: Vec<String>,
 }
 
 fn job_id_for(path: &Path, metadata: &std::fs::Metadata) -> String {
@@ -220,15 +239,36 @@ fn write_master(stack_root: &Path, job_id: &str, master: &Path) -> Result<usize,
     Ok(frame.image.channels)
 }
 
-/// Take a finished run's master lights into the project's WBPP stacks. Each
-/// becomes a FITS and preview in the stack store, read through PSF Guard's
-/// frame reader; a master already taken in is left as it is. A master that
-/// fails is listed as skipped, and the rest still go in. Newer masters
-/// for the same target, filter and exposure replace older ones in the index.
+/// Where a WBPP stack keeps its run's log: in the stack's own folder, so it
+/// lasts as long as the stack does.
+pub fn stored_log_path(stack_root: &Path, job_id: &str) -> PathBuf {
+    super::stack_dir(stack_root, job_id).join("wbpp.log")
+}
+
+/// Copy a run's log into a stack's folder, unless it is there already.
+fn store_log(stack_root: &Path, job_id: &str, log: &[u8]) -> Result<(), String> {
+    let path = stored_log_path(stack_root, job_id);
+    if path.is_file() {
+        return Ok(());
+    }
+    let directory = super::stack_dir(stack_root, job_id);
+    std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    let temporary = directory.join(format!("wbpp.log.{}.part", uuid::Uuid::new_v4().simple()));
+    let written = std::fs::write(&temporary, log)
+        .and_then(|()| std::fs::rename(&temporary, &path))
+        .map_err(|error| error.to_string());
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    written
+}
+
+/// Take a finished run's master lights into the project's WBPP stacks. See
+/// [`import_master_files`].
 pub fn import_masters(
     ctx: &DatabaseContext,
     project_id: i32,
-    (target_id, target_name): (i32, String),
+    target: (i32, String),
     output_dir: &Path,
 ) -> Result<WbppImport, String> {
     let files = crate::pixinsight::list_outputs(output_dir)
@@ -237,11 +277,99 @@ pub fn import_masters(
         .map(|file| output_dir.join(&file.path))
         .collect::<Vec<_>>();
     let masters = choose_masters(&files);
-    let mut outcome = WbppImport::default();
     if masters.is_empty() {
         return Err("the run wrote no master lights".into());
     }
-    let stack_root = &ctx.stack_root;
+    import_master_files(
+        StackStore::from(ctx),
+        project_id,
+        target,
+        output_dir,
+        &masters,
+    )
+}
+
+/// Take the master lights a folder import matched to a target into that
+/// target's WBPP stacks, and record on each plan what happened to it.
+pub fn import_planned(
+    store: StackStore<'_>,
+    plans: &mut [crate::commands::import::wbpp_masters::WbppMasterPlan],
+) {
+    let mut groups: std::collections::BTreeMap<(i32, i32, String, String), Vec<usize>> =
+        std::collections::BTreeMap::new();
+    for (index, plan) in plans.iter().enumerate() {
+        if let (Some(project_id), Some(target_id)) = (plan.project_id, plan.target_id) {
+            groups
+                .entry((
+                    project_id,
+                    target_id,
+                    plan.target.clone().unwrap_or_default(),
+                    plan.output_dir.clone(),
+                ))
+                .or_default()
+                .push(index);
+        }
+    }
+    for ((project_id, target_id, target_name, output_dir), members) in groups {
+        let masters = members
+            .iter()
+            .map(|&index| {
+                let plan = &plans[index];
+                let name = parse_master_name(&plan.file).unwrap_or_else(|| MasterName {
+                    filter: plan.filter.clone(),
+                    exposure_seconds: plan.exposure_seconds,
+                    drizzle: false,
+                    autocrop: false,
+                });
+                (PathBuf::from(&plan.path), name)
+            })
+            .collect::<Vec<_>>();
+        let result = import_master_files(
+            store,
+            project_id,
+            (target_id, target_name),
+            Path::new(&output_dir),
+            &masters,
+        );
+        for index in members {
+            let plan = &mut plans[index];
+            match &result {
+                Ok(outcome) => {
+                    plan.added = outcome.imported.contains(&plan.file);
+                    plan.unchanged = outcome.unchanged.contains(&plan.file);
+                    plan.error = outcome
+                        .skipped
+                        .iter()
+                        .find(|line| line.starts_with(&format!("{}: ", plan.file)))
+                        .map(|line| line[plan.file.len() + 2..].to_string());
+                }
+                Err(error) => plan.error = Some(error.clone()),
+            }
+        }
+    }
+}
+
+/// Take master lights into a project's WBPP stacks as stacks of one target.
+/// Each becomes a FITS and preview in the stack store, read through PSF
+/// Guard's frame reader. A master already taken in for this target, with
+/// its files in place, is left as it is. A master that fails is listed as
+/// skipped, and the rest still go in. Newer masters for the same target,
+/// filter and exposure replace older ones in the index. The output
+/// folder's WBPP log, when it has one, is stored with them.
+pub fn import_master_files(
+    store: StackStore<'_>,
+    project_id: i32,
+    (target_id, target_name): (i32, String),
+    output_dir: &Path,
+    masters: &[(PathBuf, MasterName)],
+) -> Result<WbppImport, String> {
+    let mut outcome = WbppImport::default();
+    let stack_root = store.stack_root;
+    let log = crate::wbpp_output::read_log(output_dir);
+    let log_text = log.as_ref().and_then(|(path, _)| {
+        let name = path.file_name()?.to_string_lossy().into_owned();
+        Some((name, std::fs::read(path).ok()?))
+    });
     // One import at a time: the automatic one and a click can name the same
     // masters, and the index is read, changed, and written whole.
     let _guard = IMPORT_LOCK
@@ -251,27 +379,54 @@ pub fn import_masters(
     // The index changes once every master is in the store, so other index
     // writers wait only for that.
     let mut entries = Vec::new();
+    let known = load_store_index(store, project_id);
     for (path, name) in masters {
         let label = path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let metadata = match std::fs::metadata(&path) {
+        let metadata = match std::fs::metadata(path) {
             Ok(metadata) => metadata,
             Err(error) => {
                 outcome.skipped.push(format!("{label}: {error}"));
                 continue;
             }
         };
-        let job_id = job_id_for(&path, &metadata);
+        let job_id = job_id_for(path, &metadata);
+        let already = known.groups.iter().any(|entry| {
+            entry.job_id == job_id
+                && entry.group.target_id == target_id
+                && (log_text.is_none()
+                    || entry
+                        .wbpp
+                        .as_ref()
+                        .is_some_and(|source| source.log_name.is_some()))
+        }) && (log_text.is_none() || stored_log_path(stack_root, &job_id).is_file())
+            && super::fits_path(stack_root, &job_id, 0).is_file()
+            && super::preview_path(stack_root, &job_id, 0).is_file()
+            && super::original_preview_path(stack_root, &job_id, 0).is_file();
+        if already {
+            outcome.unchanged.push(label);
+            continue;
+        }
         let revision = format!("wbpp-{}", &job_id[..12]);
-        let channels = match write_master(stack_root, &job_id, &path) {
+        let channels = match write_master(stack_root, &job_id, path) {
             Ok(channels) => channels,
             Err(error) => {
                 outcome.skipped.push(format!("{label}: {error}"));
                 continue;
             }
         };
+        // A stack without its log is still a stack.
+        let log_name = log_text.as_ref().and_then(|(name, bytes)| {
+            match store_log(stack_root, &job_id, bytes) {
+                Ok(()) => Some(name.clone()),
+                Err(error) => {
+                    tracing::warn!("WBPP log for {label} not stored: {error}");
+                    None
+                }
+            }
+        });
         let group = StackGroupStatus {
             index: 0,
             target_id,
@@ -303,11 +458,11 @@ pub fn import_masters(
             total_exposure_seconds: 0.0,
             preview_url: Some(format!(
                 "/api/db/{}/stack-previews/{job_id}/0/preview?v={revision}",
-                ctx.id
+                store.database_id
             )),
             fits_url: Some(format!(
                 "/api/db/{}/stack-previews/{job_id}/0/fits?v={revision}",
-                ctx.id
+                store.database_id
             )),
             snr: None,
             snr_url: None,
@@ -322,7 +477,7 @@ pub fn import_masters(
         let job = StackPreviewJob {
             schema_version: 2,
             job_id: job_id.clone(),
-            database_id: ctx.id.clone(),
+            database_id: store.database_id.to_string(),
             project_id,
             state: StackJobState::Completed,
             accepted_only: false,
@@ -363,6 +518,11 @@ pub fn import_masters(
                 drizzle: name.drizzle,
                 autocrop: name.autocrop,
                 imported_unix_seconds: now,
+                frames: log
+                    .as_ref()
+                    .and_then(|(_, log)| log.frames_for(&label))
+                    .map(<[String]>::len),
+                log_name,
             }),
             group,
         };
@@ -370,7 +530,7 @@ pub fn import_masters(
         outcome.imported.push(label);
     }
     super::with_index_lock(stack_root, || {
-        let mut index = load_index(ctx, project_id);
+        let mut index = load_store_index(store, project_id);
         for entry in entries {
             let exposure = |group: &LatestStackPreviewGroup| {
                 group
@@ -402,56 +562,6 @@ pub fn import_masters(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_master_name_says_its_filter_exposure_and_treatment() {
-        assert_eq!(
-            parse_master_name(
-                "masterLight_BIN-1_6248x4176_EXPOSURE-75.00s_FILTER-L_mono_autocrop.xisf"
-            ),
-            Some(MasterName {
-                filter: "L".into(),
-                exposure_seconds: Some(75.0),
-                drizzle: false,
-                autocrop: true,
-            })
-        );
-        let drizzled = parse_master_name(
-            "masterLight_BIN-1_6248x4176_EXPOSURE-300.00s_FILTER-Ha_mono_drizzle_2x_autocrop.xisf",
-        )
-        .unwrap();
-        assert!(drizzled.drizzle && drizzled.autocrop);
-        assert_eq!(drizzled.filter, "Ha");
-        assert_eq!(
-            parse_master_name("masterDark_BIN-1_EXPOSURE-300.00s.xisf"),
-            None
-        );
-        assert_eq!(parse_master_name("notes.txt"), None);
-    }
-
-    #[test]
-    fn one_master_per_filter_preferring_no_drizzle_then_cropped() {
-        let files = [
-            "masterLight_BIN-1_EXPOSURE-75.00s_FILTER-L_mono_drizzle_2x_autocrop.xisf",
-            "masterLight_BIN-1_EXPOSURE-75.00s_FILTER-L_mono.xisf",
-            "masterLight_BIN-1_EXPOSURE-75.00s_FILTER-L_mono_autocrop.xisf",
-            "masterLight_BIN-1_EXPOSURE-75.00s_FILTER-R_mono_drizzle_2x.xisf",
-        ]
-        .map(PathBuf::from);
-        let chosen = choose_masters(&files);
-        let names = chosen
-            .iter()
-            .map(|(path, _)| path.to_string_lossy().into_owned())
-            .collect::<Vec<_>>();
-        assert_eq!(
-            names,
-            [
-                "masterLight_BIN-1_EXPOSURE-75.00s_FILTER-L_mono_autocrop.xisf",
-                // A drizzled master is taken when it is the only one.
-                "masterLight_BIN-1_EXPOSURE-75.00s_FILTER-R_mono_drizzle_2x.xisf",
-            ]
-        );
-    }
 
     #[test]
     fn masters_belong_to_a_target_only_when_the_run_covered_one() {
@@ -551,5 +661,135 @@ mod tests {
             .filter(|file| file.file_name().to_string_lossy().ends_with(".part"))
             .count();
         assert_eq!(leftovers, 0);
+
+        // With every file in place, the next import leaves it alone.
+        let third = import_masters(&ctx, 1, (1, "Target".to_string()), &run).unwrap();
+        assert!(third.imported.is_empty(), "{third:?}");
+        assert_eq!(third.unchanged.len(), 1, "{third:?}");
+    }
+
+    #[test]
+    fn the_cli_finds_the_stack_folder_the_server_uses() {
+        let temp = tempfile::tempdir().unwrap();
+        let server_cache = temp.path().join("cache");
+        let app_cache = temp.path().join("app");
+        let defaults = [server_cache.clone(), app_cache.clone()];
+        // No server has opened the database: nothing to add the stacks to.
+        assert!(find_stack_root(None, "db-1", None, None, &defaults).is_err());
+        // The desktop app's folder holds its stacks.
+        std::fs::create_dir_all(app_cache.join("db-1")).unwrap();
+        assert_eq!(
+            find_stack_root(None, "db-1", None, None, &defaults).unwrap(),
+            app_cache.join("db-1")
+        );
+        // A stack folder chosen in Settings wins over the defaults.
+        let chosen = temp.path().join("stacks");
+        std::fs::create_dir_all(chosen.join("db-1")).unwrap();
+        let settings = crate::db_registry::StorageSettings {
+            stack_dir: Some(chosen.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        assert_eq!(
+            find_stack_root(Some(&settings), "db-1", None, None, &defaults).unwrap(),
+            chosen.join("db-1")
+        );
+        // The server's options decide, even before the folder exists.
+        let fixed = temp.path().join("fixed");
+        assert_eq!(
+            find_stack_root(Some(&settings), "db-1", Some(&fixed), None, &defaults).unwrap(),
+            fixed.join("db-1")
+        );
+        assert_eq!(
+            find_stack_root(None, "db-1", None, Some(&fixed), &defaults).unwrap(),
+            fixed.join("db-1")
+        );
+    }
+
+    #[test]
+    fn a_folder_import_adds_matched_masters_with_the_runs_log() {
+        let temp = tempfile::tempdir().unwrap();
+        let database_path = temp.path().join("scheduler.sqlite");
+        drop(crate::ts_schema::create_fresh_db(&database_path).unwrap());
+        let ctx = DatabaseContext::new(
+            "test".into(),
+            "Test".into(),
+            database_path.to_string_lossy().into_owned(),
+            vec![temp.path().to_string_lossy().into_owned()],
+            None,
+            None,
+            None,
+            temp.path().join("cache").to_string_lossy().into_owned(),
+        )
+        .unwrap();
+        let run = temp.path().join("run");
+        std::fs::create_dir_all(run.join("master")).unwrap();
+        std::fs::create_dir_all(run.join("logs")).unwrap();
+        let master = "masterLight_BIN-1_32x24_EXPOSURE-60.00s_FILTER-R_mono_autocrop.fits";
+        seiza_stacking::write_linear_image_fits_f32(
+            run.join("master").join(master),
+            &seiza_stacking::LinearImage {
+                width: 32,
+                height: 24,
+                channels: 1,
+                data: (0..32 * 24).map(|value| value as f32 / 1000.0).collect(),
+            },
+            &[],
+            &[],
+        )
+        .unwrap();
+        std::fs::write(
+            run.join("logs").join("20260101000000.log"),
+            "[2026-01-01 00:00:00] * Begin integration of Light frames\n\
+             [2026-01-01 00:00:00]    [true, \"/w/registered/a_0001_c_r.xisf\", \"\", \"\"],\n\
+             [2026-01-01 00:00:00]    [true, \"/w/registered/a_0002_c_r.xisf\", \"\", \"\"],\n\
+             [2026-01-01 00:00:00] * Writing master Light frame:\n\
+             [2026-01-01 00:00:00] /w/master/masterLight_BIN-1_32x24_EXPOSURE-60.00s_FILTER-R_mono.xisf\n\
+             [2026-01-01 00:00:00] * End integration of Light frames\n",
+        )
+        .unwrap();
+        let plan = crate::commands::import::wbpp_masters::WbppMasterPlan {
+            path: run.join("master").join(master).display().to_string(),
+            file: master.into(),
+            filter: "R".into(),
+            exposure_seconds: Some(60.0),
+            output_dir: run.display().to_string(),
+            project_id: Some(3),
+            target_id: Some(7),
+            target: Some("M31".into()),
+            ..Default::default()
+        };
+        let unmatched = crate::commands::import::wbpp_masters::WbppMasterPlan {
+            reason: Some("no target".into()),
+            ..plan.clone()
+        };
+        let unmatched = crate::commands::import::wbpp_masters::WbppMasterPlan {
+            project_id: None,
+            target_id: None,
+            ..unmatched
+        };
+        let mut plans = vec![plan.clone(), unmatched];
+        import_planned(StackStore::from(&ctx), &mut plans);
+        assert!(plans[0].added, "{:?}", plans[0]);
+        assert_eq!(plans[0].error, None);
+        assert!(!plans[1].added, "a master with no target is not added");
+
+        let index = load_index(&ctx, 3);
+        assert_eq!(index.groups.len(), 1);
+        let entry = &index.groups[0];
+        assert_eq!(entry.group.target_id, 7);
+        assert_eq!(entry.group.target_name, "M31");
+        let source = entry.wbpp.as_ref().unwrap();
+        assert!(source.autocrop);
+        assert_eq!(source.frames, Some(2), "the cropped master's lights");
+        assert_eq!(source.log_name.as_deref(), Some("20260101000000.log"));
+        let stored = stored_log_path(&ctx.stack_root, &entry.job_id);
+        assert!(std::fs::read_to_string(stored)
+            .unwrap()
+            .contains("a_0002_c_r.xisf"));
+
+        // An automatic import that finds it again leaves it as it is.
+        let mut again = vec![plan];
+        import_planned(StackStore::from(&ctx), &mut again);
+        assert!(again[0].unchanged && !again[0].added, "{:?}", again[0]);
     }
 }
