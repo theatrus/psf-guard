@@ -5,3 +5,6 @@
 > Then reset this file. See [the release guide](../RELEASING.md).
 
 ## Changes
+
+- Images and Sequence scroll more smoothly in Safari and the macOS app,
+  most of all with simplified cards.
