@@ -429,7 +429,12 @@ pub(super) fn calibrate_stack(
         gaia,
         &options,
     ))
-    .against(release);
+    .against(release)
+    .touching(psf_studio_core::gaia_photometry::dr4_cells(
+        &wcs,
+        calibrated.width,
+        calibrated.height,
+    ));
     if outcome.is_calibrated() {
         recolor_clipped(&mut calibrated, clipped);
         (Some(calibrated), outcome)
@@ -872,6 +877,14 @@ pub(super) mod tests {
                 panic!("{outcome:?}");
             };
             assert_eq!(report.gaia_release, release, "{report:?}");
+            // A picture measured against DR3 records the DR4 sky cell it
+            // lies in, which the card offers; one measured against DR4
+            // has nothing to offer.
+            assert_eq!(
+                report.gaia_dr4_cells.len(),
+                usize::from(release == GaiaRelease::Dr3),
+                "{report:?}"
+            );
             assert!((report.gains[0] - 1.0 / 0.6).abs() < 0.03, "{report:?}");
             assert!((report.gains[2] - 1.0 / 1.4).abs() < 0.03, "{report:?}");
             assert!(report.stars_used >= 20, "{report:?}");

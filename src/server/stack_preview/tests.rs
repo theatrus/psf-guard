@@ -4952,6 +4952,7 @@ fn only_a_color_stack_preview_goes_out_of_date_with_the_calibration() {
         color_calibration::StackColorCalibrationSkip {
             reason: color_calibration::StackColorCalibrationSkipReason::NoGaiaCatalog,
             detail: "Gaia colors are not installed".into(),
+            gaia_dr4_cells: Vec::new(),
         },
     );
     let mut color = ready_group(42, "L", 1);

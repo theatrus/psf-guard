@@ -1,5 +1,7 @@
 import type { StackColorCalibrationOutcome, StackColorCalibrationSkipReason } from '../api/types';
 import { openSettings } from '../utils/settingsIntent';
+import StackGaiaDr4Offer from './StackGaiaDr4Offer';
+import { useAccess } from '../auth/access';
 
 const skipText: Record<Exclude<StackColorCalibrationSkipReason, 'failed'>, string> = {
   no_plate_solve: 'reference frame not plate solved',
@@ -17,6 +19,16 @@ export default function StackColorCalibrationLine({
   /** Viewers cannot install catalogs, so they get no Install button. */
   canInstall?: boolean;
 }) {
+  // A picture inside one Gaia DR4 sky cell can be measured against that
+  // cell's catalog, which lists far more stars. One that is not calibrated
+  // for want of Gaia colors gets Install, which Settings handles.
+  // Installing a catalog is an editor's.
+  const { canWrite } = useAccess();
+  const dr4Cells = outcome.gaia_dr4_cells ?? [];
+  const offer = canInstall && canWrite && dr4Cells.length === 1
+    && !(outcome.status === 'skipped' && outcome.reason === 'no_gaia_catalog')
+    ? <StackGaiaDr4Offer cells={dr4Cells} />
+    : null;
   if (outcome.status === 'calibrated') {
     const [red, , blue] = outcome.gains;
     return (
@@ -36,6 +48,7 @@ export default function StackColorCalibrationLine({
         {outcome.without_curves
           && ` · colors kept as the camera recorded them: ${outcome.without_curves}`}
         {outcome.stretched_separately && ' · channels stretched separately'}
+        {offer}
       </div>
     );
   }
@@ -55,6 +68,7 @@ export default function StackColorCalibrationLine({
           Install
         </button>
       )}
+      {offer}
     </div>
   );
 }

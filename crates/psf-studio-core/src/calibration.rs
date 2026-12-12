@@ -621,6 +621,10 @@ pub enum StackColorCalibrationSkipReason {
 pub struct StackColorCalibrationSkip {
     pub reason: StackColorCalibrationSkipReason,
     pub detail: String,
+    /// The Gaia DR4 sky cells the picture touches
+    /// ([`StackColorCalibrationOutcome::touching`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gaia_dr4_cells: Vec<u16>,
 }
 
 impl StackColorCalibrationSkip {
@@ -628,6 +632,7 @@ impl StackColorCalibrationSkip {
         Self {
             reason,
             detail: detail.into(),
+            gaia_dr4_cells: Vec::new(),
         }
     }
 }
@@ -703,6 +708,11 @@ pub struct StackColorCalibrationReport {
     /// reads as DR3.
     #[serde(default, skip_serializing_if = "GaiaRelease::is_dr3")]
     pub gaia_release: GaiaRelease,
+    /// The Gaia DR4 sky cells the picture touches
+    /// ([`StackColorCalibrationOutcome::touching`]). A calibration against
+    /// DR4 records none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gaia_dr4_cells: Vec<u16>,
     /// The space the calibrated channels were carried into from the
     /// camera's, through the filters' and sensor's curves ([`in_space`]).
     /// `None` leaves them as the camera saw them.
@@ -752,6 +762,7 @@ impl From<seiza_compose::ColorCalibrationOutcome> for StackColorCalibrationOutco
                     without_curves: None,
                     stars_with_spectra: calibration.stars_with_spectra,
                     gaia_release: GaiaRelease::Dr3,
+                    gaia_dr4_cells: Vec::new(),
                     space: calibration.space,
                     matrix: calibration.matrix,
                 })
@@ -780,6 +791,22 @@ impl StackColorCalibrationOutcome {
     pub fn against(mut self, release: GaiaRelease) -> Self {
         if let Self::Calibrated(report) = &mut self {
             report.gaia_release = release;
+        }
+        self
+    }
+
+    /// This outcome with `cells`, the Gaia DR4 sky cells the picture
+    /// touches ([`crate::gaia_photometry::dr4_cells`]), unless it was
+    /// measured against DR4. A preview card offers the picture's sky cell
+    /// from them, so that a picture measured on few stars, or on too few
+    /// to calibrate, can be measured against DR4.
+    pub fn touching(mut self, cells: Vec<u16>) -> Self {
+        match &mut self {
+            Self::Calibrated(report) if report.gaia_release.is_dr3() => {
+                report.gaia_dr4_cells = cells;
+            }
+            Self::Calibrated(_) => {}
+            Self::Skipped(skip) => skip.gaia_dr4_cells = cells,
         }
         self
     }
@@ -875,7 +902,11 @@ pub fn calibrate_roles(
     // fill in for the stars it has none for.
     let (release, colors) = catalogs.photometry.for_image(wcs, rgb.width, rgb.height);
     let outcome = seiza_compose::calibrate_color_image(&mut rgb, Some(wcs), colors, &options);
-    let mut outcome = StackColorCalibrationOutcome::from(outcome).against(release);
+    let mut outcome = StackColorCalibrationOutcome::from(outcome)
+        .against(release)
+        .touching(crate::gaia_photometry::dr4_cells(
+            wcs, rgb.width, rgb.height,
+        ));
     if let StackColorCalibrationOutcome::Calibrated(report) = &mut outcome {
         let narrowband = roles.iter().all(|role| line_nm(*role).is_some());
         report.without_curves = if narrowband {
@@ -2208,6 +2239,45 @@ mod tests {
         let wcs = wcs_from_response(&kept().wcs);
         assert_eq!(wcs.crval, (299.9, 22.72));
         assert_eq!(wcs.cd[1][1], 2.5e-4);
+    }
+
+    #[test]
+    fn a_picture_s_gaia_dr4_sky_cell_is_read_from_its_kept_solve() {
+        let folder = tempfile::tempdir().unwrap();
+        // Nothing prepared, then a stack with no plate solve: each says
+        // what is missing.
+        assert!(picture_dr4_cells(folder.path()).is_err());
+        let record = serde_json::json!({
+            "role": "red",
+            "job_id": "c".repeat(64),
+            "group_index": 2,
+            "artifact_revision": "r7",
+            "sky_orientation": {
+                "convention": "source_frame",
+                "version": 1,
+                "source": "file",
+                "output_width": 200,
+                "output_height": 160,
+                "source_to_output": AffineTransform::IDENTITY,
+            },
+        });
+        std::fs::write(
+            folder.path().join(SOURCES_FILE),
+            serde_json::to_string(&[&record]).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            picture_dr4_cells(folder.path()),
+            Err("the sources have no plate solve of the first stack".to_string())
+        );
+        // With the solve kept, a picture three arcminutes across lies in
+        // one sky cell: the cell of its center.
+        let identity = FirstStack::read(folder.path()).unwrap().identity;
+        write_solve(folder.path(), &identity, &kept()).unwrap();
+        let cells = picture_dr4_cells(folder.path()).unwrap();
+        let wcs = wcs_from_response(&kept().wcs);
+        assert_eq!(cells, crate::gaia_photometry::dr4_cells(&wcs, 200, 160));
+        assert_eq!(cells.len(), 1, "{cells:?}");
     }
 
     #[test]

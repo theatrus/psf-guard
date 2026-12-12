@@ -26,6 +26,10 @@ pub enum CatalogInstallPreset {
     /// Gaia DR3 XP spectra, which a calibration through filter and sensor
     /// curves predicts stars from; an addition, like Gaia colors.
     GaiaSpectra,
+    /// The Gaia DR4 sky cell a picture lies in: its catalog to G 20 and
+    /// its XP pack, where Seiza publishes them. The request gives the
+    /// cells the picture touches.
+    GaiaDr4,
 }
 
 impl CatalogInstallPreset {
@@ -63,6 +67,8 @@ impl CatalogInstallPreset {
             ],
             Self::GaiaPhotometry => &[Dataset::GaiaPhotometry],
             Self::GaiaSpectra => &[Dataset::GaiaSpectra],
+            // Its files are found for the request's sky cells.
+            Self::GaiaDr4 => &[],
         }
     }
 
@@ -74,6 +80,77 @@ impl CatalogInstallPreset {
 #[derive(Debug, Clone, Deserialize)]
 pub struct CatalogInstallRequest {
     pub preset: CatalogInstallPreset,
+    /// For [`CatalogInstallPreset::GaiaDr4`]: the Gaia DR4 sky cells the
+    /// picture touches, as its calibration report lists them.
+    #[serde(default)]
+    pub gaia_dr4_cells: Vec<u16>,
+}
+
+/// How many sky cells Seiza divides the sky into for Gaia DR4.
+const GAIA_DR4_CELLS: u16 = 768;
+
+/// `cells` as a request gave them, when they are sky cells: at least one,
+/// each a cell's number.
+pub fn gaia_dr4_cells(cells: &[u16]) -> Result<&[u16], String> {
+    if cells.is_empty() {
+        return Err("the request lists no Gaia DR4 sky cell".into());
+    }
+    match cells.iter().find(|cell| **cell >= GAIA_DR4_CELLS) {
+        Some(cell) => Err(format!("{cell} is not a Gaia DR4 sky cell")),
+        None => Ok(cells),
+    }
+}
+
+/// What can be installed to calibrate a picture against Gaia DR4, as the
+/// preview card shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum GaiaDr4Offer {
+    /// These files of the picture's sky cell are not installed.
+    Download {
+        cell: u16,
+        bytes: u64,
+        files: Vec<String>,
+    },
+    /// Everything Seiza publishes for the cell is installed.
+    Installed { cell: u16 },
+    /// Seiza has not published the cell.
+    NotPublished { cell: u16 },
+    /// The picture crosses the edges of these cells, so no cell's catalog
+    /// serves it.
+    CrossesCells { cells: Vec<u16> },
+}
+
+impl From<psf_studio_core::catalog_install::Dr4Offer> for GaiaDr4Offer {
+    fn from(offer: psf_studio_core::catalog_install::Dr4Offer) -> Self {
+        use psf_studio_core::catalog_install::Dr4Offer;
+        let (bytes, files) = (offer.bytes(), offer.names());
+        match offer {
+            Dr4Offer::Download { cell, .. } => Self::Download { cell, bytes, files },
+            Dr4Offer::Installed(cell) => Self::Installed { cell },
+            Dr4Offer::NotPublished(cell) => Self::NotPublished { cell },
+            Dr4Offer::CrossesCells(cells) => Self::CrossesCells { cells },
+        }
+    }
+}
+
+/// What Seiza publishes of Gaia DR4 for a picture that touches `cells`,
+/// and what of it `folder` lacks. Reads Seiza's inventory over the
+/// network.
+pub async fn gaia_dr4_offer(
+    cells: &[u16],
+    folder: &std::path::Path,
+) -> Result<psf_studio_core::catalog_install::Dr4Offer, String> {
+    let published = psf_studio_core::catalog_install::dr4_published(cells).await?;
+    Ok(psf_studio_core::catalog_install::Dr4Offer::of(
+        cells, &published, folder,
+    ))
+}
+
+/// The files an installation downloads.
+enum Files {
+    Datasets(&'static [Dataset]),
+    Named(Vec<String>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -181,6 +258,30 @@ impl CatalogInstallManager {
         )
     }
 
+    /// Start installing what Seiza publishes of Gaia DR4 for a picture
+    /// that touches the sky cells `cells`, as [`Self::start`] does a
+    /// package. The files are found once the work has started, so the
+    /// request returns at once.
+    pub fn start_gaia_dr4(
+        &self,
+        cells: Vec<u16>,
+        output_dir: PathBuf,
+        guard: InteractiveJobGuard,
+        shutdown: &Arc<crate::server::shutdown::Shutdown>,
+    ) -> CatalogInstallStatus {
+        let hold = shutdown.hold("a Gaia DR4 installation");
+        let shutdown = Arc::clone(shutdown);
+        self.start_with(
+            CatalogInstallPreset::GaiaDr4,
+            output_dir,
+            (guard, hold),
+            async move { shutdown.begun().await },
+            |manager, _, output_dir| async move {
+                manager.install_gaia_dr4(&cells, output_dir).await
+            },
+        )
+    }
+
     /// Stop the installation under way. False when none runs.
     pub fn stop(&self) -> bool {
         if !self.progress.read().unwrap().running {
@@ -262,6 +363,36 @@ impl CatalogInstallManager {
         preset: CatalogInstallPreset,
         output_dir: PathBuf,
     ) -> Result<(), String> {
+        self.install_files(Files::Datasets(preset.datasets()), output_dir)
+            .await
+    }
+
+    /// Installs the files of the picture's sky cell that are not
+    /// installed. A picture no sky cell serves ends with the reason.
+    async fn install_gaia_dr4(&self, cells: &[u16], output_dir: PathBuf) -> Result<(), String> {
+        use psf_studio_core::catalog_install::Dr4Offer;
+        let offer = gaia_dr4_offer(cells, &output_dir).await?;
+        match &offer {
+            Dr4Offer::Download { .. } => {
+                let names = offer.names();
+                self.progress.write().unwrap().files_total = names.len();
+                self.install_files(Files::Named(names), output_dir).await
+            }
+            Dr4Offer::Installed(_) => {
+                self.finish(&output_dir);
+                Ok(())
+            }
+            Dr4Offer::NotPublished(_) => {
+                Err("Seiza has not published Gaia DR4 for this part of the sky yet".into())
+            }
+            Dr4Offer::CrossesCells(_) => Err(
+                "the picture crosses the edge of a Gaia DR4 sky cell, so no sky cell serves it"
+                    .into(),
+            ),
+        }
+    }
+
+    async fn install_files(&self, files: Files, output_dir: PathBuf) -> Result<(), String> {
         // The download and the placing of the files are the shared crate's,
         // which PSF Studio's Settings call too. The first file placed ends
         // the download phase.
@@ -271,27 +402,31 @@ impl CatalogInstallManager {
         let installed = Arc::new(AtomicUsize::new(0));
         let installing = Arc::clone(&self.progress);
         let install_count = Arc::clone(&installed);
-        let version = psf_studio_core::catalog_install::install(
-            preset.datasets(),
-            &output_dir,
-            move |event| report_download_event(&progress, &download_count, event),
-            move |event| {
-                {
-                    let mut progress = installing.write().unwrap();
-                    if progress.phase != CatalogInstallPhase::Installing {
-                        progress.phase = CatalogInstallPhase::Installing;
-                        progress.message = "Installing the catalog bundle…".into();
-                        progress.file_name = None;
-                        progress.files_completed = 0;
-                        progress.bytes_completed = None;
-                        progress.bytes_total = None;
-                        progress.written_bytes = None;
-                    }
+        let on_download = move |event| report_download_event(&progress, &download_count, event);
+        let on_install = move |event| {
+            {
+                let mut progress = installing.write().unwrap();
+                if progress.phase != CatalogInstallPhase::Installing {
+                    progress.phase = CatalogInstallPhase::Installing;
+                    progress.message = "Installing the catalog bundle…".into();
+                    progress.file_name = None;
+                    progress.files_completed = 0;
+                    progress.bytes_completed = None;
+                    progress.bytes_total = None;
+                    progress.written_bytes = None;
                 }
-                report_install_event(&installing, &install_count, event);
-            },
-        )
-        .await?;
+            }
+            report_install_event(&installing, &install_count, event);
+        };
+        use psf_studio_core::catalog_install::{install, install_named};
+        let version = match files {
+            Files::Datasets(datasets) => {
+                install(datasets, &output_dir, on_download, on_install).await
+            }
+            Files::Named(names) => {
+                install_named(&names, &output_dir, on_download, on_install).await
+            }
+        }?;
         self.progress.write().unwrap().installed_version = Some(version);
         self.finish(&output_dir);
         Ok(())
@@ -435,6 +570,77 @@ fn unix_now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gaia_dr4_request_lists_sky_cells() {
+        assert_eq!(gaia_dr4_cells(&[211]), Ok(&[211][..]));
+        assert_eq!(gaia_dr4_cells(&[0, 767]), Ok(&[0, 767][..]));
+        assert_eq!(
+            gaia_dr4_cells(&[]),
+            Err("the request lists no Gaia DR4 sky cell".to_string())
+        );
+        assert_eq!(
+            gaia_dr4_cells(&[211, 768]),
+            Err("768 is not a Gaia DR4 sky cell".to_string())
+        );
+        // The request names the preset and the cells; a package's request
+        // has none.
+        let request: CatalogInstallRequest =
+            serde_json::from_str(r#"{"preset":"gaia_dr4","gaia_dr4_cells":[211]}"#).unwrap();
+        assert_eq!(request.preset, CatalogInstallPreset::GaiaDr4);
+        assert_eq!(request.gaia_dr4_cells, [211]);
+        let package: CatalogInstallRequest =
+            serde_json::from_str(r#"{"preset":"gaia_spectra"}"#).unwrap();
+        assert!(package.gaia_dr4_cells.is_empty());
+        assert_eq!(CatalogInstallPreset::GaiaDr4.file_count(), 0);
+    }
+
+    #[test]
+    fn a_gaia_dr4_offer_reaches_the_card_with_its_size() {
+        use psf_studio_core::catalog_install::{Dr4Offer, Dr4RegionalFile, Dr4RegionalKind};
+        let file = |kind, name: &str, bytes| Dr4RegionalFile {
+            pixel: 211,
+            kind,
+            name: name.to_string(),
+            bytes,
+            max_g: Some(20),
+        };
+        let download = Dr4Offer::Download {
+            cell: 211,
+            files: vec![
+                file(Dr4RegionalKind::Science, "science.bin", 200),
+                file(Dr4RegionalKind::Xp, "xp.bin", 13),
+            ],
+        };
+        assert_eq!(
+            serde_json::to_value(GaiaDr4Offer::from(download)).unwrap(),
+            serde_json::json!({
+                "state": "download",
+                "cell": 211,
+                "bytes": 213,
+                "files": ["science.bin", "xp.bin"],
+            })
+        );
+        for (offer, expected) in [
+            (
+                Dr4Offer::Installed(211),
+                serde_json::json!({ "state": "installed", "cell": 211 }),
+            ),
+            (
+                Dr4Offer::NotPublished(305),
+                serde_json::json!({ "state": "not_published", "cell": 305 }),
+            ),
+            (
+                Dr4Offer::CrossesCells(vec![162, 211]),
+                serde_json::json!({ "state": "crosses_cells", "cells": [162, 211] }),
+            ),
+        ] {
+            assert_eq!(
+                serde_json::to_value(GaiaDr4Offer::from(offer)).unwrap(),
+                expected
+            );
+        }
+    }
 
     #[test]
     fn presets_request_the_expected_files() {

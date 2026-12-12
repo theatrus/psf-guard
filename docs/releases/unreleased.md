@@ -12,7 +12,9 @@
   gives a picture with a narrow field several times as many stars to
   measure. Gaia colors is still used for a picture the DR4 files do not
   cover. The calibration line shows `Gaia DR4 stars` when DR4 was used.
-  Settings does not install DR4 files yet; see
+  To install the sky cell a picture lies in, click **Check Gaia DR4** on a
+  preview card's calibration line or on PSF Studio's Color calibration
+  step, then **Download Gaia DR4**; the button shows the size first. See
   [Calibrate against Gaia DR4](../STACKING_PREVIEWS.md#calibrate-against-gaia-dr4).
   After this update PSF Guard composes each color preview again the first
   time it is opened.

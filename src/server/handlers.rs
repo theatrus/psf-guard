@@ -410,12 +410,66 @@ pub async fn start_astrometry_catalog_install(
     State(state): State<Arc<AppState>>,
     Json(request): Json<crate::server::catalog_install::CatalogInstallRequest>,
 ) -> Result<Json<ApiResponse<crate::server::catalog_install::CatalogInstallStatus>>, AppError> {
+    use crate::server::catalog_install::{gaia_dr4_cells, CatalogInstallPreset};
     let output_dir = state.astrometry.catalog_install_dir();
+    // Checked before the job starts, so a bad request is refused at once.
+    let cells = match request.preset {
+        CatalogInstallPreset::GaiaDr4 => Some(
+            gaia_dr4_cells(&request.gaia_dr4_cells)
+                .map_err(AppError::BadRequest)?
+                .to_vec(),
+        ),
+        _ => None,
+    };
     let guard = state.begin_named_interactive_job("a star catalog installation");
-    let status = state
-        .catalog_install
-        .start(request.preset, output_dir, guard, &state.shutdown);
+    let status = match cells {
+        Some(cells) => {
+            state
+                .catalog_install
+                .start_gaia_dr4(cells, output_dir, guard, &state.shutdown)
+        }
+        None => state
+            .catalog_install
+            .start(request.preset, output_dir, guard, &state.shutdown),
+    };
     Ok(Json(ApiResponse::success(status)))
+}
+
+/// The Gaia DR4 sky cells a picture touches, as its calibration report
+/// lists them.
+#[derive(Debug, serde::Deserialize)]
+pub struct GaiaDr4OfferRequest {
+    pub cells: Vec<u16>,
+}
+
+/// How long the check waits for Seiza's inventory.
+const GAIA_DR4_OFFER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// What Seiza publishes of Gaia DR4 for a picture's sky cells, and what
+/// of it the server's catalog directory lacks: the size a preview card
+/// shows before it installs anything. It reads Seiza's inventory, a small
+/// file, over the network.
+pub async fn check_gaia_dr4_offer(
+    State(state): State<Arc<AppState>>,
+    Json(request): Json<GaiaDr4OfferRequest>,
+) -> Result<Json<ApiResponse<crate::server::catalog_install::GaiaDr4Offer>>, AppError> {
+    let cells = crate::server::catalog_install::gaia_dr4_cells(&request.cells)
+        .map_err(AppError::BadRequest)?;
+    let folder = state.astrometry.catalog_install_dir();
+    let offer = tokio::time::timeout(
+        GAIA_DR4_OFFER_TIMEOUT,
+        crate::server::catalog_install::gaia_dr4_offer(cells, &folder),
+    )
+    .await
+    .map_err(|_| {
+        AppError::InternalError("Seiza's catalog inventory did not answer in time".into())
+    })?
+    .map_err(|error| {
+        AppError::InternalError(format!(
+            "Seiza's catalog inventory could not be read: {error}"
+        ))
+    })?;
+    Ok(Json(ApiResponse::success(offer.into())))
 }
 
 /// Stop the star catalog installation under way. Files already installed

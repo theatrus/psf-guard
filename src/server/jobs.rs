@@ -1737,6 +1737,7 @@ fn catalog_install_row(progress: &CatalogInstallProgress) -> JobRow {
             match progress.preset {
                 Some(CatalogInstallPreset::GaiaPhotometry) => "Installing Gaia colors",
                 Some(CatalogInstallPreset::GaiaSpectra) => "Installing Gaia spectra",
+                Some(CatalogInstallPreset::GaiaDr4) => "Installing Gaia DR4",
                 _ => "Installing catalogs",
             },
             "Seiza catalogs",

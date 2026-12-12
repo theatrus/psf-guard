@@ -3340,8 +3340,39 @@ catalogs folder, beside Gaia colors:
 | `gaia-dr4.bin` | The whole sky to G 17 | 11.6 GB |
 | `gaia-dr4-xp-pixel-NNNNNNNN.bin` | The XP spectra of one sky cell's stars, for calibration through filter and sensor curves | up to 34 MB |
 
-Settings does not install these files yet. To download one, use Seiza's
-command line with the file's name and your catalogs folder:
+#### Install the sky cell a picture lies in
+
+PSF Guard and PSF Studio offer the sky cell of a picture that was not
+measured against Gaia DR4. The picture needs a plate solve and must lie
+inside one sky cell. Nothing is read from Seiza until you click.
+
+On a PSF Guard preview card, the calibration line has the button for an
+editor:
+
+1. Click **Check Gaia DR4**. The server reads which files Seiza publishes
+   for the picture's sky cell.
+2. Click **Download Gaia DR4 (size)**. The button shows the size of the
+   download. The server installs the sky cell's catalog, and its XP
+   spectra when Seiza publishes them, in its catalogs folder. The job line
+   lists the installation and can stop it.
+3. When the line shows that Gaia DR4 is installed, build the preview again.
+   The calibration line then shows `Gaia DR4 stars`.
+
+In PSF Studio, the Color calibration step has the same two buttons under
+its calibration note. Studio installs the files in its own catalog folder
+and then prepares the picture again, so the picture is calibrated against
+Gaia DR4 without another click. Studio does not show the buttons while it
+reads a PSF Guard server's catalog folder in place; install the sky cell
+from that server's preview card.
+
+When Seiza has not published the sky cell yet, the line or the step says
+so. A picture that crosses the edge of a sky cell gets no download,
+because no single sky cell covers it.
+
+#### Install a file yourself
+
+To download any of the files, use Seiza's command line with the file's
+name and your catalogs folder:
 
 ```bash
 seiza download-data prebuilt --gaia-release dr4-g17 --file gaia-dr4-g20-science-pixel-00000211.bin --output /path/to/catalogs
@@ -3350,6 +3381,8 @@ seiza download-data prebuilt --gaia-release dr4-g17 --file gaia-dr4-g20-science-
 Seiza's [DR4 manifest](https://downloads.seiza.fyi/data/v6/manifest.json)
 lists the files it publishes. Seiza is still publishing sky cells and XP
 spectra, so a cell or its spectra may not be there yet.
+
+#### Which catalog a picture uses
 
 For each picture, calibration uses the installed catalog with the faintest
 calibration stars that covers the whole picture:

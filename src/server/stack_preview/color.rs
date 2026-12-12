@@ -5464,6 +5464,8 @@ fn calibrate_and_stretch_composition(
         &catalog.spectra,
         color_calibration::PREVIEW_SPACE,
     );
+    // What the card offers the picture's Gaia DR4 sky cell from.
+    let cells = psf_studio_core::gaia_photometry::dr4_cells(&wcs, image.width, image.height);
     let Some(stack) = stack else {
         let mut image = image;
         let outcome = seiza_compose::calibrate_color_image(&mut image, Some(&wcs), gaia, &options);
@@ -5472,7 +5474,11 @@ fn calibrate_and_stretch_composition(
         }
         return Ok(StretchedComposition {
             image,
-            calibration: Some(StackColorCalibrationOutcome::from(outcome).against(release)),
+            calibration: Some(
+                StackColorCalibrationOutcome::from(outcome)
+                    .against(release)
+                    .touching(cells),
+            ),
             plans: Vec::new(),
         });
     };
@@ -5487,7 +5493,11 @@ fn calibrate_and_stretch_composition(
     .map_err(|error| error.to_string())?;
     Ok(StretchedComposition {
         image: result.image,
-        calibration: Some(StackColorCalibrationOutcome::from(result.calibration).against(release)),
+        calibration: Some(
+            StackColorCalibrationOutcome::from(result.calibration)
+                .against(release)
+                .touching(cells),
+        ),
         plans: stretch_plans(&result.stretch_plans)?,
     })
 }
