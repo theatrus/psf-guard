@@ -114,12 +114,14 @@ pub(super) struct UnderWay<'a> {
 /// that touches the sky cells `cells`: a sentence, and the button under
 /// it when there is something to do. `work` is the work under way, `offer`
 /// what the last check found, and `failed` why the last check or download
-/// failed.
+/// failed. `preparing` is true while Studio prepares the picture, which
+/// calibrates it.
 pub(super) fn shown(
     cells: &[u16],
     offer: Option<&Dr4Offer>,
     work: Option<UnderWay<'_>>,
     failed: Option<&str>,
+    preparing: bool,
 ) -> (String, Option<Button>) {
     const CROSSES: &str = "Seiza publishes Gaia DR4 in sky cells, and this picture crosses the edge of one, so Gaia DR4 cannot calibrate it yet.";
     match work {
@@ -170,6 +172,10 @@ pub(super) fn shown(
                 Some(Button::Download(bytes)),
             )
         }
+        Some(Dr4Offer::Installed(_)) if preparing => (
+            "Gaia DR4 is installed for this part of the sky. Studio is calibrating this picture again.".to_string(),
+            None,
+        ),
         Some(Dr4Offer::Installed(_)) => (
             "Gaia DR4 is installed for this part of the sky. Calibrate again to measure against it.".to_string(),
             Some(Button::CalibrateAgain),
@@ -357,6 +363,7 @@ impl Studio {
                 bytes: *bytes,
             }),
             self.gaia_dr4.failed.as_deref(),
+            self.is_running() || self.store_opening.is_some(),
         ))
     }
 
@@ -440,7 +447,7 @@ mod tests {
     #[test]
     fn the_step_shows_what_can_be_done_about_gaia_dr4() {
         // Before a check: why, and the button that checks.
-        let (words, button) = shown(&[211], None, None, None);
+        let (words, button) = shown(&[211], None, None, None, false);
         assert!(words.starts_with("Gaia DR4 lists fainter stars"), "{words}");
         assert_eq!(button, Some(Button::Check));
         assert_eq!(Button::Check.label(), "Check Gaia DR4");
@@ -448,7 +455,7 @@ mod tests {
         // A check found files: their size is in the sentence and on the
         // button before anything is downloaded.
         let offer = download();
-        let (words, button) = shown(&[211], Some(&offer), None, None);
+        let (words, button) = shown(&[211], Some(&offer), None, None, false);
         assert_eq!(
             words,
             "Gaia DR4 for this part of the sky is a 213 MB download from Seiza, checked against Seiza's manifest."
@@ -463,7 +470,7 @@ mod tests {
             bytes: Some((50_000_000, 200_000_000)),
         });
         assert_eq!(
-            shown(&[211], Some(&offer), work, None),
+            shown(&[211], Some(&offer), work, None, false),
             (
                 "Downloading science.bin… 50 MB of 200 MB".to_string(),
                 Some(Button::Stop)
@@ -474,30 +481,37 @@ mod tests {
             line: "Starting…",
             bytes: None,
         };
-        let checking = shown(&[211], None, Some(checking), None);
+        let checking = shown(&[211], None, Some(checking), None, false);
         assert_eq!(checking.1, Some(Button::Stop));
 
         // Installed: the picture is calibrated again to use it.
         let installed = Dr4Offer::Installed(211);
-        let (words, button) = shown(&[211], Some(&installed), None, None);
+        let (words, button) = shown(&[211], Some(&installed), None, None, false);
         assert!(words.contains("Calibrate again"), "{words}");
         assert_eq!(button, Some(Button::CalibrateAgain));
+        // After a download Studio calibrates by itself: no button then.
+        let (words, button) = shown(&[211], Some(&installed), None, None, true);
+        assert!(
+            words.ends_with("Studio is calibrating this picture again."),
+            "{words}"
+        );
+        assert_eq!(button, None);
 
         // Nothing to do: the cell is not published, or the picture crosses
         // a cell edge, which needs no check to know.
         let none = Dr4Offer::NotPublished(211);
-        let (words, button) = shown(&[211], Some(&none), None, None);
+        let (words, button) = shown(&[211], Some(&none), None, None, false);
         assert_eq!(
             words,
             "Seiza has not published Gaia DR4 for this part of the sky yet."
         );
         assert_eq!(button, None);
-        let (words, button) = shown(&[162, 211], None, None, None);
+        let (words, button) = shown(&[162, 211], None, None, None, false);
         assert!(words.contains("crosses the edge"), "{words}");
         assert_eq!(button, None);
 
         // A failure says why and can be tried again.
-        let (words, button) = shown(&[211], Some(&offer), None, Some("no network"));
+        let (words, button) = shown(&[211], Some(&offer), None, Some("no network"), false);
         assert_eq!(words, "Gaia DR4 was not downloaded: no network");
         assert_eq!(button, Some(Button::Check));
     }

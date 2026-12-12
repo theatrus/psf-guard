@@ -2320,6 +2320,73 @@ test('a phone folds the build options behind Options and gives the color cards t
   expect(card!.width).toBeGreaterThan(340);
 });
 
+test('offers the Gaia DR4 sky cell of a stack measured on too few stars, with the size before the download', async ({ page }, testInfo) => {
+  seedSyntheticOscStack(dbId, 2);
+  // The build recorded the sky cell the picture lies in. Seiza's inventory
+  // and the download are not the test's to reach, so the server's replies
+  // about them are given here.
+  await page.route(/\/projects\/2\/stack-previews\/latest/, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    for (const entry of body.data.groups) {
+      if (entry.group.color_calibration) entry.group.color_calibration.gaia_dr4_cells = [211];
+    }
+    await route.fulfill({ response, json: body });
+  });
+  const ok = (data: unknown) => ({ json: { success: true, data, error: null, status: 'ready' } });
+  const asked: unknown[] = [];
+  await page.route('**/api/astrometry/catalogs/gaia-dr4/offer', (route) => {
+    asked.push(route.request().postDataJSON());
+    return route.fulfill(ok({
+      state: 'download', cell: 211, bytes: 213 * 1024 * 1024,
+      files: ['gaia-dr4-g20-science-pixel-00000211.bin', 'gaia-dr4-xp-pixel-00000211.bin'],
+    }));
+  });
+  const progress = (changes: object) => ({
+    running: true, phase: 'downloading', message: 'Downloading gaia-dr4-g20-science-pixel-00000211.bin…',
+    preset: 'gaia_dr4', files_completed: 0, files_total: 2, ...changes,
+  });
+  let reads = 0;
+  await page.route('**/api/astrometry/catalogs/install', (route) => {
+    if (route.request().method() === 'POST') {
+      asked.push(route.request().postDataJSON());
+      return route.fulfill(ok({ started: true, progress: progress({}) }));
+    }
+    reads += 1;
+    return route.fulfill(ok({
+      started: false,
+      progress: reads < 3
+        ? progress({ bytes_completed: 50 * 1024 * 1024, bytes_total: 200 * 1024 * 1024 })
+        : progress({ running: false, phase: 'complete', message: 'Catalogs are ready.' }),
+    }));
+  });
+
+  await page.setViewportSize({ width: 1440, height: 1200 });
+  await page.goto(`/#/stacks?db=${encodeURIComponent(dbId)}&project=2`);
+  const card = page.locator('.stack-preview-card').filter({ hasText: 'Beta Field' }).first();
+  const line = card.locator('.stack-color-calibration');
+  await expect(line).toContainText('Not color calibrated: too few Gaia stars');
+  // Nothing is asked about Gaia DR4 until a person clicks.
+  expect(asked).toEqual([]);
+  await line.getByRole('button', { name: 'Check Gaia DR4' }).click();
+  const download = line.getByRole('button', { name: 'Download Gaia DR4 (213 MiB)' });
+  await expect(download).toBeVisible();
+  expect(asked).toEqual([{ cells: [211] }]);
+  await line.scrollIntoViewIfNeeded();
+  await card.screenshot({ path: testInfo.outputPath('gaia-dr4-offer.png') });
+
+  await download.click();
+  await expect(line).toContainText('50 MiB of 200 MiB');
+  expect(asked[1]).toEqual({ preset: 'gaia_dr4', gaia_dr4_cells: [211] });
+  await expect(line).toContainText(
+    'Gaia DR4 is installed for this part of the sky. Build the preview again to calibrate against it.',
+  );
+  // The line stays inside the card.
+  const lineBox = await line.boundingBox();
+  const cardBox = await card.boundingBox();
+  expect(lineBox!.x + lineBox!.width).toBeLessThanOrEqual(cardBox!.x + cardBox!.width + 1);
+});
+
 test('color calibrates a one-shot-color stack by default, says why it could not, and flags a stale calibration', async ({ page }) => {
   seedSyntheticOscStack(dbId, 2);
   await page.setViewportSize({ width: 1440, height: 1200 });
