@@ -233,7 +233,13 @@ stacks: they show under **WBPP stacks** in the project's **Stacks** view, and
 PSF Guard composes their color preview there, from the channels you choose.
 See [Stacks made by WBPP](STACKING_PREVIEWS.md#stacks-made-by-wbpp). A run
 across several targets of one project is not taken in, because WBPP
-integrates the targets together.
+integrates the targets together. PSF Guard keeps a copy of the run's log with
+each stack; **WBPP log** on the stack's card downloads it.
+
+For a WBPP run you started yourself, import its output folder with a
+folder import. PSF Guard finds each master's target from the lights the
+run's log lists and adds the masters as WBPP stacks; see
+[WBPP master lights](IMPORTING.md#wbpp-master-lights).
 
 ## What can go wrong
 

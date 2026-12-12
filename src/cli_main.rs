@@ -552,6 +552,8 @@ pub fn main() -> Result<()> {
             accept_other_rigs,
             exclude,
             registry,
+            stack_dir,
+            cache_dir,
         } => {
             use crate::commands::import::{
                 collect_image_files, import_frames, print_outcome, scan_frames, ImportOptions,
@@ -631,7 +633,58 @@ pub fn main() -> Result<()> {
             };
             let mut outcome = import_frames(&mut conn, frames, &options)?;
             outcome.scan_rules = collected.skipped;
+            // WBPP master lights with a target become WBPP stacks, as the
+            // server's folder import makes them.
+            let wbpp_note = if !outcome.dry_run
+                && outcome
+                    .wbpp_masters
+                    .iter()
+                    .any(|plan| plan.target_id.is_some())
+            {
+                use crate::server::stack_preview::wbpp_stacks;
+                let default_caches = [
+                    PathBuf::from(crate::config::DEFAULT_CACHE_DIRECTORY),
+                    dirs::cache_dir()
+                        .unwrap_or_else(|| std::env::temp_dir().join("psf-guard-cache"))
+                        .join("psf-guard"),
+                ];
+                let found = match entry {
+                    Some(entry) => wbpp_stacks::find_stack_root(
+                        reg.as_ref().and_then(|reg| reg.storage.as_ref()),
+                        &entry.id,
+                        stack_dir.as_deref().map(std::path::Path::new),
+                        cache_dir.as_deref().map(std::path::Path::new),
+                        &default_caches,
+                    )
+                    .map(|root| (root, entry.id.clone())),
+                    None => Err("the database is not in the registry, so PSF Guard \
+                                 does not know where its stacks go"
+                        .to_string()),
+                };
+                match found {
+                    Ok((stack_root, database_id)) => {
+                        std::fs::create_dir_all(&stack_root).with_context(|| {
+                            format!("creating stack folder {}", stack_root.display())
+                        })?;
+                        wbpp_stacks::import_planned(
+                            wbpp_stacks::StackStore {
+                                stack_root: &stack_root,
+                                database_id: &database_id,
+                            },
+                            &mut outcome.wbpp_masters,
+                        );
+                        let shown = std::path::absolute(&stack_root).unwrap_or(stack_root);
+                        Some(format!("WBPP stacks are in {}", shown.display()))
+                    }
+                    Err(reason) => Some(format!("WBPP masters not added: {reason}")),
+                }
+            } else {
+                None
+            };
             print_outcome(&outcome);
+            if let Some(note) = wbpp_note {
+                println!("  {note}");
+            }
         }
         Commands::ListTargets { project } => {
             let conn = Connection::open(&cli.database)

@@ -1507,12 +1507,18 @@ export interface WbppStackSource {
   drizzle: boolean;
   autocrop: boolean;
   imported_unix_seconds: number;
+  /** How many lights the run's log says the master integrated. */
+  frames?: number | null;
+  /** The run's log file name, when PSF Guard stored a copy with the stack. */
+  log_name?: string | null;
 }
 
 /** What taking in a WBPP run's masters did. */
 export interface WbppStackImport {
   imported: string[];
   skipped: string[];
+  /** Masters already taken in, left as they were. */
+  unchanged?: string[];
 }
 
 /** What a one-shot-color stack is split into. */
@@ -3763,6 +3769,33 @@ export interface ImportAttachSummary {
   plans_raised?: number;
 }
 
+/** A WBPP master light a folder import found (mirrors Rust `WbppMasterPlan`). */
+export interface WbppMasterPlan {
+  path: string;
+  file: string;
+  filter: string;
+  exposure_seconds: number | null;
+  output_dir: string;
+  /** The run's log, when the output folder has one. */
+  log: string | null;
+  /** How many lights the log says the master integrated. */
+  frames: number | null;
+  project_id: number | null;
+  target_id: number | null;
+  project: string | null;
+  target: string | null;
+  /** 'log', 'name' or 'coordinates': how the target was found. */
+  matched_by: string | null;
+  /** Why the master has no target. */
+  reason: string | null;
+  /** Added as a WBPP stack after the import. */
+  added: boolean;
+  /** A WBPP stack of this target already. */
+  unchanged: boolean;
+  /** Why adding it as a stack failed. */
+  error: string | null;
+}
+
 /** Result of one FITS import run (mirrors Rust `ImportOutcome`). */
 export interface ImportOutcome {
   scanned: number;
@@ -3772,6 +3805,10 @@ export interface ImportOutcome {
   skipped_processed?: number;
   /** Stacks left out: a stack is never a light. */
   skipped_stacks?: number;
+  /** WBPP master lights found, with the target each belongs to. */
+  wbpp_masters?: WbppMasterPlan[];
+  /** Other versions of those masters (drizzled or uncropped) left out. */
+  wbpp_other_versions?: number;
   /** Frames outside the run's scope. */
   skipped_out_of_scope?: number;
   calibration: CalibrationImportOutcome;
