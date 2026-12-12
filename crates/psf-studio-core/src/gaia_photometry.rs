@@ -309,6 +309,17 @@ impl GaiaPhotometry {
     }
 }
 
+/// The numbers of the published Gaia DR4 sky cells that a `width` ×
+/// `height` image solved by `wcs` touches, sorted: the cells a calibration
+/// against DR4 reads. An image inside one cell touches that cell alone,
+/// and that cell's catalog serves it.
+pub fn dr4_cells(wcs: &seiza::Wcs, width: usize, height: usize) -> Vec<u16> {
+    seiza_compose::gaia_dr4_cells(wcs, width, height)
+        .into_iter()
+        .filter_map(|cell| u16::try_from(cell.pixel).ok())
+        .collect()
+}
+
 /// Whether the file at `path` is a Gaia DR4 science catalog, by the first
 /// bytes of the file. `false` for a file that cannot be read.
 pub fn is_dr4(path: &Path) -> bool {
