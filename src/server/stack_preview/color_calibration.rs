@@ -19,7 +19,6 @@ pub use psf_studio_core::calibration::{
 };
 pub(crate) use psf_studio_core::color::interleave;
 use seiza_compose::space::WorkingSpace;
-use seiza_compose::GaiaColors;
 use seiza_stacking::{LinearImage, ReferenceRegion};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -89,11 +88,12 @@ pub(super) struct ColorCalibrationPlan {
     pub(super) placement: Result<StarPlacement, StackColorCalibrationSkip>,
 }
 
-/// The Gaia catalogs a preview's calibration reads: the photometry catalog,
-/// open, and the folder of the server's catalogs, where a calibration
-/// through curves finds the Gaia spectra catalog when it is installed.
+/// The Gaia catalogs a preview's calibration reads: the installed Gaia
+/// catalogs, open, and the folder of the server's catalogs, where a
+/// calibration through curves finds the Gaia spectra catalog when it is
+/// installed.
 pub(crate) struct OpenedGaia {
-    pub(crate) photometry: std::sync::Arc<seiza::catalog::PhotometryCatalog>,
+    pub(crate) photometry: std::sync::Arc<psf_studio_core::gaia_photometry::GaiaPhotometry>,
     pub(crate) spectra: psf_studio_core::calibration::GaiaSource,
 }
 
@@ -420,13 +420,16 @@ pub(super) fn calibrate_stack(
         &catalog.spectra,
         PREVIEW_SPACE,
     );
-    let outcome: StackColorCalibrationOutcome = seiza_compose::calibrate_color_image(
+    let (release, gaia) = catalog
+        .photometry
+        .for_image(&wcs, calibrated.width, calibrated.height);
+    let outcome = StackColorCalibrationOutcome::from(seiza_compose::calibrate_color_image(
         &mut calibrated,
         Some(&wcs),
-        GaiaColors::Catalog(&catalog.photometry),
+        gaia,
         &options,
-    )
-    .into();
+    ))
+    .against(release);
     if outcome.is_calibrated() {
         recolor_clipped(&mut calibrated, clipped);
         (Some(calibrated), outcome)
@@ -473,6 +476,7 @@ pub(super) mod tests {
             modified_unix_seconds: 1,
             modified_subsec_nanos: 0,
             sha256: None,
+            companions: None,
         };
         let mut solved = solution();
         solved.image_width = 1200;
@@ -548,6 +552,7 @@ pub(super) mod tests {
             modified_unix_seconds: 1,
             modified_subsec_nanos: 0,
             sha256: None,
+            companions: None,
         };
         let current = StackCalibrationSource {
             solve_error: None,
@@ -603,7 +608,7 @@ pub(super) mod tests {
 
     /// `photometry`, and no spectra catalog.
     pub(in crate::server::stack_preview) fn photometry_only(
-        photometry: &seiza::catalog::PhotometryCatalog,
+        photometry: &psf_studio_core::gaia_photometry::GaiaPhotometry,
     ) -> psf_studio_core::calibration::GaiaCatalogs<'_> {
         psf_studio_core::calibration::GaiaCatalogs {
             photometry,
@@ -613,7 +618,7 @@ pub(super) mod tests {
 
     /// `photometry` as the server opens it, with no spectra catalog.
     pub(in crate::server::stack_preview) fn opened(
-        photometry: std::sync::Arc<seiza::catalog::PhotometryCatalog>,
+        photometry: std::sync::Arc<psf_studio_core::gaia_photometry::GaiaPhotometry>,
     ) -> OpenedGaia {
         OpenedGaia {
             photometry,
@@ -759,11 +764,11 @@ pub(super) mod tests {
         )
     }
 
-    /// A Gaia photometry catalog file holding `sources`.
+    /// A Gaia DR3 photometry catalog file holding `sources`, open.
     pub(in crate::server::stack_preview) fn catalog(
         directory: &std::path::Path,
         sources: &[GaiaColorSource],
-    ) -> seiza::catalog::PhotometryCatalog {
+    ) -> psf_studio_core::gaia_photometry::GaiaPhotometry {
         let path = directory.join("stars-gaia-photometry.bin");
         let mut builder = seiza::catalog::PhotometryCatalogBuilder::new(90, 2016.0, "test");
         for source in sources {
@@ -776,7 +781,145 @@ pub(super) mod tests {
             });
         }
         builder.write_to(&path).unwrap();
-        seiza::catalog::PhotometryCatalog::open(&path).unwrap()
+        psf_studio_core::gaia_photometry::GaiaPhotometry::open(
+            &psf_studio_core::gaia_photometry::GaiaFiles::only(&path),
+        )
+        .unwrap()
+    }
+
+    /// A Gaia DR4 science catalog file covering one degree about `center`
+    /// to G `max_mag`, holding the `sources` that lie in it.
+    fn dr4_catalog_file(
+        directory: &std::path::Path,
+        sources: &[GaiaColorSource],
+        center: (f64, f64),
+        max_mag: f32,
+    ) -> std::path::PathBuf {
+        use seiza::catalog::gaia_dr4::{GaiaDr4Catalog, GaiaDr4Cone, GaiaDr4Star};
+        let rows = sources
+            .iter()
+            .enumerate()
+            // A catalog holds only the stars inside its region and limit.
+            .filter(|(_, source)| {
+                source.g <= max_mag
+                    && seiza::catalog::angular_separation_deg(
+                        source.ra, source.dec, center.0, center.1,
+                    ) < 1.0
+            })
+            .map(|(index, source)| {
+                let half = source.bp_rp.unwrap() / 2.0;
+                GaiaDr4Star {
+                    source_id: index as u64 + 1,
+                    ra: source.ra,
+                    dec: source.dec,
+                    g: source.g,
+                    bp: Some(source.g + half),
+                    rp: Some(source.g - half),
+                    g_flux_over_error: Some(500.0),
+                    bp_flux_over_error: Some(300.0),
+                    rp_flux_over_error: Some(300.0),
+                    ruwe: Some(1.0),
+                    pmra: None,
+                    pmdec: None,
+                    parallax_mas: None,
+                    parallax_error_mas: None,
+                    gsp_phot_distance: None,
+                    xp: None,
+                }
+            })
+            .collect();
+        let path = directory.join(psf_studio_core::gaia_photometry::GAIA_DR4_FILE);
+        let file = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
+        GaiaDr4Catalog::write_regional(
+            file,
+            GaiaDr4Cone {
+                ra: center.0,
+                dec: center.1,
+                radius_deg: 1.0,
+                max_mag,
+            },
+            rows,
+        )
+        .unwrap();
+        path
+    }
+
+    #[test]
+    fn channels_calibrate_against_a_dr4_catalog_and_dr3_where_it_does_not_reach() {
+        use psf_studio_core::gaia_photometry::{GaiaFiles, GaiaPhotometry, GaiaRelease};
+        let placement = StarPlacement {
+            wcs: wcs(),
+            orientation: orientation(1200, 1000),
+        };
+        let ([red, green, blue], sources) = field(&placement);
+        let on_image = placement.wcs.crval;
+        // Ten degrees away: a regional catalog that does not cover the image.
+        let elsewhere = (on_image.0, on_image.1 - 10.0);
+        let calibrate = |catalog: &GaiaPhotometry| {
+            let [mut red, mut green, mut blue] = [red.clone(), green.clone(), blue.clone()];
+            calibrate_channels(
+                [&mut red, &mut green, &mut blue],
+                &placement.wcs_on(None).unwrap(),
+                photometry_only(catalog),
+                &StackColorCalibration::default(),
+                None,
+                PREVIEW_SPACE,
+            )
+        };
+        let calibrated_against = |catalog: &GaiaPhotometry, release: GaiaRelease| {
+            let outcome = calibrate(catalog);
+            let StackColorCalibrationOutcome::Calibrated(report) = outcome else {
+                panic!("{outcome:?}");
+            };
+            assert_eq!(report.gaia_release, release, "{report:?}");
+            assert!((report.gains[0] - 1.0 / 0.6).abs() < 0.03, "{report:?}");
+            assert!((report.gains[2] - 1.0 / 1.4).abs() < 0.03, "{report:?}");
+            assert!(report.stars_used >= 20, "{report:?}");
+        };
+        let folder = tempfile::tempdir().unwrap();
+        let dr3 = folder.path().join("stars-gaia-photometry.bin");
+        drop(catalog(folder.path(), &sources));
+        let open = |center, max_mag, dr3: Option<&std::path::Path>| {
+            let dr4 = dr4_catalog_file(folder.path(), &sources, center, max_mag);
+            GaiaPhotometry::open(&GaiaFiles {
+                primary: dr4,
+                dr3: dr3.map(std::path::Path::to_path_buf),
+                cells: Vec::new(),
+            })
+            .unwrap()
+        };
+
+        // A DR4 catalog to G 17 on the image calibrates it, alone or with
+        // the DR3 catalog installed.
+        calibrated_against(&open(on_image, 17.0, None), GaiaRelease::Dr4);
+        calibrated_against(&open(on_image, 17.0, Some(&dr3)), GaiaRelease::Dr4);
+        // One that covers another part of the sky leaves the image to DR3.
+        calibrated_against(&open(elsewhere, 17.0, Some(&dr3)), GaiaRelease::Dr3);
+        // So does one to G 13, whose calibrators stop at G 10.
+        calibrated_against(&open(on_image, 13.0, Some(&dr3)), GaiaRelease::Dr3);
+        // With no DR3 catalog, the image the DR4 catalog does not cover is
+        // not calibrated, and the reason is the catalog.
+        let outcome = calibrate(&open(elsewhere, 17.0, None));
+        let StackColorCalibrationOutcome::Skipped(skip) = outcome else {
+            panic!("{outcome:?}");
+        };
+        assert_eq!(
+            skip.reason,
+            StackColorCalibrationSkipReason::NoGaiaCatalog,
+            "{skip:?}"
+        );
+        // A sky cell installed beside the DR3 catalog calibrates the image
+        // it covers, and one for another part of the sky leaves it to DR3.
+        let cell = folder
+            .path()
+            .join("gaia-dr4-g20-science-pixel-00000001.bin");
+        for (center, release) in [(on_image, GaiaRelease::Dr4), (elsewhere, GaiaRelease::Dr3)] {
+            let written = dr4_catalog_file(folder.path(), &sources, center, 20.0);
+            std::fs::rename(written, &cell).unwrap();
+            let files = GaiaFiles::in_folders(&dr3, &[folder.path().to_path_buf()]);
+            assert_eq!(files.cells, std::slice::from_ref(&cell));
+            calibrated_against(&GaiaPhotometry::open(&files).unwrap(), release);
+        }
     }
 
     #[test]
@@ -863,6 +1006,7 @@ pub(super) mod tests {
             modified_unix_seconds: 1,
             modified_subsec_nanos: 0,
             sha256: None,
+            companions: None,
         };
         let mut solution = tests::solution();
         solution.image_width = 1200;
@@ -966,6 +1110,7 @@ pub(super) mod tests {
             modified_unix_seconds: 1,
             modified_subsec_nanos: 0,
             sha256: None,
+            companions: None,
         };
         let source = |solved: bool, catalog: Option<u64>| StackCalibrationSource {
             solve_error: None,
@@ -1168,6 +1313,7 @@ pub(super) mod tests {
             modified_unix_seconds: 1,
             modified_subsec_nanos: 0,
             sha256: None,
+            companions: None,
         };
         let layout = orientation(1000, 800);
         let settings = StackColorCalibration::default();

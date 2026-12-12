@@ -143,6 +143,7 @@ pub(super) mod tests {
                 modified_unix_seconds: 1,
                 modified_subsec_nanos: 0,
                 sha256: None,
+                companions: None,
             },
             blind_index: None,
         });

@@ -1270,8 +1270,13 @@ impl Bands {
                     })
                     .collect();
                 let rgb = format!(
-                    "Calibrated on {} Gaia stars{}",
+                    "Calibrated on {} Gaia{} stars{}",
                     record["stars"].as_u64().unwrap_or(0),
+                    // A record names the release only when it is not DR3.
+                    match record["gaia_release"].as_str() {
+                        Some("dr4") => " DR4",
+                        _ => "",
+                    },
                     match record["with_spectra"].as_u64() {
                         Some(count) if count > 0 => {
                             format!(", {count} with their Gaia spectra")
@@ -2830,6 +2835,32 @@ mod tests {
             band,
             [unit(1.5), unit(3.0), unit(10.0), unit(40.0), unit(100.0)],
         )
+    }
+
+    /// A calibration against a Gaia DR4 catalog names the release in its
+    /// note, with the stars whose spectra predicted their colors.
+    #[test]
+    fn a_calibration_against_gaia_dr4_names_the_release() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = folder.path().join("picture.pgtiles");
+        std::fs::write(
+            psf_studio_core::prepare::prepared_record_path(&store),
+            serde_json::json!({
+                "calibration": {
+                    "status": "done", "gains": [1.2, 1.0, 0.9], "stars": 310,
+                    "with_spectra": 290, "gaia_release": "dr4"
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let mut bands = Bands::of_samples(vec![vec![1.0; 16]; 3]);
+        bands.names = ["red", "green", "blue"].map(str::to_string).to_vec();
+        bands.read_calibration(&store);
+        assert_eq!(
+            bands.calibration,
+            "Calibrated on 310 Gaia DR4 stars, 290 with their Gaia spectra"
+        );
     }
 
     /// A calibration that kept the camera's colors, as without LRGB

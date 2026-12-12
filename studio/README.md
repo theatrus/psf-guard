@@ -2921,6 +2921,12 @@ you install a catalog, select an input and click **Run tools** to
 calibrate the open picture. When a picture was not calibrated because a
 catalog is missing, the Color calibration step shows an **Open Settings**
 button.
+
+Studio also calibrates against Gaia DR4 files in the catalog folder. They
+give a picture with a narrow field several times as many stars to measure.
+Settings does not install them yet: see
+[Calibrate against Gaia DR4](../docs/STACKING_PREVIEWS.md#calibrate-against-gaia-dr4).
+
 After you install a model and ONNX Runtime, the Tools controls list the
 model's tool: **Seiza noise model** under Denoise, and **Seiza sharpen
 model** under Sharpen, beside BlurXTerminator. The sharpen model measures

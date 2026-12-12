@@ -3323,6 +3323,55 @@ data are © ESA/Gaia/DPAC, under CC BY-SA 3.0 IGO.
 See Seiza's
 [spectral model](https://github.com/theatrus/seiza/blob/main/docs/design/color-calibration.md#spectral-model).
 
+### Calibrate against Gaia DR4
+
+Gaia DR4 data in the catalogs folder gives color calibration fainter
+stars to measure. Gaia colors holds calibration stars to G 13. A picture
+with a narrow field often has only a few dozen of them. A DR4 sky cell
+holds calibration stars to G 17, which is usually several hundred on the
+same picture.
+
+PSF Guard and PSF Studio read these Gaia DR4 files when they are in the
+catalogs folder, beside Gaia colors:
+
+| File | What it holds | Size |
+|---|---|---|
+| `gaia-dr4-g20-science-pixel-NNNNNNNN.bin` | One sky cell to G 20. Seiza divides the sky into 768 cells, each about 7° across. | 6 MB to 580 MB |
+| `gaia-dr4.bin` | The whole sky to G 17 | 11.6 GB |
+| `gaia-dr4-xp-pixel-NNNNNNNN.bin` | The XP spectra of one sky cell's stars, for calibration through filter and sensor curves | up to 34 MB |
+
+Settings does not install these files yet. To download one, use Seiza's
+command line with the file's name and your catalogs folder:
+
+```bash
+seiza download-data prebuilt --gaia-release dr4-g17 --file gaia-dr4-g20-science-pixel-00000211.bin --output /path/to/catalogs
+```
+
+Seiza's [DR4 manifest](https://downloads.seiza.fyi/data/v6/manifest.json)
+lists the files it publishes. Seiza is still publishing sky cells and XP
+spectra, so a cell or its spectra may not be there yet.
+
+For each picture, calibration uses the installed catalog with the faintest
+calibration stars that covers the whole picture:
+
+1. a sky cell, when the picture lies inside the cell;
+2. `gaia-dr4.bin`;
+3. Gaia colors.
+
+A picture that crosses the edge of a sky cell is not covered by that cell,
+so calibration uses `gaia-dr4.bin` or Gaia colors for it. Keep Gaia colors
+installed: it covers every picture.
+
+In a calibration through filter and sensor curves against a DR4 catalog, a
+star is predicted from its XP spectrum in an installed
+`gaia-dr4-xp-pixel` file. A star with no spectrum there is predicted from
+the Gaia spectra catalog when it is installed and holds the star, and
+otherwise from its BP−RP color.
+
+The calibration line shows when a DR4 catalog was used, as
+`Calibrated on 310 Gaia DR4 stars`. Adding, replacing or removing a DR4
+file marks previews calibrated before as out of date.
+
 #### Star removal before calibration
 
 Calibration measures stars, so a channel whose stars a StarXTerminator step

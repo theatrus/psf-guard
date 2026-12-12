@@ -22,11 +22,11 @@
 
 use crate::channels::RegisteredChannels;
 use crate::color::{interleave, StackColorRole};
+pub use crate::gaia_photometry::{GaiaFiles, GaiaPhotometry, GaiaRelease, GAIA_PHOTOMETRY_FILE};
 use crate::prepare::{write_atomically, Calibration, IntoSpace, LineCalibration, SOURCES_FILE};
 use crate::studio::{flow_operations, Document, StageKind, StepKind};
-use seiza::catalog::PhotometryCatalog;
 use seiza_compose::space::WorkingSpace;
-use seiza_compose::{ColorCalibrationOptions, GaiaColors, SOLAR_BP_RP};
+use seiza_compose::{ColorCalibrationOptions, SOLAR_BP_RP};
 use seiza_stacking::{AffineTransform, LinearImage, ReferenceRegion};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -698,6 +698,11 @@ pub struct StackColorCalibrationReport {
     /// rather than black bodies.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub stars_with_spectra: usize,
+    /// The Gaia release whose catalog the stars were measured against. A
+    /// report written before DR4 catalogs could be installed has none, and
+    /// reads as DR3.
+    #[serde(default, skip_serializing_if = "GaiaRelease::is_dr3")]
+    pub gaia_release: GaiaRelease,
     /// The space the calibrated channels were carried into from the
     /// camera's, through the filters' and sensor's curves ([`in_space`]).
     /// `None` leaves them as the camera saw them.
@@ -746,6 +751,7 @@ impl From<seiza_compose::ColorCalibrationOutcome> for StackColorCalibrationOutco
                     measured_before_star_removal: false,
                     without_curves: None,
                     stars_with_spectra: calibration.stars_with_spectra,
+                    gaia_release: GaiaRelease::Dr3,
                     space: calibration.space,
                     matrix: calibration.matrix,
                 })
@@ -768,6 +774,16 @@ impl From<seiza_compose::ColorCalibrationOutcome> for StackColorCalibrationOutco
 }
 
 impl StackColorCalibrationOutcome {
+    /// This outcome with `release` as the Gaia release the stars were
+    /// measured against. An outcome made from Seiza's records DR3 until
+    /// this says otherwise.
+    pub fn against(mut self, release: GaiaRelease) -> Self {
+        if let Self::Calibrated(report) = &mut self {
+            report.gaia_release = release;
+        }
+        self
+    }
+
     /// A skip for something found before Seiza ran.
     pub fn skipped(reason: StackColorCalibrationSkipReason, detail: impl Into<String>) -> Self {
         Self::Skipped(StackColorCalibrationSkip::new(reason, detail))
@@ -794,12 +810,12 @@ pub fn recolor_clipped(image: &mut LinearImage, clipped: Option<&LinearImage>) {
     }
 }
 
-/// What a calibration measures stars against: the Gaia photometry catalog,
+/// What a calibration measures stars against: the installed Gaia catalogs,
 /// open, and where the Gaia spectra catalog is, which a calibration through
 /// curves reads the stars' own spectra from when it is installed there.
 #[derive(Clone, Copy)]
 pub struct GaiaCatalogs<'a> {
-    pub photometry: &'a PhotometryCatalog,
+    pub photometry: &'a GaiaPhotometry,
     pub spectra: &'a GaiaSource,
 }
 
@@ -855,13 +871,11 @@ pub fn calibrate_roles(
     };
     let options =
         settings.options_for_image(roles, wcs, (rgb.width, rgb.height), catalogs.spectra, space);
-    let outcome = seiza_compose::calibrate_color_image(
-        &mut rgb,
-        Some(wcs),
-        GaiaColors::Catalog(catalogs.photometry),
-        &options,
-    );
-    let mut outcome: StackColorCalibrationOutcome = outcome.into();
+    // A DR4 catalog's own spectra come first, and the spectra in `options`
+    // fill in for the stars it has none for.
+    let (release, colors) = catalogs.photometry.for_image(wcs, rgb.width, rgb.height);
+    let outcome = seiza_compose::calibrate_color_image(&mut rgb, Some(wcs), colors, &options);
+    let mut outcome = StackColorCalibrationOutcome::from(outcome).against(release);
     if let StackColorCalibrationOutcome::Calibrated(report) = &mut outcome {
         let narrowband = roles.iter().all(|role| line_nm(*role).is_some());
         report.without_curves = if narrowband {
@@ -1252,9 +1266,17 @@ impl GaiaSource {
         }
     }
 
-    /// Opens the Gaia photometry catalog. The error names the file and
-    /// where it was looked for.
-    pub fn photometry(&self) -> Result<PhotometryCatalog, String> {
+    /// Opens the installed Gaia catalogs ([`Self::gaia_files`]). The error
+    /// names the file and where it was looked for.
+    pub fn photometry(&self) -> Result<GaiaPhotometry, String> {
+        GaiaPhotometry::open(&self.gaia_files()?)
+    }
+
+    /// Where the installed Gaia catalogs are: the one Seiza finds, a DR4
+    /// science catalog before the DR3 photometry catalog, with what is
+    /// installed with it ([`Self::gaia_files_with`]). The error says where
+    /// the catalog was looked for.
+    pub fn gaia_files(&self) -> Result<GaiaFiles, String> {
         let missing = || {
             format!(
                 "the Gaia photometry catalog ({GAIA_PHOTOMETRY_FILE}) is not installed; looked in {}",
@@ -1264,17 +1286,33 @@ impl GaiaSource {
         let path = seiza::data_paths::gaia_photometry(self.given())
             .map_err(|error| format!("{}: {error}", missing()))?
             .ok_or_else(missing)?;
-        PhotometryCatalog::open(&path).map_err(|error| {
-            format!(
-                "the Gaia photometry catalog {} could not be read: {error}",
-                path.display()
-            )
-        })
+        Ok(self.gaia_files_with(&path))
+    }
+
+    /// The catalog at `primary`, the one
+    /// [`seiza::data_paths::gaia_photometry`] found, with the DR3
+    /// photometry catalog and the DR4 sky cells installed with it: those
+    /// in `primary`'s folder and in the folders this source searches. When
+    /// this source is one catalog file, that file is the only catalog.
+    pub fn gaia_files_with(&self, primary: &Path) -> GaiaFiles {
+        let searched = match self {
+            Self::At(path) if path.is_dir() => vec![path.clone()],
+            Self::At(_) => return GaiaFiles::only(primary),
+            Self::Standard => seiza::data_paths::search_dirs(),
+        };
+        let mut folders: Vec<PathBuf> = primary
+            .parent()
+            .map(Path::to_path_buf)
+            .into_iter()
+            .collect();
+        for folder in searched {
+            if !folders.contains(&folder) {
+                folders.push(folder);
+            }
+        }
+        GaiaFiles::in_folders(primary, &folders)
     }
 }
-
-/// The Gaia photometry catalog's file name.
-pub const GAIA_PHOTOMETRY_FILE: &str = "stars-gaia-photometry.bin";
 
 /// The folder Seiza's catalogs are installed into on this computer: the
 /// one `SEIZA_CATALOG_DIR` gives, or Seiza's own data folder. PSF Guard's
@@ -1470,6 +1508,7 @@ pub fn calibrate_colors(
                     report.stars_with_spectra,
                     into,
                     kept,
+                    report.gaia_release,
                 ))
             }
             (StackColorCalibrationOutcome::Skipped(skip), _) => Err(skip.detail),
@@ -1489,7 +1528,7 @@ pub fn calibrate_colors(
         (roles, measured)
     });
     let line_calibration = match &lines {
-        Some((roles, Ok((gains, stars, _, _, _)))) => {
+        Some((roles, Ok((gains, stars, _, _, _, _)))) => {
             let mut applied = Vec::new();
             for (role, gain) in roles.iter().zip(gains) {
                 // OIII measured twice is scaled once.
@@ -1507,7 +1546,7 @@ pub fn calibrate_colors(
         _ => None,
     };
     match rgb {
-        Some(Ok((gains, stars, with_spectra, into, kept))) => {
+        Some(Ok((gains, stars, with_spectra, into, kept, gaia_release))) => {
             for (role, gain) in RGB.into_iter().zip(gains) {
                 prepared.scale_channel(role, gain);
             }
@@ -1522,6 +1561,7 @@ pub fn calibrate_colors(
                 gains,
                 stars,
                 with_spectra,
+                gaia_release,
                 lines: line_calibration,
                 lines_skipped: lines.and_then(|(_, measured)| measured.err()),
                 into,
@@ -1640,7 +1680,8 @@ pub fn catalog_stars(
         .ok_or("the sources have no plate solve of the first stack; run the tools to solve it")?;
     let wcs = solve.on_stack(layout)?;
     let catalog = gaia.photometry()?;
-    GaiaColors::Catalog(&catalog)
+    let (_, colors) = catalog.for_image(&wcs, width, height);
+    colors
         .stars_on(&wcs, width, height, seiza_compose::GaiaColorUse::Show)
         .map_err(|error| error.to_string())
 }

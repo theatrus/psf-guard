@@ -2283,6 +2283,9 @@ export type StackColorCalibrationOutcome =
       /** Measured stars whose fetched Gaia XP spectra predicted their
        *  colors, rather than black bodies. */
       stars_with_spectra?: number;
+      /** The Gaia release whose catalog the stars were measured against;
+       *  absent for DR3. */
+      gaia_release?: 'dr3' | 'dr4';
     }
   | { status: 'skipped'; reason: StackColorCalibrationSkipReason; detail: string };
 

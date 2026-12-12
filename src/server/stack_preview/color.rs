@@ -5447,7 +5447,9 @@ fn calibrate_and_stretch_composition(
             )
         }
     };
-    let gaia = seiza_compose::GaiaColors::Catalog(&catalog.photometry);
+    let (release, gaia) = catalog
+        .photometry
+        .for_image(&wcs, image.width, image.height);
     // The map is on the registered grid; the composition is its crop.
     let clipped = clipped.and_then(|clipped| match clipped.crop(crop) {
         Ok(clipped) => Some(clipped),
@@ -5470,7 +5472,7 @@ fn calibrate_and_stretch_composition(
         }
         return Ok(StretchedComposition {
             image,
-            calibration: Some(outcome.into()),
+            calibration: Some(StackColorCalibrationOutcome::from(outcome).against(release)),
             plans: Vec::new(),
         });
     };
@@ -5485,7 +5487,7 @@ fn calibrate_and_stretch_composition(
     .map_err(|error| error.to_string())?;
     Ok(StretchedComposition {
         image: result.image,
-        calibration: Some(result.calibration.into()),
+        calibration: Some(StackColorCalibrationOutcome::from(result.calibration).against(release)),
         plans: stretch_plans(&result.stretch_plans)?,
     })
 }
@@ -8161,11 +8163,13 @@ mod tests {
         // stack's reference began to come from the frames that hold the
         // group's stars (output 0.75.0, theatrus/seiza#566), and when a
         // monolithic stack began to find defects after each calibration it
-        // assigns (output 0.76.0, theatrus/seiza#570); each recomposes every
-        // color build.
+        // assigns (output 0.76.0, theatrus/seiza#570), and when color
+        // calibration began to read Gaia DR4 catalogs (color composition
+        // output 0.13.0, theatrus/seiza#560); each recomposes every color
+        // build.
         assert_eq!(
             id,
-            "8e8f0a7fc21e4152022b4d7a0b99b770448c46e81cc917589005a35f3e62f09b"
+            "eec3ccea2c12516941609d25eabb208091ae5317c412d576052fc8cb16513e06"
         );
     }
 
@@ -10626,6 +10630,7 @@ mod tests {
                 modified_unix_seconds: 1,
                 modified_subsec_nanos: 0,
                 sha256: None,
+                companions: None,
             }),
         }
     }

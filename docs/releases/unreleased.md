@@ -6,6 +6,16 @@
 
 ## Changes
 
+- Color calibration can measure against Gaia DR4, in PSF Guard's previews
+  and in PSF Studio. With a Gaia DR4 sky cell or `gaia-dr4.bin` in the
+  catalogs folder, calibration uses stars to G 17 in place of G 13, which
+  gives a picture with a narrow field several times as many stars to
+  measure. Gaia colors is still used for a picture the DR4 files do not
+  cover. The calibration line shows `Gaia DR4 stars` when DR4 was used.
+  Settings does not install DR4 files yet; see
+  [Calibrate against Gaia DR4](../STACKING_PREVIEWS.md#calibrate-against-gaia-dr4).
+  After this update PSF Guard composes each color preview again the first
+  time it is opened.
 - Images and Sequence scroll more smoothly in Safari and the macOS app,
   most of all with simplified cards.
 - A folder import, in the app or with `psf-guard import`, now adds WBPP

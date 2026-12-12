@@ -27,7 +27,8 @@ export default function StackColorCalibrationLine({
           ? 'Each channel has its own stretch, which undoes most of the balance. Give them the same stretch to keep it.'
           : undefined}
       >
-        Calibrated on {outcome.stars_used} stars · R ×{red.toFixed(2)}, B ×{blue.toFixed(2)}
+        Calibrated on {outcome.stars_used} {outcome.gaia_release === 'dr4' ? 'Gaia DR4 stars' : 'stars'}
+        {` · R ×${red.toFixed(2)}, B ×${blue.toFixed(2)}`}
         {outcome.model === 'spectral' && ' · through the filter and sensor curves'}
         {(outcome.stars_with_spectra ?? 0) > 0
           && ` · ${outcome.stars_with_spectra} stars from their Gaia spectra`}

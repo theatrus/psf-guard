@@ -4943,6 +4943,7 @@ fn only_a_color_stack_preview_goes_out_of_date_with_the_calibration() {
             modified_unix_seconds: 1,
             modified_subsec_nanos: 0,
             sha256: None,
+            companions: None,
         }),
         camera: None,
         spectra: color_calibration::tests::NO_SPECTRA.clone(),
