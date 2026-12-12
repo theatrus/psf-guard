@@ -24,9 +24,9 @@ is `macos`, `windows` or `linux`:
 
 | Request | Example `User-Agent` |
 |---|---|
-| The server's check for `notice.json` | `psf-guard/0.15.5 (linux)` |
-| The desktop app's check for `updater.json`, and its download | `psf-guard-desktop/0.15.5 (windows)` |
-| PSF Studio's check for `notice.json` | `psf-studio/0.15.5 (macos)` |
+| The server's check for `notice.json` | `psf-guard/0.16.0 (linux)` |
+| The desktop app's check for `updater.json`, and its download | `psf-guard-desktop/0.16.0 (windows)` |
+| PSF Studio's check for `notice.json` | `psf-studio/0.16.0 (macos)` |
 
 The desktop app runs the server too, so it sends both of the first two.
 

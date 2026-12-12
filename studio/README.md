@@ -643,8 +643,10 @@ you last left it, on the start page and in Picture setup.
   pixels across. **Drop size**, shown while a drizzle is on, sets each
   pixel's footprint: smaller drops are sharper but leave more noise. A
   drizzle follows the final pass, so choosing a scale sets **Final pass**
-  to **Reintegrate**. A filter with fewer than 3 lights, and a mosaic, are
-  stacked without a drizzle, and the stack's notes explain this.
+  to **Reintegrate**. Drizzle needs at least three accepted lights and skips north-up
+  stacks. It works on mosaics and preserves the blended seams. For
+  color-camera mosaics, choose **Demosaic**. **Bayer drizzle** skips the
+  final pass on Bayer data and cannot be used for a mosaic.
 - **Color cameras** chooses **Demosaic** or **Bayer drizzle** for one-shot
   color lights.
 - **Frame selection** leaves out poor lights before stacking. Studio
@@ -3032,7 +3034,7 @@ stretch, start as **Generalized hyperbolic**.
 
 ## Drive Studio from an assistant
 
-Install PSF Studio 0.15, open the picture, and leave its window open.
+Install PSF Studio 0.16, open the picture, and leave its window open.
 The macOS app includes the local MCP server. Register it with your assistant
 using the path for the app you installed. For example, in Codex:
 
