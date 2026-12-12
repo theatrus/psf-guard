@@ -19,7 +19,9 @@ permissions:
 jobs:
   build:
     name: Build release on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+    # macOS builds on our own Apple silicon runner (m6mini); the label set
+    # is the one ci.yml uses. Tags and dry runs come only from this repo.
+    runs-on: ${{ matrix.os == 'macos-latest' && fromJSON('["self-hosted","macos","arm64","ghr-macos-arm64"]') || matrix.os }}
     # The Entra federated credential is bound to the subject
     # `repo:theatrus/psf-guard:environment:release`, so this job must run in the
     # `release` environment or the OIDC token will not match and azure/login
@@ -47,6 +49,16 @@ jobs:
 
     steps:
     - uses: actions/checkout@v7
+      with:
+        # Self-hosted: keep target/ from earlier jobs (the runner's cleanup removes everything else).
+        clean: ${{ runner.environment == 'github-hosted' }}
+
+    # The self-hosted runner keeps target/ between jobs, and the asset steps
+    # below pick installers with `find ... -print -quit`: an installer left
+    # from an earlier version could be the one published. Start with none.
+    - name: Remove installers from earlier builds (self-hosted)
+      if: runner.environment == 'self-hosted'
+      run: rm -rf target/release/bundle target/release/studio-bundle target/release/studio-dmg
 
     - name: Install system dependencies (Ubuntu)
       if: matrix.os == 'ubuntu-22.04'
@@ -118,6 +130,8 @@ jobs:
     # before.
     - name: Cache cargo build
       uses: Swatinem/rust-cache@v2
+      # The self-hosted VM keeps target/ itself; GitHub's cache would only overwrite it.
+      if: runner.environment == 'github-hosted'
       with:
         key: tauri
         save-if: false
@@ -686,6 +700,17 @@ jobs:
         body_path: docs/releases/${{ github.ref_name }}.md
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    # GitHub's macOS runners are thrown away after the job; ours is reused.
+    # The runner's job hook also deletes extra keychains and resets the
+    # default, but the signing material should not wait for it.
+    - name: Remove signing material (self-hosted macOS)
+      if: always() && runner.environment == 'self-hosted' && matrix.os == 'macos-latest'
+      run: |
+        security delete-keychain build.keychain 2>/dev/null || true
+        security list-keychains -d user -s "$HOME/Library/Keychains/login.keychain-db"
+        security default-keychain -d user -s "$HOME/Library/Keychains/login.keychain-db"
+        rm -f certificate.p12 AuthKey_*.p8
 
   publish-update-feeds:
     name: Publish updater and server notice feeds
