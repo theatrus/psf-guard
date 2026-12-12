@@ -1,5 +1,57 @@
 [
   {
+    "version": "0.16.0",
+    "deprecations": [],
+    "upgradeNotes": [
+      {
+        "title": "Keep a copy for older Studio versions",
+        "body": "Once Studio saves a picture in the new format, earlier versions cannot open it. Update every computer that edits the picture. Keep a separate copy of the original if you still need the older version."
+      },
+      {
+        "title": "Check the export color space",
+        "body": "Studio now saves Color space with each picture. In Final picture, open Export and check the default, Display P3. Choose Rec. 2020 if you need the previous range for TIFF, FITS or XISF."
+      },
+      {
+        "title": "Run color calibration again",
+        "body": "Guard marks earlier sensor-calibrated color previews out of date. Studio prepares pictures calibrated with response curves again when you open them. If automatic runs are off, click Run tools."
+      },
+      {
+        "title": "Update stack workers",
+        "body": "Install the same PSF Guard version on the server and its stack workers so they can claim stacking jobs."
+      }
+    ],
+    "highlights": [
+      {
+        "title": "Drizzle dithered exposures",
+        "body": "In either app, choose Drizzle to place pixels on a finer grid. Try it when stars span only a few pixels and the frames shift by several pixels between exposures. Mosaic panels keep their matched backgrounds and blended seams."
+      },
+      {
+        "title": "Calibrate broadband color",
+        "body": "Set the filters for each rig and check the camera sensor. Guard uses the response curves to convert camera colors to sRGB for previews. Studio edits in Rec. 2020."
+      },
+      {
+        "title": "Add to a picture",
+        "body": "In the Recipe menu, use Add to this picture to combine LRGB stacks into a cleaner luminance or add stars from Ha and OIII. Review the changes first. One undo reverses them together."
+      },
+      {
+        "title": "Keep detail in bright cores",
+        "body": "Use a Masked stretch to keep stars below white. Give a bright core a gentler second stretch, or fill a saturated area from shorter exposures through the same filter."
+      },
+      {
+        "title": "Target a color or a catalog object",
+        "body": "Select a color in a mask or choose From catalog to protect a galaxy, cluster or nebula. Grow the mask to cover star halos."
+      },
+      {
+        "title": "Inspect signal and color",
+        "body": "Press Shift-N to compare signal with sky noise across a stack. Use Loupe numbers to read individual pixels and the histogram to check for a color cast in the sky."
+      },
+      {
+        "title": "Preview an export",
+        "body": "Choose Gamut to find colors outside the file or screen range. Turn on Proof to compare rendering intents, then choose a smaller Size for sharing."
+      }
+    ]
+  },
+  {
     "version": "0.15.5",
     "deprecations": [],
     "upgradeNotes": [

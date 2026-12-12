@@ -23,28 +23,22 @@ Scheduler plans and reviewed grades.
 · **[Repository guides](docs/README.md)**
 · **[Report an issue](https://github.com/theatrus/psf-guard/issues)**
 
-> This README describes PSF Guard 0.15. Read the
-> [0.15 release notes](docs/releases/v0.15.0.md), including the upgrade notes,
-> and check the [published releases](https://github.com/theatrus/psf-guard/releases)
-> for the version you install.
+## New in 0.16
 
-## New in 0.15
+**PSF Guard and PSF Studio** can [drizzle dithered exposures](docs/STACKING_PREVIEWS.md#stacking-method)
+onto a finer grid, including mosaic panels. Set your rig's filters and check
+the camera sensor to [calibrate broadband color](docs/STACKING_PREVIEWS.md#color-space)
+for sRGB previews in Guard and Rec. 2020 editing in Studio.
 
-**PSF Studio** edits your stacks into a finished picture on a Mac or a
-Windows PC. Open a target from **Stacks** in PSF Guard, or open FITS or XISF
-stacks from disk. Choose a recipe, then adjust each channel, the nebula and
-the stars in their own layers, with masks, HDR and processing tools. Take a
-**snapshot** to keep the picture and its whole history before you try
-something else. The Mac and Windows installers include Studio, and a
-standalone Studio disk image is available for a Mac whose PSF Guard runs on a
-server. See the [PSF Studio guide](https://psf.studio/guide.html).
+**PSF Studio** lets you [add to a picture](studio/README.md#add-one-thing-to-a-picture-without-starting-again)
+without replacing the whole recipe. Combine LRGB stacks into a cleaner
+luminance, keep stars below white with a Masked stretch, or protect a galaxy
+with a catalog mask. [Proof the export](studio/README.md#proof-an-exports-colors)
+to see which colors will change before you save the file.
 
-PSF Guard 0.15 also calibrates **overscan**, splits color-camera stacks into
-channels, exports lights without calibration frames, and identifies lights that
-have no matching flat.
-
-Read the [0.15 release notes](docs/releases/v0.15.0.md), including the worker
-upgrade note, before updating.
+> **Before you upgrade**, keep a separate copy of any picture you need to
+> open in an older Studio. Read the [0.16 release notes](docs/releases/v0.16.0.md)
+> for download links, compatibility and changes to export settings.
 
 ![PSF Studio with the layers of a narrowband picture and the Adjustment menu](docs/screenshots/studio-015.jpg)
 
@@ -183,8 +177,8 @@ also offers a custom destination path. See
 For new Target Scheduler databases, choose **Settings → Databases & rigs → New / import → Import
 from Target Scheduler** to import the database and set up sync.
 
-Your current direct Target Scheduler connection keeps working in 0.15,
-including saving grades and plans. Direct access is deprecated, and 0.15 does
+Your current direct Target Scheduler connection keeps working in 0.16,
+including saving grades and plans. Direct access is deprecated, and PSF Guard does
 not automatically replace it. For a new setup, import the database into a
 PSF Guard catalog and keep the source connected, or use PSF Guard Sync.
 Separate catalogs let us add features and support new Target Scheduler versions.
