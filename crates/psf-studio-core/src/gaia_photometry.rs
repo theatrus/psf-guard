@@ -313,8 +313,15 @@ impl GaiaPhotometry {
 /// `height` image solved by `wcs` touches, sorted: the cells a calibration
 /// against DR4 reads. An image inside one cell touches that cell alone,
 /// and that cell's catalog serves it.
+///
+/// Seiza widens a calibration's catalog query for proper motion when the
+/// calibration is given an observation epoch, and an image near a cell
+/// edge then needs more cells. PSF Guard's calibrations give none
+/// ([`GaiaPhotometry::for_image`] chooses a catalog without one too), so
+/// the cells here are asked for without one. A calibration that passes an
+/// epoch must ask for its cells with the same year.
 pub fn dr4_cells(wcs: &seiza::Wcs, width: usize, height: usize) -> Vec<u16> {
-    seiza_compose::gaia_dr4_cells(wcs, width, height)
+    seiza_compose::gaia_dr4_cells(wcs, width, height, None)
         .into_iter()
         .filter_map(|cell| u16::try_from(cell.pixel).ok())
         .collect()
