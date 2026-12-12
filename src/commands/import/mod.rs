@@ -2007,14 +2007,20 @@ pub fn print_outcome(outcome: &ImportOutcome) {
         );
     }
     if !outcome.wbpp_masters.is_empty() {
-        println!(
-            "  WBPP masters:     {} (the server's folder import adds them as WBPP stacks)",
-            outcome.wbpp_masters.len()
-        );
+        println!("  WBPP masters:     {}", outcome.wbpp_masters.len());
         for plan in &outcome.wbpp_masters {
+            let result = if plan.added {
+                " — added as a WBPP stack".to_string()
+            } else if plan.unchanged {
+                " — already a WBPP stack".to_string()
+            } else if let Some(error) = &plan.error {
+                format!(" — not added: {error}")
+            } else {
+                String::new()
+            };
             match (&plan.project, &plan.target, &plan.reason) {
                 (Some(project), Some(target), _) => println!(
-                    "    {} → {project} / {target} ({} match)",
+                    "    {} → {project} / {target} ({} match){result}",
                     plan.file,
                     plan.matched_by.as_deref().unwrap_or("name")
                 ),

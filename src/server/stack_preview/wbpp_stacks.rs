@@ -56,15 +56,79 @@ pub(super) fn wbpp_index_path(stack_root: &Path, project_id: i32) -> PathBuf {
     crate::server::storage::stacks(stack_root).join(format!("wbpp-project-{project_id}.json"))
 }
 
+/// Where one database's stacks are kept: what taking WBPP masters in needs,
+/// so the CLI import can do it without a running server.
+#[derive(Debug, Clone, Copy)]
+pub struct StackStore<'a> {
+    /// The database's stack folder (`DatabaseContext::stack_root`).
+    pub stack_root: &'a Path,
+    /// The database's id, which stack URLs and indexes carry.
+    pub database_id: &'a str,
+}
+
+impl<'a> From<&'a DatabaseContext> for StackStore<'a> {
+    fn from(ctx: &'a DatabaseContext) -> Self {
+        Self {
+            stack_root: &ctx.stack_root,
+            database_id: &ctx.id,
+        }
+    }
+}
+
+/// The stack folder of a registered database, for the CLI import, which
+/// runs without a server.
+///
+/// `stack_dir` and `cache_dir` are the folders the server runs with
+/// (`--stack-dir`, `--cache-dir`); either one decides. Without them, the
+/// folders saved in Settings and the server's and the desktop app's default
+/// cache folders are tried, and the first where the database's stack folder
+/// exists is used: the server creates that folder for every database it
+/// opens.
+pub fn find_stack_root(
+    storage: Option<&crate::db_registry::StorageSettings>,
+    database_id: &str,
+    stack_dir: Option<&Path>,
+    cache_dir: Option<&Path>,
+    default_caches: &[PathBuf],
+) -> Result<PathBuf, String> {
+    let resolve = |default_cache: &Path, fixed_cache: Option<&Path>| {
+        let config = crate::server::storage::StorageConfig {
+            default_cache: default_cache.to_path_buf(),
+            cache: fixed_cache.map(Path::to_path_buf),
+            stacks: stack_dir.map(Path::to_path_buf),
+            calibration: None,
+        };
+        config.resolve(storage).0.stacks.join(database_id)
+    };
+    if stack_dir.is_some() || cache_dir.is_some() {
+        let cache = cache_dir.unwrap_or_else(|| Path::new("."));
+        return Ok(resolve(cache, cache_dir));
+    }
+    default_caches
+        .iter()
+        .map(|cache| resolve(cache, None))
+        .find(|root| root.is_dir())
+        .ok_or_else(|| {
+            format!(
+                "no stack folder for database {database_id} was found; \
+                 pass --stack-dir or --cache-dir as the server runs with"
+            )
+        })
+}
+
 /// A project's WBPP stacks, empty when it has none.
 pub fn load_index(ctx: &DatabaseContext, project_id: i32) -> LatestStackPreviews {
-    std::fs::read(wbpp_index_path(&ctx.stack_root, project_id))
+    load_store_index(StackStore::from(ctx), project_id)
+}
+
+fn load_store_index(store: StackStore<'_>, project_id: i32) -> LatestStackPreviews {
+    std::fs::read(wbpp_index_path(store.stack_root, project_id))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<LatestStackPreviews>(&bytes).ok())
-        .filter(|index| index.database_id == ctx.id && index.project_id == project_id)
+        .filter(|index| index.database_id == store.database_id && index.project_id == project_id)
         .unwrap_or_else(|| LatestStackPreviews {
             schema_version: 1,
-            database_id: ctx.id.clone(),
+            database_id: store.database_id.to_string(),
             project_id,
             updated_unix_seconds: 0,
             groups: Vec::new(),
@@ -216,13 +280,19 @@ pub fn import_masters(
     if masters.is_empty() {
         return Err("the run wrote no master lights".into());
     }
-    import_master_files(ctx, project_id, target, output_dir, &masters)
+    import_master_files(
+        StackStore::from(ctx),
+        project_id,
+        target,
+        output_dir,
+        &masters,
+    )
 }
 
 /// Take the master lights a folder import matched to a target into that
 /// target's WBPP stacks, and record on each plan what happened to it.
 pub fn import_planned(
-    ctx: &DatabaseContext,
+    store: StackStore<'_>,
     plans: &mut [crate::commands::import::wbpp_masters::WbppMasterPlan],
 ) {
     let mut groups: std::collections::BTreeMap<(i32, i32, String, String), Vec<usize>> =
@@ -255,7 +325,7 @@ pub fn import_planned(
             })
             .collect::<Vec<_>>();
         let result = import_master_files(
-            ctx,
+            store,
             project_id,
             (target_id, target_name),
             Path::new(&output_dir),
@@ -287,14 +357,14 @@ pub fn import_planned(
 /// filter and exposure replace older ones in the index. The output
 /// folder's WBPP log, when it has one, is stored with them.
 pub fn import_master_files(
-    ctx: &DatabaseContext,
+    store: StackStore<'_>,
     project_id: i32,
     (target_id, target_name): (i32, String),
     output_dir: &Path,
     masters: &[(PathBuf, MasterName)],
 ) -> Result<WbppImport, String> {
     let mut outcome = WbppImport::default();
-    let stack_root = &ctx.stack_root;
+    let stack_root = store.stack_root;
     let log = crate::wbpp_output::read_log(output_dir);
     let log_text = log.as_ref().and_then(|(path, _)| {
         let name = path.file_name()?.to_string_lossy().into_owned();
@@ -309,7 +379,7 @@ pub fn import_master_files(
     // The index changes once every master is in the store, so other index
     // writers wait only for that.
     let mut entries = Vec::new();
-    let known = load_index(ctx, project_id);
+    let known = load_store_index(store, project_id);
     for (path, name) in masters {
         let label = path
             .file_name()
@@ -388,11 +458,11 @@ pub fn import_master_files(
             total_exposure_seconds: 0.0,
             preview_url: Some(format!(
                 "/api/db/{}/stack-previews/{job_id}/0/preview?v={revision}",
-                ctx.id
+                store.database_id
             )),
             fits_url: Some(format!(
                 "/api/db/{}/stack-previews/{job_id}/0/fits?v={revision}",
-                ctx.id
+                store.database_id
             )),
             snr: None,
             snr_url: None,
@@ -407,7 +477,7 @@ pub fn import_master_files(
         let job = StackPreviewJob {
             schema_version: 2,
             job_id: job_id.clone(),
-            database_id: ctx.id.clone(),
+            database_id: store.database_id.to_string(),
             project_id,
             state: StackJobState::Completed,
             accepted_only: false,
@@ -460,7 +530,7 @@ pub fn import_master_files(
         outcome.imported.push(label);
     }
     super::with_index_lock(stack_root, || {
-        let mut index = load_index(ctx, project_id);
+        let mut index = load_store_index(store, project_id);
         for entry in entries {
             let exposure = |group: &LatestStackPreviewGroup| {
                 group
@@ -599,6 +669,43 @@ mod tests {
     }
 
     #[test]
+    fn the_cli_finds_the_stack_folder_the_server_uses() {
+        let temp = tempfile::tempdir().unwrap();
+        let server_cache = temp.path().join("cache");
+        let app_cache = temp.path().join("app");
+        let defaults = [server_cache.clone(), app_cache.clone()];
+        // No server has opened the database: nothing to add the stacks to.
+        assert!(find_stack_root(None, "db-1", None, None, &defaults).is_err());
+        // The desktop app's folder holds its stacks.
+        std::fs::create_dir_all(app_cache.join("db-1")).unwrap();
+        assert_eq!(
+            find_stack_root(None, "db-1", None, None, &defaults).unwrap(),
+            app_cache.join("db-1")
+        );
+        // A stack folder chosen in Settings wins over the defaults.
+        let chosen = temp.path().join("stacks");
+        std::fs::create_dir_all(chosen.join("db-1")).unwrap();
+        let settings = crate::db_registry::StorageSettings {
+            stack_dir: Some(chosen.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        assert_eq!(
+            find_stack_root(Some(&settings), "db-1", None, None, &defaults).unwrap(),
+            chosen.join("db-1")
+        );
+        // The server's options decide, even before the folder exists.
+        let fixed = temp.path().join("fixed");
+        assert_eq!(
+            find_stack_root(Some(&settings), "db-1", Some(&fixed), None, &defaults).unwrap(),
+            fixed.join("db-1")
+        );
+        assert_eq!(
+            find_stack_root(None, "db-1", None, Some(&fixed), &defaults).unwrap(),
+            fixed.join("db-1")
+        );
+    }
+
+    #[test]
     fn a_folder_import_adds_matched_masters_with_the_runs_log() {
         let temp = tempfile::tempdir().unwrap();
         let database_path = temp.path().join("scheduler.sqlite");
@@ -661,7 +768,7 @@ mod tests {
             ..unmatched
         };
         let mut plans = vec![plan.clone(), unmatched];
-        import_planned(&ctx, &mut plans);
+        import_planned(StackStore::from(&ctx), &mut plans);
         assert!(plans[0].added, "{:?}", plans[0]);
         assert_eq!(plans[0].error, None);
         assert!(!plans[1].added, "a master with no target is not added");
@@ -682,7 +789,7 @@ mod tests {
 
         // An automatic import that finds it again leaves it as it is.
         let mut again = vec![plan];
-        import_planned(&ctx, &mut again);
+        import_planned(StackStore::from(&ctx), &mut again);
         assert!(again[0].unchanged && !again[0].added, "{:?}", again[0]);
     }
 }

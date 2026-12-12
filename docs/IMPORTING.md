@@ -285,8 +285,17 @@ left as it is, so importing the folder again changes nothing. **Skip
 processed files** does not leave WBPP master lights out. A calibration-only
 import leaves them out.
 
-The CLI `psf-guard import` lists the masters and their targets but does not
-add them; the server's folder import adds them.
+`psf-guard import` adds the masters too, into the database's stack folder.
+It looks for the folder the server uses: the one chosen in Settings, else
+`./cache` (the server's default) or the desktop app's cache folder,
+whichever already holds the database's stacks. When the server runs with
+`--stack-dir` or `--cache-dir`, pass the same option to `psf-guard import`.
+A database that is not in the registry has no stack folder, so the import
+lists its masters without adding them. A dry run adds nothing.
+
+```bash
+psf-guard import --cache-dir /srv/psf-guard/cache my-catalog "/data/WBPP/NGC 3310"
+```
 
 Other frames without an image-type header still default to lights; check
 those headers before importing a mixed archive.

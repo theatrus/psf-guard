@@ -460,7 +460,10 @@ pub(crate) fn run_import(
             .any(|plan| plan.target_id.is_some())
     {
         job::set_stage(&job_store, claim, "wbpp");
-        crate::server::stack_preview::wbpp_stacks::import_planned(&ctx, &mut outcome.wbpp_masters);
+        crate::server::stack_preview::wbpp_stacks::import_planned(
+            crate::server::stack_preview::wbpp_stacks::StackStore::from(&*ctx),
+            &mut outcome.wbpp_masters,
+        );
         let added = outcome
             .wbpp_masters
             .iter()
