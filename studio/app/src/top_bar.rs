@@ -857,6 +857,29 @@ impl Studio {
                 .into_any_element(),
             );
         }
+        // The video mode covers the canvas and the panels beside it.
+        if has_picture {
+            bar.push(separator().into_any_element());
+            let open = self.video.open;
+            bar.push(
+                Self::icon_act(
+                    "video-mode",
+                    icons::VIDEO,
+                    Look::Toggle(open),
+                    "Video",
+                    "Make a fly-through video",
+                    cx,
+                    move |this| {
+                        if open {
+                            this.close_video();
+                        } else {
+                            this.open_video();
+                        }
+                    },
+                )
+                .into_any_element(),
+            );
+        }
         bar
     }
 

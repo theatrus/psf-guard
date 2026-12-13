@@ -3,6 +3,22 @@
 version = 4
 
 [[package]]
+name = "ab_glyph"
+version = "0.2.33"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b197ad61b81eb8cd7e6feaab2e6c3bbca6c3a6f0ab37555c193658a7ff2bffe9"
+dependencies = [
+ "ab_glyph_rasterizer",
+ "owned_ttf_parser",
+]
+
+[[package]]
+name = "ab_glyph_rasterizer"
+version = "0.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
+
+[[package]]
 name = "accesskit"
 version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3795,6 +3811,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-av-foundation"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "478ae33fcac9df0a18db8302387c666b8ef08a3e2d62b510ca4fc278a384b6c0"
+dependencies = [
+ "block2 0.6.2",
+ "objc2 0.6.5",
+ "objc2-core-media",
+ "objc2-core-video",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
+name = "objc2-core-audio"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1eebcea8b0dbff5f7c8504f3107c68fc061a3eb44932051c8cf8a68d969c3b2"
+dependencies = [
+ "dispatch2",
+ "objc2 0.6.5",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+]
+
+[[package]]
+name = "objc2-core-audio-types"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5a89f2ec274a0cf4a32642b2991e8b351a404d290da87bb6a9a9d8632490bd1c"
+dependencies = [
+ "bitflags 2.13.2",
+ "objc2 0.6.5",
+]
+
+[[package]]
 name = "objc2-core-data"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3842,6 +3893,21 @@ dependencies = [
  "objc2 0.5.3",
  "objc2-foundation 0.2.2",
  "objc2-metal 0.2.2",
+]
+
+[[package]]
+name = "objc2-core-media"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "05ec576860167a15dd9fce7fbee7512beb4e31f532159d3482d1f9c6caedf31d"
+dependencies = [
+ "bitflags 2.13.2",
+ "dispatch2",
+ "objc2 0.6.5",
+ "objc2-core-audio",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+ "objc2-core-video",
 ]
 
 [[package]]
@@ -4018,6 +4084,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-video-toolbox"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "05bf9a3c14831a7d9641b0d81d87dd913ee238a012b2fde27db5a84b56f5df3e"
+dependencies = [
+ "objc2-core-foundation",
+]
+
+[[package]]
 name = "object"
 version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4128,6 +4203,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8d22b0417f1838db5a3ac0b3f98dfe39f6fb73624aa0a27c6bbb5040b9c7db2b"
 dependencies = [
  "glob",
+]
+
+[[package]]
+name = "owned_ttf_parser"
+version = "0.25.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9940e65afd456f5d960fb31337ddc19f3ab0d29683527145bde9b68d6a1cf17f"
+dependencies = [
+ "ttf-parser",
 ]
 
 [[package]]
@@ -4519,7 +4603,9 @@ dependencies = [
  "psf-studio-render",
  "psf-studio-scene",
  "raw-window-handle",
+ "rayon",
  "security-framework",
+ "seiza",
  "seiza-compose",
  "seiza-fits",
  "seiza-image-io",
@@ -4613,18 +4699,38 @@ name = "psf-studio-scene"
 version = "0.1.0"
 dependencies = [
  "half",
+ "image",
  "lcms2",
  "png 0.18.1",
  "psf-studio-core",
+ "psf-video-encoder",
  "rayon",
  "seiza-compose",
+ "seiza-draw",
  "seiza-fits",
  "seiza-image-io",
  "seiza-imgproc",
+ "seiza-parallax",
  "seiza-stretch",
  "serde_json",
  "sha2 0.11.1",
  "uuid",
+]
+
+[[package]]
+name = "psf-video-encoder"
+version = "0.1.0"
+dependencies = [
+ "block2 0.6.2",
+ "objc2 0.6.5",
+ "objc2-av-foundation",
+ "objc2-core-foundation",
+ "objc2-core-media",
+ "objc2-core-video",
+ "objc2-foundation 0.3.2",
+ "objc2-video-toolbox",
+ "rayon",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -5432,9 +5538,9 @@ dependencies = [
 
 [[package]]
 name = "seiza"
-version = "0.71.0"
+version = "0.71.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "00fbe984f7a032420aae51b8c0707b07a094dc96571c72cb0a6c0807c336540b"
+checksum = "9764ade11f445de87334c091ac64ee05da0528d8f2696b2bc4d6dc132ef90dc1"
 dependencies = [
  "directories",
  "healpix",
@@ -5564,6 +5670,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "seiza-draw"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d3a88d4758932e353eb556bbe29215bdee38e4e94dc45c64fd84cd5ce077c430"
+dependencies = [
+ "ab_glyph",
+ "image",
+]
+
+[[package]]
 name = "seiza-fits"
 version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5622,6 +5738,39 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.1",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
+name = "seiza-parallax"
+version = "0.42.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68c5e9ef3111fe27e80355712a15273236c53608fab402b7fafad04639127a37"
+dependencies = [
+ "ab_glyph",
+ "image",
+ "multiversion 0.9.2",
+ "rayon",
+ "seiza",
+ "seiza-draw",
+ "seiza-image-io",
+ "seiza-sources",
+ "seiza-stars 0.7.6",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
+name = "seiza-sources"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4e05582ca13cb5ef4583aceeebfee75d77817a58e831df1efef579d65ef9fdab"
+dependencies = [
+ "flate2",
+ "futures-util",
+ "reqwest",
+ "tar",
  "thiserror 2.0.21",
  "tokio",
 ]

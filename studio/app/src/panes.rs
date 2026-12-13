@@ -1064,6 +1064,8 @@ impl Studio {
     /// Applies a slider's new position, from 0 to 1, to the selected row.
     pub(super) fn slider_moved(&mut self, slider: SliderId, position: f32) {
         match slider {
+            SliderId::VideoStop(index) => self.video_slider_moved(index, position),
+            SliderId::VideoKey(index) => self.key_slider_moved(index, position),
             SliderId::ToolParam(index) => self.tool_slider_moved(index, position),
             SliderId::DeconvolutionParam(index) => {
                 let Some(id) = self.selected_step() else {
@@ -2169,21 +2171,22 @@ impl Render for Studio {
             window.set_window_title(&title);
             self.window_title = title;
         }
+        // The window forgets the video frames it no longer shows.
+        for frame in self.video.take_stale() {
+            let _ = window.drop_image(frame);
+        }
         let scale_factor = self.scale_factor;
         let handle = self.canvas.clone();
         let canvas_bounds = self.canvas_bounds.clone();
         let highlight_marks = self.highlight_marks();
         let highlight_labels = Self::highlight_labels(&highlight_marks);
 
-        #[cfg(target_os = "macos")]
-        let bitmap = Some(self.native_view.clone().into_any_element());
-        #[cfg(not(target_os = "macos"))]
-        let bitmap = match &self.composed {
-            // A canvas that could not render explains why in the window.
-            Some(composed) if !self.canvas.read(|shared| shared.readout.error.is_some()) => {
-                Some(composed.native_view.clone().into_any_element())
-            }
-            _ => super::windows_canvas::element(&self.canvas, self.canvas_image.as_ref()),
+        // While the video mode's preview is where the canvas is laid out,
+        // the canvas is not laid out here.
+        let bitmap = if self.video_on_canvas() {
+            None
+        } else {
+            self.canvas_element()
         };
         // A typed value being placed takes one try for each drawing.
         if self.follow_slider_search() {
@@ -2242,6 +2245,12 @@ impl Render for Studio {
                 }
             }))
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                // The video mode plays and steps with the keyboard.
+                if this.press_video_key(&event.keystroke) {
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
                 // With the Crop tool in hand, Return commits the crop and
                 // Escape cancels it.
                 if this.press_crop_key(&event.keystroke) {
@@ -2292,9 +2301,11 @@ impl Render for Studio {
             .child(self.top_bar(window, cx))
             // The strip says which row is being edited; the start page
             // covers the rows.
-            .when(!self.start_shown() && !self.settings_shown(), |page| {
-                page.child(self.context_strip())
-            })
+            // The video mode edits no row.
+            .when(
+                !self.start_shown() && !self.settings_shown() && !self.video.open,
+                |page| page.child(self.context_strip()),
+            )
             .child(
                 div()
                     .flex_1()
@@ -2440,6 +2451,14 @@ impl Render for Studio {
                     )
                     .when(!self.panels_hidden, |page| {
                         page.child(self.panel_edge(cx)).child(self.inspector(cx))
+                    })
+                    // The video mode covers the canvas and the panels
+                    // beside it.
+                    .when(self.video.open, |area| {
+                        area.child(self.video_view(cx)).children(
+                            self.mcp_feed_panel(super::mcp_feed::FeedCorner::Bottom, cx)
+                                .filter(|_| !self.start_shown() && !self.settings_shown()),
+                        )
                     })
                     // The start page and the page of a stacking run cover
                     // the canvas, so the list of MCP edits is drawn over

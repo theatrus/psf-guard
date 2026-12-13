@@ -12,7 +12,8 @@ mod turn;
 
 pub use renderer::{
     pane_rect, CanvasId, Captured, CapturedPixels, Frame, FrameMarks, FrameStats, Intent, Output,
-    OutputSpace, Pane, Previewed, ProbeSlot, Proof, Renderer, Sampled, View, WorkingSpace,
+    OutputSpace, Pane, Previewed, ProbeSlot, Proof, Renderer, Sampled, Slide, SlidePixels, View,
+    WorkingSpace,
 };
 // The tile types are in `psf-studio-scene`, which PSF Guard's server also
 // builds; they keep their paths here.

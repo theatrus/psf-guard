@@ -9,7 +9,7 @@
 //! closes a window it did not open.
 
 // The tool list is one `json!` array, and the macro recurses once per entry.
-#![recursion_limit = "256"]
+#![recursion_limit = "512"]
 
 use serde_json::{json, Value};
 use std::fs::{DirBuilder, File};
@@ -595,16 +595,17 @@ fn tools() -> Value {
         },
         {
             "name": "studio_settings",
-            "description": "The Settings page's Catalogs and models: one row each for Gaia photometry, the star catalog, the blind index, the Seiza noise model, the Seiza sharpen model and ONNX Runtime, with its state (installed, read_from_server, installing, not_installed or failed), where it is, its size, the install under way, how the last install ended, and the sources it can be installed from, the preferred one first. Also the connected servers that were asked and the folders Studio installs into. `show` true shows the page and asks the connected servers again; false takes the page away.",
+            "description": "The Settings page's Catalogs and models: one row each for the Gaia DR4 catalogs (a set of the star catalog, the blind index, Gaia photometry and the star distances, in a smaller and a bigger size), each of those catalogs, Gaia spectra, the object catalog, the object distances, the Seiza noise model, the Seiza sharpen model and ONNX Runtime, with its state (installed, read_from_server, installing, not_installed or failed), where it is, its size, the install under way, how the last install ended, and the sources it can be installed from, the preferred one first; a source of the row gaia_dr4 has the `set` it installs. `detail` is what an installed row holds, such as Gaia DR4 to magnitude 17. Also the connected servers that were asked and the folders Studio installs into. `show` true shows the page and asks the connected servers again; false takes the page away.",
             "inputSchema": object(json!({ "instance": instance, "show": { "type": "boolean" } }), &[]),
         },
         {
             "name": "studio_install",
-            "description": "Installs one row of Settings, as its button does: `key` is gaia_photometry, gaia_spectra, star_catalog, blind_index, noise_model, sharpen_model or onnx_runtime. Without `source`, the row's preferred source is used; `source` \"server\" downloads a connected PSF Guard server's copy (`address` chooses the server), and \"public\" downloads from Seiza's catalogs, or for ONNX Runtime its release. A catalog is hundreds of megabytes or more. Follow with studio_settings until the row's state is no longer installing.",
+            "description": "Installs one row of Settings, as its button does: `key` is gaia_dr4, gaia_photometry, gaia_spectra, star_catalog, blind_index, object_catalog, star_distances, object_distances, noise_model, sharpen_model or onnx_runtime. The row gaia_dr4 installs a set of Gaia DR4 catalogs, which Studio plate solves and color calibrates with and reads star distances from: `set` \"smaller\" is stars to magnitude 13, about 1.6 GB, and \"bigger\" is stars to magnitude 17, about 17 GB; without `set`, the set the row offers first. The catalogs gaia_photometry, star_catalog, blind_index and star_distances come with a set; the public download of each of those rows is its Gaia DR3 catalog, which Studio reads when no set is installed, and for gaia_photometry also beside the smaller set. Without `source`, the row's preferred source is used; `source` \"server\" downloads a connected PSF Guard server's copy (`address` chooses the server), and \"public\" downloads from Seiza's catalogs, or for ONNX Runtime its release. A catalog is hundreds of megabytes or more. Follow with studio_settings until the row's state is no longer installing.",
             "inputSchema": object(json!({
                 "instance": instance,
-                "key": { "type": "string", "enum": ["gaia_photometry", "gaia_spectra", "star_catalog", "blind_index", "noise_model", "sharpen_model", "onnx_runtime"] },
+                "key": { "type": "string", "enum": ["gaia_dr4", "gaia_photometry", "gaia_spectra", "star_catalog", "blind_index", "object_catalog", "star_distances", "object_distances", "noise_model", "sharpen_model", "onnx_runtime"] },
                 "source": { "type": "string", "enum": ["server", "public"] },
+                "set": { "type": "string", "enum": ["smaller", "bigger", "deepest"], "description": "What the row gaia_dr4 installs: the smaller or the bigger Gaia DR4 set, or deepest, the star catalog to magnitude 20 with its blind index (about 12 GB), which adds to a set." },
                 "address": { "type": "string", "description": "The server to download from, as studio_settings lists it." },
             }), &["key"]),
         },
@@ -614,6 +615,126 @@ fn tools() -> Value {
             "inputSchema": object(json!({
                 "instance": instance,
                 "action": { "type": "string", "enum": ["check", "download", "stop", "calibrate_again"] },
+            }), &[]),
+        },
+        {
+            "name": "studio_depth_planes",
+            "description": "The nebulae and dust clouds that lie nearer or farther than the picture's main nebula, as From depth in the Masks section finds them: `main_nebula` with its distance in parsecs and how it was found, and `planes`, nearest first, each with its id, name, `distance_pc`, `side` (in_front or behind the main nebula), whether it is `dark`, and the `share` of the picture it covers. Distances come from the object catalog and from Gaia's star distances, not from the picture's brightness. The picture keeps what was found; with none kept, or with `again` true, Studio looks now, which renders the whole picture and takes about ten seconds, and this waits for it: `search` then has Seiza's notes. Needs a plate solve and the Object catalog, Object distances and Star distances from Settings. An empty `planes` means nothing on the picture lies at a distance of its own.",
+            "inputSchema": object(json!({ "instance": instance, "again": { "type": "boolean" } }), &[]),
+        },
+        {
+            "name": "studio_add_depth_mask",
+            "description": "Adds a mask of depth planes, as From depth does, and selects it. `planes` lists the planes to cover by id or name, from studio_depth_planes; with none, the nearest plane. `side` (in_front or behind) makes one mask of every plane on that side of the main nebula instead. `layer` is put behind the mask when given, and `inverted` uses the mask's inverse. Answers with the mask's id. To stretch a plane on its own, put a layer that shows its input before the stretch, with its own Output stretch, behind this mask.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "planes": { "type": "array", "items": { "type": "string" } },
+                "side": { "type": "string", "enum": ["in_front", "behind"] },
+                "layer": { "type": "string" },
+                "inverted": { "type": "boolean" },
+            }), &[]),
+        },
+        {
+            "name": "studio_video",
+            "description": "The picture's fly-through video: a camera that flies toward the main nebula, past the stars and the clouds in front of it, through a list of `stops`. Answers with the video's settings, each stop (its `id`, `name`, where it looks, `fly_in`, `zoom`, `turn`, `travel` and `hold` in seconds, and when the camera arrives and leaves), the `scene` (ready, preparing, or refused with `why`), what PSF Studio changed of the stops so the frame stays inside the picture (`notes`), and whether ffmpeg was found. With `open` true it opens the video mode and waits while the scene is prepared, which takes many seconds; false shows the picture again. `stop` selects a stop and `seconds` shows the frame at that time. A fly-through needs a layer of removed stars, a plate solve and the object and star distance catalogs. The picture has a second video, the steps video, which shows how the picture was processed: the stacked picture, then the picture after each step in the order the steps run, then the finished picture. `kind` (fly_through or steps) chooses which of the two the video mode shows, and the answer's `kind` is the one that shows. `steps` in the answer is the steps video: its settings, its `keys` (key frames, each with its `id`, `name`, what it `shows`, its `view` and what it `follows`, `title`, `aim`, `zoom`, `travel`, `hold`, `before`, and when the video arrives and leaves) and its `points`, the steps a key frame can show, grouped as `detail` says. A key frame's `settings` are the lines the video lists there, each with its `label`, `value`, the value a new step `started` with, and its `state` (as_started, changed, changing when this key frame makes the change, or not_yet when a later one does). `setting_changes` are the changes a key frame of those steps can make, in order, and `settings_made` is how many of them the key frame's picture has: null is all of them. A key frame's `change` is how much its steps change its picture, measured once the pictures are drawn: the mean over the picture of how far red, green and blue move, from 0 to 1, and null before that. A key frame that is still as planned is fitted to it: one that changes less than 0.001 is short and has no `before`, and a magnified one has its `aim` on the part that changes most. A key frame's `change` is how much its steps change its picture, measured once the pictures are drawn: the mean over the picture of how far red, green and blue move, from 0 to 1, and null before that. A key frame that is still as planned is fitted to it: one that changes less than 0.001 is short and has no `before`, and a magnified one has its `aim` on the part that changes most. A key frame with a `before` shows the picture before its steps first, in the same view (`before_shows`), for that many seconds, then changes to the picture with them, which shows from `shown_from`. While the steps video shows, `stop` selects a key frame, and `scene` has how many `pictures` were drawn and what they do not have (`not_drawn`). A steps video needs no catalogs.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "kind": { "type": "string", "enum": ["fly_through", "steps"] },
+                "open": { "type": "boolean" },
+                "stop": { "type": "string" },
+                "seconds": { "type": "number" },
+            }), &[]),
+        },
+        {
+            "name": "studio_set_video",
+            "description": "Changes the picture's video, which the document keeps. Each setting given is changed: `frame` (hd 1920×1080, uhd 3840×2160, square, tall, or picture for the picture's own shape), `fps` (24, 30, 50 or 60), `looped`, `titles` (show each stop's title), `labels` (name the catalog's objects), `fine` (steadier fine detail, slower export) and `watermark`. `stops` replaces the list of stops, two at least. Each stop has `aim` ([x, y] in the document's pixels, or null for the middle of the picture), `fly_in` (0, the picture as taken, to 0.95), `zoom` (1 to 8), `turn` in degrees, `travel` (seconds from the stop before) and `hold` (seconds it stays), `title`, and `depth_pc` (the distance of what `aim` is on, such as a depth plane's). A stop that gives the `id` of one already there keeps whatever it does not give. `kind` (fly_through or steps) chooses the video the mode shows. `steps` changes the steps video, each setting when given: `frame`, `fps`, `change` (fade, the next picture comes in over the one before; or wipe, a line moves across the picture), `titles`, `watermark`, `settings` (which settings of a key frame's steps the video lists above the title: off, changed for those that differ from a new step's, or all), `each_setting` (true, as a video starts, plans one key frame of a step as it was added and one more for each of its changed settings, for the steps PSF Studio redraws from their settings: stretches, curves and the steps of layers; giving it plans the key frames again), `plan` (true replaces the key frames with one for the stacked picture, one for each point and one for the finished picture; a point of deconvolution, sharpening or noise reduction alone is planned at a zoom of 4 on the middle of the picture, so set its `aim` to a place with detail, and a point of color calibration or linear fit alone before the stretch is planned short, without a before) and `detail`, which groups the steps into the points and plans the key frames again: steps (each step), edits (an input's steps before its stretch, its stretch, its steps after it, each layer's edits, and the steps on the whole picture that run together) or parts (each input and each layer once). A picture with many steps starts with edits. `keys` in `steps` replaces the key frames, one at least. Each key frame has `shows` (stacks, finished, or the `step` of one of the `points` studio_video lists), `view` (edited, the default: the key frame follows what its step edits, as the canvas shows it while a person edits the step, so a step of one input shows that input in gray and a layer's own edit shows that layer alone; or picture, the whole picture; studio_video's `follows` is what an edited key frame shows, and null is the whole picture), `title` (shown while the video is there; without one the key frame is titled with its step's name), `aim` ([x, y] in the document's pixels, or null for the middle), `zoom` (1 to 8), `travel` and `hold` in seconds, and `before` (seconds the key frame first shows the picture before its steps, such as an input before its stretch, which is drawn as it is, without the automatic stretch; 0 for none), and `settings_made` (how many of studio_video's `setting_changes` the key frame's picture has, the others with the value a new step starts with: 0 is the step as it was added, and null is every change; a key frame with a number above 0 makes that change as the video comes to it, and its before is the picture without it). A key frame that gives the `id` of one already there keeps whatever it does not give. Several key frames can show the same step, so the view can move to what a step changed. Answers as studio_video does.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "frame": { "type": "string", "enum": ["hd", "uhd", "square", "tall", "picture"] },
+                "fps": { "type": "integer", "enum": [24, 30, 50, 60] },
+                "looped": { "type": "boolean" },
+                "titles": { "type": "boolean" },
+                "labels": { "type": "boolean" },
+                "fine": { "type": "boolean" },
+                "watermark": { "type": ["string", "null"] },
+                "stops": { "type": "array", "items": { "type": "object" } },
+                "kind": { "type": "string", "enum": ["fly_through", "steps"] },
+                "steps": {
+                    "type": "object",
+                    "properties": {
+                        "frame": { "type": "string", "enum": ["hd", "uhd", "square", "tall", "picture"] },
+                        "fps": { "type": "integer", "enum": [24, 30, 50, 60] },
+                        "change": { "type": "string", "enum": ["fade", "wipe"] },
+                        "titles": { "type": "boolean" },
+                        "watermark": { "type": ["string", "null"] },
+                        "settings": { "type": "string", "enum": ["off", "changed", "all"] },
+                        "each_setting": { "type": "boolean" },
+                        "plan": { "type": "boolean" },
+                        "detail": { "type": "string", "enum": ["steps", "edits", "parts"] },
+                        "keys": { "type": "array", "items": { "type": "object" } },
+                    },
+                },
+            }), &[]),
+        },
+        {
+            "name": "studio_video_interest",
+            "description": "Lists the parts of the picture worth a closer view in a video, to aim key frames and stops at. `detail` is the parts with the most detail, the one with most first: each has `x` and `y`, the pixel of the document at its middle (what a key frame's or a stop's `aim` takes), its `width` and `height`, and a `score`, which is 1 for the picture's average and 3 for three times that. Each part is as large as a frame shows at `zoom` (3 without it), no two overlap, and `count` is how many to give (6 without it). The detail is measured on the picture made small, so stars do not count; `measured_on` says which picture. `objects` is the catalog's objects on the picture, each with its `name`, `kind`, `center` and `radii`; `objects_missing` says why when there are none to give. `kind` (fly_through or steps) chooses the video to measure for, and the one that shows without it; the video mode opens and its scene is prepared first. For the fly-through, the detail is of the picture without its stars, and `tour_objects` are the objects studio_plan_video_tour visits without `places`. For the steps video, the detail is of the finished picture, and `key`, a key frame's id or its place counted from 1, adds `key.changes_most`: the parts that key frame's steps change most, in the key frame's view.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "kind": { "type": "string", "enum": ["fly_through", "steps"] },
+                "zoom": { "type": "number" },
+                "count": { "type": "integer" },
+                "key": { "description": "A key frame's id, or its place counted from 1." }
+            }), &[]),
+        },
+        {
+            "name": "studio_plan_video_tour",
+            "description": "Replaces the fly-through video's stops with a tour: from the whole picture to each place and back. Without `places` the tour is of the catalog's objects on the picture, each stop titled with its object's name; `objects` is how many to visit, and without it every one worth a visit. With `places` the tour is of those: each has `x` and `y`, the pixel of the document at its middle, and may have a `radius` in those pixels (or a `width` and `height`, as studio_video_interest gives a part) and a `title`. The camera flies near enough that a place fills about three fifths of the frame's shorter side. Places are visited in a short round, not in the order given; the first three given stay half as long again. `hold` is the seconds at each place (1.5 without it) and `motion` how much the camera turns and pans on the way: 0 for none, 1 without it, 2 for twice that. A place is framed as a part of the main nebula, so one on a cloud in front of it is framed a little wide. Opens the video mode and prepares the scene first. Answers as studio_video does. Undo brings the stops back.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "objects": { "type": "integer" },
+                "places": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "x": { "type": "number" },
+                            "y": { "type": "number" },
+                            "radius": { "type": "number" },
+                            "width": { "type": "number" },
+                            "height": { "type": "number" },
+                            "title": { "type": "string" }
+                        },
+                        "required": ["x", "y"]
+                    }
+                },
+                "hold": { "type": "number" },
+                "motion": { "type": "number" }
+            }), &[]),
+        },
+        {
+            "name": "studio_video_frame",
+            "description": "One frame of the video as an image: the frame at `seconds`, or the one in which the video reaches `stop`, the id of a stop or of a steps video's key frame, or its place counted from 1. For a key frame that shows a before, `before` true gives the frame of the picture before its steps. `side` is the frame's longer side in pixels (1280 unless given), and `path` a PNG file to save it as. Also answers with the video's length, the frame's number and when the video reaches and leaves each stop or key frame. `kind` (fly_through or steps) chooses the video; without it, the one the video mode shows. Opens the video mode and prepares the scene first.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "kind": { "type": "string", "enum": ["fly_through", "steps"] },
+                "seconds": { "type": "number" },
+                "stop": { "type": ["string", "integer"] },
+                "before": { "type": "boolean" },
+                "side": { "type": "integer" },
+                "path": { "type": "string" },
+            }), &[]),
+        },
+        {
+            "name": "studio_export_video",
+            "description": "Writes the video and waits until it is written: to the video file `path` (`format` is h264, hevc, or hdr for an HDR10 video of an HDR picture), or as numbered PNG frames into `frames_folder`, which are SDR. Give one of the two. `encoder` chooses what writes a video file: ffmpeg (.mp4, .mov or .mkv; an HDR video needs an ffmpeg whose libx265 encodes 10 bits), or computer for the encoder of macOS (.mp4, .m4v or .mov) or of Windows (.mp4 or .m4v), which needs no ffmpeg; without it, the computer's own when it can write the video, else ffmpeg. On Linux a video file needs ffmpeg. `studio_video` answers with which the computer has. `kind` (fly_through or steps) chooses the video; without it, the one the video mode shows. A steps video draws each of its pictures at the video's size as it reaches them. Opens the video mode and prepares the scene first. Answers with how the export ended.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "kind": { "type": "string", "enum": ["fly_through", "steps"] },
+                "path": { "type": "string" },
+                "frames_folder": { "type": "string" },
+                "format": { "type": "string", "enum": ["h264", "hevc", "hdr"] },
+                "encoder": { "type": "string", "enum": ["ffmpeg", "computer"] },
+                "hevc": { "type": "boolean", "description": "The earlier way to ask for HEVC; `format` wins." },
             }), &[]),
         },
         {
@@ -1089,6 +1210,7 @@ impl Server {
                 json!({
                     "key": arguments["key"],
                     "source": arguments["source"],
+                    "set": arguments["set"],
                     "address": arguments["address"],
                 }),
             ),
@@ -1097,6 +1219,120 @@ impl Server {
                 "gaia_dr4",
                 json!({ "action": arguments["action"] }),
             ),
+            "studio_depth_planes" => {
+                let pid = self.instance(arguments)?;
+                Ok(vec![pretty(&depth_planes(
+                    pid,
+                    arguments["again"].clone(),
+                )?)])
+            }
+            "studio_add_depth_mask" => {
+                let pid = self.instance(arguments)?;
+                // The mask is of planes the picture keeps: find them first.
+                depth_planes(pid, Value::Null)?;
+                forward(
+                    pid,
+                    "add_depth_mask",
+                    json!({
+                        "planes": arguments["planes"],
+                        "side": arguments["side"],
+                        "layer": arguments["layer"],
+                        "inverted": arguments["inverted"],
+                    }),
+                )
+            }
+            "studio_video" => {
+                let pid = self.instance(arguments)?;
+                let ask = json!({
+                    "kind": arguments["kind"],
+                    "open": arguments["open"],
+                    "stop": arguments["stop"],
+                    "seconds": arguments["seconds"],
+                });
+                let answer = request(pid, "video", ask)?;
+                // An open mode prepares its scene and draws the frame
+                // asked for on threads.
+                let answer = if answer["open"].as_bool() == Some(true) {
+                    wait_idle(pid, Duration::from_secs(900))?;
+                    request(pid, "video", json!({}))?
+                } else {
+                    answer
+                };
+                Ok(vec![pretty(&answer)])
+            }
+            "studio_set_video" => {
+                let pid = self.instance(arguments)?;
+                let mut changes = arguments.clone();
+                if let Some(changes) = changes.as_object_mut() {
+                    changes.remove("instance");
+                }
+                request(pid, "set_video", changes)?;
+                wait_idle(pid, Duration::from_secs(900))?;
+                forward(pid, "video", json!({}))
+            }
+            "studio_video_interest" => {
+                let pid = self.instance(arguments)?;
+                video_ready(pid, &arguments["kind"])?;
+                forward(
+                    pid,
+                    "video_interest",
+                    json!({
+                        "zoom": arguments["zoom"],
+                        "count": arguments["count"],
+                        "key": arguments["key"],
+                    }),
+                )
+            }
+            "studio_plan_video_tour" => {
+                let pid = self.instance(arguments)?;
+                video_ready(pid, &json!("fly_through"))?;
+                request(
+                    pid,
+                    "plan_video_tour",
+                    json!({
+                        "objects": arguments["objects"],
+                        "places": arguments["places"],
+                        "hold": arguments["hold"],
+                        "motion": arguments["motion"],
+                    }),
+                )?;
+                wait_idle(pid, Duration::from_secs(900))?;
+                forward(pid, "video", json!({}))
+            }
+            "studio_video_frame" => {
+                let pid = self.instance(arguments)?;
+                video_ready(pid, &arguments["kind"])?;
+                with_image(request(
+                    pid,
+                    "video_frame",
+                    json!({
+                        "seconds": arguments["seconds"],
+                        "stop": arguments["stop"],
+                        "before": arguments["before"],
+                        "side": arguments["side"],
+                        "path": arguments["path"],
+                    }),
+                )?)
+            }
+            "studio_export_video" => {
+                let pid = self.instance(arguments)?;
+                video_ready(pid, &arguments["kind"])?;
+                request(
+                    pid,
+                    "export_video",
+                    json!({
+                        "path": arguments["path"],
+                        "frames_folder": arguments["frames_folder"],
+                        "format": arguments["format"],
+                        "encoder": arguments["encoder"],
+                        "hevc": arguments["hevc"],
+                    }),
+                )?;
+                // A long video at 4K takes a while to write.
+                wait_idle(pid, Duration::from_secs(4 * 3600))?;
+                let answer = request(pid, "video", json!({}))?;
+                Ok(vec![pretty(&answer["export"])])
+            }
             "studio_stop_install" => forward(
                 self.instance(arguments)?,
                 "stop_install",
@@ -1256,6 +1492,35 @@ fn with_image(answer: Value) -> Result<Vec<Value>, String> {
 }
 
 /// Sends a request and gives its answer as the call's text.
+/// The picture's depth planes. Studio finds them on a thread when the
+/// picture has none or `again` is true, so this waits for the search.
+fn depth_planes(pid: u32, again: Value) -> Result<Value, String> {
+    let answer = request(pid, "depth_planes", json!({ "again": again }))?;
+    if answer["searching"].as_bool() != Some(true) {
+        return Ok(answer);
+    }
+    wait_idle(pid, Duration::from_secs(300))?;
+    request(pid, "depth_planes", json!({ "start": false }))
+}
+
+/// Opens the video mode on the video of `kind`, or on the one it showed
+/// last when `kind` is null, and waits until its scene is prepared.
+/// Answers with the video, or with why the picture cannot be made into
+/// one.
+fn video_ready(pid: u32, kind: &Value) -> Result<Value, String> {
+    request(pid, "video", json!({ "open": true, "kind": kind }))?;
+    wait_idle(pid, Duration::from_secs(900))?;
+    let video = request(pid, "video", json!({}))?;
+    match video["scene"]["state"].as_str() {
+        Some("ready") => Ok(video),
+        Some("refused") => Err(video["scene"]["why"]
+            .as_str()
+            .unwrap_or("the video could not be prepared")
+            .to_string()),
+        _ => Err("the video's scene is not ready".to_string()),
+    }
+}
+
 fn forward(pid: u32, method: &str, params: Value) -> Result<Vec<Value>, String> {
     request(pid, method, params).map(|answer| vec![pretty(&answer)])
 }

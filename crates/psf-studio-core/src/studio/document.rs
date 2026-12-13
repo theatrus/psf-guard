@@ -417,6 +417,11 @@ pub struct ObjectMask {
     /// How softly the mask falls at an object's edge, from 0, a hard
     /// edge, to 1, falling all the way from its center.
     pub softness: f32,
+    /// Whether the objects are the picture's depth planes, and not
+    /// objects chosen from the catalog: the inspector then lists the
+    /// planes, with their distances.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub depth_planes: bool,
 }
 
 impl ObjectMask {
@@ -429,6 +434,7 @@ impl ObjectMask {
             objects,
             size: 1.0,
             softness: 0.5,
+            depth_planes: false,
         }
     }
 
@@ -1437,6 +1443,20 @@ pub struct Document {
     /// an exported file. `None` is relative colorimetric.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_intent: Option<seiza_compose::space::Intent>,
+    /// The nebulae and dust clouds found nearer or farther than the
+    /// picture's main nebula, each with its distance. `None` until they
+    /// are looked for. They change no pixel: a mask made from one does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depth: Option<super::depth::DepthPlanes>,
+    /// The picture's fly-through video: the camera's stops and how the
+    /// video is drawn. `None` until a person opens the video.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video: Option<super::video::ParallaxVideo>,
+    /// The picture's steps video: the key frames that show the picture
+    /// up to each step of its processing. `None` until a person changes
+    /// the video planned from the picture's steps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steps_video: Option<super::steps_video::StepsVideo>,
 }
 
 /// What part of the image a picture keeps.
@@ -1573,6 +1593,9 @@ impl Document {
             roll_off: None,
             output_space: None,
             output_intent: None,
+            depth: None,
+            video: None,
+            steps_video: None,
         }
     }
 

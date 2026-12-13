@@ -428,9 +428,13 @@ pub async fn start_astrometry_catalog_install(
                 .catalog_install
                 .start_gaia_dr4(cells, output_dir, guard, &state.shutdown)
         }
-        None => state
-            .catalog_install
-            .start(request.preset, output_dir, guard, &state.shutdown),
+        None => state.catalog_install.start(
+            request.preset,
+            output_dir,
+            state.astrometry.catalog_one_folder(),
+            guard,
+            &state.shutdown,
+        ),
     };
     Ok(Json(ApiResponse::success(status)))
 }

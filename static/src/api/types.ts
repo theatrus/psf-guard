@@ -2686,7 +2686,12 @@ export type CatalogInstallPreset =
   | 'gaia_photometry'
   | 'gaia_spectra'
   /** The Gaia DR4 sky cell a picture lies in; started from a preview card. */
-  | 'gaia_dr4';
+  | 'gaia_dr4'
+  /** A whole set of Gaia DR4 catalogs: stars to magnitude 13, or to 17. */
+  | 'gaia_dr4_smaller'
+  | 'gaia_dr4_bigger'
+  /** The Gaia DR4 star catalog to magnitude 20, with its blind index. */
+  | 'gaia_dr4_deepest';
 
 export interface CatalogInstallProgress {
   running: boolean;

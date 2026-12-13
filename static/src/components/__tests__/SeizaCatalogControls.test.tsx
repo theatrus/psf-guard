@@ -91,8 +91,22 @@ describe('SeizaCatalogControls', () => {
     expect(screen.getByText('SEIZAOB4 · 1.0 KiB')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Install / update catalogs' }));
 
-    expect(requestedPreset).toBe('blind_deep');
+    // Gaia DR4 is offered first, and its smaller set is the one selected.
+    expect(requestedPreset).toBe('gaia_dr4_smaller');
+    const packages = screen.getByRole('combobox', { name: 'Catalog package' });
     expect(
+      Array.from(packages.querySelectorAll('option')).map((option) => option.textContent)
+    ).toEqual([
+      'Gaia DR4, smaller set (recommended)',
+      'Gaia DR4, bigger set',
+      'Gaia DR4 stars to magnitude 20',
+      'Gaia DR3 blind solving',
+      'Compact hinted solving',
+      'Dense hinted solving',
+      'Gaia DR3 deepest blind solving',
+    ]);
+    expect(
+
       await screen.findByText('Downloading stars-deep-gaia17.bin…')
     ).toBeInTheDocument();
     expect(screen.getByText('2/6 files')).toBeInTheDocument();
@@ -168,12 +182,51 @@ describe('SeizaCatalogControls', () => {
     const install = screen.getByRole('button', { name: 'Install Gaia colors' });
     expect(install).toHaveFocus();
     // The solver package stays as it was: Gaia colors are their own item.
-    expect(screen.getByLabelText('Catalog package')).toHaveValue('blind_deep');
+    expect(screen.getByLabelText('Catalog package')).toHaveValue('gaia_dr4_smaller');
     await user.click(install);
     expect(requestedPreset).toBe('gaia_photometry');
     expect(await screen.findByText('Downloading stars-gaia-photometry.bin…')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Install Gaia colors' })).toBeDisabled();
     expect(item).toHaveTextContent('Installing…');
+  });
+
+  it('installs the Gaia DR4 package a person chooses, and still offers Gaia DR3', async () => {
+    const requested: string[] = [];
+    server.use(
+      http.get('/api/astrometry/capabilities', () =>
+        capabilities({ name: 'gaia_photometry', status: 'not_configured' }, false)
+      ),
+      http.post('/api/astrometry/catalogs/install', async ({ request }) => {
+        requested.push(((await request.json()) as { preset: string }).preset);
+        return HttpResponse.json({
+          success: true,
+          data: {
+            started: true,
+            progress: { running: false, phase: 'complete', message: 'Catalogs are ready.',
+              files_completed: 1, files_total: 1 },
+          },
+          error: null,
+          status: 'ready',
+        });
+      })
+    );
+
+    const user = userEvent.setup();
+    render(<SeizaCatalogControls />, { wrapper: wrapper() });
+    const packages = await screen.findByLabelText('Catalog package');
+    const start = screen.getByRole('button', { name: 'Install / update catalogs' });
+
+    await user.selectOptions(packages, 'Gaia DR4, bigger set');
+    expect(screen.getByText(/Gaia DR4 stars to magnitude 17 with their blind index/))
+      .toBeInTheDocument();
+    await user.click(start);
+    await user.selectOptions(packages, 'Gaia DR4 stars to magnitude 20');
+    expect(screen.getByText(/install a Gaia DR4 set as well/)).toBeInTheDocument();
+    await user.click(start);
+    await user.selectOptions(packages, 'Gaia DR3 blind solving');
+    await user.click(start);
+
+    expect(requested).toEqual(['gaia_dr4_bigger', 'gaia_dr4_deepest', 'blind_deep']);
   });
 
   it('shows Gaia colors as installed once they are', async () => {
@@ -189,6 +242,45 @@ describe('SeizaCatalogControls', () => {
     expect(await screen.findByText('✓ Color calibration')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Gaia colors' })).toHaveTextContent('Installed · 476 MiB');
     expect(screen.getByRole('button', { name: 'Update Gaia colors' })).toBeEnabled();
+  });
+
+  it('offers Gaia DR3 colors beside the star colors of a Gaia DR4 set', async () => {
+    let requestedPreset = '';
+    server.use(
+      http.get('/api/astrometry/capabilities', () =>
+        capabilities(
+          {
+            name: 'gaia_photometry',
+            status: 'available',
+            path: '/catalogs/gaia-dr4/gaia-dr4.bin',
+            size_bytes: 739 * 1024 * 1024,
+          },
+          true
+        )
+      ),
+      http.post('/api/astrometry/catalogs/install', async ({ request }) => {
+        requestedPreset = ((await request.json()) as { preset: string }).preset;
+        return HttpResponse.json({
+          success: true,
+          data: {
+            started: true,
+            progress: { running: false, phase: 'complete', message: 'Catalogs are ready.',
+              files_completed: 1, files_total: 1 },
+          },
+          error: null,
+          status: 'ready',
+        });
+      })
+    );
+    const user = userEvent.setup();
+    render(<SeizaCatalogControls />, { wrapper: wrapper() });
+    expect(await screen.findByText('✓ Color calibration')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Gaia colors' }))
+      .toHaveTextContent('Installed with a Gaia DR4 set · 739 MiB');
+    // The button adds the Gaia DR3 catalog; it does not update the set.
+    expect(screen.queryByRole('button', { name: 'Update Gaia colors' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Install Gaia colors from Gaia DR3' }));
+    expect(requestedPreset).toBe('gaia_photometry');
   });
 
   it('installs Gaia spectra on their own, beside Gaia colors', async () => {

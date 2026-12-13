@@ -20,6 +20,25 @@
   [Calibrate against Gaia DR4](../STACKING_PREVIEWS.md#calibrate-against-gaia-dr4).
   After this update PSF Guard composes each color preview again the first
   time it is opened.
+- PSF Guard's Settings now installs Gaia DR4 catalogs. **Catalog package**
+  lists **Gaia DR4, smaller set** (stars to magnitude 13, about 2 GB),
+  **Gaia DR4, bigger set** (to magnitude 17, about 18 GB) and **Gaia DR4
+  stars to magnitude 20** (about 12 GB) ahead of the Gaia DR3 packages,
+  which are still there under names that begin with Gaia DR3. A new
+  installation starts with the smaller Gaia DR4 set selected. PSF Guard
+  reads Gaia DR4 catalogs before Gaia DR3 catalogs, so your installed
+  catalogs keep working until you install a Gaia DR4 package.
+- PSF Studio now installs its Gaia catalogs from Gaia DR4. **Gaia DR4
+  catalogs** in Settings installs the star catalog, the blind index, Gaia
+  photometry and the star distances as one set, in two sizes: the smaller
+  set holds stars to magnitude 13 (about 1.6 GB) and the bigger set to
+  magnitude 17 (about 17 GB). A narrow field needs the bigger set. PSF
+  Studio reads an installed set before Gaia DR3 catalogs. Your Gaia DR3
+  catalogs keep working until you install a set, and stay on the computer
+  afterwards. Each of the four catalog rows can still install its Gaia DR3
+  catalog with **Install Gaia DR3**. **Install stars to magnitude 20** adds
+  the deepest Gaia DR4 star catalog for plate solving, about 12 GB. See
+  [Choose a smaller or a bigger set of Gaia DR4 catalogs](../../studio/README.md#choose-a-smaller-or-a-bigger-set-of-gaia-dr4-catalogs).
 - Images and Sequence scroll more smoothly in Safari and the macOS app,
   most of all with simplified cards.
 - A folder import, in the app or with `psf-guard import`, now adds WBPP
@@ -27,3 +46,54 @@
   PSF Guard did not start. PSF Guard reads WBPP's log to find which target
   each master's lights belong to, and keeps a copy of the log with the stack
   for download.
+- PSF Studio can make a mask of a dust cloud or a nebula that is nearer or
+  farther than a picture's main nebula, so you can process each one
+  separately. Click **From depth** in the **Masks** section. Each depth
+  plane shows its distance, from the object catalog and Gaia's star
+  distances. See
+  [Make a mask of a cloud in front of the nebula or behind it](../../studio/README.md#make-a-mask-of-a-cloud-in-front-of-the-nebula-or-behind-it).
+- PSF Studio can make a fly-through video of a picture: the camera flies
+  toward the nebula while the stars pass at their measured distances and
+  a dust cloud in front moves across it. Click **Video** in the top bar,
+  set the stops the camera visits or click **Plan a tour**, then export
+  an H.264 or HEVC file, or PNG frames. An HDR picture can also be
+  exported as an HDR video (HDR10), which keeps the highlights brighter
+  than white. On macOS and Windows a video file needs nothing installed:
+  PSF Studio writes it with the computer's own encoder, and uses ffmpeg,
+  when it is installed, for a video that encoder cannot write. On Linux a
+  video file needs ffmpeg. The preview plays at the video's frames a
+  second and, on an HDR display, shows an HDR picture's highlights
+  brighter than white. See
+  [Make a fly-through video](../../studio/README.md#make-a-fly-through-video).
+- On a video's timeline, drag a block to change a stop's or key frame's
+  place, a block's left edge to set the time the video takes to reach it,
+  and its right edge to set the time the video stays. See
+  [Change the stops on the timeline](../../studio/README.md#change-the-stops-on-the-timeline).
+- An assistant that drives PSF Studio can plan a video from the picture
+  itself. It can list the parts of the picture with the most detail, the
+  catalog's objects on it, and the parts a processing step changes most,
+  and it can plan a fly-through tour of places it chooses. See
+  [Let an assistant plan a video](../../studio/README.md#let-an-assistant-plan-a-video).
+- PSF Studio can make a video of how a picture was processed: the stacked
+  picture, the picture after each step, then the finished picture. Click
+  **Video** in the top bar, then **Steps**. A step of one input or one
+  layer is shown on that input or layer, as the canvas shows it while you
+  edit the step, or on the whole picture if you choose. Each key frame
+  can have a title and a closer view, and one step's picture fades or
+  wipes into the next. The video exports as H.264, HEVC, HDR for an HDR picture, or PNG
+  frames. See
+  [Make a video of the processing steps](../../studio/README.md#make-a-video-of-the-processing-steps).
+  A key frame shows the picture before its step and then with it, so you
+  see what a stretch did: the input before its stretch is shown as it
+  is, nearly black, and then stretched. A key frame of sharpening,
+  deconvolution or noise reduction starts magnified 4 times, so the
+  detail the step changed shows. A picture with many steps starts with
+  its steps grouped into edits, and **Key frames** chooses the grouping.
+  The video lists each step's changed settings above the title. A step
+  you changed is shown as it was added, then once more for each changed
+  setting, with the value moving to yours as the picture changes.
+  **Step settings** chooses which settings are listed, and **Each changed
+  setting** turns the extra key frames off. Once the pictures are drawn,
+  PSF Studio measures how much each step changes the picture. A magnified
+  key frame then centers the part the step changes most, and a step that
+  changes little gets a short key frame.

@@ -109,6 +109,135 @@ pub struct Frame<'a> {
     /// sampling of the picture that is under way needs the render thread
     /// to come round, not the canvas drawn each time it does.
     pub still: bool,
+    /// A picture the canvas shows in place of the document's, or `None`.
+    /// The document's tiles are still asked for, so a sampling of the
+    /// picture that is under way carries on.
+    pub slide: Option<Slide<'a>>,
+}
+
+/// A picture a canvas shows in place of the document's: a video's frame.
+/// It is shown as large as fits the surface, in the middle of it.
+#[derive(Clone, Copy)]
+pub struct Slide<'a> {
+    /// The picture's width and height, in pixels.
+    pub size: (u32, u32),
+    pub pixels: SlidePixels<'a>,
+    /// A number that differs for every picture: a slide of the number the
+    /// canvas showed last is not uploaded again.
+    pub version: u64,
+    /// The primaries the pixels are in. They are on the sRGB curve.
+    pub space: WorkingSpace,
+    /// The brightest value the pixels hold: 1, SDR white, unless the
+    /// picture is HDR.
+    pub peak: f32,
+    /// The color of the surface around the picture: red, green and blue
+    /// as the pixels are.
+    pub around: [f32; 3],
+}
+
+/// A slide's pixels, row by row from the top: red, green, blue and alpha.
+#[derive(Clone, Copy)]
+pub enum SlidePixels<'a> {
+    /// 8 bits each, from black to SDR white.
+    Rgba8(&'a [u8]),
+    /// The bits of half floats, where 1 is SDR white and an HDR picture's
+    /// highlights rise above it.
+    Half(&'a [u16]),
+}
+
+/// Where a picture of `picture` pixels is shown on a surface of `surface`
+/// pixels: as large as fits, in the middle. x, y, width and height.
+fn fitted(surface: (u32, u32), picture: (u32, u32)) -> [u32; 4] {
+    let surface = (surface.0.max(1), surface.1.max(1));
+    let (across, down) = (f64::from(picture.0.max(1)), f64::from(picture.1.max(1)));
+    let scale = (f64::from(surface.0) / across).min(f64::from(surface.1) / down);
+    let width = ((across * scale).round() as u32).clamp(1, surface.0);
+    let height = ((down * scale).round() as u32).clamp(1, surface.1);
+    [
+        (surface.0 - width) / 2,
+        (surface.1 - height) / 2,
+        width,
+        height,
+    ]
+}
+
+/// What draws a slide into a canvas's finished picture.
+struct SlideParts {
+    layout: wgpu::BindGroupLayout,
+    pipeline: wgpu::RenderPipeline,
+}
+
+impl SlideParts {
+    fn new(device: &wgpu::Device, target: wgpu::TextureFormat) -> Self {
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("slide"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("slide"),
+            source: wgpu::ShaderSource::Wgsl(SLIDE_SHADER.into()),
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("slide"),
+            bind_group_layouts: &[Some(&layout)],
+            ..Default::default()
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("slide"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("slide_vertex"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("slide_fragment"),
+                targets: &[Some(target.into())],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        Self { layout, pipeline }
+    }
+}
+
+const SLIDE_SHADER: &str = include_str!("slide.wgsl");
+
+/// The slide a canvas holds on the GPU.
+struct SlideTexture {
+    texture: wgpu::Texture,
+    inputs: wgpu::BindGroup,
+    size: (u32, u32),
+    /// Whether the texture holds half floats.
+    half: bool,
+    /// The [`Slide::version`] of the pixels it holds.
+    version: Option<u64>,
 }
 
 /// What is drawn over the picture while a person sets the crop.
@@ -449,6 +578,11 @@ struct Screen {
     /// The `front_generation` of the front the last frame was drawn into,
     /// or `u64::MAX` before any frame: a new front has nothing to keep.
     drawn_front: u64,
+    /// The [`Slide::version`] of the slide the front shows, or `None`
+    /// while it shows the document.
+    front_slide: Option<u64>,
+    /// The slide's texture, once one was shown.
+    slide: Option<SlideTexture>,
     /// Set to copy the next frame into `captured`.
     capture_next: bool,
     /// The last captured frame.
@@ -464,6 +598,8 @@ pub struct Renderer {
     queue: wgpu::Queue,
     compositor: GpuCompositor,
     present: PresentParts,
+    /// What draws a slide, made when the first one is shown.
+    slides: Option<SlideParts>,
     /// The canvases, by [`CanvasId`]. The main one is always there.
     screens: [Option<Screen>; 2],
     /// The primaries the main canvas maps the picture into: the display's
@@ -967,6 +1103,8 @@ impl Screen {
             front_generation: 0,
             tiles: ViewTiles::default(),
             drawn_front: u64::MAX,
+            front_slide: None,
+            slide: None,
             capture_next: false,
             captured: None,
             linear,
@@ -1243,6 +1381,7 @@ impl Renderer {
             queue,
             compositor,
             present,
+            slides: None,
             screens: [Some(main), None],
             presented,
             turn,
@@ -1700,6 +1839,7 @@ impl Renderer {
             && screen.presenter.is_some()
             && !screen.capture_next
             && screen.drawn_front == screen.front_generation
+            && screen.front_slide == frame.slide.map(|slide| slide.version)
             && stats.tiles_uploaded == 0
             && stats.tiles_coarse == 0
             && stats.tiles_blank == 0
@@ -1713,135 +1853,144 @@ impl Renderer {
             return stats;
         }
         screen.drawn_front = screen.front_generation;
+        screen.front_slide = frame.slide.map(|slide| slide.version);
 
-        // A turned picture's panes are drawn upright, each into its own
-        // cell, and the present pass turns them.
-        let cells = turned.then(|| {
-            let (side, scale) = crate::turn::cell_side(
-                (first_rect[2], first_rect[3]),
-                frame.panes.len(),
-                self.device.limits().max_texture_dimension_2d,
-            );
-            screen.turned_targets(
-                &self.device,
-                &self.compositor,
-                &self.present,
-                (side * frame.panes.len().max(1) as u32, side),
-            );
-            (side, scale)
-        });
-        if cells.is_none() {
-            screen.turned = None;
-        }
-        for (index, pane) in frame.panes.iter().enumerate() {
-            let rect = within_surface(pane.viewport, surface);
-            let scissor = within_surface(pane.scissor, surface);
-            let draws = tile_draws(&self.cache, &chosen);
-            let (targets, zoom, area) = match (cells, &screen.turned) {
-                (Some((side, scale)), Some(turned)) => {
-                    let cell = [index as u32 * side, 0, side, side];
-                    (
-                        &turned.targets,
-                        view.zoom * scale,
-                        DrawArea {
-                            viewport: cell,
-                            scissor: cell,
-                        },
-                    )
-                }
-                _ => (
-                    &screen.targets,
-                    view.zoom,
-                    DrawArea {
-                        viewport: rect,
-                        scissor,
-                    },
-                ),
-            };
-            self.compositor.draw(
-                pane.scene,
-                pane.version,
-                targets,
-                GpuView {
-                    center: view.center,
-                    zoom,
-                },
-                area,
-                &draws,
-                frame.overlay,
-                frame.overlay_strength,
-                index == 0,
-            );
-        }
-
-        // Each pane's values are clipped at its picture's peak.
-        let mut uniform = screen.base;
-        let brightest = frame
-            .panes
-            .iter()
-            .map(|pane| pane.peak)
-            .fold(1.0_f32, f32::max);
-        let kept = if frame.panes.len() <= PRESENT_PANES {
-            frame.panes.len()
+        // A slide takes the document's place: nothing of the panes is
+        // drawn, and the present pass reads the slide as one pane.
+        let turned = turned && frame.slide.is_none();
+        if let Some(slide) = &frame.slide {
+            self.draw_slide(screen, slide, frame.screen_intent);
         } else {
-            0
-        };
-        for (index, pane) in frame.panes.iter().take(kept).enumerate() {
-            uniform.panes[index] = within_surface(pane.scissor, surface).map(|value| value as f32);
-            uniform.peaks[index / 4][index % 4] = pane.peak.max(1.0);
-            let viewport = within_surface(pane.viewport, surface);
-            let document = [self.pyramid.width, self.pyramid.height];
-            uniform.pictures[index] = picture_on_surface(
-                document,
-                frame.crop,
-                frame.view,
-                turn,
-                viewport,
-                within_surface(pane.scissor, surface),
-            );
-            uniform.frames[index] =
-                crate::turn::frame_on_surface(document, frame.crop, frame.view, turn, viewport)
-                    .map(|value| value as f32);
-            if let Some((side, _)) = cells {
-                uniform.cells[index] = [
-                    viewport[0] as f32 + viewport[2] as f32 / 2.0,
-                    viewport[1] as f32 + viewport[3] as f32 / 2.0,
-                    (index as u32 * side) as f32 + side as f32 / 2.0,
-                    side as f32 / 2.0,
-                ];
+            // A turned picture's panes are drawn upright, each into its own
+            // cell, and the present pass turns them.
+            let cells = turned.then(|| {
+                let (side, scale) = crate::turn::cell_side(
+                    (first_rect[2], first_rect[3]),
+                    frame.panes.len(),
+                    self.device.limits().max_texture_dimension_2d,
+                );
+                screen.turned_targets(
+                    &self.device,
+                    &self.compositor,
+                    &self.present,
+                    (side * frame.panes.len().max(1) as u32, side),
+                );
+                (side, scale)
+            });
+            if cells.is_none() {
+                screen.turned = None;
             }
+            for (index, pane) in frame.panes.iter().enumerate() {
+                let rect = within_surface(pane.viewport, surface);
+                let scissor = within_surface(pane.scissor, surface);
+                let draws = tile_draws(&self.cache, &chosen);
+                let (targets, zoom, area) = match (cells, &screen.turned) {
+                    (Some((side, scale)), Some(turned)) => {
+                        let cell = [index as u32 * side, 0, side, side];
+                        (
+                            &turned.targets,
+                            view.zoom * scale,
+                            DrawArea {
+                                viewport: cell,
+                                scissor: cell,
+                            },
+                        )
+                    }
+                    _ => (
+                        &screen.targets,
+                        view.zoom,
+                        DrawArea {
+                            viewport: rect,
+                            scissor,
+                        },
+                    ),
+                };
+                self.compositor.draw(
+                    pane.scene,
+                    pane.version,
+                    targets,
+                    GpuView {
+                        center: view.center,
+                        zoom,
+                    },
+                    area,
+                    &draws,
+                    frame.overlay,
+                    frame.overlay_strength,
+                    index == 0,
+                );
+            }
+
+            // Each pane's values are clipped at its picture's peak.
+            let mut uniform = screen.base;
+            let brightest = frame
+                .panes
+                .iter()
+                .map(|pane| pane.peak)
+                .fold(1.0_f32, f32::max);
+            let kept = if frame.panes.len() <= PRESENT_PANES {
+                frame.panes.len()
+            } else {
+                0
+            };
+            for (index, pane) in frame.panes.iter().take(kept).enumerate() {
+                uniform.panes[index] =
+                    within_surface(pane.scissor, surface).map(|value| value as f32);
+                uniform.peaks[index / 4][index % 4] = pane.peak.max(1.0);
+                let viewport = within_surface(pane.viewport, surface);
+                let document = [self.pyramid.width, self.pyramid.height];
+                uniform.pictures[index] = picture_on_surface(
+                    document,
+                    frame.crop,
+                    frame.view,
+                    turn,
+                    viewport,
+                    within_surface(pane.scissor, surface),
+                );
+                uniform.frames[index] =
+                    crate::turn::frame_on_surface(document, frame.crop, frame.view, turn, viewport)
+                        .map(|value| value as f32);
+                if let Some((side, _)) = cells {
+                    uniform.cells[index] = [
+                        viewport[0] as f32 + viewport[2] as f32 / 2.0,
+                        viewport[1] as f32 + viewport[3] as f32 / 2.0,
+                        (index as u32 * side) as f32 + side as f32 / 2.0,
+                        side as f32 / 2.0,
+                    ];
+                }
+            }
+            if let Some((_, scale)) = cells {
+                let (sin, cos) = crate::turn::sin_cos(turn);
+                uniform.turn = [cos as f32, sin as f32, scale as f32, 1.0];
+            }
+            if let Some(marks) = frame.marks {
+                let count = marks.guides.len().min(crate::turn::MAX_GUIDES);
+                uniform.frame = [1.0, OUTSIDE_FRAME, marks.line.max(1.0), count as f32];
+                uniform.guides[..count].copy_from_slice(&marks.guides[..count]);
+            }
+            uniform.to_display = DisplayMapping::for_screen(
+                self.working,
+                screen.display,
+                frame.screen_intent,
+                frame.proof,
+            );
+            // 1 marks clipping, 2 marks what is above SDR white, 3 marks what
+            // is out of gamut.
+            uniform.display[0] = if frame.show_clipping {
+                1.0
+            } else if frame.show_hdr_range {
+                2.0
+            } else if let Some(space) = frame.show_gamut {
+                uniform.to_output = to_output(self.working, space);
+                3.0
+            } else {
+                0.0
+            };
+            uniform.display[2] = kept as f32;
+            uniform.display[3] = brightest;
+            self.queue
+                .write_buffer(&screen.uniform, 0, bytemuck::bytes_of(&uniform));
         }
-        if let Some((_, scale)) = cells {
-            let (sin, cos) = crate::turn::sin_cos(turn);
-            uniform.turn = [cos as f32, sin as f32, scale as f32, 1.0];
-        }
-        if let Some(marks) = frame.marks {
-            let count = marks.guides.len().min(crate::turn::MAX_GUIDES);
-            uniform.frame = [1.0, OUTSIDE_FRAME, marks.line.max(1.0), count as f32];
-            uniform.guides[..count].copy_from_slice(&marks.guides[..count]);
-        }
-        uniform.to_display = DisplayMapping::for_screen(
-            self.working,
-            screen.display,
-            frame.screen_intent,
-            frame.proof,
-        );
-        // 1 marks clipping, 2 marks what is above SDR white, 3 marks what
-        // is out of gamut.
-        uniform.display[0] = if frame.show_clipping {
-            1.0
-        } else if frame.show_hdr_range {
-            2.0
-        } else if let Some(space) = frame.show_gamut {
-            uniform.to_output = to_output(self.working, space);
-            3.0
-        } else {
-            0.0
-        };
-        uniform.display[2] = kept as f32;
-        uniform.display[3] = brightest;
-        self.queue
-            .write_buffer(&screen.uniform, 0, bytemuck::bytes_of(&uniform));
 
         // The present pass draws the frame into the canvas's front, as the
         // display is given it. An 8-bit front is captured as BGRA bytes, a
@@ -1921,7 +2070,7 @@ impl Renderer {
         // The main canvas's first pane is kept for
         // [`Self::offscreen_frame_ms`]; its scene is copied only when it
         // changed.
-        if canvas == CanvasId::Main {
+        if canvas == CanvasId::Main && frame.slide.is_none() {
             let first = frame.panes.first();
             let kept = first.and_then(|pane| pane.version).is_some()
                 && first.map(|pane| pane.version) == Some(self.last.version);
@@ -1945,6 +2094,129 @@ impl Renderer {
         stats.cache_tiles = self.cache.len() as u32;
         stats.cache_bytes = self.cache.bytes();
         stats
+    }
+
+    /// Draws `slide` into the canvas's finished picture, fitted inside the
+    /// surface, and sets the present pass to read it as one pane.
+    fn draw_slide(&mut self, screen: &mut Screen, slide: &Slide, intent: Intent) {
+        let parts = self
+            .slides
+            .get_or_insert_with(|| SlideParts::new(&self.device, screen.targets.finished.format()));
+        let (pixels, texel, half): (&[u8], u32, bool) = match slide.pixels {
+            SlidePixels::Rgba8(bytes) => (bytes, 4, false),
+            SlidePixels::Half(values) => (bytemuck::cast_slice(values), 8, true),
+        };
+        let size = (slide.size.0.max(1), slide.size.1.max(1));
+        if screen
+            .slide
+            .as_ref()
+            .is_none_or(|held| held.size != size || held.half != half)
+        {
+            let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("slide"),
+                size: wgpu::Extent3d {
+                    width: size.0,
+                    height: size.1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: if half {
+                    wgpu::TextureFormat::Rgba16Float
+                } else {
+                    wgpu::TextureFormat::Rgba8Unorm
+                },
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            });
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let inputs = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("slide"),
+                layout: &parts.layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::Sampler(&self.present.sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                ],
+            });
+            screen.slide = Some(SlideTexture {
+                texture,
+                inputs,
+                size,
+                half,
+                version: None,
+            });
+        }
+        let [x, y, width, height] = fitted(screen.size(), size).map(|value| value as f32);
+        let held = screen.slide.as_mut().expect("the slide's texture");
+        // Pixels that are not the slide's size are not uploaded: the
+        // texture keeps what it held.
+        if held.version != Some(slide.version)
+            && pixels.len() == size.0 as usize * size.1 as usize * texel as usize
+        {
+            self.queue.write_texture(
+                held.texture.as_image_copy(),
+                pixels,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(size.0 * texel),
+                    rows_per_image: None,
+                },
+                held.texture.size(),
+            );
+            held.version = Some(slide.version);
+        }
+
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        {
+            let [red, green, blue] = slide.around.map(f64::from);
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("slide"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: screen.targets.finished_view(),
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: red,
+                            g: green,
+                            b: blue,
+                            a: 1.0,
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            pass.set_viewport(x, y, width, height, 0.0, 1.0);
+            pass.set_pipeline(&parts.pipeline);
+            pass.set_bind_group(0, &held.inputs, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        self.queue.submit([encoder.finish()]);
+
+        // The slide is the one pane, clipped at its own peak.
+        let peak = slide.peak.max(1.0);
+        let mut uniform = screen.base;
+        uniform.panes[0] = [x, y, width, height];
+        uniform.peaks[0][0] = peak;
+        uniform.pictures[0] = [x, y, x + width, y + height];
+        uniform.frames[0] = [x, y, x + width, y + height];
+        uniform.to_display = DisplayMapping::for_screen(slide.space, screen.display, intent, None);
+        uniform.display[0] = 0.0;
+        uniform.display[2] = 1.0;
+        uniform.display[3] = peak;
+        self.queue
+            .write_buffer(&screen.uniform, 0, bytemuck::bytes_of(&uniform));
     }
 
     /// Samples the picture `scene` draws, from square patches of `size`
@@ -2575,7 +2847,8 @@ fn center_distance(pyramid: &Pyramid, key: TileKey, center: [f64; 2]) -> f64 {
 #[cfg(test)]
 mod shader_tests {
     use super::{
-        picture_on_surface, present_source, preview_fit, Readbacks, View, READBACK_ATTEMPTS,
+        fitted, picture_on_surface, present_source, preview_fit, Readbacks, View,
+        READBACK_ATTEMPTS, SLIDE_SHADER,
     };
 
     /// A sampling whose patches the GPU never returns stops, and says why.
@@ -2670,6 +2943,29 @@ mod shader_tests {
         );
         // The level stops at the pyramid's coarsest.
         assert_eq!(preview_fit([0.0, 0.0, 100_000.0, 100.0], 1024, 3).3, 3);
+    }
+
+    #[test]
+    fn a_slide_is_shown_as_large_as_fits_in_the_middle_of_the_surface() {
+        // Wider than the surface: bars above and below.
+        assert_eq!(fitted((1000, 800), (2000, 1000)), [0, 150, 1000, 500]);
+        // Taller: bars at the sides.
+        assert_eq!(fitted((1000, 800), (500, 1000)), [300, 0, 400, 800]);
+        // The surface's own shape fills it, at any size.
+        assert_eq!(fitted((1000, 800), (500, 400)), [0, 0, 1000, 800]);
+        // A surface or a picture of no size is one of one pixel.
+        assert_eq!(fitted((0, 0), (0, 0)), [0, 0, 1, 1]);
+    }
+
+    #[test]
+    fn the_slide_shader_compiles() {
+        let module = naga::front::wgsl::parse_str(SLIDE_SHADER).expect("the slide shader parses");
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .expect("the slide shader is valid");
     }
 
     #[test]

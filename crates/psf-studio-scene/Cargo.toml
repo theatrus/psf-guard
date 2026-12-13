@@ -23,6 +23,11 @@ gpu = ["seiza-compose/gpu"]
 # Writing an export as an HDR AVIF (`export::save_hdr_avif`), through
 # Seiza's writer and rav1e. PSF Studio and PSF Guard both turn it on.
 avif = ["seiza-image-io/avif"]
+# Finding a picture's depth planes (`depth_planes`): the nebulae and dust
+# clouds Seiza places nearer or farther than the main nebula; and the
+# videos made of them and of a picture's steps, written through ffmpeg or
+# the computer's own encoder. PSF Studio turns it on.
+depth = ["dep:seiza-parallax", "dep:seiza-draw", "dep:image", "dep:psf-video-encoder"]
 
 [dependencies]
 # With `calibration`, which reads the Gaia catalog and a picture's plate
@@ -38,6 +43,16 @@ seiza-imgproc = { version = "0.3.2", features = ["parallel"] }
 seiza-fits = "0.15.0"
 # A layer's file is read, and an export written, by Seiza.
 seiza-image-io = "0.20.0"
+# The depth planes of a picture are found by Seiza, from an image of the
+# `image` crate's type.
+seiza-parallax = { version = "0.42.0", optional = true }
+# The list of a step's settings on a steps video's frames is drawn with
+# Seiza's text and masks, as Seiza draws a video's title.
+seiza-draw = { version = "0.1.1", optional = true }
+image = { version = "0.25", default-features = false, optional = true }
+# A video file on a computer with no ffmpeg: AVFoundation on macOS, Media
+# Foundation on Windows. It opens no window.
+psf-video-encoder = { path = "../psf-video-encoder", optional = true }
 # The small preview of a picture.
 png = "0.18"
 # The ICC profiles every color file is written with. Built in, so neither
