@@ -42,6 +42,10 @@ thiserror = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 anyhow = "1.0"
 async-channel = "2"
+# A frame GPUI draws as an image: the video mode's preview everywhere, and
+# the canvas on Windows and Linux. PNG is for a video frame saved to a file.
+image = { version = "0.25", default-features = false, features = ["png"] }
+smallvec = "1"
 # Talking to PSF Guard servers: connecting, browsing their projects.
 ureq = { version = "3", features = ["json"] }
 
@@ -55,10 +59,6 @@ security-framework = "3"
 [target.'cfg(target_os = "linux")'.dependencies]
 gpui_platform = { git = "https://github.com/theatrus/zed", rev = "5a287ca74f3d2212eb713b892bfbfed9e1591cff", features = ["runtime_shaders", "font-kit", "x11", "wayland"] }
 
-# Windows and Linux draw the canvas as an image in GPUI's window.
-[target.'cfg(not(target_os = "macos"))'.dependencies]
-image = { version = "0.25", default-features = false }
-smallvec = "1"
 
 [target.'cfg(windows)'.dependencies]
 # The window's handle, for the surface that reports its display.

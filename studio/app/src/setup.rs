@@ -56,6 +56,7 @@ impl Studio {
     /// Shows Setup over the canvas.
     pub(super) fn open_setup(&mut self) {
         self.open_menu = None;
+        self.close_video();
         self.setup_open = true;
         self.osc_sources = self.read_osc_sources();
     }

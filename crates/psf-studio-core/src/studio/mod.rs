@@ -50,6 +50,7 @@ mod store;
 mod stretch_defaults;
 mod stretch_links;
 mod stroke;
+mod video;
 mod view;
 
 #[cfg(test)]
@@ -172,6 +173,7 @@ pub use stretch_defaults::{
     STARTING_FAINT_LIGHT,
 };
 pub use stroke::{GradientShape, Heal, HealSurface, MaskGradient, PaintedMask, Stroke, StrokeMode};
+pub use video::{ParallaxVideo, VideoFrame, VideoStop};
 pub use view::{
     own_step_for_channel, plan, replaces_shared_step, shared_step_of, step_shown_for, ChannelPlan,
     DisplayStretch, OwnUntil, PlannedStretch, StackEntry, Subject, UpTo, View, ViewPlan,

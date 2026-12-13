@@ -57,6 +57,8 @@ pub mod math_range;
 pub mod multiscale_step;
 /// The output stretches of the combined picture.
 pub mod output_stretch;
+#[cfg(feature = "depth")]
+pub mod parallax_video;
 #[cfg(test)]
 mod parity_tests;
 /// A pixel's CIE coordinates, and whether a color space holds its color.

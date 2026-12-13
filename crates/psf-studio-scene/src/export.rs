@@ -217,7 +217,7 @@ const PREVIEW_KNEE: f32 = 0.8;
 
 /// A value as a preview shows it: unchanged up to the knee; above it, a
 /// curve that flattens as it rises and reaches 1 at `peak`.
-fn roll_off(value: f32, peak: f32) -> f32 {
+pub(crate) fn roll_off(value: f32, peak: f32) -> f32 {
     if value <= PREVIEW_KNEE || peak <= 1.0 {
         return value.min(1.0);
     }
@@ -894,6 +894,7 @@ mod tests {
             gray,
             not_drawn: Vec::new(),
             awaited: Vec::new(),
+            kept: [0, 0, 1, 1],
         };
         for format in ["tif", "png", "fits", "xisf"] {
             for gray in [false, true] {
@@ -958,6 +959,7 @@ mod tests {
             gray: false,
             not_drawn: Vec::new(),
             awaited: Vec::new(),
+            kept: [0, 0, 1, 1],
         };
         let holds = |path: &Path, text: &[u8]| {
             let bytes = std::fs::read(path).unwrap();
@@ -1090,6 +1092,7 @@ mod tests {
             gray: false,
             not_drawn: Vec::new(),
             awaited: Vec::new(),
+            kept: [0, 0, 1, 1],
         };
         // How many JPEG images a file holds: each starts after the end of
         // the one before it.

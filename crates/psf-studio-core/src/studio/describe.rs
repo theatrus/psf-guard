@@ -57,6 +57,30 @@ fn document_changes(before: &Document, after: &Document, changes: &mut Vec<Strin
             None => "Forgot the depth planes".to_string(),
         });
     }
+    if before.video != after.video {
+        changes.push(match (&before.video, &after.video) {
+            (None, Some(_)) => "Started the video".to_string(),
+            (Some(_), None) => "Removed the video".to_string(),
+            // One stop more or fewer, the rest as they were. A planned
+            // tour replaces them all.
+            (Some(was), Some(now))
+                if was.stops.len() + 1 == now.stops.len()
+                    && was.stops.iter().all(|stop| now.stops.contains(stop)) =>
+            {
+                "Added a stop to the video".to_string()
+            }
+            (Some(was), Some(now))
+                if was.stops.len() == now.stops.len() + 1
+                    && now.stops.iter().all(|stop| was.stops.contains(stop)) =>
+            {
+                "Removed a stop from the video".to_string()
+            }
+            (Some(was), Some(now)) if was.stops != now.stops => {
+                "Changed the video's stops".to_string()
+            }
+            _ => "Changed the video's settings".to_string(),
+        });
+    }
     if before.name != after.name {
         changes.push(format!("Renamed the picture to {}", after.name));
     }

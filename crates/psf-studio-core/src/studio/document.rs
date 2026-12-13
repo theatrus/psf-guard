@@ -1448,6 +1448,10 @@ pub struct Document {
     /// are looked for. They change no pixel: a mask made from one does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub depth: Option<super::depth::DepthPlanes>,
+    /// The picture's fly-through video: the camera's stops and how the
+    /// video is drawn. `None` until a person opens the video.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video: Option<super::video::ParallaxVideo>,
 }
 
 /// What part of the image a picture keeps.
@@ -1585,6 +1589,7 @@ impl Document {
             output_space: None,
             output_intent: None,
             depth: None,
+            video: None,
         }
     }
 

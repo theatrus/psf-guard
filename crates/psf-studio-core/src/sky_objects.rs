@@ -240,6 +240,17 @@ pub fn picture_wcs(
 }
 
 #[cfg(feature = "calibration")]
+/// `wcs` for the part of the picture that begins at pixel `x`, `y`: the
+/// same sky, with pixels counted from there.
+pub fn wcs_of_part(wcs: &seiza::Wcs, x: f64, y: f64) -> seiza::Wcs {
+    let mut part = wcs.clone();
+    // The distortion polynomials count from the reference pixel, which
+    // moves with the pixels.
+    part.crpix = (wcs.crpix.0 - x, wcs.crpix.1 - y);
+    part
+}
+
+#[cfg(feature = "calibration")]
 /// `wcs` for the same picture made `factor` times smaller, each of its
 /// pixels the mean of a square of `factor` by `factor` pixels of the
 /// picture `wcs` solves. The distortion polynomials are kept.

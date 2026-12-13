@@ -33,3 +33,10 @@
   plane shows its distance, from the object catalog and Gaia's star
   distances. See
   [Make a mask of a cloud in front of the nebula or behind it](../../studio/README.md#make-a-mask-of-a-cloud-in-front-of-the-nebula-or-behind-it).
+- PSF Studio can make a fly-through video of a picture: the camera flies
+  toward the nebula while the stars pass at their measured distances and
+  a dust cloud in front moves across it. Click **Video** in the top bar,
+  set the stops the camera visits or click **Plan a tour**, then export
+  an H.264 or HEVC file, or PNG frames. A video file needs ffmpeg on the
+  computer. See
+  [Make a fly-through video](../../studio/README.md#make-a-fly-through-video).

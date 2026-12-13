@@ -22,6 +22,11 @@ pub(super) const UNDO: &str =
 pub(super) const REDO: &str =
     icon!(r#"<path d="M13 4.5 16.5 8 13 11.5"/><path d="M16.5 8h-8a4.25 4.25 0 0 0 0 8.5h3"/>"#);
 
+/// A screen with a play mark: the video mode.
+pub(super) const VIDEO: &str = icon!(
+    r#"<rect x="2.5" y="4.5" width="15" height="11" rx="1.5"/><path d="M8.5 7.6v4.8l4-2.4z"/>"#
+);
+
 /// One pane.
 pub(super) const PANES_ONE: &str =
     icon!(r#"<rect x="2.5" y="4" width="15" height="12" rx="1.5"/>"#);

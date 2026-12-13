@@ -264,26 +264,45 @@ fn placed(
 /// values kept from 0 to 1. Returns the image and the number.
 fn smaller(
     rgb: &[f32],
-    (width, height): (usize, usize),
+    size: (usize, usize),
     side: usize,
 ) -> Result<(image::Rgb32FImage, usize), String> {
-    if width == 0 || height == 0 || rgb.len() != width * height * 3 {
+    smaller_part(rgb, size, [0, 0, size.0, size.1], side, 1.0)
+}
+
+/// [`smaller`] of the part of the picture `part` gives as x, y, width and
+/// height, with values kept up to `most`: 1 for SDR white, or an HDR
+/// picture's peak.
+pub(crate) fn smaller_part(
+    rgb: &[f32],
+    (width, height): (usize, usize),
+    [left, top, part_width, part_height]: [usize; 4],
+    side: usize,
+    most: f32,
+) -> Result<(image::Rgb32FImage, usize), String> {
+    let inside = left
+        .checked_add(part_width)
+        .is_some_and(|right| right <= width)
+        && top
+            .checked_add(part_height)
+            .is_some_and(|bottom| bottom <= height);
+    if part_width == 0 || part_height == 0 || !inside || rgb.len() != width * height * 3 {
         return Err("the picture has no pixels".to_string());
     }
-    let factor = width.max(height).div_ceil(side).max(1);
-    let (small_width, small_height) = ((width / factor).max(1), (height / factor).max(1));
-    let factor = factor.min(width).min(height);
+    let factor = part_width.max(part_height).div_ceil(side.max(1)).max(1);
+    let (small_width, small_height) = ((part_width / factor).max(1), (part_height / factor).max(1));
+    let factor = factor.min(part_width).min(part_height);
     let mut data = vec![0.0_f32; small_width * small_height * 3];
     let share = 1.0 / (factor * factor) as f32;
     for (row, out) in data.chunks_exact_mut(small_width * 3).enumerate() {
-        for y in row * factor..(row + 1) * factor {
+        for y in top + row * factor..top + (row + 1) * factor {
             let line = &rgb[y * width * 3..(y + 1) * width * 3];
             for (column, pixel) in out.as_chunks_mut::<3>().0.iter_mut().enumerate() {
-                for x in column * factor..(column + 1) * factor {
+                for x in left + column * factor..left + (column + 1) * factor {
                     for channel in 0..3 {
                         let value = line[x * 3 + channel];
                         if value.is_finite() {
-                            pixel[channel] += value.clamp(0.0, 1.0) * share;
+                            pixel[channel] += value.clamp(0.0, most) * share;
                         }
                     }
                 }

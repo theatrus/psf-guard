@@ -124,7 +124,7 @@ impl LateResults for ResultsBeside {
 }
 
 /// `document` as JSON with what changes no pixel taken out: its name, the
-/// depth planes found on it, and
+/// depth planes found on it, its video, and
 /// what its file layers record of the computer they were added on
 /// ([`crate::late_tools::without_machine_paths`]). Two documents that give
 /// the same value here render the same picture from the same store, files
@@ -135,6 +135,7 @@ pub fn pixel_document(document: &Document) -> serde_json::Value {
     if let Some(map) = value.as_object_mut() {
         map.remove("name");
         map.remove("depth");
+        map.remove("video");
     }
     crate::late_tools::without_machine_paths(&mut value);
     value
@@ -151,7 +152,7 @@ impl Progress {
         Self(Arc::new(tell))
     }
 
-    fn set(&self, share: f32) {
+    pub(crate) fn set(&self, share: f32) {
         (self.0)(share.clamp(0.0, 1.0));
     }
 }
@@ -203,6 +204,11 @@ pub struct Rendered {
     /// what is made from this picture must not be kept as made from the
     /// document: [`crate::late_tools::run_step`] keeps no result of it.
     pub awaited: Vec<Awaited>,
+    /// The part of the whole frame the picture keeps, as x, y, width and
+    /// height in the document's pixels: its crop, or for a turned crop
+    /// the largest upright rectangle inside it. A render of
+    /// [`RenderRegion::Frame`] is cut to the picture with it.
+    pub kept: [usize; 4],
 }
 
 /// The part of a document a picture keeps, as left, top, right and bottom:
@@ -851,6 +857,7 @@ pub fn render_view(
     let size = work.size;
     let automatic = work.base.automatic_crop;
     let measured = work.measured();
+    let kept = [measured.x, measured.y, measured.width, measured.height];
 
     // The work before the picture's own render is in units no one can
     // count ahead: each takes half of what is left of the first half.
@@ -922,6 +929,7 @@ pub fn render_view(
         gray: false,
         not_drawn,
         awaited,
+        kept,
     })
 }
 

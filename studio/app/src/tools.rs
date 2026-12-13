@@ -1183,6 +1183,11 @@ impl Studio {
         Ok(())
     }
 
+    /// The document as it was last saved, as text.
+    pub(super) fn saved_document(&self) -> &str {
+        &self.tools.saved
+    }
+
     /// The picture open now, for work that must end on the picture it
     /// started for.
     pub(super) fn picture_id(&self) -> PictureId {

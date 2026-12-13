@@ -9,7 +9,7 @@
 //! closes a window it did not open.
 
 // The tool list is one `json!` array, and the macro recurses once per entry.
-#![recursion_limit = "256"]
+#![recursion_limit = "512"]
 
 use serde_json::{json, Value};
 use std::fs::{DirBuilder, File};
@@ -633,6 +633,57 @@ fn tools() -> Value {
             }), &[]),
         },
         {
+            "name": "studio_video",
+            "description": "The picture's fly-through video: a camera that flies toward the main nebula, past the stars and the clouds in front of it, through a list of `stops`. Answers with the video's settings, each stop (its `id`, `name`, where it looks, `fly_in`, `zoom`, `turn`, `travel` and `hold` in seconds, and when the camera arrives and leaves), the `scene` (ready, preparing, or refused with `why`), what PSF Studio changed of the stops so the frame stays inside the picture (`notes`), and whether ffmpeg was found. With `open` true it opens the video mode and waits while the scene is prepared, which takes many seconds; false shows the picture again. `stop` selects a stop and `seconds` shows the frame at that time. A picture needs a layer of removed stars, a plate solve and the object and star distance catalogs.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "open": { "type": "boolean" },
+                "stop": { "type": "string" },
+                "seconds": { "type": "number" },
+            }), &[]),
+        },
+        {
+            "name": "studio_set_video",
+            "description": "Changes the picture's video, which the document keeps. Each setting given is changed: `frame` (hd 1920×1080, uhd 3840×2160, square, tall, or picture for the picture's own shape), `fps` (24, 30, 50 or 60), `looped`, `titles` (show each stop's title), `labels` (name the catalog's objects), `fine` (steadier fine detail, slower export) and `watermark`. `stops` replaces the list of stops, two at least. Each stop has `aim` ([x, y] in the document's pixels, or null for the middle of the picture), `fly_in` (0, the picture as taken, to 0.95), `zoom` (1 to 8), `turn` in degrees, `travel` (seconds from the stop before) and `hold` (seconds it stays), `title`, and `depth_pc` (the distance of what `aim` is on, such as a depth plane's). A stop that gives the `id` of one already there keeps whatever it does not give. Answers as studio_video does.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "frame": { "type": "string", "enum": ["hd", "uhd", "square", "tall", "picture"] },
+                "fps": { "type": "integer", "enum": [24, 30, 50, 60] },
+                "looped": { "type": "boolean" },
+                "titles": { "type": "boolean" },
+                "labels": { "type": "boolean" },
+                "fine": { "type": "boolean" },
+                "watermark": { "type": ["string", "null"] },
+                "stops": { "type": "array", "items": { "type": "object" } },
+            }), &[]),
+        },
+        {
+            "name": "studio_plan_video_tour",
+            "description": "Replaces the video's stops with a tour of the catalog's objects on the picture: from the whole picture to each object and back, each stop titled with its object's name. `objects` is how many to visit; without it, every one worth a visit. Opens the video mode and prepares the scene first. Answers as studio_video does. Undo brings the stops back.",
+            "inputSchema": object(json!({ "instance": instance, "objects": { "type": "integer" } }), &[]),
+        },
+        {
+            "name": "studio_video_frame",
+            "description": "One frame of the video as an image: the frame at `seconds`, or the one in which the camera reaches `stop`, a stop's id or its place counted from 1. `side` is the frame's longer side in pixels (1280 unless given), and `path` a PNG file to save it as. Also answers with the video's length, the frame's number and when the camera reaches and leaves each stop. Opens the video mode and prepares the scene first.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "seconds": { "type": "number" },
+                "stop": { "type": ["string", "integer"] },
+                "side": { "type": "integer" },
+                "path": { "type": "string" },
+            }), &[]),
+        },
+        {
+            "name": "studio_export_video",
+            "description": "Writes the video and waits until it is written: to the video file `path` (.mp4, .mov or .mkv; needs ffmpeg on the computer; `hevc` true for HEVC instead of H.264), or as numbered PNG frames into `frames_folder`. Give one of the two. Opens the video mode and prepares the scene first. Answers with how the export ended.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "path": { "type": "string" },
+                "frames_folder": { "type": "string" },
+                "hevc": { "type": "boolean" },
+            }), &[]),
+        },
+        {
             "name": "studio_stop_install",
             "description": "Stops the install of the Settings row `key`, or every install when `key` is left out, as the row's Stop does. A stopped install removes its partial files.",
             "inputSchema": object(json!({ "instance": instance, "key": { "type": "string" } }), &[]),
@@ -1135,6 +1186,76 @@ impl Server {
                     }),
                 )
             }
+            "studio_video" => {
+                let pid = self.instance(arguments)?;
+                let ask = json!({
+                    "open": arguments["open"],
+                    "stop": arguments["stop"],
+                    "seconds": arguments["seconds"],
+                });
+                let answer = request(pid, "video", ask)?;
+                // An open mode prepares its scene and draws the frame
+                // asked for on threads.
+                let answer = if answer["open"].as_bool() == Some(true) {
+                    wait_idle(pid, Duration::from_secs(900))?;
+                    request(pid, "video", json!({}))?
+                } else {
+                    answer
+                };
+                Ok(vec![pretty(&answer)])
+            }
+            "studio_set_video" => {
+                let pid = self.instance(arguments)?;
+                let mut changes = arguments.clone();
+                if let Some(changes) = changes.as_object_mut() {
+                    changes.remove("instance");
+                }
+                request(pid, "set_video", changes)?;
+                wait_idle(pid, Duration::from_secs(900))?;
+                forward(pid, "video", json!({}))
+            }
+            "studio_plan_video_tour" => {
+                let pid = self.instance(arguments)?;
+                video_ready(pid)?;
+                request(
+                    pid,
+                    "plan_video_tour",
+                    json!({ "objects": arguments["objects"] }),
+                )?;
+                wait_idle(pid, Duration::from_secs(900))?;
+                forward(pid, "video", json!({}))
+            }
+            "studio_video_frame" => {
+                let pid = self.instance(arguments)?;
+                video_ready(pid)?;
+                with_image(request(
+                    pid,
+                    "video_frame",
+                    json!({
+                        "seconds": arguments["seconds"],
+                        "stop": arguments["stop"],
+                        "side": arguments["side"],
+                        "path": arguments["path"],
+                    }),
+                )?)
+            }
+            "studio_export_video" => {
+                let pid = self.instance(arguments)?;
+                video_ready(pid)?;
+                request(
+                    pid,
+                    "export_video",
+                    json!({
+                        "path": arguments["path"],
+                        "frames_folder": arguments["frames_folder"],
+                        "hevc": arguments["hevc"],
+                    }),
+                )?;
+                // A long video at 4K takes a while to write.
+                wait_idle(pid, Duration::from_secs(4 * 3600))?;
+                let answer = request(pid, "video", json!({}))?;
+                Ok(vec![pretty(&answer["export"])])
+            }
             "studio_stop_install" => forward(
                 self.instance(arguments)?,
                 "stop_install",
@@ -1303,6 +1424,22 @@ fn depth_planes(pid: u32, again: Value) -> Result<Value, String> {
     }
     wait_idle(pid, Duration::from_secs(300))?;
     request(pid, "depth_planes", json!({ "start": false }))
+}
+
+/// Opens the video mode and waits until its scene is prepared. Answers
+/// with the video, or with why the picture cannot be made into one.
+fn video_ready(pid: u32) -> Result<Value, String> {
+    request(pid, "video", json!({ "open": true }))?;
+    wait_idle(pid, Duration::from_secs(900))?;
+    let video = request(pid, "video", json!({}))?;
+    match video["scene"]["state"].as_str() {
+        Some("ready") => Ok(video),
+        Some("refused") => Err(video["scene"]["why"]
+            .as_str()
+            .unwrap_or("the video could not be prepared")
+            .to_string()),
+        _ => Err("the video's scene is not ready".to_string()),
+    }
 }
 
 fn forward(pid: u32, method: &str, params: Value) -> Result<Vec<Value>, String> {

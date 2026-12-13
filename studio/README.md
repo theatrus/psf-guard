@@ -2748,6 +2748,132 @@ measures the whole picture in the background and redraws the canvas with
 its values when they differ visibly from the patches', so the canvas can
 shift slightly once.
 
+## Make a fly-through video
+
+PSF Studio can turn a finished picture into a video in which the camera
+flies toward the nebula. The stars pass by at their measured distances,
+and a dust cloud in front of the nebula moves across it. You choose where
+the camera stops, and PSF Studio works out the path between the stops.
+
+The video needs four things:
+
+- A layer of removed stars, so the stars can move apart from the nebula.
+  A picture made with a recipe that removes stars has one.
+- A plate solution.
+- The **Object catalog**, **Object distances** and **Star distances**
+  catalogs. Install them under **Catalogs and models** in
+  [Settings](#install-catalogs-and-models).
+- To save a video file, ffmpeg installed on the computer. Without ffmpeg,
+  PSF Studio saves the frames as PNG files.
+
+### Open the video
+
+Click **Video** at the end of the top bar. PSF Studio draws the picture
+with its stars and without them and places the stars and the clouds at
+their distances. This takes about twenty seconds for a large picture. The
+preview then shows the video's first frame, which is the picture as you
+made it.
+
+The video starts with two stops: **Whole picture**, and a second stop a
+little way in. Click **Show the picture** to return to the picture. The
+video is saved with the picture, and undo and redo work on it as on any
+other edit.
+
+When you change the picture's layers or steps, PSF Studio prepares the
+video again the next time the video is open.
+
+### Set the stops
+
+A stop is a view the camera reaches and stays at. The **Stops** list
+shows each stop with the time the camera arrives and leaves. Click a stop
+to see its frame and its settings.
+
+- **Add** adds a copy of the selected stop after it. **Remove** removes
+  the stop; a video keeps at least two. **Earlier** and **Later** move it.
+- **Title** is the stop's name in the list and on the timeline. It is
+  drawn on the video when **Titles** is on.
+- **Fly in %** is how far the camera has flown toward the main nebula:
+  0 is the picture as taken, and 95 is the farthest.
+- **Zoom ×** enlarges the view without moving the camera.
+- **Turn °** rotates the view.
+- **Travel s** is how long the camera takes to arrive from the stop
+  before. **Stay s** is how long the camera stays.
+- **Looks at** is the point the camera faces. Click **Pick in the
+  preview**, then click the point in the preview. **Middle** returns to
+  the middle of the picture. When the picture has
+  [depth planes](#make-a-mask-of-a-cloud-in-front-of-the-nebula-or-behind-it),
+  a button for each plane points the camera at that plane, at the plane's
+  own distance.
+
+PSF Studio keeps every frame inside the picture. When a stop would show
+the picture's edge, PSF Studio zooms in or flies less far and lists what
+it changed under **About the camera's path**.
+
+### Plan a tour
+
+Click **Plan a tour** to replace the stops with a tour of the catalog's
+objects on the picture. The tour starts at the whole picture, stops at
+each object and returns. Each stop takes its object's name as its title,
+and **Titles** is turned on. PSF Studio asks before it replaces stops you
+set. Undo brings the stops back.
+
+### Play the video
+
+- **Play** plays the video in the preview from the frame shown. Space
+  plays and pauses.
+- **Start** shows the first frame. **‹** and **›** move one frame; hold
+  Shift to move ten. Left and Right do the same.
+- Click or drag on the timeline to move through the video. Each block on
+  the timeline is the time the camera stays at a stop.
+
+The preview is drawn smaller than the video and shows the same frame.
+
+### Choose the video's settings
+
+- **Frame** is the video's size: **1080p**, **4K**, **Square**,
+  **Upright**, or **The picture's shape**.
+- **Frames a second** is 24, 30, 50 or 60.
+- **Loop** makes the last frame lead back to the first, for a video that
+  repeats.
+- **Titles** draws each stop's title while the camera is there.
+- **Object names** outlines and names the catalog's objects.
+- **Fine detail** holds fine detail steadier as the camera moves. The
+  export takes longer.
+- **Watermark** is a line of text in the corner of every frame.
+
+### Export the video
+
+1. Choose **H.264** or **HEVC**. H.264 plays everywhere. HEVC makes a
+   smaller file and takes longer.
+2. Click **Export video…** and choose a name. The name's ending decides
+   the kind of file: `.mp4`, `.mov` or `.mkv`.
+
+PSF Studio shows the frame it is writing. Click **Stop** to stop; no
+video file is kept. A 46-second 1080p video took about 40 seconds to
+write on an Apple M-series laptop.
+
+**Export frames…** saves every frame as a numbered PNG file. Choose a
+folder, and PSF Studio writes the frames into a folder inside it named
+for the picture. Frames from an earlier export in that folder are
+replaced. A video editor opens the folder as an image sequence. Use this
+when ffmpeg is not installed, or to encode the video yourself. If you
+click **Stop**, the frames already written stay in the folder.
+
+A **4K** video needs more of the picture than the preview does, so PSF
+Studio prepares the picture again at a larger size before it writes.
+
+### What the video does not do yet
+
+- A picture without a layer of removed stars cannot be made into a
+  video.
+- A picture cropped at an angle is filmed from the largest upright
+  rectangle inside the crop.
+- The video is SDR, in sRGB colors. In an HDR picture, the highlights
+  above white are compressed to fit below white.
+- The video has no sound.
+- The times are set with the sliders. The timeline's blocks cannot be
+  dragged.
+
 ## Edit a picture in another app
 
 1. Select **Final picture**, or any row, and click **Open in external
@@ -3185,7 +3311,13 @@ returns the rows of Settings, `studio_install` installs one row, and
 calibration step's Gaia DR4 block and clicks its button. `studio_depth_planes`
 lists the nebulae and dust clouds nearer or farther than the picture's main
 nebula, with their distances, and `studio_add_depth_mask` adds a mask of
-them. `studio_add_file_layer` adds a layer
+them. `studio_video` reads the picture's fly-through video and opens the
+video mode, `studio_set_video` changes its settings and stops,
+`studio_plan_video_tour` plans a tour of the objects on the picture,
+`studio_video_frame` returns one frame as an image, and
+`studio_export_video` writes the video or its frames; see
+[Make a fly-through video](#make-a-fly-through-video).
+`studio_add_file_layer` adds a layer
 that shows an image file. `studio_set_background_reference` gives a
 Background extraction step its reference image, or removes it. `studio_open_in_editor` exports a picture for an
 external editor and adds its layer; it opens no app unless `launch` is

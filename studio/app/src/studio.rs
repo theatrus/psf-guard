@@ -255,6 +255,9 @@ enum SliderId {
     ObjectSize,
     /// How softly that mask ends.
     ObjectSoftness,
+    /// One setting of the video's selected stop, by its place in
+    /// [`video::STOP_SLIDERS`].
+    VideoStop(usize),
     /// The hue in the middle of the range of color the selected shared
     /// mask selects.
     ColorHue,
@@ -310,6 +313,8 @@ enum Drag {
     Tree,
     /// The color picker's field, for the layer by its id.
     ColorField(uuid::Uuid),
+    /// The video's timeline: the frame under the pointer shows.
+    VideoTime,
 }
 
 /// What the canvas draws: the view, the band settings and the strokes.
@@ -2441,6 +2446,9 @@ pub struct Studio {
     depth_finding: Option<Arc<depth::DepthFinding>>,
     /// How the last search ended, for the control socket.
     depth_searched: Option<depth::DepthSearched>,
+    /// The video mode: a fly-through video of the picture, edited as a
+    /// timeline of camera stops.
+    video: video::VideoMode,
 }
 
 impl Studio {
@@ -2780,6 +2788,7 @@ impl Studio {
                 this.follow_export();
                 this.follow_edge_match();
                 this.follow_depth_search();
+                this.follow_video();
                 this.follow_file_layers();
                 this.follow_heal_matches();
                 this.follow_workspace();
@@ -3032,6 +3041,7 @@ impl Studio {
             sky: sky_objects::PictureObjects::default(),
             depth_finding: None,
             depth_searched: None,
+            video: video::VideoMode::new(tick_wake.clone()),
         };
         psf_studio_core::studio::layer_color::set_new_layer_colors(
             studio.canvas_settings.new_layer_colors,
@@ -3288,6 +3298,10 @@ impl Studio {
             }
             Some(Drag::ColorField(id)) => {
                 self.color_field_moved(id, event.position);
+                cx.notify();
+            }
+            Some(Drag::VideoTime) => {
+                self.video_time_dragged(event.position);
                 cx.notify();
             }
             Some(Drag::Panel) => {
@@ -4090,6 +4104,10 @@ mod top_bar;
 mod tree;
 #[path = "update_notice.rs"]
 mod update_notice;
+#[path = "video.rs"]
+mod video;
+#[path = "video_view.rs"]
+mod video_view;
 #[path = "widgets.rs"]
 mod widgets;
 #[cfg(not(target_os = "macos"))]
