@@ -296,6 +296,14 @@ pub(super) fn object_source() -> GaiaSource {
     catalog_source(4, &GaiaSource::Standard, &Kept::in_use())
 }
 
+/// Whether the star catalog a plate solve reads is on this computer.
+pub(super) fn star_catalog_installed() -> bool {
+    let source = catalog_source(1, &GaiaSource::Standard, &Kept::in_use());
+    catalog_files(&source)
+        .get(1)
+        .is_some_and(|catalog| catalog.path.is_some())
+}
+
 /// The folder a plate solve reads the star catalog and the blind index
 /// from, or `None` for Seiza's standard places.
 pub(super) fn solve_folder() -> Option<PathBuf> {

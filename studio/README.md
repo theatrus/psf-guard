@@ -576,6 +576,56 @@ filter out, or add the panel's frames. A mosaic's stack is built again
 from every frame when its frames change, because the canvas is planned
 from all of them.
 
+### Stack lights from several telescopes
+
+You can stack one target's lights from two or more telescopes or cameras
+into one picture. The star catalog must be installed: see
+[Install catalogs and models](#install-catalogs-and-models).
+
+1. Add the folders with every telescope's lights, and each telescope's
+   calibration frames, as
+   [Stack light frames into a picture](#stack-light-frames-into-a-picture)
+   describes.
+2. Check the note under the table of filters. It lists the telescopes
+   Studio found for a filter, and shows whether the star catalog is
+   installed.
+3. Click **Stack and open**.
+
+Studio sorts each filter's lights by the telescope and camera their headers
+record: `TELESCOP`, `INSTRUME`, the focal length, the frame size and the
+binning. A light whose header leaves out the telescope, the camera or the
+focal length goes with the lights the rest of its header matches. Focal
+lengths within 5% of each other are one telescope's.
+
+For a filter with lights from more than one telescope, Studio stacks each
+telescope's lights on their own, with that telescope's calibration frames.
+It then plate solves each stack and fuses the stacks into the filter's
+stack with Seiza. The fused stack is the stacks' mean, and each stack
+counts by how sharp its stars are and how little noise it has. A sharp
+stack counts for more than its frame count alone would give it, and a
+noisy or soft stack counts for less. Where one telescope's frame ends, or
+its stars are clipped, the fused stack is made of the other telescopes'
+stacks, and changes smoothly across the edge.
+
+The fused stack is on the pixels of the telescope with the finest pixels.
+A picture you already stacked stays on the pixels it was on, so its crop
+and its masks stay in place. The fused stack is no sharper than its
+sharpest stack: fusing does not deconvolve.
+
+The run's page shows which telescope's lights are being stacked. Picture
+setup shows, under the filter's row, each telescope's share of the fused
+stack and the telescope whose pixels the stack is on. It also notes a
+telescope whose stars are too small for its pixels, and one whose stars do
+not line up with the others'.
+
+A filter is not stacked when one of its stacks cannot be plate solved, or
+when the stacks share too few stars. The run's page shows the reason. To
+stack every telescope's lights as one stack, choose **Stack together**
+under **Lights from several telescopes**. Lights whose frames are another
+size than the reference frame's are then left out.
+
+A mosaic's lights are always stacked together.
+
 ### Add new frames to a picture's stacks
 
 A picture stacked from light frames remembers its folders and how its
@@ -679,6 +729,11 @@ you last left it, on the start page and in Picture setup.
 
   A filter with fewer than 3 measured lights keeps all of them. Picture setup
   lists each light left out with the measurement that failed.
+- **Lights from several telescopes** chooses what Studio does with a
+  filter's lights from more than one telescope or camera. **Fuse** stacks
+  each telescope's lights on their own and fuses the stacks. **Stack
+  together** makes one stack of all of them. See
+  [Stack lights from several telescopes](#stack-lights-from-several-telescopes).
 
 ### Read how the stacks were built
 
@@ -2893,7 +2948,7 @@ model. Each needs files on your computer:
 | Item | Needed for |
 |---|---|
 | Gaia photometry | Color calibration |
-| Star catalog | Plate solving a picture made from stack files |
+| Star catalog | Plate solving a picture made from stack files, and fusing the stacks of several telescopes |
 | Blind index | Plate solving a stack file whose header does not record where it points |
 | Object catalog | A mask of a galaxy, nebula or cluster, and protecting them from a background extraction |
 | Seiza noise model | The Seiza noise model tool, which reduces noise |

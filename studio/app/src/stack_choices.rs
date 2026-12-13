@@ -315,6 +315,7 @@ mod tests {
                 ..StackMethod::default()
             },
             selection: Some(FrameSelection::default()),
+            ..StackingChoices::default()
         }
     }
 

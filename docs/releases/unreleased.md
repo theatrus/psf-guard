@@ -33,3 +33,10 @@
   `RA` and `DEC` headers, for a mosaic of three or more panels, and Picture
   setup shows which panel it chose. A mosaic you already stacked keeps its
   layout. See [Stack a mosaic](../../studio/README.md#stack-a-mosaic).
+- PSF Studio stacks one target's lights from several telescopes or cameras
+  into one picture. For a filter with lights from more than one telescope,
+  Studio stacks each telescope's lights on their own, then fuses the
+  stacks: each counts by how sharp and how clean it is. Fusing needs the
+  star catalog. To stack all of a filter's lights as one stack, as before,
+  choose **Stack together** under **Lights from several telescopes**. See
+  [Stack lights from several telescopes](../../studio/README.md#stack-lights-from-several-telescopes).

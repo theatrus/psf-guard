@@ -1811,6 +1811,48 @@ pub fn solve_stack_file(
     hint: PointingHint,
     catalogs: Option<&Path>,
 ) -> Result<KeptSolve, String> {
+    solved_stack(path, hint, catalogs, 0).map(|(_, kept)| kept)
+}
+
+/// The SIP order [`solve_stack_with_distortion`] fits: enough for the
+/// field curvature of a camera lens or a reducer, and few enough terms
+/// that a stack's stars settle them.
+const DISTORTION_ORDER: u8 = 3;
+
+/// A stack file's plate solution with its optics' distortion.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StackSolution {
+    pub wcs: seiza::Wcs,
+    /// The solved stack's size in pixels.
+    pub width: u32,
+    pub height: u32,
+}
+
+/// A stack file's plate solution with its optics' distortion, found as
+/// [`solve_stack_file`] finds its own: what places one telescope's stack
+/// on another's pixels, where a solution without distortion is off by
+/// pixels toward the corners. Seiza fits the distortion when enough stars
+/// matched, and leaves it out otherwise.
+pub fn solve_stack_with_distortion(
+    path: &Path,
+    hint: PointingHint,
+    catalogs: Option<&Path>,
+) -> Result<StackSolution, String> {
+    solved_stack(path, hint, catalogs, DISTORTION_ORDER).map(|(wcs, kept)| StackSolution {
+        wcs,
+        width: kept.image_width,
+        height: kept.image_height,
+    })
+}
+
+/// The solution of a stack file with distortion to `sip_order`, and what
+/// is kept of it.
+fn solved_stack(
+    path: &Path,
+    hint: PointingHint,
+    catalogs: Option<&Path>,
+    sip_order: u8,
+) -> Result<(seiza::Wcs, KeptSolve), String> {
     let source = catalogs.map_or(GaiaSource::Standard, |folder| GaiaSource::At(folder.into()));
     let star_path = seiza::data_paths::star_data(catalogs).map_err(|_| {
         format!(
@@ -1820,11 +1862,12 @@ pub fn solve_stack_file(
     })?;
     let limits = seiza::solve::SolveLimits::within(SOLVE_LIMIT);
     let kept = |wcs: &seiza::Wcs, width: u32, height: u32, solution: &seiza::solve::Solution| {
+        let fitted = wcs.clone();
         let wcs = seiza::Wcs {
             sip: None,
             ..wcs.clone()
         };
-        KeptSolve {
+        let kept = KeptSolve {
             pixel_scale_arcsec_per_pixel: wcs.scale_arcsec_per_px(),
             wcs: WcsResponse::tan(&wcs),
             image_width: width,
@@ -1834,7 +1877,8 @@ pub fn solve_stack_file(
             of_stack: true,
             camera: crate::image_io::camera_of(path),
             capture_time: crate::image_io::capture_time_of(path),
-        }
+        };
+        (fitted, kept)
     };
 
     // Around where a person said the stack points.
@@ -1863,7 +1907,7 @@ pub fn solve_stack_file(
                     scale_arcsec_px: Some(scale),
                 },
                 &seiza::blind::BlindParams {
-                    sip_order: 0,
+                    sip_order,
                     ..Default::default()
                 },
                 (width, height),
@@ -1887,7 +1931,7 @@ pub fn solve_stack_file(
             catalog_directory: catalogs,
             min_scale_arcsec_px: min_scale,
             max_scale_arcsec_px: max_scale,
-            sip_order: 0,
+            sip_order,
         },
         &limits,
     )
