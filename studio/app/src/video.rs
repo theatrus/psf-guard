@@ -413,11 +413,9 @@ impl SceneInputs {
         stopped: impl Fn() -> bool + Send + Sync + 'static,
         told: impl Fn(f32) + Send + Sync + 'static,
     ) -> Result<StepsScene, String> {
-        let pictures = self
-            .document
-            .steps_video_now()
-            .keys_shown(&self.document)
-            .all_pictures();
+        let video = self.document.steps_video_now();
+        let shown = video.keys_shown(&self.document);
+        let (pictures, zooms) = (shown.all_pictures(), shown.zooms(&video.keys));
         let reuse = match reuse {
             Some(AnyScene::Steps(scene)) => Some(scene),
             _ => None,
@@ -436,6 +434,7 @@ impl SceneInputs {
                     ..RenderDocument::default()
                 },
                 pictures: &pictures,
+                zooms: &zooms,
                 reuse,
             },
         );
@@ -2710,7 +2709,11 @@ impl Studio {
                     // before its steps, and what that picture is of.
                     "before": key.before_seconds(),
                     "before_shows": shown.befores.get(at).cloned().flatten().map(|picture| {
-                        match picture {
+                        let (picture, unstretched) = match picture {
+                            KeyPicture::Unstretched(picture) => (*picture, true),
+                            picture => (picture, false),
+                        };
+                        let name = match picture {
                             KeyPicture::Place(place) => place.name(&self.document),
                             KeyPicture::Whole(ShownUpTo::Step(step)) => self
                                 .document
@@ -2720,7 +2723,13 @@ impl Studio {
                                 .map_or_else(String::new, |point| {
                                     format!("The picture up to {}", point.name)
                                 }),
-                            KeyPicture::Whole(_) => crate::studio_model::STACKS_NAME.to_string(),
+                            KeyPicture::Whole(_) | KeyPicture::Unstretched(_) => {
+                                crate::studio_model::STACKS_NAME.to_string()
+                            }
+                        };
+                        match unstretched {
+                            true => format!("{name}, without the automatic stretch"),
+                            false => name,
                         }
                     }),
                     "arrives": arrives,

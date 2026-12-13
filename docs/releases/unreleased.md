@@ -79,5 +79,8 @@
   frames. See
   [Make a video of the processing steps](../../studio/README.md#make-a-video-of-the-processing-steps).
   A key frame shows the picture before its step and then with it, so you
-  see what a stretch did. A picture with many steps starts with its steps
-  grouped into edits, and **Key frames** chooses the grouping.
+  see what a stretch did: the input before its stretch is shown as it
+  is, nearly black, and then stretched. A key frame of sharpening,
+  deconvolution or noise reduction starts magnified 4 times, so the
+  detail the step changed shows. A picture with many steps starts with
+  its steps grouped into edits, and **Key frames** chooses the grouping.

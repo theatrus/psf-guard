@@ -3010,6 +3010,22 @@ grouped into edits; see
 The video is saved with the picture, and undo and redo work on it as on
 any other edit.
 
+PSF Studio plans two kinds of key frame differently, because the whole
+picture would not show what their steps change:
+
+- A key frame of deconvolution, sharpening or noise reduction alone
+  magnifies the middle of the picture 4 times. The video shows the
+  magnified picture before the step, then with the step, and takes one
+  and a half seconds to move there and back. Choose where it looks with
+  **Centers**; see [Set the key frames](#set-the-key-frames).
+- A key frame of color calibration or linear fit alone, before the
+  inputs are stretched, stays for 0.8 seconds and shows no picture before
+  the step. The automatic stretch draws each input from its own
+  background and range, so the picture looks the same with the step and
+  without it. What the step changed shows from the stretch on.
+
+Every key frame is yours to change after that.
+
 ### What a key frame shows
 
 A key frame follows what its step edits:
@@ -3036,10 +3052,18 @@ the step over one second without moving. For the stretch of Ha, the video
 shows Ha before the stretch, then Ha stretched. While the picture before
 the step shows, the title ends in **· before**.
 
+Before a stretch, the video shows the input as it is, without the
+automatic stretch: nearly black, with only the brightest stars. The video
+then goes from the unstretched input to the stretched one. This applies
+when the key frame's steps stretch every input that its picture shows
+unstretched. When the steps leave one of those inputs unstretched, the
+picture before them keeps the automatic stretch.
+
 PSF Studio plans a key frame with one second of **Before s** when the
 key frame before it shows something else, such as another input. When
-the key frame before it already shows the picture before the step, the
-video goes from one to the other as it is, and **Before s** is 0.
+the key frame before it already shows the picture before the step, at the
+same zoom, the video goes from one to the other as it is, and
+**Before s** is 0.
 
 Set **Before s** to 0 to leave the picture before the step out, or to
 more seconds to show it for longer. The stacked picture and the finished
@@ -3084,7 +3108,12 @@ leaves. Click a key frame to see its frame and its settings.
 - **Title** is drawn on the video while the video is at the key frame,
   when **Titles** is on. A key frame without a title of its own is titled
   with its step's name.
-- **Zoom ×** magnifies the view. At 1 the whole picture shows.
+- **Zoom ×** magnifies the view. At 1 the whole picture shows. PSF Studio
+  draws a picture larger when a key frame magnifies it more than twice,
+  so the view shows the picture's own pixels. The saved video does this
+  at any zoom. The preview draws the larger picture the next time it
+  prepares the video, so right after you raise **Zoom ×** the preview can
+  look softer than the saved video.
 - **Travel s** is how long the video takes to arrive from the key frame
   before. The picture changes and the view moves during this time.
   **Stay s** is how long the video stays.

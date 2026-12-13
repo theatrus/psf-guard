@@ -18,6 +18,7 @@
 use super::flow::flow_operations as op;
 use super::place::{input_steps, Place};
 use super::video::VideoFrame;
+use super::view::{plan, PlannedStretch, ViewPlan};
 use super::{is_input_group, Document, StageKind, StepRecord};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -83,6 +84,13 @@ pub enum KeyPicture {
     /// What a canvas pane shows at this place: one input in gray, or one
     /// layer alone.
     Place(Place),
+    /// One of the two above, with each input that no step has stretched
+    /// yet drawn as it is, without the automatic stretch. A key frame of a
+    /// stretch shows this first ([`KeysShown::befores`]), so the video
+    /// goes from the input as it was to the input stretched. Under the
+    /// automatic stretch the input would often look brighter before its
+    /// stretch than after it.
+    Unstretched(Box<KeyPicture>),
 }
 
 /// What a document gives each key frame of its steps video, in the key
@@ -98,6 +106,10 @@ pub struct KeysShown {
     /// [`StepKey::before`] gives: the same view as the picture was before
     /// the key frame's steps. `None` for a key frame that shows no
     /// before.
+    ///
+    /// The before of a key frame whose steps stretch every input the
+    /// before would draw with the automatic stretch is
+    /// [`KeyPicture::Unstretched`].
     pub befores: Vec<Option<KeyPicture>>,
     /// The title the video shows over each key frame's before picture.
     pub before_titles: Vec<Option<String>>,
@@ -114,6 +126,28 @@ impl KeysShown {
             }
         }
         all
+    }
+
+    /// How much the video magnifies each of [`Self::all_pictures`] at the
+    /// most, in the same order: the largest zoom of the key frames of
+    /// `keys` that show it, and 1 at least. `keys` are the key frames
+    /// these were made for. A picture is rendered large enough to show
+    /// its detail at this zoom.
+    pub fn zooms(&self, keys: &[StepKey]) -> Vec<f32> {
+        self.all_pictures()
+            .iter()
+            .map(|picture| {
+                let shown = |at: usize| {
+                    self.pictures.get(at) == Some(picture)
+                        || self.befores.get(at).and_then(Option::as_ref) == Some(picture)
+                };
+                keys.iter()
+                    .enumerate()
+                    .filter(|(at, _)| shown(*at))
+                    .map(|(_, key)| key.zoom)
+                    .fold(1.0_f32, f32::max)
+            })
+            .collect()
     }
 }
 
@@ -251,6 +285,17 @@ impl StepKey {
     pub const CHANGE: f32 = 1.0;
     /// Seconds a planned key frame shows the picture before its steps.
     pub const PLANNED_BEFORE: f32 = 1.0;
+    /// How much a planned key frame magnifies when its steps change fine
+    /// detail only ([`FINE_DETAIL`]): at a zoom of 1 the picture before
+    /// such a step and the picture after it look the same.
+    pub const PLANNED_DETAIL_ZOOM: f32 = 4.0;
+    /// Seconds a planned key frame takes to come from a key frame that
+    /// magnifies differently, so the view has time to move.
+    pub const PLANNED_ZOOM_TRAVEL: f32 = 1.5;
+    /// Seconds a planned key frame stays when the picture does not show
+    /// what its steps change ([`HIDDEN_BY_THE_AUTOMATIC_STRETCH`]): long
+    /// enough to read its title.
+    pub const PLANNED_SHORT_HOLD: f32 = 0.8;
 
     /// A key frame of the whole picture.
     pub fn of(shows: ShownUpTo) -> Self {
@@ -404,6 +449,19 @@ impl StepPoint {
     }
 }
 
+/// The steps that change fine detail and leave the picture as a whole as
+/// it was. A planned key frame of such steps magnifies.
+const FINE_DETAIL: [&str; 3] = [op::DECONVOLUTION, op::SHARPENING, op::NOISE_REDUCTION];
+
+/// The steps that scale an input as a whole. The automatic stretch draws
+/// each input from its own background and spread, so an input that no
+/// step has stretched yet looks the same with such a step and without it.
+/// What the step changed shows once the inputs are stretched.
+const HIDDEN_BY_THE_AUTOMATIC_STRETCH: [&str; 2] = [op::COLOR_CALIBRATION, op::LINEAR_FIT];
+
+/// The steps that stretch an input, or the layer that shows it.
+const STRETCHES: [&str; 3] = [op::STRETCH, op::STAR_STRETCH, op::OUTPUT_STRETCH];
+
 /// What a title says after a key frame's own while the video shows the
 /// picture before the key frame's steps.
 pub const BEFORE_WORD: &str = "before";
@@ -434,8 +492,17 @@ impl StepsVideo {
     /// [`Self::planned`] with the steps grouped as `detail` says.
     ///
     /// A key frame shows the picture before its steps first, unless the
-    /// key frame before it already shows that picture: the video then
-    /// goes from the one to the other as it is.
+    /// key frame before it already shows that picture at the same zoom:
+    /// the video then goes from the one to the other as it is.
+    ///
+    /// A key frame is planned for what its steps change:
+    ///
+    /// - Steps that change fine detail only ([`FINE_DETAIL`]) are shown
+    ///   magnified [`StepKey::PLANNED_DETAIL_ZOOM`] times, at the middle of
+    ///   the picture.
+    /// - Steps the picture does not show yet
+    ///   ([`HIDDEN_BY_THE_AUTOMATIC_STRETCH`], before the inputs are
+    ///   stretched) get no before and a short stay.
     pub fn planned_with(document: &Document, detail: StepDetail) -> Self {
         let mut keys = vec![StepKey {
             id: Uuid::from_u128(1),
@@ -443,7 +510,19 @@ impl StepsVideo {
             ..StepKey::of(ShownUpTo::Stacks)
         }];
         let points = document.step_edits(detail);
-        let mut shown = KeyPicture::Whole(ShownUpTo::Stacks);
+        let run = document.steps_in_run_order();
+        // Whether every step of a point is one `fits` accepts.
+        let only = |point: &StepPoint, fits: &dyn Fn(&RunStep) -> bool| {
+            point
+                .steps
+                .iter()
+                .all(|id| run.iter().any(|step| step.id == *id && fits(step)))
+        };
+        let fine_detail = |step: &RunStep| FINE_DETAIL.contains(&step.name.as_str());
+        let hidden = |step: &RunStep| {
+            step.phase == Phase::Linear
+                && HIDDEN_BY_THE_AUTOMATIC_STRETCH.contains(&step.name.as_str())
+        };
         for point in &points {
             let mut key = StepKey {
                 // The same id each time, from the step's.
@@ -451,10 +530,12 @@ impl StepsVideo {
                 before: StepKey::PLANNED_BEFORE,
                 ..StepKey::of(ShownUpTo::Step(point.last()))
             };
-            if key_before(document, &points, &key).as_ref() == Some(&shown) {
+            if only(point, &fine_detail) {
+                key.zoom = StepKey::PLANNED_DETAIL_ZOOM;
+            } else if only(point, &hidden) {
                 key.before = 0.0;
+                key.hold = StepKey::PLANNED_SHORT_HOLD;
             }
-            shown = key_picture(&points, &key);
             keys.push(key);
         }
         keys.push(StepKey {
@@ -463,6 +544,21 @@ impl StepsVideo {
             ..StepKey::of(ShownUpTo::Finished)
         });
         keys.truncate(Self::MOST_KEYS);
+        // A before the key frame before it already shows, at the same
+        // zoom, is left out. A key frame that magnifies differently shows
+        // its before, so the two pictures are compared from one place.
+        // The view has more time to move there.
+        let befores = keys_befores(document, &points, &keys);
+        let mut shown = (KeyPicture::Whole(ShownUpTo::Stacks), 1.0);
+        for (key, before) in keys.iter_mut().zip(befores).skip(1) {
+            let (picture, zoom) = &shown;
+            if key.zoom != *zoom {
+                key.travel = StepKey::PLANNED_ZOOM_TRAVEL;
+            } else if before.as_ref() == Some(picture) {
+                key.before = 0.0;
+            }
+            shown = (key_picture(&points, key), key.zoom);
+        }
         Self {
             keys,
             frame: VideoFrame::Picture,
@@ -559,11 +655,7 @@ impl StepsVideo {
                 .iter()
                 .map(|key| key_picture(&points, key))
                 .collect(),
-            befores: self
-                .keys
-                .iter()
-                .map(|key| key_before(document, &points, key))
-                .collect(),
+            befores: keys_befores(document, &points, &self.keys),
             before_titles: titles
                 .iter()
                 .map(|title| {
@@ -671,6 +763,110 @@ fn key_before(document: &Document, points: &[StepPoint], key: &StepKey) -> Optio
     })
 }
 
+/// The inputs `planned` draws with the view stretch, each once: those no
+/// step of the view has stretched.
+fn drawn_with_the_view_stretch(planned: &ViewPlan) -> Vec<String> {
+    let mut inputs: Vec<String> = Vec::new();
+    for channel in &planned.channels {
+        if channel.stretch == PlannedStretch::Preview && !inputs.contains(&channel.channel) {
+            inputs.push(channel.channel.clone());
+        }
+    }
+    inputs
+}
+
+/// The picture each of `keys` shows first: [`key_before`], as
+/// [`KeyPicture::Unstretched`] when the key frame's steps stretch every
+/// input that picture would draw with the automatic stretch.
+///
+/// A before that would draw some inputs with the automatic stretch which
+/// the key frame's steps leave unstretched stays as it is: a picture is
+/// drawn with one view stretch, and those inputs would change with the
+/// key frame though no step of its changes them.
+fn keys_befores(
+    document: &Document,
+    points: &[StepPoint],
+    keys: &[StepKey],
+) -> Vec<Option<KeyPicture>> {
+    let befores: Vec<Option<KeyPicture>> = keys
+        .iter()
+        .map(|key| key_before(document, points, key))
+        .collect();
+    let run = document.steps_in_run_order();
+    // Whether the key frame's point has a step that stretches.
+    let stretches = |key: &StepKey| {
+        let ShownUpTo::Step(shown) = key.shows else {
+            return false;
+        };
+        points
+            .iter()
+            .find(|point| point.steps.contains(&shown))
+            .is_some_and(|point| {
+                point.steps.iter().any(|id| {
+                    run.iter()
+                        .any(|step| step.id == *id && STRETCHES.contains(&step.name.as_str()))
+                })
+            })
+    };
+    // The key frames whose before may be shown unstretched, each with
+    // that before and its own picture.
+    let pairs: Vec<(usize, &KeyPicture, KeyPicture)> = keys
+        .iter()
+        .zip(&befores)
+        .enumerate()
+        .filter(|(_, (key, _))| stretches(key))
+        .filter_map(|(at, (key, before))| Some((at, before.as_ref()?, key_picture(points, key))))
+        .collect();
+    if pairs.is_empty() {
+        return befores;
+    }
+    // The whole pictures among them are looked at in one pass over the
+    // document's steps.
+    let mut wholes: Vec<ShownUpTo> = Vec::new();
+    for (_, before, picture) in &pairs {
+        for picture in [*before, picture] {
+            if let KeyPicture::Whole(shows) = picture
+                && !wholes.contains(shows)
+            {
+                wholes.push(*shows);
+            }
+        }
+    }
+    let of_wholes = match wholes.is_empty() {
+        true => Vec::new(),
+        false => document.drawn_with_the_view_stretch_up_to(&wholes),
+    };
+    let inputs = |picture: &KeyPicture| -> Vec<String> {
+        match picture {
+            KeyPicture::Whole(shows) => wholes
+                .iter()
+                .position(|other| other == shows)
+                .and_then(|at| of_wholes.get(at).cloned())
+                .unwrap_or_default(),
+            KeyPicture::Place(place) => drawn_with_the_view_stretch(&plan(document, &place.view())),
+            KeyPicture::Unstretched(_) => Vec::new(),
+        }
+    };
+    let unstretched: Vec<usize> = pairs
+        .iter()
+        .filter(|(_, before, picture)| {
+            let (first, then) = (inputs(before), inputs(picture));
+            !first.is_empty() && first.iter().all(|input| !then.contains(input))
+        })
+        .map(|(at, _, _)| *at)
+        .collect();
+    befores
+        .into_iter()
+        .enumerate()
+        .map(|(at, before)| match before {
+            Some(before) if unstretched.contains(&at) => {
+                Some(KeyPicture::Unstretched(Box::new(before)))
+            }
+            before => before,
+        })
+        .collect()
+}
+
 /// Whether a step is one the video can show: on, and not a record kept
 /// for PSF Guard's color previews that draws nothing.
 fn shown_in_a_video(step: &StepRecord) -> bool {
@@ -707,14 +903,13 @@ impl Document {
                         && channels.iter().any(|channel| channel == band)
                         && input_steps(self, band).iter().any(|row| row.id == step.id)
                 });
-                let stretch = [op::STRETCH, op::STAR_STRETCH, op::OUTPUT_STRETCH];
                 take(
                     step,
                     step.band.as_deref().map(|band| self.input_label(band)),
                     input.map_or(Edited::Picture, |input| Edited::Input(input.to_string())),
                     match stage {
                         StageKind::Linear => Phase::Linear,
-                        _ if stretch.contains(&step.kind.name()) => Phase::Stretch,
+                        _ if STRETCHES.contains(&step.kind.name()) => Phase::Stretch,
                         _ => Phase::Stretched,
                     },
                 );
@@ -919,7 +1114,8 @@ impl Document {
     pub fn step_key_place(&self, key: &StepKey) -> Option<Place> {
         match key_picture(&self.video_points(), key) {
             KeyPicture::Place(place) => Some(place),
-            KeyPicture::Whole(_) => None,
+            // A key frame's own picture is never the unstretched one.
+            KeyPicture::Whole(_) | KeyPicture::Unstretched(_) => None,
         }
     }
 
@@ -956,6 +1152,42 @@ impl Document {
             earlier.set_step_enabled(step.id, false);
         }
         earlier
+    }
+
+    /// For each of `shows`, the inputs the whole picture up to it draws
+    /// with the view stretch: those no step up to there has stretched.
+    ///
+    /// The document is copied once, and its steps are turned off from the
+    /// last one back, as [`Self::shown_up_to`] turns them off.
+    fn drawn_with_the_view_stretch_up_to(&self, shows: &[ShownUpTo]) -> Vec<Vec<String>> {
+        let steps = self.steps_in_run_order();
+        // How many of the steps each picture keeps on.
+        let kept: Vec<usize> = shows
+            .iter()
+            .map(|shows| match shows {
+                ShownUpTo::Finished => steps.len(),
+                ShownUpTo::Stacks => 0,
+                ShownUpTo::Step(last) => steps
+                    .iter()
+                    .position(|step| step.id == *last)
+                    .map_or(steps.len(), |at| at + 1),
+            })
+            .collect();
+        let mut inputs = vec![Vec::new(); shows.len()];
+        let mut earlier = self.clone();
+        let whole = Place::Final.view();
+        for count in (0..=steps.len()).rev() {
+            if let Some(step) = steps.get(count) {
+                earlier.set_step_enabled(step.id, false);
+            }
+            if kept.contains(&count) {
+                let drawn = drawn_with_the_view_stretch(&plan(&earlier, &whole));
+                for (at, _) in kept.iter().enumerate().filter(|(_, kept)| **kept == count) {
+                    inputs[at] = drawn.clone();
+                }
+            }
+        }
+        inputs
     }
 
     /// The picture's steps video: the one it keeps, or the one planned
@@ -1377,12 +1609,28 @@ mod tests {
         assert_eq!(titled.shown_titles(&document)[6].as_deref(), Some("Done"));
         titled.titles = false;
         assert!(titled.shown_titles(&document).iter().all(Option::is_none));
-        // Two seconds on the stacks, a second to each of six key frames,
-        // a second and a half on five of them and three on the last.
-        // The layer's own edit and the step after it each show the
-        // picture before them first, since the view changes there.
-        let befores = 2.0 * (StepKey::PLANNED_BEFORE + StepKey::CHANGE);
-        assert_eq!(video.seconds(), 2.0 + 6.0 + 5.0 * 1.5 + 3.0 + befores);
+        // The noise reduction changes fine detail only, so its key frame
+        // magnifies, and the video takes longer to come to it and to
+        // leave it.
+        assert_eq!(
+            video.title(&document, 2).as_deref(),
+            Some(op::NOISE_REDUCTION)
+        );
+        let zooms: Vec<f32> = video.keys.iter().map(|key| key.zoom).collect();
+        let magnified = StepKey::PLANNED_DETAIL_ZOOM;
+        assert_eq!(zooms, [1.0, 1.0, magnified, 1.0, 1.0, 1.0, 1.0]);
+        let travels: Vec<f32> = video.keys[1..].iter().map(|key| key.travel).collect();
+        let moving = StepKey::PLANNED_ZOOM_TRAVEL;
+        assert_eq!(travels, [1.0, moving, moving, 1.0, 1.0, 1.0]);
+        // Two seconds on the stacks, the travels, a second and a half on
+        // five key frames and three on the last. Four key frames show the
+        // picture before them first: the magnified one, from where it
+        // magnifies; the stretch, with the input unstretched; and the
+        // layer's own edit and the step after it, since the view changes
+        // there.
+        let befores = 4.0 * (StepKey::PLANNED_BEFORE + StepKey::CHANGE);
+        let travel: f32 = travels.iter().sum();
+        assert_eq!(video.seconds(), 2.0 + travel + 5.0 * 1.5 + 3.0 + befores);
         let times = video.key_times();
         assert_eq!(times[0], (0.0, 2.0));
         assert_eq!(times[1], (3.0, 4.5));
@@ -1550,12 +1798,25 @@ mod tests {
             })
         );
         // Its stretch: the input after the step for every input, which
-        // runs on it before the stretch.
+        // runs on it before the stretch. Nothing has stretched the input
+        // there, and the key frame's step does, so the input is drawn
+        // without the automatic stretch.
+        let unstretched = |after: Uuid| {
+            Some(KeyPicture::Unstretched(Box::new(KeyPicture::Place(
+                Place::Input {
+                    channel: "ha".to_string(),
+                    after: Some(after),
+                },
+            ))))
+        };
+        assert_eq!(shown.befores[4], unstretched(ids[4]));
+        // The steps after its stretch: the input stretched, as the
+        // document stretches it.
         assert_eq!(
-            shown.befores[4],
+            shown.befores[6],
             Some(KeyPicture::Place(Place::Input {
                 channel: "ha".to_string(),
-                after: Some(ids[4]),
+                after: Some(ids[5]),
             }))
         );
         // The picture's steps: the picture before them. The key frame
@@ -1575,18 +1836,31 @@ mod tests {
             .unwrap();
         assert_eq!(
             video.keys_shown(&without).befores[stretch],
-            Some(KeyPicture::Place(Place::Input {
-                channel: "ha".to_string(),
-                after: Some(ids[2]),
-            }))
+            unstretched(ids[2])
         );
         // A key frame the one before already shows the picture before is
         // planned without a before: the video goes from one to the other.
-        let (plain, _) = picture();
+        let (plain, plain_ids) = picture();
         let video = StepsVideo::planned(&plain);
-        assert!(video.keys[1..4].iter().all(|key| key.before == 0.0));
+        assert_eq!(video.keys[1].before, 0.0);
         let shown = video.keys_shown(&plain);
-        assert!(shown.befores[..4].iter().all(Option::is_none));
+        assert!(shown.befores[..2].iter().all(Option::is_none));
+        // A key frame that magnifies shows its before from where it
+        // magnifies, though the key frame before it shows that picture.
+        assert_eq!(video.keys[2].before, StepKey::PLANNED_BEFORE);
+        assert_eq!(
+            shown.befores[2],
+            Some(KeyPicture::Whole(ShownUpTo::Step(plain_ids[1])))
+        );
+        // A stretch of every input the picture shows: the whole picture
+        // with its inputs unstretched.
+        assert_eq!(video.keys[3].before, StepKey::PLANNED_BEFORE);
+        assert_eq!(
+            shown.befores[3],
+            Some(KeyPicture::Unstretched(Box::new(KeyPicture::Whole(
+                ShownUpTo::Step(plain_ids[2])
+            ))))
+        );
         // A layer's own edit shows the layer before it, and the step
         // after it the whole picture again.
         assert!(matches!(
@@ -1599,7 +1873,7 @@ mod tests {
         let mut video = video;
         video.keys[2].before = 2.0;
         let times = video.key_times();
-        assert_eq!(times[2].0, times[1].1 + 1.0);
+        assert_eq!(times[2].0, times[1].1 + f64::from(video.keys[2].travel));
         assert_eq!(
             times[2].1,
             times[2].0 + 2.0 + f64::from(StepKey::CHANGE) + 1.5
@@ -1613,12 +1887,144 @@ mod tests {
             shown.before_titles[2].as_deref(),
             Some(format!("{} · before", op::NOISE_REDUCTION).as_str())
         );
-        // Every picture the key frames need, each once.
-        assert_eq!(shown.all_pictures().len(), 9);
+        // Every picture the key frames need, each once: the seven they
+        // show, the layer before its edit, the picture before the step
+        // after it, and the picture with its inputs unstretched.
+        let pictures = shown.all_pictures();
+        assert_eq!(pictures.len(), 10);
+        // Each is magnified as much as the key frame that magnifies it
+        // most: the noise reduction's picture and the picture before it,
+        // which the key frame of the background extraction shows too.
+        let zooms = shown.zooms(&video.keys);
+        let magnified: Vec<&KeyPicture> = pictures
+            .iter()
+            .zip(&zooms)
+            .filter(|(_, zoom)| **zoom > 1.0)
+            .map(|(picture, _)| picture)
+            .collect();
+        assert_eq!(
+            magnified,
+            [
+                &KeyPicture::Whole(ShownUpTo::Step(plain_ids[1])),
+                &KeyPicture::Whole(ShownUpTo::Step(plain_ids[2])),
+            ]
+        );
+        assert!(zooms.iter().all(|zoom| *zoom >= 1.0));
         // The stacks and the finished picture have no before.
         video.keys[0].before = 2.0;
         assert_eq!(video.keys[0].before_seconds(), 0.0);
         assert_eq!(video.keys_shown(&plain).befores[0], None);
+    }
+
+    #[test]
+    fn a_before_stays_as_it_is_when_the_steps_leave_an_input_unstretched() {
+        // Two inputs, each shown by a layer, and a stretch of one of
+        // them alone that the document does not list under that input.
+        let mut document = Document::new("Two");
+        for channel in ["ha", "oiii"] {
+            document
+                .insert_layer(
+                    0,
+                    LayerRecord::new(
+                        channel,
+                        LayerSource::Band {
+                            band: channel.to_string(),
+                        },
+                    ),
+                )
+                .unwrap();
+        }
+        let first = step(op::STRETCH, Some("ha"));
+        let second = step(op::STRETCH, Some("oiii"));
+        let (first_id, second_id) = (first.id, second.id);
+        document.insert_step(StageKind::Stretch, 0, first).unwrap();
+        // A step between them, so the two stretches are two points.
+        document
+            .insert_step(StageKind::Stretch, 1, step("Curves", None))
+            .unwrap();
+        document.insert_step(StageKind::Stretch, 2, second).unwrap();
+        let mut video = StepsVideo::planned(&document);
+        let at = |id: Uuid| {
+            video
+                .keys
+                .iter()
+                .position(|key| key.shows == ShownUpTo::Step(id))
+                .unwrap()
+        };
+        let (first_at, second_at) = (at(first_id), at(second_id));
+        // The first stretch is planned without a before, since the key
+        // frame before it shows the stacks. A person asks for one here.
+        video.keys[first_at].before = 1.0;
+        let shown = video.keys_shown(&document);
+        // The first stretch leaves the other input unstretched. One
+        // picture has one view stretch, so the before keeps the automatic
+        // one: without it the other input would change with the key
+        // frame, though no step of the key frame changes it.
+        assert_eq!(
+            shown.befores[first_at],
+            Some(KeyPicture::Whole(ShownUpTo::Stacks))
+        );
+        // The second stretches the last input that was not.
+        assert!(video.keys[second_at].before > 0.0);
+        assert!(matches!(
+            shown.befores[second_at],
+            Some(KeyPicture::Unstretched(_))
+        ));
+    }
+
+    #[test]
+    fn a_step_the_automatic_stretch_hides_is_planned_short() {
+        let mut document = Document::new("Calibrated");
+        let add = |document: &mut Document, stage, record: StepRecord| {
+            let id = record.id;
+            let at = document.stage(stage).steps.len();
+            document.insert_step(stage, at, record).unwrap();
+            id
+        };
+        add(&mut document, StageKind::Linear, step(op::BACKGROUND, None));
+        let calibration = add(
+            &mut document,
+            StageKind::Linear,
+            step(op::COLOR_CALIBRATION, None),
+        );
+        add(&mut document, StageKind::Stretch, step(op::STRETCH, None));
+        // A linear fit after the stretch shows, so its key frame is as
+        // any other.
+        let fit = add(
+            &mut document,
+            StageKind::Stretch,
+            step(op::LINEAR_FIT, None),
+        );
+        let video = StepsVideo::planned(&document);
+        let key = |id: Uuid| {
+            video
+                .keys
+                .iter()
+                .find(|key| key.shows == ShownUpTo::Step(id))
+                .unwrap()
+        };
+        assert_eq!(key(calibration).hold, StepKey::PLANNED_SHORT_HOLD);
+        assert_eq!(key(calibration).before, 0.0);
+        assert_eq!(key(fit).hold, 1.5);
+        // A magnified key frame of sharpening, and one of sharpening with
+        // another step, which is not.
+        let mut sharpened = document.clone();
+        let sharpening = add(
+            &mut sharpened,
+            StageKind::Linear,
+            step(op::SHARPENING, None),
+        );
+        let video = StepsVideo::planned_with(&sharpened, StepDetail::Steps);
+        let zoom = |video: &StepsVideo, id: Uuid| {
+            video
+                .keys
+                .iter()
+                .find(|key| key.shows == ShownUpTo::Step(id))
+                .map(|key| key.zoom)
+        };
+        assert_eq!(zoom(&video, sharpening), Some(StepKey::PLANNED_DETAIL_ZOOM));
+        let grouped = StepsVideo::planned_with(&sharpened, StepDetail::Parts);
+        assert!(grouped.keys.iter().all(|key| key.zoom == 1.0));
     }
 
     /// The step the key frame at `at` shows.

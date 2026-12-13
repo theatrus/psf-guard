@@ -11,7 +11,9 @@
 //!   renders the document. A channel that no step has stretched yet is
 //!   drawn with the automatic stretch the canvas uses, so the first
 //!   pictures are not black. The finished picture is the document as it
-//!   is.
+//!   is. The picture a key frame of a stretch shows first is drawn
+//!   without the automatic stretch ([`KeyPicture::Unstretched`]), so the
+//!   video goes from the input as it was to the input stretched.
 //! - **What a step edits** is the place a canvas pane shows while a
 //!   person edits the step: one input in gray up to the step, or one
 //!   layer alone ([`KeyPicture::Place`]). It is rendered as that pane's
@@ -63,10 +65,28 @@ use crate::studio_model::{
 use crate::video_writer::{start_writing, Written};
 use std::path::Path;
 
-/// The stretch a channel is drawn with before the document stretches it:
-/// the canvas's automatic one.
-fn automatic_stretch() -> Vec<StretchModel> {
-    vec![StretchModel::AutoMtf(Default::default())]
+/// What a picture draws an input with that none of its steps has
+/// stretched.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Unstretched {
+    /// Nothing more: the finished picture is rendered as an export
+    /// renders it.
+    AsExported,
+    /// The automatic stretch the canvas uses.
+    Automatic,
+    /// The input as it is ([`KeyPicture::Unstretched`]).
+    AsItIs,
+}
+
+impl Unstretched {
+    /// The view stretch a render of the picture takes.
+    fn view_stretch(self) -> Vec<StretchModel> {
+        match self {
+            Unstretched::AsExported => Vec::new(),
+            Unstretched::Automatic => vec![StretchModel::AutoMtf(Default::default())],
+            Unstretched::AsItIs => vec![StretchModel::Identity],
+        }
+    }
 }
 
 /// How opaque the watermark is, as a fly-through's.
@@ -232,6 +252,11 @@ impl<S: Sample> Shown<S> {
         Self { levels: all }
     }
 
+    /// The size the picture is kept at.
+    fn size(&self) -> Option<(usize, usize)> {
+        self.levels.first().map(|level| (level.width, level.height))
+    }
+
     /// A reader for a frame that draws the whole picture `across` pixels
     /// wide.
     fn reader(&self, across: f64) -> Reader<'_, S> {
@@ -259,6 +284,16 @@ enum Picture {
 }
 
 impl Picture {
+    /// The long side the picture is kept at, in pixels.
+    fn long_side(&self) -> usize {
+        let side =
+            |level: Option<(usize, usize)>| level.map_or(0, |(width, height)| width.max(height));
+        match self {
+            Picture::Sdr(shown) => side(shown.size()),
+            Picture::Hdr(shown) => side(shown.size()),
+        }
+    }
+
     /// Whether the two are one picture in memory.
     fn same(&self, other: &Picture) -> bool {
         match (self, other) {
@@ -422,9 +457,8 @@ struct Variant {
     view: View,
     /// What it is, for a line that says what is being rendered.
     name: String,
-    /// Whether what it has not stretched is drawn with the automatic
-    /// stretch. The finished picture is rendered as an export renders it.
-    early: bool,
+    /// What an input it has not stretched is drawn with.
+    unstretched: Unstretched,
 }
 
 /// The picture every scene and every video file has: the document as it
@@ -441,16 +475,25 @@ fn variants(document: &Document, wanted: &[KeyPicture]) -> (Vec<Variant>, Vec<us
         document: document.clone(),
         view: finished.clone(),
         name: "the finished picture".to_string(),
-        early: false,
+        unstretched: Unstretched::AsExported,
     }];
     let whole = pixel_document(document);
-    let mut drawn = vec![(whole.clone(), finished.clone())];
+    // What each picture is rendered from. A picture of the whole document
+    // is the finished picture whichever of the two it is asked as, and
+    // one drawn without the automatic stretch is a picture of its own.
+    let mut drawn = vec![(whole.clone(), finished.clone(), false)];
     let points = document.step_points();
     let places = wanted
         .iter()
         .map(|picture| {
+            let (picture, unstretched) = match picture {
+                KeyPicture::Unstretched(picture) => (picture.as_ref(), Unstretched::AsItIs),
+                picture => (picture, Unstretched::Automatic),
+            };
             let (variant, pixels) = match picture {
-                KeyPicture::Whole(ShownUpTo::Finished) => return 0,
+                // The finished picture is the document as it is, and one
+                // inside another is not made.
+                KeyPicture::Whole(ShownUpTo::Finished) | KeyPicture::Unstretched(_) => return 0,
                 KeyPicture::Whole(shows) => {
                     let earlier = document.shown_up_to(*shows);
                     let name = match shows {
@@ -466,7 +509,7 @@ fn variants(document: &Document, wanted: &[KeyPicture]) -> (Vec<Variant>, Vec<us
                             document: earlier,
                             view: finished.clone(),
                             name,
-                            early: true,
+                            unstretched,
                         },
                         pixels,
                     )
@@ -478,12 +521,16 @@ fn variants(document: &Document, wanted: &[KeyPicture]) -> (Vec<Variant>, Vec<us
                         document: document.clone(),
                         view: place.view(),
                         name: place.name(document),
-                        early: true,
+                        unstretched,
                     },
                     whole.clone(),
                 ),
             };
-            let key = (pixels, variant.view.clone());
+            let key = (
+                pixels,
+                variant.view.clone(),
+                unstretched == Unstretched::AsItIs,
+            );
             match drawn.iter().position(|other| *other == key) {
                 Some(at) => at,
                 None => {
@@ -495,6 +542,33 @@ fn variants(document: &Document, wanted: &[KeyPicture]) -> (Vec<Variant>, Vec<us
         })
         .collect();
     (pictures, places)
+}
+
+/// How much the video magnifies each of the pictures [`variants`] gave:
+/// the largest of `zooms`, one for each wanted picture, among the wanted
+/// pictures at each of `places`, and 1 at least.
+fn magnified(count: usize, places: &[usize], zooms: &[f32]) -> Vec<f32> {
+    let mut most = vec![1.0_f32; count];
+    for (place, zoom) in places.iter().zip(zooms) {
+        if let Some(most) = most.get_mut(*place)
+            && zoom.is_finite()
+        {
+            *most = most.max(*zoom);
+        }
+    }
+    most
+}
+
+/// The long side a preview keeps a picture at when a key frame magnifies
+/// it `zoom` times and its other pictures are kept `side` long: `side` up
+/// to a zoom of 2, twice that up to 4, and three times beyond. The steps
+/// are few, so a zoom that changes a little keeps the picture it has.
+fn magnified_side(side: usize, zoom: f32) -> usize {
+    side * match zoom {
+        zoom if zoom <= 2.0 => 1,
+        zoom if zoom <= 4.0 => 2,
+        _ => 3,
+    }
 }
 
 /// The size a picture of `picture` pixels is kept at for a preview whose
@@ -894,15 +968,20 @@ fn as_bytes(values: &[f32], (width, height): (usize, usize)) -> image::RgbImage 
 pub struct PrepareSteps<'a> {
     /// The long side, in pixels, each picture is kept at: twice the
     /// preview's long side, so a key frame that magnifies still shows
-    /// detail.
+    /// detail. A picture a key frame magnifies more than twice is kept
+    /// larger ([`magnified_side`]).
     pub side: usize,
     /// A way to stop, and to follow the renders.
     pub render: RenderDocument,
     /// The pictures the video's key frames show
     /// ([`KeysShown::all_pictures`]). The finished picture is drawn too.
     pub pictures: &'a [KeyPicture],
+    /// How much the video magnifies each of `pictures` at the most
+    /// ([`KeysShown::zooms`]). A picture with none here is not magnified.
+    pub zooms: &'a [f32],
     /// A scene of the same document's pixels, whose pictures are kept
-    /// and not rendered again. One of another side is not used.
+    /// and not rendered again. One of another side is not used, and
+    /// neither is a picture kept smaller than this video needs it.
     pub reuse: Option<&'a StepsScene>,
 }
 
@@ -969,9 +1048,15 @@ pub fn prepare_steps(
     let reuse = prepare.reuse.filter(|scene| {
         scene.side == prepare.side && scene.drawn.iter().any(|(picture, _)| *picture == FINISHED)
     });
+    // The size each picture is kept at.
+    let zooms = magnified(pictures.len(), &places, prepare.zooms);
+    let target_of = |at: usize, picture: (usize, usize)| {
+        kept_size(picture, magnified_side(prepare.side, zooms[at]))
+    };
     let mut kept: Vec<Option<Picture>> = (0..pictures.len())
         .map(|at| {
             let scene = reuse?;
+            let (width, height) = target_of(at, scene.picture);
             drawn
                 .iter()
                 .filter(|(_, place)| *place == at)
@@ -979,6 +1064,9 @@ pub fn prepare_steps(
                     let (_, held) = scene.drawn.iter().find(|(other, _)| other == picture)?;
                     scene.pictures.get(*held).cloned()
                 })
+                // One kept smaller than a key frame now magnifies it is
+                // rendered again.
+                .filter(|held| held.long_side() >= width.max(height))
         })
         .collect();
     let to_render: Vec<usize> = (0..pictures.len())
@@ -998,11 +1086,7 @@ pub fn prepare_steps(
         let mut opened = OpenedStore::open(document, store, files, late, &part(0))?;
         for (number, at) in to_render.into_iter().enumerate() {
             let variant = &pictures[at];
-            let stretch = if variant.early {
-                automatic_stretch()
-            } else {
-                Vec::new()
-            };
+            let stretch = variant.unstretched.view_stretch();
             let mut rendered =
                 opened.render(&variant.document, &variant.view, &stretch, &part(number))?;
             with_new(&mut not_drawn, &rendered.not_drawn);
@@ -1014,7 +1098,7 @@ pub fn prepare_steps(
             });
             // A crop is not a step, so every picture keeps the same part.
             rendered.kept = [origin[0], origin[1], picture.0, picture.1];
-            let target = kept_size(picture, prepare.side);
+            let target = target_of(at, picture);
             // Down to a size no preview is smaller than.
             let levels = (target.0.max(target.1) as f64 / 128.0)
                 .log2()
@@ -1320,10 +1404,10 @@ pub fn write_steps_video(
     let video = video.clone().within_limits();
     let shown_by_keys = video.keys_shown(document);
     let wanted = shown_by_keys.all_pictures();
-    let (pictures, places) = variants(document, &wanted);
+    let (pictures, places_of_wanted) = variants(document, &wanted);
     let places = KeyPlaces::of(&shown_by_keys, |picture| {
         let at = wanted.iter().position(|other| other == picture)?;
-        places.get(at).copied()
+        places_of_wanted.get(at).copied()
     })
     .ok_or("a picture of the video has no place among its pictures")?;
     let options = RenderDocument {
@@ -1371,13 +1455,24 @@ pub fn write_steps_video(
         frame: video.frame.size(picture),
     };
     // A video that magnifies keeps its pictures at twice their size in
-    // the frame, and at half of that for the frames that do not.
+    // the frame, since the view moves over a picture on the way to a key
+    // frame that magnifies. A picture a key frame magnifies more is kept
+    // at that many times its size in the frame, so the frame shows the
+    // picture's own pixels and not fewer made larger. Each is also kept
+    // at every half of its size down to the frame's, for the frames that
+    // show it smaller.
     let magnifies = video.keys.iter().any(|key| key.zoom > 1.0);
-    let target = geometry.kept(if magnifies { 2.0 } else { 1.0 });
-    let levels = if target.0 as f64 > geometry.fit().0 * 1.01 {
-        2
-    } else {
-        1
+    let zooms = magnified(
+        pictures.len(),
+        &places_of_wanted,
+        &shown_by_keys.zooms(&video.keys),
+    );
+    let kept_as = |at: usize| {
+        let least = if magnifies { 2.0 } else { 1.0 };
+        let target = geometry.kept(f64::from(zooms[at]).max(least));
+        let larger = target.0 as f64 / (geometry.fit().0 * 1.01);
+        let levels = larger.log2().ceil().max(0.0) as usize + 1;
+        (target, levels)
     };
     let timeline = Timeline::new(&video, &shown_by_keys, &places, geometry);
     let lettering = Lettering::new(
@@ -1407,6 +1502,7 @@ pub fn write_steps_video(
     let words = |error: seiza_parallax::encode::Error| error.to_string();
 
     let mut kept: Vec<Option<Shown<f32>>> = pictures.iter().map(|_| None).collect();
+    let (target, levels) = kept_as(0);
     kept[0] = Some(shown(&finished, target, light, levels)?);
     drop(finished);
     let mut values = vec![0.0_f32; width * height * 3];
@@ -1429,16 +1525,13 @@ pub fn write_steps_video(
             }
             let variant = &pictures[at];
             told(&variant.name, progress);
-            let stretch = if variant.early {
-                automatic_stretch()
-            } else {
-                Vec::new()
-            };
+            let stretch = variant.unstretched.view_stretch();
             let mut rendered =
                 opened.render(&variant.document, &variant.view, &stretch, &options)?;
             with_new(&mut written.not_drawn, &rendered.not_drawn);
             // A crop is not a step, so every picture keeps the same part.
             rendered.kept = part;
+            let (target, levels) = kept_as(at);
             kept[at] = Some(shown(&rendered, target, light, levels)?);
         }
         if drawn != Some(shot) {
@@ -1838,10 +1931,10 @@ mod tests {
         assert_eq!(places.len(), video.keys.len());
         // The finished picture is the first and is rendered as an export
         // renders it. The stacks are drawn with the automatic stretch.
-        assert!(!pictures[0].early);
+        assert_eq!(pictures[0].unstretched, Unstretched::AsExported);
         assert_eq!(*places.last().unwrap(), 0);
         assert_eq!(places[0], 1);
-        assert!(pictures[1].early);
+        assert_eq!(pictures[1].unstretched, Unstretched::Automatic);
         assert_eq!(pictures[1].name, "the stacked picture");
         // The whole picture up to the last step is the finished picture,
         // so it is not rendered twice, and neither is a picture two key
@@ -1885,6 +1978,7 @@ mod tests {
                     side: 96,
                     render: RenderDocument::default(),
                     pictures: &pictures,
+                    zooms: &[],
                     reuse: None,
                 },
             )
@@ -1963,6 +2057,7 @@ mod tests {
                     side: 96,
                     render: RenderDocument::default(),
                     pictures,
+                    zooms: &[],
                     reuse,
                 },
             )
@@ -2070,6 +2165,92 @@ mod tests {
             first, then,
             "the before differs from the picture with the step"
         );
+    }
+
+    /// The mean light of a picture as it is kept.
+    fn mean_light(picture: &Picture) -> f32 {
+        fn mean<S: Sample>(shown: &Shown<S>) -> f32 {
+            let level = &shown.levels[0];
+            level.rgb.iter().map(|sample| sample.light()).sum::<f32>() / level.rgb.len() as f32
+        }
+        match picture {
+            Picture::Sdr(shown) => mean(shown),
+            Picture::Hdr(shown) => mean(shown),
+        }
+    }
+
+    #[test]
+    fn a_before_is_drawn_unstretched_and_a_magnified_picture_is_kept_larger() {
+        let folder = tempfile::tempdir().unwrap();
+        let (document, store) = picture_with_steps(folder.path());
+        let stacks = KeyPicture::Whole(ShownUpTo::Stacks);
+        let unstretched = KeyPicture::Unstretched(Box::new(stacks.clone()));
+        let wanted = [stacks.clone(), unstretched.clone()];
+        // The same document drawn another way is a picture of its own.
+        let (pictures, places) = variants(&document, &wanted);
+        assert_eq!(places, [1, 2]);
+        assert_eq!(pictures[1].unstretched, Unstretched::Automatic);
+        assert_eq!(pictures[2].unstretched, Unstretched::AsItIs);
+        assert_eq!(pictures[2].document, pictures[1].document);
+        assert_eq!(Unstretched::AsItIs.view_stretch(), [StretchModel::Identity]);
+        assert!(Unstretched::AsExported.view_stretch().is_empty());
+
+        let prepare = |zooms: &[f32], reuse: Option<&StepsScene>| {
+            prepare_steps(
+                &document,
+                &store,
+                &NoFiles,
+                &ResultsBeside(store.clone()),
+                &PrepareSteps {
+                    side: 16,
+                    render: RenderDocument::default(),
+                    pictures: &wanted,
+                    zooms,
+                    reuse,
+                },
+            )
+            .unwrap()
+        };
+        let held = |scene: &StepsScene, picture: &KeyPicture| {
+            let (_, at) = scene
+                .drawn
+                .iter()
+                .find(|(drawn, _)| drawn == picture)
+                .unwrap();
+            scene.pictures[*at].clone()
+        };
+        let scene = prepare(&[], None);
+        assert!(scene.holds(&wanted));
+        // The stacks as they are differ from the stacks under the
+        // automatic stretch, which makes a faint sky visible.
+        let (automatic, as_it_is) = (held(&scene, &stacks), held(&scene, &unstretched));
+        assert!(!automatic.same(&as_it_is));
+        assert!(
+            mean_light(&as_it_is) < mean_light(&automatic),
+            "{} is not darker than {}",
+            mean_light(&as_it_is),
+            mean_light(&automatic)
+        );
+
+        // The picture is 96 pixels across. One that no key frame
+        // magnifies more than twice is kept at the side asked for, one
+        // magnified up to four times at twice that, and one magnified
+        // more at three times.
+        assert_eq!(automatic.long_side(), 16);
+        let larger = prepare(&[3.0, 1.0], Some(&scene));
+        assert_eq!(held(&larger, &stacks).long_side(), 32);
+        // The other picture is the one the scene before had.
+        assert!(held(&larger, &unstretched).same(&as_it_is));
+        let largest = prepare(&[6.0, 1.0], Some(&larger));
+        assert_eq!(held(&largest, &stacks).long_side(), 48);
+        // A picture kept larger than a video needs is not drawn again.
+        let again = prepare(&[1.0, 1.0], Some(&largest));
+        assert!(held(&again, &stacks).same(&held(&largest, &stacks)));
+        // A picture is never kept larger than it is.
+        assert_eq!(kept_size((96, 64), magnified_side(64, 6.0)), (96, 64));
+        // Two wanted pictures that are one render take the larger zoom.
+        assert_eq!(magnified(3, &[1, 2, 1], &[1.0, 2.5, 4.0]), [1.0, 4.0, 2.5]);
+        assert_eq!(magnified(2, &[1], &[f32::NAN]), [1.0, 1.0]);
     }
 
     #[test]
