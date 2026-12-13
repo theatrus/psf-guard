@@ -7,6 +7,7 @@ import {
   projectPoint,
   turnToCenter,
   footprintOutline,
+  formatAngle,
   formatDecShort,
   formatRaShort,
   galacticToEquatorial,
@@ -180,5 +181,14 @@ describe('oblique flat map', () => {
     expect(projectPoint(180, 70, view).y).toBeGreaterThan(0);
     // Everything stays on the map: the flat view hides nothing.
     expect(projectPoint(0, -60, view).visible).toBe(true);
+  });
+});
+
+describe('formatAngle', () => {
+  it('keeps a small spread from rounding to zero', () => {
+    expect(formatAngle(0.39)).toBe('0.4″');
+    expect(formatAngle(12.4)).toBe('12″');
+    expect(formatAngle(450)).toBe('7.5′');
+    expect(formatAngle(6039)).toBe('1.68°');
   });
 });
