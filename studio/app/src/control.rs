@@ -1399,22 +1399,30 @@ impl Studio {
                     json!({ "mask": mask })
                 })
             }
-            // The nebulae and dust clouds nearer or farther than the open
-            // picture's main nebula, with their distances in parsecs:
-            // those the picture has, or those found now when it has none
-            // or `again` is true. A search renders the whole picture.
+            // The picture's depth planes: the nebulae and dust clouds
+            // nearer or farther than its main nebula. With none kept, or
+            // when `again` is true, a search starts and the answer is
+            // `searching`: it is in `busy` while it runs, so wait until
+            // idle and ask again with `start` false, which never starts a
+            // search and answers with why the last one found no planes.
             "depth_planes" => {
                 let again = params["again"].as_bool().unwrap_or(false);
-                let found = self.control_depth_planes(again);
-                self.refresh_canvas();
-                found
+                let start = params["start"].as_bool().unwrap_or(true);
+                self.control_depth_planes(again, start)
+            }
+            // Stops the search for depth planes. Nothing is changed.
+            "stop_depth_planes" => {
+                let running = self.finding_depth();
+                self.stop_depth_search();
+                Ok(json!({ "was_running": running }))
             }
             // Adds a mask of the depth `planes`, by id or name, as From
             // depth does; with none, of the nearest plane. `side`, which
             // is `in_front` or `behind`, makes one mask of every plane on
             // that side of the main nebula instead. `layer` is put behind
             // the mask when one is given, and `inverted` uses the mask's
-            // inverse. Answers with the mask's id.
+            // inverse. Answers with the mask's id. The planes must have
+            // been found: see `depth_planes`.
             "add_depth_mask" => {
                 let planes: Vec<String> =
                     serde_json::from_value(params["planes"].clone()).unwrap_or_default();
@@ -2497,6 +2505,12 @@ impl Studio {
             "edge_match": {
                 "running": self.edge_matching(),
                 "status": self.edge_match_line,
+            },
+            // Whether the depth planes are being found, and how many the
+            // picture has: none until a search has found them.
+            "depth_planes": {
+                "finding": self.finding_depth(),
+                "found": self.document.depth.as_ref().map(|depth| depth.planes.len()),
             },
             "progress": self.run_progress().map(|(what, share, elapsed)| json!({
                 "what": what, "share": share, "seconds": elapsed.as_secs_f32(),

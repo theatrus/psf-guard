@@ -618,7 +618,7 @@ fn tools() -> Value {
         },
         {
             "name": "studio_depth_planes",
-            "description": "The nebulae and dust clouds that lie nearer or farther than the picture's main nebula, as From depth in the Masks section finds them: `main_nebula` with its distance in parsecs and how it was found, and `planes`, nearest first, each with its id, name, `distance_pc`, `side` (in_front or behind the main nebula), whether it is `dark`, and the `share` of the picture it covers. Distances come from the object catalog and from Gaia's star distances, not from the picture's brightness. The picture keeps what was found; with none kept, or with `again` true, Studio looks now, which renders the whole picture and takes about ten seconds: `search` then has Seiza's notes. Needs a plate solve and the Object catalog, Object distances and Star distances from Settings. An empty `planes` means nothing on the picture lies at a distance of its own.",
+            "description": "The nebulae and dust clouds that lie nearer or farther than the picture's main nebula, as From depth in the Masks section finds them: `main_nebula` with its distance in parsecs and how it was found, and `planes`, nearest first, each with its id, name, `distance_pc`, `side` (in_front or behind the main nebula), whether it is `dark`, and the `share` of the picture it covers. Distances come from the object catalog and from Gaia's star distances, not from the picture's brightness. The picture keeps what was found; with none kept, or with `again` true, Studio looks now, which renders the whole picture and takes about ten seconds, and this waits for it: `search` then has Seiza's notes. Needs a plate solve and the Object catalog, Object distances and Star distances from Settings. An empty `planes` means nothing on the picture lies at a distance of its own.",
             "inputSchema": object(json!({ "instance": instance, "again": { "type": "boolean" } }), &[]),
         },
         {
@@ -1113,21 +1113,28 @@ impl Server {
                 "gaia_dr4",
                 json!({ "action": arguments["action"] }),
             ),
-            "studio_depth_planes" => forward(
-                self.instance(arguments)?,
-                "depth_planes",
-                json!({ "again": arguments["again"] }),
-            ),
-            "studio_add_depth_mask" => forward(
-                self.instance(arguments)?,
-                "add_depth_mask",
-                json!({
-                    "planes": arguments["planes"],
-                    "side": arguments["side"],
-                    "layer": arguments["layer"],
-                    "inverted": arguments["inverted"],
-                }),
-            ),
+            "studio_depth_planes" => {
+                let pid = self.instance(arguments)?;
+                Ok(vec![pretty(&depth_planes(
+                    pid,
+                    arguments["again"].clone(),
+                )?)])
+            }
+            "studio_add_depth_mask" => {
+                let pid = self.instance(arguments)?;
+                // The mask is of planes the picture keeps: find them first.
+                depth_planes(pid, Value::Null)?;
+                forward(
+                    pid,
+                    "add_depth_mask",
+                    json!({
+                        "planes": arguments["planes"],
+                        "side": arguments["side"],
+                        "layer": arguments["layer"],
+                        "inverted": arguments["inverted"],
+                    }),
+                )
+            }
             "studio_stop_install" => forward(
                 self.instance(arguments)?,
                 "stop_install",
@@ -1287,6 +1294,17 @@ fn with_image(answer: Value) -> Result<Vec<Value>, String> {
 }
 
 /// Sends a request and gives its answer as the call's text.
+/// The picture's depth planes. Studio finds them on a thread when the
+/// picture has none or `again` is true, so this waits for the search.
+fn depth_planes(pid: u32, again: Value) -> Result<Value, String> {
+    let answer = request(pid, "depth_planes", json!({ "again": again }))?;
+    if answer["searching"].as_bool() != Some(true) {
+        return Ok(answer);
+    }
+    wait_idle(pid, Duration::from_secs(300))?;
+    request(pid, "depth_planes", json!({ "start": false }))
+}
+
 fn forward(pid: u32, method: &str, params: Value) -> Result<Vec<Value>, String> {
     request(pid, method, params).map(|answer| vec![pretty(&answer)])
 }

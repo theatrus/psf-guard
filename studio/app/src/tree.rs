@@ -1817,7 +1817,7 @@ impl Studio {
                 .child(
                     Self::button(
                         if self.finding_depth() {
-                            "Finding depth planes…"
+                            "Stop finding"
                         } else {
                             "From depth"
                         },
@@ -1826,15 +1826,23 @@ impl Studio {
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.open_menu = None;
-                        this.find_depth(super::depth::Wanted::Mask, false, cx);
+                        if this.finding_depth() {
+                            this.stop_depth_search();
+                        } else {
+                            this.find_depth(super::depth::Wanted::Mask, false);
+                        }
                         this.refresh_canvas();
                         cx.stop_propagation();
                         cx.notify();
                     }))
-                    .tooltip(super::top_bar::tip(
-                        "From depth",
-                        "A mask of a cloud nearer or farther than the nebula",
-                    )),
+                    .tooltip(if self.finding_depth() {
+                        super::top_bar::tip("Stop finding", "Stop looking for depth planes")
+                    } else {
+                        super::top_bar::tip(
+                            "From depth",
+                            "A mask of a cloud nearer or farther than the nebula",
+                        )
+                    }),
                 )
                 .into_any_element(),
         );

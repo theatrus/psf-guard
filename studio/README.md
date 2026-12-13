@@ -2280,8 +2280,12 @@ object at the center of the picture.
 
 1. Click **From depth** in the **Masks** section of the tree. PSF Studio
    renders the picture and looks for depth planes, which takes about ten
-   seconds. It then adds a mask of the nearest plane. The status line
-   shows how many planes it found and the distance of the main nebula.
+   seconds. While it looks, the button reads **Stop finding**: click it to
+   stop, and nothing is changed. PSF Studio then adds a mask of the
+   nearest plane and shows it beside the picture. If the plane would be
+   outside the two panes, the view changes to show the whole picture. The
+   status line shows how many planes it found and the distance of the
+   main nebula.
 2. Under **1 · Depth planes**, click each plane the mask should cover.
    Each plane shows its distance in parsecs and light-years, and whether
    it is in front of the main nebula or behind it. Click a plane again to

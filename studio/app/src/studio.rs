@@ -598,6 +598,40 @@ impl CanvasState {
         };
     }
 
+    /// Shows the whole picture, as a fit does, unless the part of the
+    /// document that reaches `radii` to each side of `center` is already
+    /// all in view in one of `panes` panes. A row that opens a second pane
+    /// leaves each pane half as wide at the same zoom, so what the row is
+    /// about can lie outside both. `panes` is given because the scenes of
+    /// a selection just made have not arrived yet.
+    pub fn fit_unless_in_view(&mut self, panes: usize, center: [f64; 2], radii: [f64; 2]) {
+        // A wipe lays its two scenes out over the whole surface.
+        let wiped = self.wipe.is_some() && panes == 2;
+        let [_, _, width, height] = if wiped {
+            [0, 0, self.surface_size.0, self.surface_size.1]
+        } else {
+            pane_rect(0, panes, self.surface_size)
+        };
+        let (width, height) = (width as f64, height as f64);
+        let half = [width, height].map(|side| side / 2.0 / self.view.zoom.max(f64::EPSILON));
+        let away = [0, 1].map(|axis| (center[axis] - self.view.center[axis]).abs());
+        let in_view = if self.turn == 0.0 {
+            (0..2).all(|axis| away[axis] + radii[axis] <= half[axis])
+        } else {
+            // A turned picture: the circle about the part, in the circle
+            // the pane holds whichever way it is turned.
+            away[0].hypot(away[1]) + radii[0].max(radii[1]) <= half[0].min(half[1])
+        };
+        if in_view {
+            return;
+        }
+        let (center, size) = self.fitted();
+        self.view = View {
+            center,
+            zoom: (width / size[0].max(1.0)).min(height / size[1].max(1.0)),
+        };
+    }
+
     /// The zoom at which the picture fills its pane: its shorter side
     /// reaches the pane's edges and its longer side runs past them.
     pub fn fill_zoom(&self) -> f64 {
@@ -2403,8 +2437,10 @@ pub struct Studio {
     /// The galaxies, nebulae and clusters of the object catalog on the
     /// open picture.
     sky: sky_objects::PictureObjects,
-    /// The picture whose depth planes are being found, while they are.
-    depth_finding: Option<tools::PictureId>,
+    /// The search for the open picture's depth planes, while it runs.
+    depth_finding: Option<Arc<depth::DepthFinding>>,
+    /// How the last search ended, for the control socket.
+    depth_searched: Option<depth::DepthSearched>,
 }
 
 impl Studio {
@@ -2743,6 +2779,7 @@ impl Studio {
                 this.follow_exact_resolve();
                 this.follow_export();
                 this.follow_edge_match();
+                this.follow_depth_search();
                 this.follow_file_layers();
                 this.follow_heal_matches();
                 this.follow_workspace();
@@ -2994,6 +3031,7 @@ impl Studio {
             picture_files: new_picture::PictureFiles::default(),
             sky: sky_objects::PictureObjects::default(),
             depth_finding: None,
+            depth_searched: None,
         };
         psf_studio_core::studio::layer_color::set_new_layer_colors(
             studio.canvas_settings.new_layer_colors,

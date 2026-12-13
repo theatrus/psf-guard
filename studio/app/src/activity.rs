@@ -229,6 +229,9 @@ impl Studio {
         if self.edge_matching().is_some() {
             busy.push("matching a second stretch at its mask's edge".to_string());
         }
+        if self.finding_depth() {
+            busy.push("finding depth planes".to_string());
+        }
         if self.heal_matches_measuring() {
             busy.push("matching a heal to the place healed".to_string());
         }
