@@ -1333,6 +1333,11 @@ fn field_degrees(frame: &FrameMeta) -> Option<f64> {
 /// stacked images all point at one field keeps its name, and so does a
 /// target with a stacked image whose header lacks its pointing or its
 /// pixel scale.
+///
+/// A mosaic's panels are one telescope's, so a target is a mosaic only
+/// when two of its stacked images with the same pixel scale point apart.
+/// Two telescopes' stacks of one target keep its name however they are
+/// framed, and are fused.
 fn name_panels(stacked: &mut [FrameMeta]) {
     let mut order: Vec<usize> = (0..stacked.len()).collect();
     order.sort_by(|left, right| stacked[*left].path.cmp(&stacked[*right].path));
@@ -1371,6 +1376,20 @@ fn name_panels(stacked: &mut [FrameMeta]) {
             }
         }
         if !known || panels.len() < 2 {
+            continue;
+        }
+        let scale = |at: &usize| stacked[*at].image_scale_arcsec.unwrap_or(0.0);
+        let one_telescope = |left: &usize, right: &usize| {
+            (scale(left) - scale(right)).abs() <= SAME_FOCAL_LENGTH * scale(left).max(scale(right))
+        };
+        let mosaic = panels.iter().enumerate().any(|(index, (_, _, panel))| {
+            panels[index + 1..].iter().any(|(_, _, other)| {
+                panel
+                    .iter()
+                    .any(|left| other.iter().any(|right| one_telescope(left, right)))
+            })
+        });
+        if !mosaic {
             continue;
         }
         for (number, (_, _, of_panel)) in panels.iter().enumerate() {
@@ -3639,6 +3658,36 @@ mod tests {
         }
         let found = scan(&[one_field], &Stop::new(), &mut |_, _| {});
         assert!(found.stacked_lights);
+        assert_eq!(found.targets().len(), 1);
+        assert_eq!(found.targets()[0].name, "Field");
+
+        // Another telescope's stack of the field, framed a third of a
+        // degree away, is no panel: the two are one target's, to fuse.
+        let two_telescopes = folder.path().join("two telescopes");
+        std::fs::create_dir_all(&two_telescopes).unwrap();
+        std::fs::copy(
+            stacks.join("panel-0.fits"),
+            two_telescopes.join("wide.fits"),
+        )
+        .unwrap();
+        write_frame_with(
+            &two_telescopes.join("narrow.fits"),
+            "LIGHT",
+            (width, height),
+            "2026-09-09T04:00:00",
+            &[
+                "OBJECT  = 'Field'",
+                "INTEGRAT= 'Integration'",
+                "RA      =               9.6000",
+                "DEC     =              40.2000",
+                "FOCALLEN=               2000.0",
+                "XPIXSZ  =                 3.76",
+                "YPIXSZ  =                 3.76",
+            ],
+            |x, y| 900.0 + again[y * width + x],
+        );
+        let found = scan(&[two_telescopes], &Stop::new(), &mut |_, _| {});
+        assert_eq!(found.lights.len(), 2);
         assert_eq!(found.targets().len(), 1);
         assert_eq!(found.targets()[0].name, "Field");
 

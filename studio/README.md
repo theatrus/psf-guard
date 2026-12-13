@@ -658,7 +658,10 @@ Stacked images of one target that point at the same field are stacked
 together as that target's lights. When they are from different
 telescopes, Studio fuses them, as
 [Stack lights from several telescopes](#stack-lights-from-several-telescopes)
-describes.
+describes. Two telescopes rarely frame a target the same way, so Studio
+names panels only when two stacked images with the same pixel scale point
+apart. Stacked images of one target with different pixel scales stay one
+target however far apart they point.
 
 Folders that have light frames as well as stacked images are stacked from
 the light frames, as before. Studio leaves the stacked images out, and a
