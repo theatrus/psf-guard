@@ -505,6 +505,13 @@ pub struct Scan {
     /// Frame files that are neither a light nor a calibration frame, such
     /// as a stack.
     pub other: usize,
+    /// Whether the lights are stacked images. Inputs with stacked images
+    /// and no light frames have their stacked images stacked: they are
+    /// the panels of a mosaic, or several stacks of one field.
+    pub stacked_lights: bool,
+    /// The stacked images among `other` that were left out because the
+    /// inputs also have light frames.
+    pub stacks_set_aside: usize,
     /// Frame files in folders named for rejects, which are not read: a
     /// person, N.I.N.A. or PSF Guard set those frames aside.
     pub set_aside: usize,
@@ -1251,6 +1258,7 @@ pub fn scan(inputs: &[PathBuf], stop: &Stop, progress: &mut dyn FnMut(usize, usi
     let pool = crate::concurrency::ComputePool::take("workspace-scan", workers).ok();
     progress(0, files.len());
     let mut done = 0;
+    let mut stacked: Vec<FrameMeta> = Vec::new();
     for chunk in files.chunks(workers.max(1) * 8) {
         if stop.requested() {
             break;
@@ -1275,6 +1283,8 @@ pub fn scan(inputs: &[PathBuf], stop: &Stop, progress: &mut dyn FnMut(usize, usi
                 scan.calibration.push(meta);
             } else if meta.is_light() {
                 scan.lights.push(meta);
+            } else if meta.class.kind == crate::image_io::FrameKind::Integration {
+                stacked.push(meta);
             } else {
                 scan.other += 1;
             }
@@ -1282,7 +1292,97 @@ pub fn scan(inputs: &[PathBuf], stop: &Stop, progress: &mut dyn FnMut(usize, usi
         done += chunk.len();
         progress(done, files.len());
     }
+    // Stacked images are stacked only when they are all there is to
+    // stack: beside light frames they are an earlier result of those
+    // frames.
+    if scan.lights.is_empty() && !stacked.is_empty() {
+        name_panels(&mut stacked);
+        scan.lights = stacked;
+        scan.stacked_lights = true;
+    } else {
+        scan.stacks_set_aside = stacked.len();
+        scan.other += stacked.len();
+    }
     scan
+}
+
+/// How far apart two stacked images of one target point, as a share of
+/// the smaller one's field, before they are two panels of a mosaic. A
+/// mosaic's panels overlap by a tenth or two of a field, so their middles
+/// are most of a field apart; stacks of one field from two telescopes or
+/// two sessions point within a few percent of each other.
+const PANELS_APART: f64 = 0.25;
+
+/// The shorter side of a frame's field on the sky, in degrees, when its
+/// header gives its size and its pixel scale.
+fn field_degrees(frame: &FrameMeta) -> Option<f64> {
+    let scale = frame.image_scale_arcsec.filter(|scale| *scale > 0.0)?;
+    let side = frame.width?.min(frame.height?);
+    (side > 0).then(|| scale * side as f64 / 3600.0)
+}
+
+/// Gives the stacked images of one target that are the panels of a mosaic
+/// a name each, `M31 panel 1` and so on, so they are targets of their own
+/// as a mosaic's panels are.
+///
+/// A program that stacks a mosaic's panels often writes the same `OBJECT`
+/// into each stack. The panels are told apart by where their headers
+/// record they point: stacked images farther apart than [`PANELS_APART`]
+/// of a field are different panels, numbered in the order of their files.
+/// The same panel in another filter gets the same name. A target whose
+/// stacked images all point at one field keeps its name, and so does a
+/// target with a stacked image whose header lacks its pointing or its
+/// pixel scale.
+fn name_panels(stacked: &mut [FrameMeta]) {
+    let mut order: Vec<usize> = (0..stacked.len()).collect();
+    order.sort_by(|left, right| stacked[*left].path.cmp(&stacked[*right].path));
+    let mut targets: Vec<(String, Vec<usize>)> = Vec::new();
+    for at in order {
+        let name = target_name(&stacked[at]);
+        match targets
+            .iter_mut()
+            .find(|(target, _)| same_name(target, &name))
+        {
+            Some((_, frames)) => frames.push(at),
+            None => targets.push((name, vec![at])),
+        }
+    }
+    for (name, frames) in targets {
+        // Each panel: where its first stacked image points, that image's
+        // field, and the panel's stacked images.
+        let mut panels: Vec<([f64; 3], f64, Vec<usize>)> = Vec::new();
+        let mut known = true;
+        for &at in &frames {
+            let frame = &stacked[at];
+            let (Some(ra), Some(dec), Some(field)) =
+                (frame.ra_deg, frame.dec_deg, field_degrees(frame))
+            else {
+                known = false;
+                break;
+            };
+            let points = direction(ra, dec);
+            let same_panel = panels.iter_mut().find(|(middle, of_panel, _)| {
+                let cosine: f64 = middle.iter().zip(points).map(|(a, b)| a * b).sum();
+                cosine.clamp(-1.0, 1.0).acos().to_degrees() < PANELS_APART * field.min(*of_panel)
+            });
+            match same_panel {
+                Some((_, _, of_panel)) => of_panel.push(at),
+                None => panels.push((points, field, vec![at])),
+            }
+        }
+        if !known || panels.len() < 2 {
+            continue;
+        }
+        for (number, (_, _, of_panel)) in panels.iter().enumerate() {
+            let panel = match name.is_empty() {
+                true => format!("Panel {}", number + 1),
+                false => format!("{name} panel {}", number + 1),
+            };
+            for &at in of_panel {
+                stacked[at].object = Some(panel.clone());
+            }
+        }
+    }
 }
 
 /// How a run stacks, beyond the request's [`StackingChoices`].
@@ -1436,6 +1536,10 @@ impl Outcome {
         self.channels.iter().any(|channel| channel.built) || !self.removed.is_empty()
     }
 }
+
+/// A stack's note when its lights were stacked images.
+pub const STACKED_LIGHTS_NOTE: &str = "The lights are stacked images. They were stacked as they \
+     are: no calibration frames were applied, and frame selection did not judge them.";
 
 /// How the reason for a light frame selection left out begins.
 const SELECTED_OUT: &str = "Left out by frame selection: ";
@@ -1792,6 +1896,7 @@ impl Workspace {
                 name,
                 folder: self.stacks(),
                 reference_of: None,
+                stacked: scan.stacked_lights,
                 ids: &ids,
                 stop,
             };
@@ -1998,6 +2103,10 @@ struct ChannelBuild<'a> {
     /// from before its lights were sorted by telescope. The stack then
     /// stays on the pixels the picture is edited on.
     reference_of: Option<&'a BuiltRecord>,
+    /// Whether the lights are stacked images: they are calibrated already,
+    /// and frame selection, which compares a night's frames, does not
+    /// judge them.
+    stacked: bool,
     ids: &'a HashMap<PathBuf, i32>,
     stop: &'a Stop,
 }
@@ -2005,6 +2114,16 @@ struct ChannelBuild<'a> {
 impl ChannelBuild<'_> {
     fn stack_path(&self) -> PathBuf {
         self.folder.join(format!("{}.fits", self.name))
+    }
+
+    /// How the lights are calibrated: as the request says, except that
+    /// stacked images, which are calibrated already, are stacked as they
+    /// are.
+    fn calibration(&self) -> CalibrationMode {
+        match self.stacked {
+            true => CalibrationMode::Off,
+            false => self.request.calibration,
+        }
     }
 
     /// Build the stack of each telescope in `parts`, then fuse them into
@@ -2033,6 +2152,7 @@ impl ChannelBuild<'_> {
                 name: format!("{}.{}", self.name, part.file_part),
                 folder: self.workspace.parts(),
                 reference_of: one_stack.as_ref(),
+                stacked: self.stacked,
                 ids: self.ids,
                 stop: self.stop,
             };
@@ -2236,7 +2356,8 @@ impl ChannelBuild<'_> {
         // against the filter's own, each panel of a mosaic on its own.
         let mut selection_notes = Vec::new();
         let mut selected_out = Vec::new();
-        if let Some(selection) = self.request.stacking.selection {
+        let selection = self.request.stacking.selection.filter(|_| !self.stacked);
+        if let Some(selection) = selection {
             let Some(scores) =
                 reference::scores(&frames, &work, &pool, self.stop, |done, count| {
                     progress(format!(
@@ -2336,7 +2457,7 @@ impl ChannelBuild<'_> {
         let same_request = |record: &BuiltRecord| {
             record.stacking_version == stacking_version
                 && record.method == method.fingerprint()
-                && record.calibration_mode == self.request.calibration
+                && record.calibration_mode == self.calibration()
                 && record.lights == built_lights
                 && self.stack_path().is_file()
         };
@@ -2380,7 +2501,7 @@ impl ChannelBuild<'_> {
                 .anchor
                 .as_deref()
                 .and_then(|anchor| self.request.panel_number(anchor)),
-            calibration: self.request.calibration,
+            calibration: self.calibration(),
             flat_star_masking: crate::calibration::flat_star_masking_enabled(),
             overscan: crate::calibration::overscan::geometry_for_path(&frames[0].path),
             filters: crate::calibration::rig_filters::for_path(&frames[0].path),
@@ -2511,6 +2632,9 @@ impl ChannelBuild<'_> {
         if let Some(note) = &rotation_note {
             events.note(note);
         }
+        if self.stacked {
+            events.note(STACKED_LIGHTS_NOTE);
+        }
         if let Some(reason) = resumed.restacked {
             events
                 .notes
@@ -2567,7 +2691,7 @@ impl ChannelBuild<'_> {
         let record = BuiltRecord {
             stacking_version,
             method: method.fingerprint(),
-            calibration_mode: self.request.calibration,
+            calibration_mode: self.calibration(),
             calibration_library: self.library.to_string(),
             calibration_fingerprint,
             lights: built_lights,
@@ -3350,6 +3474,190 @@ mod tests {
         };
         assert_eq!(workspace.laid_out_around(&request), Some(None));
         assert_eq!(workspace.laid_out_around(&other_panels), None);
+    }
+
+    /// Folders with stacked images and no light frames: the stacked images
+    /// are stacked. Those of one target that point at different fields are
+    /// a mosaic's panels and get a name each; they are stacked as they
+    /// are, with no calibration and no frame selection.
+    #[test]
+    fn stacked_images_are_the_panels_of_a_mosaic() {
+        let _settings = crate::test_support::POLICY_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let folder = tempfile::tempdir().unwrap();
+        let stacks = folder.path().join("stacks");
+        std::fs::create_dir_all(&stacks).unwrap();
+        // One star field of 1160 by 850 pixels at 2 arcseconds per pixel,
+        // and four panels of 600 by 440 that overlap by 50 and 40 pixels.
+        let (width, height) = (600_usize, 440_usize);
+        let mut seed = 57_u64;
+        let mut random = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (seed >> 32) as u32
+        };
+        let stars: Vec<(i32, i32, f64)> = (0..1700)
+            .map(|_| {
+                (
+                    (random() % 1160) as i32,
+                    (random() % 850) as i32,
+                    800.0 + f64::from(random() % 5000),
+                )
+            })
+            .collect();
+        let panel_image = |left: usize, top: usize| {
+            let mut image = vec![0.0_f64; width * height];
+            for &(sx, sy, amplitude) in &stars {
+                for dy in -5_i32..=5 {
+                    for dx in -5_i32..=5 {
+                        let (x, y) = (sx + dx - left as i32, sy + dy - top as i32);
+                        if x >= 0 && y >= 0 && x < width as i32 && y < height as i32 {
+                            image[y as usize * width + x as usize] +=
+                                amplitude * (-f64::from(dx * dx + dy * dy) / 4.5).exp();
+                        }
+                    }
+                }
+            }
+            image
+        };
+        // Every stack has the same OBJECT; its header records where the
+        // panel points. 550 pixels are 0.306 degrees, 400 are 0.222.
+        let scale = [
+            "FOCALLEN=                387.8",
+            "XPIXSZ  =                 3.76",
+            "YPIXSZ  =                 3.76",
+        ];
+        let write = |name: &str, (ra, dec): (f64, f64), image: &[f64], seed: u64| {
+            let (ra, dec) = (
+                format!("RA      = {ra:20.4}"),
+                format!("DEC     = {dec:20.4}"),
+            );
+            let mut cards = vec![
+                "OBJECT  = 'Field'",
+                "INTEGRAT= 'Integration'",
+                ra.as_str(),
+                dec.as_str(),
+            ];
+            cards.extend(scale);
+            write_frame_with(
+                &stacks.join(name),
+                "LIGHT",
+                (width, height),
+                "2026-09-09T04:00:00",
+                &cards,
+                |x, y| 900.0 + image[y * width + x] + 3.0 * noise(x, y, seed),
+            );
+        };
+        for panel in 0..4_usize {
+            let image = panel_image((panel % 2) * 550, (panel / 2) * 400);
+            let pointing = (
+                10.0 - 0.4 * (panel % 2) as f64,
+                40.2 - 0.222 * (panel / 2) as f64,
+            );
+            write(
+                &format!("panel-{panel}.fits"),
+                pointing,
+                &image,
+                panel as u64,
+            );
+        }
+
+        let found = scan(std::slice::from_ref(&stacks), &Stop::new(), &mut |_, _| {});
+        assert!(found.stacked_lights);
+        assert_eq!(
+            (found.lights.len(), found.other, found.stacks_set_aside),
+            (4, 0, 0)
+        );
+        let mut names: Vec<String> = found
+            .targets()
+            .into_iter()
+            .map(|target| target.name)
+            .collect();
+        names.sort();
+        let panels: Vec<String> = (1..=4)
+            .map(|panel| format!("Field panel {panel}"))
+            .collect();
+        assert_eq!(names, panels);
+        // The panels are numbered in the order of their files.
+        let first = found
+            .lights
+            .iter()
+            .find(|light| light.path.ends_with("panel-0.fits"))
+            .unwrap();
+        assert_eq!(first.object.as_deref(), Some("Field panel 1"));
+
+        let workspace = Workspace::at(folder.path().join("picture.stacking"));
+        let request = Request {
+            inputs: vec![stacks.clone()],
+            panels: panels.clone(),
+            // Neither applies to stacked images.
+            calibration: CalibrationMode::On,
+            stacking: StackingChoices {
+                selection: FrameSelection::levels()[1].1,
+                ..StackingChoices::default()
+            },
+            ..Request::default()
+        };
+        let outcome = workspace
+            .run(&request, RunOptions::default(), &Stop::new(), &mut |_| {})
+            .unwrap();
+        assert!(outcome.failed.is_empty(), "{:?}", outcome.failed);
+        let stack = &outcome.channels[0];
+        assert_eq!(
+            (stack.frames, stack.accepted, stack.built),
+            (4, 4, true),
+            "{stack:#?}"
+        );
+        assert!(
+            stack.notes.iter().any(|note| note == STACKED_LIGHTS_NOTE),
+            "{:?}",
+            stack.notes
+        );
+        let canvas = crate::image_io::open_linear_frame(&stack.path).unwrap();
+        assert!(
+            canvas.image.width > 1000 && canvas.image.height > 750,
+            "the canvas is {} by {}",
+            canvas.image.width,
+            canvas.image.height
+        );
+
+        // A second stack of the first panel's field is that panel's too,
+        // and two stacks of one field alone keep their target's name.
+        let again = panel_image(3, 2);
+        write("panel-0-again.fits", (10.001, 40.199), &again, 9);
+        let found = scan(std::slice::from_ref(&stacks), &Stop::new(), &mut |_, _| {});
+        let of_first: Vec<&FrameMeta> = found
+            .lights
+            .iter()
+            .filter(|light| light.object.as_deref() == Some("Field panel 1"))
+            .collect();
+        assert_eq!(of_first.len(), 2);
+        let one_field = folder.path().join("one field");
+        std::fs::create_dir_all(&one_field).unwrap();
+        for name in ["panel-0.fits", "panel-0-again.fits"] {
+            std::fs::copy(stacks.join(name), one_field.join(name)).unwrap();
+        }
+        let found = scan(&[one_field], &Stop::new(), &mut |_, _| {});
+        assert!(found.stacked_lights);
+        assert_eq!(found.targets().len(), 1);
+        assert_eq!(found.targets()[0].name, "Field");
+
+        // Beside light frames, stacked images are set aside.
+        let image = panel_image(0, 0);
+        write_frame_with(
+            &stacks.join("light.fits"),
+            "LIGHT",
+            (width, height),
+            "2026-09-09T05:00:00",
+            &["OBJECT  = 'Field'"],
+            |x, y| 900.0 + image[y * width + x] + 8.0 * noise(x, y, 21),
+        );
+        let found = scan(&[stacks], &Stop::new(), &mut |_, _| {});
+        assert!(!found.stacked_lights);
+        assert_eq!(
+            (found.lights.len(), found.other, found.stacks_set_aside),
+            (1, 5, 5)
+        );
     }
 
     #[test]

@@ -47,3 +47,11 @@
   file's share. You can also add a second stack to a channel of an open
   picture. Fusing needs the star catalog. See
   [Fuse several stacks of one channel](../../studio/README.md#fuse-several-stacks-of-one-channel).
+- PSF Studio stacks folders that hold stacked images and no light frames,
+  so a mosaic whose panels are already stacked can be joined into one
+  picture. Until now it found no light frames in such folders. Studio
+  stacks the stacked images as they are, with no calibration frames, and
+  tells panels that share an `OBJECT` header apart by where they point.
+  Folders with light frames are stacked from the light frames as before,
+  and the start page shows how many stacked images it left out. See
+  [Stack a mosaic from stacked panels](../../studio/README.md#stack-a-mosaic-from-stacked-panels).

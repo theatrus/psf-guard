@@ -567,7 +567,10 @@ Studio leaves out:
 
 - frames in a folder whose name contains `reject`, such as `LIGHT_REJECT`.
   To stack them too, add that folder as well;
-- files that are already stacks. Open those with **Add stack files…**;
+- files that are already stacks, when the folders also have light frames.
+  Open those with **Add stack files…**. Folders with stacked images and no
+  light frames are stacked: see
+  [Stack a mosaic from stacked panels](#stack-a-mosaic-from-stacked-panels);
 - files whose header cannot be read.
 
 Studio does not grade frames. To leave a frame out of a stack, move the
@@ -621,6 +624,45 @@ stacked, and the run's page shows which panel has no frames: leave the
 filter out, or add the panel's frames. A mosaic's stack is built again
 from every frame when its frames change, because the canvas is planned
 from all of them.
+
+### Stack a mosaic from stacked panels
+
+When each panel of a mosaic is already a stacked image, made in Studio or
+in another program, Studio can join the stacked panels into one picture.
+
+1. Put the panels' stacked images in folders that hold no light frames,
+   and add those folders as
+   [Stack light frames into a picture](#stack-light-frames-into-a-picture)
+   describes. A note under the table of filters shows that Studio found
+   stacked images and no light frames.
+2. Beside **Picture of**, click **Mosaic**, and check the panels.
+3. Click **Stack and open**.
+
+Studio stacks stacked images as they are. It applies no calibration frames
+to them, because a stacked image is calibrated already, and frame
+selection does not judge them. Each stack's row in Picture setup has a
+note that says so.
+
+A program that stacks a mosaic's panels often writes the same `OBJECT`
+header into every panel's stack. Studio then tells the panels apart by
+where their headers record they point. Stacked images of one target that
+point more than a quarter of a field apart are different panels, and
+Studio names them after the target, such as `M31 panel 1` and `M31 panel
+2`, in the order of their files. The same panel in another filter gets the
+same name. For this, each stacked image's header needs its pointing (`RA`
+and `DEC`) and its pixel scale (the focal length and the pixel size).
+Without them, the stacked images of one `OBJECT` stay one target: give
+each panel's stack its own `OBJECT` header instead.
+
+Stacked images of one target that point at the same field are stacked
+together as that target's lights. When they are from different
+telescopes, Studio fuses them, as
+[Stack lights from several telescopes](#stack-lights-from-several-telescopes)
+describes.
+
+Folders that have light frames as well as stacked images are stacked from
+the light frames, as before. Studio leaves the stacked images out, and a
+note under the table of filters shows how many.
 
 ### Stack lights from several telescopes
 

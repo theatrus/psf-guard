@@ -75,6 +75,48 @@ pub(super) struct Found {
     pub other: usize,
     /// Frame files in folders named for rejects, which are not read.
     pub set_aside: usize,
+    /// Whether the lights are stacked images: the folders have no light
+    /// frames.
+    pub stacked_lights: bool,
+    /// The stacked images among `other`, left out because the folders
+    /// also have light frames.
+    pub stacks_set_aside: usize,
+}
+
+/// What Studio does with folders of stacked images and no light frames,
+/// for the start page.
+pub(super) const STACKED_LIGHTS: &str = "These folders have stacked images and no light frames, so Studio stacks the stacked images as they are: no calibration frames are applied, and frame selection does not judge them. To join the panels of a mosaic, click Mosaic beside Picture of.";
+
+/// The frame files a scan left out, a sentence for each reason.
+pub(super) fn left_out(found: &Found) -> Vec<String> {
+    let mut notes = Vec::new();
+    if found.unreadable > 0 {
+        notes.push(format!(
+            "{} could not be read and {} left out.",
+            count(found.unreadable, "file", "files"),
+            if found.unreadable == 1 { "is" } else { "are" }
+        ));
+    }
+    if found.set_aside > 0 {
+        notes.push(format!(
+            "Left out {} in reject folders. Add a reject folder itself to stack its frames.",
+            count(found.set_aside, "frame", "frames")
+        ));
+    }
+    if found.stacks_set_aside > 0 {
+        notes.push(format!(
+            "Left out {}: these folders also have light frames. To make a picture from stacked images, add only them.",
+            count(found.stacks_set_aside, "stacked image", "stacked images")
+        ));
+    }
+    let other = found.other.saturating_sub(found.stacks_set_aside);
+    if other > 0 {
+        notes.push(format!(
+            "Left out {}: not light or calibration frames.",
+            count(other, "file", "files")
+        ));
+    }
+    notes
 }
 
 /// A scan of the chosen folders, on a thread of its own.
@@ -879,6 +921,8 @@ impl Studio {
                 unreadable: scan.unreadable.len(),
                 other: scan.other,
                 set_aside: scan.set_aside,
+                stacked_lights: scan.stacked_lights,
+                stacks_set_aside: scan.stacks_set_aside,
             });
         });
     }
@@ -1235,6 +1279,8 @@ impl Studio {
                 "unreadable": found.unreadable,
                 "other": found.other,
                 "set_aside": found.set_aside,
+                "stacked_lights": found.stacked_lights,
+                "stacks_set_aside": found.stacks_set_aside,
             })),
         })
     }
@@ -1489,6 +1535,7 @@ impl Studio {
         }
         rows.push(
             Self::note(match &found.unmatched {
+                _ if found.stacked_lights => SharedString::from(STACKED_LIGHTS),
                 Some(why) => {
                     SharedString::from(format!("Calibration frames could not be matched: {why}"))
                 }
@@ -1573,36 +1620,10 @@ impl Studio {
 
     /// Notes on the frame files a scan left out.
     fn scan_notes(found: &Found) -> Vec<AnyElement> {
-        let mut rows: Vec<AnyElement> = Vec::new();
-        if found.unreadable > 0 {
-            rows.push(
-                Self::note(SharedString::from(format!(
-                    "{} could not be read and {} left out.",
-                    count(found.unreadable, "file", "files"),
-                    if found.unreadable == 1 { "is" } else { "are" }
-                )))
-                .into_any_element(),
-            );
-        }
-        if found.set_aside > 0 {
-            rows.push(
-                Self::note(SharedString::from(format!(
-                    "Left out {} in reject folders. Add a reject folder itself to stack its frames.",
-                    count(found.set_aside, "frame", "frames")
-                )))
-                .into_any_element(),
-            );
-        }
-        if found.other > 0 {
-            rows.push(
-                Self::note(SharedString::from(format!(
-                    "Left out {}: not light or calibration frames.",
-                    count(found.other, "file", "files")
-                )))
-                .into_any_element(),
-            );
-        }
-        rows
+        left_out(found)
+            .into_iter()
+            .map(|note| Self::note(SharedString::from(note)).into_any_element())
+            .collect()
     }
 
     /// The table of a stacking run's filters: each filter's lights and how
@@ -2466,7 +2487,38 @@ mod tests {
             unreadable: 0,
             other: 0,
             set_aside: 0,
+            stacked_lights: false,
+            stacks_set_aside: 0,
         }
+    }
+
+    /// The start page counts stacked images that were left out apart from
+    /// the other files, and shows why.
+    #[test]
+    fn stacked_images_left_out_beside_lights_are_counted_apart() {
+        assert!(left_out(&found()).is_empty());
+        let some = Found {
+            unreadable: 1,
+            set_aside: 2,
+            other: 7,
+            stacks_set_aside: 4,
+            ..found()
+        };
+        assert_eq!(
+            left_out(&some),
+            [
+                "1 file could not be read and is left out.",
+                "Left out 2 frames in reject folders. Add a reject folder itself to stack its frames.",
+                "Left out 4 stacked images: these folders also have light frames. To make a picture from stacked images, add only them.",
+                "Left out 3 files: not light or calibration frames.",
+            ]
+        );
+        let stacks_only = Found {
+            other: 1,
+            stacks_set_aside: 1,
+            ..found()
+        };
+        assert_eq!(left_out(&stacks_only).len(), 1);
     }
 
     /// The run's page shows a row for each filter: waiting, what the run
