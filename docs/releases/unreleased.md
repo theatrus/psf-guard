@@ -44,7 +44,9 @@
   than white. On macOS and Windows a video file needs nothing installed:
   PSF Studio writes it with the computer's own encoder, and uses ffmpeg,
   when it is installed, for a video that encoder cannot write. On Linux a
-  video file needs ffmpeg. See
+  video file needs ffmpeg. The preview plays at the video's frames a
+  second and, on an HDR display, shows an HDR picture's highlights
+  brighter than white. See
   [Make a fly-through video](../../studio/README.md#make-a-fly-through-video).
 - PSF Studio can make a video of how a picture was processed: the stacked
   picture, the picture after each step, then the finished picture. Click

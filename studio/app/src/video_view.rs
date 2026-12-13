@@ -26,7 +26,7 @@ use uuid::Uuid;
 /// A hold on the timeline that no stop is selected for.
 const HOLD: u32 = 0x4a4f57;
 /// The ground behind the preview.
-const SCREEN: u32 = 0x08080a;
+pub(super) const SCREEN: u32 = 0x08080a;
 
 /// When the camera reaches each stop and leaves it, as the stops give it:
 /// what the timeline shows until a camera has been fitted.
@@ -125,8 +125,8 @@ impl Studio {
     /// width and height. `None` outside the frame.
     fn video_frame_place(&self, position: Point<Pixels>) -> Option<[f64; 2]> {
         let bounds = self.video.screen.get();
-        let size = self.video.shown.as_ref()?.image.size(0);
-        let frame = (size.width.0.max(1) as usize, size.height.0.max(1) as usize);
+        let size = self.video.shown.as_ref()?.size;
+        let frame = (size.0.max(1), size.1.max(1));
         let area = (f32::from(bounds.size.width), f32::from(bounds.size.height));
         let [left, top, width, height] = fitted(area, frame);
         let x = (f32::from(position.x - bounds.origin.x) - left) / width.max(1.0);
@@ -460,29 +460,60 @@ impl Studio {
         None
     }
 
-    /// The preview: the frame shown, fitted inside.
+    /// The preview: the frame shown, fitted inside. The canvas shows the
+    /// frame when it has a surface of its own, and is then laid out here:
+    /// it draws the frame on the GPU, with an HDR picture's highlights
+    /// where the display shows them.
     fn video_screen(&self, cx: &mut Context<Self>) -> gpui::Div {
         let bounds = self.video.screen.clone();
         let aiming = self.video.aiming;
+        let on_canvas = self.video_on_canvas();
+        let handle = self.canvas.clone();
+        let scale_factor = self.scale_factor;
         div()
             .flex_1()
             .min_h_0()
             .w_full()
             .relative()
             .bg(rgb(SCREEN))
+            .children(on_canvas.then(|| self.canvas_element()).flatten())
+            // In front of the canvas, so GPUI receives the mouse there. It
+            // reports the preview's size, which is the canvas's while the
+            // canvas is laid out here.
             .child(
-                canvas(move |measured, _, _| bounds.set(measured), |_, _, _, _| {})
-                    .absolute()
-                    .size_full(),
+                canvas(
+                    move |measured, _, _| {
+                        bounds.set(measured);
+                        if !on_canvas {
+                            return;
+                        }
+                        let size = (
+                            (f32::from(measured.size.width) * scale_factor).round() as u32,
+                            (f32::from(measured.size.height) * scale_factor).round() as u32,
+                        );
+                        if handle.read(|shared| shared.canvas.slide_size) != size {
+                            handle.edit(|canvas| canvas.slide_size = size);
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
             )
-            .children(self.video.shown.as_ref().map(|shown| {
-                img(shown.image.clone())
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .object_fit(ObjectFit::Contain)
-            }))
+            .children(
+                self.video
+                    .shown
+                    .as_ref()
+                    .and_then(|shown| shown.image.clone())
+                    .map(|image| {
+                        img(image)
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full()
+                            .object_fit(ObjectFit::Contain)
+                    }),
+            )
             .when(aiming, |screen| {
                 screen.cursor_crosshair().child(
                     div()
@@ -571,10 +602,13 @@ impl Studio {
             self.video_frame_size(),
         ) {
             (Some(facts), Some(shown), Some((width, height))) => format!(
-                "Frame {} of {} · {width} × {height} at {} frames a second",
+                "Frame {} of {} · {width} × {height} at {} frames a second{}",
                 shown.frame + 1,
                 facts.frames,
-                facts.fps
+                facts.fps,
+                // The preview shows an HDR picture's highlights only where
+                // the canvas shows the picture's.
+                if shown.hdr { " · HDR" } else { "" }
             ),
             _ => String::new(),
         };

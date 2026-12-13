@@ -4603,6 +4603,7 @@ dependencies = [
  "psf-studio-render",
  "psf-studio-scene",
  "raw-window-handle",
+ "rayon",
  "security-framework",
  "seiza",
  "seiza-compose",

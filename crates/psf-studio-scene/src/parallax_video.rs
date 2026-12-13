@@ -256,16 +256,23 @@ pub fn prepare_video(
 /// in a preview, so an HDR picture's highlights keep their shape.
 pub(crate) fn as_video_shows(image: image::Rgb32FImage, peak: f32) -> image::Rgb32FImage {
     let (width, height) = image.dimensions();
+    use rayon::prelude::*;
+    /// Values to a piece of work: enough that handing it out costs little.
+    const PIECE: usize = 48 * 1024;
     let mut values = image.into_raw();
     if peak > 1.0 {
-        for value in &mut values {
-            *value = crate::export::roll_off(*value, peak);
-        }
+        values.par_chunks_mut(PIECE).for_each(|piece| {
+            for value in piece {
+                *value = crate::export::roll_off(*value, peak);
+            }
+        });
     }
-    let values = crate::export::for_display(&values, seiza_compose::space::OutputSpace::Srgb)
-        .into_iter()
-        .map(|value| value.clamp(0.0, 1.0))
-        .collect();
+    let mut values = crate::export::for_display(&values, seiza_compose::space::OutputSpace::Srgb);
+    values.par_chunks_mut(PIECE).for_each(|piece| {
+        for value in piece {
+            *value = value.clamp(0.0, 1.0);
+        }
+    });
     image::Rgb32FImage::from_raw(width, height, values).expect("as many samples as before")
 }
 
@@ -273,9 +280,10 @@ pub(crate) fn as_video_shows(image: image::Rgb32FImage, peak: f32) -> image::Rgb
 /// to `peak`, as an SDR video shows it: 8 bits of sRGB.
 fn sdr_frame(frame: image::Rgb32FImage, peak: f32) -> image::RgbImage {
     let (width, height) = frame.dimensions();
+    use rayon::prelude::*;
     let bytes = as_video_shows(frame, peak)
         .into_raw()
-        .into_iter()
+        .into_par_iter()
         .map(|value| (value * 255.0 + 0.5) as u8)
         .collect();
     image::RgbImage::from_raw(width, height, bytes).expect("as many samples as the frame has")
@@ -531,6 +539,29 @@ impl Film {
             image.height() as usize,
             image.into_raw(),
         )
+    }
+
+    /// The brightest value of an HDR picture's frames, where 1 is SDR
+    /// white. `None` for an SDR picture.
+    pub fn hdr_peak(&self) -> Option<f32> {
+        let range = self.parallax.range();
+        range.is_hdr().then(|| range.peak())
+    }
+
+    /// Frame `index` of an HDR picture with its highlights, for a display
+    /// that shows them: red, green and blue in the working space on the
+    /// picture's curve, where 1 is SDR white, with the frame's width and
+    /// height. `None` for an SDR picture, which [`Self::frame`] shows in
+    /// full.
+    pub fn frame_display(&self, index: usize) -> Option<(usize, usize, Vec<f32>)> {
+        self.hdr_peak()?;
+        let index = index.min(self.frames().saturating_sub(1));
+        let image = self.parallax.frame_display(index);
+        Some((
+            image.width() as usize,
+            image.height() as usize,
+            image.into_raw(),
+        ))
     }
 
     /// The pixel of the document, on the main nebula, that frame `index`

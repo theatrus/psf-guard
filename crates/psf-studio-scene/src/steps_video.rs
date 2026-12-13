@@ -72,8 +72,9 @@ fn automatic_stretch() -> Vec<StretchModel> {
 /// How opaque the watermark is, as a fly-through's.
 const WATERMARK_OPACITY: f32 = 0.8;
 
-/// A sample of a picture kept for a video: 8 bits for the preview, a float
-/// for a video file.
+/// A sample of a picture kept for a video: 8 bits for the preview of an
+/// SDR picture, 16 for the preview of an HDR one, and a float for a video
+/// file.
 pub trait Sample: Copy + Send + Sync + 'static {
     /// The sample as light, where 1 is SDR white.
     fn light(self) -> f32;
@@ -87,6 +88,26 @@ impl Sample for u8 {
 
     fn of(light: f32) -> Self {
         (light.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
+    }
+}
+
+/// A sample of an HDR picture in 16 bits: 4096 is SDR white, so
+/// highlights up to 16 times SDR white are kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Wide(u16);
+
+impl Wide {
+    const WHITE: f32 = 4096.0;
+}
+
+impl Sample for Wide {
+    fn light(self) -> f32 {
+        f32::from(self.0) / Self::WHITE
+    }
+
+    fn of(light: f32) -> Self {
+        // A value that is not a number is black.
+        Self((light.max(0.0) * Self::WHITE + 0.5).min(f32::from(u16::MAX)) as u16)
     }
 }
 
@@ -224,6 +245,62 @@ impl<S: Sample> Shown<S> {
             coarse: (share > 1e-3)
                 .then(|| self.levels.get(fine + 1).map(|level| (level, share)))
                 .flatten(),
+        }
+    }
+}
+
+/// One of a preview's pictures. Every picture of a scene is kept alike:
+/// an SDR picture's as an SDR video shows them, and an HDR picture's in
+/// the working space with their highlights.
+#[derive(Clone)]
+enum Picture {
+    Sdr(Arc<Shown<u8>>),
+    Hdr(Arc<Shown<Wide>>),
+}
+
+impl Picture {
+    /// Whether the two are one picture in memory.
+    fn same(&self, other: &Picture) -> bool {
+        match (self, other) {
+            (Picture::Sdr(one), Picture::Sdr(other)) => Arc::ptr_eq(one, other),
+            (Picture::Hdr(one), Picture::Hdr(other)) => Arc::ptr_eq(one, other),
+            _ => false,
+        }
+    }
+
+    /// Draws one frame from this picture and, on the way to the next
+    /// key frame, from `to`: see [`draw`].
+    fn draw(
+        &self,
+        out: &mut [f32],
+        geometry: &Geometry,
+        shot: &Shot,
+        change: StepChange,
+        to: Option<&Picture>,
+    ) {
+        match (self, to) {
+            (Picture::Sdr(from), Some(Picture::Sdr(to))) => {
+                draw(
+                    out,
+                    geometry,
+                    shot,
+                    change,
+                    from.as_ref(),
+                    Some(to.as_ref()),
+                );
+            }
+            (Picture::Hdr(from), Some(Picture::Hdr(to))) => {
+                draw(
+                    out,
+                    geometry,
+                    shot,
+                    change,
+                    from.as_ref(),
+                    Some(to.as_ref()),
+                );
+            }
+            (Picture::Sdr(from), _) => draw(out, geometry, shot, change, from.as_ref(), None),
+            (Picture::Hdr(from), _) => draw(out, geometry, shot, change, from.as_ref(), None),
         }
     }
 }
@@ -808,7 +885,7 @@ fn draw<S: Sample>(
 
 /// A frame's values, from 0 to 1, as 8 bits.
 fn as_bytes(values: &[f32], (width, height): (usize, usize)) -> image::RgbImage {
-    let bytes = values.iter().map(|value| u8::of(*value)).collect();
+    let bytes = values.par_iter().map(|value| u8::of(*value)).collect();
     image::RgbImage::from_raw(width as u32, height as u32, bytes)
         .expect("as many samples as the frame has")
 }
@@ -832,7 +909,7 @@ pub struct PrepareSteps<'a> {
 /// The pictures a steps video's key frames show, ready to be shown as a
 /// video.
 pub struct StepsScene {
-    pictures: Vec<Arc<Shown<u8>>>,
+    pictures: Vec<Picture>,
     /// What each picture is of. Several may be of one picture.
     drawn: Vec<(KeyPicture, usize)>,
     /// Where the picture begins in the document, in its pixels.
@@ -892,7 +969,7 @@ pub fn prepare_steps(
     let reuse = prepare.reuse.filter(|scene| {
         scene.side == prepare.side && scene.drawn.iter().any(|(picture, _)| *picture == FINISHED)
     });
-    let mut kept: Vec<Option<Arc<Shown<u8>>>> = (0..pictures.len())
+    let mut kept: Vec<Option<Picture>> = (0..pictures.len())
         .map(|at| {
             let scene = reuse?;
             drawn
@@ -944,12 +1021,23 @@ pub fn prepare_steps(
                 .ceil()
                 .max(0.0) as usize
                 + 1;
-            kept[at] = Some(Arc::new(shown::<u8>(
-                &rendered,
-                target,
-                Light::Sdr { peak },
-                levels,
-            )?));
+            // An HDR picture's pictures keep their highlights, so a
+            // display that shows them can.
+            kept[at] = Some(if peak > 1.0 {
+                Picture::Hdr(Arc::new(shown(
+                    &rendered,
+                    target,
+                    Light::Hdr { peak },
+                    levels,
+                )?))
+            } else {
+                Picture::Sdr(Arc::new(shown(
+                    &rendered,
+                    target,
+                    Light::Sdr { peak },
+                    levels,
+                )?))
+            });
         }
     }
     let (origin, picture, peak) = frame.ok_or("the picture has nothing to show")?;
@@ -968,7 +1056,7 @@ pub fn prepare_steps(
             let Some(held) = scene.pictures.get(*held) else {
                 continue;
             };
-            let at = match pictures.iter().position(|other| Arc::ptr_eq(other, held)) {
+            let at = match pictures.iter().position(|other| other.same(held)) {
                 Some(at) => at,
                 None if spare == 0 => continue,
                 None => {
@@ -1047,6 +1135,7 @@ impl StepsScene {
         Ok(StepsFilm {
             timeline,
             pictures: self.pictures.clone(),
+            hdr_peak: self.hdr_peak,
             lettering,
             warnings,
         })
@@ -1056,7 +1145,9 @@ impl StepsScene {
 /// A steps video whose every frame can be drawn: the preview.
 pub struct StepsFilm {
     timeline: Timeline,
-    pictures: Vec<Arc<Shown<u8>>>,
+    pictures: Vec<Picture>,
+    /// The brightest value of an HDR picture's frames.
+    hdr_peak: Option<f32>,
     lettering: Lettering,
     /// What of the video's text cannot be drawn.
     pub warnings: Vec<String>,
@@ -1094,25 +1185,63 @@ impl StepsFilm {
         frame.min(self.frames().saturating_sub(1))
     }
 
-    /// Frame `index` as an SDR display shows it: sRGB red, green and blue,
-    /// 8 bits each, with its width and height.
-    pub fn frame(&self, index: usize) -> (usize, usize, Vec<u8>) {
-        let index = index.min(self.frames().saturating_sub(1));
+    /// Frame `index` without its titles, in its pictures' own values.
+    fn drawn(&self, index: usize) -> Vec<f32> {
         let size = self.size();
         let shot = self.timeline.shot(index);
         let mut values = vec![0.0_f32; size.0 * size.1 * 3];
-        draw(
+        self.pictures[shot.from].draw(
             &mut values,
             &self.timeline.geometry,
             &shot,
             self.timeline.change,
-            self.pictures[shot.from].as_ref(),
-            shot.to.map(|(to, _)| self.pictures[to].as_ref()),
+            shot.to.map(|(to, _)| &self.pictures[to]),
         );
+        values
+    }
+
+    /// Frame `index` as an SDR display shows it: sRGB red, green and blue,
+    /// 8 bits each, with its width and height. An HDR picture's highlights
+    /// are rolled off below white, as an SDR video of it has them.
+    pub fn frame(&self, index: usize) -> (usize, usize, Vec<u8>) {
+        let index = index.min(self.frames().saturating_sub(1));
+        let size = self.size();
+        let values = self.drawn(index);
+        let values = match self.hdr_peak {
+            Some(peak) => {
+                let image = image::Rgb32FImage::from_raw(size.0 as u32, size.1 as u32, values)
+                    .expect("as many samples as the frame has");
+                as_video_shows(image, peak).into_raw()
+            }
+            None => values,
+        };
         let mut image = as_bytes(&values, size);
         self.lettering
             .draw(&mut image, &self.timeline.titles(index));
         (size.0, size.1, image.into_raw())
+    }
+
+    /// The brightest value of an HDR picture's frames, where 1 is SDR
+    /// white. `None` for an SDR picture.
+    pub fn hdr_peak(&self) -> Option<f32> {
+        self.hdr_peak
+    }
+
+    /// Frame `index` of an HDR picture with its highlights, for a display
+    /// that shows them: red, green and blue in the working space on the
+    /// picture's curve, where 1 is SDR white, with the frame's width and
+    /// height. The titles are laid at SDR white. `None` for an SDR
+    /// picture, which [`Self::frame`] shows in full.
+    pub fn frame_display(&self, index: usize) -> Option<(usize, usize, Vec<f32>)> {
+        self.hdr_peak?;
+        let index = index.min(self.frames().saturating_sub(1));
+        let size = self.size();
+        let mut image =
+            image::Rgb32FImage::from_raw(size.0 as u32, size.1 as u32, self.drawn(index))
+                .expect("as many samples as the frame has");
+        self.lettering
+            .draw_display(&mut image, &self.timeline.titles(index));
+        Some((size.0, size.1, image.into_raw()))
     }
 
     /// The pixel of the document that frame `index` shows at `at`: a
@@ -1737,6 +1866,74 @@ mod tests {
     }
 
     #[test]
+    fn an_hdr_picture_s_frames_keep_their_highlights_for_a_display_that_shows_them() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut document, store) = picture_with_steps(folder.path());
+        let video = StepsVideo {
+            titles: false,
+            ..document.steps_video_now()
+        };
+        let shown = video.keys_shown(&document);
+        let pictures = shown.all_pictures();
+        let scene_of = |document: &Document| {
+            prepare_steps(
+                document,
+                &store,
+                &NoFiles,
+                &ResultsBeside(store.clone()),
+                &PrepareSteps {
+                    side: 96,
+                    render: RenderDocument::default(),
+                    pictures: &pictures,
+                    reuse: None,
+                },
+            )
+            .unwrap()
+        };
+        // An SDR picture has no frames for an HDR display: its frames in
+        // 8 bits are the picture in full.
+        let film = scene_of(&document)
+            .film(&video, &shown, FilmSize::Preview(48))
+            .unwrap();
+        assert_eq!(film.hdr_peak(), None);
+        assert!(film.frame_display(0).is_none());
+
+        document.headroom = Some(2.0);
+        let scene = scene_of(&document);
+        let peak = scene.hdr_peak.expect("a picture with headroom is HDR");
+        assert!(peak > 1.0);
+        let film = scene.film(&video, &shown, FilmSize::Preview(48)).unwrap();
+        assert_eq!(film.hdr_peak(), Some(peak));
+        let last = film.frames() - 1;
+        let (width, height, values) = film.frame_display(last).unwrap();
+        assert_eq!((width, height, values.len()), (48, 32, 48 * 32 * 3));
+        // The finished picture's brightest pixels are above SDR white and
+        // not above the peak.
+        let brightest = values.iter().copied().fold(0.0_f32, f32::max);
+        assert!(brightest > 1.0, "brightest {brightest}");
+        assert!(brightest <= peak + 1e-3, "brightest {brightest} of {peak}");
+        // The same frame in 8 bits is the frame an SDR video has: the
+        // highlights rolled off below white, so where the frame is above
+        // white its bytes are not all at white.
+        let bytes = film.frame(last).2;
+        assert_eq!(bytes.len(), values.len());
+        let above: Vec<usize> = (0..values.len()).filter(|at| values[*at] > 1.0).collect();
+        assert!(above.iter().any(|at| bytes[*at] < 255));
+    }
+
+    #[test]
+    fn sixteen_bits_keep_an_hdr_picture_s_values() {
+        for value in [0.0_f32, 0.25, 1.0, 3.999, 15.5] {
+            assert!((Wide::of(value).light() - value).abs() < 1.0 / 4096.0);
+        }
+        // More than the 16 bits hold is their most, and a value that is
+        // not a number is black.
+        assert!(Wide::of(100.0).light() > 15.99);
+        assert_eq!(Wide::of(f32::NAN).light(), 0.0);
+        assert_eq!(Wide::of(-1.0).light(), 0.0);
+    }
+
+    #[test]
     fn a_scene_draws_each_key_frame_s_picture_and_the_change_between_them() {
         let folder = tempfile::tempdir().unwrap();
         let (document, store) = picture_with_steps(folder.path());
@@ -1847,14 +2044,8 @@ mod tests {
                 .unwrap();
             scene.pictures[*at].clone()
         };
-        assert!(Arc::ptr_eq(
-            &held(&scene, &FINISHED),
-            &held(&next, &FINISHED)
-        ));
-        assert!(Arc::ptr_eq(
-            &held(&scene, &shown.pictures[0]),
-            &held(&next, &shown.pictures[0])
-        ));
+        assert!(held(&scene, &FINISHED).same(&held(&next, &FINISHED)));
+        assert!(held(&scene, &shown.pictures[0]).same(&held(&next, &shown.pictures[0])));
         let color = next
             .film(&whole, &whole_shown, FilmSize::Preview(48))
             .unwrap()

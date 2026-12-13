@@ -2831,6 +2831,9 @@ set. Undo brings the stops back.
   the timeline is the time the camera stays at a stop.
 
 The preview is drawn smaller than the video and shows the same frame.
+It plays at the video's frames a second. If your computer cannot draw
+the frames that fast, the preview shows every second or third frame at
+an even pace. The exported video always has every frame.
 
 ### Choose the video's settings
 
@@ -2917,9 +2920,15 @@ and **HEVC**.
   as PSF Studio shows them on an SDR screen.
 - **Export frames…** always saves SDR frames.
 
-The preview in the video mode is SDR for every format. The camera's
-path, the stops and the titles are the same in all of them; titles and
-the watermark are written at white, not brighter.
+The preview shows an HDR picture's highlights brighter than white when
+the canvas shows them: on an HDR display, with **HDR** on. The line under
+the preview then ends in **HDR**. On an SDR display, or while the top bar
+shows **Shown in SDR**, the preview compresses the highlights to fit
+below white, as an SDR video has them. On Linux the preview is always
+SDR. The preview does not depend on the format you choose.
+
+The camera's path, the stops and the titles are the same in every
+format; titles and the watermark are written at white, not brighter.
 
 Through ffmpeg, an HDR video needs an ffmpeg whose libx265 encoder
 writes 10 bits. The ffmpeg that Homebrew installs does. If yours does
@@ -2933,8 +2942,8 @@ ffmpeg writes the video: on Linux, or when you chose **ffmpeg** under
   video.
 - A picture cropped at an angle is filmed from the largest upright
   rectangle inside the crop.
-- The preview is SDR, and so are exported frames. Only an HDR video
-  file keeps the highlights above white.
+- Exported frames are SDR. Only an HDR video file keeps the highlights
+  above white.
 - The video has no sound.
 - The times are set with the sliders. The timeline's blocks cannot be
   dragged.

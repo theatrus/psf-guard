@@ -28,7 +28,7 @@
 //! the mode.
 
 use super::tools::PictureId;
-use super::{Studio, TickWake};
+use super::{CanvasHandle, Studio, TickWake};
 use crate::studio_model::{
     KeyPicture, KeyView, KeysShown, ParallaxVideo, ShownUpTo, StepChange, StepDetail, StepKey,
     StepsVideo, VideoFrame, VideoStop,
@@ -47,6 +47,7 @@ use psf_studio_scene::steps_video::{
     prepare_steps, write_steps_video, PrepareSteps, StepsFilm, StepsProgress, StepsScene,
     StepsWritten, WriteSteps,
 };
+use rayon::prelude::*;
 use serde_json::{json, Value};
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -280,6 +281,24 @@ impl AnyFilm {
         }
     }
 
+    /// The brightest value of an HDR picture's frames, where 1 is SDR
+    /// white.
+    fn hdr_peak(&self) -> Option<f32> {
+        match self {
+            AnyFilm::Fly(film) => film.hdr_peak(),
+            AnyFilm::Steps(film) => film.hdr_peak(),
+        }
+    }
+
+    /// Frame `index` of an HDR picture with its highlights, in the
+    /// working space. `None` for an SDR picture.
+    fn frame_display(&self, index: usize) -> Option<(usize, usize, Vec<f32>)> {
+        match self {
+            AnyFilm::Fly(film) => film.frame_display(index),
+            AnyFilm::Steps(film) => film.frame_display(index),
+        }
+    }
+
     /// The pixel of the document frame `index` shows at `at`.
     fn aim_at(&self, scene: &AnyScene, index: usize, at: [f64; 2]) -> Option<[f32; 2]> {
         match (self, scene) {
@@ -488,14 +507,169 @@ struct Ask {
     /// A place in the frame, as shares of its width and height: the
     /// answer says which pixel of the document the frame shows there.
     aim: Option<[f64; 2]>,
+    shows: Shows,
+}
+
+/// What shows the preview's frames.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Shows {
+    /// The window's own drawing, in SDR: for a window whose canvas has no
+    /// surface of its own.
+    Window,
+    /// The canvas, which draws each frame on the GPU at the display's
+    /// pace. With `wide`, an HDR picture's frames keep their highlights,
+    /// as the canvas shows the picture's.
+    Canvas { wide: bool },
+}
+
+/// A frame of the preview for the canvas to show in place of the
+/// document.
+pub(crate) struct SlidePicture {
+    /// Its width and height, in pixels.
+    size: (u32, u32),
+    values: SlideValues,
+    /// A number no other frame has.
+    version: u64,
+    /// The primaries the values are in.
+    space: psf_studio_render::WorkingSpace,
+    /// The brightest value: 1, SDR white, unless the frame is HDR.
+    peak: f32,
+}
+
+/// A frame's values, row by row: red, green, blue and alpha.
+enum SlideValues {
+    /// 8 bits each, as an SDR display shows them.
+    Bytes(Vec<u8>),
+    /// The bits of half floats, where 1 is SDR white.
+    Half(Vec<u16>),
+}
+
+impl SlidePicture {
+    /// The frame as the renderer takes it. The canvas around it is the
+    /// color of the preview's background.
+    pub(super) fn as_slide(&self) -> psf_studio_render::Slide<'_> {
+        let [_, red, green, blue] = super::video_view::SCREEN.to_be_bytes();
+        psf_studio_render::Slide {
+            size: self.size,
+            pixels: match &self.values {
+                SlideValues::Bytes(bytes) => psf_studio_render::SlidePixels::Rgba8(bytes),
+                SlideValues::Half(values) => psf_studio_render::SlidePixels::Half(values),
+            },
+            version: self.version,
+            space: self.space,
+            peak: self.peak,
+            around: [red, green, blue].map(|value| f32::from(value) / 255.0),
+        }
+    }
+
+    /// Whether the frame holds values above SDR white.
+    fn is_hdr(&self) -> bool {
+        matches!(self.values, SlideValues::Half(_))
+    }
+}
+
+/// A frame as the canvas shows it: an HDR picture's with its highlights
+/// when `wide`, and any other as an SDR display shows it.
+fn slide_of(film: &AnyFilm, index: usize, wide: bool) -> SlidePicture {
+    static VERSIONS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let version = VERSIONS.fetch_add(1, Ordering::Relaxed);
+    if wide
+        && let Some(peak) = film.hdr_peak()
+        && let Some((width, height, values)) = film.frame_display(index)
+    {
+        let mut half = vec![0_u16; width * height * 4];
+        half.par_chunks_mut(4)
+            .zip(values.par_chunks(3))
+            .for_each(|(out, rgb)| {
+                for (out, value) in out.iter_mut().zip(rgb) {
+                    *out = half::f16::from_f32(*value).to_bits();
+                }
+                out[3] = half::f16::ONE.to_bits();
+            });
+        return SlidePicture {
+            size: (width as u32, height as u32),
+            values: SlideValues::Half(half),
+            version,
+            // An HDR picture is filmed in the working space.
+            space: crate::canvas::WORKING_SPACE,
+            peak,
+        };
+    }
+    let (width, height, rgb) = film.frame(index);
+    let mut bytes = vec![255_u8; width * height * 4];
+    bytes
+        .par_chunks_mut(4)
+        .zip(rgb.par_chunks(3))
+        .for_each(|(out, rgb)| out[..3].copy_from_slice(rgb));
+    SlidePicture {
+        size: (width as u32, height as u32),
+        values: SlideValues::Bytes(bytes),
+        version,
+        // A frame for an SDR display is in sRGB.
+        space: psf_studio_render::WorkingSpace::Srgb,
+        peak: 1.0,
+    }
 }
 
 /// A frame the preview thread drew.
 struct Drawn {
-    image: Arc<RenderImage>,
+    /// The frame for the window to draw. `None` when the canvas shows it.
+    image: Option<Arc<RenderImage>>,
+    /// The frame's width and height, in pixels.
+    size: (usize, usize),
+    /// Whether the frame is shown with an HDR picture's highlights.
+    hdr: bool,
     seconds: f64,
     frame: usize,
     facts: FilmFacts,
+}
+
+/// A frame drawn and not yet shown.
+struct Frame {
+    image: Option<Arc<RenderImage>>,
+    slide: Option<Arc<SlidePicture>>,
+    size: (usize, usize),
+}
+
+impl Frame {
+    /// Draws frame `index` of `film` for what shows it.
+    fn draw(film: &AnyFilm, index: usize, shows: Shows) -> Option<Self> {
+        match shows {
+            Shows::Window => {
+                let (width, height, rgb) = film.frame(index);
+                Some(Self {
+                    image: Some(render_image((width, height, rgb))?),
+                    slide: None,
+                    size: (width, height),
+                })
+            }
+            Shows::Canvas { wide } => {
+                let slide = slide_of(film, index, wide);
+                Some(Self {
+                    size: (slide.size.0 as usize, slide.size.1 as usize),
+                    image: None,
+                    slide: Some(Arc::new(slide)),
+                })
+            }
+        }
+    }
+
+    /// Shows the frame, on the canvas when the canvas shows it, and gives
+    /// what the window is told of it.
+    fn show(self, canvas: &CanvasHandle, index: usize, facts: &FilmFacts) -> Drawn {
+        let hdr = self.slide.as_ref().is_some_and(|slide| slide.is_hdr());
+        if let Some(slide) = self.slide {
+            canvas.show_slide(slide);
+        }
+        Drawn {
+            image: self.image,
+            size: self.size,
+            hdr,
+            seconds: index as f64 / f64::from(facts.fps.max(1)),
+            frame: index,
+            facts: facts.clone(),
+        }
+    }
 }
 
 /// What is known of the video once it is filmed: a camera fitted to a
@@ -532,6 +706,8 @@ struct PreviewShared {
     reply: Mutex<Option<Reply>>,
     closed: AtomicBool,
     tick: TickWake,
+    /// The canvas, which shows the frames drawn for it.
+    canvas: CanvasHandle,
 }
 
 /// The thread that draws the preview's frames. It ends when this is
@@ -542,7 +718,7 @@ struct Preview {
 }
 
 impl Preview {
-    fn new(tick: TickWake) -> Self {
+    fn new(tick: TickWake, canvas: CanvasHandle) -> Self {
         Self {
             shared: Arc::new(PreviewShared {
                 ask: Mutex::new(None),
@@ -550,6 +726,7 @@ impl Preview {
                 reply: Mutex::new(None),
                 closed: AtomicBool::new(false),
                 tick,
+                canvas,
             }),
             started: false,
         }
@@ -618,15 +795,59 @@ fn draw_previews(shared: &PreviewShared) {
         film: AnyFilm,
         facts: FilmFacts,
     }
+    /// A video that is playing. Each frame is drawn before its time and
+    /// shown at it, so the frames are shown at an even pace however long
+    /// each took to draw.
     struct Playing {
         serial: u64,
-        from: f64,
+        shows: Shows,
+        /// The frame shown at `started`.
+        first: usize,
         started: Instant,
-        last: Option<usize>,
+        /// The frame to draw next.
+        next: usize,
+        /// A frame drawn and waiting for its time, with whether it is the
+        /// video's last.
+        ready: Option<(usize, Frame, bool)>,
+        /// How long a frame takes to draw, in seconds: a mean that follows
+        /// the last few frames. 0 before the first.
+        cost: f64,
+        /// How many frames on each frame shown is from the one before.
+        every: usize,
+    }
+    impl Playing {
+        /// When frame `index` is due.
+        fn due(&self, index: usize, fps: u32) -> Instant {
+            let frames = index.saturating_sub(self.first) as f64;
+            self.started + Duration::from_secs_f64(frames / f64::from(fps.max(1)))
+        }
+
+        /// How many frames on the next frame shown is. It is the next one
+        /// while a frame is drawn in less time than the video gives it.
+        /// When drawing takes longer, every second or third frame is
+        /// shown, so the frames shown are still evenly spaced. The step
+        /// goes back down only once drawing is clearly quick enough, so
+        /// the pace does not keep changing.
+        fn step(&mut self, fps: u32) -> usize {
+            let frames = self.cost * f64::from(fps.max(1));
+            let needed = (frames * 1.1).ceil().max(1.0) as usize;
+            let roomy = (frames * 1.4).ceil().max(1.0) as usize;
+            self.every = self.every.clamp(needed, roomy.max(needed));
+            self.every
+        }
     }
     let mut filmed: Option<Filmed> = None;
     let mut playing: Option<Playing> = None;
     loop {
+        // While a frame waits for its time, the wait for a request ends
+        // at that time.
+        let due = match (&playing, &filmed) {
+            (Some(play), Some(filmed)) => play
+                .ready
+                .as_ref()
+                .map(|(index, _, _)| play.due(*index, filmed.facts.fps)),
+            _ => None,
+        };
         let ask = {
             let mut slot = shared.ask.lock().expect("video request");
             loop {
@@ -636,19 +857,23 @@ fn draw_previews(shared: &PreviewShared) {
                 if let Some(ask) = slot.take() {
                     break Some(ask);
                 }
-                if playing.is_some() {
-                    // Time enough to look for a request between frames.
-                    let (guard, _) = shared
-                        .wake
-                        .wait_timeout(slot, Duration::from_millis(4))
-                        .expect("video request");
-                    slot = guard;
-                    if slot.is_none() {
-                        break None;
-                    }
-                } else {
+                if playing.is_none() {
                     slot = shared.wake.wait(slot).expect("video request");
+                    continue;
                 }
+                // A video that is playing draws its next frame, or waits
+                // for the time of the one it drew.
+                let wait = due.map_or(Duration::ZERO, |due| {
+                    due.saturating_duration_since(Instant::now())
+                });
+                if wait.is_zero() {
+                    break None;
+                }
+                slot = shared
+                    .wake
+                    .wait_timeout(slot, wait)
+                    .expect("video request")
+                    .0;
             }
         };
         let reply = |reply: Reply| {
@@ -714,11 +939,16 @@ fn draw_previews(shared: &PreviewShared) {
                     } else {
                         from
                     };
+                    let first = filmed.film.frame_at(from);
                     playing = Some(Playing {
                         serial: ask.serial,
-                        from,
+                        shows: ask.shows,
+                        first,
                         started: Instant::now(),
-                        last: None,
+                        next: first,
+                        ready: None,
+                        cost: 0.0,
+                        every: 1,
                     });
                     continue;
                 }
@@ -727,13 +957,8 @@ fn draw_previews(shared: &PreviewShared) {
             let aimed = ask
                 .aim
                 .and_then(|at| filmed.film.aim_at(&filmed.scene, frame, at));
-            let drawn = render_image(filmed.film.frame(frame))
-                .map(|image| Drawn {
-                    image,
-                    seconds: frame as f64 / f64::from(filmed.facts.fps.max(1)),
-                    frame,
-                    facts: filmed.facts.clone(),
-                })
+            let drawn = Frame::draw(&filmed.film, frame, ask.shows)
+                .map(|drawn| drawn.show(&shared.canvas, frame, &filmed.facts))
                 .ok_or_else(|| "the frame could not be shown".to_string());
             reply(Reply {
                 serial: ask.serial,
@@ -743,58 +968,80 @@ fn draw_previews(shared: &PreviewShared) {
             });
             continue;
         }
-        // No request: the next frame of a video that is playing.
+        // No request: a video that is playing.
         let (Some(filmed), Some(play)) = (&filmed, &mut playing) else {
             playing = None;
             continue;
         };
-        let length = filmed.facts.seconds;
-        let mut seconds = play.from + play.started.elapsed().as_secs_f64();
-        let mut ended = false;
-        if seconds >= length {
-            if filmed.video.looped() && length > 0.0 {
-                seconds %= length;
-                play.from = seconds;
-                play.started = Instant::now();
-                play.last = None;
-            } else {
-                seconds = length;
-                ended = true;
+        let fps = filmed.facts.fps;
+        let frames = filmed.facts.frames.max(1);
+        // The frame that waited is shown: its time has come.
+        if let Some((index, frame, last)) = play.ready.take() {
+            if super::timing() {
+                eprintln!(
+                    "[timing] video frame {index}: shown {:.1} ms after its time",
+                    play.due(index, fps).elapsed().as_secs_f64() * 1e3
+                );
             }
-        }
-        let frame = filmed.film.frame_at(seconds);
-        if play.last == Some(frame) && !ended {
+            let drawn = Ok(frame.show(&shared.canvas, index, &filmed.facts));
+            let serial = play.serial;
+            if last {
+                playing = None;
+            }
+            reply(Reply {
+                serial,
+                drawn,
+                aimed: None,
+                ended: last,
+            });
             continue;
         }
-        let skipped = play.last.map_or(0, |last| frame.saturating_sub(last + 1));
-        play.last = Some(frame);
-        let serial = play.serial;
+        // The next frame is drawn ahead of its time. A frame whose time
+        // passed more than a frame ago, because drawing fell behind, is
+        // left out for the one that is due now.
+        let behind = play.due(play.next, fps).elapsed().as_secs_f64() * f64::from(fps.max(1));
+        let skipped = behind.floor().max(0.0) as usize;
+        let mut index = play.next + skipped;
+        let mut last = false;
+        if index >= frames {
+            if filmed.video.looped() {
+                // A looped video goes on from its first frame, at the pace
+                // it has.
+                play.started = play.due(frames, fps);
+                play.first = 0;
+                index = (index - frames) % frames;
+            } else {
+                index = frames - 1;
+                last = true;
+            }
+        }
         let began = Instant::now();
-        let pixels = filmed.film.frame(frame);
+        let Some(frame) = Frame::draw(&filmed.film, index, play.shows) else {
+            let serial = play.serial;
+            playing = None;
+            reply(Reply {
+                serial,
+                drawn: Err("the frame could not be shown".to_string()),
+                aimed: None,
+                ended: true,
+            });
+            continue;
+        };
+        let took = began.elapsed().as_secs_f64();
+        play.cost = if play.cost == 0.0 {
+            took
+        } else {
+            play.cost * 0.8 + took * 0.2
+        };
         if super::timing() {
-            let (width, height, _) = &pixels;
+            let (width, height) = frame.size;
             eprintln!(
-                "[timing] video frame {frame}: drawn in {:.1} ms at {width}×{height}, {skipped} skipped",
-                began.elapsed().as_secs_f64() * 1e3
+                "[timing] video frame {index}: drawn in {:.1} ms at {width}×{height}, {skipped} skipped",
+                took * 1e3
             );
         }
-        let drawn = render_image(pixels)
-            .map(|image| Drawn {
-                image,
-                seconds: frame as f64 / f64::from(filmed.facts.fps.max(1)),
-                frame,
-                facts: filmed.facts.clone(),
-            })
-            .ok_or_else(|| "the frame could not be shown".to_string());
-        if ended {
-            playing = None;
-        }
-        reply(Reply {
-            serial,
-            drawn,
-            aimed: None,
-            ended,
-        });
+        play.next = index + play.step(fps);
+        play.ready = Some((index, frame, last));
     }
 }
 
@@ -830,7 +1077,12 @@ pub(super) enum Field {
 
 /// The frame the preview shows.
 pub(super) struct Shown {
-    pub(super) image: Arc<RenderImage>,
+    /// The frame for the window to draw. `None` when the canvas shows it.
+    pub(super) image: Option<Arc<RenderImage>>,
+    /// The frame's width and height, in pixels.
+    pub(super) size: (usize, usize),
+    /// Whether the frame is shown with an HDR picture's highlights.
+    pub(super) hdr: bool,
     pub(super) seconds: f64,
     pub(super) frame: usize,
 }
@@ -871,7 +1123,9 @@ pub(super) struct VideoMode {
     played: Option<AnyVideo>,
     asked: u64,
     answered: u64,
-    last_ask: Option<(u64, AnyVideo, At, usize)>,
+    last_ask: Option<(u64, AnyVideo, At, usize, Shows)>,
+    /// Whether the canvas was last told to show the preview's frames.
+    on_canvas: bool,
     /// Whether a click in the preview sets where the selected stop looks.
     pub(super) aiming: bool,
     /// Whether Plan a tour waits for a yes before it replaces the stops.
@@ -990,7 +1244,7 @@ fn distances_needed(missing: &[&str]) -> String {
 const NO_ENCODER: &str = "This computer has no video encoder PSF Studio can use. Install ffmpeg to export a video file, or export the frames as PNG files.";
 
 impl VideoMode {
-    pub(super) fn new(tick: TickWake) -> Self {
+    pub(super) fn new(tick: TickWake, canvas: CanvasHandle) -> Self {
         Self {
             open: false,
             picture: None,
@@ -1003,7 +1257,7 @@ impl VideoMode {
             refused: None,
             seen: 0,
             key: None,
-            preview: Preview::new(tick),
+            preview: Preview::new(tick, canvas),
             shown: None,
             facts: None,
             film_refused: None,
@@ -1014,6 +1268,7 @@ impl VideoMode {
             asked: 0,
             answered: 0,
             last_ask: None,
+            on_canvas: false,
             aiming: false,
             tour_asked: false,
             steps_plan_asked: false,
@@ -1270,7 +1525,7 @@ impl Studio {
         self.slider_entry = None;
         // What is shown and known is of the other kind's video.
         if let Some(old) = self.video.shown.take() {
-            self.video.stale.push(old.image);
+            self.video.stale.extend(old.image);
         }
         self.video.last_ask = None;
         self.video.facts = None;
@@ -1591,6 +1846,7 @@ impl Studio {
             side: self.video_preview_side(),
             at: At::Play(from),
             aim: None,
+            shows: self.video_shows(),
         };
         self.video.preview.ask(ask);
     }
@@ -1604,6 +1860,48 @@ impl Studio {
         self.video.played = None;
         let seconds = self.video.shown.as_ref().map_or(0.0, |shown| shown.seconds);
         self.video.head = Head::Seconds(seconds);
+    }
+
+    /// What shows the preview's frames. The canvas does when it has a
+    /// surface of its own, and it shows an HDR picture's frames with their
+    /// highlights when it shows the picture's so. With
+    /// `PSF_STUDIO_HDR_PREVIEW` set it is given them on any display, to
+    /// try that path where the display is not HDR.
+    fn video_shows(&self) -> Shows {
+        if !self.canvas_has_surface() {
+            return Shows::Window;
+        }
+        static ALWAYS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let always = *ALWAYS.get_or_init(|| std::env::var_os("PSF_STUDIO_HDR_PREVIEW").is_some());
+        Shows::Canvas {
+            wide: self.video.hdr_picture() && (always || self.canvas_shows_hdr()),
+        }
+    }
+
+    /// Whether the canvas is laid out in the video mode's preview and
+    /// shows its frames.
+    pub(super) fn video_on_canvas(&self) -> bool {
+        self.video.open
+            && self
+                .video
+                .shown
+                .as_ref()
+                .is_some_and(|shown| shown.image.is_none())
+    }
+
+    /// Tells the canvas whether it shows the preview's frames or the
+    /// picture.
+    fn follow_video_canvas(&mut self) {
+        let on = self.video_on_canvas();
+        if on == self.video.on_canvas {
+            return;
+        }
+        self.video.on_canvas = on;
+        // The canvas keeps the frame it was handed last. The mode shows
+        // it at once when it opens again on the same video, and the
+        // preview's thread may have handed over a frame that the window
+        // has not been told of yet.
+        self.canvas.edit(|canvas| canvas.slide_shown = on);
     }
 
     /// The long side of the preview's frames: as many pixels as the
@@ -1635,7 +1933,8 @@ impl Studio {
             },
         };
         let side = self.video_preview_side();
-        let wanted = (scene_serial, video.clone(), at, side);
+        let shows = self.video_shows();
+        let wanted = (scene_serial, video.clone(), at, side, shows);
         if self.video.last_ask.as_ref() == Some(&wanted) {
             return;
         }
@@ -1649,6 +1948,7 @@ impl Studio {
             side,
             at,
             aim: None,
+            shows,
         };
         self.video.preview.ask(ask);
     }
@@ -1673,6 +1973,7 @@ impl Studio {
             side: self.video_preview_side(),
             at: At::Seconds(seconds),
             aim: Some(at),
+            shows: self.video_shows(),
         };
         self.video.preview.ask(ask);
     }
@@ -1781,9 +2082,16 @@ impl Studio {
         self.follow_video();
     }
 
+    /// Follows the video mode, then tells the canvas whether it shows
+    /// the preview's frames.
+    pub(super) fn follow_video(&mut self) {
+        self.follow_video_mode();
+        self.follow_video_canvas();
+    }
+
     /// Takes in what the video's threads have done, and keeps the scene
     /// and the frame shown current while the mode is open.
-    pub(super) fn follow_video(&mut self) {
+    fn follow_video_mode(&mut self) {
         // The mode is of one picture: another picture closes it.
         let picture = self.picture_id();
         if self.video.picture.as_ref() != Some(&picture) {
@@ -1792,7 +2100,7 @@ impl Studio {
                 self.video.selected = None;
                 self.video.selected_key = None;
                 if let Some(old) = self.video.shown.take() {
-                    self.video.stale.push(old.image);
+                    self.video.stale.extend(old.image);
                 }
                 // The other picture's scenes are of no use here.
                 self.video.kept.clear();
@@ -1900,10 +2208,12 @@ impl Studio {
             Ok(drawn) => {
                 if let Some(old) = self.video.shown.replace(Shown {
                     image: drawn.image,
+                    size: drawn.size,
+                    hdr: drawn.hdr,
                     seconds: drawn.seconds,
                     frame: drawn.frame,
                 }) {
-                    self.video.stale.push(old.image);
+                    self.video.stale.extend(old.image);
                 }
                 self.video.facts = Some(drawn.facts);
                 self.video.film_refused = None;
@@ -2472,6 +2782,14 @@ impl Studio {
             "selected": self.video_stop_selected().map(|(_, stop)| stop.id),
             "shown_seconds": self.video.shown.as_ref().map(|shown| shown.seconds),
             "playing": self.video.playing,
+            // What shows the preview's frame: the canvas or the window,
+            // and whether with an HDR picture's highlights.
+            "preview": self.video.shown.as_ref().map(|shown| json!({
+                "frame": shown.frame,
+                "size": [shown.size.0, shown.size.1],
+                "shown_by": if shown.image.is_none() { "canvas" } else { "window" },
+                "hdr": shown.hdr,
+            })),
             "notes": self.video_facts().map(|facts| facts.notes.clone()),
             "camera_refused": self.video.film_refused,
             "ffmpeg": self.video.has_ffmpeg(),
