@@ -318,6 +318,9 @@ enum Drag {
     ColorField(uuid::Uuid),
     /// The video's timeline: the frame under the pointer shows.
     VideoTime,
+    /// A stop or key frame on the video's timeline: an edge sets one of
+    /// its times, and the block itself changes its place.
+    VideoBlock(video_view::BlockDrag),
 }
 
 /// What the canvas draws: the view, the band settings and the strokes.
@@ -3351,6 +3354,10 @@ impl Studio {
                 self.video_time_dragged(event.position);
                 cx.notify();
             }
+            Some(Drag::VideoBlock(drag)) => {
+                self.video_block_dragged(drag, event.position);
+                cx.notify();
+            }
             Some(Drag::Panel) => {
                 let window_width = f32::from(window.viewport_size().width);
                 self.panel_width = canvas_settings::panel_width_for(
@@ -3471,6 +3478,11 @@ impl Studio {
         // A new width of the right pane is kept for the next start.
         if matches!(self.drag, Some(Drag::Panel | Drag::Tree)) {
             self.keep_panel_width();
+        }
+        // The timeline is drawn to the video's new length once a drag of
+        // one of its blocks ends.
+        if matches!(self.drag, Some(Drag::VideoBlock(_))) {
+            cx.notify();
         }
         self.drag = None;
         self.slider_grab = None;

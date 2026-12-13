@@ -9,7 +9,8 @@
 use super::panes::{BACKGROUND, CONTROL, PANE, QUIET, SELECTED, TEXT};
 use super::top_bar::tip;
 use super::video::{
-    clock, Field, VideoEncoder, VideoKind, WritingNow, KEY_BEFORE_SLIDER, KEY_SLIDERS, STOP_SLIDERS,
+    clock, Field, Head, VideoEncoder, VideoKind, WritingNow, KEY_BEFORE_SLIDER, KEY_SLIDERS,
+    STOP_SLIDERS,
 };
 use super::{Drag, SliderId, Studio};
 use crate::studio_model::{
@@ -45,6 +46,68 @@ fn stop_times(video: &ParallaxVideo) -> Vec<(f64, f64)> {
             (arrive, clock)
         })
         .collect()
+}
+
+/// The part of a timeline block a drag began on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum BlockPart {
+    /// The left edge: the time the video takes to reach the stop or key
+    /// frame.
+    Start,
+    /// The block itself, or its name: its place among the others.
+    Body,
+    /// The right edge: the time the video stays.
+    End,
+}
+
+/// A drag of a stop or key frame on the timeline.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct BlockDrag {
+    id: Uuid,
+    part: BlockPart,
+    /// Where the pointer was pressed, across the window.
+    pressed: f32,
+    /// The video's length when the drag began. The timeline keeps this
+    /// scale until the drag ends, so an edge stays under the pointer.
+    length: f64,
+    /// The seconds one pixel of the track is at that scale.
+    seconds_per_pixel: f64,
+    /// The time the dragged edge sets, as it was when the drag began.
+    from: f32,
+    /// Whether the pointer has moved far enough to be a drag: a press
+    /// that stays in place only selects.
+    moved: bool,
+}
+
+/// The pixels the pointer moves before a press on a block is a drag.
+const DRAG_STARTS: f32 = 3.0;
+/// The width of the part of a block's edge that a drag changes a time by.
+const EDGE: f32 = 6.0;
+
+/// The seconds an edge sets after a drag of `pixels` from `from` seconds:
+/// a tenth of a second at the finest, and never less than none. The
+/// document keeps the time inside the stop's or key frame's own limits.
+fn dragged_seconds(from: f32, pixels: f32, seconds_per_pixel: f64) -> f32 {
+    let seconds = f64::from(from) + f64::from(pixels) * seconds_per_pixel;
+    ((seconds * 10.0).round() / 10.0).max(0.0) as f32
+}
+
+/// The place the block at `at` takes when the pointer is at `seconds` on
+/// the timeline: one place earlier once the pointer is before the middle
+/// of the block before it, one place later once the pointer is after the
+/// middle of the block after it, else its own. `times` has when the video
+/// reaches each block and leaves it.
+fn place_under_pointer(times: &[(f64, f64)], at: usize, seconds: f64) -> usize {
+    let middle = |place: usize| {
+        times
+            .get(place)
+            .map(|(arrive, leave)| (arrive + leave) / 2.0)
+    };
+    match (at.checked_sub(1).and_then(middle), middle(at + 1)) {
+        (Some(before), _) if seconds < before => at - 1,
+        (_, Some(after)) if seconds > after => at + 1,
+        _ => at,
+    }
 }
 
 /// The part of `area`, a width and height, that a frame of `frame` pixels
@@ -141,6 +204,135 @@ impl Studio {
         let share = f32::from(position.x - bounds.origin.x) / f32::from(bounds.size.width).max(1.0);
         let seconds = f64::from(share.clamp(0.0, 1.0)) * self.video_length();
         self.show_video_at(seconds);
+    }
+
+    /// The length the timeline is drawn to, in seconds: the video's,
+    /// or the one it had when the drag of a block began.
+    fn timeline_length(&self) -> f64 {
+        match self.drag {
+            Some(Drag::VideoBlock(drag)) => drag.length,
+            _ => self.video_length(),
+        }
+    }
+
+    /// The seconds the video takes to reach the stop or key frame `id`,
+    /// and the seconds it stays.
+    fn video_block_seconds(&self, id: Uuid) -> Option<(f32, f32)> {
+        match self.video.kind {
+            VideoKind::FlyThrough => {
+                let video = self.video_now();
+                let stop = video.stops.iter().find(|stop| stop.id == id)?;
+                Some((stop.travel, stop.hold))
+            }
+            VideoKind::Steps => {
+                let video = self.steps_video_now();
+                let key = video.key(id)?;
+                Some((key.travel, key.hold))
+            }
+        }
+    }
+
+    /// A press on the timeline block of the stop or key frame `id`
+    /// selects it, and begins a drag of that `part` of the block.
+    pub(super) fn press_video_block(&mut self, id: Uuid, part: BlockPart, position: Point<Pixels>) {
+        let length = self.video_length();
+        self.select_video_mark(id);
+        let Some((travel, hold)) = self.video_block_seconds(id) else {
+            return;
+        };
+        let width = f32::from(self.video.track.get().size.width).max(1.0);
+        self.drag = Some(Drag::VideoBlock(BlockDrag {
+            id,
+            part,
+            pressed: f32::from(position.x),
+            length,
+            seconds_per_pixel: length / f64::from(width),
+            from: match part {
+                BlockPart::Start => travel,
+                BlockPart::Body => 0.0,
+                BlockPart::End => hold,
+            },
+            moved: false,
+        }));
+    }
+
+    /// The pointer moved during a drag of a timeline block. An edge sets
+    /// the time the video takes to reach the stop or key frame, or the
+    /// time it stays. The block itself changes places with the block the
+    /// pointer passes the middle of.
+    pub(super) fn video_block_dragged(&mut self, mut drag: BlockDrag, position: Point<Pixels>) {
+        let pixels = f32::from(position.x) - drag.pressed;
+        if !drag.moved {
+            if pixels.abs() < DRAG_STARTS {
+                return;
+            }
+            drag.moved = true;
+            self.drag = Some(Drag::VideoBlock(drag));
+        }
+        match drag.part {
+            BlockPart::Start | BlockPart::End => {
+                let seconds = dragged_seconds(drag.from, pixels, drag.seconds_per_pixel);
+                // One drag of one edge is one edit to undo.
+                self.edit_continues(("video block edge", drag.id, drag.part));
+                self.pause_video();
+                let to_reach = drag.part == BlockPart::Start;
+                match self.video.kind {
+                    VideoKind::FlyThrough => {
+                        self.document.video_or_start();
+                        self.document.change_video_stop(drag.id, |stop| {
+                            if to_reach {
+                                stop.travel = seconds;
+                            } else {
+                                stop.hold = seconds;
+                            }
+                        });
+                    }
+                    VideoKind::Steps => {
+                        self.document.change_step_key(drag.id, |key| {
+                            if to_reach {
+                                key.travel = seconds;
+                            } else {
+                                key.hold = seconds;
+                            }
+                        });
+                    }
+                }
+            }
+            BlockPart::Body => {
+                let track = self.video.track.get();
+                let seconds =
+                    f64::from(f32::from(position.x - track.origin.x)) * drag.seconds_per_pixel;
+                // A fast drag can pass several blocks between two moves.
+                for _ in 0..self.video_marks().marks.len() {
+                    let Marks { marks, times, .. } = self.video_marks();
+                    let Some(at) = marks.iter().position(|(id, _)| *id == drag.id) else {
+                        break;
+                    };
+                    // A video that loops has one more time than blocks.
+                    let times = &times[..times.len().min(marks.len())];
+                    let to = place_under_pointer(times, at, seconds);
+                    if to == at {
+                        break;
+                    }
+                    // One drag of one block is one edit to undo.
+                    self.edit_continues(("video block place", drag.id));
+                    self.pause_video();
+                    let moved = match self.video.kind {
+                        VideoKind::FlyThrough => {
+                            self.document.video_or_start();
+                            self.document.move_video_stop(drag.id, to < at)
+                        }
+                        VideoKind::Steps => self.document.move_step_key(drag.id, to < at),
+                    };
+                    if !moved {
+                        break;
+                    }
+                }
+            }
+        }
+        // The preview shows the stop or key frame that changed.
+        self.video.head = Head::Stop(drag.id);
+        self.ask_video_frame();
     }
 
     /// A key pressed while the video mode is open and no field is being
@@ -477,28 +669,52 @@ impl Studio {
             .relative()
             .bg(rgb(SCREEN))
             .children(on_canvas.then(|| self.canvas_element()).flatten())
-            // In front of the canvas, so GPUI receives the mouse there. It
-            // reports the preview's size, which is the canvas's while the
-            // canvas is laid out here.
+            // In front of the canvas, which keeps the mouse from what is
+            // behind it. This element receives a press that picks a place,
+            // and it keeps a drag that began on the timeline going while
+            // the pointer is over the preview. It also reports the
+            // preview's size, which is the canvas's while the canvas is
+            // laid out here.
             .child(
-                canvas(
-                    move |measured, _, _| {
-                        bounds.set(measured);
-                        if !on_canvas {
-                            return;
-                        }
-                        let size = (
-                            (f32::from(measured.size.width) * scale_factor).round() as u32,
-                            (f32::from(measured.size.height) * scale_factor).round() as u32,
-                        );
-                        if handle.read(|shared| shared.canvas.slide_size) != size {
-                            handle.edit(|canvas| canvas.slide_size = size);
-                        }
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .size_full(),
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .child(
+                        canvas(
+                            move |measured, _, _| {
+                                bounds.set(measured);
+                                if !on_canvas {
+                                    return;
+                                }
+                                let size = (
+                                    (f32::from(measured.size.width) * scale_factor).round() as u32,
+                                    (f32::from(measured.size.height) * scale_factor).round() as u32,
+                                );
+                                if handle.read(|shared| shared.canvas.slide_size) != size {
+                                    handle.edit(|canvas| canvas.slide_size = size);
+                                }
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .size_full(),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                            if this.video.aiming
+                                && let Some(at) = this.video_frame_place(event.position)
+                            {
+                                this.aim_video_stop(at);
+                            }
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    )
+                    .on_mouse_move(cx.listener(Self::mouse_move))
+                    .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up)),
             )
             .children(
                 self.video
@@ -533,18 +749,6 @@ impl Studio {
                 )
             })
             .children(self.video_screen_words(cx))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                    if this.video.aiming
-                        && let Some(at) = this.video_frame_place(event.position)
-                    {
-                        this.aim_video_stop(at);
-                    }
-                    cx.stop_propagation();
-                    cx.notify();
-                }),
-            )
     }
 
     /// What the timeline shows of the video.
@@ -678,27 +882,41 @@ impl Studio {
     }
 
     /// The timeline: each stop where the camera reaches it, as wide as the
-    /// time it stays, and a line at the frame shown. A click on a stop
-    /// selects it; a press anywhere else shows the frame there.
+    /// time it stays, and a line at the frame shown. A press on a stop or
+    /// its name selects it, and a drag from there changes its place. A
+    /// drag of a stop's left edge sets the time the camera takes to reach
+    /// it, and of its right edge the time it stays. A press anywhere else
+    /// shows the frame there.
     fn video_timeline(&self, cx: &mut Context<Self>) -> gpui::Div {
         let Marks {
             marks,
             times,
             selected,
         } = self.video_marks();
-        let length = self.video_length();
-        let share = |seconds: f64| (seconds / length).clamp(0.0, 1.0) as f32;
+        let length = self.timeline_length();
+        // During a drag the timeline keeps its scale, so a longer video
+        // runs past the track's end until the drag ends.
+        let share = |seconds: f64| (seconds / length).max(0.0) as f32;
         let track = self.video.track.clone();
+        let press = |id: Uuid, part: BlockPart| {
+            cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                this.press_video_block(id, part, event.position);
+                cx.stop_propagation();
+                cx.notify();
+            })
+        };
         let names = times.iter().enumerate().map(|(at, (arrive, _))| {
             // A name has room up to the next stop, less a gap: a name too
             // long for it ends in an ellipsis and stays apart from the next.
             let until = times.get(at + 1).map_or(length, |(next, _)| *next);
-            let name = match marks.get(at) {
+            let mark = marks.get(at);
+            let name = match mark {
                 Some((_, name)) => name.clone(),
                 // A video that loops ends where it began.
                 None => "Back to the start".to_string(),
             };
-            div()
+            let name = div()
+                .id(("video-name", at))
                 .absolute()
                 .top_0()
                 .left(relative(share(*arrive)))
@@ -707,10 +925,15 @@ impl Studio {
                 .truncate()
                 .text_xs()
                 .text_color(rgb(if selected == Some(at) { TEXT } else { QUIET }))
-                .child(SharedString::from(name))
+                .child(SharedString::from(name));
+            match mark {
+                Some((id, _)) => name
+                    .cursor_pointer()
+                    .on_mouse_down(MouseButton::Left, press(*id, BlockPart::Body)),
+                None => name,
+            }
         });
         let holds = times.iter().enumerate().map(|(at, (arrive, leave))| {
-            let stop = marks.get(at).map(|(id, _)| *id);
             let hold = div()
                 .id(("video-hold", at))
                 .absolute()
@@ -718,23 +941,40 @@ impl Studio {
                 .h_full()
                 .left(relative(share(*arrive)))
                 .w(relative((share(*leave) - share(*arrive)).max(0.0)))
-                .min_w(px(6.0))
+                .min_w(px(EDGE))
                 .rounded_sm()
                 .bg(rgb(if selected == Some(at) { SELECTED } else { HOLD }));
-            match stop {
-                Some(id) => hold
-                    .cursor_pointer()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                            this.select_video_mark(id);
-                            cx.stop_propagation();
-                            cx.notify();
-                        }),
+            let Some(id) = marks.get(at).map(|(id, _)| *id) else {
+                return hold.into_any_element();
+            };
+            let edge = |name: &'static str| {
+                div()
+                    .id((name, at))
+                    .absolute()
+                    .top_0()
+                    .h_full()
+                    .w(px(EDGE))
+                    .rounded_sm()
+                    .cursor_col_resize()
+                    .hover(|style| style.bg(rgb(QUIET)))
+            };
+            hold.cursor_pointer()
+                .on_mouse_down(MouseButton::Left, press(id, BlockPart::Body))
+                // The first stop is where the video starts: no time to
+                // reach it.
+                .when(at > 0, |hold| {
+                    hold.child(
+                        edge("video-hold-start")
+                            .left(px(-EDGE / 2.0))
+                            .on_mouse_down(MouseButton::Left, press(id, BlockPart::Start)),
                     )
-                    .into_any_element(),
-                None => hold.into_any_element(),
-            }
+                })
+                .child(
+                    edge("video-hold-end")
+                        .right(px(-EDGE / 2.0))
+                        .on_mouse_down(MouseButton::Left, press(id, BlockPart::End)),
+                )
+                .into_any_element()
         });
         div()
             .flex_none()
@@ -745,7 +985,13 @@ impl Studio {
             .flex()
             .flex_col()
             .gap_1()
-            .child(div().relative().h(px(16.0)).children(names))
+            .child(
+                div()
+                    .relative()
+                    .h(px(16.0))
+                    .overflow_hidden()
+                    .children(names),
+            )
             .child(
                 div()
                     .id("video-track")
@@ -758,14 +1004,20 @@ impl Studio {
                             .absolute()
                             .size_full(),
                     )
-                    .children(holds)
+                    .child(
+                        div()
+                            .absolute()
+                            .size_full()
+                            .overflow_hidden()
+                            .children(holds),
+                    )
                     .child(
                         div()
                             .absolute()
                             .top(px(-4.0))
                             .h(px(30.0))
                             .w(px(2.0))
-                            .left(relative(share(self.video_seconds())))
+                            .left(relative(share(self.video_seconds()).min(1.0)))
                             .bg(rgb(TEXT)),
                     )
                     .on_mouse_down(
@@ -1805,9 +2057,8 @@ impl Studio {
         // What Seiza changed of the stops so the frame stays inside the
         // picture. Its line that only counts the stops is left out.
         let notes: Vec<String> = self
-            .video_facts()
+            .video_film_notes()
             .iter()
-            .flat_map(|facts| &facts.notes)
             .filter(|note| !note.starts_with("a tour of"))
             .map(|note| {
                 // Seiza's notes begin in lower case.
@@ -1927,6 +2178,40 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dragged_edge_sets_a_time_in_tenths_of_a_second_and_never_less_than_none() {
+        // 20 seconds across 400 pixels: 20 pixels a second.
+        let scale = 20.0 / 400.0;
+        assert_eq!(dragged_seconds(1.0, 0.0, scale), 1.0);
+        assert_eq!(dragged_seconds(1.0, 40.0, scale), 3.0);
+        assert_eq!(dragged_seconds(1.0, 41.0, scale), 3.1);
+        assert_eq!(dragged_seconds(1.0, -10.0, scale), 0.5);
+        // A drag past the block's other edge leaves no time, not less.
+        assert_eq!(dragged_seconds(1.0, -400.0, scale), 0.0);
+    }
+
+    #[test]
+    fn a_dragged_block_changes_places_once_the_pointer_passes_a_neighbors_middle() {
+        // Three blocks: 0 to 2, 5 to 6 and 10 to 14 seconds.
+        let times = [(0.0, 2.0), (5.0, 6.0), (10.0, 14.0)];
+        // The middle block stays while the pointer is between the middles
+        // of the blocks beside it, at 1 and 12 seconds.
+        for seconds in [1.0, 5.5, 9.0, 12.0] {
+            assert_eq!(place_under_pointer(&times, 1, seconds), 1, "{seconds}");
+        }
+        assert_eq!(place_under_pointer(&times, 1, 0.9), 0);
+        assert_eq!(place_under_pointer(&times, 1, 12.1), 2);
+        // The first block has none before it, and the last none after.
+        assert_eq!(place_under_pointer(&times, 0, -3.0), 0);
+        assert_eq!(place_under_pointer(&times, 0, 5.6), 1);
+        assert_eq!(place_under_pointer(&times, 2, 99.0), 2);
+        assert_eq!(place_under_pointer(&times, 2, 5.4), 1);
+        // A block that moved does not move back while the pointer stays:
+        // the block it passed is then on the pointer's other side.
+        let after = [(0.0, 1.0), (4.0, 6.0), (10.0, 14.0)];
+        assert_eq!(place_under_pointer(&after, 0, 0.9), 0);
+    }
 
     #[test]
     fn the_export_help_lists_the_file_names_the_encoder_in_use_writes() {

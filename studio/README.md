@@ -2819,6 +2819,25 @@ PSF Studio keeps every frame inside the picture. When a stop would show
 the picture's edge, PSF Studio zooms in or flies less far and lists what
 it changed under **About the camera's path**.
 
+### Change the stops on the timeline
+
+Each block on the timeline is the time the camera stays at a stop. The
+gap before a block is the time the camera takes to reach the stop.
+
+- Click a block or its name to select the stop.
+- Drag a block or its name left or right to change the stop's place
+  among the others. The stop changes places with the next stop once the
+  pointer passes the middle of that stop's block.
+- Drag a block's left edge to set **Travel s**, the time the camera
+  takes to reach the stop. The first stop has no left edge to drag: the
+  video starts there.
+- Drag a block's right edge to set **Stay s**, the time the camera stays.
+
+A dragged edge sets the time in tenths of a second, within the slider's
+range. The timeline keeps its scale while you drag, so the edge stays
+under the pointer; a video that gets longer runs past the end of the
+timeline until you release. One drag is one edit: Undo takes it back.
+
 ### Plan a tour
 
 Click **Plan a tour** to replace the stops with a tour of the catalog's
@@ -2833,8 +2852,9 @@ set. Undo brings the stops back.
   plays and pauses.
 - **Start** shows the first frame. **‹** and **›** move one frame; hold
   Shift to move ten. Left and Right do the same.
-- Click or drag on the timeline to move through the video. Each block on
-  the timeline is the time the camera stays at a stop.
+- Click or drag between the blocks of the timeline to move through the
+  video. A click on a block selects its stop and shows the frame in which
+  the camera reaches it.
 
 The preview is drawn smaller than the video and shows the same frame.
 It plays at the video's frames a second. If your computer cannot draw
@@ -2951,8 +2971,6 @@ ffmpeg writes the video: on Linux, or when you chose **ffmpeg** under
 - Exported frames are SDR. Only an HDR video file keeps the highlights
   above white.
 - The video has no sound.
-- The times are set with the sliders. The timeline's blocks cannot be
-  dragged.
 
 ## Make a video of the processing steps
 
@@ -3087,6 +3105,12 @@ grouped as **Key frames** says. PSF Studio
 asks before it replaces key frames you changed. Undo brings them back. A
 key frame whose step was removed shows the finished picture.
 
+On the timeline, each block is the time the video stays at a key frame,
+with the time it shows the picture before the step. Drag a block or its
+name to change the key frame's place, a block's left edge to set
+**Travel s**, and its right edge to set **Stay s**, as in
+[Change the stops on the timeline](#change-the-stops-on-the-timeline).
+
 ### Choose the steps video's settings
 
 - **Frame** and **Frames a second** are the same as for the
@@ -3121,8 +3145,6 @@ their highlights brighter than white.
 - The video shows steps in the order they run, which can differ from the
   order in the layer list.
 - The video has no sound.
-- The times are set with the sliders. The timeline's blocks cannot be
-  dragged.
 
 ## Edit a picture in another app
 

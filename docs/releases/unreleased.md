@@ -65,6 +65,10 @@
   second and, on an HDR display, shows an HDR picture's highlights
   brighter than white. See
   [Make a fly-through video](../../studio/README.md#make-a-fly-through-video).
+- On a video's timeline, drag a block to change a stop's or key frame's
+  place, a block's left edge to set the time the video takes to reach it,
+  and its right edge to set the time the video stays. See
+  [Change the stops on the timeline](../../studio/README.md#change-the-stops-on-the-timeline).
 - PSF Studio can make a video of how a picture was processed: the stacked
   picture, the picture after each step, then the finished picture. Click
   **Video** in the top bar, then **Steps**. A step of one input or one

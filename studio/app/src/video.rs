@@ -1804,6 +1804,18 @@ impl Studio {
         (facts.of == self.any_video_now()).then_some(facts)
     }
 
+    /// The notes of the last film of this kind of video. While a changed
+    /// video is filmed again these are the notes from before the change,
+    /// so the notes under the timeline keep their height, and the
+    /// timeline keeps its place under the pointer during a drag. Empty
+    /// once a film was refused.
+    pub(super) fn video_film_notes(&self) -> &[String] {
+        match (&self.video.facts, &self.video.film_refused) {
+            (Some(facts), None) => &facts.notes,
+            _ => &[],
+        }
+    }
+
     /// The frame the video is written in, in pixels.
     pub(super) fn video_frame_size(&self) -> Option<(usize, usize)> {
         let picture = self.video.scene_now()?.scene.picture();
