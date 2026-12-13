@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.16.1",
+    "deprecations": [],
+    "upgradeNotes": [
+      {
+        "title": "Fix targets imported in the wrong place",
+        "body": "If every frame of an imported target is marked off target, open a frame with a plate solve, click Fix target position in Sky context, then Move target. Frames rejected as off target return to Pending."
+      }
+    ],
+    "highlights": [
+      {
+        "title": "Imports place targets at the object",
+        "body": "A folder import now places a new target where N.I.N.A. recorded the object being imaged, not where the mount reported it was pointing."
+      }
+    ]
+  },
+  {
     "version": "0.16.0",
     "deprecations": [],
     "upgradeNotes": [

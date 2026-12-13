@@ -8,7 +8,7 @@
 %global rustflags_debuginfo 0
 
 Name:           psf-guard
-Version:        0.16.0
+Version:        0.16.1
 Release:        1%{?dist}
 Summary:        Astronomical image analysis and quality assessment tool for N.I.N.A.
 
@@ -105,6 +105,11 @@ install -Dpm0600 packaging/rpm/systemd/psf-guard-worker.conf \
 %config(noreplace) %attr(0600,root,root) %{_sysconfdir}/%{name}/worker.conf
 
 %changelog
+* Sun Dec 13 2026 Yann Ramin <github@theatr.us> - 0.16.1-1
+- Place imported targets at the imaged object, not the mount's position
+- Add Fix target position to move a target to where its frames point
+- Build macOS releases on the self-hosted Apple silicon runner
+
 * Fri Dec 11 2026 Yann Ramin <github@theatr.us> - 0.16.0-1
 - Drizzle dithered stacks and mosaics in PSF Guard and PSF Studio
 - Calibrate color with camera and filter curves and tag exported files
