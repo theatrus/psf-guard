@@ -3337,8 +3337,15 @@ catalogs folder, beside Gaia colors:
 | File | What it holds | Size |
 |---|---|---|
 | `gaia-dr4-g20-science-pixel-NNNNNNNN.bin` | One sky cell to G 20. Seiza divides the sky into 768 cells, each about 7° across. | 6 MB to 580 MB |
-| `gaia-dr4.bin` | The whole sky to G 17 | 11.6 GB |
+| `gaia-dr4.bin` | The whole sky, to G 13 in the smaller Gaia DR4 set and to G 17 in the bigger set | 775 MB or 11.6 GB |
 | `gaia-dr4-xp-pixel-NNNNNNNN.bin` | The XP spectra of one sky cell's stars, for calibration through filter and sensor curves | up to 34 MB |
+
+`gaia-dr4.bin` comes with a set of Gaia DR4 catalogs. In PSF Guard,
+choose **Gaia DR4, smaller set** or **Gaia DR4, bigger set** under
+**Catalog package** in **Settings → Storage & backups → Reference
+catalogs**. In PSF Studio, use the **Gaia DR4 catalogs** row in Settings.
+The smaller set's calibration stars reach G 10, fewer than Gaia colors
+gives, so keep Gaia colors installed beside it.
 
 #### Install the sky cell a picture lies in
 

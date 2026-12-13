@@ -715,8 +715,24 @@ Press `O` again to toggle the overlay.
 
 PSF Guard includes the Seiza solver, but its star catalogs require a separate
 download. Open **Settings → Storage & backups → Reference catalogs** to install, update, or validate them.
-Choose **Blind solving** for the usual setup. Browser access to these
-controls requires an editor and `--allow-database-management`.
+Under **Catalog package**, choose **Gaia DR4, smaller set** for the usual
+setup: stars to magnitude 13 with their blind index, star colors and star
+distances, about 2 GB. Choose **Gaia DR4, bigger set** (stars to magnitude
+17, about 18 GB) when you image narrow fields, which hold few stars as
+bright as magnitude 13. **Gaia DR4 stars to magnitude 20** adds the deepest
+star catalog for plate solving, about 12 GB. The Gaia DR3 packages are
+still in the list: **Gaia DR3 blind solving** and **Gaia DR3 deepest blind
+solving**. Browser access to these controls requires an editor and
+`--allow-database-management`.
+
+Packages are additive. PSF Guard reads the Gaia DR4 stars to magnitude 20
+first, then a Gaia DR4 set, then Gaia DR3 catalogs, so the smaller set
+replaces a deeper Gaia DR3 star catalog in a plate solve. PSF Guard
+installs each Gaia DR4 package in a folder of its own inside the catalog
+folder (`gaia-dr4`, `gaia-dr4-g17`, `gaia-dr4-g20`), where Seiza's own
+tools install and read them. When `SEIZA_CATALOG_DIR` or
+`astrometry.data_dir` gives the catalog folder, Seiza reads that folder
+alone, and the files are installed there.
 
 ![Seiza catalog readiness, package choice, installation and validation](docs/screenshots/settings-catalogs.png)
 
@@ -747,8 +763,9 @@ data volume. To use an existing download, add these options to `docker run`:
 | File | Purpose |
 |---|---|
 | `objects.bin` | Object matches from coordinates, plus solved labels and outlines |
-| `stars-lite-tycho2.bin`, `stars-gaia.bin`, or `stars-deep-gaia17.bin` | Hinted solving; Seiza uses the deepest installed catalog |
-| `blind-gaia16.idx` | Blind solving when pointing hints are missing or wrong |
+| `stars-lite-tycho2.bin`, `stars-gaia.bin`, `stars-deep-gaia17.bin`, or `stars-deep-dr4-gaia20.bin` | Hinted solving. `stars-gaia.bin` is the star catalog of a Gaia DR4 set; `stars-deep-gaia17.bin` is Gaia DR3 |
+| `blind-gaia13.idx`, `blind-gaia17.idx`, or `blind-gaia16.idx` | Blind solving when pointing hints are missing or wrong: the index of the smaller Gaia DR4 set, of the bigger set and the stars to magnitude 20, or of Gaia DR3 |
+| `gaia-dr4.bin` or `stars-gaia-photometry.bin` | Star colors for color calibration, from a Gaia DR4 set or from Gaia DR3 (**Gaia colors**) |
 
 The blind index normally sits beside the star catalog. Override its path
 with `astrometry.blind_index` or `SEIZA_BLIND_INDEX` when needed.

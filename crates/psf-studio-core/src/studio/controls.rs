@@ -1449,7 +1449,7 @@ impl Default for ControlContext {
 
 /// The value at `path` in `settings`. A key that is a whole number reads
 /// that item of a list.
-fn at_path<'a>(settings: &'a Value, path: &str) -> Option<&'a Value> {
+pub(super) fn at_path<'a>(settings: &'a Value, path: &str) -> Option<&'a Value> {
     path.split('/')
         .try_fold(settings, |value, key| match value {
             Value::Array(list) => list.get(key.parse::<usize>().ok()?),

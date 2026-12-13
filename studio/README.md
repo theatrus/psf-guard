@@ -209,7 +209,9 @@ Open a picture in any of six ways:
 When the star catalog, the blind index or Gaia photometry is not
 installed, the page shows **Not installed** with their names above the
 list of pictures. Without them, a new picture is not plate solved and its
-colors are not calibrated. Click **Install in Settings…** to install them.
+colors are not calibrated. Click **Install in Settings…**, then install a
+set of [Gaia DR4 catalogs](#choose-a-smaller-or-a-bigger-set-of-gaia-dr4-catalogs),
+which holds all three.
 A picture opened without them shows the reason under its problems, and is
 solved and calibrated the next time its tools run after the catalogs are
 installed.
@@ -2425,6 +2427,74 @@ the object, paint on it.
 The object catalog is under **Catalogs and models** in
 [Settings](#install-catalogs-and-models).
 
+### Make a mask of a cloud in front of the nebula or behind it
+
+A wide field often shows more than one thing along the same line of
+sight: a dust cloud a few hundred parsecs away in front of a nebula
+thousands of parsecs away, or a second nebula far behind the first. PSF
+Studio can find these and make a mask of each, so you can process them
+separately. For example, lift the faint dust in front without touching
+the bright nebula behind it.
+
+Each one is a **depth plane**: a nebula or a dust cloud with a distance of
+its own. The rest of the picture is the **main nebula**, which is the
+object at the center of the picture.
+
+1. Click **From depth** in the **Masks** section of the tree. PSF Studio
+   renders the picture and looks for depth planes, which takes about ten
+   seconds. While it looks, the button reads **Stop finding**: click it to
+   stop, and nothing is changed. PSF Studio then adds a mask of the
+   nearest plane and shows it beside the picture. If the plane would be
+   outside the two panes, the view changes to show the whole picture. The
+   status line shows how many planes it found and the distance of the
+   main nebula.
+2. Under **1 · Depth planes**, click each plane the mask should cover.
+   Each plane shows its distance in parsecs and light-years, and whether
+   it is in front of the main nebula or behind it. Click a plane again to
+   leave it out.
+3. Set **Size** and **Soft edge** as for a
+   [mask of a catalog object](#make-a-mask-of-a-galaxy-nebula-or-cluster).
+4. Select a layer or an adjustment and choose the mask under **Mask**.
+
+To stretch a plane on its own, give it a second stretch behind this mask:
+see [Give a bright core a second stretch](#give-a-bright-core-a-second-stretch).
+The steps are the same for a faint cloud as for a bright core.
+
+When nothing in the picture lies at a distance of its own, PSF Studio
+adds no mask and the status line explains that every nebula and cloud
+it found belongs to the main nebula.
+
+#### Where the distances come from
+
+Seiza finds the planes, not PSF Studio:
+
+- A catalogued nebula takes the distance the object catalog has for it,
+  when that distance was measured or comes from an object the nebula
+  belongs to. It becomes a plane when it is at least 15% nearer or
+  farther than the main nebula.
+- A dust cloud is placed by the stars: Gaia measured the distance of
+  many stars in the picture, and a cloud hides the stars behind it. The
+  distance at which the stars become scarce is the cloud's distance.
+
+The distances do not come from how bright or how red anything looks. A
+plane's shape is approximate: a nebula takes its catalog outline or an
+ellipse, and a cloud the area where stars are missing. Where the mask
+does not fit, paint on it.
+
+The planes are saved with the picture. Click **Find again** under
+**1 · Depth planes** to look again after the picture has changed. A mask
+you made earlier keeps its shape.
+
+Finding depth planes needs a plate solution and three catalogs: the
+**Object catalog**, **Object distances** and **Star distances**. Install
+them under **Catalogs and models** in
+[Settings](#install-catalogs-and-models); the star distances come with the
+[Gaia DR4 catalogs](#choose-a-smaller-or-a-bigger-set-of-gaia-dr4-catalogs).
+Without **Star distances** PSF
+Studio finds no dust clouds; without **Object distances** it finds no
+nebulae at distances of their own. PSF Studio does not ask the Gaia
+archive online.
+
 ## Choose what the picture keeps
 
 Stacks rarely cover exactly the same pixels, so a picture has edges that
@@ -2842,6 +2912,556 @@ measures the whole picture in the background and redraws the canvas with
 its values when they differ visibly from the patches', so the canvas can
 shift slightly once.
 
+## Make a fly-through video
+
+PSF Studio can turn a finished picture into a video in which the camera
+flies toward the nebula. The stars pass by at their measured distances,
+and a dust cloud in front of the nebula moves across it. You choose where
+the camera stops, and PSF Studio works out the path between the stops.
+
+The video needs four things:
+
+- A layer of removed stars, so the stars can move apart from the nebula.
+  A picture made with a recipe that removes stars has one.
+- A plate solution.
+- The **Object catalog**, **Object distances** and **Star distances**
+  catalogs. Install them under **Catalogs and models** in
+  [Settings](#install-catalogs-and-models); the star distances come with
+  the [Gaia DR4 catalogs](#choose-a-smaller-or-a-bigger-set-of-gaia-dr4-catalogs).
+  When one is not installed,
+  the video mode shows which, with an **Open Settings** button, and
+  prepares the video when you close Settings.
+- To save a video file on Linux, ffmpeg installed on the computer.
+  Without ffmpeg, PSF Studio on Linux saves the frames as PNG files. On
+  macOS and Windows a video file needs nothing installed; see
+  [What writes the video file](#what-writes-the-video-file).
+
+### Open the video
+
+Click **Video** at the end of the top bar. PSF Studio draws the picture
+with its stars and without them and places the stars and the clouds at
+their distances. This takes about twenty seconds for a large picture. The
+preview then shows the video's first frame, which is the picture as you
+made it.
+
+The video starts with two stops: **Whole picture**, and a second stop a
+little way in. Click **Show the picture** to return to the picture. The
+video is saved with the picture, and undo and redo work on it as on any
+other edit.
+
+When you change the picture's layers or steps, PSF Studio prepares the
+video again the next time the video is open.
+
+### Set the stops
+
+A stop is a view the camera reaches and stays at. The **Stops** list
+shows each stop with the time the camera arrives and leaves. Click a stop
+to see its frame and its settings.
+
+- **Add** adds a copy of the selected stop after it. **Remove** removes
+  the stop; a video keeps at least two. **Earlier** and **Later** move it.
+- **Title** is the stop's name in the list and on the timeline. It is
+  drawn on the video when **Titles** is on.
+- **Fly in %** is how far the camera has flown toward the main nebula:
+  0 is the picture as taken, and 95 is the farthest.
+- **Zoom ×** enlarges the view without moving the camera.
+- **Turn °** rotates the view.
+- **Travel s** is how long the camera takes to arrive from the stop
+  before. **Stay s** is how long the camera stays.
+- **Looks at** is the point the camera faces. Click **Pick in the
+  preview**, then click the point in the preview. **Middle** returns to
+  the middle of the picture. When the picture has
+  [depth planes](#make-a-mask-of-a-cloud-in-front-of-the-nebula-or-behind-it),
+  a button for each plane points the camera at that plane, at the plane's
+  own distance.
+
+PSF Studio keeps every frame inside the picture. When a stop would show
+the picture's edge, PSF Studio zooms in or flies less far and lists what
+it changed under **About the camera's path**.
+
+### Change the stops on the timeline
+
+Each block on the timeline is the time the camera stays at a stop. The
+gap before a block is the time the camera takes to reach the stop.
+
+- Click a block or its name to select the stop.
+- Drag a block or its name left or right to change the stop's place
+  among the others. The stop changes places with the next stop once the
+  pointer passes the middle of that stop's block.
+- Drag a block's left edge to set **Travel s**, the time the camera
+  takes to reach the stop. The first stop has no left edge to drag: the
+  video starts there.
+- Drag a block's right edge to set **Stay s**, the time the camera stays.
+
+A dragged edge sets the time in tenths of a second, within the slider's
+range. The timeline keeps its scale while you drag, so the edge stays
+under the pointer; a video that gets longer runs past the end of the
+timeline until you release. One drag is one edit: Undo takes it back.
+
+### Plan a tour
+
+Click **Plan a tour** to replace the stops with a tour of the catalog's
+objects on the picture. The tour starts at the whole picture, stops at
+each object and returns. Each stop takes its object's name as its title,
+and **Titles** is turned on. PSF Studio asks before it replaces stops you
+set. Undo brings the stops back.
+
+### Play the video
+
+- **Play** plays the video in the preview from the frame shown. Space
+  plays and pauses.
+- **Start** shows the first frame. **‹** and **›** move one frame; hold
+  Shift to move ten. Left and Right do the same.
+- Click or drag between the blocks of the timeline to move through the
+  video. A click on a block selects its stop and shows the frame in which
+  the camera reaches it.
+
+The preview is drawn smaller than the video and shows the same frame.
+It plays at the video's frames a second. If your computer cannot draw
+the frames that fast, the preview shows every second or third frame at
+an even pace. The exported video always has every frame.
+
+### Choose the video's settings
+
+- **Frame** is the video's size: **1080p**, **4K**, **Square**,
+  **Upright**, or **The picture's shape**.
+- **Frames a second** is 24, 30, 50 or 60.
+- **Loop** makes the last frame lead back to the first, for a video that
+  repeats.
+- **Titles** draws each stop's title while the camera is there.
+- **Object names** outlines and names the catalog's objects.
+- **Fine detail** holds fine detail steadier as the camera moves. The
+  export takes longer.
+- **Watermark** is a line of text in the corner of every frame.
+
+### Export the video
+
+1. Choose **H.264** or **HEVC**. H.264 plays everywhere. HEVC makes a
+   smaller file and takes longer. For an HDR picture you can also choose
+   **HDR**; see [Export an HDR video](#export-an-hdr-video).
+2. Click **Export video…** and choose a name. The name's ending decides
+   the kind of file; see
+   [What writes the video file](#what-writes-the-video-file).
+
+PSF Studio shows the frame it is writing. Click **Stop** to stop; no
+video file is kept. A 46-second 1080p video took about 40 seconds to
+write through ffmpeg on an Apple M-series laptop; the computer's own
+encoder is faster.
+
+**Export frames…** saves every frame as a numbered PNG file. Choose a
+folder, and PSF Studio writes the frames into a folder inside it named
+for the picture. Frames from an earlier export in that folder are
+replaced. A video editor opens the folder as an image sequence. Use this
+to encode the video yourself, or on Linux when ffmpeg is not installed.
+If you click **Stop**, the frames already written stay in the folder.
+
+A **4K** video needs more of the picture than the preview does, so PSF
+Studio prepares the picture again at a larger size before it writes.
+
+### What writes the video file
+
+PSF Studio writes a video file with the encoder that macOS or Windows
+has built in, or through ffmpeg.
+
+- On macOS and Windows, PSF Studio uses the computer's own encoder. On
+  macOS the video's name can end in `.mp4`, `.m4v` or `.mov`. On Windows
+  it can end in `.mp4` or `.m4v`.
+- When the computer's own encoder cannot write a video and ffmpeg is
+  installed, PSF Studio uses ffmpeg for that video. This happens for a
+  name that ends in `.mkv`, and on a Windows computer that has no encoder
+  for the format you chose.
+- On Linux a video file needs ffmpeg. Through ffmpeg the name can end in
+  `.mp4`, `.mov` or `.mkv`.
+
+When PSF Studio has saved the video, it shows which encoder wrote it.
+
+When the computer has both, the export panel shows **Encoder** with
+**macOS** (or **Windows**) and **ffmpeg**. Click one to use it for every
+video; PSF Studio then does not switch to the other. Both write H.264,
+HEVC and HDR videos with the same colors, and files of about the same
+size. The computer's own encoder is faster: a 10-second 1080p video took
+7 seconds to write on an Apple M-series laptop, and 10 seconds through
+ffmpeg; the HDR video took 6 seconds, and 19 through ffmpeg.
+
+On Windows, HEVC and HDR need an HEVC encoder on the computer, which
+often comes with its graphics hardware. If the computer has none and
+ffmpeg is not installed, PSF Studio shows a message and writes nothing;
+choose **H.264** instead.
+
+### Export an HDR video
+
+An HDR picture has highlights brighter than white: star cores and bright
+nebula. To make a picture HDR, turn on **HDR** in the top bar or under
+**Final picture**. The video mode then offers **HDR** beside **H.264**
+and **HEVC**.
+
+- **HDR** saves an HDR10 video: HEVC with 10 bits a channel, in BT.2020
+  colors on the PQ curve. White in the picture is written at 203 nits,
+  and the highlights go above it, as far as the picture's headroom
+  allows. An HDR screen shows the highlights brighter than white. Most
+  players show the video on an SDR screen too, and darken or compress
+  the highlights in their own way.
+- **H.264** and **HEVC** save an SDR video of the same picture, in sRGB
+  colors. The highlights above white are compressed to fit below white,
+  as PSF Studio shows them on an SDR screen.
+- **Export frames…** always saves SDR frames.
+
+The preview shows an HDR picture's highlights brighter than white when
+the canvas shows them: on an HDR display, with **HDR** on. The line under
+the preview then ends in **HDR**. On an SDR display, or while the top bar
+shows **Shown in SDR**, the preview compresses the highlights to fit
+below white, as an SDR video has them. On Linux the preview is always
+SDR. The preview does not depend on the format you choose.
+
+The camera's path, the stops and the titles are the same in every
+format; titles and the watermark are written at white, not brighter.
+
+Through ffmpeg, an HDR video needs an ffmpeg whose libx265 encoder
+writes 10 bits. The ffmpeg that Homebrew installs does. If yours does
+not, PSF Studio shows a message and writes nothing. This applies when
+ffmpeg writes the video: on Linux, or when you chose **ffmpeg** under
+**Encoder**.
+
+### What the video does not do yet
+
+- A picture without a layer of removed stars cannot be made into a
+  video.
+- A picture cropped at an angle is filmed from the largest upright
+  rectangle inside the crop.
+- Exported frames are SDR. Only an HDR video file keeps the highlights
+  above white.
+- The video has no sound.
+
+## Make a video of the processing steps
+
+PSF Studio can make a video that shows how a picture was processed. The
+video starts with the stacked picture, shows the picture after each step
+in the order the steps run, and ends with the finished picture. A step
+that edits one input or one layer is shown on that input or layer, as the
+canvas shows it while you edit the step. You can add titles, and move the
+view closer to show what a step changed.
+
+This video needs no catalogs, no plate solution and no layer of removed
+stars. On Linux, saving a video file needs ffmpeg installed on the
+computer; see [What writes the video file](#what-writes-the-video-file).
+
+### Open the steps video
+
+1. Click **Video** at the end of the top bar.
+2. Click **Steps** at the top of the panel. **Fly-through** shows the
+   [fly-through video](#make-a-fly-through-video) again.
+
+PSF Studio draws one picture for each key frame. This takes a few seconds
+for each key frame of a large picture: 28 seconds for a picture of 12
+steps on an Apple M-series laptop. The preview then shows the video's
+first frame, which is the stacked picture.
+
+The stacked picture and the pictures of the early steps are still linear,
+so they would look black. PSF Studio shows them with the same automatic
+stretch that the canvas uses before you add a stretch. A channel that a
+step has stretched is shown as the step left it.
+
+The video starts with one key frame for the stacked picture, one for
+each step that is on, and one for the finished picture. Steps of the same
+name that run one after another on the same thing share one key frame.
+A picture with more than 14 such key frames starts with its steps
+grouped into edits; see
+[Group the steps into fewer key frames](#group-the-steps-into-fewer-key-frames).
+The video is saved with the picture, and undo and redo work on it as on
+any other edit.
+
+PSF Studio plans two kinds of key frame differently, because the whole
+picture would not show what their steps change:
+
+- A key frame of deconvolution, sharpening or noise reduction alone
+  magnifies the middle of the picture 4 times. The video shows the
+  magnified picture before the step, then with the step, and takes one
+  and a half seconds to move there and back. Choose where it looks with
+  **Centers**; see [Set the key frames](#set-the-key-frames).
+- A key frame of color calibration or linear fit alone, before the
+  inputs are stretched, stays for 0.8 seconds and shows no picture before
+  the step. The automatic stretch draws each input from its own
+  background and range, so the picture looks the same with the step and
+  without it. What the step changed shows from the stretch on.
+
+Every key frame is yours to change after that.
+
+### How the measured change fits the key frames
+
+When the pictures are drawn, PSF Studio compares each key frame's picture
+with the picture before its steps. The **Picture change** reading in the
+key frame's settings shows the result: how far the picture's red, green and
+blue move, as an average over the picture, in percent of white. The two
+pictures are compared in the key frame's view, so a step of one input is
+measured on that input.
+
+PSF Studio then fits the key frames that are still as it planned them:
+
+- A magnified key frame centers the part of the picture that its steps
+  change most, in place of the middle. The part is as large as the frame
+  shows at the key frame's zoom. One star that changes a lot counts no
+  more than a few pixels of nebula, so the frame shows changed detail and
+  not a single star. When no part changes clearly more than the middle,
+  the key frame stays on the middle.
+- A key frame whose steps change the picture by less than 0.1% stays for
+  0.8 seconds and shows no picture before the steps. **Picture change**
+  shows **little** beside the number. A magnified key frame is planned to show
+  small detail, so it is shortened only when its steps change nothing.
+
+A key frame that you have changed keeps your settings. When you change
+any key frame, PSF Studio saves the video as the panel shows it, with
+the fitted key frames.
+
+### What a key frame shows
+
+A key frame follows what its step edits:
+
+- A step of one input, such as the stretch of Ha, shows that input in
+  gray, up to that step. This is what the canvas shows when you select
+  the step under its input.
+- An edit that belongs to one layer shows that layer alone.
+- A step of a group of inputs, of every input, or of the whole picture
+  shows the whole picture up to that step. So do the stacked picture and
+  the finished picture.
+
+To show the whole picture at a step of one input or one layer, select
+the key frame and choose **Whole picture** under **View**. **What the
+step edits** follows the step again. PSF Studio draws the picture the
+first time a key frame needs it.
+
+### See a step's picture before and after
+
+A key frame can show the picture before its step first. The video
+arrives at the picture as it was before the step, in the same view,
+stays for the seconds **Before s** gives, and changes to the picture with
+the step over one second without moving. For the stretch of Ha, the video
+shows Ha before the stretch, then Ha stretched. While the picture before
+the step shows, the title ends in **· before**.
+
+Before a stretch, the video shows the input as it is, without the
+automatic stretch: nearly black, with only the brightest stars. The video
+then goes from the unstretched input to the stretched one. This applies
+when the key frame's steps stretch every input that its picture shows
+unstretched. When the steps leave one of those inputs unstretched, the
+picture before them keeps the automatic stretch.
+
+PSF Studio plans a key frame with one second of **Before s** when the
+key frame before it shows something else, such as another input. When
+the key frame before it already shows the picture before the step, at the
+same zoom, the video goes from one to the other as it is, and
+**Before s** is 0.
+
+Set **Before s** to 0 to leave the picture before the step out, or to
+more seconds to show it for longer. The stacked picture and the finished
+picture have no **Before s**.
+
+### See a step's settings and each change to them
+
+The video lists the settings of a key frame's step above the title, each
+with its value. A slider also has a small track with a mark where the
+value lies in the slider's range.
+
+**Step settings**, under **Video**, chooses which settings are listed:
+
+- **Changed** lists the settings whose value differs from the value a new
+  step of that kind starts with. A step you left as it was added lists
+  nothing.
+- **All** lists every setting the step's panel shows, up to six lines. When
+  a step has more, the changed settings are kept.
+- **Off** lists nothing.
+
+A step you changed gets one key frame of the step as it was added, then
+one more for each changed setting, in the order the step's panel lists
+them. As the video comes to a setting's key frame, the picture changes
+and the setting's value moves from its starting value to yours. The line
+that is changing is drawn in light blue. A setting that a later key frame
+changes shows its starting value until then. Each of these key frames is
+titled with the step and the setting, such as **Stretch · Ha · Sky
+floor**.
+
+PSF Studio plans these key frames for the steps it can redraw at once:
+stretches, the star stretch, curves and the other steps of layers and of
+the whole picture. A step before the stretch, such as background
+extraction, lists its changed settings but has one key frame, because
+its result is prepared into the picture. A tool's step lists the settings
+the tool was given.
+
+PSF Studio compares a step with a new step of its kind, not with your
+edit history. A setting you changed and then set back is not listed, and
+a recipe's own choices are listed when they differ from a new step's.
+
+Turn **Each changed setting** off, under **Plan**, to give every step one
+key frame. The settings are still listed while **Step settings** is not
+**Off**.
+
+To show a step with only some of its changes on a key frame of your own,
+select the key frame and click **Setting before** or **Setting after**.
+**Settings** shows how many of the changes the key frame's picture has.
+
+### Group the steps into fewer key frames
+
+A picture with many steps makes a long video. Under **Plan**, **Key
+frames** chooses what each key frame shows:
+
+- **Each step** gives every step that is on a key frame.
+- **Edits** gives one key frame to an input's steps before its stretch,
+  one to its stretch, and one to its steps after the stretch. Each
+  layer's edits share one key frame. Steps on several inputs or on the
+  whole picture share one while they run one after another in the same
+  part of the processing.
+- **Inputs and layers** gives each input one key frame for all of its
+  steps, and each layer one.
+
+A key frame of several steps is titled with what the steps apply to and
+their names, such as **Ha · Background extraction, Deconvolution**. It
+shows the picture after the last of its steps, and its **Before s** shows
+the picture before the first.
+
+A choice plans the key frames again, as **Plan from the steps** does, and
+so does **Each changed setting**. PSF Studio asks before it replaces key
+frames you changed.
+
+### Set the key frames
+
+A key frame shows the picture up to one step, in one view. The **Key
+frames** list shows each key frame with the time the video arrives and
+leaves. Click a key frame to see its frame and its settings.
+
+- **Add** adds a copy of the selected key frame after it. **Remove**
+  removes the key frame; a video keeps at least one. **Earlier** and
+  **Later** move it.
+- **Shows** is the step the picture is shown up to. **Step before** and
+  **Step after** choose another step.
+- **View** appears for a step of one input or one layer; see
+  [What a key frame shows](#what-a-key-frame-shows). **Follows** is the
+  input or the layer the key frame shows.
+- **Title** is drawn on the video while the video is at the key frame,
+  when **Titles** is on. A key frame without a title of its own is titled
+  with its step's name.
+- **Zoom ×** magnifies the view. At 1 the whole picture shows. PSF Studio
+  draws a picture larger when a key frame magnifies it more than twice,
+  so the view shows the picture's own pixels. The saved video does this
+  at any zoom. The preview draws the larger picture the next time it
+  prepares the video, so right after you raise **Zoom ×** the preview can
+  look softer than the saved video.
+- **Travel s** is how long the video takes to arrive from the key frame
+  before. The picture changes and the view moves during this time.
+  **Stay s** is how long the video stays.
+- **Before s** is how long the video first shows the picture before the
+  step; see
+  [See a step's picture before and after](#see-a-steps-picture-before-and-after).
+- **Centers** is the place in the middle of a magnified view. Click
+  **Pick in the preview**, then click the place in the preview.
+  **Middle** returns to the middle of the picture.
+
+To look closer at what a step changed, select the step's key frame, click
+**Add**, and give the copy a zoom and a place. Both key frames show the
+same step, so the picture stays the same and only the view moves.
+
+When you add or remove steps, click **Plan from the steps** to replace
+the key frames with newly planned ones for the steps as they are now,
+grouped as **Key frames** says. PSF Studio
+asks before it replaces key frames you changed. Undo brings them back. A
+key frame whose step was removed shows the finished picture.
+
+On the timeline, each block is the time the video stays at a key frame,
+with the time it shows the picture before the step. Drag a block or its
+name to change the key frame's place, a block's left edge to set
+**Travel s**, and its right edge to set **Stay s**, as in
+[Change the stops on the timeline](#change-the-stops-on-the-timeline).
+
+### Choose the steps video's settings
+
+- **Frame** and **Frames a second** are the same as for the
+  [fly-through video](#choose-the-videos-settings).
+- **Change** is how one step's picture becomes the next. **Fade** lets
+  the next picture come in over the one before. **Wipe** moves a line
+  across the picture from the left, with the next picture behind it.
+- **Titles** draws each key frame's title.
+- **Step settings** lists the settings of each key frame's step above
+  the title; see
+  [See a step's settings and each change to them](#see-a-steps-settings-and-each-change-to-them).
+- **Watermark** is a line of text in the corner of every frame.
+
+Play the video as described in [Play the video](#play-the-video).
+
+### Export the steps video
+
+Export works as described in [Export the video](#export-the-video) and
+[Export an HDR video](#export-an-hdr-video). PSF Studio draws each
+picture again at the video's size when the video reaches it, and shows
+the name of the picture it is drawing.
+
+In an HDR video, the finished picture and every step's picture keep
+their highlights brighter than white.
+
+### What the steps video does not do yet
+
+- The whole picture at a step is the picture with every later step
+  turned off. A layer's blend, opacity and masks are the same in every
+  picture.
+- A key frame cannot show an input of your choice at a step of another
+  input.
+- The picture before a step changes to the picture with it in one
+  second. That time cannot be set.
+- The video shows steps in the order they run, which can differ from the
+  order in the layer list.
+- A step before the stretch and a tool's step have no key frame for each
+  changed setting. A choice, such as the kind of a stretch, has none
+  either: the step as it was added is shown with your choice.
+- The settings are the ones the step has now. The video does not replay
+  the edits you made on the way.
+- The measured change is of the picture as the video draws it. A step
+  before the stretch is drawn with the automatic stretch, which can hide
+  what the step changed: see
+  [Open the steps video](#open-the-steps-video).
+- The video has no sound.
+
+## Let an assistant plan a video
+
+An assistant that drives PSF Studio can plan a video for you, for example
+when you ask it for a tour of the picture's best detail. The assistant
+has two tools for this. The Video panel has no controls for them.
+
+### Where the picture's detail is
+
+`studio_video_interest` lists the parts of the picture that are worth a
+closer view:
+
+- **Detail** is the parts of the picture with the most structure. PSF
+  Studio measures how much the light changes from pixel to pixel on a
+  small copy of the picture, so stars average into the sky and do not
+  count. Each part is as large as a frame shows at the zoom the assistant
+  asks for, and no two parts overlap. A part's score is 1 when it has the
+  picture's average detail and 3 when it has three times that. For the
+  fly-through video, the detail is measured on the picture without its
+  stars. For the steps video, it is measured on the finished picture.
+- **Objects** is the catalog's objects on the picture, with their
+  positions and sizes. This needs a plate solve and the object catalog;
+  see [Install catalogs and models](#install-catalogs-and-models).
+- For one key frame of the steps video, the tool also lists the parts
+  that the key frame's steps change most. PSF Studio centers a magnified
+  key frame on the first of them when it changes clearly more than the
+  middle of the picture; see
+  [How the measured change fits the key frames](#how-the-measured-change-fits-the-key-frames).
+
+The assistant sets a key frame's or a stop's **Centers** to a part's
+position.
+
+### A tour of chosen places
+
+`studio_plan_video_tour` plans a fly-through tour of places the assistant
+gives, in the same way that **Plan a tour** plans one of the catalog's
+objects: from the whole picture to each place and back. The assistant
+gives each place a position, a size and a title, and may set how long the
+camera stays and how much it turns on the way. The camera visits the
+places in a short round. The first three places stay half as long again.
+
+A planned tour replaces the stops. Undo brings them back.
+
+PSF Studio frames each place as a part of the main nebula. A place on a
+cloud in front of the main nebula is framed a little wide.
+
 ## Edit a picture in another app
 
 1. Select **Final picture**, or any row, and click **Open in external
@@ -3038,10 +3658,14 @@ model. Each needs files on your computer:
 
 | Item | Needed for |
 |---|---|
+| Gaia DR4 catalogs | One install of Gaia photometry, the star catalog, the blind index and the star distances, in a smaller or a bigger size |
 | Gaia photometry | Color calibration |
+| Gaia spectra | Optional: predicting a star's color from its measured spectrum in color calibration |
 | Star catalog | Plate solving a picture made from stack files, and fusing the stacks of several telescopes or several stack files of one channel |
 | Blind index | Plate solving a stack file whose header does not record where it points |
 | Object catalog | A mask of a galaxy, nebula or cluster, and protecting them from a background extraction |
+| Star distances | Moving each star by its distance in a [fly-through video](#make-a-fly-through-video), and finding dust clouds in front of a nebula and behind it, for a [mask of a depth plane](#make-a-mask-of-a-cloud-in-front-of-the-nebula-or-behind-it) |
+| Object distances | Finding nebulae nearer or farther than a picture's main nebula, for the same video and mask. It needs the Object catalog |
 | Seiza noise model | The Seiza noise model tool, which reduces noise |
 | Seiza sharpen model | The Seiza sharpen model tool, which sharpens stars and detail |
 | ONNX Runtime | Running the Seiza noise model and the Seiza sharpen model |
@@ -3058,6 +3682,99 @@ whether it is installed, its path and its size.
   **Download from *server***. The row shows the size of the download.
 - Otherwise click **Install**. Studio downloads the item from Seiza's
   public downloads, or for ONNX Runtime from its release, and verifies it.
+  Gaia photometry, the star catalog, the blind index and the star
+  distances come with the Gaia DR4 catalogs. The button in each of their
+  rows is **Install Gaia DR3**, which installs that one catalog from
+  Gaia DR3.
+
+### Choose a smaller or a bigger set of Gaia DR4 catalogs
+
+Gaia photometry, the star catalog, the blind index and the star distances
+come from Gaia DR4 as one set. Seiza publishes the set in two sizes, and
+the **Gaia DR4 catalogs** row installs either one:
+
+| Button | Stars | Download |
+|---|---|---|
+| **Install smaller set** | To magnitude 13 | About 1.6 GB |
+| **Install bigger set** | To magnitude 17 | About 17 GB |
+| **Install stars to magnitude 20** | The star catalog alone, to magnitude 20 | About 12 GB |
+
+Install the bigger set when you have the disk space and work with narrow
+fields. A narrow field holds few stars brighter than magnitude 13. With
+the smaller set, PSF Studio may not plate solve such a field, and color
+calibration measures few stars. A fly-through video and a depth mask also
+place more stars at measured distances with the bigger set.
+
+With the smaller set you can still calibrate a narrow field against
+fainter stars: the Color calibration step offers the sky cell of the open
+picture, as the steps under **Check Gaia DR4** in this section describe.
+
+PSF Studio installs the bigger set in three parts: the star catalog and
+the blind index (about 3.7 GB), then the star distances (2 GB), then Gaia
+photometry (11.6 GB). If you click **Stop**, the parts that finished stay
+installed. The row then lists the parts that are missing and shows
+**Install the rest**.
+
+After you install the smaller set, the row shows **Install bigger set**.
+When both sets are installed, PSF Studio reads the bigger set.
+
+**Install stars to magnitude 20** adds the deepest Gaia DR4 star catalog
+for the whole sky, with its blind index. PSF Studio plate solves with it
+before the star catalog of either set. It holds no star colors and no
+star distances, so install a set as well: color calibration and a
+fly-through video read those from the set. The catalog is in the folder
+`gaia-dr4-g20`.
+
+PSF Studio reads a Gaia DR4 set before Gaia DR3 catalogs that are already
+on the computer. The row of each catalog shows which file Studio reads,
+such as **Gaia DR4 to magnitude 17** or **Gaia DR3 to magnitude 17**.
+
+- If your Gaia DR3 star catalog reaches magnitude 17, the smaller set
+  would give a plate solve fewer stars than you have now. The row lists
+  **Install bigger set** first and explains this beside **Install smaller
+  set**.
+- Color calibration measures each picture against the installed Gaia
+  catalog that gives it the faintest calibration stars. It keeps using
+  Gaia DR3 photometry where that reaches fainter stars than the Gaia DR4
+  set does.
+- Gaia DR3 catalogs stay on the computer.
+
+### Install a Gaia DR3 catalog
+
+You can still install the Gaia DR3 catalogs, one at a time. While a
+catalog is not installed, its row shows **Install Gaia DR3**:
+
+| Row | Gaia DR3 catalog | Download |
+|---|---|---|
+| Gaia photometry | To magnitude 15 | About 480 MB |
+| Star catalog | To magnitude 17 | About 1.5 GB |
+| Blind index | For the star catalog | About 1.6 GB |
+| Star distances | Stars to magnitude 16 | About 1 GB |
+
+PSF Studio installs a Gaia DR3 catalog in the catalog folder and reads it
+there until you install a Gaia DR4 set. A plate solve needs the star
+catalog and the blind index from the same release, so install both.
+
+With the smaller Gaia DR4 set, install Gaia DR3 photometry as well. Color
+calibration measures stars three magnitudes brighter than a Gaia DR4
+catalog's faintest star: to magnitude 10 with the smaller set, and to
+magnitude 13 with Gaia DR3 photometry. The **Gaia photometry** row shows
+**Install Gaia DR3** beside the smaller set for this reason, and then
+shows both catalogs, as **Gaia DR4 to magnitude 13, and Gaia DR3 to
+magnitude 15**. The bigger set's calibration stars reach magnitude 14, so
+its row has no such button.
+
+Each set is in a folder of its own inside the catalog folder: `gaia-dr4`
+for the smaller set and `gaia-dr4-g17` for the bigger set. Seiza's own
+tools install and read the sets there. To remove a set, close PSF Studio
+and delete its folder. When `SEIZA_CATALOG_DIR` is set, the set is
+installed in that folder itself, and only one set can be there.
+
+The **Star distances** row shows what the file in use holds, such as
+**Gaia DR4 stars to magnitude 17**. The video mode's panel shows how many
+of the picture's stars Gaia measured: on one 4° picture, 26,669 stars with
+the Gaia DR4 distances to magnitude 17, and 14,964 with the Gaia DR3
+distances.
 
 A row shows the download's progress and a **Stop** button. Stop removes
 the partial download. If an install fails, the row shows the reason and
@@ -3274,7 +3991,25 @@ one, name one and delete one. `studio_rename_input` names a stack as the
 picture shows it, or gives it back its default name. `studio_settings`
 returns the rows of Settings, `studio_install` installs one row, and
 `studio_stop_install` stops an install. `studio_gaia_dr4` returns the Color
-calibration step's Gaia DR4 block and clicks its button. `studio_add_file_layer` adds a layer
+calibration step's Gaia DR4 block and clicks its button. `studio_depth_planes`
+lists the nebulae and dust clouds nearer or farther than the picture's main
+nebula, with their distances, and `studio_add_depth_mask` adds a mask of
+them. `studio_video` reads the picture's fly-through video and opens the
+video mode, `studio_set_video` changes its settings and stops,
+`studio_plan_video_tour` plans a tour of the objects on the picture or of
+places the assistant chooses, `studio_video_interest` lists the parts of
+the picture worth a closer view,
+`studio_video_frame` returns one frame as an image, and
+`studio_export_video` writes the video or its frames, as H.264, HEVC or,
+for an HDR picture, HDR; see
+[Make a fly-through video](#make-a-fly-through-video). Each of these tools
+takes `kind`, which chooses the fly-through or the steps video, and
+`studio_set_video` changes the steps video's settings and key frames with
+`steps`, where a key frame's `view` is `edited` or `picture`; see
+[Make a video of the processing steps](#make-a-video-of-the-processing-steps).
+See [Let an assistant plan a video](#let-an-assistant-plan-a-video) for
+what `studio_video_interest` measures.
+`studio_add_file_layer` adds a layer
 that shows an image file. `studio_set_background_reference` gives a
 Background extraction step its reference image, or removes it. `studio_open_in_editor` exports a picture for an
 external editor and adds its layer; it opens no app unless `launch` is

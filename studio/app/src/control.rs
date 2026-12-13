@@ -801,6 +801,19 @@ impl Studio {
                 }
                 _ => Err("`to` is \"start\" or \"end\"".to_string()),
             },
+            // Scrolls the video mode's side panel to its end, where Export
+            // is, or back to its start.
+            "scroll_video_panel" => match params["to"].as_str() {
+                Some("end") => {
+                    self.video_panel_scroll.scroll_to_bottom();
+                    Ok(json!({ "to": "end" }))
+                }
+                Some("start") => {
+                    self.video_panel_scroll.set_offset(gpui::Point::default());
+                    Ok(json!({ "to": "start" }))
+                }
+                _ => Err("`to` is \"start\" or \"end\"".to_string()),
+            },
             // The edits made through this socket that the window lists
             // over the canvas, the latest first, and every edit in History
             // with who made it. `shown` shows or hides the list.
@@ -1398,6 +1411,139 @@ impl Studio {
                     self.refresh_canvas();
                     json!({ "mask": mask })
                 })
+            }
+            // The picture's depth planes: the nebulae and dust clouds
+            // nearer or farther than its main nebula. With none kept, or
+            // when `again` is true, a search starts and the answer is
+            // `searching`: it is in `busy` while it runs, so wait until
+            // idle and ask again with `start` false, which never starts a
+            // search and answers with why the last one found no planes.
+            "depth_planes" => {
+                let again = params["again"].as_bool().unwrap_or(false);
+                let start = params["start"].as_bool().unwrap_or(true);
+                self.control_depth_planes(again, start)
+            }
+            // Stops the search for depth planes. Nothing is changed.
+            "stop_depth_planes" => {
+                let running = self.finding_depth();
+                self.stop_depth_search();
+                Ok(json!({ "was_running": running }))
+            }
+            // The picture's fly-through video and what is known of it.
+            // `kind`, fly_through or steps, chooses which of the picture's
+            // videos the mode shows. `open` opens the video mode, which
+            // prepares the scene, or closes it; `stop`, the id of a stop
+            // or of a steps video's key frame, selects it and shows the
+            // frame in which the video reaches it; `seconds` shows the
+            // frame at that time; `play` plays the video or pauses it.
+            // Preparing takes many seconds: wait until Studio is idle and
+            // ask again.
+            "video" => {
+                let kind = params["kind"]
+                    .as_str()
+                    .map(|key| {
+                        super::video::VideoKind::from_key(key).ok_or_else(|| {
+                            format!("`{key}` is no kind of video: give fly_through or steps")
+                        })
+                    })
+                    .transpose();
+                match kind {
+                    Err(why) => Err(why),
+                    Ok(kind) => {
+                        if let Some(kind) = kind {
+                            self.set_video_kind(kind);
+                        }
+                        match params["open"].as_bool() {
+                            Some(true) => self.open_video(),
+                            Some(false) => self.close_video(),
+                            None => {}
+                        }
+                        if let Ok(stop) = uuid_param(params, "stop") {
+                            self.select_video_mark(stop);
+                        }
+                        if let Some(seconds) = params["seconds"].as_f64() {
+                            self.show_video_at(seconds);
+                        }
+                        if let Some(play) = params["play"].as_bool()
+                            && play != self.video.playing
+                        {
+                            self.toggle_video_play();
+                        }
+                        Ok(self.control_video())
+                    }
+                }
+            }
+            // Changes the video: `frame` (hd, uhd, square, tall or
+            // picture), `fps`, `looped`, `titles`, `labels`, `fine` and
+            // `watermark`, each when given. `stops` replaces the list of
+            // stops: each has `aim` ([x, y] in the document's pixels, or
+            // null for the middle), `fly_in` (0 to 0.95), `zoom`, `turn`
+            // in degrees, `travel` and `hold` in seconds, `title` and
+            // `depth_pc`; one that gives the `id` of a stop there keeps
+            // what it does not give. `kind` chooses the video that shows.
+            // `steps` changes the steps video: `frame`, `fps`, `change`
+            // (fade or wipe), `titles`, `watermark`, `plan` (true plans
+            // the key frames from the picture's steps again) and `keys`,
+            // which replaces the key frames: each has `shows` (stacks,
+            // finished, or the `step` of one of the video's `points`),
+            // `view` (edited, what the step edits as the canvas shows it,
+            // or picture, the whole picture), `aim`, `zoom`, `travel`,
+            // `hold` and `title`.
+            "set_video" => self.control_set_video(params),
+            // Replaces the video's stops with a tour of the catalog's
+            // objects on the picture; `objects` is how many to visit.
+            // With `places`, the tour is of those in place of the
+            // catalog's objects: each has `x` and `y`, the pixel of the
+            // document at its middle, and may have a `radius` in those
+            // pixels, a `width` and `height` in its place, and a
+            // `title`. The first three places stay longest. `hold` is
+            // the seconds at each place and `motion` how much the camera
+            // turns on the way (0 none, 1 as planned without it, 2
+            // twice that). The scene must be ready: see `video`.
+            "plan_video_tour" => self.control_plan_video_tour(params),
+            // The parts of the picture worth a closer view: `detail`, the
+            // parts with the most detail, and `objects`, the catalog's
+            // objects on it. `zoom` is the zoom a part's size is for and
+            // `count` how many parts to give. While the steps video
+            // shows, `key`, a key frame's id or its place counted from
+            // 1, adds the parts that key frame's steps change most.
+            // While the fly-through shows, `tour_objects` are the
+            // objects Plan a tour would visit. The scene must be ready.
+            "video_interest" => self.control_video_interest(params),
+            // Draws one frame of the video to a PNG file: the frame at
+            // `seconds`, or the one in which the camera reaches `stop`, an
+            // id or a place counted from 1. `side` is the frame's longer
+            // side in pixels, and `path` where to save it; without one it
+            // goes in the temporary folder. The scene must be ready.
+            "video_frame" => self.control_video_frame(params),
+            // Starts writing the video: to the video file `path` (.mp4,
+            // .mov or .mkv, which needs ffmpeg; `format` is h264, hevc,
+            // or hdr for an HDR picture), or as SDR PNG frames into
+            // `frames_folder`. Wait until Studio is idle,
+            // then read `video` for how it ended.
+            "export_video" => self.control_export_video(params),
+            // Stops the video being written. No file is kept.
+            "stop_video_export" => Ok(json!({ "was_writing": self.stop_video_export() })),
+            // Adds a mask of the depth `planes`, by id or name, as From
+            // depth does; with none, of the nearest plane. `side`, which
+            // is `in_front` or `behind`, makes one mask of every plane on
+            // that side of the main nebula instead. `layer` is put behind
+            // the mask when one is given, and `inverted` uses the mask's
+            // inverse. Answers with the mask's id. The planes must have
+            // been found: see `depth_planes`.
+            "add_depth_mask" => {
+                let planes: Vec<String> =
+                    serde_json::from_value(params["planes"].clone()).unwrap_or_default();
+                self.control_depth_mask(&planes, params["side"].as_str())
+                    .map(|mask| {
+                        if let Ok(layer) = uuid_param(params, "layer") {
+                            let inverted = params["inverted"].as_bool().unwrap_or(false);
+                            self.document
+                                .set_layer_shared_mask(layer, Some((mask, inverted)));
+                        }
+                        self.refresh_canvas();
+                        json!({ "mask": mask })
+                    })
             }
             // Adds a shared mask computed from `inputs`, as New mask does,
             // and puts `layer` behind it when one is given; `inverted`
@@ -2468,6 +2614,14 @@ impl Studio {
                 "running": self.edge_matching(),
                 "status": self.edge_match_line,
             },
+            // Whether the depth planes are being found, and how many the
+            // picture has: none until a search has found them.
+            "depth_planes": {
+                "finding": self.finding_depth(),
+                "found": self.document.depth.as_ref().map(|depth| depth.planes.len()),
+            },
+            // Whether the video mode is open: `video` says the rest.
+            "video_open": self.video.open,
             "progress": self.run_progress().map(|(what, share, elapsed)| json!({
                 "what": what, "share": share, "seconds": elapsed.as_secs_f32(),
             })),

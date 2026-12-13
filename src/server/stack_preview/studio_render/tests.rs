@@ -1572,6 +1572,7 @@ fn a_rendered_file_is_served_only_with_its_record() {
         gray: false,
         not_drawn: vec!["Noise reduction (not run)".into()],
         awaited: Vec::new(),
+        kept: [0, 0, 8, 4],
     };
     let key = "ab".repeat(32);
     let path = picture::artifact_path(folder.path(), &id, &key, PREVIEW);

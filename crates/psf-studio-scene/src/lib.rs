@@ -31,6 +31,8 @@ pub mod canvas;
 /// The Color mixer and Color grading steps' settings.
 pub mod color_steps;
 /// Planes worked out from the whole image.
+#[cfg(feature = "depth")]
+pub mod depth_planes;
 pub mod derived;
 /// The White balance, Unsharp mask, Glow, Color noise reduction, Local histogram
 /// equalization and Compress highlights steps'
@@ -47,6 +49,9 @@ pub mod export;
 pub mod file_layers;
 #[cfg(all(test, feature = "gpu"))]
 mod gpu_parity_tests;
+/// The parts of a picture worth a closer view in a video.
+#[cfg(feature = "depth")]
+pub mod interest;
 /// Processing tools on a layer or on the picture: what each runs on, the
 /// image it takes and the result it leaves beside the store.
 pub mod late_tools;
@@ -55,6 +60,8 @@ pub mod math_range;
 pub mod multiscale_step;
 /// The output stretches of the combined picture.
 pub mod output_stretch;
+#[cfg(feature = "depth")]
+pub mod parallax_video;
 #[cfg(test)]
 mod parity_tests;
 /// A pixel's CIE coordinates, and whether a color space holds its color.
@@ -72,8 +79,13 @@ pub mod rendered;
 pub mod sampling;
 /// A document as the scene the canvas draws and an export renders.
 pub mod scene;
+/// A video of a picture's processing, step by step.
+#[cfg(feature = "depth")]
+mod settings_card;
 /// The signal to noise of a picture's stacks, and a map of it.
 pub mod signal_map;
+#[cfg(feature = "depth")]
+pub mod steps_video;
 /// A tile store as a source of tiles, and its bands.
 pub mod store_tiles;
 /// The tile pyramid of a document, and a source of its tiles.
@@ -82,3 +94,7 @@ pub mod tiles;
 pub mod tone_curve_step;
 /// The Tone and color step's settings.
 pub mod tone_step;
+/// What a video's frames are written to: ffmpeg, the computer's own
+/// encoder, or PNG files.
+#[cfg(feature = "depth")]
+pub mod video_writer;

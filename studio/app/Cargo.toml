@@ -31,9 +31,10 @@ psf-studio-core = { path = "../../crates/psf-studio-core", features = ["noise-mo
 psf-stacking = { path = "../../crates/psf-stacking" }
 # A document and its store as a Seiza picture, shared with PSF Guard's
 # server. `gpu` is what Seiza's GPU compositor reads of a store's bands.
-psf-studio-scene = { path = "../../crates/psf-studio-scene", features = ["gpu", "avif"] }
+psf-studio-scene = { path = "../../crates/psf-studio-scene", features = ["gpu", "avif", "depth"] }
 serde = { version = "1", features = ["derive"] }
 half = "2"
+rayon = "1"
 sha2 = "0.11"
 # The history file beside a document is the document many times over, which
 # compresses to a small part of its size.
@@ -42,6 +43,10 @@ thiserror = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 anyhow = "1.0"
 async-channel = "2"
+# A frame GPUI draws as an image: the video mode's preview everywhere, and
+# the canvas on Windows and Linux. PNG is for a video frame saved to a file.
+image = { version = "0.25", default-features = false, features = ["png"] }
+smallvec = "1"
 # Talking to PSF Guard servers: connecting, browsing their projects.
 ureq = { version = "3", features = ["json"] }
 
@@ -55,10 +60,6 @@ security-framework = "3"
 [target.'cfg(target_os = "linux")'.dependencies]
 gpui_platform = { git = "https://github.com/theatrus/zed", rev = "5a287ca74f3d2212eb713b892bfbfed9e1591cff", features = ["runtime_shaders", "font-kit", "x11", "wayland"] }
 
-# Windows and Linux draw the canvas as an image in GPUI's window.
-[target.'cfg(not(target_os = "macos"))'.dependencies]
-image = { version = "0.25", default-features = false }
-smallvec = "1"
 
 [target.'cfg(windows)'.dependencies]
 # The window's handle, for the surface that reports its display.
@@ -78,6 +79,8 @@ wgpu = { workspace = true, features = ["static-dxc"] }
 embed-resource = "3"
 
 [dev-dependencies]
+# Writes a star distance file for the Settings tests.
+seiza = "0.71.1"
 tempfile = "3"
 
 [target.'cfg(windows)'.dev-dependencies]
