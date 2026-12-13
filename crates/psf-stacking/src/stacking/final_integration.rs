@@ -688,6 +688,7 @@ mod tests {
             PreparedGroup {
                 comet: None,
                 mosaic: false,
+                mosaic_anchor: None,
                 mosaic_panels: Vec::new(),
                 flat_star_masking: false,
                 overscan: None,

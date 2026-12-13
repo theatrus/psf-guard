@@ -71,6 +71,16 @@ pub struct Request {
     /// picture's name, or `None` for [`mosaic_name`] of the panels.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub panels: Vec<String>,
+    /// The panel a mosaic's canvas is laid out around, by its OBJECT
+    /// header: that panel anchors the canvas's projection, so the panels
+    /// far from it are the ones stretched most. A run chooses it
+    /// ([`central_panel`]) when it builds the mosaic's first stack and
+    /// keeps it for every later stack, so all of a picture's stacks are
+    /// laid out alike. `None` is the first of `panels`: a mosaic with
+    /// fewer than three panels, one whose lights do not record where the
+    /// telescope pointed, and one stacked before a run chose.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<String>,
     /// How each filter's lights are chosen and integrated.
     #[serde(default, skip_serializing_if = "StackingChoices::is_default")]
     pub stacking: StackingChoices,
@@ -346,6 +356,54 @@ pub fn mosaic_name(panels: &[String]) -> String {
     }
 }
 
+/// Which of a mosaic's panels is nearest the middle of them all, by its
+/// place in `pointings`: each panel's right ascension and declination in
+/// degrees. A canvas laid out around that panel stretches the panels at
+/// the far edges least.
+///
+/// The first of the panels within 5% of the nearest one's distance is
+/// chosen, so panels that are equally central keep their order. `None`
+/// for fewer than three panels, where neither is nearer the middle, and
+/// when a panel's pointing is not known.
+pub fn central_panel(pointings: &[Option<(f64, f64)>]) -> Option<usize> {
+    if pointings.len() < 3 {
+        return None;
+    }
+    let directions: Vec<[f64; 3]> = pointings
+        .iter()
+        .map(|pointing| pointing.map(|(ra, dec)| direction(ra, dec)))
+        .collect::<Option<_>>()?;
+    // The mean of the directions, which is right for a field that crosses
+    // zero hours of right ascension too.
+    let mut middle = [0.0_f64; 3];
+    for direction in &directions {
+        for (sum, part) in middle.iter_mut().zip(direction) {
+            *sum += part;
+        }
+    }
+    let length = middle.iter().map(|part| part * part).sum::<f64>().sqrt();
+    if length < 1e-10 {
+        return None;
+    }
+    let distances: Vec<f64> = directions
+        .iter()
+        .map(|direction| {
+            let along: f64 = direction.iter().zip(&middle).map(|(a, b)| a * b).sum();
+            (along / length).clamp(-1.0, 1.0).acos()
+        })
+        .collect();
+    let nearest = distances.iter().copied().fold(f64::INFINITY, f64::min);
+    distances
+        .iter()
+        .position(|distance| *distance <= nearest * 1.05)
+}
+
+/// The unit vector toward a right ascension and a declination in degrees.
+fn direction(ra: f64, dec: f64) -> [f64; 3] {
+    let (ra, dec) = (ra.to_radians(), dec.to_radians());
+    [dec.cos() * ra.cos(), dec.cos() * ra.sin(), dec.sin()]
+}
+
 /// What lights without a FILTER header are called in
 /// [`Request::leave_out`] and in a run's progress.
 pub const NO_FILTER: &str = "No filter";
@@ -365,6 +423,21 @@ impl Request {
             .iter()
             .position(|panel| same_name(panel.trim(), target.trim()))
             .map(|at| at as i32 + 1)
+    }
+
+    /// Whether `other` is a mosaic of the same panels, in any order and
+    /// whatever their letters' case.
+    fn same_panels(&self, other: &Request) -> bool {
+        let names = |request: &Request| {
+            let mut names: Vec<String> = request
+                .panels
+                .iter()
+                .map(|panel| panel.trim().to_lowercase())
+                .collect();
+            names.sort();
+            names
+        };
+        self.is_mosaic() && names(self) == names(other)
     }
 
     /// Whether the request leaves `channel` out of the picture.
@@ -617,6 +690,43 @@ impl Scan {
                 .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
         });
         targets
+    }
+
+    /// Where the telescope pointed for the lights of `target`, of every
+    /// filter: the mean of the right ascensions and declinations their
+    /// headers record, in degrees. `None` when no light of the target
+    /// records both.
+    pub fn pointing_of(&self, target: &str) -> Option<(f64, f64)> {
+        let mut sum = [0.0_f64; 3];
+        let mut counted = 0;
+        for light in &self.lights {
+            if !same_name(&target_name(light), target.trim()) {
+                continue;
+            }
+            let (Some(ra), Some(dec)) = (light.ra_deg, light.dec_deg) else {
+                continue;
+            };
+            for (sum, part) in sum.iter_mut().zip(direction(ra, dec)) {
+                *sum += part;
+            }
+            counted += 1;
+        }
+        let length = sum.iter().map(|part| part * part).sum::<f64>().sqrt();
+        if counted == 0 || length < 1e-10 {
+            return None;
+        }
+        let dec = (sum[2] / length).clamp(-1.0, 1.0).asin().to_degrees();
+        let ra = sum[1].atan2(sum[0]).to_degrees().rem_euclid(360.0);
+        Some((ra, dec))
+    }
+
+    /// The panel the canvas of the mosaic of `panels` is laid out around:
+    /// the one nearest the middle of them ([`central_panel`]). `None`
+    /// leaves it the first panel.
+    pub fn central_panel(&self, panels: &[String]) -> Option<String> {
+        let pointings: Vec<Option<(f64, f64)>> =
+            panels.iter().map(|panel| self.pointing_of(panel)).collect();
+        central_panel(&pointings).map(|at| panels[at].clone())
     }
 
     pub fn calibration_counts(&self) -> CalibrationCounts {
@@ -1174,6 +1284,19 @@ impl Workspace {
         let _ = std::fs::remove_dir_all(self.work());
     }
 
+    /// The panel this workspace's mosaic is laid out around, when it has
+    /// a stack of the panels `request` asks for: `Some(None)` is the first
+    /// panel. `None` when no stack of them is built yet, so the run
+    /// chooses.
+    fn laid_out_around(&self, request: &Request) -> Option<Option<String>> {
+        let previous = self.request()?;
+        let built = std::fs::read_dir(self.work())
+            .ok()?
+            .flatten()
+            .any(|entry| entry.file_name().to_string_lossy().ends_with(".built.json"));
+        (built && request.same_panels(&previous)).then_some(previous.anchor)
+    }
+
     fn record_path(&self, key: &str) -> PathBuf {
         self.work().join(format!("{key}.built.json"))
     }
@@ -1215,6 +1338,10 @@ impl Workspace {
                 if missing.len() == 1 { "is" } else { "are" }
             ));
         }
+        // Read before the builds are forgotten: a picture stacked again
+        // from every frame keeps its canvas, so its crop and its masks
+        // stay where they are.
+        let laid_out = self.laid_out_around(request);
         if options.fresh {
             self.forget_builds();
         }
@@ -1232,6 +1359,23 @@ impl Workspace {
         if stop.requested() {
             return Err(STOPPED.to_string());
         }
+        // A mosaic's first stack decides the panel its canvas is laid out
+        // around, and every later stack follows it.
+        let decided;
+        let request = match request.is_mosaic() {
+            true => {
+                decided = Request {
+                    anchor: match laid_out {
+                        Some(anchor) => anchor,
+                        None => scan.central_panel(&request.panels),
+                    },
+                    ..request.clone()
+                };
+                psf_studio_core::tools::write_json_atomic(&self.request_path(), &decided)?;
+                &decided
+            }
+            false => request,
+        };
         let target = scan.target_of(request)?;
         // A mosaic's lights are those of every panel.
         let lights: Vec<&FrameMeta> = scan
@@ -1737,6 +1881,11 @@ impl ChannelBuild<'_> {
             index: 0,
             mosaic,
             mosaic_panels: (1..=self.request.panels.len() as i32).collect(),
+            mosaic_anchor: self
+                .request
+                .anchor
+                .as_deref()
+                .and_then(|anchor| self.request.panel_number(anchor)),
             calibration: self.request.calibration,
             flat_star_masking: crate::calibration::flat_star_masking_enabled(),
             overscan: crate::calibration::overscan::geometry_for_path(&frames[0].path),
@@ -2566,12 +2715,19 @@ mod tests {
                     }
                 }
                 let object = format!("OBJECT  = 'Field Panel {}'", panel + 1);
+                // Where the headers record the telescope pointed: the
+                // third panel is the one nearest the middle of the four.
+                let (ra, dec) = [(10.0, 40.0), (10.6, 40.0), (10.3, 40.2), (10.3, 40.9)][panel];
+                let (ra, dec) = (
+                    format!("RA      = {ra:20.4}"),
+                    format!("DEC     = {dec:20.4}"),
+                );
                 write_frame_with(
                     &lights.join(format!("panel-{panel}-{repeat}.fits")),
                     "LIGHT",
                     (width, height),
                     &format!("2026-09-09T04:{:02}:00", panel * 2 + repeat),
-                    &[object.as_str()],
+                    &[object.as_str(), ra.as_str(), dec.as_str()],
                     |x, y| {
                         900.0
                             + image[y * width + x]
@@ -2614,8 +2770,26 @@ mod tests {
         };
         assert!(scan.target_of(&twice).unwrap_err().contains("listed twice"));
 
+        assert_eq!(
+            scan.central_panel(&panels).as_deref(),
+            Some("Field Panel 3")
+        );
+        let pointing = scan.pointing_of("field panel 2").unwrap();
+        assert!(
+            (pointing.0 - 10.6).abs() < 1e-6 && (pointing.1 - 40.0).abs() < 1e-6,
+            "{pointing:?}"
+        );
+        assert_eq!(scan.pointing_of("Field Panel 9"), None);
+
         let run = || workspace.run(&request, RunOptions::default(), &Stop::new(), &mut |_| {});
         let first = run().unwrap();
+        // The run lays the canvas out around the central panel and keeps
+        // that with the workspace.
+        assert_eq!(first.request.anchor.as_deref(), Some("Field Panel 3"));
+        assert_eq!(
+            workspace.request().unwrap().anchor.as_deref(),
+            Some("Field Panel 3")
+        );
         assert_eq!(first.target, "Field");
         assert!(first.failed.is_empty(), "{:?}", first.failed);
         let stack = &first.channels[0];
@@ -2639,6 +2813,68 @@ mod tests {
         // A second run finds the stack built from the same frames.
         let second = run().unwrap();
         assert!(!second.channels[0].built, "{:#?}", second.channels[0]);
+        assert_eq!(second.request.anchor.as_deref(), Some("Field Panel 3"));
+
+        // A mosaic stacked before a run chose is laid out around its first
+        // panel. Its later runs keep that, also when every frame is
+        // stacked again, so the picture's crop and masks stay in place.
+        workspace.save_request(&request).unwrap();
+        let later = run().unwrap();
+        assert_eq!(later.request.anchor, None);
+        assert_eq!(workspace.request().unwrap().anchor, None);
+        let other_panels = Request {
+            panels: panels[..3].to_vec(),
+            ..request.clone()
+        };
+        assert_eq!(workspace.laid_out_around(&request), Some(None));
+        assert_eq!(workspace.laid_out_around(&other_panels), None);
+    }
+
+    #[test]
+    fn a_mosaic_is_laid_out_around_its_central_panel() {
+        let at = |ra: f64, dec: f64| Some((ra, dec));
+        // Three by three: the middle panel, wherever it is on the list.
+        let mut grid = Vec::new();
+        for dec in [40.0, 41.0, 42.0] {
+            for ra in [10.0, 11.3, 12.6] {
+                grid.push(at(ra, dec));
+            }
+        }
+        assert_eq!(central_panel(&grid), Some(4));
+        grid.swap(4, 8);
+        assert_eq!(central_panel(&grid), Some(8));
+        // A row that crosses zero hours of right ascension.
+        assert_eq!(
+            central_panel(&[at(359.0, 5.0), at(1.0, 5.0), at(0.0, 5.0)]),
+            Some(2)
+        );
+        // Two by two: every panel is as near, so the first stays.
+        assert_eq!(
+            central_panel(&[
+                at(10.0, 40.0),
+                at(11.0, 40.0),
+                at(10.0, 41.0),
+                at(11.0, 41.0)
+            ]),
+            Some(0)
+        );
+        // Two by three: the first of the two middle panels.
+        assert_eq!(
+            central_panel(&[
+                at(10.0, 0.0),
+                at(11.0, 0.0),
+                at(12.0, 0.0),
+                at(10.0, 1.0),
+                at(11.0, 1.0),
+                at(12.0, 1.0),
+            ]),
+            Some(1)
+        );
+        // Two panels have no middle one, and a panel whose lights do not
+        // record where the telescope pointed leaves the choice open.
+        assert_eq!(central_panel(&[at(10.0, 40.0), at(11.0, 40.0)]), None);
+        assert_eq!(central_panel(&[at(10.0, 40.0), None, at(12.0, 40.0)]), None);
+        assert_eq!(central_panel(&[]), None);
     }
 
     #[test]

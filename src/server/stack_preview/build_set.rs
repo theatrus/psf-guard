@@ -1681,6 +1681,7 @@ pub(super) fn prepare_whole(
                 .first()
                 .and_then(|frame| crate::calibration::rig_filters::for_path(&frame.path)),
             mosaic: request.mosaic,
+            mosaic_anchor: None,
             mosaic_panels: mosaic
                 .as_ref()
                 .map(|m| m.panels.iter().map(|p| p.target_id).collect())

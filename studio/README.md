@@ -556,6 +556,20 @@ the panel's best frame, and the panels are joined where their stars
 overlap, so neighboring panels must overlap. The picture is named for what
 the panels' names share: `M31 Panel 1` and `M31 Panel 2` make `M31`.
 
+Studio lays the canvas out around one panel: that panel keeps its shape,
+and the panels farthest from it are stretched most. For a mosaic of three
+or more panels, Studio chooses the panel nearest the middle of them, from
+the `RA` and `DEC` headers of every panel's lights. When several panels
+are equally near the middle, it takes the first of them by name. Picture
+setup shows the choice under the folders, such as **The canvas is laid out
+around M31 Panel 5.** Studio uses the first panel by name when the mosaic
+has two panels or when a panel's lights have no `RA` and `DEC` headers.
+
+Every stack of a picture is laid out around the same panel, and a picture
+keeps its panel when you update its stacks, so its crop and its masks stay
+in place. A mosaic you stacked with an earlier version stays laid out
+around its first panel.
+
 A filter needs lights of every panel. A filter that one panel lacks is not
 stacked, and the run's page shows which panel has no frames: leave the
 filter out, or add the panel's frames. A mosaic's stack is built again

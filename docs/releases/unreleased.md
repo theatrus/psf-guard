@@ -27,3 +27,9 @@
   PSF Guard did not start. PSF Guard reads WBPP's log to find which target
   each master's lights belong to, and keeps a copy of the log with the stack
   for download.
+- A mosaic PSF Studio stacks from light frames is laid out around the
+  panel nearest its middle, not the first panel by name, so the panels at
+  the edges are stretched less. Studio chooses the panel from the lights'
+  `RA` and `DEC` headers, for a mosaic of three or more panels, and Picture
+  setup shows which panel it chose. A mosaic you already stacked keeps its
+  layout. See [Stack a mosaic](../../studio/README.md#stack-a-mosaic).

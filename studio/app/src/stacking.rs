@@ -288,6 +288,9 @@ pub(super) fn request_line(request: &Request) -> Option<String> {
             request.panels.len(),
             request.panels.join(", ")
         ));
+        if let Some(anchor) = &request.anchor {
+            chosen.push(format!("The canvas is laid out around {anchor}."));
+        }
     }
     if !request.leave_out.is_empty() {
         chosen.push(format!("Left out: {}.", request.leave_out.join(", ")));
@@ -362,6 +365,8 @@ pub(super) fn request_of(
             .map(str::to_string)
             .collect(),
         panels,
+        // The run chooses the panel the canvas is laid out around.
+        anchor: None,
         stacking: StackingChoices::default(),
     };
     Some((request, chosen))
@@ -2525,6 +2530,17 @@ mod tests {
         assert_eq!(
             request_line(&mosaic).as_deref(),
             Some("Mosaic of 2 panels: M42, M43. Left out: No filter.")
+        );
+        // Setup shows the panel a run laid the canvas out around.
+        let laid_out = Request {
+            anchor: Some("M43".to_string()),
+            ..mosaic.clone()
+        };
+        assert_eq!(
+            request_line(&laid_out).as_deref(),
+            Some(
+                "Mosaic of 2 panels: M42, M43. The canvas is laid out around M43. Left out: No filter."
+            )
         );
         // Targets named as panels are the ones a mosaic starts with.
         let named = |names: &[&str]| -> Vec<TargetSummary> {

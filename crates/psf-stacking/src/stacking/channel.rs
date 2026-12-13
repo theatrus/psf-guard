@@ -243,6 +243,7 @@ mod tests {
         PreparedGroup {
             index: 0,
             mosaic,
+            mosaic_anchor: None,
             mosaic_panels: Vec::new(),
             calibration,
             flat_star_masking: false,
