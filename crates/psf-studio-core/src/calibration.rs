@@ -1391,9 +1391,6 @@ pub struct StarDistanceFile {
 }
 
 impl StarDistanceFile {
-    /// The magnitude the larger Gaia DR4 file Seiza hosts reaches.
-    pub const DEEP_DR4_MAGNITUDE: f32 = 17.0;
-
     /// Reads what the star distance file at `path` holds. `None` for a
     /// file that is not a star distance file.
     pub fn read(path: &Path) -> Option<Self> {
@@ -1434,11 +1431,6 @@ impl StarDistanceFile {
             faintest,
             stars,
         }
-    }
-
-    /// Whether this is the larger Gaia DR4 file, or one as deep.
-    pub fn is_deep_dr4(&self) -> bool {
-        self.release == "Gaia DR4" && self.faintest >= Self::DEEP_DR4_MAGNITUDE - 0.5
     }
 
     /// The file in a few words, such as `Gaia DR3 stars to magnitude 16`.
@@ -2017,13 +2009,10 @@ mod tests {
         );
         assert_eq!(dr3.words(), "Gaia DR3 stars to magnitude 16");
         assert_eq!(dr3.stars, 1);
-        assert!(!dr3.is_deep_dr4());
         let shallow = written("g13.bin", 13.0, "Gaia DR4 (ESA/Gaia/DPAC)");
         assert_eq!(shallow.words(), "Gaia DR4 stars to magnitude 13");
-        assert!(!shallow.is_deep_dr4());
         let deep = written("g17.bin", 17.0, "Gaia DR4 (ESA/Gaia/DPAC)");
         assert_eq!(deep.words(), "Gaia DR4 stars to magnitude 17");
-        assert!(deep.is_deep_dr4());
         // A file of another kind is not one.
         let other = folder.path().join("other.bin");
         std::fs::write(&other, b"not a catalog").unwrap();

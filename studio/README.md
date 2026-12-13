@@ -209,7 +209,9 @@ Open a picture in any of six ways:
 When the star catalog, the blind index or Gaia photometry is not
 installed, the page shows **Not installed** with their names above the
 list of pictures. Without them, a new picture is not plate solved and its
-colors are not calibrated. Click **Install in Settings…** to install them.
+colors are not calibrated. Click **Install in Settings…**, then install a
+set of [Gaia DR4 catalogs](#choose-a-smaller-or-a-bigger-set-of-gaia-dr4-catalogs),
+which holds all three.
 A picture opened without them shows the reason under its problems, and is
 solved and calibrated the next time its tools run after the catalogs are
 installed.
@@ -2326,7 +2328,9 @@ you made earlier keeps its shape.
 Finding depth planes needs a plate solution and three catalogs: the
 **Object catalog**, **Object distances** and **Star distances**. Install
 them under **Catalogs and models** in
-[Settings](#install-catalogs-and-models). Without **Star distances** PSF
+[Settings](#install-catalogs-and-models); the star distances come with the
+[Gaia DR4 catalogs](#choose-a-smaller-or-a-bigger-set-of-gaia-dr4-catalogs).
+Without **Star distances** PSF
 Studio finds no dust clouds; without **Object distances** it finds no
 nebulae at distances of their own. PSF Studio does not ask the Gaia
 archive online.
@@ -2762,7 +2766,9 @@ The video needs four things:
 - A plate solution.
 - The **Object catalog**, **Object distances** and **Star distances**
   catalogs. Install them under **Catalogs and models** in
-  [Settings](#install-catalogs-and-models). When one is not installed,
+  [Settings](#install-catalogs-and-models); the star distances come with
+  the [Gaia DR4 catalogs](#choose-a-smaller-or-a-bigger-set-of-gaia-dr4-catalogs).
+  When one is not installed,
   the video mode shows which, with an **Open Settings** button, and
   prepares the video when you close Settings.
 - To save a video file on Linux, ffmpeg installed on the computer.
@@ -3314,7 +3320,9 @@ model. Each needs files on your computer:
 
 | Item | Needed for |
 |---|---|
+| Gaia DR4 catalogs | One install of Gaia photometry, the star catalog, the blind index and the star distances, in a smaller or a bigger size |
 | Gaia photometry | Color calibration |
+| Gaia spectra | Optional: predicting a star's color from its measured spectrum in color calibration |
 | Star catalog | Plate solving a picture made from stack files |
 | Blind index | Plate solving a stack file whose header does not record where it points |
 | Object catalog | A mask of a galaxy, nebula or cluster, and protecting them from a background extraction |
@@ -3336,15 +3344,67 @@ whether it is installed, its path and its size.
   **Download from *server***. The row shows the size of the download.
 - Otherwise click **Install**. Studio downloads the item from Seiza's
   public downloads, or for ONNX Runtime from its release, and verifies it.
+  Gaia photometry, the star catalog, the blind index and the star
+  distances have no **Install** button of their own: they come with the
+  Gaia DR4 catalogs.
 
-**Star distances** installs the distances Gaia DR4 measured for stars
-down to magnitude 17, about 2 GB. Its row shows what the installed file
-holds, such as **Gaia DR3 stars to magnitude 16**. When the installed
-file is an earlier or a smaller one, the row also shows **Install Gaia
-DR4**, which replaces the file. A fly-through video and a depth mask
-then place more stars at measured distances: on one 4° picture, 26,669
-stars in place of 14,964. The video mode's panel shows how many of the
-picture's stars Gaia measured.
+### Choose a smaller or a bigger set of Gaia DR4 catalogs
+
+Gaia photometry, the star catalog, the blind index and the star distances
+come from Gaia DR4 as one set. Seiza publishes the set in two sizes, and
+the **Gaia DR4 catalogs** row installs either one:
+
+| Button | Stars | Download |
+|---|---|---|
+| **Install smaller set** | To magnitude 13 | About 1.6 GB |
+| **Install bigger set** | To magnitude 17 | About 17 GB |
+
+Install the bigger set when you have the disk space and work with narrow
+fields. A narrow field holds few stars brighter than magnitude 13. With
+the smaller set, PSF Studio may not plate solve such a field, and color
+calibration measures few stars. A fly-through video and a depth mask also
+place more stars at measured distances with the bigger set.
+
+With the smaller set you can still calibrate a narrow field against
+fainter stars: the Color calibration step offers the sky cell of the open
+picture, as the steps under **Check Gaia DR4** in this section describe.
+
+PSF Studio installs the bigger set in three parts: the star catalog and
+the blind index (about 3.7 GB), then the star distances (2 GB), then Gaia
+photometry (11.6 GB). If you click **Stop**, the parts that finished stay
+installed. The row then lists the parts that are missing and shows
+**Install the rest**.
+
+After you install the smaller set, the row shows **Install bigger set**.
+When both sets are installed, PSF Studio reads the bigger set.
+
+PSF Studio reads a Gaia DR4 set before Gaia DR3 catalogs that are already
+on the computer. The row of each catalog shows which file Studio reads,
+such as **Gaia DR4 to magnitude 17** or **Gaia DR3 to magnitude 17**.
+
+- If your Gaia DR3 star catalog reaches magnitude 17, the smaller set
+  would give a plate solve fewer stars than you have now. The row lists
+  **Install bigger set** first and explains this beside **Install smaller
+  set**.
+- Color calibration measures each picture against the installed Gaia
+  catalog that gives it the faintest calibration stars. It keeps using
+  Gaia DR3 photometry where that reaches fainter stars than the Gaia DR4
+  set does.
+- Gaia DR3 catalogs stay on the computer. PSF Studio no longer installs
+  the Gaia DR3 star catalog, blind index or photometry from Seiza's
+  downloads.
+
+Each set is in a folder of its own inside the catalog folder: `gaia-dr4`
+for the smaller set and `gaia-dr4-g17` for the bigger set. Seiza's own
+tools install and read the sets there. To remove a set, close PSF Studio
+and delete its folder. When `SEIZA_CATALOG_DIR` is set, the set is
+installed in that folder itself, and only one set can be there.
+
+The **Star distances** row shows what the file in use holds, such as
+**Gaia DR4 stars to magnitude 17**. The video mode's panel shows how many
+of the picture's stars Gaia measured: on one 4° picture, 26,669 stars with
+the Gaia DR4 distances to magnitude 17, and 14,964 with the Gaia DR3
+distances.
 
 A row shows the download's progress and a **Stop** button. Stop removes
 the partial download. If an install fails, the row shows the reason and

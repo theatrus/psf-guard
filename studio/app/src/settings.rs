@@ -33,7 +33,7 @@ use gpui::{div, prelude::*, px, rgb, AnyElement, Context, SharedString};
 use psf_studio_core::calibration::{
     catalog_files, standard_catalog_folder, GaiaSource, StarDistanceFile,
 };
-use psf_studio_core::catalog_install::{Dataset, HostedSet};
+use psf_studio_core::catalog_install::{Dataset, Dr4Installed, Dr4Set};
 use psf_studio_core::noise_model as model;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -57,6 +57,7 @@ const MOST_RESUMES: usize = 4;
 /// One thing the page lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Item {
+    GaiaDr4,
     GaiaPhotometry,
     GaiaSpectra,
     StarCatalog,
@@ -70,7 +71,8 @@ pub enum Item {
 }
 
 impl Item {
-    pub const ALL: [Item; 10] = [
+    pub const ALL: [Item; 11] = [
+        Item::GaiaDr4,
         Item::GaiaPhotometry,
         Item::GaiaSpectra,
         Item::StarCatalog,
@@ -87,6 +89,7 @@ impl Item {
     /// a PSF Guard server lists it by.
     pub fn key(self) -> &'static str {
         match self {
+            Item::GaiaDr4 => "gaia_dr4",
             Item::GaiaPhotometry => "gaia_photometry",
             Item::GaiaSpectra => "gaia_spectra",
             Item::StarCatalog => "star_catalog",
@@ -119,6 +122,7 @@ impl Item {
 
     pub fn name(self) -> &'static str {
         match self {
+            Item::GaiaDr4 => "Gaia DR4 catalogs",
             Item::GaiaPhotometry => "Gaia photometry",
             Item::GaiaSpectra => "Gaia spectra",
             Item::StarCatalog => "Star catalog",
@@ -135,8 +139,11 @@ impl Item {
     /// What Studio does with the item.
     pub fn used_for(self) -> &'static str {
         match self {
+            Item::GaiaDr4 => {
+                "Star positions, colors and distances from Gaia DR4, in two sizes. Studio plate solves and color calibrates your pictures with them, and places stars by their distances in a depth mask and a fly-through video. The smaller set holds stars to magnitude 13 and the bigger set to magnitude 17. A narrow field holds few bright stars, so it needs the bigger set."
+            }
             Item::GaiaPhotometry => {
-                "Color calibration compares your stars with colors measured by Gaia DR3."
+                "Color calibration compares your stars with colors measured by Gaia."
             }
             Item::GaiaSpectra => {
                 "Optional Gaia DR3 spectra for stars down to magnitude 13. With filter and sensor curves, Studio can predict star colors from measured spectra. Without spectra, it uses a black-body model."
@@ -151,7 +158,7 @@ impl Item {
                 "The galaxies, nebulae and clusters in your picture. Studio masks them, and keeps them out of a background extraction."
             }
             Item::StarDistances => {
-                "The distances Gaia DR4 measured for stars down to magnitude 17. A fly-through video moves each star by its distance, and a depth mask finds dust clouds in front of a nebula and behind it."
+                "The distances Gaia measured for stars. A fly-through video moves each star by its distance, and a depth mask finds dust clouds in front of a nebula and behind it."
             }
             Item::ObjectDistances => {
                 "The distances of catalogued nebulae. A fly-through video and a depth mask use them to find nebulae nearer or farther than a picture's main nebula. They need the Object catalog."
@@ -176,51 +183,152 @@ impl Item {
             Item::ObjectCatalog => Some(4),
             Item::StarDistances => Some(5),
             Item::ObjectDistances => Some(6),
-            Item::NoiseModel | Item::SharpenModel | Item::OnnxRuntime => None,
+            Item::GaiaDr4 | Item::NoiseModel | Item::SharpenModel | Item::OnnxRuntime => None,
         }
     }
 
-    /// What Seiza's public downloads install for a catalog: the files
-    /// PSF Guard's recommended package installs for the same purpose.
+    /// Whether the catalog comes with the Gaia DR4 catalogs: Seiza reads
+    /// a set's files together, so the row has no install of its own.
+    pub fn in_gaia_dr4(self) -> bool {
+        matches!(
+            self,
+            Item::GaiaPhotometry | Item::StarCatalog | Item::BlindIndex | Item::StarDistances
+        )
+    }
+
+    /// Whether the row is of several things, for a sentence about it.
+    fn plural(self) -> bool {
+        self == Item::GaiaDr4
+    }
+
+    /// What the row's own install downloads from Seiza's public
+    /// catalogs. None for a catalog that comes with the Gaia DR4 catalogs
+    /// ([`Self::in_gaia_dr4`]), and none for that row, which installs a
+    /// set ([`Dr4Set`]).
     fn datasets(self) -> &'static [Dataset] {
         match self {
-            Item::GaiaPhotometry => &[Dataset::GaiaPhotometry],
             Item::GaiaSpectra => &[Dataset::GaiaSpectra],
-            Item::StarCatalog => &[Dataset::StarsDeepGaia17],
-            Item::BlindIndex => &[Dataset::BlindGaia16],
             Item::ObjectCatalog => &[Dataset::Objects],
-            Item::StarDistances => &[Dataset::StarDistances],
             Item::ObjectDistances => &[Dataset::ObjectDistances],
-            Item::NoiseModel | Item::SharpenModel | Item::OnnxRuntime => &[],
+            _ => &[],
         }
     }
 
-    /// Which of Seiza's hosted catalog sets the public download reads.
-    /// Seiza hosts the star distances in three depths under one name; the
-    /// one Studio installs is Gaia DR4 to magnitude 17.
-    fn hosted_set(self) -> HostedSet {
-        match self {
-            Item::StarDistances => HostedSet::GaiaDr4Deep,
-            _ => HostedSet::Standard,
-        }
-    }
-
-    /// About how much Seiza's public download is. ONNX Runtime's archive
-    /// differs by computer, so its row gives no size until the download
-    /// starts.
+    /// About how much the row's own install downloads. ONNX Runtime's
+    /// archive differs by computer, so its row gives no size until the
+    /// download starts.
     fn public_size(self) -> &'static str {
         match self {
-            Item::GaiaPhotometry => "480 MB",
             Item::GaiaSpectra => "720 MB",
-            Item::StarCatalog => "1.5 GB",
-            Item::BlindIndex => "1.6 GB",
             Item::ObjectCatalog => "240 MB",
-            Item::StarDistances => "2 GB",
             Item::ObjectDistances => "10 MB",
             Item::NoiseModel => "560 MB",
             Item::SharpenModel => "1 GB",
-            Item::OnnxRuntime => "",
+            _ => "",
         }
+    }
+}
+
+/// The Gaia DR4 set Seiza reads from where `standard` looks: the catalog
+/// folder, or the one folder `standard` is.
+pub fn gaia_dr4_installed(standard: &GaiaSource) -> Option<Dr4Installed> {
+    match standard {
+        GaiaSource::Standard => Dr4Installed::in_folder(
+            &standard_catalog_folder(),
+            psf_studio_core::catalog_install::one_catalog_folder(),
+        ),
+        GaiaSource::At(folder) => Dr4Installed::in_folder(folder, true),
+    }
+}
+
+/// A file of a Gaia DR4 set, as a sentence names it, with about how much
+/// the bigger set's file is.
+fn dr4_file_words(dataset: Dataset) -> (&'static str, &'static str) {
+    match dataset {
+        Dataset::GaiaProperMotions => ("the stars' proper motions", "630 MB"),
+        Dataset::StarDistances => ("the star distances", "2 GB"),
+        Dataset::GaiaDr4 => ("Gaia photometry", "11.6 GB"),
+        Dataset::StarsGaia => ("the star catalog", "1.6 GB"),
+        _ => ("the blind index", "1.5 GB"),
+    }
+}
+
+/// `words` as a list in a sentence: `a`, `a and b`, `a, b and c`.
+fn listed(words: &[&str]) -> String {
+    match words {
+        [] => String::new(),
+        [one] => one.to_string(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
+}
+
+/// What an installed Gaia DR4 set holds, for its row.
+fn dr4_words(installed: &Dr4Installed) -> String {
+    let mut words = format!("Stars to magnitude {}", installed.set.faintest());
+    if !installed.missing.is_empty() {
+        let missing: Vec<&str> = installed
+            .missing
+            .iter()
+            .map(|dataset| dr4_file_words(*dataset).0)
+            .collect();
+        words.push_str(&format!(", without {}", listed(&missing)));
+    }
+    words
+}
+
+/// The Gaia DR4 set whose folder the catalog file at `path` is in, where
+/// `standard` looks. In one catalog folder that holds a set among other
+/// files, the set is the one installed there.
+fn set_of(path: &Path, standard: &GaiaSource) -> Option<Dr4Set> {
+    let folder = path.parent()?;
+    let own_folders = *standard == GaiaSource::Standard
+        && !psf_studio_core::catalog_install::one_catalog_folder();
+    if own_folders {
+        let root = standard_catalog_folder();
+        return Dr4Set::ALL
+            .into_iter()
+            .find(|set| set.folder(&root, false) == folder);
+    }
+    let installed = gaia_dr4_installed(standard)?;
+    let of_set = installed
+        .set
+        .files()
+        .iter()
+        .any(|dataset| path.file_name() == Some(dataset.file_name().as_ref()));
+    (installed.folder == folder && of_set).then_some(installed.set)
+}
+
+/// The Gaia release and depth of the catalog file at `path`, for its row:
+/// from the Gaia DR4 set the file is in, else from the name Seiza gives a
+/// file of one release and depth.
+fn catalog_words(path: &Path, standard: &GaiaSource) -> Option<String> {
+    let name = path.file_name()?.to_str()?;
+    if let Some(set) = set_of(path, standard) {
+        return Some(format!("Gaia DR4 to magnitude {}", set.faintest()));
+    }
+    Some(
+        match name {
+            "stars-deep-gaia17.bin" => "Gaia DR3 to magnitude 17",
+            "stars-deep-gaia20.bin" => "Gaia DR3 to magnitude 20",
+            "stars-deep-dr4-gaia20.bin" => "Gaia DR4 to magnitude 20",
+            "stars-gaia-photometry.bin" => "Gaia DR3 to magnitude 15",
+            "stars-gaia-spectra.bin" => "Gaia DR3 to magnitude 13",
+            "blind-gaia16.idx" => "Gaia DR3",
+            "blind-gaia13.idx" | "blind-gaia17.idx" | "gaia-dr4.bin" => "Gaia DR4",
+            _ => return None,
+        }
+        .to_string(),
+    )
+}
+
+/// The faintest magnitude of the Gaia DR3 star catalog at `path`, when the
+/// file is one: a plate solve with it reads fainter stars than the smaller
+/// Gaia DR4 set holds.
+fn deep_dr3_magnitude(path: &Path) -> Option<u8> {
+    match path.file_name()?.to_str()? {
+        "stars-deep-gaia17.bin" => Some(17),
+        "stars-deep-gaia20.bin" => Some(20),
+        _ => None,
     }
 }
 
@@ -426,12 +534,8 @@ pub struct Found {
     /// Whether it is read in the folder of a PSF Guard server on this
     /// computer, in place of a copy of Studio's own.
     pub from_server: bool,
-    /// The model's name, ONNX Runtime's version, or what a star distance
-    /// file holds.
+    /// The model's name, ONNX Runtime's version, or what a catalog holds.
     pub detail: Option<String>,
-    /// Whether Seiza hosts a larger file than this one: a star distance
-    /// file that is not Gaia DR4 to magnitude 17.
-    pub larger_hosted: bool,
 }
 
 /// Where `item` is on this computer, if it is. `standard` is where
@@ -442,19 +546,30 @@ pub fn found_in(
     own: &model::Config,
     kept: &Kept,
 ) -> Option<Found> {
+    if item == Item::GaiaDr4 {
+        let installed = gaia_dr4_installed(standard)?;
+        return Some(Found {
+            bytes: Some(installed.bytes),
+            from_server: false,
+            detail: Some(dr4_words(&installed)),
+            path: installed.folder,
+        });
+    }
     if let Some(index) = item.catalog() {
         let source = catalog_source(index, standard, kept);
         let catalog = catalog_files(&source).into_iter().nth(index)?;
         let path = catalog.path?;
-        // A star distance file is one of three depths.
-        let distances = (item == Item::StarDistances)
-            .then(|| StarDistanceFile::read(&path))
-            .flatten();
+        // A star distance file records its release and depth; the others
+        // are known by their set or their name.
+        let detail = if item == Item::StarDistances {
+            StarDistanceFile::read(&path).map(|file| file.words())
+        } else {
+            catalog_words(&path, standard)
+        };
         return Some(Found {
             bytes: catalog.bytes,
             from_server: source != *standard,
-            detail: distances.as_ref().map(StarDistanceFile::words),
-            larger_hosted: distances.is_some_and(|file| !file.is_deep_dr4()),
+            detail,
             path,
         });
     }
@@ -472,7 +587,6 @@ pub fn found_in(
             from_server: in_server(&path),
             path,
             detail: Some(name),
-            larger_hosted: false,
         });
     }
     let library = config.library().ok()?;
@@ -487,7 +601,6 @@ pub fn found_in(
         from_server: in_server(&library),
         path: library,
         detail: version,
-        larger_hosted: false,
     })
 }
 
@@ -571,6 +684,8 @@ pub enum Source {
     },
     /// Seiza's public downloads; for ONNX Runtime, its release archive.
     Public,
+    /// One of the Gaia DR4 sets, from Seiza's public downloads.
+    GaiaDr4(Dr4Set),
 }
 
 /// One way to install an item: a button, and what it would download.
@@ -632,6 +747,9 @@ pub fn offers(item: Item, servers: &[ServerFiles], runtime_release: bool) -> Vec
         })
         .collect();
     let public = match item {
+        // A Gaia DR4 set is offered by [`gaia_dr4_offers`].
+        Item::GaiaDr4 => None,
+        item if item.in_gaia_dr4() => None,
         Item::OnnxRuntime if !runtime_release => None,
         Item::OnnxRuntime => Some(format!(
             "ONNX Runtime {} for this computer, from its release, checked against its SHA-256",
@@ -658,21 +776,62 @@ pub fn offers(item: Item, servers: &[ServerFiles], runtime_release: bool) -> Vec
     offers
 }
 
-/// The larger file Seiza hosts for `item`, offered in place of the one
-/// `found`: Gaia DR4 star distances to magnitude 17, over a Gaia DR3 file
-/// or one to magnitude 13. `None` when the installed file is the larger
-/// one, or is a server's file that Studio reads in place.
-pub fn larger_offer(item: Item, found: &Found) -> Option<Offer> {
-    (found.larger_hosted && !found.from_server).then(|| Offer {
-        source: Source::Public,
-        label: "Install Gaia DR4".to_string(),
-        note: format!(
-            "About {} from Seiza's downloads: Gaia DR4 stars to magnitude {:.0}. Replaces the installed file.",
-            item.public_size(),
-            StarDistanceFile::DEEP_DR4_MAGNITUDE
-        ),
-        bytes: None,
-    })
+/// The Gaia DR4 sets to install, the one Studio prefers first, given the
+/// set `installed` now: both sets when there is none, the bigger set when
+/// the smaller is there, and the rest of the bigger set when some of its
+/// files are not there. `deep_dr3` is the magnitude the Gaia DR3 star
+/// catalog in use reaches, when one is: Seiza reads a Gaia DR4 set first,
+/// so the smaller set would give a plate solve fewer stars.
+pub fn gaia_dr4_offers(installed: Option<&Dr4Installed>, deep_dr3: Option<u8>) -> Vec<Offer> {
+    let from = "from Seiza's downloads, checked against Seiza's manifest";
+    let whole = |set: Dr4Set| {
+        let mut note = format!(
+            "Stars to magnitude {}: about {} {from}.",
+            set.faintest(),
+            set.size_words()
+        );
+        match (set, deep_dr3) {
+            (Dr4Set::Smaller, Some(reaches)) => note.push_str(&format!(
+                " Studio would plate solve with it in place of the Gaia DR3 star catalog in use now, which reaches magnitude {reaches}."
+            )),
+            (Dr4Set::Smaller, None) => {}
+            (Dr4Set::Bigger, _) => note.push_str(
+                " Studio installs the star catalog and the blind index first, then the star distances, then Gaia photometry.",
+            ),
+        }
+        Offer {
+            source: Source::GaiaDr4(set),
+            label: format!("Install {} set", set.key()),
+            note,
+            bytes: None,
+        }
+    };
+    match installed {
+        None if deep_dr3.is_some() => vec![whole(Dr4Set::Bigger), whole(Dr4Set::Smaller)],
+        None => vec![whole(Dr4Set::Smaller), whole(Dr4Set::Bigger)],
+        Some(found) if found.set == Dr4Set::Smaller => vec![whole(Dr4Set::Bigger)],
+        Some(found) if found.missing.is_empty() => Vec::new(),
+        Some(found) => {
+            let files: Vec<String> = found
+                .missing
+                .iter()
+                .map(|dataset| {
+                    let (name, size) = dr4_file_words(*dataset);
+                    format!("{name} ({size})")
+                })
+                .collect();
+            let files: Vec<&str> = files.iter().map(String::as_str).collect();
+            vec![Offer {
+                source: Source::GaiaDr4(Dr4Set::Bigger),
+                label: "Install the rest".to_string(),
+                note: format!(
+                    "The files of the bigger set that are not installed, {from}: {}.",
+                    listed(&files)
+                ),
+                bytes: None,
+            }]
+        }
+    }
 }
 
 /// How an install ended.
@@ -924,8 +1083,7 @@ fn public_install(item: Item, shared: &Shared) -> Result<End, String> {
                 }
             };
             let done = until_stopped(
-                psf_studio_core::catalog_install::install_from(
-                    item.hosted_set(),
+                psf_studio_core::catalog_install::install(
                     item.datasets(),
                     &folder,
                     heard(shared),
@@ -943,6 +1101,34 @@ fn public_install(item: Item, shared: &Shared) -> Result<End, String> {
             )))
         }
     }
+}
+
+/// Installs the Gaia DR4 set `set` from Seiza's public downloads, in the
+/// folder Seiza reads that set from.
+fn gaia_dr4_install(set: Dr4Set, shared: &Shared) -> Result<End, String> {
+    use psf_studio_core::catalog_install::{install_dr4_set, one_catalog_folder, progress_of};
+    let folder = set.folder(&standard_catalog_folder(), one_catalog_folder());
+    let heard = |shared: &Shared| {
+        let shared = shared.clone();
+        move |event| {
+            if let Some((line, bytes)) = progress_of(&event) {
+                report(&shared, &line, bytes);
+            }
+        }
+    };
+    let done = psf_studio_core::run_download::until_stopped(
+        install_dr4_set(set, &folder, heard(shared), heard(shared)),
+        || is_stopped(shared),
+    )?;
+    let Some(done) = done else {
+        return Ok(End::Stopped);
+    };
+    Ok(End::Done(format!(
+        "Installed Gaia DR4 stars to magnitude {} in {} from Seiza's catalogs {}.",
+        set.faintest(),
+        folder.display(),
+        done?
+    )))
 }
 
 /// One row of the page, as it is drawn and as the control socket gives it.
@@ -1092,16 +1278,26 @@ impl Studio {
         };
         let own = own_noise_config();
         let release = model::install::release().is_some();
+        let dr4 = gaia_dr4_installed(&GaiaSource::Standard);
+        // The Gaia DR3 star catalog a plate solve reads now, when it is
+        // deeper than the smaller Gaia DR4 set.
+        let deep_dr3 = found_in(Item::StarCatalog, &GaiaSource::Standard, &own, &kept)
+            .and_then(|found| deep_dr3_magnitude(&found.path));
         self.settings.rows = Item::ALL
             .into_iter()
             .map(|item| {
                 let found = found_in(item, &GaiaSource::Standard, &own, &kept);
-                let offers = match &found {
-                    None => offers(item, &self.settings.servers, release),
-                    Some(found) => larger_offer(item, found).into_iter().collect(),
+                let offers = match (item, &found) {
+                    (Item::GaiaDr4, _) => gaia_dr4_offers(dr4.as_ref(), deep_dr3),
+                    (_, None) => offers(item, &self.settings.servers, release),
+                    (_, Some(_)) => Vec::new(),
                 };
                 let no_offer = (found.is_none() && offers.is_empty()).then(|| {
-                    "There is no ONNX Runtime download for this computer. Install ONNX Runtime 1.17 or later and set SEIZA_ONNXRUNTIME to the path of its library before starting PSF Studio.".to_string()
+                    if item.in_gaia_dr4() {
+                        "Comes with the Gaia DR4 catalogs. Install a set in the row Gaia DR4 catalogs.".to_string()
+                    } else {
+                        "There is no ONNX Runtime download for this computer. Install ONNX Runtime 1.17 or later and set SEIZA_ONNXRUNTIME to the path of its library before starting PSF Studio.".to_string()
+                    }
                 });
                 RowView {
                     item,
@@ -1237,13 +1433,17 @@ impl Studio {
         for (item, end) in ended {
             match &end {
                 End::Done(_) => {
-                    self.say(&format!("{} is installed.", item.name()));
+                    let verb = if item.plural() { "are" } else { "is" };
+                    self.say(&format!("{} {verb} installed.", item.name()));
                     if item.model().is_some() || item == Item::OnnxRuntime {
                         self.read_tools_again();
                     }
                     if matches!(
                         item,
-                        Item::StarDistances | Item::ObjectDistances | Item::ObjectCatalog
+                        Item::GaiaDr4
+                            | Item::StarDistances
+                            | Item::ObjectDistances
+                            | Item::ObjectCatalog
                     ) {
                         // A fly-through prepared with the catalogs as they
                         // were places its stars and nebulae by them.
@@ -1251,7 +1451,10 @@ impl Studio {
                     }
                 }
                 End::Stopped => self.say(&format!("Stopped installing {}.", item.name())),
-                End::Failed(why) => self.say(&format!("{} was not installed: {why}", item.name())),
+                End::Failed(why) => {
+                    let verb = if item.plural() { "were" } else { "was" };
+                    self.say(&format!("{} {verb} not installed: {why}", item.name()));
+                }
             }
             self.settings.ended.retain(|(other, _)| *other != item);
             self.settings.ended.push((item, end));
@@ -1289,7 +1492,7 @@ impl Studio {
                     .client(address)
                     .ok_or_else(|| format!("Studio is signed out of {address}"))?,
             ),
-            Source::Public => None,
+            Source::Public | Source::GaiaDr4(_) => None,
         };
         let shared: Shared = Arc::new(Mutex::new(Progress {
             line: "Starting…".to_string(),
@@ -1312,6 +1515,7 @@ impl Studio {
                     }
                     None => Err("The server lists no such file".to_string()),
                 },
+                (Source::GaiaDr4(set), _) => gaia_dr4_install(*set, &shared),
                 _ => public_install(item, &shared),
             };
             // An install that panics ends with an error, so the row can be
@@ -1413,11 +1617,15 @@ impl Studio {
                     "sources": row.offers.iter().map(|offer| json!({
                         "source": match &offer.source {
                             Source::Server { .. } => "server",
-                            Source::Public => "public",
+                            Source::Public | Source::GaiaDr4(_) => "public",
                         },
                         "address": match &offer.source {
                             Source::Server { address, .. } => Some(address.clone()),
-                            Source::Public => None,
+                            Source::Public | Source::GaiaDr4(_) => None,
+                        },
+                        "set": match &offer.source {
+                            Source::GaiaDr4(set) => Some(set.key()),
+                            _ => None,
                         },
                         "label": offer.label,
                         "note": offer.note,
@@ -1455,7 +1663,8 @@ impl Studio {
 
     /// Starts an install for the control socket: of the row `key`, from
     /// the preferred source, or from `source` (`server` or `public`) and a
-    /// server's `address` when they are given.
+    /// server's `address` when they are given. `set` (`smaller` or
+    /// `bigger`) chooses the Gaia DR4 set of the row `gaia_dr4`.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(super) fn control_install(&mut self, params: &Value) -> Result<Value, String> {
         let key = params["key"].as_str().ok_or("install needs a key")?;
@@ -1467,8 +1676,8 @@ impl Studio {
             .iter()
             .find(|row| row.item == item)
             .ok_or("Settings has no such row")?;
-        // An installed item is installed again only for the larger file
-        // its row offers.
+        // An installed item is installed again only for the bigger set, or
+        // the rest of a set, that its row offers.
         if let Some(found) = row.found.as_ref().filter(|_| row.offers.is_empty()) {
             return Err(format!(
                 "{} is installed already, at {}",
@@ -1478,12 +1687,24 @@ impl Studio {
         }
         let wanted = params["source"].as_str();
         let address = params["address"].as_str();
+        let set = match params["set"].as_str() {
+            Some(key) => Some(
+                Dr4Set::from_key(key)
+                    .ok_or_else(|| format!("{key} is not a Gaia DR4 set: smaller or bigger"))?,
+            ),
+            None => None,
+        };
         let offer = row
             .offers
             .iter()
+            .filter(|offer| match (&offer.source, set) {
+                (_, None) => true,
+                (Source::GaiaDr4(offered), Some(set)) => *offered == set,
+                _ => false,
+            })
             .find(|offer| match (&offer.source, wanted) {
                 (_, None) => true,
-                (Source::Public, Some("public")) => true,
+                (Source::Public | Source::GaiaDr4(_), Some("public")) => true,
                 (Source::Server { address: at, .. }, Some("server")) => {
                     address.is_none_or(|address| address == at)
                 }
@@ -1585,8 +1806,13 @@ impl Studio {
             .children(rows)
             .card("Where Studio installs")
             .child(Self::note(format!(
-                "Catalogs: {}. The noise model, the sharpen model and ONNX Runtime: {}. PSF Guard on this computer reads the same folders.",
+                "Catalogs: {}.{} The noise model, the sharpen model and ONNX Runtime: {}. PSF Guard on this computer reads the same folders.",
                 standard_catalog_folder().display(),
+                if psf_studio_core::catalog_install::one_catalog_folder() {
+                    ""
+                } else {
+                    " A Gaia DR4 set is in a folder of its own inside it, which Studio reads first."
+                },
                 own_noise_config().folder.display()
             )))
             .child(Self::note(
@@ -1682,7 +1908,9 @@ impl Studio {
                         .into_any_element(),
                 ),
                 Some(End::Stopped) => lines.push(
-                    Self::note(if row.found.is_some() {
+                    Self::note(if item == Item::GaiaDr4 {
+                        "The last install was stopped. The files that had finished stay installed."
+                    } else if row.found.is_some() {
                         "The last install was stopped. The installed file is unchanged."
                     } else {
                         "The last install was stopped. Nothing was installed."
@@ -1705,7 +1933,7 @@ impl Studio {
                     },
                 )
                 .flex_none()
-                .min_w(px(96.0))
+                .min_w(px(if item == Item::GaiaDr4 { 132.0 } else { 96.0 }))
                 .text_center();
                 lines.push(
                     div()
@@ -1863,7 +2091,7 @@ mod tests {
     }
 
     #[test]
-    fn an_installed_star_distance_file_shows_its_depth_and_the_larger_file_is_offered() {
+    fn an_installed_star_distance_file_shows_its_release_and_depth() {
         use seiza::catalog::{DistanceStar, StarDistanceCatalogBuilder};
         let own = tempfile::tempdir().unwrap();
         let standard = GaiaSource::At(own.path().to_path_buf());
@@ -1881,8 +2109,6 @@ mod tests {
             catalog.write_to(&path).unwrap();
             found_in(Item::StarDistances, &standard, &config, &Kept::default()).unwrap()
         };
-        // An earlier release, and the smaller Gaia DR4 file: the larger
-        // file is offered in place of each.
         for (faintest, credit, words) in [
             (
                 16.0,
@@ -1890,35 +2116,157 @@ mod tests {
                 "Gaia DR3 stars to magnitude 16",
             ),
             (
-                13.0,
+                17.0,
                 "Gaia DR4 (ESA/Gaia/DPAC)",
-                "Gaia DR4 stars to magnitude 13",
+                "Gaia DR4 stars to magnitude 17",
             ),
         ] {
-            let found = write(faintest, credit);
-            assert_eq!(found.detail.as_deref(), Some(words));
-            let offer = larger_offer(Item::StarDistances, &found).unwrap();
-            assert_eq!(offer.source, Source::Public);
-            assert_eq!(offer.label, "Install Gaia DR4");
-            assert!(offer.note.contains("About 2 GB"));
-            assert!(offer.note.contains("Replaces the installed file"));
-            // A server's file that Studio reads in place is not replaced.
-            let served = Found {
-                from_server: true,
-                ..found
-            };
-            assert_eq!(larger_offer(Item::StarDistances, &served), None);
+            assert_eq!(write(faintest, credit).detail.as_deref(), Some(words));
         }
-        // The larger file itself: nothing more to install.
-        let found = write(17.0, "Gaia DR4 (ESA/Gaia/DPAC)");
+    }
+
+    /// Writes `dataset`'s file, of `bytes` bytes, in `folder`.
+    fn catalog_file(folder: &Path, dataset: Dataset, bytes: usize) {
+        std::fs::create_dir_all(folder).unwrap();
+        std::fs::write(folder.join(dataset.file_name()), vec![0; bytes]).unwrap();
+    }
+
+    #[test]
+    fn the_gaia_dr4_row_offers_both_sets_then_the_bigger_then_nothing() {
+        let labels = |offers: &[Offer]| -> Vec<String> {
+            offers.iter().map(|offer| offer.label.clone()).collect()
+        };
+        // Nothing installed: the smaller set first.
+        let both = gaia_dr4_offers(None, None);
+        assert_eq!(labels(&both), ["Install smaller set", "Install bigger set"]);
+        assert_eq!(both[0].source, Source::GaiaDr4(Dr4Set::Smaller));
+        assert!(both[0]
+            .note
+            .starts_with("Stars to magnitude 13: about 1.6 GB"));
+        assert!(both[1]
+            .note
+            .starts_with("Stars to magnitude 17: about 17 GB"));
+        // A Gaia DR3 star catalog in use is deeper than the smaller set,
+        // so the bigger set comes first and the smaller set says so.
+        let over_dr3 = gaia_dr4_offers(None, Some(17));
         assert_eq!(
-            found.detail.as_deref(),
-            Some("Gaia DR4 stars to magnitude 17")
+            labels(&over_dr3),
+            ["Install bigger set", "Install smaller set"]
         );
-        assert_eq!(larger_offer(Item::StarDistances, &found), None);
-        // The public download of the star distances is the larger set's.
-        assert_eq!(Item::StarDistances.hosted_set(), HostedSet::GaiaDr4Deep);
-        assert_eq!(Item::ObjectDistances.hosted_set(), HostedSet::Standard);
+        assert!(over_dr3[1].note.contains(
+            "in place of the Gaia DR3 star catalog in use now, which reaches magnitude 17"
+        ));
+
+        let folder = tempfile::tempdir().unwrap();
+        let standard = GaiaSource::At(folder.path().to_path_buf());
+        let own = own_at(folder.path());
+        let row = || found_in(Item::GaiaDr4, &standard, &own, &Kept::default());
+        assert_eq!(row(), None);
+
+        // The smaller set, whole: the bigger set is offered.
+        for dataset in Dr4Set::Smaller.files() {
+            catalog_file(folder.path(), dataset, 3);
+        }
+        let smaller = gaia_dr4_installed(&standard).unwrap();
+        assert_eq!(smaller.set, Dr4Set::Smaller);
+        let found = row().unwrap();
+        assert_eq!(found.detail.as_deref(), Some("Stars to magnitude 13"));
+        assert_eq!(found.bytes, Some(15));
+        assert_eq!(found.path, folder.path());
+        assert_eq!(
+            labels(&gaia_dr4_offers(Some(&smaller), None)),
+            ["Install bigger set"]
+        );
+
+        // The bigger set's star catalog and blind index alone: the rest
+        // is offered, by name and size.
+        let folder = tempfile::tempdir().unwrap();
+        let standard = GaiaSource::At(folder.path().to_path_buf());
+        catalog_file(folder.path(), Dataset::StarsGaia, 1);
+        catalog_file(folder.path(), Dataset::GaiaProperMotions, 1);
+        catalog_file(folder.path(), Dataset::BlindGaia17, 1);
+        let part = gaia_dr4_installed(&standard).unwrap();
+        assert_eq!(
+            dr4_words(&part),
+            "Stars to magnitude 17, without the star distances and Gaia photometry"
+        );
+        let rest = gaia_dr4_offers(Some(&part), None);
+        assert_eq!(labels(&rest), ["Install the rest"]);
+        assert_eq!(rest[0].source, Source::GaiaDr4(Dr4Set::Bigger));
+        assert!(rest[0]
+            .note
+            .ends_with("the star distances (2 GB) and Gaia photometry (11.6 GB)."));
+
+        // The bigger set, whole: nothing more to install.
+        catalog_file(folder.path(), Dataset::StarDistances, 1);
+        catalog_file(folder.path(), Dataset::GaiaDr4, 1);
+        let whole = gaia_dr4_installed(&standard).unwrap();
+        assert_eq!(dr4_words(&whole), "Stars to magnitude 17");
+        assert!(gaia_dr4_offers(Some(&whole), None).is_empty());
+    }
+
+    #[test]
+    fn a_catalog_of_a_gaia_dr4_set_has_no_install_of_its_own() {
+        for item in [
+            Item::GaiaPhotometry,
+            Item::StarCatalog,
+            Item::BlindIndex,
+            Item::StarDistances,
+        ] {
+            assert!(item.in_gaia_dr4());
+            assert!(offers(item, &[], true).is_empty(), "{}", item.name());
+        }
+        // The catalogs that are in no set keep their own.
+        for item in [
+            Item::GaiaSpectra,
+            Item::ObjectCatalog,
+            Item::ObjectDistances,
+        ] {
+            let own = offers(item, &[], true);
+            assert_eq!(own.len(), 1, "{}", item.name());
+            assert_eq!(own[0].source, Source::Public);
+            assert!(!item.datasets().is_empty());
+        }
+        assert!(offers(Item::GaiaDr4, &[], true).is_empty());
+    }
+
+    #[test]
+    fn a_catalog_file_shows_its_gaia_release() {
+        // One catalog folder that holds the bigger set among Gaia DR3
+        // files: a file of the set shows the set's depth.
+        let root = tempfile::tempdir().unwrap();
+        let standard = GaiaSource::At(root.path().to_path_buf());
+        let words = |name: &str| catalog_words(&root.path().join(name), &standard);
+        assert_eq!(words("stars-gaia.bin"), None);
+        assert_eq!(words("gaia-dr4.bin").as_deref(), Some("Gaia DR4"));
+        catalog_file(root.path(), Dataset::StarsGaia, 1);
+        catalog_file(root.path(), Dataset::BlindGaia17, 1);
+        for name in ["stars-gaia.bin", "blind-gaia17.idx", "gaia-dr4.bin"] {
+            assert_eq!(
+                words(name).as_deref(),
+                Some("Gaia DR4 to magnitude 17"),
+                "{name}"
+            );
+        }
+        // The other files are known by their names.
+        assert_eq!(
+            words("stars-deep-gaia17.bin").as_deref(),
+            Some("Gaia DR3 to magnitude 17")
+        );
+        assert_eq!(words("blind-gaia16.idx").as_deref(), Some("Gaia DR3"));
+        assert_eq!(
+            words("stars-gaia-photometry.bin").as_deref(),
+            Some("Gaia DR3 to magnitude 15")
+        );
+        assert_eq!(words("objects.bin"), None);
+        assert_eq!(
+            deep_dr3_magnitude(&root.path().join("stars-deep-gaia17.bin")),
+            Some(17)
+        );
+        assert_eq!(
+            deep_dr3_magnitude(&root.path().join("stars-gaia.bin")),
+            None
+        );
     }
 
     #[test]
@@ -2074,16 +2422,16 @@ mod tests {
             },
         };
         let all = std::slice::from_ref(&remote);
+        // A catalog of a Gaia DR4 set has the server's copy alone: Seiza's
+        // download of it is the set's.
         let gaia = offers(Item::GaiaPhotometry, all, true);
-        assert_eq!(gaia.len(), 2);
+        assert_eq!(gaia.len(), 1);
         assert_eq!(gaia[0].label, "Download from guard.example.com");
         assert_eq!(
             gaia[0].note,
             "476 MB from the PSF Guard server https://guard.example.com"
         );
         assert_eq!(gaia[0].bytes, Some(476_281_780));
-        assert_eq!(gaia[1].source, Source::Public);
-        assert_eq!(gaia[1].label, "Install");
         // The model is every one of its files.
         let noise = offers(Item::NoiseModel, all, true);
         assert_eq!(noise[0].bytes, Some(5_000_995));
@@ -2113,9 +2461,15 @@ mod tests {
             Some(5_000_995)
         );
         // The star catalog's name was refused, and the blind index is not
-        // on the server: Seiza's download alone.
-        assert_eq!(offers(Item::StarCatalog, all, true).len(), 1);
-        assert_eq!(offers(Item::BlindIndex, all, true).len(), 1);
+        // on the server. Both come with the Gaia DR4 catalogs, so neither
+        // has an offer of its own.
+        assert!(offers(Item::StarCatalog, all, true).is_empty());
+        assert!(offers(Item::BlindIndex, all, true).is_empty());
+        // A catalog in no set has Seiza's download.
+        let spectra = offers(Item::GaiaSpectra, all, true);
+        assert_eq!(spectra.len(), 1);
+        assert_eq!(spectra[0].source, Source::Public);
+        assert_eq!(spectra[0].label, "Install");
         // ONNX Runtime comes from its release, where there is one.
         let runtime = offers(Item::OnnxRuntime, all, true);
         assert_eq!(runtime.len(), 1);

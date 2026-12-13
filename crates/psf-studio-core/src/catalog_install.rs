@@ -88,10 +88,11 @@ pub async fn install_from(
         HostedSet::GaiaDr4Deep => manager.base_url(seiza_download::DR4_G17_BUNDLE_BASE_URL),
     };
     let manager = manager.build().map_err(|error| error.to_string())?;
-    let bundle = manager
-        .ensure_with(&selection, on_download)
-        .await
-        .map_err(|error| error.to_string())?;
+    let names: Vec<&str> = datasets.iter().map(|dataset| dataset.file_name()).collect();
+    let partial = PartialFiles::of(&manager, &names);
+    let bundle = manager.ensure_with(&selection, on_download).await;
+    partial.ended();
+    let bundle = bundle.map_err(|error| error.to_string())?;
     let version = bundle.version.clone();
     bundle
         .materialize_with(output, on_install)
@@ -102,6 +103,255 @@ pub async fn install_from(
                 output.display()
             )
         })?;
+    Ok(version)
+}
+
+/// The files a download writes in Seiza's cache while it runs, removed
+/// when the download is dropped before its end.
+///
+/// Seiza downloads each file to `partial/` in its cache, under the file's
+/// hash, this program's process number, a count and the file's name, and
+/// moves it into place once it is whole. Seiza removes the partial file
+/// when the download fails, but not when the download is dropped, which is
+/// how PSF Studio stops one ([`crate::run_download::until_stopped`]). A
+/// stopped download of an 11.6 GB catalog would otherwise leave what it
+/// had downloaded in the cache, where nothing reads it again.
+struct PartialFiles {
+    folder: std::path::PathBuf,
+    /// How the partial file of each downloaded file ends.
+    endings: Vec<String>,
+}
+
+impl PartialFiles {
+    /// The partial files of a download by `manager` of the files `names`.
+    fn of(manager: &CatalogManager, names: &[&str]) -> Self {
+        Self {
+            folder: manager.cache_dir().join("partial"),
+            endings: names.iter().map(|name| format!("-{name}.part")).collect(),
+        }
+    }
+
+    /// The download ran to its end, so Seiza has moved or removed its
+    /// partial files itself.
+    fn ended(mut self) {
+        self.endings.clear();
+    }
+}
+
+impl Drop for PartialFiles {
+    fn drop(&mut self) {
+        if self.endings.is_empty() {
+            return;
+        }
+        let ours = format!("-{}-", std::process::id());
+        for entry in std::fs::read_dir(&self.folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.contains(&ours) && self.endings.iter().any(|ending| name.ends_with(ending)) {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+}
+
+/// One of the two sets of Gaia DR4 catalogs Seiza hosts. Each holds the
+/// star catalog a plate solve reads, with its proper motions and its blind
+/// index, the catalog a color calibration reads, and the star distances.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Dr4Set {
+    /// Stars to magnitude 13.
+    Smaller,
+    /// Stars to magnitude 17.
+    Bigger,
+}
+
+/// The folder inside the catalog folder that Seiza reads the bigger set
+/// from. Seiza's setup installs the set there, and
+/// [`seiza::data_paths::search_dirs`] looks there first.
+const BIGGER_SET_FOLDER: &str = "gaia-dr4-g17";
+
+impl Dr4Set {
+    pub const ALL: [Dr4Set; 2] = [Dr4Set::Smaller, Dr4Set::Bigger];
+
+    /// The set's name in a control command.
+    pub fn key(self) -> &'static str {
+        match self {
+            Dr4Set::Smaller => "smaller",
+            Dr4Set::Bigger => "bigger",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|set| set.key() == key)
+    }
+
+    /// The faintest Gaia G magnitude the set's stars reach.
+    pub fn faintest(self) -> u8 {
+        match self {
+            Dr4Set::Smaller => 13,
+            Dr4Set::Bigger => 17,
+        }
+    }
+
+    /// About how much the set downloads, in words.
+    pub fn size_words(self) -> &'static str {
+        match self {
+            Dr4Set::Smaller => "1.6 GB",
+            Dr4Set::Bigger => "17 GB",
+        }
+    }
+
+    fn hosted(self) -> HostedSet {
+        match self {
+            Dr4Set::Smaller => HostedSet::Standard,
+            Dr4Set::Bigger => HostedSet::GaiaDr4Deep,
+        }
+    }
+
+    /// The set's blind index.
+    fn blind_index(self) -> Dataset {
+        match self {
+            Dr4Set::Smaller => Dataset::BlindGaia13,
+            Dr4Set::Bigger => Dataset::BlindGaia17,
+        }
+    }
+
+    /// The set's files in the order they are installed, in the groups
+    /// they are installed in. Seiza reads the smaller set only when the
+    /// folder holds all of it, so it is one group. Seiza reads the bigger
+    /// set once the folder holds its star catalog and blind index, so
+    /// those come first, then the star distances, then the 11.6 GB
+    /// catalog a color calibration reads: a person who stops the install
+    /// keeps the groups that finished.
+    pub fn groups(self) -> Vec<Vec<Dataset>> {
+        let solver = vec![
+            Dataset::StarsGaia,
+            Dataset::GaiaProperMotions,
+            self.blind_index(),
+        ];
+        match self {
+            Dr4Set::Smaller => {
+                vec![[solver, vec![Dataset::StarDistances, Dataset::GaiaDr4]].concat()]
+            }
+            Dr4Set::Bigger => vec![solver, vec![Dataset::StarDistances], vec![Dataset::GaiaDr4]],
+        }
+    }
+
+    /// Every file of the set.
+    pub fn files(self) -> Vec<Dataset> {
+        self.groups().concat()
+    }
+
+    /// The files Seiza must find in a folder to read this set there.
+    fn read_with(self) -> Vec<Dataset> {
+        match self {
+            Dr4Set::Smaller => self.files(),
+            Dr4Set::Bigger => vec![Dataset::StarsGaia, self.blind_index()],
+        }
+    }
+
+    /// The folder the set is installed in, given the catalog folder
+    /// `root`. Seiza reads each set from a folder of its own inside the
+    /// catalog folder, ahead of the catalog folder itself. When
+    /// `SEIZA_CATALOG_DIR` gives the catalog folder ([`one_catalog_folder`]),
+    /// Seiza looks in no folder inside it, and the set goes in `root`.
+    pub fn folder(self, root: &Path, one_folder: bool) -> std::path::PathBuf {
+        if one_folder {
+            return root.to_path_buf();
+        }
+        root.join(match self {
+            Dr4Set::Smaller => seiza::data_paths::GAIA_DR4_SUBDIRECTORY,
+            Dr4Set::Bigger => BIGGER_SET_FOLDER,
+        })
+    }
+}
+
+/// Whether `SEIZA_CATALOG_DIR` gives the catalog folder. Seiza then reads
+/// that folder alone, and none inside it.
+pub fn one_catalog_folder() -> bool {
+    std::env::var_os(seiza::data_paths::CATALOG_DIR_ENV).is_some_and(|value| !value.is_empty())
+}
+
+/// A Gaia DR4 set on this computer that Seiza reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Dr4Installed {
+    pub set: Dr4Set,
+    /// The folder the set is in.
+    pub folder: std::path::PathBuf,
+    /// The bytes of the set's files that are there.
+    pub bytes: u64,
+    /// The files of the set that are not there. Seiza reads the bigger
+    /// set without its star distances or the catalog a color calibration
+    /// reads, and looks for those in the folders it reads next.
+    pub missing: Vec<Dataset>,
+}
+
+impl Dr4Installed {
+    /// The set Seiza reads from the catalog folder `root`: the bigger set
+    /// when both are there, as Seiza reads that one first. `None` when
+    /// neither set is there, or the files that are there are too few for
+    /// Seiza to read the set.
+    pub fn in_folder(root: &Path, one_folder: bool) -> Option<Self> {
+        [Dr4Set::Bigger, Dr4Set::Smaller]
+            .into_iter()
+            .find_map(|set| {
+                let folder = set.folder(root, one_folder);
+                let size = |dataset: &Dataset| {
+                    std::fs::metadata(folder.join(dataset.file_name()))
+                        .ok()
+                        .filter(|file| file.is_file())
+                        .map(|file| file.len())
+                };
+                if !set
+                    .read_with()
+                    .iter()
+                    .all(|dataset| size(dataset).is_some())
+                {
+                    return None;
+                }
+                let files = set.files();
+                Some(Self {
+                    set,
+                    bytes: files.iter().filter_map(size).sum(),
+                    missing: files
+                        .into_iter()
+                        .filter(|dataset| size(dataset).is_none())
+                        .collect(),
+                    folder,
+                })
+            })
+    }
+}
+
+/// Downloads the Gaia DR4 set `set` from Seiza's hosted catalogs and
+/// places it in `folder` ([`Dr4Set::folder`]), one group of
+/// [`Dr4Set::groups`] after another, as [`install`] does. A group whose
+/// files finished stays installed when a later group fails or the install
+/// is stopped. Returns the version of the catalog bundle installed.
+pub async fn install_dr4_set(
+    set: Dr4Set,
+    folder: &Path,
+    on_download: impl Fn(DownloadEvent) + Send + Sync + 'static,
+    on_install: impl Fn(DownloadEvent) + Send + Sync + 'static,
+) -> Result<String, String> {
+    let on_download = std::sync::Arc::new(on_download);
+    let on_install = std::sync::Arc::new(on_install);
+    let mut version = String::new();
+    for group in set.groups() {
+        let (download, place) = (on_download.clone(), on_install.clone());
+        version = install_from(
+            set.hosted(),
+            &group,
+            folder,
+            move |event| download(event),
+            move |event| place(event),
+        )
+        .await?;
+    }
     Ok(version)
 }
 
@@ -123,10 +373,13 @@ pub async fn install_named(
         .policy(CachePolicy::ForceRefresh)
         .build()
         .map_err(|error| error.to_string())?;
-    let bundle = manager
-        .ensure_with(&selection, on_download)
-        .await
-        .map_err(|error| error.to_string())?;
+    let partial = PartialFiles::of(
+        &manager,
+        &names.iter().map(String::as_str).collect::<Vec<_>>(),
+    );
+    let bundle = manager.ensure_with(&selection, on_download).await;
+    partial.ended();
+    let bundle = bundle.map_err(|error| error.to_string())?;
     let version = bundle.version.clone();
     bundle
         .materialize_with(output, on_install)
@@ -281,6 +534,120 @@ mod tests {
         assert_eq!(offer(&[300]), Dr4Offer::NotPublished(300));
         assert_eq!(offer(&[162, 211]), Dr4Offer::CrossesCells(vec![162, 211]));
         assert_eq!(offer(&[211]).names().len(), 0);
+    }
+
+    #[test]
+    fn a_gaia_dr4_set_is_read_from_the_folder_seiza_reads_it_in() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        assert_eq!(Dr4Set::Smaller.folder(root, false), root.join("gaia-dr4"));
+        assert_eq!(
+            Dr4Set::Bigger.folder(root, false),
+            root.join("gaia-dr4-g17")
+        );
+        // With the catalog folder given by SEIZA_CATALOG_DIR, Seiza reads
+        // no folder inside it.
+        assert_eq!(Dr4Set::Bigger.folder(root, true), root);
+        assert_eq!(Dr4Installed::in_folder(root, false), None);
+
+        let write = |set: Dr4Set, dataset: Dataset, bytes: usize| {
+            let folder = set.folder(root, false);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join(dataset.file_name()), vec![0; bytes]).unwrap();
+        };
+        // Seiza reads the smaller set only when all of it is there.
+        let smaller = Dr4Set::Smaller.files();
+        assert_eq!(smaller.len(), 5);
+        for dataset in &smaller[..4] {
+            write(Dr4Set::Smaller, *dataset, 2);
+        }
+        assert_eq!(Dr4Installed::in_folder(root, false), None);
+        write(Dr4Set::Smaller, smaller[4], 2);
+        assert_eq!(
+            Dr4Installed::in_folder(root, false),
+            Some(Dr4Installed {
+                set: Dr4Set::Smaller,
+                folder: root.join("gaia-dr4"),
+                bytes: 10,
+                missing: Vec::new(),
+            })
+        );
+
+        // The bigger set is read once its star catalog and its blind index
+        // are there, and is read before the smaller set.
+        write(Dr4Set::Bigger, Dataset::StarsGaia, 3);
+        assert_eq!(
+            Dr4Installed::in_folder(root, false).map(|found| found.set),
+            Some(Dr4Set::Smaller)
+        );
+        write(Dr4Set::Bigger, Dataset::BlindGaia17, 4);
+        assert_eq!(
+            Dr4Installed::in_folder(root, false),
+            Some(Dr4Installed {
+                set: Dr4Set::Bigger,
+                folder: root.join("gaia-dr4-g17"),
+                bytes: 7,
+                missing: vec![
+                    Dataset::GaiaProperMotions,
+                    Dataset::StarDistances,
+                    Dataset::GaiaDr4
+                ],
+            })
+        );
+    }
+
+    #[test]
+    fn the_bigger_set_installs_what_a_plate_solve_reads_first() {
+        assert_eq!(
+            Dr4Set::Bigger.groups(),
+            [
+                vec![
+                    Dataset::StarsGaia,
+                    Dataset::GaiaProperMotions,
+                    Dataset::BlindGaia17
+                ],
+                vec![Dataset::StarDistances],
+                vec![Dataset::GaiaDr4],
+            ]
+        );
+        assert_eq!(Dr4Set::Smaller.groups().len(), 1);
+        assert!(Dr4Set::Smaller.files().contains(&Dataset::BlindGaia13));
+        for set in Dr4Set::ALL {
+            assert_eq!(Dr4Set::from_key(set.key()), Some(set));
+        }
+        assert_eq!(Dr4Set::from_key("huge"), None);
+    }
+
+    #[test]
+    fn a_dropped_download_removes_its_partial_files_from_the_cache() {
+        let cache = tempfile::tempdir().unwrap();
+        let manager = CatalogManager::builder()
+            .cache_dir(cache.path())
+            .build()
+            .unwrap();
+        let folder = cache.path().join("partial");
+        std::fs::create_dir_all(&folder).unwrap();
+        let pid = std::process::id();
+        let ours = folder.join(format!("abc-{pid}-3-gaia-dr4.bin.part"));
+        // Another file of this program, and the same file of another.
+        let other_file = folder.join(format!("abc-{pid}-4-objects.bin.part"));
+        let other_program = folder.join(format!("abc-{}-3-gaia-dr4.bin.part", pid + 1));
+        let write = || {
+            for path in [&ours, &other_file, &other_program] {
+                std::fs::write(path, b"part").unwrap();
+            }
+        };
+
+        // A download that ran to its end leaves the folder to Seiza.
+        write();
+        PartialFiles::of(&manager, &["gaia-dr4.bin"]).ended();
+        assert!(ours.exists());
+
+        // A download dropped before its end removes its own file alone.
+        drop(PartialFiles::of(&manager, &["gaia-dr4.bin"]));
+        assert!(!ours.exists());
+        assert!(other_file.exists());
+        assert!(other_program.exists());
     }
 
     #[test]

@@ -595,16 +595,17 @@ fn tools() -> Value {
         },
         {
             "name": "studio_settings",
-            "description": "The Settings page's Catalogs and models: one row each for Gaia photometry, the star catalog, the blind index, the Seiza noise model, the Seiza sharpen model and ONNX Runtime, with its state (installed, read_from_server, installing, not_installed or failed), where it is, its size, the install under way, how the last install ended, and the sources it can be installed from, the preferred one first. Also the connected servers that were asked and the folders Studio installs into. `show` true shows the page and asks the connected servers again; false takes the page away.",
+            "description": "The Settings page's Catalogs and models: one row each for the Gaia DR4 catalogs (a set of the star catalog, the blind index, Gaia photometry and the star distances, in a smaller and a bigger size), each of those catalogs, Gaia spectra, the object catalog, the object distances, the Seiza noise model, the Seiza sharpen model and ONNX Runtime, with its state (installed, read_from_server, installing, not_installed or failed), where it is, its size, the install under way, how the last install ended, and the sources it can be installed from, the preferred one first; a source of the row gaia_dr4 has the `set` it installs. `detail` is what an installed row holds, such as Gaia DR4 to magnitude 17. Also the connected servers that were asked and the folders Studio installs into. `show` true shows the page and asks the connected servers again; false takes the page away.",
             "inputSchema": object(json!({ "instance": instance, "show": { "type": "boolean" } }), &[]),
         },
         {
             "name": "studio_install",
-            "description": "Installs one row of Settings, as its button does: `key` is gaia_photometry, gaia_spectra, star_catalog, blind_index, noise_model, sharpen_model or onnx_runtime. Without `source`, the row's preferred source is used; `source` \"server\" downloads a connected PSF Guard server's copy (`address` chooses the server), and \"public\" downloads from Seiza's catalogs, or for ONNX Runtime its release. A catalog is hundreds of megabytes or more. Follow with studio_settings until the row's state is no longer installing.",
+            "description": "Installs one row of Settings, as its button does: `key` is gaia_dr4, gaia_spectra, object_catalog, object_distances, noise_model, sharpen_model or onnx_runtime, or a catalog a connected server has (gaia_photometry, star_catalog, blind_index, star_distances). The row gaia_dr4 installs a set of Gaia DR4 catalogs, which Studio plate solves and color calibrates with and reads star distances from: `set` \"smaller\" is stars to magnitude 13, about 1.6 GB, and \"bigger\" is stars to magnitude 17, about 17 GB; without `set`, the set the row offers first. The catalogs gaia_photometry, star_catalog, blind_index and star_distances come with a set and have no public download of their own. Without `source`, the row's preferred source is used; `source` \"server\" downloads a connected PSF Guard server's copy (`address` chooses the server), and \"public\" downloads from Seiza's catalogs, or for ONNX Runtime its release. A catalog is hundreds of megabytes or more. Follow with studio_settings until the row's state is no longer installing.",
             "inputSchema": object(json!({
                 "instance": instance,
-                "key": { "type": "string", "enum": ["gaia_photometry", "gaia_spectra", "star_catalog", "blind_index", "noise_model", "sharpen_model", "onnx_runtime"] },
+                "key": { "type": "string", "enum": ["gaia_dr4", "gaia_photometry", "gaia_spectra", "star_catalog", "blind_index", "object_catalog", "star_distances", "object_distances", "noise_model", "sharpen_model", "onnx_runtime"] },
                 "source": { "type": "string", "enum": ["server", "public"] },
+                "set": { "type": "string", "enum": ["smaller", "bigger"], "description": "The Gaia DR4 set, for the row gaia_dr4." },
                 "address": { "type": "string", "description": "The server to download from, as studio_settings lists it." },
             }), &["key"]),
         },
@@ -1176,6 +1177,7 @@ impl Server {
                 json!({
                     "key": arguments["key"],
                     "source": arguments["source"],
+                    "set": arguments["set"],
                     "address": arguments["address"],
                 }),
             ),

@@ -20,6 +20,15 @@
   [Calibrate against Gaia DR4](../STACKING_PREVIEWS.md#calibrate-against-gaia-dr4).
   After this update PSF Guard composes each color preview again the first
   time it is opened.
+- PSF Studio now installs its Gaia catalogs from Gaia DR4. **Gaia DR4
+  catalogs** in Settings installs the star catalog, the blind index, Gaia
+  photometry and the star distances as one set, in two sizes: the smaller
+  set holds stars to magnitude 13 (about 1.6 GB) and the bigger set to
+  magnitude 17 (about 17 GB). A narrow field needs the bigger set. PSF
+  Studio reads an installed set before Gaia DR3 catalogs. Your Gaia DR3
+  catalogs keep working until you install a set, and stay on the computer
+  afterwards. See
+  [Choose a smaller or a bigger set of Gaia DR4 catalogs](../../studio/README.md#choose-a-smaller-or-a-bigger-set-of-gaia-dr4-catalogs).
 - Images and Sequence scroll more smoothly in Safari and the macOS app,
   most of all with simplified cards.
 - A folder import, in the app or with `psf-guard import`, now adds WBPP
@@ -31,9 +40,7 @@
   farther than a picture's main nebula, so you can process each one
   separately. Click **From depth** in the **Masks** section. Each depth
   plane shows its distance, from the object catalog and Gaia's star
-  distances. **Star distances** in Settings installs the Gaia DR4
-  distances to magnitude 17, about 2 GB, and offers them over an earlier
-  file. See
+  distances. See
   [Make a mask of a cloud in front of the nebula or behind it](../../studio/README.md#make-a-mask-of-a-cloud-in-front-of-the-nebula-or-behind-it).
 - PSF Studio can make a fly-through video of a picture: the camera flies
   toward the nebula while the stars pass at their measured distances and
