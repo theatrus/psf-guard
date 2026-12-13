@@ -31,13 +31,15 @@
 use std::path::Path;
 
 use psf_studio_core::sky_objects::{picture_wcs, wcs_of_part, wcs_of_smaller};
+use seiza_parallax::tour::Target;
 use seiza_parallax::{
-    unscreened, AutoTour, DisplayFn, DisplayRange, Event, Parallax, ParallaxOptions, Quality,
-    SceneOptions, TourStop, VideoOptions,
+    unscreened, AutoTour, DisplayFn, DisplayRange, Event, Parallax, ParallaxOptions, PlannedStop,
+    Quality, SceneOptions, TourStop, VideoOptions,
 };
 use uuid::Uuid;
 
 use crate::depth_planes::{smaller_part, DepthCatalogs};
+use crate::interest::{detailed_parts, small_lights, Part};
 use crate::render::{
     render_document, LateResults, LayerFiles, Progress, RenderDocument, RenderRegion,
 };
@@ -94,6 +96,75 @@ pub struct VideoScene {
     pub warnings: Vec<String>,
     /// What the document asks for that the renders did not have.
     pub not_drawn: Vec<String>,
+    /// The light of the picture without its stars, made small, with its
+    /// width and height: where the picture's detail is measured.
+    detail: (usize, usize, Vec<f32>),
+}
+
+/// A place for a planned tour to visit.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TourPlace {
+    /// The pixel of the document at the place's middle.
+    pub at: [f32; 2],
+    /// How far the place reaches from its middle, in the document's
+    /// pixels. The camera flies near enough that it fills about three
+    /// fifths of the frame's shorter side.
+    pub radius: f32,
+    /// The title of the place's stop.
+    pub name: Option<String>,
+}
+
+/// How a planned tour moves. What is not given is as Seiza plans it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TourPace {
+    /// Seconds the camera stays at each place. The first three places
+    /// stay half as long again.
+    pub hold: Option<f32>,
+    /// How much the camera turns and pans on the way: 0 for none, 1 for
+    /// Seiza's gentle turns, 2 for twice that.
+    pub motion: Option<f32>,
+}
+
+impl TourPace {
+    /// Seiza's plan for a tour of `targets` objects at this pace.
+    fn auto(self, targets: Option<usize>) -> AutoTour {
+        let planned = AutoTour::default();
+        AutoTour {
+            targets,
+            hold: self.hold.map_or(planned.hold, f64::from),
+            motion: self.motion.map_or(planned.motion, f64::from),
+            ..planned
+        }
+    }
+}
+
+/// `places` as Seiza's planner takes the places to visit: in the scene's
+/// pixels, which `in_scene` gives for a pixel of the document and of
+/// which one is `factor` of the document's across.
+///
+/// Each is on the main nebula's plane. The order given is the order of
+/// worth, which decides the three places that stay longest.
+fn place_targets(
+    places: &[TourPlace],
+    in_scene: impl Fn([f32; 2]) -> (f64, f64),
+    factor: f64,
+) -> Vec<Target> {
+    places
+        .iter()
+        .enumerate()
+        .map(|(at, place)| {
+            let (x, y) = in_scene(place.at);
+            Target {
+                name: place.name.clone().unwrap_or_default(),
+                x,
+                y,
+                radius: f64::from(place.radius.max(0.0)) / factor,
+                prominence: 1.0 - at as f64 / places.len() as f64,
+                depth: 1.0,
+                distance_pc: None,
+            }
+        })
+        .collect()
 }
 
 /// The words for a document whose stars cannot be told from its nebula.
@@ -177,6 +248,7 @@ pub fn prepare_video(
     let (starless, _) = smaller_part(&starless.image.data, size, kept, prepare.side, peak)?;
     // Both on the same curve, so the stars are their difference alone.
     let starless = filmed(starless);
+    let detail = small_lights(&starless);
     let stars = unscreened(&picture, &starless, range);
     drop(picture);
 
@@ -247,6 +319,7 @@ pub fn prepare_video(
         notes,
         warnings,
         not_drawn,
+        detail,
     })
 }
 
@@ -443,17 +516,43 @@ impl VideoScene {
         &self,
         video: &ParallaxVideo,
         objects: Option<usize>,
+        pace: TourPace,
     ) -> Result<Vec<VideoStop>, String> {
-        let auto = AutoTour {
-            targets: objects,
-            ..AutoTour::default()
-        };
         let planned = self
             .parallax
-            .plan_tour(&auto, self.frame_size(video, FilmSize::Whole))
+            .plan_tour(&pace.auto(objects), self.frame_size(video, FilmSize::Whole))
             .map_err(|error| error.to_string())?;
-        Ok(planned
-            .stops
+        Ok(self.stops_of(planned.stops))
+    }
+
+    /// A tour of `places`, as Seiza plans one of the catalog's objects:
+    /// from the whole picture to each place in a short round, and back.
+    /// The first three places stay longest.
+    ///
+    /// Each place is framed as a part of the main nebula. A place on a
+    /// cloud in front of it is framed a little wide.
+    pub fn planned_tour_of(
+        &self,
+        video: &ParallaxVideo,
+        places: &[TourPlace],
+        pace: TourPace,
+    ) -> Result<Vec<VideoStop>, String> {
+        let auto = pace.auto(Some(places.len().max(1)));
+        auto.check()?;
+        let targets = place_targets(places, |at| self.in_scene(at), self.factor as f64);
+        let planned = seiza_parallax::tour::plan(
+            &targets,
+            self.parallax.source_size(),
+            self.frame_size(video, FilmSize::Whole),
+            &auto,
+            1.0,
+        );
+        Ok(self.stops_of(planned))
+    }
+
+    /// Seiza's planned stops as the document keeps them.
+    fn stops_of(&self, planned: Vec<PlannedStop>) -> Vec<VideoStop> {
+        planned
             .into_iter()
             .map(|planned| {
                 let stop = planned.stop;
@@ -474,12 +573,34 @@ impl VideoScene {
                     push: stop.push as f32,
                     pan: stop.pan as f32,
                     pull_back: stop.pull_back_to_whole_image,
-                    title: stop.title.or(planned.name),
+                    // A place given no name has no title.
+                    title: stop.title.or(planned.name).filter(|name| !name.is_empty()),
                     depth_pc: stop.depth_pc,
                 }
                 .within_limits()
             })
-            .collect())
+            .collect()
+    }
+
+    /// The `count` parts of the picture with the most detail, of the
+    /// size a frame shows at `zoom`, the one with most first. The detail
+    /// is measured on the picture without its stars, made small, so it
+    /// is the nebula's.
+    pub fn detailed_parts(&self, zoom: f32, count: usize) -> Vec<Part> {
+        let (width, height, lights) = &self.detail;
+        let (wide, high) = self.parallax.source_size();
+        let factor = self.factor as f32;
+        detailed_parts(lights, *width, *height, zoom, count)
+            .into_iter()
+            .map(|(at, size, score)| Part {
+                at: self.in_document((at[0] * wide as f64 - 0.5, at[1] * high as f64 - 0.5)),
+                size: [
+                    size[0] as f32 * wide as f32 * factor,
+                    size[1] as f32 * high as f32 * factor,
+                ],
+                score,
+            })
+            .collect()
     }
 }
 
@@ -671,6 +792,64 @@ mod tests {
         let (bright, peak) = (shown.get_pixel(1, 0)[0], shown.get_pixel(2, 0)[0]);
         assert!(bright > 204 && bright < peak, "{bright} {peak}");
         assert_eq!(peak, 255);
+    }
+
+    #[test]
+    fn chosen_places_are_planned_as_a_tour_in_the_scene_s_pixels() {
+        let places = [
+            TourPlace {
+                at: [1_200.0, 400.0],
+                radius: 160.0,
+                name: Some("The rim".to_string()),
+            },
+            TourPlace {
+                at: [300.0, 900.0],
+                radius: 80.0,
+                name: None,
+            },
+        ];
+        // A scene a quarter of the document's size, which begins at its
+        // pixel 100, 60.
+        let targets = place_targets(
+            &places,
+            |at| {
+                (
+                    f64::from(at[0] - 100.0) / 4.0,
+                    f64::from(at[1] - 60.0) / 4.0,
+                )
+            },
+            4.0,
+        );
+        assert_eq!((targets[0].x, targets[0].y), (275.0, 85.0));
+        assert_eq!(targets[0].radius, 40.0);
+        assert_eq!(targets[0].name, "The rim");
+        assert_eq!(targets[1].name, "");
+        assert!(targets[0].prominence > targets[1].prominence);
+        assert!(targets.iter().all(|target| target.depth == 1.0));
+
+        // The pace given is Seiza's but for what it sets.
+        let pace = TourPace {
+            hold: Some(3.0),
+            motion: None,
+        };
+        let auto = pace.auto(Some(2));
+        assert_eq!((auto.targets, auto.hold), (Some(2), 3.0));
+        assert_eq!(auto.motion, AutoTour::default().motion);
+        assert_eq!(TourPace::default().auto(None), AutoTour::default());
+
+        // Seiza plans the whole view, each place, and the whole view
+        // again. Between two places far apart it pulls back.
+        let planned = seiza_parallax::tour::plan(&targets, (500, 300), (1920, 1080), &auto, 1.0);
+        let (first, last) = (&planned[0], &planned[planned.len() - 1]);
+        assert!(first.stop.focus.is_none() && last.stop.focus.is_none());
+        let visits: Vec<_> = planned
+            .iter()
+            .filter_map(|stop| Some((stop.name.as_deref()?, stop.stop.hold)))
+            .collect();
+        assert_eq!(visits.len(), 2);
+        assert!(visits.iter().any(|(name, _)| *name == "The rim"));
+        // The first places stay half as long again.
+        assert!(visits.iter().all(|(_, hold)| *hold == 4.5), "{visits:?}");
     }
 
     #[test]

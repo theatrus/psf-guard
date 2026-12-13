@@ -21,7 +21,7 @@ use gpui::{
     canvas, div, img, prelude::*, px, relative, rgb, AnyElement, Context, MouseButton,
     MouseDownEvent, ObjectFit, PathPromptOptions, Pixels, Point, SharedString,
 };
-use psf_studio_scene::parallax_video::{computer_extensions, VideoFile, VideoFormat};
+use psf_studio_scene::parallax_video::{computer_extensions, TourPace, VideoFile, VideoFormat};
 use uuid::Uuid;
 
 /// A hold on the timeline that no stop is selected for.
@@ -1376,7 +1376,7 @@ impl Studio {
                             "Replace the stops",
                             "Plan a tour in their place",
                             cx,
-                            |this, _| match this.plan_video_tour(None) {
+                            |this, _| match this.plan_video_tour(None, None, TourPace::default()) {
                                 Ok(count) => {
                                     this.video.line = format!("Planned a tour of {count} stops.")
                                 }
@@ -1409,7 +1409,7 @@ impl Studio {
                     this.pause_video();
                     // The video a picture starts with holds no work.
                     if this.video_now() == ParallaxVideo::starting() {
-                        match this.plan_video_tour(None) {
+                        match this.plan_video_tour(None, None, TourPace::default()) {
                             Ok(count) => {
                                 this.video.line = format!("Planned a tour of {count} stops.")
                             }

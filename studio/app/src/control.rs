@@ -1492,14 +1492,24 @@ impl Studio {
             "set_video" => self.control_set_video(params),
             // Replaces the video's stops with a tour of the catalog's
             // objects on the picture; `objects` is how many to visit.
-            // The scene must be ready: see `video`.
-            "plan_video_tour" => {
-                let objects = params["objects"].as_u64().map(|count| count as usize);
-                self.plan_video_tour(objects).map(|_| {
-                    self.follow_video();
-                    self.control_video()
-                })
-            }
+            // With `places`, the tour is of those in place of the
+            // catalog's objects: each has `x` and `y`, the pixel of the
+            // document at its middle, and may have a `radius` in those
+            // pixels, a `width` and `height` in its place, and a
+            // `title`. The first three places stay longest. `hold` is
+            // the seconds at each place and `motion` how much the camera
+            // turns on the way (0 none, 1 as planned without it, 2
+            // twice that). The scene must be ready: see `video`.
+            "plan_video_tour" => self.control_plan_video_tour(params),
+            // The parts of the picture worth a closer view: `detail`, the
+            // parts with the most detail, and `objects`, the catalog's
+            // objects on it. `zoom` is the zoom a part's size is for and
+            // `count` how many parts to give. While the steps video
+            // shows, `key`, a key frame's id or its place counted from
+            // 1, adds the parts that key frame's steps change most.
+            // While the fly-through shows, `tour_objects` are the
+            // objects Plan a tour would visit. The scene must be ready.
+            "video_interest" => self.control_video_interest(params),
             // Draws one frame of the video to a PNG file: the frame at
             // `seconds`, or the one in which the camera reaches `stop`, an
             // id or a place counted from 1. `side` is the frame's longer

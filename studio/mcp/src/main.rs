@@ -676,9 +676,40 @@ fn tools() -> Value {
             }), &[]),
         },
         {
+            "name": "studio_video_interest",
+            "description": "Lists the parts of the picture worth a closer view in a video, to aim key frames and stops at. `detail` is the parts with the most detail, the one with most first: each has `x` and `y`, the pixel of the document at its middle (what a key frame's or a stop's `aim` takes), its `width` and `height`, and a `score`, which is 1 for the picture's average and 3 for three times that. Each part is as large as a frame shows at `zoom` (3 without it), no two overlap, and `count` is how many to give (6 without it). The detail is measured on the picture made small, so stars do not count; `measured_on` says which picture. `objects` is the catalog's objects on the picture, each with its `name`, `kind`, `center` and `radii`; `objects_missing` says why when there are none to give. `kind` (fly_through or steps) chooses the video to measure for, and the one that shows without it; the video mode opens and its scene is prepared first. For the fly-through, the detail is of the picture without its stars, and `tour_objects` are the objects studio_plan_video_tour visits without `places`. For the steps video, the detail is of the finished picture, and `key`, a key frame's id or its place counted from 1, adds `key.changes_most`: the parts that key frame's steps change most, in the key frame's view.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "kind": { "type": "string", "enum": ["fly_through", "steps"] },
+                "zoom": { "type": "number" },
+                "count": { "type": "integer" },
+                "key": { "description": "A key frame's id, or its place counted from 1." }
+            }), &[]),
+        },
+        {
             "name": "studio_plan_video_tour",
-            "description": "Replaces the video's stops with a tour of the catalog's objects on the picture: from the whole picture to each object and back, each stop titled with its object's name. `objects` is how many to visit; without it, every one worth a visit. Opens the video mode and prepares the scene first. Answers as studio_video does. Undo brings the stops back.",
-            "inputSchema": object(json!({ "instance": instance, "objects": { "type": "integer" } }), &[]),
+            "description": "Replaces the fly-through video's stops with a tour: from the whole picture to each place and back. Without `places` the tour is of the catalog's objects on the picture, each stop titled with its object's name; `objects` is how many to visit, and without it every one worth a visit. With `places` the tour is of those: each has `x` and `y`, the pixel of the document at its middle, and may have a `radius` in those pixels (or a `width` and `height`, as studio_video_interest gives a part) and a `title`. The camera flies near enough that a place fills about three fifths of the frame's shorter side. Places are visited in a short round, not in the order given; the first three given stay half as long again. `hold` is the seconds at each place (1.5 without it) and `motion` how much the camera turns and pans on the way: 0 for none, 1 without it, 2 for twice that. A place is framed as a part of the main nebula, so one on a cloud in front of it is framed a little wide. Opens the video mode and prepares the scene first. Answers as studio_video does. Undo brings the stops back.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "objects": { "type": "integer" },
+                "places": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "x": { "type": "number" },
+                            "y": { "type": "number" },
+                            "radius": { "type": "number" },
+                            "width": { "type": "number" },
+                            "height": { "type": "number" },
+                            "title": { "type": "string" }
+                        },
+                        "required": ["x", "y"]
+                    }
+                },
+                "hold": { "type": "number" },
+                "motion": { "type": "number" }
+            }), &[]),
         },
         {
             "name": "studio_video_frame",
@@ -1239,13 +1270,31 @@ impl Server {
                 wait_idle(pid, Duration::from_secs(900))?;
                 forward(pid, "video", json!({}))
             }
+            "studio_video_interest" => {
+                let pid = self.instance(arguments)?;
+                video_ready(pid, &arguments["kind"])?;
+                forward(
+                    pid,
+                    "video_interest",
+                    json!({
+                        "zoom": arguments["zoom"],
+                        "count": arguments["count"],
+                        "key": arguments["key"],
+                    }),
+                )
+            }
             "studio_plan_video_tour" => {
                 let pid = self.instance(arguments)?;
                 video_ready(pid, &json!("fly_through"))?;
                 request(
                     pid,
                     "plan_video_tour",
-                    json!({ "objects": arguments["objects"] }),
+                    json!({
+                        "objects": arguments["objects"],
+                        "places": arguments["places"],
+                        "hold": arguments["hold"],
+                        "motion": arguments["motion"],
+                    }),
                 )?;
                 wait_idle(pid, Duration::from_secs(900))?;
                 forward(pid, "video", json!({}))

@@ -3041,7 +3041,8 @@ PSF Studio then fits the key frames that are still as it planned them:
   change most, in place of the middle. The part is as large as the frame
   shows at the key frame's zoom. One star that changes a lot counts no
   more than a few pixels of nebula, so the frame shows changed detail and
-  not a single star.
+  not a single star. When no part changes clearly more than the middle,
+  the key frame stays on the middle.
 - A key frame whose steps change the picture by less than 0.1% stays for
   0.8 seconds and shows no picture before the steps. **Change** reads
   **little** beside the number. A magnified key frame is planned to show
@@ -3255,6 +3256,51 @@ their highlights brighter than white.
   what the step changed: see
   [Open the steps video](#open-the-steps-video).
 - The video has no sound.
+
+## Let an assistant plan a video
+
+An assistant that drives PSF Studio can plan a video for you, for example
+when you ask it for a tour of the picture's best detail. The assistant
+has two tools for this. The Video panel has no controls for them.
+
+### Where the picture's detail is
+
+`studio_video_interest` lists the parts of the picture that are worth a
+closer view:
+
+- **Detail** is the parts of the picture with the most structure. PSF
+  Studio measures how much the light changes from pixel to pixel on a
+  small copy of the picture, so stars average into the sky and do not
+  count. Each part is as large as a frame shows at the zoom the assistant
+  asks for, and no two parts overlap. A part's score is 1 when it has the
+  picture's average detail and 3 when it has three times that. For the
+  fly-through video, the detail is measured on the picture without its
+  stars. For the steps video, it is measured on the finished picture.
+- **Objects** is the catalog's objects on the picture, with their
+  positions and sizes. This needs a plate solve and the object catalog;
+  see [Install catalogs and models](#install-catalogs-and-models).
+- For one key frame of the steps video, the tool also lists the parts
+  that the key frame's steps change most. PSF Studio centers a magnified
+  key frame on the first of them when it changes clearly more than the
+  middle of the picture; see
+  [How the measured change fits the key frames](#how-the-measured-change-fits-the-key-frames).
+
+The assistant sets a key frame's or a stop's **Centers** to a part's
+position.
+
+### A tour of chosen places
+
+`studio_plan_video_tour` plans a fly-through tour of places the assistant
+gives, in the same way that **Plan a tour** plans one of the catalog's
+objects: from the whole picture to each place and back. The assistant
+gives each place a position, a size and a title, and may set how long the
+camera stays and how much it turns on the way. The camera visits the
+places in a short round. The first three places stay half as long again.
+
+A planned tour replaces the stops. Undo brings them back.
+
+PSF Studio frames each place as a part of the main nebula. A place on a
+cloud in front of the main nebula is framed a little wide.
 
 ## Edit a picture in another app
 
@@ -3790,7 +3836,9 @@ lists the nebulae and dust clouds nearer or farther than the picture's main
 nebula, with their distances, and `studio_add_depth_mask` adds a mask of
 them. `studio_video` reads the picture's fly-through video and opens the
 video mode, `studio_set_video` changes its settings and stops,
-`studio_plan_video_tour` plans a tour of the objects on the picture,
+`studio_plan_video_tour` plans a tour of the objects on the picture or of
+places the assistant chooses, `studio_video_interest` lists the parts of
+the picture worth a closer view,
 `studio_video_frame` returns one frame as an image, and
 `studio_export_video` writes the video or its frames, as H.264, HEVC or,
 for an HDR picture, HDR; see
@@ -3799,6 +3847,8 @@ takes `kind`, which chooses the fly-through or the steps video, and
 `studio_set_video` changes the steps video's settings and key frames with
 `steps`, where a key frame's `view` is `edited` or `picture`; see
 [Make a video of the processing steps](#make-a-video-of-the-processing-steps).
+See [Let an assistant plan a video](#let-an-assistant-plan-a-video) for
+what `studio_video_interest` measures.
 `studio_add_file_layer` adds a layer
 that shows an image file. `studio_set_background_reference` gives a
 Background extraction step its reference image, or removes it. `studio_open_in_editor` exports a picture for an

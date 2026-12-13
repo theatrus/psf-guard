@@ -59,6 +59,7 @@ use rayon::prelude::*;
 use seiza_parallax::{title_shares, Corner, DisplayRange, Lettering, VideoSettings};
 use seiza_stretch::StretchModel;
 
+use crate::interest::{detailed_parts, part_size, Part, Spread, DETAIL_SIDE};
 use crate::parallax_video::{
     as_video_shows, sized, FilmSize, VideoFile, VideoFormat, NOT_AN_HDR_PICTURE,
 };
@@ -1143,13 +1144,26 @@ pub struct StepsScene {
     measured: Mutex<HashMap<(usize, usize, u32), Option<KeyMeasure>>>,
 }
 
+/// How far each pixel's color moves from `before` to `own`: the mean of
+/// how far its red, green and blue move.
+fn changes(before: &[[f32; 3]], own: &[[f32; 3]]) -> Vec<f32> {
+    before
+        .iter()
+        .zip(own)
+        .map(|(before, own)| {
+            ((own[0] - before[0]).abs() + (own[1] - before[1]).abs() + (own[2] - before[2]).abs())
+                / 3.0
+        })
+        .collect()
+}
+
 /// How much a picture changes from `before` to `own`, two lists of the
 /// color of each pixel of pictures `width` across and `height` down: the
 /// mean change, and for a `zoom` above 1 the middle of the part that
 /// changes most, as shares of the width and the height.
 ///
-/// A pixel's change is the mean of how far its red, green and blue move,
-/// so a change of color counts though the pixel is as bright as before.
+/// A pixel's change is as [`changes`] gives it, so a change of color
+/// counts though the pixel is as bright as before.
 ///
 /// The part is as large as a frame of the picture's shape shows at
 /// `zoom`. Each pixel counts for at most four times the mean change, so a
@@ -1163,58 +1177,18 @@ fn changed(
     height: usize,
     zoom: f32,
 ) -> (f32, Option<[f64; 2]>) {
-    let changes: Vec<f32> = before
-        .iter()
-        .zip(own)
-        .map(|(before, own)| {
-            ((own[0] - before[0]).abs() + (own[1] - before[1]).abs() + (own[2] - before[2]).abs())
-                / 3.0
-        })
-        .collect();
-    let mean = (changes.iter().map(|change| f64::from(*change)).sum::<f64>()
-        / changes.len().max(1) as f64) as f32;
+    let spread = Spread::of(&changes(before, own), width, height);
+    let mean = spread.mean;
     if zoom <= 1.0 || mean <= 0.0 || width == 0 || height == 0 {
         return (mean, None);
     }
-    // The sum of the changes above and left of each pixel, so the sum
-    // over any part is four reads.
-    let cap = mean * 4.0;
-    let across = width + 1;
-    let mut sums = vec![0.0_f64; across * (height + 1)];
-    for y in 0..height {
-        let mut row = 0.0;
-        for x in 0..width {
-            row += f64::from(changes[y * width + x].min(cap));
-            sums[(y + 1) * across + x + 1] = sums[y * across + x + 1] + row;
-        }
-    }
-    let part = (
-        ((width as f32 / zoom).round() as usize).clamp(1, width),
-        ((height as f32 / zoom).round() as usize).clamp(1, height),
-    );
-    let over = |x: usize, y: usize| {
-        sums[(y + part.1) * across + x + part.0] + sums[y * across + x]
-            - sums[y * across + x + part.0]
-            - sums[(y + part.1) * across + x]
-    };
-    let step = (part.0.min(part.1) / 8).max(1);
-    let places = |room: usize| (0..=room).step_by(step).chain([room]);
-    let middle = ((width - part.0) / 2, (height - part.1) / 2);
-    let mut most = (over(middle.0, middle.1) * 7.0 / 6.0, None);
-    for y in places(height - part.1) {
-        for x in places(width - part.0) {
-            let sum = over(x, y);
-            if sum > most.0 {
-                most = (sum, Some((x, y)));
-            }
-        }
-    }
-    let at = most.1.map(|(x, y)| {
-        [
-            (x as f64 + part.0 as f64 / 2.0) / width as f64,
-            (y as f64 + part.1 as f64 / 2.0) / height as f64,
-        ]
-    });
+    let part = part_size(width, height, zoom);
+    let middle = spread.over(spread.middle(part), part);
+    let at = spread
+        .most(part, 1)
+        .first()
+        .filter(|(_, sum)| *sum > middle * 7.0 / 6.0)
+        .map(|(at, sum)| spread.shares(*at, part, *sum).0);
     (mean, at)
 }
 
@@ -1441,6 +1415,86 @@ impl StepsScene {
             .expect("steps measures")
             .insert(key, measure);
         measure
+    }
+
+    /// A part given as shares of the picture, in the document's pixels.
+    fn part((at, size, score): crate::interest::PartShares, geometry: &StepsScene) -> Part {
+        Part {
+            at: [
+                (at[0] * geometry.picture.0 as f64 - 0.5 + geometry.origin[0] as f64) as f32,
+                (at[1] * geometry.picture.1 as f64 - 0.5 + geometry.origin[1] as f64) as f32,
+            ],
+            size: [
+                (size[0] * geometry.picture.0 as f64) as f32,
+                (size[1] * geometry.picture.1 as f64) as f32,
+            ],
+            score,
+        }
+    }
+
+    /// The `count` parts of the finished picture with the most detail,
+    /// of the size a frame shows at `zoom`, the one with most first. The
+    /// picture is measured small, so that its stars do not count as
+    /// detail.
+    pub fn detailed_parts(&self, zoom: f32, count: usize) -> Vec<Part> {
+        let Some(finished) = self
+            .drawn
+            .iter()
+            .find(|(drawn, _)| *drawn == FINISHED)
+            .map(|(_, at)| &self.pictures[*at])
+        else {
+            return Vec::new();
+        };
+        let kept = finished.size();
+        let scale = (DETAIL_SIDE as f64 / kept.0.max(kept.1).max(1) as f64).min(1.0);
+        let small = |side: usize| ((side as f64 * scale).round() as usize).max(1);
+        let (width, height) = (small(kept.0), small(kept.1));
+        let lights: Vec<f32> = finished
+            .colors(width, height)
+            .iter()
+            .map(|rgb| (rgb[0] + rgb[1] + rgb[2]) / 3.0)
+            .collect();
+        detailed_parts(&lights, width, height, zoom, count)
+            .into_iter()
+            .map(|part| Self::part(part, self))
+            .collect()
+    }
+
+    /// The `count` parts of a key frame's picture that its steps change
+    /// most, of the size a frame shows at `zoom`, the one that changes
+    /// most first: `own` against `before`, as [`Self::measure`] compares
+    /// them. `None` when the scene does not hold both pictures.
+    pub fn changed_parts(
+        &self,
+        before: &KeyPicture,
+        own: &KeyPicture,
+        zoom: f32,
+        count: usize,
+    ) -> Option<Vec<Part>> {
+        let held = |picture: &KeyPicture| {
+            self.drawn
+                .iter()
+                .find(|(drawn, _)| drawn == picture)
+                .map(|(_, at)| &self.pictures[*at])
+        };
+        let (before, own) = (held(before)?, held(own)?);
+        if before.same(own) {
+            return Some(Vec::new());
+        }
+        let (width, height) = [before.size(), own.size()]
+            .into_iter()
+            .min_by_key(|size| size.0)
+            .filter(|size| size.0 > 0 && size.1 > 0)?;
+        let changes = changes(&before.colors(width, height), &own.colors(width, height));
+        let spread = Spread::of(&changes, width, height);
+        let part = part_size(width, height, zoom);
+        Some(
+            spread
+                .most(part, count)
+                .into_iter()
+                .map(|(at, sum)| Self::part(spread.shares(at, part, sum), self))
+                .collect(),
+        )
     }
 
     /// How many pictures the scene holds: the finished picture, and one
@@ -2765,6 +2819,32 @@ mod tests {
         );
         let unknown = KeyPicture::Whole(ShownUpTo::Step(uuid::Uuid::from_u128(77)));
         assert_eq!(scene.measure(&before, &unknown, 1.0), None);
+        // The parts a step changes most are in the picture, the one
+        // that changes most first, and that is where a magnified key
+        // frame centers when a part stands out.
+        let parts = scene.changed_parts(&before, &own, 2.0, 3).unwrap();
+        assert!(!parts.is_empty());
+        let in_picture = |part: &Part| {
+            (0.0..96.0).contains(&part.at[0])
+                && (0.0..64.0).contains(&part.at[1])
+                && part.size == [48.0, 32.0]
+        };
+        assert!(parts.iter().all(in_picture), "{parts:?}");
+        assert!(parts.windows(2).all(|pair| pair[0].score >= pair[1].score));
+        if let Some(at) = scene.measure(&before, &own, 2.0).unwrap().detail_at {
+            assert_eq!(parts[0].at, at);
+        }
+        assert_eq!(scene.changed_parts(&own, &own, 2.0, 3), Some(Vec::new()));
+        assert_eq!(scene.changed_parts(&before, &unknown, 2.0, 3), None);
+        // The finished picture's parts with the most detail.
+        let detailed = scene.detailed_parts(2.0, 3);
+        assert!(!detailed.is_empty());
+        assert!(detailed.iter().all(in_picture), "{detailed:?}");
+        assert!(detailed
+            .windows(2)
+            .all(|pair| pair[0].score >= pair[1].score));
+        assert_eq!(scene.detailed_parts(1.0, 3).len(), 1);
+
         // Two pictures kept at different sizes are compared at the
         // smaller, and measure much the same as at one size.
         let zooms: Vec<f32> = shown

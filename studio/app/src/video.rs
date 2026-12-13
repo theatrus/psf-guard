@@ -36,9 +36,11 @@ use crate::studio_model::{
 use gpui::{Bounds, FocusHandle, Pixels, RenderImage};
 use psf_studio_core::calibration::GaiaSource;
 use psf_studio_scene::depth_planes::DepthCatalogs;
+use psf_studio_scene::interest::Part;
 use psf_studio_scene::parallax_video::{
     computer_can_write, computer_encoder, ffmpeg_program, prepare_video, source_side, Film,
-    FilmSize, PrepareVideo, VideoFile, VideoFormat, VideoScene, LEAST_SIDE, NOT_AN_HDR_PICTURE,
+    FilmSize, PrepareVideo, TourPace, TourPlace, VideoFile, VideoFormat, VideoScene, LEAST_SIDE,
+    NOT_AN_HDR_PICTURE,
 };
 use psf_studio_scene::render::{
     pixel_document, FilesFolder, LayerFiles, NoFiles, Progress, RenderDocument, ResultsBeside,
@@ -2355,8 +2357,15 @@ impl Studio {
         busy
     }
 
-    /// Replaces the stops with a tour of the objects on the picture.
-    pub(super) fn plan_video_tour(&mut self, objects: Option<usize>) -> Result<usize, String> {
+    /// Replaces the stops with a tour: of `places` when given, else of
+    /// the catalog's objects on the picture, `objects` of them or every
+    /// one worth a visit.
+    pub(super) fn plan_video_tour(
+        &mut self,
+        objects: Option<usize>,
+        places: Option<&[TourPlace]>,
+        pace: TourPace,
+    ) -> Result<usize, String> {
         let prepared = self
             .video
             .scene_now()
@@ -2364,15 +2373,19 @@ impl Studio {
         let AnyScene::Fly(scene) = prepared.scene.as_ref() else {
             return Err("A tour is planned for the fly-through video.".to_string());
         };
-        let stops = scene
-            .planned_tour(&self.video_now(), objects)
-            .map_err(|why| format!("No tour could be planned: {why}"))?;
+        let video = self.video_now();
+        let stops = match places {
+            Some(places) => scene.planned_tour_of(&video, places, pace),
+            None => scene.planned_tour(&video, objects, pace),
+        }
+        .map_err(|why| format!("No tour could be planned: {why}"))?;
         let count = stops.len();
         if count < 2 {
-            return Err(
-                "No tour could be planned: the catalog has no object on this picture that the camera can visit."
-                    .to_string(),
-            );
+            return Err(match places {
+                Some(_) => "No tour could be planned: the camera can visit none of the places given.",
+                None => "No tour could be planned: the catalog has no object on this picture that the camera can visit.",
+            }
+            .to_string());
         }
         let first = stops.first().map(|stop| stop.id);
         self.pause_video();
@@ -2383,6 +2396,108 @@ impl Studio {
         self.video.head = Head::Seconds(0.0);
         self.video.tour_asked = false;
         Ok(count)
+    }
+
+    /// Plans a tour as a control request asks: of `places`, or of the
+    /// catalog's `objects`, at the pace `hold` and `motion` give. Answers
+    /// with the video.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(super) fn control_plan_video_tour(&mut self, params: &Value) -> Result<Value, String> {
+        let objects = params["objects"].as_u64().map(|count| count as usize);
+        let places = match &params["places"] {
+            Value::Null => None,
+            given => Some(tour_places(given)?),
+        };
+        let pace = TourPace {
+            hold: params["hold"].as_f64().map(|seconds| seconds as f32),
+            motion: params["motion"].as_f64().map(|motion| motion as f32),
+        };
+        self.plan_video_tour(objects, places.as_deref(), pace)?;
+        self.follow_video();
+        Ok(self.control_video())
+    }
+
+    /// The parts of the picture worth a closer view, for the control
+    /// socket: where its detail is, where the steps of the key frame
+    /// `key` change it most, and the catalog's objects on it. `zoom` is
+    /// the zoom a part's size is for, and `count` how many parts of each
+    /// kind to give. The scene that shows must be ready.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(super) fn control_video_interest(&mut self, params: &Value) -> Result<Value, String> {
+        let zoom = params["zoom"].as_f64().unwrap_or(3.0).clamp(1.0, 16.0) as f32;
+        let count = params["count"].as_u64().unwrap_or(6).clamp(1, 24) as usize;
+        let part = |part: &Part| {
+            json!({
+                "x": part.at[0].round(),
+                "y": part.at[1].round(),
+                "width": part.size[0].round(),
+                "height": part.size[1].round(),
+                "score": (f64::from(part.score) * 100.0).round() / 100.0,
+            })
+        };
+        let prepared = self.video.scene_now().ok_or(
+            "The video's scene is not ready yet. Open the video, wait until Studio is idle, and ask again.",
+        )?;
+        let mut answer = match prepared.scene.as_ref() {
+            AnyScene::Fly(scene) => {
+                // What Seiza's planner would visit, in its order.
+                let tour = scene
+                    .planned_tour(&self.video_now(), None, TourPace::default())
+                    .unwrap_or_default();
+                let visits: Vec<Value> = tour
+                    .iter()
+                    .filter_map(|stop| {
+                        let (title, aim) = (stop.title.as_ref()?, stop.aim?);
+                        Some(json!({ "name": title, "x": aim[0], "y": aim[1] }))
+                    })
+                    .collect();
+                json!({
+                    "measured_on": "the picture without its stars",
+                    "detail": scene.detailed_parts(zoom, count).iter().map(part).collect::<Vec<_>>(),
+                    "tour_objects": visits,
+                })
+            }
+            AnyScene::Steps(scene) => {
+                let video = self.steps_video_now();
+                let mut answer = json!({
+                    "measured_on": "the finished picture",
+                    "detail": scene.detailed_parts(zoom, count).iter().map(part).collect::<Vec<_>>(),
+                });
+                if !params["key"].is_null() {
+                    let at = match &params["key"] {
+                        Value::String(id) => {
+                            Uuid::parse_str(id).ok().and_then(|id| video.position(id))
+                        }
+                        other => other
+                            .as_u64()
+                            .and_then(|place| (place as usize).checked_sub(1))
+                            .filter(|at| *at < video.keys.len()),
+                    }
+                    .ok_or("`key` is the id of a key frame, or its place counted from 1")?;
+                    let shown = video.keys_shown(&self.document);
+                    let parts = shown.compared[at].as_ref().and_then(|before| {
+                        scene.changed_parts(before, &shown.pictures[at], zoom, count)
+                    });
+                    answer["key"] = json!({
+                        "id": video.keys[at].id,
+                        "name": video.key_name(&self.document, at),
+                        "change": self.step_key_measures(&video)[at].map(|measure| measure.change),
+                        // Null for the stacked and the finished picture,
+                        // which have no steps of their own.
+                        "changes_most": parts.map(|parts| parts.iter().map(part).collect::<Vec<_>>()),
+                    });
+                }
+                answer
+            }
+        };
+        answer["zoom"] = json!(zoom);
+        // The catalog's objects on the picture, when the picture is
+        // plate solved and the object catalog is installed.
+        match self.control_objects() {
+            Ok(objects) => answer["objects"] = objects,
+            Err(why) => answer["objects_missing"] = json!(why),
+        }
+        Ok(answer)
     }
 
     /// Why a video cannot be exported now, if it cannot.
@@ -3315,7 +3430,7 @@ impl Studio {
                         .and_then(|place| (place as usize).checked_sub(1))
                         .filter(|at| *at < marks)
                         .ok_or(
-                            "`stop` is the id of a stop or a key frame, or its place counted                              from 1",
+                            "`stop` is the id of a stop or a key frame, or its place counted from 1",
                         )?,
                 };
                 // A key frame that shows a before is drawn once the
@@ -3394,9 +3509,68 @@ impl Studio {
     }
 }
 
+/// The places of a tour as a control request gives them: a list, each
+/// with `x` and `y`, and optionally a `radius`, or a `width` and `height`
+/// to take it from, and a `title`.
+fn tour_places(given: &Value) -> Result<Vec<TourPlace>, String> {
+    const WANTED: &str =
+        "`places` is a list of places, each with `x` and `y` in the picture's pixels";
+    let places = given
+        .as_array()
+        .filter(|places| !places.is_empty())
+        .ok_or(WANTED)?;
+    if places.len() > 24 {
+        return Err("a tour visits at most 24 places".to_string());
+    }
+    places
+        .iter()
+        .map(|place| {
+            let number = |name: &str| place[name].as_f64().filter(|value| value.is_finite());
+            let (x, y) = number("x").zip(number("y")).ok_or(WANTED)?;
+            // A part's shorter side is what the frame has to show.
+            let radius = number("radius")
+                .or_else(|| Some(number("width")?.min(number("height")?) / 2.0))
+                .unwrap_or(0.0);
+            Ok(TourPlace {
+                at: [x as f32, y as f32],
+                radius: radius.max(0.0) as f32,
+                name: place["title"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|title| !title.is_empty())
+                    .map(str::to_string),
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tour_s_places_are_read_from_a_request() {
+        let places = tour_places(&json!([
+            { "x": 1200, "y": 400.5, "radius": 160, "title": " The rim " },
+            { "x": 300, "y": 900, "width": 400, "height": 250 },
+            { "x": 10, "y": 20, "title": "" },
+        ]))
+        .unwrap();
+        assert_eq!(places[0].at, [1200.0, 400.5]);
+        assert_eq!(places[0].radius, 160.0);
+        assert_eq!(places[0].name.as_deref(), Some("The rim"));
+        // A part's radius is half its shorter side.
+        assert_eq!(places[1].radius, 125.0);
+        assert_eq!(places[1].name, None);
+        assert_eq!((places[2].radius, places[2].name.clone()), (0.0, None));
+        // No places, a place without both of x and y, and too many are
+        // refused.
+        assert!(tour_places(&json!([])).is_err());
+        assert!(tour_places(&json!({ "x": 1, "y": 2 })).is_err());
+        assert!(tour_places(&json!([{ "x": 1 }])).is_err());
+        let many: Vec<Value> = (0..25).map(|at| json!({ "x": at, "y": at })).collect();
+        assert!(tour_places(&json!(many)).is_err());
+    }
 
     #[test]
     fn a_time_reads_as_minutes_and_seconds_to_a_tenth() {

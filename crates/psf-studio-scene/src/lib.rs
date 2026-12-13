@@ -49,6 +49,9 @@ pub mod export;
 pub mod file_layers;
 #[cfg(all(test, feature = "gpu"))]
 mod gpu_parity_tests;
+/// The parts of a picture worth a closer view in a video.
+#[cfg(feature = "depth")]
+pub mod interest;
 /// Processing tools on a layer or on the picture: what each runs on, the
 /// image it takes and the result it leaves beside the store.
 pub mod late_tools;

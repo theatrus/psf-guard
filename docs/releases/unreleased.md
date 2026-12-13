@@ -69,6 +69,11 @@
   place, a block's left edge to set the time the video takes to reach it,
   and its right edge to set the time the video stays. See
   [Change the stops on the timeline](../../studio/README.md#change-the-stops-on-the-timeline).
+- An assistant that drives PSF Studio can plan a video from the picture
+  itself. It can list the parts of the picture with the most detail, the
+  catalog's objects on it, and the parts a processing step changes most,
+  and it can plan a fly-through tour of places it chooses. See
+  [Let an assistant plan a video](../../studio/README.md#let-an-assistant-plan-a-video).
 - PSF Studio can make a video of how a picture was processed: the stacked
   picture, the picture after each step, then the finished picture. Click
   **Video** in the top bar, then **Steps**. A step of one input or one
