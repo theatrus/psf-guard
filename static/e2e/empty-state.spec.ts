@@ -94,7 +94,7 @@ test('settings groups its configuration pages', async ({ page }, testInfo) => {
   // Gaia colors install on their own, beside the solver packages. The test
   // does not press Install: it would download the catalog.
   const gaiaColors = modal.getByRole('region', { name: 'Gaia colors' });
-  await expect(gaiaColors).toContainText('Star colors for color calibration');
+  await expect(gaiaColors).toContainText('Gaia DR3 star colors for color calibration');
   await expect(gaiaColors.getByRole('button', { name: /(Install|Update) Gaia colors/ })).toBeEnabled();
   await expect(
     modal.getByRole('heading', { name: 'Configured Databases' })
