@@ -12,6 +12,7 @@ import { ensurePreviewReady } from '../hooks/previewPoll';
 import UndoRedoToolbar from './UndoRedoToolbar';
 import AstrometryPanel from './AstrometryPanel';
 import TargetPositionDialog from './TargetPositionDialog';
+import { strayFromTarget } from '../utils/targetPosition';
 import AstrometryOverlay from './AstrometryOverlay';
 import SatellitePanel from './SatellitePanel';
 import SatelliteTrackOverlay from './SatelliteTrackOverlay';
@@ -311,10 +312,26 @@ export default function ImageDetailView({
 
   // The target whose position the Fix target position dialog is open for.
   const [fixingTarget, setFixingTarget] = useState<number | null>(null);
+  // Fix target position is offered when the target's solved frames agree on
+  // a position away from the stored one. The target-wide check runs only for
+  // a frame whose own pixel solve is a tenth of a field or more from the
+  // target, the smallest move the server makes.
+  const imageTargetId = image?.target_id ?? null;
+  const strays = astrometry != null && strayFromTarget(astrometry);
+  const targetPosition = useQuery({
+    queryKey: ['db', dbId, 'target-position', imageTargetId],
+    queryFn: () => apiClient.getTargetPositionFromFrames(dbId, imageTargetId!),
+    enabled: !!grading?.canWrite && imageTargetId != null && strays,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const offerTargetFix = strays && targetPosition.data?.status === 'ready';
   const solveAstrometry = useMutation({
     mutationFn: (scope: { dbId: string; imageId: number }) =>
       apiClient.solveImageAstrometry(scope.dbId, scope.imageId),
     onSuccess: (analysis, scope) => {
+      // A new solve can change where the target's frames agree it is.
+      void queryClient.invalidateQueries({ queryKey: ['db', scope.dbId, 'target-position'] });
       queryClient.setQueryData(
         ['db', scope.dbId, 'image', scope.imageId, 'astrometry'],
         analysis
@@ -1080,8 +1097,8 @@ export default function ImageDetailView({
         overlayVisible={showAstrometry && !!astrometry?.solution}
         onToggleOverlay={toggleSkyOverlay}
         onSolve={() => solveAstrometry.mutate({ dbId, imageId })}
-        onFixTargetPosition={grading?.canWrite && image?.target_id != null
-          ? () => setFixingTarget(image.target_id)
+        onFixTargetPosition={offerTargetFix && imageTargetId != null
+          ? () => setFixingTarget(imageTargetId)
           : undefined}
       />
       {fixingTarget != null && (

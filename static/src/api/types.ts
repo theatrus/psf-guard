@@ -5095,6 +5095,9 @@ export interface TargetPositionPreview {
   move_arcsec: number | null;
   /** Frames rejected as off target that return to Pending on a move. */
   off_target_rejects: number;
+  /** Frames rejected as off target that point elsewhere or have no current
+   *  pixel solve. They keep their grade. */
+  off_target_kept: number;
 }
 
 export type TargetPositionOutcome =

@@ -13,29 +13,40 @@ const MOUNT: SkyPosition = SkyPosition {
 /// A 0.226″/px camera's short side of 4,000 px.
 const SHORT_SIDE: f64 = 904.0;
 
-fn solve(ra_deg: f64, dec_deg: f64) -> FrameSolve {
+fn solve(image_id: i32, ra_deg: f64, dec_deg: f64) -> FrameSolve {
     FrameSolve {
+        image_id,
         center: SkyPosition { ra_deg, dec_deg },
         short_side_arcsec: SHORT_SIDE,
     }
 }
 
-/// Dithered solves around a center, a few arcseconds apart.
-fn dithered(center: SkyPosition, count: usize) -> Vec<FrameSolve> {
+/// Dithered solves of frames `first..first + count` around a center, a few
+/// arcseconds apart.
+fn dithered_from(first: i32, center: SkyPosition, count: usize) -> Vec<FrameSolve> {
     (0..count)
         .map(|i| {
             let step = (i as f64 - count as f64 / 2.0) * 4.0 / 3600.0;
-            solve(center.ra_deg + step, center.dec_deg - step / 2.0)
+            solve(
+                first + i as i32,
+                center.ra_deg + step,
+                center.dec_deg - step / 2.0,
+            )
         })
         .collect()
+}
+
+/// Dithered solves of frames 1 to `count`.
+fn dithered(center: SkyPosition, count: usize) -> Vec<FrameSolve> {
+    dithered_from(1, center, count)
 }
 
 #[test]
 fn the_frames_agree_on_their_center_and_leave_an_outlier_out() {
     let mut solves = dithered(FRAMES, 9);
-    solves.push(solve(FRAMES.ra_deg + 1.0, FRAMES.dec_deg));
+    solves.push(solve(10, FRAMES.ra_deg + 1.0, FRAMES.dec_deg));
     let found = agreement(&solves).unwrap();
-    assert_eq!(found.agreeing, 9);
+    assert_eq!(found.agreeing, (1..=9).collect::<Vec<_>>());
     assert!(separation_arcsec(found.center, FRAMES) < 5.0, "{found:?}");
     assert!(found.spread_arcsec < 30.0, "{found:?}");
     assert_eq!(found.short_side_arcsec, SHORT_SIDE);
@@ -43,9 +54,13 @@ fn the_frames_agree_on_their_center_and_leave_an_outlier_out() {
 
 #[test]
 fn frames_across_zero_hours_agree_on_one_center() {
-    let solves = [solve(359.99, 10.0), solve(0.01, 10.0), solve(0.0, 10.0)];
+    let solves = [
+        solve(1, 359.99, 10.0),
+        solve(2, 0.01, 10.0),
+        solve(3, 0.0, 10.0),
+    ];
     let found = agreement(&solves).unwrap();
-    assert_eq!(found.agreeing, 3);
+    assert_eq!(found.agreeing.len(), 3);
     let center = SkyPosition {
         ra_deg: 0.0,
         dec_deg: 10.0,
@@ -61,7 +76,8 @@ fn a_target_stored_where_the_mount_said_is_offered_a_move_to_its_frames() {
         Some(MOUNT),
         12,
         &dithered(FRAMES, 10),
-        4,
+        // Frame 11 has no solve, so nothing shows it is on target.
+        &[1, 2, 3, 4, 11],
     );
     assert_eq!(preview.status, RepairStatus::Ready);
     assert_eq!(
@@ -69,6 +85,7 @@ fn a_target_stored_where_the_mount_said_is_offered_a_move_to_its_frames() {
         (12, 10, 10)
     );
     assert_eq!(preview.off_target_rejects, 4);
+    assert_eq!(preview.off_target_kept, 1);
     let moved = preview.move_arcsec.unwrap();
     assert!((moved - 6226.0).abs() < 30.0, "{moved}");
 }
@@ -79,7 +96,7 @@ fn a_target_near_its_frames_is_already_there() {
         ra_deg: FRAMES.ra_deg + 20.0 / 3600.0,
         dec_deg: FRAMES.dec_deg,
     };
-    let preview = assess(7, "M".into(), Some(near), 10, &dithered(FRAMES, 10), 0);
+    let preview = assess(7, "M".into(), Some(near), 10, &dithered(FRAMES, 10), &[]);
     assert_eq!(preview.status, RepairStatus::AlreadyThere);
 }
 
@@ -94,7 +111,7 @@ fn frames_that_point_at_several_places_name_no_center() {
         },
         5,
     ));
-    let preview = assess(7, "M".into(), Some(MOUNT), 10, &solves, 0);
+    let preview = assess(7, "M".into(), Some(MOUNT), 10, &solves, &[]);
     assert_eq!(preview.status, RepairStatus::FramesDisagree);
     assert_eq!(preview.solved, 10);
 
@@ -107,14 +124,14 @@ fn frames_that_point_at_several_places_name_no_center() {
         },
         3,
     ));
-    let preview = assess(7, "M".into(), Some(MOUNT), 10, &mostly, 0);
+    let preview = assess(7, "M".into(), Some(MOUNT), 10, &mostly, &[]);
     assert_eq!(preview.status, RepairStatus::FramesDisagree);
     assert_eq!(preview.agreeing, 7);
 }
 
 #[test]
 fn a_target_without_solves_cannot_be_measured() {
-    let preview = assess(7, "M".into(), Some(MOUNT), 10, &[], 3);
+    let preview = assess(7, "M".into(), Some(MOUNT), 10, &[], &[1, 2, 3]);
     assert_eq!(preview.status, RepairStatus::NoSolves);
     assert_eq!(preview.measured, None);
     assert_eq!(preview.move_arcsec, None);
@@ -142,7 +159,7 @@ fn catalog() -> Connection {
 
 fn ready(conn: &Connection) -> TargetPositionPreview {
     let (name, stored) = stored_target(conn, 7).unwrap().unwrap();
-    assess(7, name, stored, 4, &dithered(FRAMES, 4), 1)
+    assess(7, name, stored, 4, &dithered(FRAMES, 4), &[1])
 }
 
 fn grades(conn: &Connection) -> Vec<(i32, i32, Option<String>)> {
@@ -192,6 +209,38 @@ fn a_move_corrects_the_target_and_returns_only_off_target_rejects_to_pending() {
 }
 
 #[test]
+fn a_frame_rejected_as_off_target_that_points_elsewhere_keeps_its_reject() {
+    let conn = catalog();
+    let (name, stored) = stored_target(&conn, 7).unwrap().unwrap();
+    // Frame 1 really missed: its solve is a degree from the eight frames
+    // that agree.
+    let mut solves = dithered_from(2, FRAMES, 8);
+    solves.push(solve(1, FRAMES.ra_deg + 1.0, FRAMES.dec_deg));
+    let preview = assess(7, name, stored, 9, &solves, &[1]);
+    assert_eq!(preview.status, RepairStatus::Ready);
+    assert_eq!(
+        (preview.off_target_rejects, preview.off_target_kept),
+        (0, 1)
+    );
+    let request = MoveRequest {
+        from: preview.stored,
+        to: preview.measured.unwrap(),
+    };
+    let outcome = apply(&conn, preview, &request).unwrap().unwrap();
+    assert!(
+        matches!(
+            outcome,
+            MoveOutcome::Moved {
+                returned_to_pending: 0,
+                ..
+            }
+        ),
+        "{outcome:?}"
+    );
+    assert_eq!(grades(&conn)[0].1, 2);
+}
+
+#[test]
 fn a_move_from_an_out_of_date_preview_changes_nothing() {
     let conn = catalog();
     let preview = ready(&conn);
@@ -231,7 +280,7 @@ fn a_target_edited_while_its_solves_were_read_is_measured_again() {
 fn a_target_already_at_its_frames_is_not_moved() {
     let conn = catalog();
     let (name, _) = stored_target(&conn, 7).unwrap().unwrap();
-    let preview = assess(7, name, Some(FRAMES), 4, &dithered(FRAMES, 4), 1);
+    let preview = assess(7, name, Some(FRAMES), 4, &dithered(FRAMES, 4), &[1]);
     let request = MoveRequest {
         from: preview.stored,
         to: preview.measured.unwrap(),
