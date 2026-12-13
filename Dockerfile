@@ -36,7 +36,9 @@ COPY crates/ts-planner/Cargo.toml ./crates/ts-planner/Cargo.toml
 COPY crates/psf-studio-core/Cargo.toml ./crates/psf-studio-core/Cargo.toml
 COPY crates/psf-studio-scene/Cargo.toml ./crates/psf-studio-scene/Cargo.toml
 COPY crates/psf-stacking/Cargo.toml ./crates/psf-stacking/Cargo.toml
-RUN mkdir -p src/bin crates/director-core/src crates/director-ffi/src crates/director-runtime/src crates/director-ledger/src crates/director-meta/src crates/director-interop/src crates/ts-planner/src crates/psf-studio-core/src crates/psf-studio-scene/src crates/psf-stacking/src && \
+# A workspace member, so cargo reads its manifest; PSF Guard does not build it.
+COPY crates/psf-video-encoder/Cargo.toml ./crates/psf-video-encoder/Cargo.toml
+RUN mkdir -p src/bin crates/director-core/src crates/director-ffi/src crates/director-runtime/src crates/director-ledger/src crates/director-meta/src crates/director-interop/src crates/ts-planner/src crates/psf-studio-core/src crates/psf-studio-scene/src crates/psf-stacking/src crates/psf-video-encoder/src && \
     echo 'fn main() {}' > src/main.rs && \
     : > src/lib.rs && \
     : > crates/director-core/src/lib.rs && \
@@ -49,6 +51,7 @@ RUN mkdir -p src/bin crates/director-core/src crates/director-ffi/src crates/dir
     : > crates/psf-studio-core/src/lib.rs && \
     : > crates/psf-studio-scene/src/lib.rs && \
     : > crates/psf-stacking/src/lib.rs && \
+    : > crates/psf-video-encoder/src/lib.rs && \
     echo 'fn main() {}' > crates/director-runtime/src/main.rs && \
     echo 'fn main() {}' > src/bin/psf-guard-cli.rs && \
     echo 'fn main() {}' > build.rs && \
