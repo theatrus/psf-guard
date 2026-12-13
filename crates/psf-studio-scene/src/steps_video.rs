@@ -20,6 +20,10 @@
 //!   zoom of 1. A key frame may center another place and magnify. Between
 //!   two key frames the view moves and the picture changes: the next one
 //!   fades in, or a line crosses the picture with the next one behind it.
+//! - **A before** is the picture a key frame shows first, when its
+//!   `before` is set: the same view before the key frame's steps. The
+//!   video comes to that picture, stays for the before's seconds, and
+//!   changes to the picture with the steps without moving.
 //! - **Titles and the watermark** are drawn by Seiza, as a fly-through
 //!   video's are.
 //!
@@ -54,7 +58,7 @@ use crate::render::{
     Rendered, STOPPED,
 };
 use crate::studio_model::{
-    Document, KeyPicture, KeysShown, Place, ShownUpTo, StepChange, StepsVideo, View,
+    Document, KeyPicture, KeysShown, Place, ShownUpTo, StepChange, StepKey, StepsVideo, View,
 };
 use crate::video_writer::{start_writing, Written};
 use std::path::Path;
@@ -527,12 +531,45 @@ struct Shot {
     zoom: f64,
 }
 
+/// Where each key frame's pictures are among the pictures drawn.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct KeyPlaces {
+    /// The picture each key frame shows.
+    pictures: Vec<usize>,
+    /// The picture each key frame shows first, when it shows a before.
+    befores: Vec<Option<usize>>,
+}
+
+impl KeyPlaces {
+    /// The places of what `shown` gives each key frame, where `place`
+    /// says where a picture is. `None` when a picture has no place.
+    fn of(shown: &KeysShown, place: impl Fn(&KeyPicture) -> Option<usize>) -> Option<Self> {
+        Some(Self {
+            pictures: shown.pictures.iter().map(&place).collect::<Option<_>>()?,
+            befores: shown
+                .befores
+                .iter()
+                .map(|before| match before {
+                    Some(picture) => place(picture).map(Some),
+                    None => Some(None),
+                })
+                .collect::<Option<_>>()?,
+        })
+    }
+}
+
 /// A steps video as times and places: what every frame is drawn from.
 #[derive(Clone, Debug, PartialEq)]
 struct Timeline {
+    /// What the frames are drawn from, in the video's order: each key
+    /// frame, and before it the picture a key frame shows first.
     keys: Vec<TimedKey>,
-    /// Each key frame's title, when the video shows titles.
+    /// The title the video shows at each of `keys`, when it shows titles.
     titles: Vec<Option<String>>,
+    /// When the video reaches each of the video's key frames and when it
+    /// leaves it, in seconds: a key frame is reached when its before
+    /// shows.
+    spans: Vec<(f64, f64)>,
     change: StepChange,
     fps: u32,
     frames: usize,
@@ -546,37 +583,54 @@ fn eased(share: f64) -> f64 {
 }
 
 impl Timeline {
-    /// `titles` is each key frame's title, as
-    /// `StepsVideo::shown_titles` gives them, and `pictures` the place of
-    /// each key frame's picture among the pictures drawn. A key frame
-    /// without one shows the first, the finished picture.
-    fn new(
-        video: &StepsVideo,
-        titles: Vec<Option<String>>,
-        pictures: &[usize],
-        geometry: Geometry,
-    ) -> Self {
-        let keys = video
-            .keys
-            .iter()
-            .zip(video.key_times())
-            .enumerate()
-            .map(|(at, (key, (reached, left)))| {
-                let zoom = f64::from(key.zoom).max(1.0);
-                TimedKey {
-                    picture: pictures.get(at).copied().unwrap_or(0),
-                    center: geometry.inside(geometry.share(key.aim), zoom),
+    /// `shown` gives each key frame's titles, as `StepsVideo::keys_shown`
+    /// gives them, and `places` the place of each key frame's pictures
+    /// among the pictures drawn. A key frame without one shows the first,
+    /// the finished picture.
+    fn new(video: &StepsVideo, shown: &KeysShown, places: &KeyPlaces, geometry: Geometry) -> Self {
+        let spans = video.key_times();
+        let mut keys = Vec::with_capacity(video.keys.len());
+        let mut titles = Vec::with_capacity(video.keys.len());
+        for (at, (key, (reached, left))) in video.keys.iter().zip(&spans).enumerate() {
+            let zoom = f64::from(key.zoom).max(1.0);
+            let center = geometry.inside(geometry.share(key.aim), zoom);
+            let picture = places.pictures.get(at).copied().unwrap_or(0);
+            let title = shown.titles.get(at).cloned().flatten();
+            let before = f64::from(key.before_seconds());
+            let mut shown_from = *reached;
+            if before > 0.0 {
+                // The picture before the key frame's steps, from the same
+                // place. A key frame whose step is gone has none, and
+                // shows its own picture for that time.
+                let earlier = places.befores.get(at).copied().flatten();
+                keys.push(TimedKey {
+                    picture: earlier.unwrap_or(picture),
+                    center,
                     zoom,
-                    reached,
-                    left,
-                }
-            })
-            .collect::<Vec<_>>();
+                    reached: *reached,
+                    left: reached + before,
+                });
+                titles.push(match earlier {
+                    Some(_) => shown.before_titles.get(at).cloned().flatten(),
+                    None => title.clone(),
+                });
+                shown_from = reached + before + f64::from(StepKey::CHANGE);
+            }
+            keys.push(TimedKey {
+                picture,
+                center,
+                zoom,
+                reached: shown_from,
+                left: *left,
+            });
+            titles.push(title);
+        }
         let fps = video.fps.max(1);
         let seconds = keys.last().map_or(0.0, |key| key.left);
         Self {
             keys,
             titles,
+            spans,
             change: video.change,
             fps,
             frames: ((seconds * f64::from(fps)).round() as usize).max(1),
@@ -768,7 +822,7 @@ pub struct PrepareSteps<'a> {
     /// A way to stop, and to follow the renders.
     pub render: RenderDocument,
     /// The pictures the video's key frames show
-    /// ([`KeysShown::pictures`]). The finished picture is drawn too.
+    /// ([`KeysShown::all_pictures`]). The finished picture is drawn too.
     pub pictures: &'a [KeyPicture],
     /// A scene of the same document's pixels, whose pictures are kept
     /// and not rendered again. One of another side is not used.
@@ -969,23 +1023,19 @@ impl StepsScene {
         size: FilmSize,
     ) -> Result<StepsFilm, String> {
         let video = video.clone().within_limits();
-        let pictures = shown
-            .pictures
-            .iter()
-            .map(|picture| {
-                self.drawn
-                    .iter()
-                    .find(|(drawn, _)| drawn == picture)
-                    .map(|(_, at)| *at)
-            })
-            .collect::<Option<Vec<usize>>>()
-            .ok_or(NOT_DRAWN_YET)?;
+        let places = KeyPlaces::of(shown, |picture| {
+            self.drawn
+                .iter()
+                .find(|(drawn, _)| drawn == picture)
+                .map(|(_, at)| *at)
+        })
+        .ok_or(NOT_DRAWN_YET)?;
         let geometry = Geometry {
             origin: self.origin,
             picture: self.picture,
             frame: self.frame_size(&video, size),
         };
-        let timeline = Timeline::new(&video, shown.titles.clone(), &pictures, geometry);
+        let timeline = Timeline::new(&video, shown, &places, geometry);
         let lettering = Lettering::new(
             geometry.frame,
             video.watermark.as_deref(),
@@ -1032,13 +1082,10 @@ impl StepsFilm {
     }
 
     /// When the video reaches each key frame and leaves it, in seconds
-    /// from the start.
+    /// from the start. A key frame that shows a before is reached when
+    /// the before shows.
     pub fn key_times(&self) -> Vec<(f64, f64)> {
-        self.timeline
-            .keys
-            .iter()
-            .map(|key| (key.reached, key.left))
-            .collect()
+        self.timeline.spans.clone()
     }
 
     /// The frame nearest `seconds` from the start.
@@ -1143,7 +1190,13 @@ pub fn write_steps_video(
     } = *write;
     let video = video.clone().within_limits();
     let shown_by_keys = video.keys_shown(document);
-    let (pictures, places) = variants(document, &shown_by_keys.pictures);
+    let wanted = shown_by_keys.all_pictures();
+    let (pictures, places) = variants(document, &wanted);
+    let places = KeyPlaces::of(&shown_by_keys, |picture| {
+        let at = wanted.iter().position(|other| other == picture)?;
+        places.get(at).copied()
+    })
+    .ok_or("a picture of the video has no place among its pictures")?;
     let options = RenderDocument {
         region: RenderRegion::Frame,
         stop: render.stop.clone(),
@@ -1197,7 +1250,7 @@ pub fn write_steps_video(
     } else {
         1
     };
-    let timeline = Timeline::new(&video, shown_by_keys.titles, &places, geometry);
+    let timeline = Timeline::new(&video, &shown_by_keys, &places, geometry);
     let lettering = Lettering::new(
         geometry.frame,
         video.watermark.as_deref(),
@@ -1403,7 +1456,84 @@ mod tests {
             change: StepChange::Fade,
             titles: true,
             watermark: None,
+            detail: Default::default(),
         }
+    }
+
+    /// What a document gives key frames that show these pictures, with
+    /// no titles.
+    fn places(pictures: &[usize], befores: &[Option<usize>]) -> (KeysShown, KeyPlaces) {
+        let none = vec![None; pictures.len()];
+        (
+            KeysShown {
+                titles: none.clone(),
+                pictures: vec![FINISHED; pictures.len()],
+                befores: vec![None; pictures.len()],
+                before_titles: none,
+            },
+            KeyPlaces {
+                pictures: pictures.to_vec(),
+                befores: befores.to_vec(),
+            },
+        )
+    }
+
+    #[test]
+    fn a_key_frame_with_a_before_shows_that_picture_and_then_its_own() {
+        let step = Uuid::from_u128(7);
+        let video = video(vec![
+            key(ShownUpTo::Stacks, 1.0, 1.0),
+            // A second on the way, two seconds of the before, the change,
+            // and a second of the picture with the step.
+            StepKey {
+                before: 2.0,
+                ..key(ShownUpTo::Step(step), 1.0, 1.0)
+            },
+            key(ShownUpTo::Finished, 1.0, 1.0),
+        ]);
+        let (mut shown, key_places) = places(&[1, 3, 0], &[None, Some(2), None]);
+        shown.titles[1] = Some("Stretch".to_string());
+        shown.before_titles[1] = Some("Stretch · before".to_string());
+        let timeline = Timeline::new(
+            &video,
+            &shown,
+            &key_places,
+            geometry((100, 100), (100, 100)),
+        );
+        let change = f64::from(StepKey::CHANGE);
+        assert_eq!(timeline.spans, video.key_times());
+        assert_eq!(timeline.spans[1], (2.0, 5.0 + change));
+        assert_eq!(timeline.frames, ((7.0 + change) * 10.0).round() as usize);
+        // On the way there the stacks change to the picture before.
+        assert_eq!(timeline.shot(15).to.map(|(to, _)| to), Some(2));
+        // The before is held, under its own title.
+        let before = timeline.shot(30);
+        assert_eq!((before.from, before.to), (2, None));
+        assert_eq!(timeline.titles(30), [("Stretch · before", 1.0)]);
+        // It changes to the picture with the step without moving.
+        let changing = timeline.shot(40 + (change * 5.0) as usize);
+        assert_eq!(changing.from, 2);
+        assert_eq!(changing.to.map(|(to, _)| to), Some(3));
+        assert_eq!((changing.center, changing.zoom), (before.center, 1.0));
+        let after = timeline.shot(40 + (change * 10.0) as usize + 5);
+        assert_eq!((after.from, after.to), (3, None));
+        assert_eq!(
+            timeline.titles(40 + (change * 10.0) as usize + 5),
+            [("Stretch", 1.0)]
+        );
+        // A key frame whose step is gone has no picture before it: it
+        // shows its own for that time, under its own title.
+        let (mut shown, key_places) = places(&[1, 3, 0], &[None, None, None]);
+        shown.titles[1] = Some("Stretch".to_string());
+        let gone = Timeline::new(
+            &video,
+            &shown,
+            &key_places,
+            geometry((100, 100), (100, 100)),
+        );
+        assert_eq!(gone.frames, timeline.frames);
+        assert_eq!((gone.shot(30).from, gone.shot(45).to), (3, None));
+        assert_eq!(gone.titles(30), [("Stretch", 1.0)]);
     }
 
     #[test]
@@ -1426,11 +1556,11 @@ mod tests {
             // The finished picture, the first of the pictures drawn.
             key(ShownUpTo::Finished, 1.0, 1.0),
         ]);
-        let document = document(&["ha"]);
+        let (shown, key_places) = places(&pictures, &[None; 4]);
         let timeline = Timeline::new(
             &video,
-            video.shown_titles(&document),
-            &pictures,
+            &shown,
+            &key_places,
             geometry((100, 100), (100, 100)),
         );
         // 1 held, 2 on the way, 1 held, 1 on the way, 1 on the way, 1 held.
@@ -1610,10 +1740,20 @@ mod tests {
     fn a_scene_draws_each_key_frame_s_picture_and_the_change_between_them() {
         let folder = tempfile::tempdir().unwrap();
         let (document, store) = picture_with_steps(folder.path());
-        // Without titles, so a frame is its picture alone.
+        // Without titles, so a frame is its picture alone, and without
+        // the pictures before the steps, which have a test of their own.
+        let planned = document.steps_video_now();
         let video = StepsVideo {
             titles: false,
-            ..document.steps_video_now()
+            keys: planned
+                .keys
+                .iter()
+                .map(|key| StepKey {
+                    before: 0.0,
+                    ..key.clone()
+                })
+                .collect(),
+            ..planned.clone()
         };
         let shown = video.keys_shown(&document);
         let prepare = |pictures: &[KeyPicture], reuse: Option<&StepsScene>| {
@@ -1721,6 +1861,24 @@ mod tests {
             .frame(film.frame_at(times[own].0))
             .2;
         assert_ne!(color, gray);
+
+        // The planned video shows the input before its step first: the
+        // scene holds that picture too, and the frames differ.
+        let before_shown = planned.keys_shown(&document);
+        assert!(before_shown.befores[own].is_some());
+        assert!(!next.holds(&before_shown.all_pictures()));
+        let with_befores = prepare(&before_shown.all_pictures(), Some(&next));
+        let film = with_befores
+            .film(&planned, &before_shown, FilmSize::Preview(48))
+            .unwrap();
+        let times = film.key_times();
+        assert_eq!(times, planned.key_times());
+        let first = film.frame(film.frame_at(times[own].0 + 0.1)).2;
+        let then = film.frame(film.frame_at(times[own].1 - 0.1)).2;
+        assert_ne!(
+            first, then,
+            "the before differs from the picture with the step"
+        );
     }
 
     #[test]

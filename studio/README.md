@@ -2971,6 +2971,9 @@ step has stretched is shown as the step left it.
 The video starts with one key frame for the stacked picture, one for
 each step that is on, and one for the finished picture. Steps of the same
 name that run one after another on the same thing share one key frame.
+A picture with more than 14 such key frames starts with its steps
+grouped into edits; see
+[Group the steps into fewer key frames](#group-the-steps-into-fewer-key-frames).
 The video is saved with the picture, and undo and redo work on it as on
 any other edit.
 
@@ -2990,6 +2993,46 @@ To show the whole picture at a step of one input or one layer, select
 the key frame and choose **Whole picture** under **View**. **What the
 step edits** follows the step again. PSF Studio draws the picture the
 first time a key frame needs it.
+
+### See a step's picture before and after
+
+A key frame can show the picture before its step first. The video
+arrives at the picture as it was before the step, in the same view,
+stays for the seconds **Before s** gives, and changes to the picture with
+the step over one second without moving. For the stretch of Ha, the video
+shows Ha before the stretch, then Ha stretched. While the picture before
+the step shows, the title ends in **· before**.
+
+PSF Studio plans a key frame with one second of **Before s** when the
+key frame before it shows something else, such as another input. When
+the key frame before it already shows the picture before the step, the
+video goes from one to the other as it is, and **Before s** is 0.
+
+Set **Before s** to 0 to leave the picture before the step out, or to
+more seconds to show it for longer. The stacked picture and the finished
+picture have no **Before s**.
+
+### Group the steps into fewer key frames
+
+A picture with many steps makes a long video. Under **Plan**, **Key
+frames** chooses what each key frame shows:
+
+- **Each step** gives every step that is on a key frame.
+- **Edits** gives one key frame to an input's steps before its stretch,
+  one to its stretch, and one to its steps after the stretch. Each
+  layer's edits share one key frame. Steps on several inputs or on the
+  whole picture share one while they run one after another in the same
+  part of the processing.
+- **Inputs and layers** gives each input one key frame for all of its
+  steps, and each layer one.
+
+A key frame of several steps is titled with what the steps apply to and
+their names, such as **Ha · Background extraction, Deconvolution**. It
+shows the picture after the last of its steps, and its **Before s** shows
+the picture before the first.
+
+A choice plans the key frames again, as **Plan from the steps** does. PSF
+Studio asks before it replaces key frames you changed.
 
 ### Set the key frames
 
@@ -3012,6 +3055,9 @@ leaves. Click a key frame to see its frame and its settings.
 - **Travel s** is how long the video takes to arrive from the key frame
   before. The picture changes and the view moves during this time.
   **Stay s** is how long the video stays.
+- **Before s** is how long the video first shows the picture before the
+  step; see
+  [See a step's picture before and after](#see-a-steps-picture-before-and-after).
 - **Centers** is the place in the middle of a magnified view. Click
   **Pick in the preview**, then click the place in the preview.
   **Middle** returns to the middle of the picture.
@@ -3021,7 +3067,8 @@ To look closer at what a step changed, select the step's key frame, click
 same step, so the picture stays the same and only the view moves.
 
 When you add or remove steps, click **Plan from the steps** to replace
-the key frames with one for each step as the steps are now. PSF Studio
+the key frames with newly planned ones for the steps as they are now,
+grouped as **Key frames** says. PSF Studio
 asks before it replaces key frames you changed. Undo brings them back. A
 key frame whose step was removed shows the finished picture.
 
@@ -3052,8 +3099,10 @@ their highlights brighter than white.
 - The whole picture at a step is the picture with every later step
   turned off. A layer's blend, opacity and masks are the same in every
   picture.
-- A key frame cannot show an input before any step, or an input of your
-  choice at a step of another input.
+- A key frame cannot show an input of your choice at a step of another
+  input.
+- The picture before a step changes to the picture with it in one
+  second. That time cannot be set.
 - The video shows steps in the order they run, which can differ from the
   order in the layer list.
 - The video has no sound.

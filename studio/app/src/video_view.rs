@@ -8,11 +8,13 @@
 
 use super::panes::{BACKGROUND, CONTROL, PANE, QUIET, SELECTED, TEXT};
 use super::top_bar::tip;
-use super::video::{clock, Field, VideoEncoder, VideoKind, WritingNow, KEY_SLIDERS, STOP_SLIDERS};
+use super::video::{
+    clock, Field, VideoEncoder, VideoKind, WritingNow, KEY_BEFORE_SLIDER, KEY_SLIDERS, STOP_SLIDERS,
+};
 use super::{Drag, SliderId, Studio};
 use crate::studio_model::{
-    distance_words, KeyView, ParallaxVideo, ShownUpTo, StepChange, StepsVideo, VideoFrame,
-    STACKS_NAME,
+    distance_words, KeyView, ParallaxVideo, ShownUpTo, StepChange, StepDetail, StepsVideo,
+    VideoFrame, STACKS_NAME,
 };
 use gpui::{
     canvas, div, img, prelude::*, px, relative, rgb, AnyElement, Context, MouseButton,
@@ -1455,8 +1457,12 @@ impl Studio {
         let sliders: Vec<gpui::Div> = KEY_SLIDERS
             .iter()
             .enumerate()
-            // The video travels to every key frame but the first.
+            // The video travels to every key frame but the first, and
+            // only a key frame of a step has a picture before it.
             .filter(|(index, _)| !(at == 0 && *index == 1))
+            .filter(|(index, _)| {
+                *index != KEY_BEFORE_SLIDER || matches!(key.shows, ShownUpTo::Step(_))
+            })
             .map(|(index, (name, low, high))| {
                 self.value_slider(
                     *name,
@@ -1574,7 +1580,7 @@ impl Studio {
                     )),
             )
             .children(Self::help(
-                "A key frame shows the picture up to one step. For a step of one input or one layer, the key frame shows what that step edits, as the canvas does while you edit it: the input in gray, or the layer alone. Choose Whole picture to show the whole picture instead. Without a title of its own it is titled with that step's name. Zoom magnifies the place it centers; at 1 the whole picture shows. Travel is how long the video takes to come here from the key frame before, while the picture changes and the view moves. Stay is how long it stays. Add a key frame to look closer at what a step did: a copy shows the same step, so only the view moves.",
+                "A key frame shows the picture up to one step. For a step of one input or one layer, the key frame shows what that step edits, as the canvas does while you edit it: the input in gray, or the layer alone. Choose Whole picture to show the whole picture instead. Without a title of its own it is titled with that step's name. Zoom magnifies the place it centers; at 1 the whole picture shows. Travel is how long the video takes to come here from the key frame before, while the picture changes and the view moves. Stay is how long it stays. Before is how long the video first shows the picture before the step, from the same place: an input before its stretch, then the stretch. At 0 the picture changes on the way here. Add a key frame to look closer at what a step did: a copy shows the same step, so only the view moves.",
             ))
     }
 
@@ -1649,7 +1655,7 @@ impl Studio {
         if self.video.steps_plan_asked {
             return block
                 .child(Self::warning(format!(
-                    "Replace the {} of this video with one for each step? Undo brings them back.",
+                    "Replace the {} of this video with newly planned ones? Undo brings them back.",
                     super::panes::counted(video.keys.len(), "key frame")
                 )))
                 .child(
@@ -1659,10 +1665,10 @@ impl Studio {
                             "steps-video-plan-yes",
                             false,
                             "Replace the key frames",
-                            "One key frame for each step",
+                            "Plan the key frames again",
                             cx,
                             |this, _| {
-                                let count = this.plan_steps_video();
+                                let count = this.plan_steps_video(this.video.steps_plan_detail);
                                 this.video.line = format!(
                                     "Planned {}.",
                                     super::panes::counted(count, "key frame")
@@ -1676,33 +1682,55 @@ impl Studio {
                             "Keep the key frames",
                             "Plan nothing",
                             cx,
-                            |this, _| this.video.steps_plan_asked = false,
+                            |this, _| {
+                                this.video.steps_plan_asked = false;
+                                this.video.steps_plan_detail = None;
+                            },
                         )),
                 );
         }
+        // Plans with the steps grouped as `detail` says, or as they are
+        // grouped now. Key frames that are as planned hold no work.
+        fn plan(this: &mut Studio, detail: Option<StepDetail>) {
+            this.pause_video();
+            let now = this.steps_video_now();
+            let same_grouping = detail.is_none_or(|detail| detail == now.detail);
+            let planned = this.planned_step_keys(detail);
+            if now.keys == planned && same_grouping {
+                this.video.line = "The key frames are already as planned.".to_string();
+            } else if this.document.steps_video.is_none()
+                || now.keys == this.planned_step_keys(None)
+            {
+                let count = this.plan_steps_video(detail);
+                this.video.line = format!("Planned {}.", super::panes::counted(count, "key frame"));
+            } else {
+                this.video.steps_plan_asked = true;
+                this.video.steps_plan_detail = detail;
+            }
+        }
+        let mut groupings = Vec::new();
+        for (index, detail) in StepDetail::ALL.into_iter().enumerate() {
+            groupings.push(Self::act(
+                detail.label(),
+                ("steps-video-detail", index),
+                video.detail == detail,
+                cx,
+                move |this| plan(this, Some(detail)),
+            ));
+        }
         block
+            .child(Self::field("Key frames", Self::choices(1, groupings)))
             .child(Self::actions().child(Self::video_button(
                 "Plan from the steps",
                 "steps-video-plan",
                 false,
                 "Plan from the steps",
-                "One key frame for each step",
+                "Plan the key frames again",
                 cx,
-                |this, _| {
-                    this.pause_video();
-                    // Key frames that are as planned hold no work.
-                    let planned = StepsVideo::planned(&this.document).keys;
-                    if this.steps_video_now().keys == planned {
-                        this.video.line = "The key frames are already one for each step.".to_string();
-                    } else if this.document.steps_video.is_none() {
-                        this.plan_steps_video();
-                    } else {
-                        this.video.steps_plan_asked = true;
-                    }
-                },
+                |this, _| plan(this, None),
             )))
             .children(Self::help(
-                "Plan from the steps replaces the key frames with one for the stacked picture, one for each step that is on, and one for the finished picture. Use it after you add or remove steps. The video's other settings stay.",
+                "Key frames chooses what each key frame shows. Each step gives every step that is on a key frame. Edits gives one to an input's steps before its stretch, one to its stretch and one to its steps after it, one to each layer's edits, and one to the steps on the whole picture that run together. Inputs and layers gives each input and each layer one key frame. A picture with many steps starts with Edits, so the video is short enough to watch. A choice plans the key frames again. Plan from the steps does the same with the choice as it is: use it after you add or remove steps. The video's other settings stay.",
             ))
     }
 

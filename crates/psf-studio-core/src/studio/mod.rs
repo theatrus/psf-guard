@@ -169,8 +169,8 @@ pub use step_defaults::{
 };
 pub use step_target::{InHand, StepTarget, TargetChoice};
 pub use steps_video::{
-    KeyPicture, KeyView, KeysShown, ShownUpTo, StepChange, StepKey, StepPoint, StepsVideo,
-    STACKS_NAME,
+    KeyPicture, KeyView, KeysShown, ShownUpTo, StepChange, StepDetail, StepKey, StepPoint,
+    StepsVideo, STACKS_NAME,
 };
 pub use store::{SampleFormat, StoreLevel, StoreOptions, TileStore};
 pub use stretch_defaults::{

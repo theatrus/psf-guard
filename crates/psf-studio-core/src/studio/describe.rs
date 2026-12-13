@@ -93,6 +93,10 @@ fn document_changes(before: &Document, after: &Document, changes: &mut Vec<Strin
         };
         changes.push(match &after.steps_video {
             None => "Planned the steps video again".to_string(),
+            Some(now) if was.detail != now.detail => format!(
+                "Planned the steps video's key frames: {}",
+                now.detail.label().to_lowercase()
+            ),
             Some(now) if was.keys.len() + 1 == now.keys.len() => {
                 "Added a key frame to the steps video".to_string()
             }

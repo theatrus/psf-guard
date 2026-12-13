@@ -94,6 +94,81 @@ pub struct KeysShown {
     pub titles: Vec<Option<String>>,
     /// The picture each key frame is drawn from.
     pub pictures: Vec<KeyPicture>,
+    /// The picture each key frame shows first, for the seconds its
+    /// [`StepKey::before`] gives: the same view as the picture was before
+    /// the key frame's steps. `None` for a key frame that shows no
+    /// before.
+    pub befores: Vec<Option<KeyPicture>>,
+    /// The title the video shows over each key frame's before picture.
+    pub before_titles: Vec<Option<String>>,
+}
+
+impl KeysShown {
+    /// Every picture the key frames are drawn from, each once: the
+    /// pictures a scene has to hold to film them.
+    pub fn all_pictures(&self) -> Vec<KeyPicture> {
+        let mut all: Vec<KeyPicture> = Vec::new();
+        for picture in self.pictures.iter().chain(self.befores.iter().flatten()) {
+            if !all.contains(picture) {
+                all.push(picture.clone());
+            }
+        }
+        all
+    }
+}
+
+/// How a picture's steps are grouped into the points a key frame can
+/// show.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepDetail {
+    /// Each step is a point. Steps of one name that run one after
+    /// another on the same thing are one point.
+    #[default]
+    Steps,
+    /// The steps of one edit are a point: an input's steps before its
+    /// stretch, its stretch, its steps after the stretch, a layer's own
+    /// edits, and steps on the whole picture that run one after another.
+    Edits,
+    /// Every step of one input is a point, and so is every edit of one
+    /// layer.
+    Parts,
+}
+
+impl StepDetail {
+    pub const ALL: [StepDetail; 3] = [StepDetail::Steps, StepDetail::Edits, StepDetail::Parts];
+
+    /// The name PSF Studio shows.
+    pub fn label(self) -> &'static str {
+        match self {
+            StepDetail::Steps => "Each step",
+            StepDetail::Edits => "Edits",
+            StepDetail::Parts => "Inputs and layers",
+        }
+    }
+
+    /// The name a file or a command gives it.
+    pub fn key(self) -> &'static str {
+        match self {
+            StepDetail::Steps => "steps",
+            StepDetail::Edits => "edits",
+            StepDetail::Parts => "parts",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|detail| detail.key() == key)
+    }
+
+    /// The grouping a video of `document` is planned with: each step
+    /// while the video then has few enough key frames to watch, and the
+    /// finest grouping that has otherwise.
+    pub fn fitting(document: &Document) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|detail| document.step_edits(*detail).len() <= StepsVideo::PLANNED_POINTS)
+            .unwrap_or(StepDetail::Parts)
+    }
 }
 
 /// How the picture changes between two key frames.
@@ -154,6 +229,13 @@ pub struct StepKey {
     pub travel: f32,
     /// Seconds the video stays here.
     pub hold: f32,
+    /// Seconds the video first shows the picture as it was before the key
+    /// frame's steps, from the same place and in the same view. The
+    /// picture then changes to the one with the steps over
+    /// [`StepKey::CHANGE`] seconds. 0 shows no before: the picture changes
+    /// on the way here. Only a key frame of a step has a before.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub before: f32,
     /// What the video says here, when titles are on. `None` is the name
     /// of what the key frame shows ([`StepsVideo::title`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -164,6 +246,11 @@ impl StepKey {
     pub const ZOOMS: [f32; 2] = [1.0, 8.0];
     pub const TRAVELS: [f32; 2] = [0.2, 30.0];
     pub const LONGEST_HOLD: f32 = 30.0;
+    /// Seconds the picture takes to change from the one before a key
+    /// frame's steps to the one with them.
+    pub const CHANGE: f32 = 1.0;
+    /// Seconds a planned key frame shows the picture before its steps.
+    pub const PLANNED_BEFORE: f32 = 1.0;
 
     /// A key frame of the whole picture.
     pub fn of(shows: ShownUpTo) -> Self {
@@ -175,7 +262,28 @@ impl StepKey {
             zoom: 1.0,
             travel: 1.0,
             hold: 1.5,
+            before: 0.0,
             title: None,
+        }
+    }
+
+    /// Seconds the key frame shows the picture before its steps: its
+    /// [`Self::before`] for a key frame of a step, and none for the
+    /// stacks and the finished picture.
+    pub fn before_seconds(&self) -> f32 {
+        match self.shows {
+            ShownUpTo::Step(_) => self.before.max(0.0),
+            ShownUpTo::Stacks | ShownUpTo::Finished => 0.0,
+        }
+    }
+
+    /// Seconds from when the video reaches the key frame until it shows
+    /// the picture with the key frame's steps: the before, and the
+    /// change from it.
+    pub fn until_shown(&self) -> f32 {
+        match self.before_seconds() {
+            before if before > 0.0 => before + Self::CHANGE,
+            _ => 0.0,
         }
     }
 
@@ -185,6 +293,7 @@ impl StepKey {
         self.zoom = number(self.zoom, 1.0).clamp(Self::ZOOMS[0], Self::ZOOMS[1]);
         self.travel = number(self.travel, 1.0).clamp(Self::TRAVELS[0], Self::TRAVELS[1]);
         self.hold = number(self.hold, 0.0).clamp(0.0, Self::LONGEST_HOLD);
+        self.before = number(self.before, 0.0).clamp(0.0, Self::LONGEST_HOLD);
         self.aim = self
             .aim
             .filter(|aim| aim.iter().all(|value| value.is_finite()));
@@ -213,10 +322,33 @@ pub struct StepsVideo {
     /// Words written small in the frame's corner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub watermark: Option<String>,
+    /// How the picture's steps are grouped into the points the key
+    /// frames show.
+    #[serde(default)]
+    pub detail: StepDetail,
 }
 
 fn yes() -> bool {
     true
+}
+
+fn is_zero(value: &f32) -> bool {
+    *value == 0.0
+}
+
+/// When a step runs, as far as an edit gathers steps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    /// A step of the inputs before they are stretched.
+    Linear,
+    /// A stretch of an input.
+    Stretch,
+    /// A step of the inputs after their stretch.
+    Stretched,
+    /// A layer's own edit, or an adjustment layer.
+    Layers,
+    /// A step on the finished picture.
+    Finish,
 }
 
 /// What a step edits, as far as a key frame follows it.
@@ -239,17 +371,19 @@ struct RunStep {
     /// layer's. `None` is every input, or the whole picture.
     on: Option<String>,
     edited: Edited,
+    phase: Phase,
 }
 
 /// A point in a picture's processing that a key frame can show: one step,
-/// or several of one kind that run one after another on the same thing.
+/// or several that a [`StepDetail`] groups.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StepPoint {
     /// The steps the point adds to the point before it, in the order
     /// they run.
     pub steps: Vec<Uuid>,
     /// The point's name: its steps' name and, when another point has
-    /// steps of that name, what these apply to.
+    /// steps of that name, what these apply to. A point of steps with
+    /// several names lists them after what they apply to.
     pub name: String,
     /// What the canvas shows while a person edits the point's last step,
     /// when that is one input or one layer. `None` is the whole picture.
@@ -262,7 +396,17 @@ impl StepPoint {
     pub fn last(&self) -> Uuid {
         *self.steps.last().expect("a point has a step")
     }
+
+    /// The first of the point's steps: the picture before the point is
+    /// the picture before this step.
+    pub fn first(&self) -> Uuid {
+        *self.steps.first().expect("a point has a step")
+    }
 }
+
+/// What a title says after a key frame's own while the video shows the
+/// picture before the key frame's steps.
+pub const BEFORE_WORD: &str = "before";
 
 /// The name of the picture before any step.
 pub const STACKS_NAME: &str = "Stacked";
@@ -272,23 +416,46 @@ impl StepsVideo {
     pub const RATES: [u32; 4] = super::video::ParallaxVideo::RATES;
     /// How many key frames a video may have.
     pub const MOST_KEYS: usize = 120;
+    /// The most points a planned video shows one step at a time. A
+    /// picture with more is planned with its steps grouped.
+    pub const PLANNED_POINTS: usize = 14;
 
     /// The video a picture starts with: the stacks, then each point of
     /// `document`'s processing with its name as its title, then the
     /// finished picture without one. The same each time it is made for
     /// the same steps.
+    ///
+    /// The steps are grouped as [`StepDetail::fitting`] gives, so a
+    /// picture of many steps has a video short enough to watch.
     pub fn planned(document: &Document) -> Self {
+        Self::planned_with(document, StepDetail::fitting(document))
+    }
+
+    /// [`Self::planned`] with the steps grouped as `detail` says.
+    ///
+    /// A key frame shows the picture before its steps first, unless the
+    /// key frame before it already shows that picture: the video then
+    /// goes from the one to the other as it is.
+    pub fn planned_with(document: &Document, detail: StepDetail) -> Self {
         let mut keys = vec![StepKey {
             id: Uuid::from_u128(1),
             hold: 2.0,
             ..StepKey::of(ShownUpTo::Stacks)
         }];
-        for point in document.step_points() {
-            keys.push(StepKey {
+        let points = document.step_edits(detail);
+        let mut shown = KeyPicture::Whole(ShownUpTo::Stacks);
+        for point in &points {
+            let mut key = StepKey {
                 // The same id each time, from the step's.
                 id: Uuid::from_u128(point.last().as_u128() ^ 0x5eed),
+                before: StepKey::PLANNED_BEFORE,
                 ..StepKey::of(ShownUpTo::Step(point.last()))
-            });
+            };
+            if key_before(document, &points, &key).as_ref() == Some(&shown) {
+                key.before = 0.0;
+            }
+            shown = key_picture(&points, &key);
+            keys.push(key);
         }
         keys.push(StepKey {
             id: Uuid::from_u128(2),
@@ -303,6 +470,7 @@ impl StepsVideo {
             change: StepChange::Fade,
             titles: true,
             watermark: None,
+            detail,
         }
     }
 
@@ -331,7 +499,8 @@ impl StepsVideo {
     }
 
     /// When the video reaches each key frame and leaves it, in seconds
-    /// from the start.
+    /// from the start. A key frame that shows a before is reached when
+    /// the before shows.
     pub fn key_times(&self) -> Vec<(f64, f64)> {
         let mut now = 0.0;
         self.keys
@@ -342,7 +511,7 @@ impl StepsVideo {
                     now += f64::from(key.travel);
                 }
                 let reached = now;
-                now += f64::from(key.hold);
+                now += f64::from(key.until_shown()) + f64::from(key.hold);
                 (reached, now)
             })
             .collect()
@@ -363,7 +532,7 @@ impl StepsVideo {
         match self.keys.get(at).map(|key| key.shows) {
             Some(ShownUpTo::Stacks) => STACKS_NAME.to_string(),
             Some(ShownUpTo::Step(step)) => document
-                .step_points()
+                .step_edits(self.detail)
                 .into_iter()
                 .find(|point| point.steps.contains(&step))
                 .map_or_else(String::new, |point| point.name),
@@ -382,14 +551,28 @@ impl StepsVideo {
     /// What `document` gives each key frame: its title and the picture
     /// it is drawn from.
     pub fn keys_shown(&self, document: &Document) -> KeysShown {
-        let points = document.step_points();
+        let points = document.step_edits(self.detail);
+        let titles = self.shown_titles(document);
         KeysShown {
-            titles: self.shown_titles(document),
             pictures: self
                 .keys
                 .iter()
                 .map(|key| key_picture(&points, key))
                 .collect(),
+            befores: self
+                .keys
+                .iter()
+                .map(|key| key_before(document, &points, key))
+                .collect(),
+            before_titles: titles
+                .iter()
+                .map(|title| {
+                    title
+                        .as_ref()
+                        .map(|title| format!("{title} · {BEFORE_WORD}"))
+                })
+                .collect(),
+            titles,
         }
     }
 
@@ -436,6 +619,58 @@ fn key_picture(points: &[StepPoint], key: &StepKey) -> KeyPicture {
     }
 }
 
+/// The picture `key` shows first, when it shows a before: the view
+/// [`key_picture`] gives, of `document` before the first step of the key
+/// frame's point. `None` for a key frame that shows no before, and for
+/// one whose step is gone.
+fn key_before(document: &Document, points: &[StepPoint], key: &StepKey) -> Option<KeyPicture> {
+    let ShownUpTo::Step(step) = key.shows else {
+        return None;
+    };
+    if key.before_seconds() <= 0.0 {
+        return None;
+    }
+    let point = points.iter().find(|point| point.steps.contains(&step))?;
+    let first = point.first();
+    let on = |id: &Uuid| document.step(*id).is_some_and(|(_, step)| step.enabled);
+    Some(match (&point.place, key.view) {
+        (Some(Place::Input { channel, .. }), KeyView::Edited) => KeyPicture::Place(Place::Input {
+            channel: channel.clone(),
+            // The last step that is on of those the input has before
+            // the point.
+            after: input_steps(document, channel)
+                .iter()
+                .map(|step| step.id)
+                .take_while(|id| *id != first)
+                .filter(on)
+                .last(),
+        }),
+        (Some(Place::LayerEdit { layer, .. }), KeyView::Edited) => {
+            KeyPicture::Place(Place::LayerEdit {
+                layer: *layer,
+                after: document
+                    .layers()
+                    .iter()
+                    .find(|record| record.id == *layer)?
+                    .steps
+                    .iter()
+                    .take_while(|step| step.id != first)
+                    .filter(|step| step.enabled)
+                    .map(|step| step.id)
+                    .last(),
+            })
+        }
+        _ => {
+            let run = document.steps_in_run_order();
+            let at = run.iter().position(|step| step.id == first)?;
+            KeyPicture::Whole(match at.checked_sub(1) {
+                Some(earlier) => ShownUpTo::Step(run[earlier].id),
+                None => ShownUpTo::Stacks,
+            })
+        }
+    })
+}
+
 /// Whether a step is one the video can show: on, and not a record kept
 /// for PSF Guard's color previews that draws nothing.
 fn shown_in_a_video(step: &StepRecord) -> bool {
@@ -452,13 +687,14 @@ impl Document {
     fn steps_in_run_order(&self) -> Vec<RunStep> {
         let channels = self.channels();
         let mut steps = Vec::new();
-        let mut take = |step: &StepRecord, on: Option<String>, edited: Edited| {
+        let mut take = |step: &StepRecord, on: Option<String>, edited: Edited, phase: Phase| {
             if shown_in_a_video(step) {
                 steps.push(RunStep {
                     id: step.id,
                     name: step.kind.name().to_string(),
                     on,
                     edited,
+                    phase,
                 });
             }
         };
@@ -471,16 +707,27 @@ impl Document {
                         && channels.iter().any(|channel| channel == band)
                         && input_steps(self, band).iter().any(|row| row.id == step.id)
                 });
+                let stretch = [op::STRETCH, op::STAR_STRETCH, op::OUTPUT_STRETCH];
                 take(
                     step,
                     step.band.as_deref().map(|band| self.input_label(band)),
                     input.map_or(Edited::Picture, |input| Edited::Input(input.to_string())),
+                    match stage {
+                        StageKind::Linear => Phase::Linear,
+                        _ if stretch.contains(&step.kind.name()) => Phase::Stretch,
+                        _ => Phase::Stretched,
+                    },
                 );
             }
         }
         for layer in self.layers() {
             for step in &layer.steps {
-                take(step, Some(layer.name.clone()), Edited::Layer(layer.id));
+                take(
+                    step,
+                    Some(layer.name.clone()),
+                    Edited::Layer(layer.id),
+                    Phase::Layers,
+                );
             }
             // An adjustment layer's step is on while its layer is shown.
             if let Some(step) = layer.source.adjustment_step()
@@ -493,11 +740,12 @@ impl Document {
                     },
                     None,
                     Edited::Picture,
+                    Phase::Layers,
                 );
             }
         }
         for step in &self.stage(StageKind::Finish).steps {
-            take(step, None, Edited::Picture);
+            take(step, None, Edited::Picture, Phase::Finish);
         }
         steps
     }
@@ -507,42 +755,146 @@ impl Document {
     /// run one after another are one point, unless they are steps of
     /// different inputs or layers, which a key frame shows one at a time.
     pub fn step_points(&self) -> Vec<StepPoint> {
+        self.step_edits(StepDetail::Steps)
+    }
+
+    /// The points of the picture's processing a key frame of the
+    /// picture's steps video can show: its steps grouped as that video
+    /// groups them.
+    pub fn video_points(&self) -> Vec<StepPoint> {
+        self.step_edits(self.steps_detail())
+    }
+
+    /// How the picture's steps video groups the steps: as the video it
+    /// keeps says, or as one planned from its steps would.
+    pub fn steps_detail(&self) -> StepDetail {
+        match &self.steps_video {
+            Some(video) => video.detail,
+            None => StepDetail::fitting(self),
+        }
+    }
+
+    /// The points of the picture's processing, with the steps that are
+    /// on grouped as `detail` says, in the order their last steps run.
+    ///
+    /// - [`StepDetail::Steps`]: steps of one name that run one after
+    ///   another are one point, unless they are steps of different inputs
+    ///   or layers, which a key frame shows one at a time.
+    /// - [`StepDetail::Edits`]: the steps of one input before its
+    ///   stretch are one point, its stretch another and its steps after
+    ///   the stretch a third. A layer's own edits are one point. Steps on
+    ///   several inputs or on the whole picture are one point while they
+    ///   run one after another at the same time of the processing: before
+    ///   the stretch, the stretches, after them, the layers, and the
+    ///   finished picture.
+    /// - [`StepDetail::Parts`]: every step of one input is one point, and
+    ///   steps on several inputs or on the whole picture are one point
+    ///   while they run one after another.
+    ///
+    /// A point of one input or one layer gathers that input's or layer's
+    /// steps even when steps of something else run between them: a key
+    /// frame shows the input or the layer alone. A point of the whole
+    /// picture holds only steps that run one after another, so the
+    /// picture before it and the picture with it differ by its steps and
+    /// no others.
+    pub fn step_edits(&self, detail: StepDetail) -> Vec<StepPoint> {
         struct Point {
             steps: Vec<Uuid>,
-            name: String,
+            names: Vec<String>,
             ons: Vec<String>,
             edited: Edited,
+            phase: Phase,
         }
+        // The time of the processing a point of the whole picture is in
+        // when every step of an input is one point.
+        let coarse = |phase: Phase| match phase {
+            Phase::Linear | Phase::Stretch | Phase::Stretched => Phase::Linear,
+            other => other,
+        };
         let mut points: Vec<Point> = Vec::new();
+        // The point the step before belongs to.
+        let mut last: Option<usize> = None;
         for step in self.steps_in_run_order() {
-            match points.last_mut() {
-                Some(point) if point.name == step.name && point.edited == step.edited => {
+            let alone = step.edited != Edited::Picture;
+            let joins = |point: &Point| {
+                point.edited == step.edited
+                    && match detail {
+                        StepDetail::Steps => point.names[0] == step.name,
+                        StepDetail::Edits => point.phase == step.phase,
+                        StepDetail::Parts if alone => true,
+                        StepDetail::Parts => coarse(point.phase) == coarse(step.phase),
+                    }
+            };
+            // A point of one input or layer is found wherever it is; any
+            // other only as the point of the step before.
+            let found = if alone && detail != StepDetail::Steps {
+                points.iter().position(&joins)
+            } else {
+                last.filter(|at| joins(&points[*at]))
+            };
+            let at = match found {
+                Some(at) => {
+                    let point = &mut points[at];
                     point.steps.push(step.id);
+                    if !point.names.contains(&step.name) {
+                        point.names.push(step.name);
+                    }
                     if let Some(on) = step.on
                         && !point.ons.contains(&on)
                     {
                         point.ons.push(on);
                     }
+                    at
                 }
-                _ => points.push(Point {
-                    steps: vec![step.id],
-                    name: step.name,
-                    ons: step.on.into_iter().collect(),
-                    edited: step.edited,
-                }),
-            }
+                None => {
+                    points.push(Point {
+                        steps: vec![step.id],
+                        names: vec![step.name],
+                        ons: step.on.into_iter().collect(),
+                        edited: step.edited,
+                        phase: step.phase,
+                    });
+                    points.len() - 1
+                }
+            };
+            last = Some(at);
         }
-        let repeated = |name: &str| points.iter().filter(|other| other.name == name).count() > 1;
+        // In the order the points' last steps run.
+        let order: Vec<Uuid> = self
+            .steps_in_run_order()
+            .into_iter()
+            .map(|step| step.id)
+            .collect();
+        let place = |id: &Uuid| order.iter().position(|other| other == id);
+        points.sort_by_key(|point| point.steps.last().and_then(place));
+        let named = |point: &Point| match point.names.as_slice() {
+            [name] => name.clone(),
+            names => {
+                let listed = match names {
+                    [first, second, rest @ ..] if rest.len() > 1 => {
+                        format!("{first}, {second} and {} more", rest.len())
+                    }
+                    names => names.join(", "),
+                };
+                match point.ons.as_slice() {
+                    [] => listed,
+                    ons => format!("{} · {listed}", ons.join(", ")),
+                }
+            }
+        };
+        let names: Vec<String> = points.iter().map(named).collect();
+        let repeated = |name: &String| names.iter().filter(|other| *other == name).count() > 1;
         points
             .iter()
-            .map(|point| {
+            .zip(&names)
+            .map(|(point, name)| {
                 let last = *point.steps.last().expect("a point has a step");
                 StepPoint {
                     steps: point.steps.clone(),
-                    name: if repeated(&point.name) && !point.ons.is_empty() {
-                        format!("{} · {}", point.name, point.ons.join(", "))
+                    name: if point.names.len() == 1 && repeated(name) && !point.ons.is_empty() {
+                        format!("{name} · {}", point.ons.join(", "))
                     } else {
-                        point.name.clone()
+                        name.clone()
                     },
                     place: match &point.edited {
                         Edited::Picture => None,
@@ -565,7 +917,7 @@ impl Document {
     /// input's or one layer's. `None` is the whole picture, up to what
     /// the key frame shows.
     pub fn step_key_place(&self, key: &StepKey) -> Option<Place> {
-        match key_picture(&self.step_points(), key) {
+        match key_picture(&self.video_points(), key) {
             KeyPicture::Place(place) => Some(place),
             KeyPicture::Whole(_) => None,
         }
@@ -578,7 +930,7 @@ impl Document {
         let ShownUpTo::Step(step) = shows else {
             return false;
         };
-        self.step_points()
+        self.video_points()
             .iter()
             .any(|point| point.steps.contains(&step) && point.place.is_some())
     }
@@ -623,6 +975,22 @@ impl Document {
             self.steps_video = Some(StepsVideo::planned(self));
         }
         self.steps_video.as_mut().expect("the video was just made")
+    }
+
+    /// Plans the steps video's key frames again with the steps grouped as
+    /// `detail` says. The frame, the pace, how the picture changes, the
+    /// titles' setting and the watermark stay; each key frame's own
+    /// place, times and title go, since the key frames are other ones.
+    pub fn plan_steps_video(&mut self, detail: StepDetail) {
+        let kept = self.steps_video_now();
+        self.steps_video = Some(StepsVideo {
+            frame: kept.frame,
+            fps: kept.fps,
+            change: kept.change,
+            titles: kept.titles,
+            watermark: kept.watermark,
+            ..StepsVideo::planned_with(self, detail)
+        });
     }
 
     /// Adds a key frame after `after`, or at the end: a copy of the one
@@ -695,7 +1063,7 @@ impl Document {
     /// picture. `None` at either end.
     pub fn step_key_shows_next(&self, shows: ShownUpTo, later: bool) -> Option<ShownUpTo> {
         let mut all = vec![ShownUpTo::Stacks];
-        let points = self.step_points();
+        let points = self.video_points();
         all.extend(points.iter().map(|point| ShownUpTo::Step(point.last())));
         all.push(ShownUpTo::Finished);
         let at = match shows {
@@ -1011,11 +1379,254 @@ mod tests {
         assert!(titled.shown_titles(&document).iter().all(Option::is_none));
         // Two seconds on the stacks, a second to each of six key frames,
         // a second and a half on five of them and three on the last.
-        assert_eq!(video.seconds(), 2.0 + 6.0 + 5.0 * 1.5 + 3.0);
+        // The layer's own edit and the step after it each show the
+        // picture before them first, since the view changes there.
+        let befores = 2.0 * (StepKey::PLANNED_BEFORE + StepKey::CHANGE);
+        assert_eq!(video.seconds(), 2.0 + 6.0 + 5.0 * 1.5 + 3.0 + befores);
         let times = video.key_times();
         assert_eq!(times[0], (0.0, 2.0));
         assert_eq!(times[1], (3.0, 4.5));
         assert_eq!(video.frame.size((3000, 2000)), (1920, 1280));
+    }
+
+    /// A picture of two inputs that are the document's own, each with two
+    /// steps before its stretch, its stretch and a step after it, with a
+    /// step for every input between them, and two steps on the picture.
+    fn long_picture() -> (Document, Vec<Uuid>) {
+        let mut document = Document::new("Long");
+        for channel in ["ha", "oiii"] {
+            document
+                .insert_step(
+                    StageKind::Sources,
+                    usize::MAX,
+                    step(op::CHANNEL_STACK, Some(channel)),
+                )
+                .unwrap();
+        }
+        let mut ids = Vec::new();
+        let mut add = |document: &mut Document, stage, record: StepRecord| {
+            ids.push(record.id);
+            let at = document.stage(stage).steps.len();
+            document.insert_step(stage, at, record).unwrap();
+        };
+        let linear = StageKind::Linear;
+        add(&mut document, linear, step(op::BACKGROUND, Some("ha")));
+        add(&mut document, linear, step(op::BACKGROUND, Some("oiii")));
+        add(&mut document, linear, step(op::DECONVOLUTION, Some("ha")));
+        add(&mut document, linear, step(op::DECONVOLUTION, Some("oiii")));
+        add(&mut document, linear, step(op::NOISE_REDUCTION, None));
+        let stretch = StageKind::Stretch;
+        add(&mut document, stretch, step(op::STRETCH, Some("ha")));
+        add(&mut document, stretch, step(op::STRETCH, Some("oiii")));
+        add(&mut document, stretch, step("Curves", Some("ha")));
+        add(&mut document, stretch, step("Curves", Some("oiii")));
+        for name in ["Saturation", "Curves"] {
+            let on_top = step(name, None);
+            ids.push(on_top.id);
+            document.add_picture_step(on_top);
+        }
+        (document, ids)
+    }
+
+    #[test]
+    fn steps_are_grouped_into_edits_and_into_whole_inputs() {
+        let (document, ids) = long_picture();
+        let named = |detail| -> Vec<(String, Vec<Uuid>)> {
+            document
+                .step_edits(detail)
+                .into_iter()
+                .map(|point| (point.name, point.steps))
+                .collect()
+        };
+        // Each step: nine of the inputs, one for every input and two on
+        // the picture, since steps of different inputs are apart.
+        let steps = named(StepDetail::Steps);
+        assert_eq!(steps.len(), 11);
+        // Edits: each input before its stretch, the step for every input,
+        // each input's stretch and what follows it, and the picture's.
+        let edits = named(StepDetail::Edits);
+        let names: Vec<&str> = edits.iter().map(|(name, _)| name.as_str()).collect();
+        let before = format!("{}, {}", op::BACKGROUND, op::DECONVOLUTION);
+        assert_eq!(
+            names,
+            [
+                format!("Ha · {before}").as_str(),
+                format!("OIII · {before}").as_str(),
+                op::NOISE_REDUCTION,
+                &format!("{} · Ha", op::STRETCH),
+                &format!("{} · OIII", op::STRETCH),
+                "Curves · Ha",
+                "Curves · OIII",
+                "Saturation, Curves",
+            ]
+        );
+        // An input's edit holds its steps though the other's run between.
+        assert_eq!(edits[0].1, [ids[0], ids[2]]);
+        assert_eq!(edits[1].1, [ids[1], ids[3]]);
+        assert_eq!(edits[7].1, ids[9..]);
+        // Whole inputs: each input once, at its last step.
+        let parts = named(StepDetail::Parts);
+        let names: Vec<&str> = parts.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names.len(), 4, "{names:?}");
+        assert_eq!(names[0], op::NOISE_REDUCTION);
+        assert!(names[1].starts_with("Ha · "), "{names:?}");
+        assert!(names[1].ends_with("and 2 more"), "{names:?}");
+        assert_eq!(parts[1].1, [ids[0], ids[2], ids[5], ids[7]]);
+        assert_eq!(parts[2].1, [ids[1], ids[3], ids[6], ids[8]]);
+        // A coarser grouping never has more points.
+        assert!(edits.len() <= steps.len() && parts.len() <= edits.len());
+        // Every step is in one point, whatever the grouping.
+        for detail in StepDetail::ALL {
+            let mut all: Vec<Uuid> = named(detail)
+                .into_iter()
+                .flat_map(|(_, steps)| steps)
+                .collect();
+            all.sort();
+            let mut every = ids.clone();
+            every.sort();
+            assert_eq!(all, every, "{detail:?}");
+        }
+    }
+
+    #[test]
+    fn a_picture_of_many_steps_is_planned_with_its_steps_grouped() {
+        let (mut document, _) = long_picture();
+        // Eleven points fit a video of each step.
+        assert_eq!(StepDetail::fitting(&document), StepDetail::Steps);
+        assert_eq!(document.steps_video_now().detail, StepDetail::Steps);
+        // Four more points do not: the video shows edits.
+        for name in [
+            "Sharpening",
+            "Green reduction",
+            "Star stretch",
+            "Linear fit",
+        ] {
+            document.add_picture_step(step(name, None));
+        }
+        assert_eq!(document.step_points().len(), 15);
+        assert_eq!(StepDetail::fitting(&document), StepDetail::Edits);
+        let video = document.steps_video_now();
+        assert_eq!(video.detail, StepDetail::Edits);
+        assert_eq!(video.keys.len(), 8 + 2);
+        // A person's choice replaces the key frames and keeps the rest.
+        document.steps_video_or_start().fps = 60;
+        document.steps_video_or_start().watermark = Some("Mine".to_string());
+        document.plan_steps_video(StepDetail::Parts);
+        let video = document.steps_video_now();
+        assert_eq!(video.detail, StepDetail::Parts);
+        assert_eq!(video.keys.len(), 4 + 2);
+        assert_eq!((video.fps, video.watermark.as_deref()), (60, Some("Mine")));
+        // A key frame's name and what it can show next follow the
+        // grouping.
+        assert!(video.shown_name(&document, 2).starts_with("Ha · "));
+        assert_eq!(
+            document.step_key_shows_next(video.keys[2].shows, true),
+            Some(video.keys[3].shows)
+        );
+        let text = serde_json::to_string(&document.steps_video).unwrap();
+        assert!(text.contains("\"detail\":\"parts\""), "{text}");
+    }
+
+    #[test]
+    fn a_key_frame_shows_the_picture_before_its_steps_first() {
+        let (document, ids) = long_picture();
+        let video = StepsVideo::planned_with(&document, StepDetail::Edits);
+        let shown = video.keys_shown(&document);
+        // The first input's edit: the input as it was stacked, then with
+        // its steps before the stretch.
+        assert_eq!(video.keys[1].before, StepKey::PLANNED_BEFORE);
+        assert_eq!(
+            shown.befores[1],
+            Some(KeyPicture::Place(Place::Input {
+                channel: "ha".to_string(),
+                after: None,
+            }))
+        );
+        assert_eq!(
+            shown.pictures[1],
+            KeyPicture::Place(Place::Input {
+                channel: "ha".to_string(),
+                after: Some(ids[2]),
+            })
+        );
+        // Its stretch: the input after the step for every input, which
+        // runs on it before the stretch.
+        assert_eq!(
+            shown.befores[4],
+            Some(KeyPicture::Place(Place::Input {
+                channel: "ha".to_string(),
+                after: Some(ids[4]),
+            }))
+        );
+        // The picture's steps: the picture before them. The key frame
+        // before shows an input, so the video shows the picture first.
+        assert_eq!(
+            shown.befores[8],
+            Some(KeyPicture::Whole(ShownUpTo::Step(ids[8])))
+        );
+        // A step that is off is not the one an input is shown after.
+        let mut without = document.clone();
+        without.set_step_enabled(ids[4], false);
+        let video = StepsVideo::planned_with(&without, StepDetail::Edits);
+        let stretch = video
+            .keys
+            .iter()
+            .position(|key| key.shows == ShownUpTo::Step(ids[5]))
+            .unwrap();
+        assert_eq!(
+            video.keys_shown(&without).befores[stretch],
+            Some(KeyPicture::Place(Place::Input {
+                channel: "ha".to_string(),
+                after: Some(ids[2]),
+            }))
+        );
+        // A key frame the one before already shows the picture before is
+        // planned without a before: the video goes from one to the other.
+        let (plain, _) = picture();
+        let video = StepsVideo::planned(&plain);
+        assert!(video.keys[1..4].iter().all(|key| key.before == 0.0));
+        let shown = video.keys_shown(&plain);
+        assert!(shown.befores[..4].iter().all(Option::is_none));
+        // A layer's own edit shows the layer before it, and the step
+        // after it the whole picture again.
+        assert!(matches!(
+            shown.befores[4],
+            Some(KeyPicture::Place(Place::LayerEdit { after: None, .. }))
+        ));
+        assert!(matches!(shown.befores[5], Some(KeyPicture::Whole(_))));
+        // The before and the change from it are part of the key frame's
+        // time, and the title says which the video shows.
+        let mut video = video;
+        video.keys[2].before = 2.0;
+        let times = video.key_times();
+        assert_eq!(times[2].0, times[1].1 + 1.0);
+        assert_eq!(
+            times[2].1,
+            times[2].0 + 2.0 + f64::from(StepKey::CHANGE) + 1.5
+        );
+        let shown = video.keys_shown(&plain);
+        assert_eq!(
+            shown.befores[2],
+            Some(KeyPicture::Whole(ShownUpTo::Step(video_step(&video, 1))))
+        );
+        assert_eq!(
+            shown.before_titles[2].as_deref(),
+            Some(format!("{} · before", op::NOISE_REDUCTION).as_str())
+        );
+        // Every picture the key frames need, each once.
+        assert_eq!(shown.all_pictures().len(), 9);
+        // The stacks and the finished picture have no before.
+        video.keys[0].before = 2.0;
+        assert_eq!(video.keys[0].before_seconds(), 0.0);
+        assert_eq!(video.keys_shown(&plain).befores[0], None);
+    }
+
+    /// The step the key frame at `at` shows.
+    fn video_step(video: &StepsVideo, at: usize) -> Uuid {
+        match video.keys[at].shows {
+            ShownUpTo::Step(step) => step,
+            other => panic!("{other:?} is no step"),
+        }
     }
 
     #[test]

@@ -55,3 +55,6 @@
   wipes into the next. The video exports as H.264, HEVC, HDR for an HDR picture, or PNG
   frames. See
   [Make a video of the processing steps](../../studio/README.md#make-a-video-of-the-processing-steps).
+  A key frame shows the picture before its step and then with it, so you
+  see what a stretch did. A picture with many steps starts with its steps
+  grouped into edits, and **Key frames** chooses the grouping.

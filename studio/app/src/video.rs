@@ -30,8 +30,8 @@
 use super::tools::PictureId;
 use super::{Studio, TickWake};
 use crate::studio_model::{
-    KeyPicture, KeyView, KeysShown, ParallaxVideo, ShownUpTo, StepChange, StepKey, StepsVideo,
-    VideoFrame, VideoStop,
+    KeyPicture, KeyView, KeysShown, ParallaxVideo, ShownUpTo, StepChange, StepDetail, StepKey,
+    StepsVideo, VideoFrame, VideoStop,
 };
 use gpui::{Bounds, FocusHandle, Pixels, RenderImage};
 use psf_studio_core::calibration::GaiaSource;
@@ -67,12 +67,17 @@ pub(super) const STOP_SLIDERS: [(&str, f64, f64); 5] = [
 ];
 
 /// The sliders of a steps video's key frame: its name, and the least and
-/// greatest value it shows. Travel and Stay are in seconds.
-pub(super) const KEY_SLIDERS: [(&str, f64, f64); 3] = [
+/// greatest value it shows. Travel, Stay and Before are in seconds.
+pub(super) const KEY_SLIDERS: [(&str, f64, f64); 4] = [
     ("Zoom ×", 1.0, 8.0),
     ("Travel s", 0.2, 30.0),
     ("Stay s", 0.0, 15.0),
+    ("Before s", 0.0, 10.0),
 ];
+
+/// The place of the Before slider among [`KEY_SLIDERS`]: only a key frame
+/// of a step has it.
+pub(super) const KEY_BEFORE_SLIDER: usize = 3;
 
 /// The long side, in pixels, a steps video's pictures are kept at for the
 /// preview: more than the preview's own, so a key frame that magnifies
@@ -125,6 +130,19 @@ pub(super) enum AnyVideo {
 impl AnyVideo {
     fn looped(&self) -> bool {
         matches!(self, AnyVideo::Fly(video) if video.looped)
+    }
+
+    /// Seconds from when the video reaches the stop or the key frame at
+    /// `at` until it shows what that one is of: the time a key frame
+    /// shows the picture before its steps, and changes from it.
+    fn until_shown(&self, at: usize) -> f64 {
+        match self {
+            AnyVideo::Fly(_) => 0.0,
+            AnyVideo::Steps(video, _) => video
+                .keys
+                .get(at)
+                .map_or(0.0, |key| f64::from(key.until_shown())),
+        }
     }
 
     /// The place of the stop or the key frame `id` among the video's.
@@ -380,7 +398,7 @@ impl SceneInputs {
             .document
             .steps_video_now()
             .keys_shown(&self.document)
-            .pictures;
+            .all_pictures();
         let reuse = match reuse {
             Some(AnyScene::Steps(scene)) => Some(scene),
             _ => None,
@@ -682,11 +700,13 @@ fn draw_previews(shared: &PreviewShared) {
             };
             let seconds = match ask.at {
                 At::Seconds(seconds) => seconds,
+                // A key frame that shows a before is shown once the
+                // picture is its own.
                 At::Stop(stop) => filmed
                     .facts
                     .stop_times
                     .get(stop)
-                    .map_or(0.0, |(arrive, _)| *arrive),
+                    .map_or(0.0, |(arrive, _)| *arrive + ask.video.until_shown(stop)),
                 At::Play(from) => {
                     // Play from the end starts over.
                     let from = if from >= filmed.facts.seconds - 0.05 {
@@ -746,9 +766,19 @@ fn draw_previews(shared: &PreviewShared) {
         if play.last == Some(frame) && !ended {
             continue;
         }
+        let skipped = play.last.map_or(0, |last| frame.saturating_sub(last + 1));
         play.last = Some(frame);
         let serial = play.serial;
-        let drawn = render_image(filmed.film.frame(frame))
+        let began = Instant::now();
+        let pixels = filmed.film.frame(frame);
+        if super::timing() {
+            let (width, height, _) = &pixels;
+            eprintln!(
+                "[timing] video frame {frame}: drawn in {:.1} ms at {width}×{height}, {skipped} skipped",
+                began.elapsed().as_secs_f64() * 1e3
+            );
+        }
+        let drawn = render_image(pixels)
             .map(|image| Drawn {
                 image,
                 seconds: frame as f64 / f64::from(filmed.facts.fps.max(1)),
@@ -849,6 +879,9 @@ pub(super) struct VideoMode {
     /// Whether Plan from the steps waits for a yes before it replaces the
     /// key frames.
     pub(super) steps_plan_asked: bool,
+    /// How the plan that is asked about groups the steps. `None` groups
+    /// them as the video does now.
+    pub(super) steps_plan_detail: Option<StepDetail>,
     writing: Option<Arc<Writing>>,
     /// How the last export ended.
     pub(super) line: String,
@@ -984,6 +1017,7 @@ impl VideoMode {
             aiming: false,
             tour_asked: false,
             steps_plan_asked: false,
+            steps_plan_detail: None,
             writing: None,
             line: String::new(),
             format: VideoFormat::H264,
@@ -1308,7 +1342,8 @@ impl Studio {
         self.edit_step_key(|key| match index {
             0 => key.zoom = value,
             1 => key.travel = value,
-            _ => key.hold = value,
+            2 => key.hold = value,
+            _ => key.before = value,
         });
         self.ask_video_frame();
     }
@@ -1318,7 +1353,8 @@ impl Studio {
         f64::from(match index {
             0 => key.zoom,
             1 => key.travel,
-            _ => key.hold,
+            2 => key.hold,
+            _ => key.before,
         })
     }
 
@@ -1340,18 +1376,28 @@ impl Studio {
         }
     }
 
+    /// The key frames planned from the picture's steps as they are now,
+    /// with the steps grouped as `detail` says, or as the video groups
+    /// them now.
+    pub(super) fn planned_step_keys(&self, detail: Option<StepDetail>) -> Vec<StepKey> {
+        let detail = detail.unwrap_or_else(|| self.document.steps_detail());
+        StepsVideo::planned_with(&self.document, detail).keys
+    }
+
     /// Replaces the steps video's key frames with the ones planned from
-    /// the picture's steps as they are now. The video's other settings
-    /// stay. Returns how many key frames it then has.
-    pub(super) fn plan_steps_video(&mut self) -> usize {
-        let planned = StepsVideo::planned(&self.document).keys;
-        let count = planned.len();
-        let first = planned.first().map(|key| key.id);
-        self.edit_steps_video(|video| video.keys = planned);
-        self.video.selected_key = first;
+    /// the picture's steps as they are now, grouped as `detail` says, or
+    /// as the video groups them now. The video's other settings stay.
+    /// Returns how many key frames it then has.
+    pub(super) fn plan_steps_video(&mut self, detail: Option<StepDetail>) -> usize {
+        let detail = detail.unwrap_or_else(|| self.document.steps_detail());
+        self.pause_video();
+        self.document.plan_steps_video(detail);
+        let keys = self.steps_video_now().keys;
+        self.video.selected_key = keys.first().map(|key| key.id);
         self.video.head = Head::Seconds(0.0);
         self.video.steps_plan_asked = false;
-        count
+        self.video.steps_plan_detail = None;
+        keys.len()
     }
 
     /// The stop whose settings show: the selected one while the video has
@@ -1773,7 +1819,10 @@ impl Studio {
             let shows = match kind {
                 VideoKind::FlyThrough => 0,
                 VideoKind::Steps => {
-                    let pictures = self.steps_video_now().keys_shown(&self.document).pictures;
+                    let pictures = self
+                        .steps_video_now()
+                        .keys_shown(&self.document)
+                        .all_pictures();
                     // A scene that holds every picture the key frames
                     // show is still the one to use, whatever more it
                     // holds.
@@ -2303,6 +2352,7 @@ impl Studio {
         let times = stop_times;
         let steps = self.steps_video_now();
         let planned_times = steps.key_times();
+        let shown = steps.keys_shown(&self.document);
         let keys: Vec<Value> = steps
             .keys
             .iter()
@@ -2334,16 +2384,40 @@ impl Studio {
                     "zoom": key.zoom,
                     "travel": key.travel,
                     "hold": key.hold,
+                    // Seconds the key frame first shows the picture
+                    // before its steps, and what that picture is of.
+                    "before": key.before_seconds(),
+                    "before_shows": shown.befores.get(at).cloned().flatten().map(|picture| {
+                        match picture {
+                            KeyPicture::Place(place) => place.name(&self.document),
+                            KeyPicture::Whole(ShownUpTo::Step(step)) => self
+                                .document
+                                .step_points()
+                                .iter()
+                                .find(|point| point.steps.contains(&step))
+                                .map_or_else(String::new, |point| {
+                                    format!("The picture up to {}", point.name)
+                                }),
+                            KeyPicture::Whole(_) => crate::studio_model::STACKS_NAME.to_string(),
+                        }
+                    }),
                     "arrives": arrives,
+                    "shown_from": arrives + f64::from(key.until_shown()),
                     "leaves": leaves,
                 })
             })
             .collect();
         let points: Vec<Value> = self
             .document
-            .step_points()
+            .video_points()
             .iter()
-            .map(|point| json!({ "step": point.last(), "name": point.name }))
+            .map(|point| {
+                json!({
+                    "step": point.last(),
+                    "name": point.name,
+                    "steps": point.steps,
+                })
+            })
             .collect();
         let stops: Vec<Value> = video
             .stops
@@ -2374,6 +2448,8 @@ impl Studio {
                 "frame": steps.frame.key(),
                 "fps": steps.fps,
                 "change": steps.change.key(),
+                // How the steps are grouped into `points`.
+                "detail": steps.detail.key(),
                 "titles": steps.titles,
                 "watermark": steps.watermark,
                 "seconds": steps.seconds(),
@@ -2584,13 +2660,21 @@ impl Studio {
         };
         // Planned key frames are checked with the rest before anything
         // changes.
-        let planned = (params["plan"].as_bool() == Some(true))
-            .then(|| StepsVideo::planned(&self.document).keys);
+        let detail = match params["detail"].as_str() {
+            Some(key) => Some(StepDetail::from_key(key).ok_or_else(|| {
+                format!("`{key}` is no grouping of the steps: give steps, edits or parts")
+            })?),
+            None => None,
+        };
+        // A new grouping plans the key frames again, as `plan` does.
+        let planned = (params["plan"].as_bool() == Some(true) || detail.is_some())
+            .then(|| self.planned_step_keys(detail));
         let mut before = self.steps_video_now();
         if let Some(planned) = &planned {
             before.keys = planned.clone();
         }
-        let points = self.document.step_points();
+        let detail = detail.unwrap_or(before.detail);
+        let points = self.document.step_edits(detail);
         let keys = match params["keys"].as_array() {
             Some(given) => {
                 let mut keys = Vec::new();
@@ -2648,6 +2732,7 @@ impl Studio {
                     key.zoom = number("zoom").unwrap_or(key.zoom);
                     key.travel = number("travel").unwrap_or(key.travel);
                     key.hold = number("hold").unwrap_or(key.hold);
+                    key.before = number("before").unwrap_or(key.before);
                     keys.push(key);
                 }
                 if keys.is_empty() {
@@ -2664,6 +2749,7 @@ impl Studio {
             None => None,
         };
         self.edit_steps_video(|video| {
+            video.detail = detail;
             if let Some(frame) = frame {
                 video.frame = frame;
             }
@@ -2731,7 +2817,13 @@ impl Studio {
                             "`stop` is the id of a stop or a key frame, or its place counted                              from 1",
                         )?,
                 };
-                times.get(at).map_or(0.0, |(arrive, _)| *arrive)
+                // A key frame that shows a before is drawn once the
+                // picture is its own, unless the before is asked for.
+                let shown = match params["before"].as_bool() {
+                    Some(true) => 0.0,
+                    _ => video.until_shown(at),
+                };
+                times.get(at).map_or(0.0, |(arrive, _)| *arrive + shown)
             }
         };
         let frame = film.frame_at(seconds);
