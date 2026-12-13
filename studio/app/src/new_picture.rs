@@ -224,7 +224,9 @@ pub(super) fn problems(files: &[ChosenStack]) -> Vec<String> {
             .flat_map(|file| file.roles().into_iter().map(move |role| (role, file)))
             .collect::<Vec<_>>()
     };
-    for holds in Holds::ALL {
+    // A channel takes one file of stars and one comet stack. Several
+    // stacks of a channel are fused ([`fusing`]).
+    for holds in [Holds::Stars, Holds::Comet] {
         let listed = of(holds);
         for (at, (role, file)) in listed.iter().enumerate() {
             if let Some((_, first)) = listed[..at].iter().find(|(other, _)| other == role) {
@@ -233,11 +235,8 @@ pub(super) fn problems(files: &[ChosenStack]) -> Vec<String> {
                     Holds::Stars => format!(
                         "{first} and {file} are both the stars of {role}. A stack takes one file of stars: remove one, or change its channel."
                     ),
-                    Holds::Comet => format!(
+                    _ => format!(
                         "{first} and {file} are both {role} stacks made on the comet. A picture takes one for each channel: remove one, or change its channel."
-                    ),
-                    Holds::Stack => format!(
-                        "{first} and {file} are both {role} stacks. A picture takes one stack for each channel: remove one, or change its channel."
                     ),
                 });
             }
@@ -264,6 +263,23 @@ pub(super) fn problems(files: &[ChosenStack]) -> Vec<String> {
             ));
         }
     }
+    // Stars and a comet stack belong to one stack's pixels, and a fused
+    // stack is not any one file's.
+    for holds in [Holds::Stars, Holds::Comet] {
+        for (role, file) in of(holds) {
+            if stacks.iter().filter(|(stack, _)| *stack == role).count() > 1 {
+                let role = role.label();
+                problems.push(format!(
+                    "{} {}, and the list has several {role} stacks, which Studio fuses into one. Leave one {role} stack on the list.",
+                    file.name(),
+                    match holds {
+                        Holds::Stars => format!("holds the stars of {role}"),
+                        _ => format!("is a {role} stack made on the comet"),
+                    }
+                ));
+            }
+        }
+    }
     if !files.is_empty() && stacks.is_empty() && problems.is_empty() {
         problems.push(
             "Add at least one stack: every file on the list holds stars or a comet stack."
@@ -271,6 +287,48 @@ pub(super) fn problems(files: &[ChosenStack]) -> Vec<String> {
         );
     }
     problems
+}
+
+/// What Studio does with the channels that have more than one stack on the
+/// list, a sentence for each: their stacks are fused into one. `catalog`
+/// says whether the star catalog, which fusing plate solves with, is on
+/// this computer; it is asked only when a channel has several stacks.
+pub(super) fn fusing(files: &[ChosenStack], catalog: impl FnOnce() -> bool) -> Vec<String> {
+    let mut of_role: Vec<(StackColorRole, Vec<String>)> = Vec::new();
+    for file in files.iter().filter(|file| file.holds == Holds::Stack) {
+        for role in file.roles() {
+            match of_role.iter_mut().find(|(listed, _)| *listed == role) {
+                Some((_, names)) => names.push(file.name()),
+                None => of_role.push((role, vec![file.name()])),
+            }
+        }
+    }
+    of_role.retain(|(_, names)| names.len() > 1);
+    if of_role.is_empty() {
+        return Vec::new();
+    }
+    let installed = catalog();
+    of_role
+        .into_iter()
+        .map(|(role, names)| {
+            let role = role.label();
+            let (last, rest) = names.split_last().expect("several stacks");
+            let listed = format!(
+                "{} and {last} are {} {role} stacks",
+                rest.join(", "),
+                if names.len() == 2 { "both" } else { "all" }
+            );
+            if installed {
+                format!(
+                    "{listed}. Studio fuses them into one stack: each counts by how sharp and how clean it is."
+                )
+            } else {
+                format!(
+                    "{listed}. Fusing them needs the star catalog, which is not installed. Install it in Settings, or leave one {role} stack on the list."
+                )
+            }
+        })
+        .collect()
 }
 
 /// The picture's channels as the list stands, in the order of [`ROLES`].
@@ -618,7 +676,28 @@ impl Studio {
             })).collect::<Vec<_>>(),
             "changed": list.edited,
             "problems": problems(&list.files),
+            "fusing": fusing(&list.files, super::settings::star_catalog_installed),
+            "fused": self.fused_sentences(),
         })
+    }
+
+    /// How each fused stack of the open picture was made, a sentence or
+    /// more for each: the channel, each file's share, and what the fusion
+    /// warned of.
+    pub(super) fn fused_sentences(&self) -> Vec<String> {
+        let Some(store) = self.store_path() else {
+            return Vec::new();
+        };
+        let folder = psf_studio_core::tools::host::sources_folder(store);
+        psf_studio_core::prepare::picture_fused_stacks(&folder)
+            .into_iter()
+            .filter_map(|(role, stack)| {
+                let fused = super::fuse_files::summary_of(&stack)?;
+                let mut sentences = vec![format!("{}: {}", role.label(), fused.sentence())];
+                sentences.extend(fused.notes);
+                Some(sentences.join(" "))
+            })
+            .collect()
     }
 
     /// Setup's block for the stack files of a picture from files: a row
@@ -649,6 +728,16 @@ impl Studio {
                     problems
                         .iter()
                         .map(|problem| div().text_xs().child(SharedString::from(problem.clone()))),
+                )
+                .children(
+                    // What a changed list would fuse, or how the picture's
+                    // fused stacks were made.
+                    match list.edited {
+                        true => fusing(&list.files, super::settings::star_catalog_installed),
+                        false => self.fused_sentences(),
+                    }
+                    .into_iter()
+                    .map(|note| Self::note(SharedString::from(note))),
                 )
                 .child(
                     Self::action_line()
@@ -723,6 +812,7 @@ impl Studio {
                 },
             })).collect::<Vec<_>>(),
             "problems": problems(files),
+            "fusing": fusing(files, super::settings::star_catalog_installed),
         })
     }
 
@@ -904,6 +994,9 @@ impl Studio {
                     .into_any_element(),
             );
         }
+        for note in fusing(files, super::settings::star_catalog_installed) {
+            rows.push(Self::note(SharedString::from(note)).into_any_element());
+        }
         let open = Self::button("Open picture", "start-files-open", false);
         rows.push(
             Self::action_line()
@@ -970,17 +1063,10 @@ mod tests {
         assert!(modes.is_empty() && marks.stars.is_empty() && marks.comets.is_empty());
         assert_eq!(roles.get(&unknown.path), Some(&StackColorRole::Sii));
 
-        // Two stacks of one channel: one of them has to change.
-        unknown.role = Some(StackColorRole::Ha);
-        let twice = problems(&[ha.clone(), unknown]);
-        assert!(twice[0].contains("both H-alpha stacks"), "{twice:?}");
-
-        // A one-shot-color stack gives the channels of its split, which
-        // can be a channel another file already gives.
+        // A one-shot-color stack gives the channels of its split.
         let mut color = stack("M42_OSC.fits", Read::OneShotColor(OscMode::Rgb));
         assert!(problems(&[ha.clone(), color.clone()]).is_empty());
         color.mode = Some(OscMode::HaOiii);
-        assert!(!problems(&[ha, color.clone()]).is_empty());
         assert_eq!(
             choices(&[color.clone()]).1.get(&color.path),
             Some(&OscMode::HaOiii)
@@ -1062,6 +1148,65 @@ mod tests {
         );
         // A picture from a server lists no files.
         assert!(saved_picture_files(&here.path().join("none.sources"), &stacked).is_empty());
+    }
+
+    /// Two stacks of one channel are not a problem: Studio fuses them, and
+    /// the list says so, with what is missing when the star catalog is.
+    #[test]
+    fn several_stacks_of_a_channel_are_fused() {
+        let wide = stack("wide_Ha.fits", Read::Channel(Some(StackColorRole::Ha)));
+        let narrow = stack("narrow_Ha.fits", Read::Channel(Some(StackColorRole::Ha)));
+        let oiii = stack("wide_OIII.fits", Read::Channel(Some(StackColorRole::Oiii)));
+        let files = [wide.clone(), narrow.clone(), oiii.clone()];
+        assert!(problems(&files).is_empty());
+        assert_eq!(channels_line(&files), "H-alpha, OIII");
+        assert_eq!(
+            fusing(&files, || true),
+            ["wide_Ha.fits and narrow_Ha.fits are both H-alpha stacks. Studio fuses them into one stack: each counts by how sharp and how clean it is."]
+        );
+        let missing = fusing(&files, || false);
+        assert!(
+            missing[0].contains("needs the star catalog, which is not installed")
+                && missing[0].ends_with("or leave one H-alpha stack on the list."),
+            "{missing:?}"
+        );
+        // The catalog is asked for only when something is fused.
+        assert!(fusing(&[wide.clone(), oiii.clone()], || unreachable!()).is_empty());
+
+        // A one-shot-color stack's channel is fused with a mono stack of it.
+        let mut color = stack("M42_OSC.fits", Read::OneShotColor(OscMode::HaOiii));
+        color.mode = Some(OscMode::HaOiii);
+        let third = stack("third_Ha.fits", Read::Channel(Some(StackColorRole::Ha)));
+        let mixed = [wide.clone(), color, third];
+        assert!(problems(&mixed).is_empty());
+        let said = fusing(&mixed, || true);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(
+            said[0].starts_with(
+                "wide_Ha.fits, M42_OSC.fits and third_Ha.fits are all H-alpha stacks."
+            ),
+            "{said:?}"
+        );
+
+        // Stars and a comet stack belong to one stack, not to a fused one.
+        let mut stars = stack(
+            "wide_Ha_stars.fits",
+            Read::Channel(Some(StackColorRole::Ha)),
+        );
+        stars.holds = Holds::Stars;
+        let asked = problems(&[wide.clone(), narrow.clone(), stars.clone()]);
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        assert!(
+            asked[0].starts_with("wide_Ha_stars.fits holds the stars of H-alpha, and the list has several H-alpha stacks")
+                && asked[0].ends_with("Leave one H-alpha stack on the list."),
+            "{asked:?}"
+        );
+        stars.holds = Holds::Comet;
+        let asked = problems(&[wide, narrow, stars]);
+        assert!(
+            asked[0].contains("is a H-alpha stack made on the comet"),
+            "{asked:?}"
+        );
     }
 
     #[test]

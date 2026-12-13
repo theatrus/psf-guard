@@ -2002,10 +2002,6 @@ struct ChannelBuild<'a> {
     stop: &'a Stop,
 }
 
-/// Bumped when a fused stack would come out different from the same
-/// stacks, so every filter is fused again.
-const FUSE_REVISION: u32 = 1;
-
 impl ChannelBuild<'_> {
     fn stack_path(&self) -> PathBuf {
         self.folder.join(format!("{}.fits", self.name))
@@ -2058,10 +2054,7 @@ impl ChannelBuild<'_> {
                 fingerprint: source_fingerprint(&stack.path),
             })
             .collect();
-        let fused_with = format!(
-            "{}+{FUSE_REVISION}",
-            crate::hosted::SEIZA_STACKING_OUTPUT_VERSION
-        );
+        let fused_with = crate::fuse::made_with();
         let up_to_date = before.as_ref().filter(|record| {
             record.fused_with == fused_with && record.parts == from && self.stack_path().is_file()
         });

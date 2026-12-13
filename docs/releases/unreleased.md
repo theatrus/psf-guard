@@ -40,3 +40,10 @@
   star catalog. To stack all of a filter's lights as one stack, as before,
   choose **Stack together** under **Lights from several telescopes**. See
   [Stack lights from several telescopes](../../studio/README.md#stack-lights-from-several-telescopes).
+- PSF Studio opens a picture from two or more stack files of one channel,
+  such as an H-alpha stack from each of two telescopes. Until now it asked
+  you to remove one. Studio fuses the channel's stacks into one stack, each
+  counting by how sharp and how clean it is, and Picture setup shows each
+  file's share. You can also add a second stack to a channel of an open
+  picture. Fusing needs the star catalog. See
+  [Fuse several stacks of one channel](../../studio/README.md#fuse-several-stacks-of-one-channel).

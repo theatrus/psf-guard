@@ -226,7 +226,9 @@ The Tools controls explain why a tool cannot run, such as a missing license.
 1. Click **Open**.
 2. Under **New picture from stack files**, click **Add stack files…** and
    choose one stacked FITS or XISF file for each filter. You can add more
-   files later; a file already on the list is not added twice.
+   files later; a file already on the list is not added twice. When you
+   have several stacks of one filter, add them all: see
+   [Fuse several stacks of one channel](#fuse-several-stacks-of-one-channel).
 3. Check the row Studio shows for each file:
    - **Channel** is the channel Studio read from the file's `FILTER`
      header, or from its name, such as `M42_Ha.fits`. Click another
@@ -252,12 +254,54 @@ The Tools controls explain why a tool cannot run, such as a missing license.
 
 **Open picture** is disabled while the list cannot make a picture. Studio
 shows the reason above the button: a file needs a channel, two files are
-stacks of the same channel, a file of stars or a comet stack has no stack
-of its channel on the list, or a file could not be read.
+the stars or the comet stacks of the same channel, a file of stars or a
+comet stack has no stack of its channel on the list, or a file could not
+be read.
 
 The same files with the same choices are the same picture. Opening them
 again opens that picture with its edits. A file opened as another channel,
 or a color stack split another way, makes another picture.
+
+### Fuse several stacks of one channel
+
+When you have two or more stacks of one channel, such as an H-alpha stack
+from each of two telescopes, add them all. Studio fuses them into the
+channel's stack. The star catalog must be installed: see
+[Install catalogs and models](#install-catalogs-and-models).
+
+1. Add every stack file, and check each row's **Channel**. Leave **Holds**
+   at **A stack**.
+2. Check the note under the list. For each channel with more than one
+   stack, it lists the files Studio will fuse, and shows whether the star
+   catalog is installed.
+3. Click **Open picture**.
+
+Studio plate solves each of the channel's stacks and fuses them with Seiza,
+as it fuses the stacks of
+[lights from several telescopes](#stack-lights-from-several-telescopes).
+The fused stack is the stacks' mean, and each stack counts by how sharp its
+stars are and how little noise it has. The picture has one input for the
+channel.
+
+The fused stack is on the pixels of the stack with the finest pixels. When
+you add a stack to a channel an open picture already has, the fused stack
+stays on the pixels of the stack the picture had, so its crop and its
+masks stay in place.
+
+**Stack files** in Picture setup lists every file. Under the list it shows
+each file's share of the fused stack and the file whose pixels the stack
+is on. It also notes a stack whose stars are too small for its pixels, and
+one whose stars do not line up with the others'.
+
+Studio keeps the fused stack with the picture and fuses again only when one
+of the files changes.
+
+The picture is not opened when a stack cannot be plate solved, or when the
+stacks share too few stars. Studio shows the reason. To open the picture
+without fusing, leave one stack of the channel on the list.
+
+A channel with several stacks takes no **Stars only** file and no **A comet
+stack**: each of those belongs to one stack's pixels.
 
 ## Add stack files to an open picture
 
@@ -277,7 +321,9 @@ light frames, and choose afterwards what each file holds.
 3. Any other file goes on the **Stack files** list in **Picture setup**, and
    Picture setup opens. This covers several files at once, a file whose channel
    Studio cannot read, and a second file of a channel the picture already
-   has.
+   has. Studio fuses a second stack of a channel with the stack the picture
+   has: see
+   [Fuse several stacks of one channel](#fuse-several-stacks-of-one-channel).
 4. In the file's row, choose its **Channel** if none is selected, and
    choose what it **Holds**: **A stack**, **Stars only** or **A comet
    stack**.
@@ -2948,7 +2994,7 @@ model. Each needs files on your computer:
 | Item | Needed for |
 |---|---|
 | Gaia photometry | Color calibration |
-| Star catalog | Plate solving a picture made from stack files, and fusing the stacks of several telescopes |
+| Star catalog | Plate solving a picture made from stack files, and fusing the stacks of several telescopes or several stack files of one channel |
 | Blind index | Plate solving a stack file whose header does not record where it points |
 | Object catalog | A mask of a galaxy, nebula or cluster, and protecting them from a background extraction |
 | Seiza noise model | The Seiza noise model tool, which reduces noise |

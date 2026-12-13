@@ -21,6 +21,19 @@ use seiza_stacking::{
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+/// Bumped when a fused stack would come out different from the same
+/// stacks, so every stack is fused again.
+const REVISION: u32 = 1;
+
+/// What a fused stack was made with: Seiza's stacking output and this
+/// module's revision. A stack fused with another value is fused again.
+pub fn made_with() -> String {
+    format!(
+        "{}+{REVISION}",
+        crate::hosted::SEIZA_STACKING_OUTPUT_VERSION
+    )
+}
+
 /// One telescope's stack of a filter.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StackPart {
