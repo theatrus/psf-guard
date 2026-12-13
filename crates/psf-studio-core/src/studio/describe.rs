@@ -38,6 +38,25 @@ fn percent(value: f32) -> String {
 }
 
 fn document_changes(before: &Document, after: &Document, changes: &mut Vec<String>) {
+    if before.depth != after.depth {
+        let ids = |document: &Document| -> Vec<uuid::Uuid> {
+            let planes = document.depth.iter().flat_map(|depth| &depth.planes);
+            let mut ids: Vec<_> = planes.map(|plane| plane.id).collect();
+            ids.sort();
+            ids
+        };
+        changes.push(match &after.depth {
+            // The same planes: a distance was changed.
+            Some(_) if before.depth.is_some() && ids(before) == ids(after) => {
+                "Changed a depth plane's distance".to_string()
+            }
+            Some(depth) => format!(
+                "Found {}",
+                super::row_text::counted(depth.planes.len(), "depth plane")
+            ),
+            None => "Forgot the depth planes".to_string(),
+        });
+    }
     if before.name != after.name {
         changes.push(format!("Renamed the picture to {}", after.name));
     }

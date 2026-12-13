@@ -31,7 +31,7 @@ psf-studio-core = { path = "../../crates/psf-studio-core", features = ["noise-mo
 psf-stacking = { path = "../../crates/psf-stacking" }
 # A document and its store as a Seiza picture, shared with PSF Guard's
 # server. `gpu` is what Seiza's GPU compositor reads of a store's bands.
-psf-studio-scene = { path = "../../crates/psf-studio-scene", features = ["gpu", "avif"] }
+psf-studio-scene = { path = "../../crates/psf-studio-scene", features = ["gpu", "avif", "depth"] }
 serde = { version = "1", features = ["derive"] }
 half = "2"
 sha2 = "0.11"

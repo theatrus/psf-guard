@@ -31,6 +31,8 @@ pub mod canvas;
 /// The Color mixer and Color grading steps' settings.
 pub mod color_steps;
 /// Planes worked out from the whole image.
+#[cfg(feature = "depth")]
+pub mod depth_planes;
 pub mod derived;
 /// The White balance, Unsharp mask, Glow, Color noise reduction, Local histogram
 /// equalization and Compress highlights steps'

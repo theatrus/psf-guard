@@ -70,6 +70,11 @@ impl SkyObject {
     /// The object as a mask keeps it: its outlines as the discs that cover
     /// them, which are drawn each time the picture is.
     pub fn for_mask(&self) -> Self {
+        // Without outlines the object is its ellipse, or the discs it
+        // came with: a depth plane's.
+        if self.outlines.is_empty() {
+            return self.clone();
+        }
         Self {
             outlines: Vec::new(),
             discs: covering_discs(&self.outlines),
@@ -206,6 +211,61 @@ fn listed(mut objects: Vec<SkyObject>, width: usize, height: usize) -> Vec<SkyOb
     let mut seen = std::collections::HashSet::new();
     objects.retain(|object| seen.insert(object.id.clone()));
     objects
+}
+
+/// A plate solution, as Seiza keeps one.
+#[cfg(feature = "calibration")]
+pub use seiza::Wcs;
+
+#[cfg(feature = "calibration")]
+/// The plate solution of a picture `width` by `height` pixels, from the
+/// plate solve `sources_folder` keeps for the picture's first stack. The
+/// error says what is missing, in words for a person.
+pub fn picture_wcs(
+    sources_folder: &Path,
+    width: usize,
+    height: usize,
+) -> Result<seiza::Wcs, String> {
+    let first = FirstStack::read(sources_folder)?;
+    let layout = first
+        .layout
+        .as_ref()
+        .ok_or("the first stack records no sky layout")?;
+    if (layout.output_width, layout.output_height) != (width, height) {
+        return Err("the first stack's sky layout does not match the picture's pixels".into());
+    }
+    read_solve::<KeptSolve>(sources_folder, &first.identity)
+        .ok_or("the first stack has no plate solve")?
+        .on_stack(layout)
+}
+
+#[cfg(feature = "calibration")]
+/// `wcs` for the same picture made `factor` times smaller, each of its
+/// pixels the mean of a square of `factor` by `factor` pixels of the
+/// picture `wcs` solves. The distortion polynomials are kept.
+pub fn wcs_of_smaller(wcs: &seiza::Wcs, factor: f64) -> seiza::Wcs {
+    let mut smaller = wcs.clone();
+    // The center of a smaller pixel lies between the pixels it is made of.
+    let shift = (factor - 1.0) / 2.0;
+    smaller.crpix = (
+        (wcs.crpix.0 - shift) / factor,
+        (wcs.crpix.1 - shift) / factor,
+    );
+    smaller.cd = wcs.cd.map(|row| row.map(|value| value * factor));
+    if let Some(sip) = smaller.sip.as_mut() {
+        // A polynomial's term of order n gives picture pixels from picture
+        // pixels to the nth power.
+        let scaled = |values: &mut [f64], terms: Vec<(u8, u8)>| {
+            for (value, (p, q)) in values.iter_mut().zip(terms) {
+                *value *= factor.powi(i32::from(p) + i32::from(q) - 1);
+            }
+        };
+        scaled(&mut sip.a, seiza::wcs::Sip::forward_terms(sip.order));
+        scaled(&mut sip.b, seiza::wcs::Sip::forward_terms(sip.order));
+        scaled(&mut sip.ap, seiza::wcs::Sip::inverse_terms(sip.order));
+        scaled(&mut sip.bp, seiza::wcs::Sip::inverse_terms(sip.order));
+    }
+    smaller
 }
 
 #[cfg(feature = "calibration")]
@@ -539,8 +599,13 @@ pub fn covering_discs(outlines: &[Vec<[f32; 2]>]) -> Vec<[f32; 3]> {
             }
         }
     }
-    // The largest disc about any cell that is not covered yet, until all
-    // are.
+    fewest_discs(cells)
+}
+
+/// Of `cells`, each a center and the radius of the largest disc about it,
+/// the largest disc about any cell that is not covered yet, until all are
+/// or there are [`MOST_DISCS`].
+fn fewest_discs(mut cells: Vec<([f32; 2], f32)>) -> Vec<[f32; 3]> {
     cells.sort_by(|a, b| b.1.total_cmp(&a.1));
     let mut discs: Vec<[f32; 3]> = Vec::new();
     for (at, radius) in cells {
@@ -555,6 +620,87 @@ pub fn covering_discs(outlines: &[Vec<[f32; 2]>]) -> Vec<[f32; 3]> {
         }
     }
     discs
+}
+
+/// Discs, each a center and a radius in the picture's pixels, that
+/// together cover the pixels a raster marks: [`covering_discs`] for a
+/// part of the picture that has no outline, such as a cloud Seiza found.
+///
+/// - `region`: the raster's box in the picture, as left, top, width and
+///   height in pixels.
+/// - `coverage`: the share of each pixel of the box that is marked, row by
+///   row. A pixel counts as marked from one half up.
+/// - `picture`: the picture's width and height. A box that reaches the
+///   picture's edge is covered to the edge: its discs may pass it.
+///
+/// Empty for a box of no pixels, or a raster of another size than the box.
+pub fn discs_of_coverage(
+    region: [usize; 4],
+    coverage: &[f32],
+    picture: (usize, usize),
+) -> Vec<[f32; 3]> {
+    let [left, top, width, height] = region;
+    if width == 0 || height == 0 || coverage.len() != width * height {
+        return Vec::new();
+    }
+    let cell = (width.max(height) as f32 / DISC_CELLS as f32).max(1.0);
+    let columns = (width as f32 / cell).ceil().max(1.0) as isize;
+    let rows = (height as f32 / cell).ceil().max(1.0) as isize;
+    // A cell's center in the picture, where a pixel's center is on a whole
+    // number.
+    let center = |column: isize, row: isize| {
+        [
+            left as f32 + (column as f32 + 0.5) * cell - 0.5,
+            top as f32 + (row as f32 + 0.5) * cell - 0.5,
+        ]
+    };
+    // Whether a cell is marked. `None` for a cell past the picture's edge,
+    // which is neither marked nor an edge of what is.
+    let marked = |column: isize, row: isize| -> Option<bool> {
+        let [x, y] = center(column, row);
+        if x < -0.5 || y < -0.5 || x >= picture.0 as f32 - 0.5 || y >= picture.1 as f32 - 0.5 {
+            return None;
+        }
+        if column < 0 || row < 0 || column >= columns || row >= rows {
+            return Some(false);
+        }
+        let x = ((x - left as f32).round().max(0.0) as usize).min(width - 1);
+        let y = ((y - top as f32).round().max(0.0) as usize).min(height - 1);
+        Some(coverage[y * width + x] >= 0.5)
+    };
+    // The cells that are not marked and touch one that is, a ring around
+    // the box included: the nearest of them is where a disc must end.
+    let mut outside: Vec<[f32; 2]> = Vec::new();
+    for row in -1..=rows {
+        for column in -1..=columns {
+            if marked(column, row) != Some(false) {
+                continue;
+            }
+            let touches = (-1..=1)
+                .any(|down| (-1..=1).any(|along| marked(column + along, row + down) == Some(true)));
+            if touches {
+                outside.push(center(column, row));
+            }
+        }
+    }
+    // With nothing outside it, the raster marks all of the picture.
+    let all = (picture.0 as f32).hypot(picture.1 as f32);
+    let mut cells: Vec<([f32; 2], f32)> = Vec::new();
+    for row in 0..rows {
+        for column in 0..columns {
+            if marked(column, row) != Some(true) {
+                continue;
+            }
+            let at = center(column, row);
+            // The edge is half a cell short of the nearest cell outside.
+            let radius = outside
+                .iter()
+                .map(|other| (other[0] - at[0]).hypot(other[1] - at[1]) - cell / 2.0)
+                .fold(all, f32::min);
+            cells.push((at, radius));
+        }
+    }
+    fewest_discs(cells)
 }
 
 #[cfg(test)]
@@ -572,6 +718,86 @@ mod tests {
             rotation,
             outlines: Vec::new(),
             discs: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn discs_cover_a_raster_and_nothing_outside_it() {
+        // A letter L in a box of 130 by 130 at (10, 10) of a picture.
+        let within = |x: usize, y: usize| x < 50 || y >= 80;
+        let coverage: Vec<f32> = (0..130)
+            .flat_map(|y| (0..130).map(move |x| if within(x, y) { 1.0 } else { 0.0 }))
+            .collect();
+        let discs = discs_of_coverage([10, 10, 130, 130], &coverage, (400, 300));
+        assert!(!discs.is_empty() && discs.len() <= MOST_DISCS);
+        let (mut covered, mut total) = (0_u32, 0_u32);
+        for y in 0..300_usize {
+            for x in 0..400_usize {
+                let marked =
+                    (10..140).contains(&x) && (10..140).contains(&y) && within(x - 10, y - 10);
+                let drawn = discs
+                    .iter()
+                    .any(|disc| (disc[0] - x as f32).hypot(disc[1] - y as f32) < disc[2] - 0.5);
+                assert!(marked || !drawn, "({x}, {y}) is drawn outside the raster");
+                if marked {
+                    total += 1;
+                    covered += u32::from(drawn);
+                }
+            }
+        }
+        assert!(covered * 100 >= total * 85, "{covered} of {total} covered");
+        // A raster of another size than its box marks nothing.
+        assert!(discs_of_coverage([10, 10, 130, 130], &coverage[1..], (400, 300)).is_empty());
+    }
+
+    #[test]
+    fn a_raster_at_the_picture_s_edge_is_covered_to_the_edge() {
+        // The left half of a picture of 200 by 100, all of it marked.
+        let discs = discs_of_coverage([0, 0, 100, 100], &vec![1.0; 10_000], (200, 100));
+        let drawn = |x: f32, y: f32| {
+            discs
+                .iter()
+                .any(|disc| (disc[0] - x).hypot(disc[1] - y) < disc[2])
+        };
+        // The corners at the picture's edge are covered: a disc may pass
+        // the edge. The half that is not marked is not.
+        assert!(drawn(0.0, 0.0) && drawn(0.0, 99.0) && drawn(50.0, 50.0));
+        assert!(!drawn(110.0, 50.0));
+        // A raster that marks all of the picture is one disc over it.
+        let all = discs_of_coverage([0, 0, 200, 100], &vec![1.0; 20_000], (200, 100));
+        assert!(all.iter().any(|disc| disc[2] > 200.0));
+    }
+
+    #[cfg(feature = "calibration")]
+    #[test]
+    fn a_smaller_picture_s_plate_solution_places_the_same_sky() {
+        let mut wcs = seiza::Wcs::from_center_scale_rotation(
+            (83.8, -5.4),
+            (1999.5, 1499.5),
+            1.2,
+            25.0,
+            false,
+        );
+        let order = 3;
+        let terms = seiza::wcs::Sip::forward_terms(order).len();
+        wcs.sip = Some(seiza::wcs::Sip {
+            order,
+            a: (0..terms).map(|at| 1.0e-7 * (at as f64 + 1.0)).collect(),
+            b: (0..terms).map(|at| -2.0e-7 * (at as f64 + 1.0)).collect(),
+            ap: Vec::new(),
+            bp: Vec::new(),
+        });
+        let smaller = wcs_of_smaller(&wcs, 4.0);
+        assert!((smaller.scale_arcsec_per_px() - 4.8).abs() < 1.0e-9);
+        for (x, y) in [(0.0, 0.0), (10.0, 700.0), (999.0, 12.5), (500.0, 375.0)] {
+            // A smaller pixel's center is the middle of 4 by 4 pixels.
+            let (ra, dec) = wcs.pixel_to_world(x * 4.0 + 1.5, y * 4.0 + 1.5);
+            let (small_ra, small_dec) = smaller.pixel_to_world(x, y);
+            assert!((ra - small_ra).abs() < 1.0e-9, "{x} {y}: {ra} {small_ra}");
+            assert!(
+                (dec - small_dec).abs() < 1.0e-9,
+                "{x} {y}: {dec} {small_dec}"
+            );
         }
     }
 

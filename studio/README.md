@@ -2265,6 +2265,68 @@ the object, paint on it.
 The object catalog is under **Catalogs and models** in
 [Settings](#install-catalogs-and-models).
 
+### Make a mask of a cloud in front of the nebula or behind it
+
+A wide field often shows more than one thing along the same line of
+sight: a dust cloud a few hundred parsecs away in front of a nebula
+thousands of parsecs away, or a second nebula far behind the first. PSF
+Studio can find these and make a mask of each, so you can process them
+separately. For example, lift the faint dust in front without touching
+the bright nebula behind it.
+
+Each one is a **depth plane**: a nebula or a dust cloud with a distance of
+its own. The rest of the picture is the **main nebula**, which is the
+object at the center of the picture.
+
+1. Click **From depth** in the **Masks** section of the tree. PSF Studio
+   renders the picture and looks for depth planes, which takes about ten
+   seconds. It then adds a mask of the nearest plane. The status line
+   shows how many planes it found and the distance of the main nebula.
+2. Under **1 · Depth planes**, click each plane the mask should cover.
+   Each plane shows its distance in parsecs and light-years, and whether
+   it is in front of the main nebula or behind it. Click a plane again to
+   leave it out.
+3. Set **Size** and **Soft edge** as for a
+   [mask of a catalog object](#make-a-mask-of-a-galaxy-nebula-or-cluster).
+4. Select a layer or an adjustment and choose the mask under **Mask**.
+
+To stretch a plane on its own, give it a second stretch behind this mask:
+see [Give a bright core a second stretch](#give-a-bright-core-a-second-stretch).
+The steps are the same for a faint cloud as for a bright core.
+
+When nothing in the picture lies at a distance of its own, PSF Studio
+adds no mask and the status line explains that every nebula and cloud
+it found belongs to the main nebula.
+
+#### Where the distances come from
+
+Seiza finds the planes, not PSF Studio:
+
+- A catalogued nebula takes the distance the object catalog has for it,
+  when that distance was measured or comes from an object the nebula
+  belongs to. It becomes a plane when it is at least 15% nearer or
+  farther than the main nebula.
+- A dust cloud is placed by the stars: Gaia measured the distance of
+  many stars in the picture, and a cloud hides the stars behind it. The
+  distance at which the stars become scarce is the cloud's distance.
+
+The distances do not come from how bright or how red anything looks. A
+plane's shape is approximate: a nebula takes its catalog outline or an
+ellipse, and a cloud the area where stars are missing. Where the mask
+does not fit, paint on it.
+
+The planes are saved with the picture. Click **Find again** under
+**1 · Depth planes** to look again after the picture has changed. A mask
+you made earlier keeps its shape.
+
+Finding depth planes needs a plate solution and three catalogs: the
+**Object catalog**, **Object distances** and **Star distances**. Install
+them under **Catalogs and models** in
+[Settings](#install-catalogs-and-models). Without **Star distances** PSF
+Studio finds no dust clouds; without **Object distances** it finds no
+nebulae at distances of their own. PSF Studio does not ask the Gaia
+archive online.
+
 ## Choose what the picture keeps
 
 Stacks rarely cover exactly the same pixels, so a picture has edges that
@@ -2882,6 +2944,8 @@ model. Each needs files on your computer:
 | Star catalog | Plate solving a picture made from stack files |
 | Blind index | Plate solving a stack file whose header does not record where it points |
 | Object catalog | A mask of a galaxy, nebula or cluster, and protecting them from a background extraction |
+| Star distances | Finding dust clouds in front of a nebula and behind it, for a [mask of a depth plane](#make-a-mask-of-a-cloud-in-front-of-the-nebula-or-behind-it) |
+| Object distances | Finding nebulae nearer or farther than a picture's main nebula, for the same mask. It needs the Object catalog |
 | Seiza noise model | The Seiza noise model tool, which reduces noise |
 | Seiza sharpen model | The Seiza sharpen model tool, which sharpens stars and detail |
 | ONNX Runtime | Running the Seiza noise model and the Seiza sharpen model |
@@ -3114,7 +3178,10 @@ one, name one and delete one. `studio_rename_input` names a stack as the
 picture shows it, or gives it back its default name. `studio_settings`
 returns the rows of Settings, `studio_install` installs one row, and
 `studio_stop_install` stops an install. `studio_gaia_dr4` returns the Color
-calibration step's Gaia DR4 block and clicks its button. `studio_add_file_layer` adds a layer
+calibration step's Gaia DR4 block and clicks its button. `studio_depth_planes`
+lists the nebulae and dust clouds nearer or farther than the picture's main
+nebula, with their distances, and `studio_add_depth_mask` adds a mask of
+them. `studio_add_file_layer` adds a layer
 that shows an image file. `studio_set_background_reference` gives a
 Background extraction step its reference image, or removes it. `studio_open_in_editor` exports a picture for an
 external editor and adds its layer; it opens no app unless `launch` is

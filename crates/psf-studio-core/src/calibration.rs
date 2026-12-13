@@ -1304,7 +1304,7 @@ pub enum GaiaSource {
 }
 
 impl GaiaSource {
-    pub(crate) fn given(&self) -> Option<&Path> {
+    pub fn given(&self) -> Option<&Path> {
         match self {
             Self::Standard => None,
             Self::At(path) => Some(path),
@@ -1439,6 +1439,18 @@ pub fn catalog_files(source: &GaiaSource) -> Vec<CatalogFile> {
             "masks and protected regions of galaxies, nebulae and clusters",
             false,
             seiza::data_paths::objects(given).ok(),
+        ),
+        found(
+            "Star distances",
+            "finding dust clouds in front of a nebula and behind it",
+            false,
+            seiza::data_paths::star_distances(given).ok().flatten(),
+        ),
+        found(
+            "Object distances",
+            "finding nebulae in front of a picture's main nebula and behind it",
+            false,
+            seiza::data_paths::object_distances(given).ok().flatten(),
         ),
     ]
 }
@@ -2622,7 +2634,7 @@ mod tests {
             "{error}"
         );
         let listed = catalog_files(&empty);
-        assert_eq!(listed.len(), 5);
+        assert_eq!(listed.len(), 7);
         assert!(listed
             .iter()
             .all(|file| file.path.is_none() && file.bytes.is_none()));

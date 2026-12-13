@@ -1399,6 +1399,36 @@ impl Studio {
                     json!({ "mask": mask })
                 })
             }
+            // The nebulae and dust clouds nearer or farther than the open
+            // picture's main nebula, with their distances in parsecs:
+            // those the picture has, or those found now when it has none
+            // or `again` is true. A search renders the whole picture.
+            "depth_planes" => {
+                let again = params["again"].as_bool().unwrap_or(false);
+                let found = self.control_depth_planes(again);
+                self.refresh_canvas();
+                found
+            }
+            // Adds a mask of the depth `planes`, by id or name, as From
+            // depth does; with none, of the nearest plane. `side`, which
+            // is `in_front` or `behind`, makes one mask of every plane on
+            // that side of the main nebula instead. `layer` is put behind
+            // the mask when one is given, and `inverted` uses the mask's
+            // inverse. Answers with the mask's id.
+            "add_depth_mask" => {
+                let planes: Vec<String> =
+                    serde_json::from_value(params["planes"].clone()).unwrap_or_default();
+                self.control_depth_mask(&planes, params["side"].as_str())
+                    .map(|mask| {
+                        if let Ok(layer) = uuid_param(params, "layer") {
+                            let inverted = params["inverted"].as_bool().unwrap_or(false);
+                            self.document
+                                .set_layer_shared_mask(layer, Some((mask, inverted)));
+                        }
+                        self.refresh_canvas();
+                        json!({ "mask": mask })
+                    })
+            }
             // Adds a shared mask computed from `inputs`, as New mask does,
             // and puts `layer` behind it when one is given; `inverted`
             // puts the layer behind the mask's inverse. Answers with the

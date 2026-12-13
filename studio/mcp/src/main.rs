@@ -617,6 +617,22 @@ fn tools() -> Value {
             }), &[]),
         },
         {
+            "name": "studio_depth_planes",
+            "description": "The nebulae and dust clouds that lie nearer or farther than the picture's main nebula, as From depth in the Masks section finds them: `main_nebula` with its distance in parsecs and how it was found, and `planes`, nearest first, each with its id, name, `distance_pc`, `side` (in_front or behind the main nebula), whether it is `dark`, and the `share` of the picture it covers. Distances come from the object catalog and from Gaia's star distances, not from the picture's brightness. The picture keeps what was found; with none kept, or with `again` true, Studio looks now, which renders the whole picture and takes about ten seconds: `search` then has Seiza's notes. Needs a plate solve and the Object catalog, Object distances and Star distances from Settings. An empty `planes` means nothing on the picture lies at a distance of its own.",
+            "inputSchema": object(json!({ "instance": instance, "again": { "type": "boolean" } }), &[]),
+        },
+        {
+            "name": "studio_add_depth_mask",
+            "description": "Adds a mask of depth planes, as From depth does, and selects it. `planes` lists the planes to cover by id or name, from studio_depth_planes; with none, the nearest plane. `side` (in_front or behind) makes one mask of every plane on that side of the main nebula instead. `layer` is put behind the mask when given, and `inverted` uses the mask's inverse. Answers with the mask's id. To stretch a plane on its own, put a layer that shows its input before the stretch, with its own Output stretch, behind this mask.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "planes": { "type": "array", "items": { "type": "string" } },
+                "side": { "type": "string", "enum": ["in_front", "behind"] },
+                "layer": { "type": "string" },
+                "inverted": { "type": "boolean" },
+            }), &[]),
+        },
+        {
             "name": "studio_stop_install",
             "description": "Stops the install of the Settings row `key`, or every install when `key` is left out, as the row's Stop does. A stopped install removes its partial files.",
             "inputSchema": object(json!({ "instance": instance, "key": { "type": "string" } }), &[]),
@@ -1096,6 +1112,21 @@ impl Server {
                 self.instance(arguments)?,
                 "gaia_dr4",
                 json!({ "action": arguments["action"] }),
+            ),
+            "studio_depth_planes" => forward(
+                self.instance(arguments)?,
+                "depth_planes",
+                json!({ "again": arguments["again"] }),
+            ),
+            "studio_add_depth_mask" => forward(
+                self.instance(arguments)?,
+                "add_depth_mask",
+                json!({
+                    "planes": arguments["planes"],
+                    "side": arguments["side"],
+                    "layer": arguments["layer"],
+                    "inverted": arguments["inverted"],
+                }),
             ),
             "studio_stop_install" => forward(
                 self.instance(arguments)?,

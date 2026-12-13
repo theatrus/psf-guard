@@ -1294,8 +1294,12 @@ impl Studio {
             }
         }
         let objects = mask.objects.clone();
+        let of_depth = mask.is_of_depth_planes();
         let object_block = objects
-            .map(|of| self.object_mask_block(id, &of, cx))
+            .map(|of| match of_depth {
+                true => self.depth_mask_block(id, &of, cx),
+                false => self.object_mask_block(id, &of, cx),
+            })
             .unwrap_or_default();
         let removes = self.brush_removes;
         let set_shape = move |this: &mut Self, shape| {
@@ -1342,7 +1346,13 @@ impl Studio {
                         "Each run measures the stars that saturated in the {label} stack and covers each with a disc. Continuum subtraction leaves out the stars under this mask when it fits how much of each stack lies under a line. Paint with Adds to leave out more stars, or with Removes to keep a star in the fit; the next run keeps your strokes."
                     )))
             })
-            .when(placed && measured.is_none(), |pane| pane.named("1 · Catalog objects"))
+            .when(placed && measured.is_none(), |pane| {
+                pane.named(if of_depth {
+                    "1 · Depth planes"
+                } else {
+                    "1 · Catalog objects"
+                })
+            })
             .children(object_block)
             // 1. What the mask is computed from.
             .when(!placed, |pane| pane

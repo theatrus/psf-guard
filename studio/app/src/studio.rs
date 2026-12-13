@@ -2403,6 +2403,8 @@ pub struct Studio {
     /// The galaxies, nebulae and clusters of the object catalog on the
     /// open picture.
     sky: sky_objects::PictureObjects,
+    /// The picture whose depth planes are being found, while they are.
+    depth_finding: Option<tools::PictureId>,
 }
 
 impl Studio {
@@ -2991,6 +2993,7 @@ impl Studio {
             new_picture: new_picture::StackFiles::default(),
             picture_files: new_picture::PictureFiles::default(),
             sky: sky_objects::PictureObjects::default(),
+            depth_finding: None,
         };
         psf_studio_core::studio::layer_color::set_new_layer_colors(
             studio.canvas_settings.new_layer_colors,
@@ -3941,6 +3944,8 @@ mod control;
 mod crop_tool;
 #[path = "curve_editor.rs"]
 mod curve_editor;
+#[path = "depth.rs"]
+mod depth;
 #[path = "edge_match.rs"]
 mod edge_match;
 #[path = "editor.rs"]

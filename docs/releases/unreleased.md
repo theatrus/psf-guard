@@ -27,3 +27,9 @@
   PSF Guard did not start. PSF Guard reads WBPP's log to find which target
   each master's lights belong to, and keeps a copy of the log with the stack
   for download.
+- PSF Studio can make a mask of a dust cloud or a nebula that is nearer or
+  farther than a picture's main nebula, so you can process each one
+  separately. Click **From depth** in the **Masks** section. Each depth
+  plane shows its distance, from the object catalog and Gaia's star
+  distances. See
+  [Make a mask of a cloud in front of the nebula or behind it](../../studio/README.md#make-a-mask-of-a-cloud-in-front-of-the-nebula-or-behind-it).

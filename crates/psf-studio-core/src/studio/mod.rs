@@ -21,6 +21,7 @@ mod controls;
 mod crop;
 #[cfg(test)]
 mod crop_tests;
+mod depth;
 mod describe;
 mod document;
 mod edit;
@@ -98,6 +99,7 @@ pub use controls::{
     STAR_PRESERVE_HIGHLIGHTS, STAR_PRESERVE_HIGHLIGHTS_DEFAULT, STRETCHES, TONE_SCALES,
 };
 pub use crop::{crop_limit, turned, CropFrame, CropGrip, CropHandle, MIN_CROP};
+pub use depth::{distance_words, DepthPlane, DepthPlanes, DepthSide};
 pub use describe::describe_edit;
 pub(crate) use document::StepScope;
 pub use document::{

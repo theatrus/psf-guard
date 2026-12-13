@@ -60,18 +60,22 @@ pub enum Item {
     StarCatalog,
     BlindIndex,
     ObjectCatalog,
+    StarDistances,
+    ObjectDistances,
     NoiseModel,
     SharpenModel,
     OnnxRuntime,
 }
 
 impl Item {
-    pub const ALL: [Item; 8] = [
+    pub const ALL: [Item; 10] = [
         Item::GaiaPhotometry,
         Item::GaiaSpectra,
         Item::StarCatalog,
         Item::BlindIndex,
         Item::ObjectCatalog,
+        Item::StarDistances,
+        Item::ObjectDistances,
         Item::NoiseModel,
         Item::SharpenModel,
         Item::OnnxRuntime,
@@ -86,6 +90,8 @@ impl Item {
             Item::StarCatalog => "star_catalog",
             Item::BlindIndex => "blind_index",
             Item::ObjectCatalog => "object_catalog",
+            Item::StarDistances => "star_distances",
+            Item::ObjectDistances => "object_distances",
             Item::NoiseModel => "noise_model",
             Item::SharpenModel => "sharpen_model",
             Item::OnnxRuntime => "onnx_runtime",
@@ -116,6 +122,8 @@ impl Item {
             Item::StarCatalog => "Star catalog",
             Item::BlindIndex => "Blind index",
             Item::ObjectCatalog => "Object catalog",
+            Item::StarDistances => "Star distances",
+            Item::ObjectDistances => "Object distances",
             Item::NoiseModel => model::NAME,
             Item::SharpenModel => model::SHARPEN_NAME,
             Item::OnnxRuntime => "ONNX Runtime",
@@ -140,6 +148,12 @@ impl Item {
             Item::ObjectCatalog => {
                 "The galaxies, nebulae and clusters in your picture. Studio masks them, and keeps them out of a background extraction."
             }
+            Item::StarDistances => {
+                "The distances Gaia measured for the stars. Studio uses them to find dust clouds in front of a nebula and behind it, for a mask of a depth plane."
+            }
+            Item::ObjectDistances => {
+                "The distances of catalogued nebulae. Studio uses them to find nebulae nearer or farther than a picture's main nebula. It needs the Object catalog."
+            }
             Item::NoiseModel => "Reduces noise in a channel stack.",
             Item::SharpenModel => {
                 "Sharpens stars and fine detail in a channel stack."
@@ -158,6 +172,8 @@ impl Item {
             Item::BlindIndex => Some(2),
             Item::GaiaSpectra => Some(3),
             Item::ObjectCatalog => Some(4),
+            Item::StarDistances => Some(5),
+            Item::ObjectDistances => Some(6),
             Item::NoiseModel | Item::SharpenModel | Item::OnnxRuntime => None,
         }
     }
@@ -171,6 +187,8 @@ impl Item {
             Item::StarCatalog => &[Dataset::StarsDeepGaia17],
             Item::BlindIndex => &[Dataset::BlindGaia16],
             Item::ObjectCatalog => &[Dataset::Objects],
+            Item::StarDistances => &[Dataset::StarDistances],
+            Item::ObjectDistances => &[Dataset::ObjectDistances],
             Item::NoiseModel | Item::SharpenModel | Item::OnnxRuntime => &[],
         }
     }
@@ -185,6 +203,8 @@ impl Item {
             Item::StarCatalog => "1.5 GB",
             Item::BlindIndex => "1.6 GB",
             Item::ObjectCatalog => "240 MB",
+            Item::StarDistances => "1 GB",
+            Item::ObjectDistances => "10 MB",
             Item::NoiseModel => "560 MB",
             Item::SharpenModel => "1 GB",
             Item::OnnxRuntime => "",
@@ -294,6 +314,16 @@ pub(super) fn spectra_source() -> GaiaSource {
 /// Where the objects on a picture are read from.
 pub(super) fn object_source() -> GaiaSource {
     catalog_source(4, &GaiaSource::Standard, &Kept::in_use())
+}
+
+/// Where the distances of the catalog's objects are read from.
+pub(super) fn object_distance_source() -> GaiaSource {
+    catalog_source(6, &GaiaSource::Standard, &Kept::in_use())
+}
+
+/// Where the distances Gaia measured for the stars are read from.
+pub(super) fn star_distance_source() -> GaiaSource {
+    catalog_source(5, &GaiaSource::Standard, &Kept::in_use())
 }
 
 /// The folder a plate solve reads the star catalog and the blind index

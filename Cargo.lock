@@ -4825,6 +4825,7 @@ name = "psf-studio-scene"
 version = "0.1.0"
 dependencies = [
  "half",
+ "image",
  "lcms2",
  "png",
  "psf-studio-core",
@@ -4833,6 +4834,7 @@ dependencies = [
  "seiza-fits",
  "seiza-image-io",
  "seiza-imgproc",
+ "seiza-parallax",
  "seiza-stretch",
  "serde_json",
  "sha2 0.11.3",
@@ -5822,6 +5824,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "seiza-draw"
+version = "0.1.0"
+source = "git+https://github.com/theatrus/seiza?rev=5e6f9045abf2085c2031fceb2a02df2a5b55d9d2#5e6f9045abf2085c2031fceb2a02df2a5b55d9d2"
+dependencies = [
+ "ab_glyph",
+ "image",
+]
+
+[[package]]
 name = "seiza-fits"
 version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5885,6 +5896,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "seiza-parallax"
+version = "0.39.0"
+source = "git+https://github.com/theatrus/seiza?rev=5e6f9045abf2085c2031fceb2a02df2a5b55d9d2#5e6f9045abf2085c2031fceb2a02df2a5b55d9d2"
+dependencies = [
+ "ab_glyph",
+ "image",
+ "multiversion",
+ "rayon",
+ "seiza",
+ "seiza-draw",
+ "seiza-image-io",
+ "seiza-sources",
+ "seiza-stars",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "seiza-satellites"
 version = "0.29.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5898,6 +5927,19 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.3",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
+name = "seiza-sources"
+version = "0.6.0"
+source = "git+https://github.com/theatrus/seiza?rev=5e6f9045abf2085c2031fceb2a02df2a5b55d9d2#5e6f9045abf2085c2031fceb2a02df2a5b55d9d2"
+dependencies = [
+ "flate2",
+ "futures-util",
+ "reqwest",
+ "tar",
  "thiserror 2.0.21",
  "tokio",
 ]

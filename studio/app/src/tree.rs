@@ -1791,6 +1791,7 @@ impl Studio {
             div()
                 .flex()
                 .justify_end()
+                .gap_1()
                 .child(
                     Self::button(
                         if self.looking_for_objects() {
@@ -1811,6 +1812,28 @@ impl Studio {
                     .tooltip(super::top_bar::tip(
                         "From catalog",
                         "A mask of a galaxy, nebula or cluster",
+                    )),
+                )
+                .child(
+                    Self::button(
+                        if self.finding_depth() {
+                            "Finding depth planes…"
+                        } else {
+                            "From depth"
+                        },
+                        "mask-from-depth",
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.open_menu = None;
+                        this.find_depth(super::depth::Wanted::Mask, false, cx);
+                        this.refresh_canvas();
+                        cx.stop_propagation();
+                        cx.notify();
+                    }))
+                    .tooltip(super::top_bar::tip(
+                        "From depth",
+                        "A mask of a cloud nearer or farther than the nebula",
                     )),
                 )
                 .into_any_element(),

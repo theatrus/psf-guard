@@ -123,7 +123,8 @@ impl LateResults for ResultsBeside {
     }
 }
 
-/// `document` as JSON with what changes no pixel taken out: its name, and
+/// `document` as JSON with what changes no pixel taken out: its name, the
+/// depth planes found on it, and
 /// what its file layers record of the computer they were added on
 /// ([`crate::late_tools::without_machine_paths`]). Two documents that give
 /// the same value here render the same picture from the same store, files
@@ -133,6 +134,7 @@ pub fn pixel_document(document: &Document) -> serde_json::Value {
         serde_json::from_str(&document.to_json()).unwrap_or(serde_json::Value::Null);
     if let Some(map) = value.as_object_mut() {
         map.remove("name");
+        map.remove("depth");
     }
     crate::late_tools::without_machine_paths(&mut value);
     value
