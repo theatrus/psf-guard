@@ -11,6 +11,7 @@ import { useAsyncImage } from '../hooks/useAsyncImage';
 import { ensurePreviewReady } from '../hooks/previewPoll';
 import UndoRedoToolbar from './UndoRedoToolbar';
 import AstrometryPanel from './AstrometryPanel';
+import TargetPositionDialog from './TargetPositionDialog';
 import AstrometryOverlay from './AstrometryOverlay';
 import SatellitePanel from './SatellitePanel';
 import SatelliteTrackOverlay from './SatelliteTrackOverlay';
@@ -308,6 +309,8 @@ export default function ImageDetailView({
     retry: false,
   });
 
+  // The target whose position the Fix target position dialog is open for.
+  const [fixingTarget, setFixingTarget] = useState<number | null>(null);
   const solveAstrometry = useMutation({
     mutationFn: (scope: { dbId: string; imageId: number }) =>
       apiClient.solveImageAstrometry(scope.dbId, scope.imageId),
@@ -1077,7 +1080,13 @@ export default function ImageDetailView({
         overlayVisible={showAstrometry && !!astrometry?.solution}
         onToggleOverlay={toggleSkyOverlay}
         onSolve={() => solveAstrometry.mutate({ dbId, imageId })}
+        onFixTargetPosition={grading?.canWrite && image?.target_id != null
+          ? () => setFixingTarget(image.target_id)
+          : undefined}
       />
+      {fixingTarget != null && (
+        <TargetPositionDialog dbId={dbId} targetId={fixingTarget} onClose={() => setFixingTarget(null)} />
+      )}
 
       <SatellitePanel
         status={satelliteStatus}

@@ -343,23 +343,17 @@ pub(crate) fn merge_astrometry_metrics(
     mapped_source_path: Option<&std::path::Path>,
     mapped_source_invalid: bool,
 ) {
-    if mapped_source_invalid {
-        return;
-    }
-    let Some(file_only) = filename_from_metadata(metadata_json) else {
-        return;
-    };
-    let Some(analysis) = evidence.evidence_for_source(cache_dir, metrics.image_id, expected_target)
-    else {
-        return;
-    };
-    if !cached_pixel_source_matches(
-        &analysis.source_fingerprint.canonical_path,
-        &file_only,
+    let Some(analysis) = matching_pixel_analysis(
+        cache_dir,
+        metrics.image_id,
+        metadata_json,
+        evidence,
+        expected_target,
         mapped_source_path,
-    ) {
+        mapped_source_invalid,
+    ) else {
         return;
-    }
+    };
     metrics.astrometry = crate::sequence_analysis::astrometry_metrics_from_analysis(&analysis);
     if let Some(astrometry) = metrics.astrometry.as_mut() {
         astrometry.planned_rotation_deg = planned_rotation_deg;
@@ -369,6 +363,32 @@ pub(crate) fn merge_astrometry_metrics(
         crate::satellites::persisted_analysis(cache_dir, metrics.image_id, &analysis)
             .as_ref()
             .map(crate::sequence_analysis::SatelliteFrameMetrics::from);
+}
+
+/// A light's persisted pixel solve attempt, only when it was made from the
+/// file the light's row points at now: the file named in its metadata, or
+/// the uploaded file mapped to it.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn matching_pixel_analysis(
+    cache_dir: &std::path::Path,
+    image_id: i32,
+    metadata_json: &str,
+    evidence: &crate::astrometry::AstrometryEvidenceCache,
+    expected_target: Option<(f64, f64)>,
+    mapped_source_path: Option<&std::path::Path>,
+    mapped_source_invalid: bool,
+) -> Option<crate::astrometry::AstrometryAnalysis> {
+    if mapped_source_invalid {
+        return None;
+    }
+    let file_only = filename_from_metadata(metadata_json)?;
+    let analysis = evidence.evidence_for_source(cache_dir, image_id, expected_target)?;
+    cached_pixel_source_matches(
+        &analysis.source_fingerprint.canonical_path,
+        &file_only,
+        mapped_source_path,
+    )
+    .then_some(analysis)
 }
 
 /// The sky angle the rotator reported, from N.I.N.A.'s `RotatorPosition`.

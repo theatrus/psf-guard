@@ -5007,6 +5007,38 @@ export interface ProjectSchedulerDetails {
 
 /** What deleting a project would take from its catalog, from
  *  `GET /api/db/{db}/projects/{id}/removal`. */
+/** A position on the sky in ICRS degrees. */
+export interface SkyPosition {
+  ra_deg: number;
+  dec_deg: number;
+}
+
+/** Where a target's solved frames place it, and what moving the target there
+ *  would change. Only fresh pixel solves count. */
+export interface TargetPositionPreview {
+  target_id: number;
+  target_name: string;
+  /** `ready`: the frames agree on a center away from the stored target.
+   *  `no_solves`: no frame has a current pixel solve.
+   *  `frames_disagree`: the solves point at places too far apart for one center.
+   *  `already_there`: the target is within a tenth of a field of that center. */
+  status: 'ready' | 'no_solves' | 'frames_disagree' | 'already_there';
+  stored: SkyPosition | null;
+  frames: number;
+  solved: number;
+  agreeing: number;
+  measured: SkyPosition | null;
+  spread_arcsec: number | null;
+  short_side_arcsec: number | null;
+  move_arcsec: number | null;
+  /** Frames rejected as off target that return to Pending on a move. */
+  off_target_rejects: number;
+}
+
+export type TargetPositionOutcome =
+  | { result: 'moved'; preview: TargetPositionPreview; returned_to_pending: number }
+  | { result: 'changed'; preview: TargetPositionPreview };
+
 export interface ProjectRemovalPreview {
   project_id: number;
   name: string;

@@ -1,5 +1,6 @@
 import type { AstrometryAnalysis, CatalogHit } from '../api/types';
 import { fieldRotation } from '../utils/fieldRotation';
+import { formatDec, formatRa } from '../utils/skyProjection';
 import DetailSection from './DetailSection';
 
 interface AstrometryPanelProps {
@@ -12,28 +13,12 @@ interface AstrometryPanelProps {
   overlayVisible: boolean;
   onToggleOverlay: () => void;
   onSolve: () => void;
+  /** Opens the dialog that moves the target to where its frames point.
+   *  Without it, an out-of-frame target shows no button. */
+  onFixTargetPosition?: () => void;
   /** Folded, the heading says only whether and where the field solved. */
   open?: boolean;
   onToggleOpen?: () => void;
-}
-
-function formatRa(raDeg: number): string {
-  const totalHours = ((raDeg % 360) + 360) % 360 / 15;
-  const hours = Math.floor(totalHours);
-  const minutesFloat = (totalHours - hours) * 60;
-  const minutes = Math.floor(minutesFloat);
-  const seconds = (minutesFloat - minutes) * 60;
-  return `${String(hours).padStart(2, '0')}h ${String(minutes).padStart(2, '0')}m ${seconds.toFixed(1).padStart(4, '0')}s`;
-}
-
-function formatDec(decDeg: number): string {
-  const sign = decDeg < 0 ? '−' : '+';
-  const absolute = Math.abs(decDeg);
-  const degrees = Math.floor(absolute);
-  const minutesFloat = (absolute - degrees) * 60;
-  const minutes = Math.floor(minutesFloat);
-  const seconds = (minutesFloat - minutes) * 60;
-  return `${sign}${String(degrees).padStart(2, '0')}° ${String(minutes).padStart(2, '0')}′ ${seconds.toFixed(0).padStart(2, '0')}″`;
 }
 
 function objectSubtitle(hit: CatalogHit): string {
@@ -74,6 +59,7 @@ export default function AstrometryPanel({
   overlayVisible,
   onToggleOverlay,
   onSolve,
+  onFixTargetPosition,
   open = true,
   onToggleOpen,
 }: AstrometryPanelProps) {
@@ -181,6 +167,11 @@ export default function AstrometryPanel({
               <dt>Target</dt>
               <dd className={analysis.pointing.target_in_frame ? 'target-in-frame' : 'target-out-of-frame'}>
                 {analysis.pointing.target_in_frame ? 'In frame' : 'Outside frame'} · {analysis.pointing.separation_arcsec.toFixed(0)}″ from center
+                {!analysis.pointing.target_in_frame && onFixTargetPosition && (
+                  <button type="button" className="astrometry-fix-target" onClick={onFixTargetPosition}>
+                    Fix target position
+                  </button>
+                )}
               </dd>
             </>
           )}
