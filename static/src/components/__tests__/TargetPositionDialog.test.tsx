@@ -16,7 +16,7 @@ function preview(extra: Partial<TargetPositionPreview> = {}): TargetPositionPrev
     stored: { ra_deg: 110.64497, dec_deg: 14.08911 },
     frames: 12, solved: 10, agreeing: 10,
     measured: { ra_deg: 112.245, dec_deg: 13.331 },
-    spread_arcsec: 14, short_side_arcsec: 904, move_arcsec: 6226, off_target_rejects: 4,
+    spread_arcsec: 14, short_side_arcsec: 904, move_arcsec: 6226, off_target_rejects: 4, off_target_kept: 0,
     ...extra,
   };
 }
@@ -35,6 +35,15 @@ function mount() {
 }
 
 describe('Fixing a target position from its frames', () => {
+  it('says which off-target rejects keep their grade', async () => {
+    server.use(http.get(path, () => ok(preview({ off_target_rejects: 3, off_target_kept: 2 }))));
+    mount();
+    await loaded();
+    expect(screen.getByText(paragraph(/^3 frames rejected as off target return to Pending/))).toBeInTheDocument();
+    expect(screen.getByText(paragraph(/^2 frames rejected as off target keep their grade/)))
+      .toHaveTextContent('2 frames rejected as off target keep their grade: no pixel solve shows them at the new position.');
+  });
+
   it('shows where the frames point, then moves the target to the previewed position', async () => {
     const sent: unknown[] = [];
     server.use(
@@ -52,7 +61,7 @@ describe('Fixing a target position from its frames', () => {
     expect(screen.getByText(/10 of 10 solved frames point within 14″ of 07h 28m 58\.8s · \+13° 19′ 52″/)).toBeInTheDocument();
     expect(screen.getByText(/1\.73° from where it is now/)).toBeInTheDocument();
     expect(screen.getByText(/4 frames rejected as off target return to Pending/)).toBeInTheDocument();
-    expect(screen.getByText(/2 frames have no plate solve from its pixels/)).toBeInTheDocument();
+    expect(screen.getByText(/2 frames have no plate solve from their pixels/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Move target' }));
     expect(await screen.findByText(paragraph(/^Moved/))).toHaveTextContent('4 frames rejected as off target are Pending again.');
     expect(sent).toEqual([{ from: preview().stored, to: preview().measured }]);

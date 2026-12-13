@@ -66,7 +66,7 @@ export default function TargetPositionDialog({ dbId, targetId, onClose }: Props)
       }
       setMoved(outcome);
       // Pointing, quality and grades of every frame of the target change.
-      for (const family of ['image', 'image-quality', 'sequence-analysis', 'all-images', 'targets', 'project', 'project-scheduler']) {
+      for (const family of ['image', 'image-quality', 'sequence-analysis', 'all-images', 'targets', 'project', 'project-scheduler', 'target-position']) {
         void client.invalidateQueries({ queryKey: ['db', dbId, family] });
       }
     },
@@ -129,6 +129,13 @@ export default function TargetPositionDialog({ dbId, targetId, onClose }: Props)
                   {preview.off_target_rejects === 1 ? ' returns' : ' return'} to Pending. Other grades stay as they are.
                 </p>
               )}
+              {preview.off_target_kept > 0 && (
+                <p>
+                  {count(preview.off_target_kept, 'frame')} rejected as off target
+                  {preview.off_target_kept === 1 ? ' keeps its' : ' keep their'} grade: no pixel solve shows
+                  {preview.off_target_kept === 1 ? ' it' : ' them'} at the new position.
+                </p>
+              )}
               <p className="target-position-note">
                 When N.I.N.A. uses this database, Target Scheduler points at the new position the next time it
                 schedules the target.
@@ -137,7 +144,8 @@ export default function TargetPositionDialog({ dbId, targetId, onClose }: Props)
           )}
           {unsolved > 0 && preview.status !== 'no_solves' && (
             <p className="target-position-note">
-              {count(unsolved, 'frame')} {unsolved === 1 ? 'has' : 'have'} no plate solve from its pixels and{' '}
+              {count(unsolved, 'frame')} {unsolved === 1 ? 'has' : 'have'} no plate solve from{' '}
+              {unsolved === 1 ? 'its' : 'their'} pixels and{' '}
               {unsolved === 1 ? 'is' : 'are'} not counted.
             </p>
           )}

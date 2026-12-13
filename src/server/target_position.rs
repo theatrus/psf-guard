@@ -23,8 +23,8 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 /// The reject reason sequence analysis gives a frame whose solve places the
-/// target outside it. Frames rejected with it return to Pending when the
-/// target moves; no other grade changes.
+/// target outside it. A frame rejected with it returns to Pending when the
+/// target moves to where that frame points; no other grade changes.
 pub const OFF_TARGET_REASON_PREFIX: &str = "[Auto] Astrometry: Off target";
 
 /// Solves within this share of the field's short side of the frames' median
@@ -51,16 +51,17 @@ pub struct SkyPosition {
 /// side.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FrameSolve {
+    pub image_id: i32,
     pub center: SkyPosition,
     pub short_side_arcsec: f64,
 }
 
 /// Where most of a target's solved frames point.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Agreement {
     pub center: SkyPosition,
-    /// Solved frames within the agreement radius of the center.
-    pub agreeing: usize,
+    /// The solved frames within the agreement radius of the median center.
+    pub agreeing: Vec<i32>,
     /// The farthest agreeing frame's distance from the center.
     pub spread_arcsec: f64,
     /// The median short side of the solved frames' fields.
@@ -100,8 +101,15 @@ pub struct TargetPositionPreview {
     pub short_side_arcsec: Option<f64>,
     /// How far the target would move.
     pub move_arcsec: Option<f64>,
-    /// Frames rejected as off target that return to Pending on a move.
+    /// Agreeing frames rejected as off target, which return to Pending on a
+    /// move.
     pub off_target_rejects: usize,
+    /// Frames rejected as off target that point elsewhere or have no current
+    /// solve. They keep their grade.
+    pub off_target_kept: usize,
+    /// The frames counted in `off_target_rejects`.
+    #[serde(skip)]
+    pub returning: Vec<i32>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -189,43 +197,44 @@ pub fn agreement(solves: &[FrameSolve]) -> Option<Agreement> {
     };
     let short_side_arcsec = median(solves.iter().map(|s| s.short_side_arcsec).collect())?;
     let radius = AGREEMENT_RADIUS_FIELDS * short_side_arcsec;
-    let agreeing: Vec<SkyPosition> = solves
+    let agreeing: Vec<&FrameSolve> = solves
         .iter()
-        .map(|solve| solve.center)
-        .filter(|center| separation_arcsec(*center, median_center) <= radius)
+        .filter(|solve| separation_arcsec(solve.center, median_center) <= radius)
         .collect();
+    let centers: Vec<SkyPosition> = agreeing.iter().map(|solve| solve.center).collect();
     // Two equal groups put the median between them, where no solve agrees;
     // that is frames that disagree, not frames without solves.
-    let center = mean_direction(&agreeing).unwrap_or(median_center);
-    let spread_arcsec = agreeing
+    let center = mean_direction(&centers).unwrap_or(median_center);
+    let spread_arcsec = centers
         .iter()
         .map(|position| separation_arcsec(*position, center))
         .fold(0.0, f64::max);
     Some(Agreement {
         center,
-        agreeing: agreeing.len(),
+        agreeing: agreeing.iter().map(|solve| solve.image_id).collect(),
         spread_arcsec,
         short_side_arcsec,
     })
 }
 
 /// What a move would do, from the stored position, the lights' solves and
-/// the number of off-target rejects.
+/// the lights rejected as off target.
 pub fn assess(
     target_id: i32,
     target_name: String,
     stored: Option<SkyPosition>,
     frames: usize,
     solves: &[FrameSolve],
-    off_target_rejects: usize,
+    off_target: &[i32],
 ) -> TargetPositionPreview {
     let found = agreement(solves);
     let move_arcsec = found
+        .as_ref()
         .zip(stored)
         .map(|(found, stored)| separation_arcsec(found.center, stored));
-    let status = match found {
+    let status = match &found {
         None => RepairStatus::NoSolves,
-        Some(found) if (found.agreeing as f64) < AGREEING_SHARE * solves.len() as f64 => {
+        Some(found) if (found.agreeing.len() as f64) < AGREEING_SHARE * solves.len() as f64 => {
             RepairStatus::FramesDisagree
         }
         Some(found)
@@ -236,6 +245,16 @@ pub fn assess(
         }
         Some(_) => RepairStatus::Ready,
     };
+    // Only a frame that points where the target moves stops being off target.
+    let returning: Vec<i32> = off_target
+        .iter()
+        .copied()
+        .filter(|id| {
+            found
+                .as_ref()
+                .is_some_and(|found| found.agreeing.contains(id))
+        })
+        .collect();
     TargetPositionPreview {
         target_id,
         target_name,
@@ -243,12 +262,14 @@ pub fn assess(
         stored,
         frames,
         solved: solves.len(),
-        agreeing: found.map_or(0, |found| found.agreeing),
-        measured: found.map(|found| found.center),
-        spread_arcsec: found.map(|found| found.spread_arcsec),
-        short_side_arcsec: found.map(|found| found.short_side_arcsec),
+        agreeing: found.as_ref().map_or(0, |found| found.agreeing.len()),
+        measured: found.as_ref().map(|found| found.center),
+        spread_arcsec: found.as_ref().map(|found| found.spread_arcsec),
+        short_side_arcsec: found.as_ref().map(|found| found.short_side_arcsec),
         move_arcsec,
-        off_target_rejects,
+        off_target_rejects: returning.len(),
+        off_target_kept: off_target.len() - returning.len(),
+        returning,
     }
 }
 
@@ -327,10 +348,10 @@ pub(crate) fn measure(
     evidence: &AstrometryEvidenceCache,
 ) -> TargetPositionPreview {
     let mut solves = Vec::new();
-    let mut off_target_rejects = 0;
+    let mut off_target = Vec::new();
     for image in &rows.images {
         if is_off_target_reject(image.grading_status, image.reject_reason.as_deref()) {
-            off_target_rejects += 1;
+            off_target.push(image.id);
         }
         let Some(analysis) = matching_pixel_analysis(
             cache_dir,
@@ -358,6 +379,7 @@ pub(crate) fn measure(
             && short_side_arcsec > 0.0
         {
             solves.push(FrameSolve {
+                image_id: image.id,
                 center: SkyPosition {
                     ra_deg: solution.center_ra_deg,
                     dec_deg: solution.center_dec_deg,
@@ -372,7 +394,7 @@ pub(crate) fn measure(
         rows.stored,
         rows.images.len(),
         &solves,
-        off_target_rejects,
+        &off_target,
     )
 }
 
@@ -428,17 +450,28 @@ pub fn apply(
     if moved != 1 {
         return Err(AppError::NotFound);
     }
-    let returned_to_pending = tx
-        .execute(
-            "UPDATE acquiredimage SET gradingStatus = 0, rejectreason = NULL
-             WHERE targetId = ?1 AND gradingStatus = 2 AND substr(rejectreason, 1, ?2) = ?3",
-            params![
-                current.target_id,
-                OFF_TARGET_REASON_PREFIX.len() as i64,
-                OFF_TARGET_REASON_PREFIX
-            ],
-        )
-        .map_err(AppError::db)?;
+    // Each frame is checked again: one regraded since the preview keeps
+    // its new grade.
+    let mut returned_to_pending = 0;
+    {
+        let mut reset = tx
+            .prepare(
+                "UPDATE acquiredimage SET gradingStatus = 0, rejectreason = NULL
+                 WHERE Id = ?1 AND targetId = ?2 AND gradingStatus = 2
+                   AND substr(rejectreason, 1, ?3) = ?4",
+            )
+            .map_err(AppError::db)?;
+        for image_id in &current.returning {
+            returned_to_pending += reset
+                .execute(params![
+                    image_id,
+                    current.target_id,
+                    OFF_TARGET_REASON_PREFIX.len() as i64,
+                    OFF_TARGET_REASON_PREFIX
+                ])
+                .map_err(AppError::db)?;
+        }
+    }
     crate::db::reconcile_accepted_counts(&tx).map_err(AppError::db)?;
     crate::db::record_rejection_times(&tx).map_err(AppError::db)?;
     tx.commit().map_err(AppError::db)?;
@@ -447,8 +480,8 @@ pub fn apply(
             status: RepairStatus::AlreadyThere,
             stored: Some(to),
             move_arcsec: Some(0.0),
-            off_target_rejects: current.off_target_rejects
-                - returned_to_pending.min(current.off_target_rejects),
+            off_target_rejects: 0,
+            returning: Vec::new(),
             ..current
         },
         returned_to_pending,

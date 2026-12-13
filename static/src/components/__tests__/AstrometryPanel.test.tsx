@@ -98,7 +98,7 @@ describe('AstrometryPanel', () => {
     expect(heading).toHaveAccessibleName('Sky context solved · target in frame · 1 object');
   });
 
-  it('offers to fix the target position only when the target is far from the frame center', () => {
+  it('shows Fix target position only with a handler', () => {
     const onFix = vi.fn();
     const base = { isLoading: false, isSolving: false, canSolve: true, overlayVisible: false, onToggleOverlay: vi.fn(), onSolve: vi.fn() };
     const outside = { ...solved, mode: 'hinted' as const, pointing: { target_in_frame: false, separation_arcsec: 6226 } as AstrometryAnalysis['pointing'] };
@@ -107,20 +107,10 @@ describe('AstrometryPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Fix target position' }));
     expect(onFix).toHaveBeenCalledOnce();
 
-    // An account that cannot grade gets no handler, and so no button.
+    // Without a move to make, or for an account that cannot grade, the
+    // detail view passes no handler.
     view.rerender(<AstrometryPanel analysis={outside} {...base} />);
     expect(screen.queryByRole('button', { name: 'Fix target position' })).toBeNull();
-
-    const inside = { ...outside, pointing: { target_in_frame: true, separation_arcsec: 12 } as AstrometryAnalysis['pointing'] };
-    view.rerender(<AstrometryPanel analysis={inside} {...base} onFixTargetPosition={onFix} />);
-    expect(screen.queryByRole('button', { name: 'Fix target position' })).toBeNull();
-
-    // A wide field (2,970″ short side) holds a target 800″ off: more than a
-    // quarter of the field away, yet still in the frame.
-    const wide = { ...outside, pointing: { target_in_frame: true, separation_arcsec: 800 } as AstrometryAnalysis['pointing'] };
-    view.rerender(<AstrometryPanel analysis={wide} {...base} onFixTargetPosition={onFix} />);
-    expect(screen.getByText(/In frame · 800″ from center/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Fix target position' })).toBeInTheDocument();
   });
 
   it('shows embedded WCS context, catalog objects, and an overlay toggle', () => {

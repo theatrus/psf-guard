@@ -105,10 +105,11 @@ frames. Folder imports used to store the position the mount reported, and a
 mount centered by offset rather than synced can report a position a degree or
 more from the sky in its frames.
 
-1. Open a frame of the target. In **Sky context**, the **Target** row shows
-   **Fix target position** when the target is outside the frame, or at least
-   a quarter of the field's short side from its center. A wide field can
-   hold a misplaced target that is still in the frame.
+1. Open a frame of the target that has a plate solve from its pixels. In
+   **Sky context**, the **Target** row shows **Fix target position** when
+   the target's solved frames agree on a position away from the stored one.
+   The target can still be in the frame: a wide field can hold a misplaced
+   target.
 2. Click **Fix target position**. The dialog shows where the target is stored
    and where its solved frames point.
 3. Click **Move target**. PSF Guard stores the position the frames agree on
@@ -116,15 +117,18 @@ more from the sky in its frames.
    exposure plans.
 
 Frames rejected with an `[Auto] Astrometry: Off target` reason return to
-Pending. Other grades, including your own rejections, stay as they are.
+Pending when their own plate solve agrees with the new position. A frame
+whose solve points elsewhere, or that has no plate solve from its pixels,
+keeps its rejection. Other grades, including your own rejections, stay as
+they are.
 Sequence analysis measures from the new position the next time it runs.
 
 Only fresh plate solves of each frame's own pixels count. PSF Guard offers the
 move when at least 80% of the solved frames point within a quarter of a field
 of one another, and the target is more than a tenth of a field from that
 point. A target whose frames point at several places, such as mosaic panels
-recorded under one target, stays where it is. The button appears only for
-accounts that can grade.
+recorded under one target, stays where it is, and the button does not
+appear. The button appears only for accounts that can grade.
 
 When N.I.N.A. uses the database, Target Scheduler points at the new position
 the next time it schedules the target. A plan in **Planning** keeps its own
