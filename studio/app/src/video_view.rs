@@ -641,7 +641,8 @@ impl Studio {
         let share = |seconds: f64| (seconds / length).clamp(0.0, 1.0) as f32;
         let track = self.video.track.clone();
         let names = times.iter().enumerate().map(|(at, (arrive, _))| {
-            // A name has room up to the next stop.
+            // A name has room up to the next stop, less a gap: a name too
+            // long for it ends in an ellipsis and stays apart from the next.
             let until = times.get(at + 1).map_or(length, |(next, _)| *next);
             let name = match marks.get(at) {
                 Some((_, name)) => name.clone(),
@@ -653,8 +654,8 @@ impl Studio {
                 .top_0()
                 .left(relative(share(*arrive)))
                 .w(relative((share(until) - share(*arrive)).max(0.0)))
-                .overflow_hidden()
-                .whitespace_nowrap()
+                .pr(px(8.0))
+                .truncate()
                 .text_xs()
                 .text_color(rgb(if selected == Some(at) { TEXT } else { QUIET }))
                 .child(SharedString::from(name))
@@ -1747,6 +1748,7 @@ impl Studio {
             .w(px(self.panel_width.max(300.0)))
             .h_full()
             .overflow_y_scroll()
+            .track_scroll(&self.video_panel_scroll)
             .bg(rgb(PANE))
             .p_3()
             .flex()

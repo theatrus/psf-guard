@@ -2383,6 +2383,8 @@ pub struct Studio {
     history_writer: history::HistoryWriter,
     /// Where the tree's rows are scrolled to.
     tree_scroll: gpui::ScrollHandle,
+    /// Where the video mode's side panel is scrolled to.
+    video_panel_scroll: gpui::ScrollHandle,
     /// Who is editing the document now: a program through the MCP server
     /// while one of its requests is answered, else a person.
     editing: history::Maker,
@@ -3014,6 +3016,7 @@ impl Studio {
             history_kept: 0,
             history_writer: history::HistoryWriter::default(),
             tree_scroll: gpui::ScrollHandle::new(),
+            video_panel_scroll: gpui::ScrollHandle::new(),
             editing: history::Maker::Person,
             mcp_feed: mcp_feed::McpFeed::default(),
             snapshots: snapshots::Snapshots::default(),

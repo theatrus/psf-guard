@@ -801,6 +801,19 @@ impl Studio {
                 }
                 _ => Err("`to` is \"start\" or \"end\"".to_string()),
             },
+            // Scrolls the video mode's side panel to its end, where Export
+            // is, or back to its start.
+            "scroll_video_panel" => match params["to"].as_str() {
+                Some("end") => {
+                    self.video_panel_scroll.scroll_to_bottom();
+                    Ok(json!({ "to": "end" }))
+                }
+                Some("start") => {
+                    self.video_panel_scroll.set_offset(gpui::Point::default());
+                    Ok(json!({ "to": "start" }))
+                }
+                _ => Err("`to` is \"start\" or \"end\"".to_string()),
+            },
             // The edits made through this socket that the window lists
             // over the canvas, the latest first, and every edit in History
             // with who made it. `shown` shows or hides the list.
