@@ -98,6 +98,24 @@ describe('AstrometryPanel', () => {
     expect(heading).toHaveAccessibleName('Sky context solved · target in frame · 1 object');
   });
 
+  it('offers to fix the target position only when the target is outside the frame', () => {
+    const onFix = vi.fn();
+    const base = { isLoading: false, isSolving: false, canSolve: true, overlayVisible: false, onToggleOverlay: vi.fn(), onSolve: vi.fn() };
+    const outside = { ...solved, mode: 'hinted' as const, pointing: { target_in_frame: false, separation_arcsec: 6226 } as AstrometryAnalysis['pointing'] };
+    const view = render(<AstrometryPanel analysis={outside} {...base} onFixTargetPosition={onFix} />);
+    expect(screen.getByText(/Outside frame · 6226″ from center/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Fix target position' }));
+    expect(onFix).toHaveBeenCalledOnce();
+
+    // An account that cannot grade gets no handler, and so no button.
+    view.rerender(<AstrometryPanel analysis={outside} {...base} />);
+    expect(screen.queryByRole('button', { name: 'Fix target position' })).toBeNull();
+
+    const inside = { ...outside, pointing: { target_in_frame: true, separation_arcsec: 12 } as AstrometryAnalysis['pointing'] };
+    view.rerender(<AstrometryPanel analysis={inside} {...base} onFixTargetPosition={onFix} />);
+    expect(screen.queryByRole('button', { name: 'Fix target position' })).toBeNull();
+  });
+
   it('shows embedded WCS context, catalog objects, and an overlay toggle', () => {
     const onToggle = vi.fn();
     render(

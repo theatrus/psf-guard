@@ -11,7 +11,11 @@
   was pointing (`RA` and `DEC`). A mount centered by offset rather than
   synced, as on many hosted rigs, can report a position a degree or more
   away, which made astrometry grading mark frames that were on target as
-  off target. Targets imported before this update keep their coordinates.
+  off target. To correct a target imported before this update, open one of
+  its frames and click **Fix target position** in **Sky context**. PSF Guard
+  moves the target to where its solved frames point and returns frames
+  rejected as off target to Pending. See
+  [Fix a target stored in the wrong place](../ASTROMETRY_QUALITY.md#fix-a-target-stored-in-the-wrong-place).
 - Color calibration can measure against Gaia DR4, in PSF Guard's previews
   and in PSF Studio. With a Gaia DR4 sky cell or `gaia-dr4.bin` in the
   catalogs folder, calibration uses stars to G 17 in place of G 13, which

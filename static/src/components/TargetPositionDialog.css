@@ -1,0 +1,18 @@
+.target-position-dialog {
+  width: min(34rem, 100%);
+}
+
+.target-position-dialog p {
+  margin: 0 0 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.target-position-note {
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+.target-position-error {
+  color: var(--color-error);
+  font-size: 0.85rem;
+}
