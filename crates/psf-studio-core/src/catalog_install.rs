@@ -69,6 +69,8 @@ pub enum HostedSet {
     Standard,
     /// Gaia DR4 to magnitude 17: the larger files.
     GaiaDr4Deep,
+    /// Gaia DR3: the catalogs Seiza hosted before Gaia DR4.
+    GaiaDr3,
 }
 
 /// Installs `datasets` as [`install`] does, from the hosted set `from`.
@@ -86,6 +88,7 @@ pub async fn install_from(
     let manager = match from {
         HostedSet::Standard => manager,
         HostedSet::GaiaDr4Deep => manager.base_url(seiza_download::DR4_G17_BUNDLE_BASE_URL),
+        HostedSet::GaiaDr3 => manager.base_url(seiza_download::DR3_BUNDLE_BASE_URL),
     };
     let manager = manager.build().map_err(|error| error.to_string())?;
     let names: Vec<&str> = datasets.iter().map(|dataset| dataset.file_name()).collect();

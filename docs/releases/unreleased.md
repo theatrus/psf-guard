@@ -27,7 +27,8 @@
   magnitude 17 (about 17 GB). A narrow field needs the bigger set. PSF
   Studio reads an installed set before Gaia DR3 catalogs. Your Gaia DR3
   catalogs keep working until you install a set, and stay on the computer
-  afterwards. See
+  afterwards. Each of the four catalog rows can still install its Gaia DR3
+  catalog with **Install Gaia DR3**. See
   [Choose a smaller or a bigger set of Gaia DR4 catalogs](../../studio/README.md#choose-a-smaller-or-a-bigger-set-of-gaia-dr4-catalogs).
 - Images and Sequence scroll more smoothly in Safari and the macOS app,
   most of all with simplified cards.

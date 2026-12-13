@@ -3345,8 +3345,9 @@ whether it is installed, its path and its size.
 - Otherwise click **Install**. Studio downloads the item from Seiza's
   public downloads, or for ONNX Runtime from its release, and verifies it.
   Gaia photometry, the star catalog, the blind index and the star
-  distances have no **Install** button of their own: they come with the
-  Gaia DR4 catalogs.
+  distances come with the Gaia DR4 catalogs. The button in each of their
+  rows is **Install Gaia DR3**, which installs that one catalog from
+  Gaia DR3.
 
 ### Choose a smaller or a bigger set of Gaia DR4 catalogs
 
@@ -3390,9 +3391,32 @@ such as **Gaia DR4 to magnitude 17** or **Gaia DR3 to magnitude 17**.
   catalog that gives it the faintest calibration stars. It keeps using
   Gaia DR3 photometry where that reaches fainter stars than the Gaia DR4
   set does.
-- Gaia DR3 catalogs stay on the computer. PSF Studio no longer installs
-  the Gaia DR3 star catalog, blind index or photometry from Seiza's
-  downloads.
+- Gaia DR3 catalogs stay on the computer.
+
+### Install a Gaia DR3 catalog
+
+You can still install the Gaia DR3 catalogs, one at a time. While a
+catalog is not installed, its row shows **Install Gaia DR3**:
+
+| Row | Gaia DR3 catalog | Download |
+|---|---|---|
+| Gaia photometry | To magnitude 15 | About 480 MB |
+| Star catalog | To magnitude 17 | About 1.5 GB |
+| Blind index | For the star catalog | About 1.6 GB |
+| Star distances | Stars to magnitude 16 | About 1 GB |
+
+PSF Studio installs a Gaia DR3 catalog in the catalog folder and reads it
+there until you install a Gaia DR4 set. A plate solve needs the star
+catalog and the blind index from the same release, so install both.
+
+With the smaller Gaia DR4 set, install Gaia DR3 photometry as well. Color
+calibration measures stars three magnitudes brighter than a Gaia DR4
+catalog's faintest star: to magnitude 10 with the smaller set, and to
+magnitude 13 with Gaia DR3 photometry. The **Gaia photometry** row shows
+**Install Gaia DR3** beside the smaller set for this reason, and then
+shows both catalogs, as **Gaia DR4 to magnitude 13, and Gaia DR3 to
+magnitude 15**. The bigger set's calibration stars reach magnitude 14, so
+its row has no such button.
 
 Each set is in a folder of its own inside the catalog folder: `gaia-dr4`
 for the smaller set and `gaia-dr4-g17` for the bigger set. Seiza's own
