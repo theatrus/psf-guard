@@ -6,6 +6,12 @@
 
 ## Changes
 
+- A folder import places a new target where N.I.N.A. recorded the object
+  being imaged (`OBJCTRA` and `OBJCTDEC`), not where the mount reported it
+  was pointing (`RA` and `DEC`). A mount centered by offset rather than
+  synced, as on many hosted rigs, can report a position a degree or more
+  away, which made astrometry grading mark frames that were on target as
+  off target. Targets imported before this update keep their coordinates.
 - Color calibration can measure against Gaia DR4, in PSF Guard's previews
   and in PSF Studio. With a Gaia DR4 sky cell or `gaia-dr4.bin` in the
   catalogs folder, calibration uses stars to G 17 in place of G 13, which
