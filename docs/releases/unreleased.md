@@ -84,3 +84,8 @@
   deconvolution or noise reduction starts magnified 4 times, so the
   detail the step changed shows. A picture with many steps starts with
   its steps grouped into edits, and **Key frames** chooses the grouping.
+  The video lists each step's changed settings above the title. A step
+  you changed is shown as it was added, then once more for each changed
+  setting, with the value moving to yours as the picture changes.
+  **Step settings** chooses which settings are listed, and **Each changed
+  setting** turns the extra key frames off.

@@ -14,6 +14,12 @@
 //!   is. The picture a key frame of a stretch shows first is drawn
 //!   without the automatic stretch ([`KeyPicture::Unstretched`]), so the
 //!   video goes from the input as it was to the input stretched.
+//! - A key frame of one changed setting shows the document with only the
+//!   changes up to that one made ([`KeyPicture::SettingsMade`]). The video
+//!   lists the settings of a key frame's steps above the title
+//!   ([`crate::settings_card`]), and a setting's value moves from its
+//!   start to its end as the video comes to the key frame that changes
+//!   it.
 //! - **What a step edits** is the place a canvas pane shows while a
 //!   person edits the step: one input in gray up to the step, or one
 //!   layer alone ([`KeyPicture::Place`]). It is rendered as that pane's
@@ -59,8 +65,10 @@ use crate::render::{
     pixel_document, LateResults, LayerFiles, OpenedStore, Progress, RenderDocument, RenderRegion,
     Rendered, STOPPED,
 };
+use crate::settings_card::{CardLine, SettingsCard};
 use crate::studio_model::{
-    Document, KeyPicture, KeysShown, Place, ShownUpTo, StepChange, StepKey, StepsVideo, View,
+    Document, KeyPicture, KeySetting, KeysShown, Place, ShownUpTo, StepChange, StepKey, StepsVideo,
+    View,
 };
 use crate::video_writer::{start_writing, Written};
 use std::path::Path;
@@ -490,10 +498,26 @@ fn variants(document: &Document, wanted: &[KeyPicture]) -> (Vec<Variant>, Vec<us
                 KeyPicture::Unstretched(picture) => (picture.as_ref(), Unstretched::AsItIs),
                 picture => (picture, Unstretched::Automatic),
             };
+            // A picture of some changed settings is of the document with
+            // the others as a new step has them.
+            let (picture, as_started) = match picture {
+                KeyPicture::SettingsMade {
+                    picture,
+                    steps,
+                    made,
+                } => (
+                    picture.as_ref(),
+                    Some(document.with_setting_changes(steps, *made as usize)),
+                ),
+                picture => (picture, None),
+            };
+            let document = as_started.as_ref().unwrap_or(document);
             let (variant, pixels) = match picture {
                 // The finished picture is the document as it is, and one
                 // inside another is not made.
-                KeyPicture::Whole(ShownUpTo::Finished) | KeyPicture::Unstretched(_) => return 0,
+                KeyPicture::Whole(ShownUpTo::Finished)
+                | KeyPicture::Unstretched(_)
+                | KeyPicture::SettingsMade { .. } => return 0,
                 KeyPicture::Whole(shows) => {
                     let earlier = document.shown_up_to(*shows);
                     let name = match shows {
@@ -523,7 +547,10 @@ fn variants(document: &Document, wanted: &[KeyPicture]) -> (Vec<Variant>, Vec<us
                         name: place.name(document),
                         unstretched,
                     },
-                    whole.clone(),
+                    match &as_started {
+                        Some(document) => pixel_document(document),
+                        None => whole.clone(),
+                    },
                 ),
             };
             let key = (
@@ -717,6 +744,9 @@ struct Timeline {
     keys: Vec<TimedKey>,
     /// The title the video shows at each of `keys`, when it shows titles.
     titles: Vec<Option<String>>,
+    /// The settings the video lists at each of `keys`. None over a before
+    /// picture.
+    settings: Vec<Vec<KeySetting>>,
     /// When the video reaches each of the video's key frames and when it
     /// leaves it, in seconds: a key frame is reached when its before
     /// shows.
@@ -742,6 +772,7 @@ impl Timeline {
         let spans = video.key_times();
         let mut keys = Vec::with_capacity(video.keys.len());
         let mut titles = Vec::with_capacity(video.keys.len());
+        let mut settings = Vec::with_capacity(video.keys.len());
         for (at, (key, (reached, left))) in video.keys.iter().zip(&spans).enumerate() {
             let zoom = f64::from(key.zoom).max(1.0);
             let center = geometry.inside(geometry.share(key.aim), zoom);
@@ -765,6 +796,7 @@ impl Timeline {
                     Some(_) => shown.before_titles.get(at).cloned().flatten(),
                     None => title.clone(),
                 });
+                settings.push(Vec::new());
                 shown_from = reached + before + f64::from(StepKey::CHANGE);
             }
             keys.push(TimedKey {
@@ -775,12 +807,14 @@ impl Timeline {
                 left: *left,
             });
             titles.push(title);
+            settings.push(shown.settings.get(at).cloned().unwrap_or_default());
         }
         let fps = video.fps.max(1);
         let seconds = keys.last().map_or(0.0, |key| key.left);
         Self {
             keys,
             titles,
+            settings,
             spans,
             change: video.change,
             fps,
@@ -840,6 +874,52 @@ impl Timeline {
             .collect()
     }
 
+    /// The settings frame `frame` lists, and how much of the list shows,
+    /// from 0 to 1. `None` for a frame that lists none.
+    ///
+    /// On the way to a key frame, a setting that key frame changes has a
+    /// value between its start and its end. Two key frames that list the
+    /// same settings keep the list between them; any other list fades.
+    fn settings(&self, frame: usize) -> Option<(Vec<CardLine>, f32)> {
+        let now = self.seconds_at(frame);
+        let last = self.keys.len() - 1;
+        let at = self
+            .keys
+            .iter()
+            .position(|key| now <= key.left)
+            .unwrap_or(last);
+        let key = &self.keys[at];
+        let lines = |at: usize, share: f32| -> Vec<CardLine> {
+            self.settings[at]
+                .iter()
+                .map(|setting| CardLine::of(setting, share))
+                .collect()
+        };
+        let listed = |lines: Vec<CardLine>, alpha: f32| {
+            (!lines.is_empty() && alpha > 0.0).then_some((lines, alpha))
+        };
+        if at == 0 || now >= key.reached {
+            return listed(lines(at, 1.0), 1.0);
+        }
+        let before = &self.keys[at - 1];
+        let share =
+            eased((now - before.left) / (key.reached - before.left).max(f64::EPSILON)) as f32;
+        let (was, will) = (&self.settings[at - 1], &self.settings[at]);
+        let same = was.len() == will.len()
+            && was
+                .iter()
+                .zip(will)
+                .all(|(was, will)| was.label == will.label);
+        match (was.is_empty(), will.is_empty()) {
+            (true, true) => None,
+            (false, true) => listed(lines(at - 1, 1.0), 1.0 - share),
+            (true, false) => listed(lines(at, share), share),
+            (false, false) if same => listed(lines(at, share), 1.0),
+            (false, false) if share < 0.5 => listed(lines(at - 1, 1.0), 1.0 - 2.0 * share),
+            (false, false) => listed(lines(at, share), 2.0 * share - 1.0),
+        }
+    }
+
     /// The place in the document frame `frame` shows at `at`: a place in
     /// the frame as shares of its width and height.
     fn aim_at(&self, frame: usize, at: [f64; 2]) -> [f32; 2] {
@@ -870,11 +950,18 @@ impl Timeline {
 
     /// The warnings for text the video's typeface cannot draw.
     fn unwritable(&self, lettering: &Lettering, watermark: Option<&str>) -> Vec<String> {
+        let mut labels: Vec<&str> = Vec::new();
+        for setting in self.settings.iter().flatten() {
+            if !labels.contains(&setting.label.as_str()) {
+                labels.push(&setting.label);
+            }
+        }
         self.titles
             .iter()
             .flatten()
             .map(String::as_str)
             .chain(watermark)
+            .chain(labels)
             .filter_map(|text| {
                 let missing = lettering.missing_glyphs(text);
                 (!missing.is_empty()).then(|| {
@@ -1221,6 +1308,7 @@ impl StepsScene {
             pictures: self.pictures.clone(),
             hdr_peak: self.hdr_peak,
             lettering,
+            card: SettingsCard::new(geometry.frame)?,
             warnings,
         })
     }
@@ -1233,6 +1321,7 @@ pub struct StepsFilm {
     /// The brightest value of an HDR picture's frames.
     hdr_peak: Option<f32>,
     lettering: Lettering,
+    card: SettingsCard,
     /// What of the video's text cannot be drawn.
     pub warnings: Vec<String>,
 }
@@ -1300,6 +1389,9 @@ impl StepsFilm {
             None => values,
         };
         let mut image = as_bytes(&values, size);
+        if let Some((lines, alpha)) = self.timeline.settings(index) {
+            self.card.draw(&mut image, &lines, alpha);
+        }
         self.lettering
             .draw(&mut image, &self.timeline.titles(index));
         (size.0, size.1, image.into_raw())
@@ -1314,7 +1406,7 @@ impl StepsFilm {
     /// Frame `index` of an HDR picture with its highlights, for a display
     /// that shows them: red, green and blue in the working space on the
     /// picture's curve, where 1 is SDR white, with the frame's width and
-    /// height. The titles are laid at SDR white. `None` for an SDR
+    /// height. The titles and the settings are laid at SDR white. `None` for an SDR
     /// picture, which [`Self::frame`] shows in full.
     pub fn frame_display(&self, index: usize) -> Option<(usize, usize, Vec<f32>)> {
         self.hdr_peak?;
@@ -1323,6 +1415,9 @@ impl StepsFilm {
         let mut image =
             image::Rgb32FImage::from_raw(size.0 as u32, size.1 as u32, self.drawn(index))
                 .expect("as many samples as the frame has");
+        if let Some((lines, alpha)) = self.timeline.settings(index) {
+            self.card.draw_display(&mut image, &lines, alpha);
+        }
         self.lettering
             .draw_display(&mut image, &self.timeline.titles(index));
         Some((size.0, size.1, image.into_raw()))
@@ -1482,6 +1577,7 @@ pub fn write_steps_video(
         WATERMARK_OPACITY,
     )
     .map_err(|error| error.to_string())?;
+    let card = SettingsCard::new(geometry.frame)?;
     let mut written = StepsWritten {
         frames: timeline.frames,
         size: geometry.frame,
@@ -1547,9 +1643,13 @@ pub fn write_steps_video(
             drawn = Some(shot);
         }
         let titles = timeline.titles(frame);
+        let listed = timeline.settings(frame);
         match &mut sink {
             Written::Bytes(sink) => {
                 let mut image = as_bytes(&values, geometry.frame);
+                if let Some((lines, alpha)) = &listed {
+                    card.draw(&mut image, lines, *alpha);
+                }
                 lettering.draw(&mut image, &titles);
                 sink.push(&image).map_err(words)?;
             }
@@ -1557,6 +1657,9 @@ pub fn write_steps_video(
                 let mut image =
                     image::Rgb32FImage::from_raw(width as u32, height as u32, values.clone())
                         .expect("as many samples as the frame has");
+                if let Some((lines, alpha)) = &listed {
+                    card.draw_display(&mut image, lines, *alpha);
+                }
                 lettering.draw_display(&mut image, &titles);
                 sink.push(&image).map_err(words)?;
             }
@@ -1679,6 +1782,8 @@ mod tests {
             titles: true,
             watermark: None,
             detail: Default::default(),
+            settings: Default::default(),
+            each_setting: true,
         }
     }
 
@@ -1692,6 +1797,7 @@ mod tests {
                 pictures: vec![FINISHED; pictures.len()],
                 befores: vec![None; pictures.len()],
                 before_titles: none,
+                settings: vec![Vec::new(); pictures.len()],
             },
             KeyPlaces {
                 pictures: pictures.to_vec(),
@@ -1756,6 +1862,104 @@ mod tests {
         assert_eq!(gone.frames, timeline.frames);
         assert_eq!((gone.shot(30).from, gone.shot(45).to), (3, None));
         assert_eq!(gone.titles(30), [("Stretch", 1.0)]);
+    }
+
+    #[test]
+    fn a_frame_lists_its_key_frame_s_settings_and_a_change_moves_to_its_value() {
+        use crate::studio_model::{SettingState, SettingValue};
+        let step = Uuid::from_u128(7);
+        // A second at each key frame and a second between them.
+        let made = |made| StepKey {
+            settings_made: Some(made),
+            ..key(ShownUpTo::Step(step), 1.0, 1.0)
+        };
+        let video = video(vec![
+            key(ShownUpTo::Stacks, 1.0, 1.0),
+            made(0),
+            made(1),
+            key(ShownUpTo::Finished, 1.0, 1.0),
+        ]);
+        let slider = |value: f64| SettingValue::Number {
+            value,
+            min: 0.0,
+            max: 0.5,
+            decimals: 2,
+            unit: String::new(),
+            signed: false,
+            percent: false,
+        };
+        let line = |state| KeySetting {
+            label: "Sky floor".to_string(),
+            from: slider(0.0),
+            to: slider(0.06),
+            state,
+        };
+        let (mut shown, key_places) = places(&[1, 2, 3, 0], &[None; 4]);
+        shown.settings[1] = vec![line(SettingState::NotYet)];
+        shown.settings[2] = vec![line(SettingState::Changing)];
+        let timeline = Timeline::new(
+            &video,
+            &shown,
+            &key_places,
+            geometry((100, 100), (100, 100)),
+        );
+        let listed = |frame: usize| {
+            timeline
+                .settings(frame)
+                .map(|(lines, alpha)| (lines[0].value.clone(), lines[0].state, alpha))
+        };
+        // The stacks list nothing, and the list comes in on the way to
+        // the step as it was added.
+        assert_eq!(listed(5), None);
+        assert_eq!(
+            listed(15),
+            Some(("0.00".to_string(), SettingState::NotYet, 0.5))
+        );
+        assert_eq!(
+            listed(25),
+            Some(("0.00".to_string(), SettingState::NotYet, 1.0))
+        );
+        // On the way to the key frame that changes it, the list stays
+        // and the value moves.
+        assert_eq!(
+            listed(35),
+            Some(("0.03".to_string(), SettingState::Changing, 1.0))
+        );
+        let early = timeline.settings(32).unwrap().0[0].place.unwrap();
+        let late = timeline.settings(38).unwrap().0[0].place.unwrap();
+        assert!(0.0 < early && early < late && late < 0.12, "{early} {late}");
+        assert_eq!(
+            listed(45),
+            Some(("0.06".to_string(), SettingState::Changing, 1.0))
+        );
+        // The list goes on the way to the finished picture.
+        assert_eq!(
+            listed(55),
+            Some(("0.06".to_string(), SettingState::Changing, 0.5))
+        );
+        assert_eq!(listed(65), None);
+
+        // Two key frames with other settings: the one list goes before
+        // the other comes.
+        shown.settings[2] = vec![KeySetting {
+            label: "Amount".to_string(),
+            ..line(SettingState::Changed)
+        }];
+        let other = Timeline::new(
+            &video,
+            &shown,
+            &key_places,
+            geometry((100, 100), (100, 100)),
+        );
+        let label = |frame: usize| {
+            other
+                .settings(frame)
+                .map(|(lines, alpha)| (lines[0].label.clone(), alpha))
+        };
+        assert_eq!(label(32).unwrap().0, "Sky floor");
+        assert_eq!(label(35), None);
+        assert_eq!(label(38).unwrap().0, "Amount");
+        assert!(label(32).unwrap().1 < 1.0 && label(38).unwrap().1 < 1.0);
     }
 
     #[test]
@@ -2251,6 +2455,102 @@ mod tests {
         // Two wanted pictures that are one render take the larger zoom.
         assert_eq!(magnified(3, &[1, 2, 1], &[1.0, 2.5, 4.0]), [1.0, 4.0, 2.5]);
         assert_eq!(magnified(2, &[1], &[f32::NAN]), [1.0, 1.0]);
+    }
+
+    #[test]
+    fn a_key_frame_of_a_changed_setting_is_drawn_with_the_others_as_they_started() {
+        use crate::studio_model::{set_control, shown_controls, StepKind};
+        let folder = tempfile::tempdir().unwrap();
+        let (mut document, store) = picture_with_steps(folder.path());
+        // A much brighter background on one input's stretch.
+        let point = document
+            .step_points()
+            .into_iter()
+            .find(|point| point.name.starts_with("Stretch"))
+            .expect("the document stretches its inputs");
+        let id = point.last();
+        let context = document.control_context(id);
+        let StepKind::Operation {
+            operation,
+            settings,
+            ..
+        } = document.step(id).unwrap().1.kind.clone()
+        else {
+            unreachable!("a stretch is an operation");
+        };
+        let control = shown_controls(&operation, &settings, &context)
+            .into_iter()
+            .find(|control| control.label == "Background")
+            .expect("the stretch has a background");
+        let brighter =
+            set_control(&operation, &settings, &control.path, &0.45.into(), &context).unwrap();
+        assert!(document.set_step_settings(id, brighter));
+        assert_eq!(document.setting_changes(&point.steps).len(), 1);
+
+        // The planned video shows the step as it was added and then the
+        // change, as two pictures of two documents.
+        let video = StepsVideo {
+            titles: false,
+            ..document.steps_video_now()
+        };
+        let made: Vec<usize> = (0..video.keys.len())
+            .filter(|at| video.keys[*at].settings_made.is_some())
+            .collect();
+        assert_eq!(made.len(), 2);
+        let shown = video.keys_shown(&document);
+        let (as_added, changed) = (&shown.pictures[made[0]], &shown.pictures[made[1]]);
+        assert!(matches!(as_added, KeyPicture::SettingsMade { made: 0, .. }));
+        let (pictures, places) = variants(&document, &[as_added.clone(), changed.clone()]);
+        assert_ne!(places[0], places[1]);
+        assert_ne!(pictures[places[0]].document, pictures[places[1]].document);
+
+        let scene = prepare_steps(
+            &document,
+            &store,
+            &NoFiles,
+            &ResultsBeside(store.clone()),
+            &PrepareSteps {
+                side: 96,
+                render: RenderDocument::default(),
+                pictures: &shown.all_pictures(),
+                zooms: &[],
+                reuse: None,
+            },
+        )
+        .unwrap();
+        let held = |picture: &KeyPicture| {
+            let (_, at) = scene
+                .drawn
+                .iter()
+                .find(|(drawn, _)| drawn == picture)
+                .unwrap();
+            scene.pictures[*at].clone()
+        };
+        assert!(
+            mean_light(&held(as_added)) < mean_light(&held(changed)),
+            "{} is not darker than {}",
+            mean_light(&held(as_added)),
+            mean_light(&held(changed))
+        );
+
+        // The film lists the setting at those key frames, and not with
+        // the list off.
+        let film = scene.film(&video, &shown, FilmSize::Preview(480)).unwrap();
+        let unlisted = StepsVideo {
+            settings: crate::studio_model::SettingsShown::Off,
+            ..video.clone()
+        };
+        let plain = scene
+            .film(
+                &unlisted,
+                &unlisted.keys_shown(&document),
+                FilmSize::Preview(480),
+            )
+            .unwrap();
+        let at = film.frame_at(film.key_times()[made[1]].1 - 0.1);
+        assert_ne!(film.frame(at).2, plain.frame(at).2);
+        assert_eq!(film.frame(0).2, plain.frame(0).2);
+        assert!(film.warnings.is_empty(), "{:?}", film.warnings);
     }
 
     #[test]

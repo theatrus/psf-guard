@@ -14,8 +14,8 @@ use super::video::{
 };
 use super::{Drag, SliderId, Studio};
 use crate::studio_model::{
-    distance_words, KeyView, ParallaxVideo, ShownUpTo, StepChange, StepDetail, StepsVideo,
-    VideoFrame, STACKS_NAME,
+    distance_words, KeyView, ParallaxVideo, SettingsShown, ShownUpTo, StepChange, StepDetail,
+    StepsVideo, VideoFrame, STACKS_NAME,
 };
 use gpui::{
     canvas, div, img, prelude::*, px, relative, rgb, AnyElement, Context, MouseButton,
@@ -1798,6 +1798,60 @@ impl Studio {
                 .child(Self::field("View", Self::choices(1, views)))
                 .children(follows)
         });
+        // A step with changed settings can be shown with only the first
+        // of them made.
+        let changes = self.document.step_key_setting_changes(&key);
+        let made = key
+            .settings_made
+            .map_or(changes.len(), |made| (made as usize).min(changes.len()));
+        let settings = (!changes.is_empty()).then(|| {
+            let reads = match made {
+                0 => "As the step was added".to_string(),
+                made if made == changes.len() => "As they are".to_string(),
+                made => format!("Changed up to {}", changes[made - 1].label),
+            };
+            let count = changes.len() as u32;
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(Self::reading("Settings", reads))
+                .child(
+                    Self::choice_row()
+                        .child(Self::video_button(
+                            "Setting before",
+                            "video-key-settings-fewer",
+                            false,
+                            "Setting before",
+                            "Show one changed setting fewer",
+                            cx,
+                            move |this, _| {
+                                this.edit_step_key(|key| {
+                                    let made =
+                                        key.settings_made.map_or(count, |made| made.min(count));
+                                    key.settings_made = Some(made.saturating_sub(1));
+                                })
+                            },
+                        ))
+                        .child(Self::video_button(
+                            "Setting after",
+                            "video-key-settings-more",
+                            false,
+                            "Setting after",
+                            "Show one more changed setting",
+                            cx,
+                            move |this, _| {
+                                this.edit_step_key(|key| {
+                                    let made =
+                                        key.settings_made.map_or(count, |made| made.min(count));
+                                    // Every change is the key frame as it
+                                    // is without a count.
+                                    key.settings_made = Some(made + 1).filter(|made| *made < count);
+                                })
+                            },
+                        )),
+                )
+        });
         div()
             .flex()
             .flex_col()
@@ -1826,6 +1880,7 @@ impl Studio {
                     )),
             )
             .children(view)
+            .children(settings)
             .child(Self::field(
                 "Title",
                 self.video_text_field(
@@ -1902,6 +1957,16 @@ impl Studio {
                 move |this| this.edit_steps_video(|video| video.change = change),
             ));
         }
+        let mut listed = Vec::new();
+        for (index, shown) in SettingsShown::ALL.into_iter().enumerate() {
+            listed.push(Self::act(
+                shown.label(),
+                ("steps-video-settings", index),
+                video.settings == shown,
+                cx,
+                move |this| this.edit_steps_video(|video| video.settings = shown),
+            ));
+        }
         div()
             .flex()
             .flex_col()
@@ -1919,6 +1984,7 @@ impl Studio {
                     |this, on| this.edit_steps_video(|video| video.titles = on),
                 )),
             ))
+            .child(Self::field("Step settings", Self::choices(3, listed)))
             .child(Self::field(
                 "Watermark",
                 self.video_text_field(
@@ -1930,7 +1996,7 @@ impl Studio {
                 ),
             ))
             .children(Self::help(
-                "Change is how one step's picture becomes the next: Fade lets the next picture come in over the one before, and Wipe moves a line across the picture with the next picture behind it. Titles shows each key frame's title while the video is there. The watermark is a line of text in the corner of every frame.",
+                "Change is how one step's picture becomes the next: Fade lets the next picture come in over the one before, and Wipe moves a line across the picture with the next picture behind it. Titles shows each key frame's title while the video is there. Step settings lists the settings of a key frame's step above the title: Changed lists the ones that differ from a new step's, and All lists every setting. A setting a key frame changes moves from its starting value to yours as the video comes to it. The watermark is a line of text in the corner of every frame.",
             ))
     }
 
@@ -1954,7 +2020,10 @@ impl Studio {
                             "Plan the key frames again",
                             cx,
                             |this, _| {
-                                let count = this.plan_steps_video(this.video.steps_plan_detail);
+                                let count = this.plan_steps_video(
+                                    this.video.steps_plan_detail,
+                                    this.video.steps_plan_each_setting,
+                                );
                                 this.video.line = format!(
                                     "Planned {}.",
                                     super::panes::counted(count, "key frame")
@@ -1971,27 +2040,31 @@ impl Studio {
                             |this, _| {
                                 this.video.steps_plan_asked = false;
                                 this.video.steps_plan_detail = None;
+                                this.video.steps_plan_each_setting = None;
                             },
                         )),
                 );
         }
-        // Plans with the steps grouped as `detail` says, or as they are
-        // grouped now. Key frames that are as planned hold no work.
-        fn plan(this: &mut Studio, detail: Option<StepDetail>) {
+        // Plans with the steps grouped as `detail` says and a key frame
+        // for each changed setting as `each_setting` says, or as the
+        // video has them now. Key frames that are as planned hold no work.
+        fn plan(this: &mut Studio, detail: Option<StepDetail>, each_setting: Option<bool>) {
             this.pause_video();
             let now = this.steps_video_now();
-            let same_grouping = detail.is_none_or(|detail| detail == now.detail);
-            let planned = this.planned_step_keys(detail);
-            if now.keys == planned && same_grouping {
+            let same_plan = detail.is_none_or(|detail| detail == now.detail)
+                && each_setting.is_none_or(|each| each == now.each_setting);
+            let planned = this.planned_step_keys(detail, each_setting);
+            if now.keys == planned && same_plan {
                 this.video.line = "The key frames are already as planned.".to_string();
             } else if this.document.steps_video.is_none()
-                || now.keys == this.planned_step_keys(None)
+                || now.keys == this.planned_step_keys(None, None)
             {
-                let count = this.plan_steps_video(detail);
+                let count = this.plan_steps_video(detail, each_setting);
                 this.video.line = format!("Planned {}.", super::panes::counted(count, "key frame"));
             } else {
                 this.video.steps_plan_asked = true;
                 this.video.steps_plan_detail = detail;
+                this.video.steps_plan_each_setting = each_setting;
             }
         }
         let mut groupings = Vec::new();
@@ -2001,11 +2074,20 @@ impl Studio {
                 ("steps-video-detail", index),
                 video.detail == detail,
                 cx,
-                move |this| plan(this, Some(detail)),
+                move |this| plan(this, Some(detail), None),
             ));
         }
         block
             .child(Self::field("Key frames", Self::choices(1, groupings)))
+            .child(Self::field(
+                "Each changed setting",
+                div().flex().child(Self::on_off(
+                    "steps-video-each-setting",
+                    video.each_setting,
+                    cx,
+                    |this, on| plan(this, None, Some(on)),
+                )),
+            ))
             .child(Self::actions().child(Self::video_button(
                 "Plan from the steps",
                 "steps-video-plan",
@@ -2013,10 +2095,10 @@ impl Studio {
                 "Plan from the steps",
                 "Plan the key frames again",
                 cx,
-                |this, _| plan(this, None),
+                |this, _| plan(this, None, None),
             )))
             .children(Self::help(
-                "Key frames chooses what each key frame shows. Each step gives every step that is on a key frame. Edits gives one to an input's steps before its stretch, one to its stretch and one to its steps after it, one to each layer's edits, and one to the steps on the whole picture that run together. Inputs and layers gives each input and each layer one key frame. A picture with many steps starts with Edits, so the video is short enough to watch. A choice plans the key frames again. Plan from the steps does the same with the choice as it is: use it after you add or remove steps. The video's other settings stay.",
+                "Key frames chooses what each key frame shows. Each step gives every step that is on a key frame. Edits gives one to an input's steps before its stretch, one to its stretch and one to its steps after it, one to each layer's edits, and one to the steps on the whole picture that run together. Inputs and layers gives each input and each layer one key frame. A picture with many steps starts with Edits, so the video is short enough to watch. Each changed setting gives a step one key frame as the step was added, and one more for each setting you changed, so the video shows what each change does. It applies to steps Studio can redraw at once: stretches, curves and the steps of layers. A choice plans the key frames again. Plan from the steps does the same with the choices as they are: use it after you add or remove steps or change their settings. The video's other settings stay.",
             ))
     }
 

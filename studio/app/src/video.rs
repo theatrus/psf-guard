@@ -30,8 +30,8 @@
 use super::tools::PictureId;
 use super::{CanvasHandle, Studio, TickWake};
 use crate::studio_model::{
-    KeyPicture, KeyView, KeysShown, ParallaxVideo, ShownUpTo, StepChange, StepDetail, StepKey,
-    StepsVideo, VideoFrame, VideoStop,
+    KeyPicture, KeyView, KeysShown, ParallaxVideo, SettingState, SettingsShown, ShownUpTo,
+    StepChange, StepDetail, StepKey, StepsVideo, VideoFrame, VideoStop,
 };
 use gpui::{Bounds, FocusHandle, Pixels, RenderImage};
 use psf_studio_core::calibration::GaiaSource;
@@ -1135,6 +1135,9 @@ pub(super) struct VideoMode {
     /// How the plan that is asked about groups the steps. `None` groups
     /// them as the video does now.
     pub(super) steps_plan_detail: Option<StepDetail>,
+    /// Whether the plan a person is asked about has a key frame for each
+    /// changed setting, when that is what they changed.
+    pub(super) steps_plan_each_setting: Option<bool>,
     writing: Option<Arc<Writing>>,
     /// How the last export ended.
     pub(super) line: String,
@@ -1272,6 +1275,7 @@ impl VideoMode {
             tour_asked: false,
             steps_plan_asked: false,
             steps_plan_detail: None,
+            steps_plan_each_setting: None,
             writing: None,
             line: String::new(),
             format: VideoFormat::H264,
@@ -1633,24 +1637,37 @@ impl Studio {
     /// The key frames planned from the picture's steps as they are now,
     /// with the steps grouped as `detail` says, or as the video groups
     /// them now.
-    pub(super) fn planned_step_keys(&self, detail: Option<StepDetail>) -> Vec<StepKey> {
+    pub(super) fn planned_step_keys(
+        &self,
+        detail: Option<StepDetail>,
+        each_setting: Option<bool>,
+    ) -> Vec<StepKey> {
         let detail = detail.unwrap_or_else(|| self.document.steps_detail());
-        StepsVideo::planned_with(&self.document, detail).keys
+        let each_setting = each_setting.unwrap_or_else(|| self.steps_video_now().each_setting);
+        StepsVideo::planned_as(&self.document, detail, each_setting).keys
     }
 
     /// Replaces the steps video's key frames with the ones planned from
     /// the picture's steps as they are now, grouped as `detail` says, or
-    /// as the video groups them now. The video's other settings stay.
-    /// Returns how many key frames it then has.
-    pub(super) fn plan_steps_video(&mut self, detail: Option<StepDetail>) -> usize {
+    /// as the video groups them now, and with a key frame for each changed
+    /// setting as `each_setting` says, or as the video has it now. The
+    /// video's other settings stay. Returns how many key frames it then
+    /// has.
+    pub(super) fn plan_steps_video(
+        &mut self,
+        detail: Option<StepDetail>,
+        each_setting: Option<bool>,
+    ) -> usize {
         let detail = detail.unwrap_or_else(|| self.document.steps_detail());
+        let each_setting = each_setting.unwrap_or_else(|| self.steps_video_now().each_setting);
         self.pause_video();
-        self.document.plan_steps_video(detail);
+        self.document.plan_steps_video(detail, each_setting);
         let keys = self.steps_video_now().keys;
         self.video.selected_key = keys.first().map(|key| key.id);
         self.video.head = Head::Seconds(0.0);
         self.video.steps_plan_asked = false;
         self.video.steps_plan_detail = None;
+        self.video.steps_plan_each_setting = None;
         keys.len()
     }
 
@@ -2701,6 +2718,39 @@ impl Studio {
                         .step_key_place(key)
                         .map(|place| place.name(&self.document)),
                     "title": key.title,
+                    // How many of the changes to its steps' settings the
+                    // key frame's picture has. Null is all of them.
+                    "settings_made": key.settings_made,
+                    // The changes a key frame of these steps can make, in
+                    // order: `settings_made` counts into this list.
+                    "setting_changes": self
+                        .document
+                        .step_key_setting_changes(key)
+                        .iter()
+                        .map(|change| json!({
+                            "label": change.label,
+                            "from": change.from.text(),
+                            "to": change.to.text(),
+                        }))
+                        .collect::<Vec<_>>(),
+                    // The settings the video lists here.
+                    "settings": shown
+                        .settings
+                        .get(at)
+                        .into_iter()
+                        .flatten()
+                        .map(|line| json!({
+                            "label": line.label,
+                            "value": line.value_at(1.0).text(),
+                            "started": line.from.text(),
+                            "state": match line.state {
+                                SettingState::AsStarted => "as_started",
+                                SettingState::Changed => "changed",
+                                SettingState::Changing => "changing",
+                                SettingState::NotYet => "not_yet",
+                            },
+                        }))
+                        .collect::<Vec<_>>(),
                     "aim": key.aim,
                     "zoom": key.zoom,
                     "travel": key.travel,
@@ -2713,6 +2763,11 @@ impl Studio {
                             KeyPicture::Unstretched(picture) => (*picture, true),
                             picture => (picture, false),
                         };
+                        // The same view with a setting as it started.
+                        let (picture, earlier_setting) = match picture {
+                            KeyPicture::SettingsMade { picture, .. } => (*picture, true),
+                            picture => (picture, false),
+                        };
                         let name = match picture {
                             KeyPicture::Place(place) => place.name(&self.document),
                             KeyPicture::Whole(ShownUpTo::Step(step)) => self
@@ -2723,13 +2778,16 @@ impl Studio {
                                 .map_or_else(String::new, |point| {
                                     format!("The picture up to {}", point.name)
                                 }),
-                            KeyPicture::Whole(_) | KeyPicture::Unstretched(_) => {
+                            KeyPicture::Whole(_)
+                            | KeyPicture::Unstretched(_)
+                            | KeyPicture::SettingsMade { .. } => {
                                 crate::studio_model::STACKS_NAME.to_string()
                             }
                         };
-                        match unstretched {
-                            true => format!("{name}, without the automatic stretch"),
-                            false => name,
+                        match (unstretched, earlier_setting) {
+                            (true, _) => format!("{name}, without the automatic stretch"),
+                            (false, true) => format!("{name}, before this setting changed"),
+                            (false, false) => name,
                         }
                     }),
                     "arrives": arrives,
@@ -2782,6 +2840,11 @@ impl Studio {
                 // How the steps are grouped into `points`.
                 "detail": steps.detail.key(),
                 "titles": steps.titles,
+                // Which settings of a key frame's steps the video lists,
+                // and whether planning gives each changed setting a key
+                // frame.
+                "settings": steps.settings.key(),
+                "each_setting": steps.each_setting,
                 "watermark": steps.watermark,
                 "seconds": steps.seconds(),
                 "keys": keys,
@@ -3005,9 +3068,18 @@ impl Studio {
             })?),
             None => None,
         };
-        // A new grouping plans the key frames again, as `plan` does.
-        let planned = (params["plan"].as_bool() == Some(true) || detail.is_some())
-            .then(|| self.planned_step_keys(detail));
+        let settings = match params["settings"].as_str() {
+            Some(key) => Some(SettingsShown::from_key(key).ok_or_else(|| {
+                format!("`{key}` is no choice of the settings to list: give off, changed or all")
+            })?),
+            None => None,
+        };
+        let each_setting = params["each_setting"].as_bool();
+        // A new grouping plans the key frames again, as `plan` does, and
+        // so does a change to whether each changed setting has one.
+        let planned =
+            (params["plan"].as_bool() == Some(true) || detail.is_some() || each_setting.is_some())
+                .then(|| self.planned_step_keys(detail, each_setting));
         let mut before = self.steps_video_now();
         if let Some(planned) = &planned {
             before.keys = planned.clone();
@@ -3072,6 +3144,16 @@ impl Studio {
                     key.travel = number("travel").unwrap_or(key.travel);
                     key.hold = number("hold").unwrap_or(key.hold);
                     key.before = number("before").unwrap_or(key.before);
+                    if let Some(made) = given.get("settings_made") {
+                        key.settings_made = match made.as_u64() {
+                            Some(made) => Some(made.min(u64::from(u32::MAX)) as u32),
+                            None if made.is_null() => None,
+                            None => return Err(
+                                "settings_made is a whole number from 0, or null for every change"
+                                    .to_string(),
+                            ),
+                        };
+                    }
                     keys.push(key);
                 }
                 if keys.is_empty() {
@@ -3100,6 +3182,12 @@ impl Studio {
             }
             if let Some(on) = params["titles"].as_bool() {
                 video.titles = on;
+            }
+            if let Some(settings) = settings {
+                video.settings = settings;
+            }
+            if let Some(each_setting) = each_setting {
+                video.each_setting = each_setting;
             }
             if let Some(words) = params.get("watermark") {
                 video.watermark = words.as_str().map(str::to_string);

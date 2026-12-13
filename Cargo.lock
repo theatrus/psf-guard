@@ -4904,6 +4904,7 @@ dependencies = [
  "psf-video-encoder",
  "rayon",
  "seiza-compose",
+ "seiza-draw",
  "seiza-fits",
  "seiza-image-io",
  "seiza-imgproc",

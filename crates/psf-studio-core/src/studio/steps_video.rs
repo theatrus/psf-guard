@@ -17,6 +17,7 @@
 
 use super::flow::flow_operations as op;
 use super::place::{input_steps, Place};
+use super::step_settings::{SettingChange, SettingValue};
 use super::video::VideoFrame;
 use super::view::{plan, PlannedStretch, ViewPlan};
 use super::{is_input_group, Document, StageKind, StepRecord};
@@ -91,11 +92,97 @@ pub enum KeyPicture {
     /// automatic stretch the input would often look brighter before its
     /// stretch than after it.
     Unstretched(Box<KeyPicture>),
+    /// One of the first two, of the document with only the first `made`
+    /// changes to the settings of `steps` made
+    /// ([`Document::with_setting_changes`]): the picture a key frame of
+    /// one changed setting shows.
+    SettingsMade {
+        picture: Box<KeyPicture>,
+        steps: Vec<Uuid>,
+        made: u32,
+    },
+}
+
+/// Whether a line of a key frame's settings has its starting value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettingState {
+    /// The setting has the value a new step starts with.
+    AsStarted,
+    /// The setting was changed, in the key frame's picture too.
+    Changed,
+    /// The key frame makes the change: the value moves from its start to
+    /// its end as the video comes to the key frame.
+    Changing,
+    /// The setting is changed in the document, and a later key frame
+    /// makes the change. Here it has its starting value.
+    NotYet,
+}
+
+/// One line of the settings a video lists at a key frame.
+#[derive(Clone, Debug, PartialEq)]
+pub struct KeySetting {
+    pub label: String,
+    /// The value a new step starts with. The same as `to` for a setting
+    /// that was not changed.
+    pub from: SettingValue,
+    /// The value the step has.
+    pub to: SettingValue,
+    pub state: SettingState,
+}
+
+impl KeySetting {
+    /// The value the line shows when the video is a `share` of the way to
+    /// the key frame, from 0 to 1.
+    pub fn value_at(&self, share: f32) -> SettingValue {
+        match self.state {
+            SettingState::AsStarted | SettingState::Changed => self.to.clone(),
+            SettingState::Changing => self.from.toward(&self.to, share),
+            SettingState::NotYet => self.from.clone(),
+        }
+    }
+}
+
+/// Which settings of a key frame's steps a video lists.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SettingsShown {
+    /// None.
+    Off,
+    /// The settings that differ from a new step's.
+    #[default]
+    Changed,
+    /// Every setting the inspector lists, the changed ones first when
+    /// there are more than fit.
+    All,
+}
+
+impl SettingsShown {
+    pub const ALL: [Self; 3] = [Self::Off, Self::Changed, Self::All];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Changed => "Changed",
+            Self::All => "All",
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Changed => "changed",
+            Self::All => "all",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|shown| shown.key() == key)
+    }
 }
 
 /// What a document gives each key frame of its steps video, in the key
 /// frames' order: a render needs these and no more of the document.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct KeysShown {
     /// The title the video shows at each key frame: none while titles
     /// are off.
@@ -113,6 +200,10 @@ pub struct KeysShown {
     pub befores: Vec<Option<KeyPicture>>,
     /// The title the video shows over each key frame's before picture.
     pub before_titles: Vec<Option<String>>,
+    /// The settings the video lists at each key frame: those of the key
+    /// frame's steps that [`StepsVideo::settings`] asks for, and at most
+    /// [`StepsVideo::MOST_SETTINGS`]. None over a before picture.
+    pub settings: Vec<Vec<KeySetting>>,
 }
 
 impl KeysShown {
@@ -274,6 +365,14 @@ pub struct StepKey {
     /// of what the key frame shows ([`StepsVideo::title`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// How many of the changes to the settings of the key frame's steps
+    /// its picture has ([`Document::setting_changes`]): the others have
+    /// the value a new step starts with. The key frame with 0 shows the
+    /// steps as they were added, and the one with 2 makes the second
+    /// change as the video comes to it. `None` is every change, as is a
+    /// number at their count or above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings_made: Option<u32>,
 }
 
 impl StepKey {
@@ -296,6 +395,9 @@ impl StepKey {
     /// what its steps change ([`HIDDEN_BY_THE_AUTOMATIC_STRETCH`]): long
     /// enough to read its title.
     pub const PLANNED_SHORT_HOLD: f32 = 0.8;
+    /// Seconds a planned key frame of one changed setting stays, when
+    /// another change follows it.
+    pub const PLANNED_SETTING_HOLD: f32 = 1.0;
 
     /// A key frame of the whole picture.
     pub fn of(shows: ShownUpTo) -> Self {
@@ -309,6 +411,7 @@ impl StepKey {
             hold: 1.5,
             before: 0.0,
             title: None,
+            settings_made: None,
         }
     }
 
@@ -371,6 +474,14 @@ pub struct StepsVideo {
     /// frames show.
     #[serde(default)]
     pub detail: StepDetail,
+    /// Which settings of a key frame's steps the video lists beside the
+    /// title.
+    #[serde(default)]
+    pub settings: SettingsShown,
+    /// Whether planning gives each changed setting a key frame of its
+    /// own, after one of the step as it was added.
+    #[serde(default = "yes")]
+    pub each_setting: bool,
 }
 
 fn yes() -> bool {
@@ -477,6 +588,8 @@ impl StepsVideo {
     /// The most points a planned video shows one step at a time. A
     /// picture with more is planned with its steps grouped.
     pub const PLANNED_POINTS: usize = 14;
+    /// The most settings a video lists at one key frame.
+    pub const MOST_SETTINGS: usize = 6;
 
     /// The video a picture starts with: the stacks, then each point of
     /// `document`'s processing with its name as its title, then the
@@ -489,7 +602,17 @@ impl StepsVideo {
         Self::planned_with(document, StepDetail::fitting(document))
     }
 
+    /// [`Self::planned_as`] with a key frame for each changed setting.
+    pub fn planned_with(document: &Document, detail: StepDetail) -> Self {
+        Self::planned_as(document, detail, true)
+    }
+
     /// [`Self::planned`] with the steps grouped as `detail` says.
+    ///
+    /// With `each_setting`, a point whose steps have changed settings the
+    /// picture can be drawn without ([`Document::setting_changes`]) gets
+    /// one key frame of its steps as they were added, and one more for
+    /// each change, in the inspector's order.
     ///
     /// A key frame shows the picture before its steps first, unless the
     /// key frame before it already shows that picture at the same zoom:
@@ -503,7 +626,7 @@ impl StepsVideo {
     /// - Steps the picture does not show yet
     ///   ([`HIDDEN_BY_THE_AUTOMATIC_STRETCH`], before the inputs are
     ///   stretched) get no before and a short stay.
-    pub fn planned_with(document: &Document, detail: StepDetail) -> Self {
+    pub fn planned_as(document: &Document, detail: StepDetail, each_setting: bool) -> Self {
         let mut keys = vec![StepKey {
             id: Uuid::from_u128(1),
             hold: 2.0,
@@ -523,7 +646,7 @@ impl StepsVideo {
             step.phase == Phase::Linear
                 && HIDDEN_BY_THE_AUTOMATIC_STRETCH.contains(&step.name.as_str())
         };
-        for point in &points {
+        for (at, point) in points.iter().enumerate() {
             let mut key = StepKey {
                 // The same id each time, from the step's.
                 id: Uuid::from_u128(point.last().as_u128() ^ 0x5eed),
@@ -536,7 +659,41 @@ impl StepsVideo {
                 key.before = 0.0;
                 key.hold = StepKey::PLANNED_SHORT_HOLD;
             }
-            keys.push(key);
+            let changes = match each_setting {
+                true => document.setting_changes(&point.steps).len(),
+                false => 0,
+            };
+            // Each later point and the finished picture keep a key frame:
+            // a point whose changes do not fit beside them has one.
+            let after = points.len() - at;
+            let changes = match keys.len() + 1 + changes + after <= Self::MOST_KEYS {
+                true => changes,
+                false => 0,
+            };
+            if changes == 0 {
+                keys.push(key);
+                continue;
+            }
+            // The steps as they were added, then each change.
+            keys.push(StepKey {
+                settings_made: Some(0),
+                ..key.clone()
+            });
+            for made in 1..=changes {
+                keys.push(StepKey {
+                    // The same id each time, from the step's and the
+                    // change's place.
+                    id: Uuid::from_u128(key.id.as_u128() ^ ((made as u128) << 96)),
+                    settings_made: Some(made as u32),
+                    before: 0.0,
+                    travel: 1.0,
+                    hold: match made == changes {
+                        true => key.hold,
+                        false => StepKey::PLANNED_SETTING_HOLD,
+                    },
+                    ..key.clone()
+                });
+            }
         }
         keys.push(StepKey {
             id: Uuid::from_u128(2),
@@ -557,7 +714,7 @@ impl StepsVideo {
             } else if before.as_ref() == Some(picture) {
                 key.before = 0.0;
             }
-            shown = (key_picture(&points, key), key.zoom);
+            shown = (key_picture(document, &points, key), key.zoom);
         }
         Self {
             keys,
@@ -567,6 +724,8 @@ impl StepsVideo {
             titles: true,
             watermark: None,
             detail,
+            settings: SettingsShown::default(),
+            each_setting,
         }
     }
 
@@ -631,7 +790,17 @@ impl StepsVideo {
                 .step_edits(self.detail)
                 .into_iter()
                 .find(|point| point.steps.contains(&step))
-                .map_or_else(String::new, |point| point.name),
+                .map_or_else(String::new, |point| {
+                    // A key frame of one changed setting is named for it.
+                    let made = self.keys[at].settings_made.unwrap_or(0) as usize;
+                    let change = made
+                        .checked_sub(1)
+                        .and_then(|at| document.setting_changes(&point.steps).into_iter().nth(at));
+                    match change {
+                        Some(change) => format!("{} · {}", point.name, change.label),
+                        None => point.name,
+                    }
+                }),
             Some(ShownUpTo::Finished) | None => String::new(),
         }
     }
@@ -653,9 +822,14 @@ impl StepsVideo {
             pictures: self
                 .keys
                 .iter()
-                .map(|key| key_picture(&points, key))
+                .map(|key| key_picture(document, &points, key))
                 .collect(),
             befores: keys_befores(document, &points, &self.keys),
+            settings: self
+                .keys
+                .iter()
+                .map(|key| key_settings(document, &points, key, self.settings))
+                .collect(),
             before_titles: titles
                 .iter()
                 .map(|title| {
@@ -687,9 +861,147 @@ impl StepsVideo {
     }
 }
 
-/// The picture `key` is drawn from, in a document whose points are
+/// The point of `points` the key frame shows, when it shows a step the
+/// document has.
+fn key_point<'a>(points: &'a [StepPoint], key: &StepKey) -> Option<&'a StepPoint> {
+    let ShownUpTo::Step(step) = key.shows else {
+        return None;
+    };
+    points.iter().find(|point| point.steps.contains(&step))
+}
+
+/// `picture` of `document` with only the first `made` changes to the
+/// settings of `point`'s steps made. `picture` itself when that is every
+/// change.
+fn with_settings_made(
+    document: &Document,
+    point: &StepPoint,
+    picture: KeyPicture,
+    made: u32,
+) -> KeyPicture {
+    match (made as usize) < document.setting_changes(&point.steps).len() {
+        true => KeyPicture::SettingsMade {
+            picture: Box::new(picture),
+            steps: point.steps.clone(),
+            made,
+        },
+        false => picture,
+    }
+}
+
+/// The picture `key` is drawn from, in `document`, whose points are
 /// `points`.
-fn key_picture(points: &[StepPoint], key: &StepKey) -> KeyPicture {
+fn key_picture(document: &Document, points: &[StepPoint], key: &StepKey) -> KeyPicture {
+    let picture = key_view(points, key);
+    match (key.settings_made, key_point(points, key)) {
+        (Some(made), Some(point)) => with_settings_made(document, point, picture, made),
+        _ => picture,
+    }
+}
+
+/// The settings a video lists at `key`: those of the key frame's steps
+/// that `shown` asks for, each with whether the key frame's picture has
+/// its change.
+///
+/// Steps of one operation are listed once, as one step's settings: for
+/// each setting, a step that has it changed when there is one. Steps of
+/// several operations list their changed settings only, each named after
+/// its step.
+fn key_settings(
+    document: &Document,
+    points: &[StepPoint],
+    key: &StepKey,
+    shown: SettingsShown,
+) -> Vec<KeySetting> {
+    let Some(point) = key_point(points, key).filter(|_| shown != SettingsShown::Off) else {
+        return Vec::new();
+    };
+    let of_steps: Vec<_> = point
+        .steps
+        .iter()
+        .map(|id| document.step_settings(*id))
+        .collect();
+    let first = of_steps.iter().flatten().next();
+    let one_operation = of_steps
+        .iter()
+        .flatten()
+        .all(|setting| Some(&setting.operation) == first.map(|first| &first.operation));
+    let listed: Vec<_> = match one_operation {
+        true => of_steps
+            .first()
+            .into_iter()
+            .flatten()
+            .map(|setting| {
+                of_steps
+                    .iter()
+                    .flatten()
+                    .find(|other| other.path == setting.path && other.changed)
+                    .unwrap_or(setting)
+                    .clone()
+            })
+            .collect(),
+        false => of_steps
+            .iter()
+            .flatten()
+            .filter(|setting| setting.changed)
+            .map(|setting| {
+                let mut named = setting.clone();
+                named.label = format!("{} · {}", setting.operation, setting.label);
+                named
+            })
+            .collect(),
+    };
+    let changes: Vec<SettingChange> = document.setting_changes(&point.steps);
+    let made = key
+        .settings_made
+        .map(|made| (made as usize).min(changes.len()));
+    let mut lines: Vec<KeySetting> = listed
+        .into_iter()
+        .map(|setting| {
+            let change = changes.iter().position(|change| {
+                change.operation == setting.operation
+                    && change.path == setting.path
+                    && change.steps.contains(&setting.step)
+            });
+            let state = match (change, made) {
+                (Some(at), Some(made)) if at + 1 == made => SettingState::Changing,
+                (Some(at), Some(made)) if at >= made => SettingState::NotYet,
+                (Some(_), _) => SettingState::Changed,
+                (None, _) if setting.changed => SettingState::Changed,
+                (None, _) => SettingState::AsStarted,
+            };
+            KeySetting {
+                label: setting.label,
+                from: setting.started.unwrap_or_else(|| setting.value.clone()),
+                to: setting.value,
+                state,
+            }
+        })
+        .filter(|line| shown == SettingsShown::All || line.state != SettingState::AsStarted)
+        .collect();
+    // More than fit: the settings that have their starting value go
+    // first, from the last, and then the changed ones the key frame does
+    // not change.
+    for leaves in [
+        SettingState::AsStarted,
+        SettingState::NotYet,
+        SettingState::Changed,
+    ] {
+        while lines.len() > StepsVideo::MOST_SETTINGS {
+            let Some(at) = lines.iter().rposition(|line| line.state == leaves) else {
+                break;
+            };
+            lines.remove(at);
+        }
+    }
+    lines.truncate(StepsVideo::MOST_SETTINGS);
+    lines
+}
+
+/// The view `key` shows of a document whose points are `points`: the
+/// picture it is drawn from when every change to its steps' settings is
+/// made.
+fn key_view(points: &[StepPoint], key: &StepKey) -> KeyPicture {
     let ShownUpTo::Step(step) = key.shows else {
         return KeyPicture::Whole(key.shows);
     };
@@ -723,6 +1035,20 @@ fn key_before(document: &Document, points: &[StepPoint], key: &StepKey) -> Optio
         return None;
     }
     let point = points.iter().find(|point| point.steps.contains(&step))?;
+    // A key frame of one changed setting shows its steps without that
+    // change first.
+    if let Some(made) = key.settings_made.filter(|made| *made > 0) {
+        let changes = document.setting_changes(&point.steps).len() as u32;
+        if changes > 0 {
+            let earlier = made.min(changes) - 1;
+            return Some(with_settings_made(
+                document,
+                point,
+                key_view(points, key),
+                earlier,
+            ));
+        }
+    }
     let first = point.first();
     let on = |id: &Uuid| document.step(*id).is_some_and(|(_, step)| step.enabled);
     Some(match (&point.place, key.view) {
@@ -815,7 +1141,7 @@ fn keys_befores(
         .zip(&befores)
         .enumerate()
         .filter(|(_, (key, _))| stretches(key))
-        .filter_map(|(at, (key, before))| Some((at, before.as_ref()?, key_picture(points, key))))
+        .filter_map(|(at, (key, before))| Some((at, before.as_ref()?, key_view(points, key))))
         .collect();
     if pairs.is_empty() {
         return befores;
@@ -823,9 +1149,17 @@ fn keys_befores(
     // The whole pictures among them are looked at in one pass over the
     // document's steps.
     let mut wholes: Vec<ShownUpTo> = Vec::new();
+    // A picture with some settings as they started draws the same inputs
+    // stretched as the picture with every change.
+    let of_every_change = |picture: &KeyPicture| -> KeyPicture {
+        match picture {
+            KeyPicture::SettingsMade { picture, .. } => picture.as_ref().clone(),
+            picture => picture.clone(),
+        }
+    };
     for (_, before, picture) in &pairs {
-        for picture in [*before, picture] {
-            if let KeyPicture::Whole(shows) = picture
+        for picture in [of_every_change(before), of_every_change(picture)] {
+            if let KeyPicture::Whole(shows) = &picture
                 && !wholes.contains(shows)
             {
                 wholes.push(*shows);
@@ -837,14 +1171,14 @@ fn keys_befores(
         false => document.drawn_with_the_view_stretch_up_to(&wholes),
     };
     let inputs = |picture: &KeyPicture| -> Vec<String> {
-        match picture {
+        match &of_every_change(picture) {
             KeyPicture::Whole(shows) => wholes
                 .iter()
                 .position(|other| other == shows)
                 .and_then(|at| of_wholes.get(at).cloned())
                 .unwrap_or_default(),
             KeyPicture::Place(place) => drawn_with_the_view_stretch(&plan(document, &place.view())),
-            KeyPicture::Unstretched(_) => Vec::new(),
+            KeyPicture::Unstretched(_) | KeyPicture::SettingsMade { .. } => Vec::new(),
         }
     };
     let unstretched: Vec<usize> = pairs
@@ -1112,10 +1446,9 @@ impl Document {
     /// input's or one layer's. `None` is the whole picture, up to what
     /// the key frame shows.
     pub fn step_key_place(&self, key: &StepKey) -> Option<Place> {
-        match key_picture(&self.video_points(), key) {
+        match key_view(&self.video_points(), key) {
             KeyPicture::Place(place) => Some(place),
-            // A key frame's own picture is never the unstretched one.
-            KeyPicture::Whole(_) | KeyPicture::Unstretched(_) => None,
+            _ => None,
         }
     }
 
@@ -1210,10 +1543,12 @@ impl Document {
     }
 
     /// Plans the steps video's key frames again with the steps grouped as
-    /// `detail` says. The frame, the pace, how the picture changes, the
-    /// titles' setting and the watermark stay; each key frame's own
-    /// place, times and title go, since the key frames are other ones.
-    pub fn plan_steps_video(&mut self, detail: StepDetail) {
+    /// `detail` says, and with or without a key frame for each changed
+    /// setting. The frame, the pace, how the picture changes, the titles'
+    /// setting, which settings are listed and the watermark stay; each
+    /// key frame's own place, times and title go, since the key frames
+    /// are other ones.
+    pub fn plan_steps_video(&mut self, detail: StepDetail, each_setting: bool) {
         let kept = self.steps_video_now();
         self.steps_video = Some(StepsVideo {
             frame: kept.frame,
@@ -1221,8 +1556,18 @@ impl Document {
             change: kept.change,
             titles: kept.titles,
             watermark: kept.watermark,
-            ..StepsVideo::planned_with(self, detail)
+            settings: kept.settings,
+            ..StepsVideo::planned_as(self, detail, each_setting)
         });
+    }
+
+    /// The changes to the settings of the steps the key frame `key`
+    /// shows, in the order key frames make them. None for a key frame of
+    /// the stacks or the finished picture.
+    pub fn step_key_setting_changes(&self, key: &StepKey) -> Vec<SettingChange> {
+        key_point(&self.video_points(), key)
+            .map(|point| self.setting_changes(&point.steps))
+            .unwrap_or_default()
     }
 
     /// Adds a key frame after `after`, or at the end: a copy of the one
@@ -1286,6 +1631,10 @@ impl Document {
         let mut changed = key.clone();
         change(&mut changed);
         changed.id = id;
+        // The changes made are those of the steps the key frame showed.
+        if changed.shows != key.shows && changed.settings_made == key.settings_made {
+            changed.settings_made = None;
+        }
         *key = changed.within_limits();
         true
     }
@@ -1759,7 +2108,7 @@ mod tests {
         // A person's choice replaces the key frames and keeps the rest.
         document.steps_video_or_start().fps = 60;
         document.steps_video_or_start().watermark = Some("Mine".to_string());
-        document.plan_steps_video(StepDetail::Parts);
+        document.plan_steps_video(StepDetail::Parts, true);
         let video = document.steps_video_now();
         assert_eq!(video.detail, StepDetail::Parts);
         assert_eq!(video.keys.len(), 4 + 2);
@@ -2095,5 +2444,272 @@ mod tests {
         assert_eq!(read.steps_video, document.steps_video);
         assert_eq!(StepChange::from_key("wipe"), Some(StepChange::Wipe));
         assert_eq!(StepChange::from_key("spin"), None);
+    }
+
+    /// A picture of one stretch with two of its settings changed, and the
+    /// stretch's id.
+    fn picture_of_a_changed_stretch() -> (Document, Uuid) {
+        use crate::studio::controls::{set_control, shown_controls};
+        let mut document = Document::new("Stretched");
+        let mut settings =
+            serde_json::json!({ "model": crate::studio::new_stretch("layered-hdr") });
+        let stretch = StepRecord::new(StepKind::Operation {
+            operation: op::STRETCH.to_string(),
+            accepts: Accepts::Either,
+            settings: settings.clone(),
+        });
+        let id = stretch.id;
+        document
+            .insert_step(StageKind::Stretch, 0, stretch)
+            .unwrap();
+        let context = document.control_context(id);
+        for (label, value) in [("Sky floor", 0.06), ("Black point", 0.8)] {
+            let control = shown_controls(op::STRETCH, &settings, &context)
+                .into_iter()
+                .find(|control| control.label == label)
+                .unwrap();
+            settings = set_control(
+                op::STRETCH,
+                &settings,
+                &control.path,
+                &value.into(),
+                &context,
+            )
+            .unwrap();
+        }
+        assert!(document.set_step_settings(id, settings));
+        (document, id)
+    }
+
+    #[test]
+    fn each_changed_setting_is_planned_a_key_frame() {
+        let (document, id) = picture_of_a_changed_stretch();
+        let video = StepsVideo::planned(&document);
+        assert!(video.each_setting);
+        // The stacks, the stretch as it was added, each change, and the
+        // finished picture.
+        let made: Vec<_> = video.keys.iter().map(|key| key.settings_made).collect();
+        assert_eq!(made, [None, Some(0), Some(1), Some(2), None]);
+        assert!(video.keys[1..4]
+            .iter()
+            .all(|key| key.shows == ShownUpTo::Step(id)));
+        let ids: Vec<Uuid> = video.keys.iter().map(|key| key.id).collect();
+        assert!(ids
+            .iter()
+            .all(|id| ids.iter().filter(|other| *other == id).count() == 1));
+        // Planned again, the key frames are the same ones.
+        assert_eq!(StepsVideo::planned(&document).keys, video.keys);
+        // Each change comes from the key frame before it, which shows
+        // the picture without the change.
+        assert_eq!(video.keys[2].before, 0.0);
+        assert_eq!(video.keys[3].before, 0.0);
+        assert_eq!(video.keys[2].hold, StepKey::PLANNED_SETTING_HOLD);
+        assert_eq!(video.keys[3].hold, video.keys[1].hold);
+
+        let names: Vec<String> = (0..video.keys.len())
+            .map(|at| video.key_name(&document, at))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                STACKS_NAME,
+                "Stretch",
+                "Stretch · Black point",
+                "Stretch · Sky floor",
+                "Finished picture"
+            ]
+        );
+
+        let shown = video.keys_shown(&document);
+        let whole = KeyPicture::Whole(ShownUpTo::Step(id));
+        let with = |made| KeyPicture::SettingsMade {
+            picture: Box::new(whole.clone()),
+            steps: vec![id],
+            made,
+        };
+        assert_eq!(shown.pictures[1..4], [with(0), with(1), whole.clone()]);
+        // A change's own before, when a person gives it one, is the
+        // picture without that change.
+        assert_eq!(shown.befores[2], None);
+        let mut slower = video.clone();
+        slower.keys[3].before = 1.0;
+        slower.keys[2].before = 1.0;
+        let befores = slower.keys_shown(&document).befores;
+        assert_eq!(befores[3], Some(with(1)));
+        assert_eq!(befores[2], Some(with(0)));
+
+        // Without a key frame for each, the step has one, as it is.
+        let plain = StepsVideo::planned_as(&document, StepDetail::fitting(&document), false);
+        assert_eq!(plain.keys.len(), 3);
+        assert_eq!(plain.keys[1].settings_made, None);
+        assert_eq!(plain.keys_shown(&document).pictures[1], whole);
+    }
+
+    #[test]
+    fn changes_that_do_not_fit_leave_their_step_one_key_frame() {
+        use crate::studio::controls::{set_control, shown_controls};
+        let mut document = Document::new("Long");
+        // Stretches with two changed settings each, with another step
+        // between them so each is a point of its own.
+        for at in 0..45 {
+            let band = format!("band{at}");
+            let settings =
+                serde_json::json!({ "model": crate::studio::new_stretch("layered-hdr") });
+            let stretch = StepRecord::new(StepKind::Operation {
+                operation: op::STRETCH.to_string(),
+                accepts: Accepts::Either,
+                settings: settings.clone(),
+            })
+            .for_band(&band);
+            let id = stretch.id;
+            document
+                .insert_step(StageKind::Stretch, usize::MAX, stretch)
+                .unwrap();
+            document
+                .insert_step(StageKind::Stretch, usize::MAX, step("Curves", Some(&band)))
+                .unwrap();
+            let context = document.control_context(id);
+            let mut changed = settings;
+            for (label, value) in [("Sky floor", 0.06), ("Black point", 0.8)] {
+                let control = shown_controls(op::STRETCH, &changed, &context)
+                    .into_iter()
+                    .find(|control| control.label == label)
+                    .unwrap();
+                changed = set_control(
+                    op::STRETCH,
+                    &changed,
+                    &control.path,
+                    &value.into(),
+                    &context,
+                )
+                .unwrap();
+            }
+            assert!(document.set_step_settings(id, changed));
+        }
+        let video = StepsVideo::planned_as(&document, StepDetail::Steps, true);
+        assert!(video.keys.len() <= StepsVideo::MOST_KEYS);
+        assert_eq!(video.keys.last().unwrap().shows, ShownUpTo::Finished);
+        // Every point still has a key frame, and some have their changes.
+        let points = document.step_edits(StepDetail::Steps);
+        for point in &points {
+            assert!(video
+                .keys
+                .iter()
+                .any(|key| key.shows == ShownUpTo::Step(point.last())));
+        }
+        assert!(video.keys.iter().any(|key| key.settings_made == Some(1)));
+        let wanted: usize = points
+            .iter()
+            .map(|point| 1 + document.setting_changes(&point.steps).len())
+            .sum();
+        assert!(wanted + 2 > StepsVideo::MOST_KEYS, "{wanted}");
+    }
+
+    #[test]
+    fn a_key_frame_lists_its_step_s_settings() {
+        let (mut document, id) = picture_of_a_changed_stretch();
+        let video = StepsVideo::planned(&document);
+        assert_eq!(video.settings, SettingsShown::Changed);
+        let lines = |video: &StepsVideo, document: &Document| -> Vec<Vec<(String, SettingState)>> {
+            video
+                .keys_shown(document)
+                .settings
+                .into_iter()
+                .map(|lines| {
+                    lines
+                        .into_iter()
+                        .map(|line| (line.label, line.state))
+                        .collect()
+                })
+                .collect()
+        };
+        let line = |label: &str, state| (label.to_string(), state);
+        use SettingState::{AsStarted, Changed, Changing, NotYet};
+        assert_eq!(
+            lines(&video, &document),
+            [
+                vec![],
+                vec![line("Black point", NotYet), line("Sky floor", NotYet)],
+                vec![line("Black point", Changing), line("Sky floor", NotYet)],
+                vec![line("Black point", Changed), line("Sky floor", Changing)],
+                vec![],
+            ]
+        );
+        // A change that is made has its end, one that is not yet its
+        // start, and the one a key frame makes moves between them.
+        let shown = video.keys_shown(&document);
+        let sky = &shown.settings[3][1];
+        assert_eq!(sky.value_at(0.0).text(), "0.00");
+        assert_eq!(sky.value_at(0.5).text(), "0.03");
+        assert_eq!(sky.value_at(1.0).text(), "0.06");
+        assert_eq!(shown.settings[2][1].value_at(1.0).text(), "0.00");
+        assert_eq!(shown.settings[3][0].value_at(0.0).text(), "0.80");
+
+        // Every setting, with the changed ones kept when there are more
+        // than fit.
+        let mut all = video.clone();
+        all.settings = SettingsShown::All;
+        let listed = lines(&all, &document);
+        assert_eq!(listed[2].len(), StepsVideo::MOST_SETTINGS);
+        assert!(listed[2].contains(&line("Black point", Changing)));
+        assert!(listed[2].contains(&line("Sky floor", NotYet)));
+        assert!(listed[2].contains(&line("Stretch", AsStarted)));
+        let mut off = video.clone();
+        off.settings = SettingsShown::Off;
+        assert!(lines(&off, &document).iter().all(Vec::is_empty));
+
+        // A key frame with no count has every change.
+        let mut plain = video.clone();
+        plain.keys[1].settings_made = None;
+        assert_eq!(
+            lines(&plain, &document)[1],
+            [line("Black point", Changed), line("Sky floor", Changed)]
+        );
+
+        // What a key frame shows next is another step's, so its count of
+        // changes goes.
+        let other = StepRecord::new(StepKind::Operation {
+            operation: op::STAR_STRETCH.to_string(),
+            accepts: Accepts::Either,
+            settings: serde_json::json!({}),
+        });
+        let other_id = other.id;
+        document
+            .insert_step(StageKind::Stretch, usize::MAX, other)
+            .unwrap();
+        document.steps_video = Some(video.clone());
+        let key = video.keys[2].id;
+        assert!(document.change_step_key(key, |key| key.shows = ShownUpTo::Step(other_id)));
+        assert_eq!(
+            document.steps_video_now().key(key).unwrap().settings_made,
+            None
+        );
+        assert_eq!(id, video_step(&video, 1));
+    }
+
+    #[test]
+    fn a_video_saved_before_it_listed_settings_lists_the_changed_ones() {
+        let (mut document, _) = picture_of_a_changed_stretch();
+        let video = document.steps_video_or_start().clone();
+        let mut written = serde_json::to_value(&video).unwrap();
+        // A key frame with every change writes no count.
+        assert!(written["keys"][0].get("settings_made").is_none());
+        assert_eq!(written["keys"][2]["settings_made"], 1);
+        assert_eq!(written["settings"], "changed");
+        let saved = written.as_object_mut().unwrap();
+        saved.remove("settings");
+        saved.remove("each_setting");
+        let read: StepsVideo = serde_json::from_value(written).unwrap();
+        assert_eq!(read, video);
+        assert_eq!(SettingsShown::from_key("all"), Some(SettingsShown::All));
+        assert_eq!(SettingsShown::from_key("some"), None);
+
+        // Planning again keeps which settings are listed.
+        document.steps_video_or_start().settings = SettingsShown::All;
+        document.plan_steps_video(StepDetail::Steps, false);
+        let planned = document.steps_video_now();
+        assert_eq!(planned.settings, SettingsShown::All);
+        assert!(!planned.each_setting);
+        assert!(planned.keys.iter().all(|key| key.settings_made.is_none()));
     }
 }

@@ -3069,6 +3069,49 @@ Set **Before s** to 0 to leave the picture before the step out, or to
 more seconds to show it for longer. The stacked picture and the finished
 picture have no **Before s**.
 
+### See a step's settings and each change to them
+
+The video lists the settings of a key frame's step above the title, each
+with its value. A slider also has a small track with a mark where the
+value lies in the slider's range.
+
+**Step settings**, under **Video**, chooses which settings are listed:
+
+- **Changed** lists the settings whose value differs from the value a new
+  step of that kind starts with. A step you left as it was added lists
+  nothing.
+- **All** lists every setting the step's panel shows, up to six lines. When
+  a step has more, the changed settings are kept.
+- **Off** lists nothing.
+
+A step you changed gets one key frame of the step as it was added, then
+one more for each changed setting, in the order the step's panel lists
+them. As the video comes to a setting's key frame, the picture changes
+and the setting's value moves from its starting value to yours. The line
+that is changing is drawn in light blue. A setting that a later key frame
+changes shows its starting value until then. Each of these key frames is
+titled with the step and the setting, such as **Stretch · Ha · Sky
+floor**.
+
+PSF Studio plans these key frames for the steps it can redraw at once:
+stretches, the star stretch, curves and the other steps of layers and of
+the whole picture. A step before the stretch, such as background
+extraction, lists its changed settings but has one key frame, because
+its result is prepared into the picture. A tool's step lists the settings
+the tool was given.
+
+PSF Studio compares a step with a new step of its kind, not with your
+edit history. A setting you changed and then set back is not listed, and
+a recipe's own choices are listed when they differ from a new step's.
+
+Turn **Each changed setting** off, under **Plan**, to give every step one
+key frame. The settings are still listed while **Step settings** is not
+**Off**.
+
+To show a step with only some of its changes on a key frame of your own,
+select the key frame and click **Setting before** or **Setting after**.
+**Settings** shows how many of the changes the key frame's picture has.
+
 ### Group the steps into fewer key frames
 
 A picture with many steps makes a long video. Under **Plan**, **Key
@@ -3088,8 +3131,9 @@ their names, such as **Ha · Background extraction, Deconvolution**. It
 shows the picture after the last of its steps, and its **Before s** shows
 the picture before the first.
 
-A choice plans the key frames again, as **Plan from the steps** does. PSF
-Studio asks before it replaces key frames you changed.
+A choice plans the key frames again, as **Plan from the steps** does, and
+so does **Each changed setting**. PSF Studio asks before it replaces key
+frames you changed.
 
 ### Set the key frames
 
@@ -3148,6 +3192,9 @@ name to change the key frame's place, a block's left edge to set
   the next picture come in over the one before. **Wipe** moves a line
   across the picture from the left, with the next picture behind it.
 - **Titles** draws each key frame's title.
+- **Step settings** lists the settings of each key frame's step above
+  the title; see
+  [See a step's settings and each change to them](#see-a-steps-settings-and-each-change-to-them).
 - **Watermark** is a line of text in the corner of every frame.
 
 Play the video as described in [Play the video](#play-the-video).
@@ -3173,6 +3220,11 @@ their highlights brighter than white.
   second. That time cannot be set.
 - The video shows steps in the order they run, which can differ from the
   order in the layer list.
+- A step before the stretch and a tool's step have no key frame for each
+  changed setting. A choice, such as the kind of a stretch, has none
+  either: the step as it was added is shown with your choice.
+- The settings are the ones the step has now. The video does not replay
+  the edits you made on the way.
 - The video has no sound.
 
 ## Edit a picture in another app
