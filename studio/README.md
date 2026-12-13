@@ -3359,6 +3359,7 @@ the **Gaia DR4 catalogs** row installs either one:
 |---|---|---|
 | **Install smaller set** | To magnitude 13 | About 1.6 GB |
 | **Install bigger set** | To magnitude 17 | About 17 GB |
+| **Install stars to magnitude 20** | The star catalog alone, to magnitude 20 | About 12 GB |
 
 Install the bigger set when you have the disk space and work with narrow
 fields. A narrow field holds few stars brighter than magnitude 13. With
@@ -3378,6 +3379,13 @@ installed. The row then lists the parts that are missing and shows
 
 After you install the smaller set, the row shows **Install bigger set**.
 When both sets are installed, PSF Studio reads the bigger set.
+
+**Install stars to magnitude 20** adds the deepest Gaia DR4 star catalog
+for the whole sky, with its blind index. PSF Studio plate solves with it
+before the star catalog of either set. It holds no star colors and no
+star distances, so install a set as well: color calibration and a
+fly-through video read those from the set. The catalog is in the folder
+`gaia-dr4-g20`.
 
 PSF Studio reads a Gaia DR4 set before Gaia DR3 catalogs that are already
 on the computer. The row of each catalog shows which file Studio reads,

@@ -605,7 +605,7 @@ fn tools() -> Value {
                 "instance": instance,
                 "key": { "type": "string", "enum": ["gaia_dr4", "gaia_photometry", "gaia_spectra", "star_catalog", "blind_index", "object_catalog", "star_distances", "object_distances", "noise_model", "sharpen_model", "onnx_runtime"] },
                 "source": { "type": "string", "enum": ["server", "public"] },
-                "set": { "type": "string", "enum": ["smaller", "bigger"], "description": "The Gaia DR4 set, for the row gaia_dr4." },
+                "set": { "type": "string", "enum": ["smaller", "bigger", "deepest"], "description": "What the row gaia_dr4 installs: the smaller or the bigger Gaia DR4 set, or deepest, the star catalog to magnitude 20 with its blind index (about 12 GB), which adds to a set." },
                 "address": { "type": "string", "description": "The server to download from, as studio_settings lists it." },
             }), &["key"]),
         },

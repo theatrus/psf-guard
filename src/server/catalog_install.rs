@@ -4,9 +4,10 @@
 //! installer uses Seiza's verified, content-addressed cache and materializes
 //! the chosen package into the directory PSF Guard already searches.
 
+use psf_studio_core::catalog_install::{Dr4Deepest, Dr4Set, HostedSet};
 use seiza_download::{Dataset, DownloadEvent};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -30,9 +31,86 @@ pub enum CatalogInstallPreset {
     /// its XP pack, where Seiza publishes them. The request gives the
     /// cells the picture touches.
     GaiaDr4,
+    /// The smaller set of Gaia DR4 catalogs, stars to G 13: the star
+    /// catalog with its proper motions and blind index, Gaia colors and
+    /// the star distances, with the objects a solver package installs.
+    GaiaDr4Smaller,
+    /// The bigger set of Gaia DR4 catalogs, stars to G 17.
+    GaiaDr4Bigger,
+    /// The Gaia DR4 star catalog to G 20 for the whole sky, with its
+    /// blind index; an addition to a set.
+    GaiaDr4Deepest,
+}
+
+/// What every solver package installs beside its stars: the objects and
+/// the star identifiers an overlay reads.
+const BESIDE_THE_STARS: [Dataset; 4] = [
+    Dataset::Objects,
+    Dataset::MinorBodies,
+    Dataset::Transients,
+    Dataset::StarsLiteTycho2Identifiers,
+];
+
+/// One part of an installation: files of one of Seiza's hosted sets,
+/// placed in one folder. A part that finished stays installed when a
+/// later part fails or the installation is stopped.
+struct Part {
+    from: HostedSet,
+    files: Files,
+    folder: PathBuf,
 }
 
 impl CatalogInstallPreset {
+    /// The Gaia DR4 set the package installs, when it installs one.
+    fn gaia_dr4_set(self) -> Option<Dr4Set> {
+        match self {
+            Self::GaiaDr4Smaller => Some(Dr4Set::Smaller),
+            Self::GaiaDr4Bigger => Some(Dr4Set::Bigger),
+            _ => None,
+        }
+    }
+
+    /// The parts the package is installed in, given the catalog folder
+    /// `output_dir`. Seiza reads a Gaia DR4 set, and the star catalog to
+    /// G 20, from a folder of its own inside the catalog folder, ahead of
+    /// the catalog folder. With `one_folder`, Seiza reads the catalog
+    /// folder alone, and every file goes there.
+    fn parts(self, output_dir: &Path, one_folder: bool) -> Vec<Part> {
+        let part = |from, files: &[Dataset], folder: PathBuf| Part {
+            from,
+            files: Files::Datasets(files.to_vec()),
+            folder,
+        };
+        if let Some(set) = self.gaia_dr4_set() {
+            let folder = set.folder(output_dir, one_folder);
+            let mut parts = vec![part(
+                HostedSet::Standard,
+                &BESIDE_THE_STARS,
+                output_dir.to_path_buf(),
+            )];
+            parts.extend(
+                set.groups()
+                    .iter()
+                    .map(|group| part(set.hosted(), group, folder.clone())),
+            );
+            return parts;
+        }
+        if self == Self::GaiaDr4Deepest {
+            return vec![part(
+                HostedSet::GaiaDr4Deep,
+                &Dr4Deepest::FILES,
+                Dr4Deepest::folder(output_dir, one_folder),
+            )];
+        }
+        vec![part(
+            HostedSet::Standard,
+            self.datasets(),
+            output_dir.to_path_buf(),
+        )]
+    }
+
+    /// The files of a package that goes in the catalog folder whole. A
+    /// Gaia DR4 package has its files in [`Self::parts`].
     fn datasets(self) -> &'static [Dataset] {
         match self {
             Self::SolverLite => &[
@@ -69,11 +147,15 @@ impl CatalogInstallPreset {
             Self::GaiaSpectra => &[Dataset::GaiaSpectra],
             // Its files are found for the request's sky cells.
             Self::GaiaDr4 => &[],
+            Self::GaiaDr4Smaller | Self::GaiaDr4Bigger | Self::GaiaDr4Deepest => &[],
         }
     }
 
     fn file_count(self) -> usize {
-        self.datasets().len()
+        self.parts(Path::new(""), false)
+            .iter()
+            .map(|part| part.files.count())
+            .sum()
     }
 }
 
@@ -149,8 +231,17 @@ pub async fn gaia_dr4_offer(
 
 /// The files an installation downloads.
 enum Files {
-    Datasets(&'static [Dataset]),
+    Datasets(Vec<Dataset>),
     Named(Vec<String>),
+}
+
+impl Files {
+    fn count(&self) -> usize {
+        match self {
+            Self::Datasets(datasets) => datasets.len(),
+            Self::Named(names) => names.len(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -240,10 +331,13 @@ impl CatalogInstallManager {
     /// Start installing `preset` in the background and return at once. While
     /// one installation runs, another start returns its status without
     /// starting a second download. Stop, or the server stopping, ends it.
+    /// `one_folder` is whether Seiza reads `output_dir` alone, and no
+    /// folder inside it.
     pub fn start(
         &self,
         preset: CatalogInstallPreset,
         output_dir: PathBuf,
+        one_folder: bool,
         guard: InteractiveJobGuard,
         shutdown: &Arc<crate::server::shutdown::Shutdown>,
     ) -> CatalogInstallStatus {
@@ -254,7 +348,9 @@ impl CatalogInstallManager {
             output_dir,
             (guard, hold),
             async move { shutdown.begun().await },
-            |manager, preset, output_dir| async move { manager.install(preset, output_dir).await },
+            move |manager, preset, output_dir| async move {
+                manager.install(preset, output_dir, one_folder).await
+            },
         )
     }
 
@@ -362,9 +458,13 @@ impl CatalogInstallManager {
         &self,
         preset: CatalogInstallPreset,
         output_dir: PathBuf,
+        one_folder: bool,
     ) -> Result<(), String> {
-        self.install_files(Files::Datasets(preset.datasets()), output_dir)
-            .await
+        for part in preset.parts(&output_dir, one_folder) {
+            self.install_part(part).await?;
+        }
+        self.finish(&output_dir);
+        Ok(())
     }
 
     /// Installs the files of the picture's sky cell that are not
@@ -375,8 +475,14 @@ impl CatalogInstallManager {
         match &offer {
             Dr4Offer::Download { .. } => {
                 let names = offer.names();
-                self.progress.write().unwrap().files_total = names.len();
-                self.install_files(Files::Named(names), output_dir).await
+                self.install_part(Part {
+                    from: HostedSet::Standard,
+                    files: Files::Named(names),
+                    folder: output_dir.clone(),
+                })
+                .await?;
+                self.finish(&output_dir);
+                Ok(())
             }
             Dr4Offer::Installed(_) => {
                 self.finish(&output_dir);
@@ -392,7 +498,15 @@ impl CatalogInstallManager {
         }
     }
 
-    async fn install_files(&self, files: Files, output_dir: PathBuf) -> Result<(), String> {
+    /// Downloads one part's files and places them in its folder. The
+    /// progress counts the part's files.
+    async fn install_part(&self, part: Part) -> Result<(), String> {
+        {
+            let mut progress = self.progress.write().unwrap();
+            progress.phase = CatalogInstallPhase::Manifest;
+            progress.files_total = part.files.count();
+            progress.files_completed = 0;
+        }
         // The download and the placing of the files are the shared crate's,
         // which PSF Studio's Settings call too. The first file placed ends
         // the download phase.
@@ -418,17 +532,16 @@ impl CatalogInstallManager {
             }
             report_install_event(&installing, &install_count, event);
         };
-        use psf_studio_core::catalog_install::{install, install_named};
-        let version = match files {
+        use psf_studio_core::catalog_install::{install_from, install_named};
+        let version = match &part.files {
             Files::Datasets(datasets) => {
-                install(datasets, &output_dir, on_download, on_install).await
+                install_from(part.from, datasets, &part.folder, on_download, on_install).await
             }
             Files::Named(names) => {
-                install_named(&names, &output_dir, on_download, on_install).await
+                install_named(names, &part.folder, on_download, on_install).await
             }
         }?;
         self.progress.write().unwrap().installed_version = Some(version);
-        self.finish(&output_dir);
         Ok(())
     }
 
@@ -661,6 +774,83 @@ mod tests {
                     .contains(&Dataset::StarsLiteTycho2Identifiers),
                 "{preset:?} must install the star identifier catalog"
             );
+        }
+    }
+
+    #[test]
+    fn a_gaia_dr4_package_goes_in_the_folder_seiza_reads_it_from() {
+        let root = Path::new("/catalogs");
+        let folders = |preset: CatalogInstallPreset, one_folder| -> Vec<(PathBuf, usize)> {
+            preset
+                .parts(root, one_folder)
+                .iter()
+                .map(|part| (part.folder.clone(), part.files.count()))
+                .collect()
+        };
+        // The objects go in the catalog folder, the set in its own, whole.
+        assert_eq!(
+            folders(CatalogInstallPreset::GaiaDr4Smaller, false),
+            [(root.to_path_buf(), 4), (root.join("gaia-dr4"), 5)]
+        );
+        // The bigger set: what a plate solve reads, then the star
+        // distances, then Gaia colors.
+        assert_eq!(
+            folders(CatalogInstallPreset::GaiaDr4Bigger, false),
+            [
+                (root.to_path_buf(), 4),
+                (root.join("gaia-dr4-g17"), 3),
+                (root.join("gaia-dr4-g17"), 1),
+                (root.join("gaia-dr4-g17"), 1),
+            ]
+        );
+        assert_eq!(
+            folders(CatalogInstallPreset::GaiaDr4Deepest, false),
+            [(root.join("gaia-dr4-g20"), 2)]
+        );
+        // A catalog folder Seiza reads alone holds every file itself.
+        for preset in [
+            CatalogInstallPreset::GaiaDr4Smaller,
+            CatalogInstallPreset::GaiaDr4Bigger,
+            CatalogInstallPreset::GaiaDr4Deepest,
+        ] {
+            assert!(
+                folders(preset, true)
+                    .iter()
+                    .all(|(folder, _)| folder == root),
+                "{preset:?}"
+            );
+        }
+        assert_eq!(CatalogInstallPreset::GaiaDr4Smaller.file_count(), 9);
+        assert_eq!(CatalogInstallPreset::GaiaDr4Bigger.file_count(), 9);
+        assert_eq!(CatalogInstallPreset::GaiaDr4Deepest.file_count(), 2);
+        // The bigger set and the star catalog to G 20 are Seiza's deeper
+        // downloads; the smaller set is its standard one.
+        let from = |preset: CatalogInstallPreset| -> Vec<HostedSet> {
+            preset
+                .parts(root, false)
+                .iter()
+                .map(|part| part.from)
+                .collect()
+        };
+        assert_eq!(
+            from(CatalogInstallPreset::GaiaDr4Smaller),
+            [HostedSet::Standard; 2]
+        );
+        assert_eq!(
+            from(CatalogInstallPreset::GaiaDr4Bigger)[1..],
+            [HostedSet::GaiaDr4Deep; 3]
+        );
+        assert_eq!(
+            from(CatalogInstallPreset::GaiaDr4Deepest),
+            [HostedSet::GaiaDr4Deep]
+        );
+        for (name, preset) in [
+            ("gaia_dr4_smaller", CatalogInstallPreset::GaiaDr4Smaller),
+            ("gaia_dr4_bigger", CatalogInstallPreset::GaiaDr4Bigger),
+            ("gaia_dr4_deepest", CatalogInstallPreset::GaiaDr4Deepest),
+        ] {
+            let read: CatalogInstallPreset = serde_json::from_str(&format!("\"{name}\"")).unwrap();
+            assert_eq!(read, preset);
         }
     }
 

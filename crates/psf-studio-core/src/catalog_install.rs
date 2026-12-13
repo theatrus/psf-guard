@@ -208,7 +208,8 @@ impl Dr4Set {
         }
     }
 
-    fn hosted(self) -> HostedSet {
+    /// Which of Seiza's hosted sets holds this set's files.
+    pub fn hosted(self) -> HostedSet {
         match self {
             Dr4Set::Smaller => HostedSet::Standard,
             Dr4Set::Bigger => HostedSet::GaiaDr4Deep,
@@ -327,6 +328,73 @@ impl Dr4Installed {
                     folder,
                 })
             })
+    }
+}
+
+/// The Gaia DR4 star catalog to magnitude 20 for the whole sky, with the
+/// blind index a plate solve reads with it. Seiza publishes it beside the
+/// bigger set. It holds no star colors and no star distances, so it adds
+/// to a set ([`Dr4Set`]) and does not replace one.
+pub struct Dr4Deepest;
+
+/// The folder inside the catalog folder that Seiza reads the magnitude 20
+/// star catalog from, ahead of both sets.
+const DEEPEST_FOLDER: &str = "gaia-dr4-g20";
+
+impl Dr4Deepest {
+    /// The faintest Gaia G magnitude the catalog's stars reach.
+    pub const FAINTEST: u8 = 20;
+
+    /// About how much the catalog and its blind index download, in words.
+    pub const SIZE_WORDS: &'static str = "12 GB";
+
+    /// The files, in the order they are installed. Seiza reads the folder
+    /// once it holds both.
+    pub const FILES: [Dataset; 2] = [Dataset::BlindGaia17, Dataset::StarsDeepDr4Gaia20];
+
+    /// The folder the catalog is installed in, given the catalog folder
+    /// `root`: a folder of its own, or `root` when Seiza reads one catalog
+    /// folder ([`one_catalog_folder`]).
+    pub fn folder(root: &Path, one_folder: bool) -> std::path::PathBuf {
+        if one_folder {
+            root.to_path_buf()
+        } else {
+            root.join(DEEPEST_FOLDER)
+        }
+    }
+
+    /// Where the catalog is, with the bytes of its files, when Seiza reads
+    /// it from the catalog folder `root`: both files must be there.
+    pub fn in_folder(root: &Path, one_folder: bool) -> Option<(std::path::PathBuf, u64)> {
+        let folder = Self::folder(root, one_folder);
+        let mut bytes = 0;
+        for dataset in Self::FILES {
+            let file = std::fs::metadata(folder.join(dataset.file_name())).ok()?;
+            if !file.is_file() {
+                return None;
+            }
+            bytes += file.len();
+        }
+        Some((folder, bytes))
+    }
+
+    /// Downloads the catalog and its blind index from Seiza's hosted
+    /// catalogs and places them in `folder` ([`Self::folder`]), as
+    /// [`install`] does. Returns the version of the catalog bundle
+    /// installed.
+    pub async fn install(
+        folder: &Path,
+        on_download: impl Fn(DownloadEvent) + Send + Sync + 'static,
+        on_install: impl Fn(DownloadEvent) + Send + Sync + 'static,
+    ) -> Result<String, String> {
+        install_from(
+            HostedSet::GaiaDr4Deep,
+            &Self::FILES,
+            folder,
+            on_download,
+            on_install,
+        )
+        .await
     }
 }
 
@@ -619,6 +687,28 @@ mod tests {
             assert_eq!(Dr4Set::from_key(set.key()), Some(set));
         }
         assert_eq!(Dr4Set::from_key("huge"), None);
+    }
+
+    #[test]
+    fn the_magnitude_20_star_catalog_is_read_once_its_blind_index_is_beside_it() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        let folder = Dr4Deepest::folder(root, false);
+        assert_eq!(folder, root.join("gaia-dr4-g20"));
+        assert_eq!(Dr4Deepest::folder(root, true), root);
+        assert_eq!(Dr4Deepest::in_folder(root, false), None);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("blind-gaia17.idx"), [0; 3]).unwrap();
+        assert_eq!(Dr4Deepest::in_folder(root, false), None);
+        std::fs::write(folder.join("stars-deep-dr4-gaia20.bin"), [0; 4]).unwrap();
+        assert_eq!(Dr4Deepest::in_folder(root, false), Some((folder, 7)));
+        // In one catalog folder the files are in the folder itself.
+        assert_eq!(Dr4Deepest::in_folder(root, true), None);
+        let names: Vec<&str> = Dr4Deepest::FILES
+            .iter()
+            .map(|dataset| dataset.file_name())
+            .collect();
+        assert_eq!(names, ["blind-gaia17.idx", "stars-deep-dr4-gaia20.bin"]);
     }
 
     #[test]

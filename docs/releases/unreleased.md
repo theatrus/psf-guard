@@ -20,6 +20,14 @@
   [Calibrate against Gaia DR4](../STACKING_PREVIEWS.md#calibrate-against-gaia-dr4).
   After this update PSF Guard composes each color preview again the first
   time it is opened.
+- PSF Guard's Settings now installs Gaia DR4 catalogs. **Catalog package**
+  lists **Gaia DR4, smaller set** (stars to magnitude 13, about 2 GB),
+  **Gaia DR4, bigger set** (to magnitude 17, about 18 GB) and **Gaia DR4
+  stars to magnitude 20** (about 12 GB) ahead of the Gaia DR3 packages,
+  which are still there under names that begin with Gaia DR3. A new
+  installation starts with the smaller Gaia DR4 set selected. PSF Guard
+  reads Gaia DR4 catalogs before Gaia DR3 catalogs, so your installed
+  catalogs keep working until you install a Gaia DR4 package.
 - PSF Studio now installs its Gaia catalogs from Gaia DR4. **Gaia DR4
   catalogs** in Settings installs the star catalog, the blind index, Gaia
   photometry and the star distances as one set, in two sizes: the smaller
@@ -28,7 +36,8 @@
   Studio reads an installed set before Gaia DR3 catalogs. Your Gaia DR3
   catalogs keep working until you install a set, and stay on the computer
   afterwards. Each of the four catalog rows can still install its Gaia DR3
-  catalog with **Install Gaia DR3**. See
+  catalog with **Install Gaia DR3**. **Install stars to magnitude 20** adds
+  the deepest Gaia DR4 star catalog for plate solving, about 12 GB. See
   [Choose a smaller or a bigger set of Gaia DR4 catalogs](../../studio/README.md#choose-a-smaller-or-a-bigger-set-of-gaia-dr4-catalogs).
 - Images and Sequence scroll more smoothly in Safari and the macOS app,
   most of all with simplified cards.
