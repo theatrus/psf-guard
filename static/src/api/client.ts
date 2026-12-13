@@ -203,6 +203,7 @@ import type { GuidFillReport, GuidReport, ImportedCopiesMerge, ImportedCopiesRep
   AstrometryValidationReport,
   CatalogInstallPreset,
   CatalogInstallStatus,
+  GaiaDr4Offer,
   CalibrationLibrarySummary,
   CalibrationMutationOutcome,
   CalibrationDuplicateStatus,
@@ -2338,6 +2339,31 @@ export const apiClient = {
       { preset }
     );
     if (!data.data) throw new Error(data.error || 'Failed to start catalog installation');
+    return data.data;
+  },
+
+  /** What Seiza publishes of Gaia DR4 for a picture that touches the sky
+   *  cells `cells`, and what of it the server lacks. The server reads
+   *  Seiza's inventory; nothing is downloaded. */
+  checkGaiaDr4Offer: async (cells: number[]): Promise<GaiaDr4Offer> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.post<ApiResponse<GaiaDr4Offer>>(
+      '/astrometry/catalogs/gaia-dr4/offer',
+      { cells }
+    );
+    if (!data.data) throw new Error(data.error || 'Failed to check Gaia DR4');
+    return data.data;
+  },
+
+  /** Install what Seiza publishes of Gaia DR4 for a picture that touches
+   *  the sky cells `cells`, in the server's catalog folder. */
+  installGaiaDr4: async (cells: number[]): Promise<CatalogInstallStatus> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.post<ApiResponse<CatalogInstallStatus>>(
+      '/astrometry/catalogs/install',
+      { preset: 'gaia_dr4', gaia_dr4_cells: cells }
+    );
+    if (!data.data) throw new Error(data.error || 'Failed to start the Gaia DR4 installation');
     return data.data;
   },
 

@@ -299,6 +299,13 @@ pub struct AstrometryCatalogFileSignature {
     pub modified_subsec_nanos: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
+    /// The other files read with this one, each by name, size and
+    /// modification time. The Gaia catalog has them once Gaia DR4 data is
+    /// installed: the DR4 sky cells, the XP packs, and the DR3 photometry
+    /// catalog used where a DR4 catalog does not cover an image. Installing
+    /// or replacing one makes work that read the catalog out of date.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub companions: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -584,7 +591,7 @@ type TileCatalog = seiza::catalog::TileCatalog;
 type StarIdentifierCatalog = seiza::star_ids::StarIdentifierCatalog;
 type BlindIndex = seiza::blind::BlindIndex;
 type MinorBodyCatalog = seiza::minor_bodies::MinorBodyCatalog;
-type PhotometryCatalog = seiza::catalog::PhotometryCatalog;
+type GaiaPhotometry = psf_studio_core::gaia_photometry::GaiaPhotometry;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ResourceFingerprint {
@@ -622,7 +629,7 @@ pub struct AstrometryContext {
     blind_index: ResourceCache<BlindIndex>,
     transients: ResourceCache<ObjectCatalog>,
     minor_bodies: ResourceCache<MinorBodyCatalog>,
-    gaia_photometry: ResourceCache<PhotometryCatalog>,
+    gaia_photometry: ResourceCache<GaiaPhotometry>,
 }
 
 impl Default for AstrometryContext {
@@ -699,22 +706,36 @@ impl AstrometryContext {
         self.load_minor_body_catalog().map(|loaded| loaded.value)
     }
 
-    /// The Gaia photometry catalog, with its file identity for cache keys.
+    /// The installed Gaia catalogs, open, with the identity of their files
+    /// for cache keys: the catalog Seiza finds, a Gaia DR4 science catalog
+    /// before the DR3 photometry catalog, with the DR3 catalog and the DR4
+    /// sky cells installed with it.
     pub fn gaia_photometry_catalog(
         &self,
-    ) -> Result<(Arc<PhotometryCatalog>, AstrometryCatalogFileSignature), String> {
+    ) -> Result<(Arc<GaiaPhotometry>, AstrometryCatalogFileSignature), String> {
         self.load_gaia_photometry().map(|loaded| {
-            let signature = catalog_file_signature("gaia_photometry", &loaded.fingerprint);
+            let mut signature = catalog_file_signature("gaia_photometry", &loaded.fingerprint);
+            signature.companions = loaded.value.companions().map(str::to_string);
             (loaded.value, signature)
         })
     }
 
-    /// The installed Gaia photometry file's identity, without opening it.
-    /// `None` when none is installed or it cannot be read.
+    /// The installed Gaia catalog file's identity, without opening it,
+    /// with the files read with it. `None` when none is installed or it
+    /// cannot be read.
     pub fn gaia_photometry_signature(&self) -> Option<AstrometryCatalogFileSignature> {
         let path = self.config.gaia_photometry_path().ok()??;
         let fingerprint = resource_fingerprint(&path).ok()?;
-        Some(catalog_file_signature("gaia_photometry", &fingerprint))
+        let mut signature = catalog_file_signature("gaia_photometry", &fingerprint);
+        signature.companions = self.gaia_photometry_companions(&fingerprint.canonical_path);
+        Some(signature)
+    }
+
+    /// What identifies the files read with the Gaia catalog at `path`.
+    fn gaia_photometry_companions(&self, path: &Path) -> Option<String> {
+        self.catalog_source()
+            .gaia_files_with(path)
+            .companions_identity()
     }
 
     /// Cheap identity of the resources a future pixel solve would use. This
@@ -743,11 +764,26 @@ impl AstrometryContext {
         fingerprint
     }
 
-    fn load_gaia_photometry(&self) -> Result<LoadedResource<PhotometryCatalog>, String> {
+    fn load_gaia_photometry(&self) -> Result<LoadedResource<GaiaPhotometry>, String> {
+        // The open catalogs are kept while the catalog file is unchanged.
+        // DR4 sky cells, XP packs and the DR3 catalog are read with it, so
+        // a change to those opens the catalogs again.
+        if let Ok(Some(path)) = self.config.gaia_photometry_path()
+            && let Ok(path) = path.canonicalize()
+        {
+            let now = self.gaia_photometry_companions(&path);
+            let mut cached = self.gaia_photometry.write().unwrap();
+            if cached
+                .as_ref()
+                .is_some_and(|loaded| loaded.value.companions() != now.as_deref())
+            {
+                *cached = None;
+            }
+        }
         load_cached(
             &self.gaia_photometry,
             self.config.gaia_photometry_path(),
-            |path| PhotometryCatalog::open(path).map_err(|error| error.to_string()),
+            |path| GaiaPhotometry::open(&self.catalog_source().gaia_files_with(path)),
         )
     }
 
@@ -2224,6 +2260,7 @@ fn catalog_file_signature(
         modified_unix_seconds,
         modified_subsec_nanos,
         sha256: None,
+        companions: None,
     }
 }
 
@@ -3117,6 +3154,7 @@ mod tests {
                 modified_unix_seconds: 1,
                 modified_subsec_nanos: 0,
                 sha256: None,
+                companions: None,
             },
             blind_index: None,
         };
@@ -3226,6 +3264,7 @@ mod tests {
                     modified_unix_seconds: 1,
                     modified_subsec_nanos: 0,
                     sha256: None,
+                    companions: None,
                 },
                 blind_index: None,
             }),

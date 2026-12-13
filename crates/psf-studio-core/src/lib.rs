@@ -49,6 +49,8 @@ pub mod color;
 pub mod empty_edges;
 pub mod filter_sets;
 #[cfg(feature = "calibration")]
+pub mod gaia_photometry;
+#[cfg(feature = "calibration")]
 pub mod gaia_spectra;
 pub mod image_io;
 pub mod image_steps;

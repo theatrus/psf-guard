@@ -376,6 +376,24 @@ pub fn camera_in(headers: &[(String, HeaderValue)]) -> Option<String> {
         .filter(|camera| !camera.is_empty())
 }
 
+/// When a frame or a stack was taken, as its header records it: the middle
+/// of the exposure (`DATE-AVG`), or else its start (`DATE-OBS`,
+/// `DATE-BEG`). The pixels are not read. `None` when the header has no
+/// date or cannot be read.
+pub fn capture_time_of(path: &Path) -> Option<String> {
+    capture_time_in(&seiza_image_io::read_header(path).ok()?.cards)
+}
+
+/// When these header cards say the picture was taken: see
+/// [`capture_time_of`].
+pub fn capture_time_in(headers: &[(String, HeaderValue)]) -> Option<String> {
+    ["DATE-AVG", "DATE-OBS", "DATE-BEG"]
+        .iter()
+        .find_map(|keyword| header_text(headers, keyword))
+        .map(|time| time.trim().to_string())
+        .filter(|time| !time.is_empty())
+}
+
 fn has_integration_card(headers: &[(String, HeaderValue)]) -> bool {
     let has_card = |wanted: &str| {
         headers

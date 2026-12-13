@@ -694,6 +694,7 @@ fn scene(overlay: &Overlay, solved: bool) -> Scene {
             pixel_scale_arcsec_per_pixel: 1.0,
             of_stack: false,
             camera: None,
+            capture_time: None,
         },
     )
     .unwrap();
@@ -932,6 +933,7 @@ fn a_reference_with_no_solution_in_its_header_is_placed_by_the_one_kept_with_it(
         pixel_scale_arcsec_per_pixel: 2.0,
         of_stack: false,
         camera: None,
+        capture_time: None,
     })
     .unwrap();
     scene.solution = Some(kept.clone());
@@ -1153,6 +1155,7 @@ fn gradient_methods_on_real_stacks() {
                 pixel_scale_arcsec_per_pixel: 1.0,
                 of_stack: false,
                 camera: None,
+                capture_time: None,
             }
         }
     };

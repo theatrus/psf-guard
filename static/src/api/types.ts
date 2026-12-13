@@ -2283,8 +2283,31 @@ export type StackColorCalibrationOutcome =
       /** Measured stars whose fetched Gaia XP spectra predicted their
        *  colors, rather than black bodies. */
       stars_with_spectra?: number;
+      /** The Gaia release whose catalog the stars were measured against;
+       *  absent for DR3. */
+      gaia_release?: 'dr3' | 'dr4';
+      /** The Gaia DR4 sky cells the picture touches, when it was not
+       *  measured against DR4. A picture inside one cell can be measured
+       *  against that cell's catalog once it is installed. */
+      gaia_dr4_cells?: number[];
     }
-  | { status: 'skipped'; reason: StackColorCalibrationSkipReason; detail: string };
+  | {
+      status: 'skipped';
+      reason: StackColorCalibrationSkipReason;
+      detail: string;
+      /** The Gaia DR4 sky cells the picture touches. */
+      gaia_dr4_cells?: number[];
+    };
+
+/** What can be installed to calibrate a picture against Gaia DR4. */
+export type GaiaDr4Offer =
+  /** These files of the picture's sky cell are not installed. */
+  | { state: 'download'; cell: number; bytes: number; files: string[] }
+  | { state: 'installed'; cell: number }
+  /** Seiza has not published the cell. */
+  | { state: 'not_published'; cell: number }
+  /** The picture crosses the edges of these cells. */
+  | { state: 'crosses_cells'; cells: number[] };
 
 /**
  * A named, database-independent capture of one processing editor's
@@ -2661,7 +2684,9 @@ export type CatalogInstallPreset =
   | 'blind_deep'
   | 'blind_deep_gaia20'
   | 'gaia_photometry'
-  | 'gaia_spectra';
+  | 'gaia_spectra'
+  /** The Gaia DR4 sky cell a picture lies in; started from a preview card. */
+  | 'gaia_dr4';
 
 export interface CatalogInstallProgress {
   running: boolean;

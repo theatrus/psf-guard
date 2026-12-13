@@ -188,6 +188,15 @@ describe('StackColorCalibrationLine', () => {
     )).toBeInTheDocument();
   });
 
+  it('says when the stars were measured against a Gaia DR4 catalog', () => {
+    render(<StackColorCalibrationLine outcome={{
+      ...calibrated, model: 'spectral', stars_with_spectra: 120, gaia_release: 'dr4',
+    }} />);
+    expect(screen.getByText(
+      'Calibrated on 143 Gaia DR4 stars · R ×1.12, B ×0.87 · through the filter and sensor curves · 120 stars from their Gaia spectra',
+    )).toBeInTheDocument();
+  });
+
   it('says how many stars their Gaia spectra predicted', () => {
     render(<StackColorCalibrationLine outcome={{
       ...calibrated, model: 'spectral', stars_with_spectra: 120,

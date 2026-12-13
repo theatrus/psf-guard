@@ -5193,7 +5193,7 @@ fn calibrate_registered_channels(
     let outcome = color_calibration::calibrate_channels(
         [&mut red, &mut green, &mut blue],
         &wcs,
-        catalog.catalogs(),
+        catalog.catalogs(placement.observation_epoch),
         settings,
         clipped,
         color_calibration::PREVIEW_SPACE,
@@ -5447,7 +5447,10 @@ fn calibrate_and_stretch_composition(
             )
         }
     };
-    let gaia = seiza_compose::GaiaColors::Catalog(&catalog.photometry);
+    let epoch = placement.observation_epoch;
+    let (release, gaia) = catalog
+        .photometry
+        .for_image(&wcs, image.width, image.height, epoch);
     // The map is on the registered grid; the composition is its crop.
     let clipped = clipped.and_then(|clipped| match clipped.crop(crop) {
         Ok(clipped) => Some(clipped),
@@ -5456,12 +5459,17 @@ fn calibrate_and_stretch_composition(
             None
         }
     });
-    let options = settings.options_for_rgb(
-        &wcs,
-        (image.width, image.height),
-        &catalog.spectra,
-        color_calibration::PREVIEW_SPACE,
-    );
+    let options = seiza_compose::ColorCalibrationOptions {
+        observation_epoch: epoch,
+        ..settings.options_for_rgb(
+            &wcs,
+            (image.width, image.height),
+            &catalog.spectra,
+            color_calibration::PREVIEW_SPACE,
+        )
+    };
+    // What the card offers the picture's Gaia DR4 sky cell from.
+    let cells = psf_studio_core::gaia_photometry::dr4_cells(&wcs, image.width, image.height, epoch);
     let Some(stack) = stack else {
         let mut image = image;
         let outcome = seiza_compose::calibrate_color_image(&mut image, Some(&wcs), gaia, &options);
@@ -5470,7 +5478,11 @@ fn calibrate_and_stretch_composition(
         }
         return Ok(StretchedComposition {
             image,
-            calibration: Some(outcome.into()),
+            calibration: Some(
+                StackColorCalibrationOutcome::from(outcome)
+                    .against(release)
+                    .touching(cells),
+            ),
             plans: Vec::new(),
         });
     };
@@ -5485,7 +5497,11 @@ fn calibrate_and_stretch_composition(
     .map_err(|error| error.to_string())?;
     Ok(StretchedComposition {
         image: result.image,
-        calibration: Some(result.calibration.into()),
+        calibration: Some(
+            StackColorCalibrationOutcome::from(result.calibration)
+                .against(release)
+                .touching(cells),
+        ),
         plans: stretch_plans(&result.stretch_plans)?,
     })
 }
@@ -8161,11 +8177,15 @@ mod tests {
         // stack's reference began to come from the frames that hold the
         // group's stars (output 0.75.0, theatrus/seiza#566), and when a
         // monolithic stack began to find defects after each calibration it
-        // assigns (output 0.76.0, theatrus/seiza#570); each recomposes every
-        // color build.
+        // assigns (output 0.76.0, theatrus/seiza#570), and when color
+        // calibration began to read Gaia DR4 catalogs (color composition
+        // output 0.13.0, theatrus/seiza#560), and when Seiza 0.70 and 0.71
+        // numbered that output 0.14.0 and 0.15.0 for the Gaia DR4 default
+        // catalogs and the calibration against DR4 spectra; each
+        // recomposes every color build.
         assert_eq!(
             id,
-            "8e8f0a7fc21e4152022b4d7a0b99b770448c46e81cc917589005a35f3e62f09b"
+            "2a9834902006eafaacc56f106eb88327eff72ee41f7777f1382c30725dfb7bfe"
         );
     }
 
@@ -10626,7 +10646,9 @@ mod tests {
                 modified_unix_seconds: 1,
                 modified_subsec_nanos: 0,
                 sha256: None,
+                companions: None,
             }),
+            observation_epoch: None,
         }
     }
 
@@ -10767,6 +10789,7 @@ mod tests {
         let placement = color_calibration::StarPlacement {
             wcs: wcs(),
             orientation: orientation(1200, 1000),
+            observation_epoch: None,
         };
         let (stacks, gaia) = field(&placement);
         let root = tempfile::tempdir().unwrap();

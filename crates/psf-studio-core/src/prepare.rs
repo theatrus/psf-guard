@@ -82,6 +82,10 @@ pub enum Calibration {
         /// colors, rather than black bodies.
         #[serde(default, skip_serializing_if = "is_zero")]
         with_spectra: usize,
+        /// The Gaia release whose catalog the stars were measured against.
+        /// Left out for DR3, as a record from before DR4 catalogs reads.
+        #[serde(default, skip_serializing_if = "GaiaRelease::is_dr3")]
+        gaia_release: GaiaRelease,
         /// The narrowband lines' calibration, when a person asked for it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         lines: Option<LineCalibration>,
@@ -103,6 +107,31 @@ pub enum Calibration {
     /// The narrowband lines alone were calibrated: the picture has no red,
     /// green and blue, or they could not be.
     Lines(LineCalibration),
+}
+
+/// The Gaia data release a catalog holds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GaiaRelease {
+    #[default]
+    Dr3,
+    Dr4,
+}
+
+impl GaiaRelease {
+    /// The release as a person reads it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Dr3 => "Gaia DR3",
+            Self::Dr4 => "Gaia DR4",
+        }
+    }
+
+    /// Whether this is DR3, the release every calibration used before a
+    /// report recorded its release: a report leaves it out.
+    pub fn is_dr3(&self) -> bool {
+        *self == Self::Dr3
+    }
 }
 
 /// The space a calibration carries red, green and blue into from the
@@ -791,6 +820,7 @@ where
             gains,
             stars,
             with_spectra,
+            gaia_release,
             lines,
             lines_skipped,
             into,
@@ -798,7 +828,8 @@ where
             ..
         } => {
             report(&format!(
-                "  Colors calibrated against Gaia from {stars} stars: red x{:.3}, blue x{:.3}{}",
+                "  Colors calibrated against {} from {stars} stars: red x{:.3}, blue x{:.3}{}",
+                gaia_release.label(),
                 gains[0],
                 gains[2],
                 if *with_spectra > 0 {
@@ -6211,6 +6242,7 @@ mod tests {
                 gains: [2.0, 1.0, 1.0],
                 stars: 24,
                 with_spectra: 0,
+                gaia_release: Default::default(),
                 lines: None,
                 lines_skipped: None,
                 into: None,
@@ -6287,6 +6319,7 @@ mod tests {
                 gains: [1.1, 1.0, 0.9],
                 stars: 12,
                 with_spectra: 0,
+                gaia_release: Default::default(),
                 lines: None,
                 lines_skipped: None,
                 into: None,

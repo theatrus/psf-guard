@@ -6,6 +6,7 @@ import type {
   AstrometryResourceCapability,
   CatalogInstallPreset,
 } from '../api/types';
+import { formatBytes } from '../utils/byteSize';
 
 const PRESETS: Array<{
   value: CatalogInstallPreset;
@@ -42,19 +43,6 @@ const RESOURCE_LABELS: Array<[string, string]> = [
   ['transients', 'Transient objects'],
   ['minor_bodies', 'Minor bodies'],
 ];
-
-function formatBytes(bytes?: number): string {
-  if (bytes === undefined) return '';
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ['KiB', 'MiB', 'GiB', 'TiB'];
-  let value = bytes / 1024;
-  let unit = units[0];
-  for (let index = 1; index < units.length && value >= 1024; index += 1) {
-    value /= 1024;
-    unit = units[index];
-  }
-  return `${value >= 10 ? value.toFixed(0) : value.toFixed(1)} ${unit}`;
-}
 
 function resourceDetail(resource: AstrometryResourceCapability): string {
   if (resource.status === 'available') {

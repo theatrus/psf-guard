@@ -3323,6 +3323,108 @@ data are © ESA/Gaia/DPAC, under CC BY-SA 3.0 IGO.
 See Seiza's
 [spectral model](https://github.com/theatrus/seiza/blob/main/docs/design/color-calibration.md#spectral-model).
 
+### Calibrate against Gaia DR4
+
+Gaia DR4 data in the catalogs folder gives color calibration fainter
+stars to measure. Gaia colors holds calibration stars to G 13. A picture
+with a narrow field often has only a few dozen of them. A DR4 sky cell
+holds calibration stars to G 17, which is usually several hundred on the
+same picture.
+
+PSF Guard and PSF Studio read these Gaia DR4 files when they are in the
+catalogs folder, beside Gaia colors:
+
+| File | What it holds | Size |
+|---|---|---|
+| `gaia-dr4-g20-science-pixel-NNNNNNNN.bin` | One sky cell to G 20. Seiza divides the sky into 768 cells, each about 7° across. | 6 MB to 580 MB |
+| `gaia-dr4.bin` | The whole sky to G 17 | 11.6 GB |
+| `gaia-dr4-xp-pixel-NNNNNNNN.bin` | The XP spectra of one sky cell's stars, for calibration through filter and sensor curves | up to 34 MB |
+
+#### Install the sky cell a picture lies in
+
+PSF Guard and PSF Studio offer the sky cell of a picture that was not
+measured against Gaia DR4. The picture needs a plate solve and must lie
+inside one sky cell. Nothing is read from Seiza until you click.
+
+On a PSF Guard preview card, the calibration line has the button for an
+editor:
+
+1. Click **Check Gaia DR4**. The server reads which files Seiza publishes
+   for the picture's sky cell.
+2. Click **Download Gaia DR4 (size)**. The button shows the size of the
+   download. The server installs the sky cell's catalog, and its XP
+   spectra when Seiza publishes them, in its catalogs folder. The job line
+   lists the installation and can stop it.
+3. When the line shows that Gaia DR4 is installed, build the preview again.
+   The calibration line then shows `Gaia DR4 stars`.
+
+In PSF Studio, the Color calibration step has the same two buttons under
+its calibration note. Studio installs the files in its own catalog folder
+and then prepares the picture again, so the picture is calibrated against
+Gaia DR4 without another click. Studio does not show the buttons while it
+reads a PSF Guard server's catalog folder in place; install the sky cell
+from that server's preview card.
+
+When Seiza has not published the sky cell yet, the line or the step says
+so. A picture that crosses the edge of a sky cell gets no download,
+because no single sky cell covers it. The same applies to a dated picture
+that lies within the margin described in
+[Stars are measured where they were when the picture was taken](#stars-are-measured-where-they-were-when-the-picture-was-taken).
+
+#### Install a file yourself
+
+To download any of the files, use Seiza's command line with the file's
+name and your catalogs folder:
+
+```bash
+seiza download-data prebuilt --gaia-release dr4-g17 --file gaia-dr4-g20-science-pixel-00000211.bin --output /path/to/catalogs
+```
+
+Seiza's [DR4 manifest](https://downloads.seiza.fyi/data/v6/manifest.json)
+lists the files it publishes. Seiza is still publishing sky cells and XP
+spectra, so a cell or its spectra may not be there yet.
+
+#### Which catalog a picture uses
+
+For each picture, calibration uses the installed catalog with the faintest
+calibration stars that covers the whole picture:
+
+1. a sky cell, when the picture lies inside the cell;
+2. `gaia-dr4.bin`;
+3. Gaia colors.
+
+A picture that crosses the edge of a sky cell is not covered by that cell,
+so calibration uses `gaia-dr4.bin` or Gaia colors for it. Keep Gaia colors
+installed: it covers every picture.
+
+#### Stars are measured where they were when the picture was taken
+
+A Gaia DR4 file records each star's position in mid-2017 and how fast the
+star moves across the sky. When the plate solve records the date of the
+picture, calibration moves each DR4 star to where it was on that date, so
+a fast-moving star is still measured at its own pixels. The date comes
+from the reference frame's `DATE-OBS` header, or from the `DATE-AVG` or
+`DATE-OBS` header of a stack file that PSF Studio solved. Without a date,
+calibration uses the positions of mid-2017. Gaia colors records no
+motions, so its stars are measured where that catalog places them.
+
+To find the moved stars, calibration reads a margin around a dated
+picture: 12″ for each year between mid-2017 and the picture's date. A sky
+cell covers a dated picture only when the picture and that margin lie
+inside the cell. For a picture taken in 2026, the margin is about 100″.
+The buttons that offer a sky cell use the same date, so they offer a cell
+only when calibration would use it.
+
+In a calibration through filter and sensor curves against a DR4 catalog, a
+star is predicted from its XP spectrum in an installed
+`gaia-dr4-xp-pixel` file. A star with no spectrum there is predicted from
+the Gaia spectra catalog when it is installed and holds the star, and
+otherwise from its BP−RP color.
+
+The calibration line shows when a DR4 catalog was used, as
+`Calibrated on 310 Gaia DR4 stars`. Adding, replacing or removing a DR4
+file marks previews calibrated before as out of date.
+
 #### Star removal before calibration
 
 Calibration measures stars, so a channel whose stars a StarXTerminator step

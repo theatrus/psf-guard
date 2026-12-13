@@ -2921,6 +2921,31 @@ you install a catalog, select an input and click **Run tools** to
 calibrate the open picture. When a picture was not calibrated because a
 catalog is missing, the Color calibration step shows an **Open Settings**
 button.
+
+Studio also calibrates against Gaia DR4 files in the catalog folder. They
+give a picture with a narrow field several times as many stars to measure.
+Seiza publishes Gaia DR4 one sky cell at a time. When the open picture has
+a plate solve, lies inside one sky cell and was not measured against Gaia
+DR4, the Color calibration step offers that sky cell under its calibration
+note:
+
+1. Click **Check Gaia DR4**. Studio reads which files Seiza publishes for
+   the picture's sky cell. Nothing is read from Seiza before this click.
+2. Click **Download Gaia DR4 (size)**. The button shows the size of the
+   download. Studio installs the files in its catalog folder and shows the
+   progress with a **Stop** button.
+3. Studio then prepares the picture again, and the note shows
+   `Gaia DR4 stars`.
+
+The step says so when Seiza has not published the sky cell yet, and when
+the picture crosses the edge of a sky cell, which no single cell covers.
+A picture whose plate solve records its date also needs a margin inside
+the cell, about 100″ for a picture taken in 2026: see
+[Stars are measured where they were when the picture was taken](../docs/STACKING_PREVIEWS.md#stars-are-measured-where-they-were-when-the-picture-was-taken).
+Studio does not offer the download while it reads a PSF Guard server's
+catalog folder in place. See
+[Calibrate against Gaia DR4](../docs/STACKING_PREVIEWS.md#calibrate-against-gaia-dr4).
+
 After you install a model and ONNX Runtime, the Tools controls list the
 model's tool: **Seiza noise model** under Denoise, and **Seiza sharpen
 model** under Sharpen, beside BlurXTerminator. The sharpen model measures
@@ -3088,7 +3113,8 @@ the picture's snapshots; `studio_take_snapshot`, `studio_restore_snapshot`,
 one, name one and delete one. `studio_rename_input` names a stack as the
 picture shows it, or gives it back its default name. `studio_settings`
 returns the rows of Settings, `studio_install` installs one row, and
-`studio_stop_install` stops an install. `studio_add_file_layer` adds a layer
+`studio_stop_install` stops an install. `studio_gaia_dr4` returns the Color
+calibration step's Gaia DR4 block and clicks its button. `studio_add_file_layer` adds a layer
 that shows an image file. `studio_set_background_reference` gives a
 Background extraction step its reference image, or removes it. `studio_open_in_editor` exports a picture for an
 external editor and adds its layer; it opens no app unless `launch` is

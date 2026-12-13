@@ -1501,6 +1501,15 @@ mod tests {
 
     #[test]
     fn read_only_rules_allow_derived_views_but_block_catalog_changes() {
+        // Installing a catalog changes the server: checking what a
+        // picture's Gaia DR4 sky cell needs and installing it are an
+        // editor's, even for an account that may compute previews.
+        for path in [
+            "/astrometry/catalogs/gaia-dr4/offer",
+            "/astrometry/catalogs/install",
+        ] {
+            assert!(requires_write(&Method::POST, path, true), "{path}");
+        }
         // Night plans compute a preview and write nothing; marking a night
         // is an editor's.
         assert!(!requires_write(

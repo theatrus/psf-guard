@@ -1125,6 +1125,10 @@ pub fn api_router(state: Arc<AppState>) -> Router {
             "/astrometry/catalogs/install/stop",
             post(handlers::stop_astrometry_catalog_install),
         )
+        .route(
+            "/astrometry/catalogs/gaia-dr4/offer",
+            post(handlers::check_gaia_dr4_offer),
+        )
         // The catalog and model files, for a linked PSF Studio: read in
         // place on this computer, downloaded on another.
         .route("/astrometry/catalogs/files", get(catalog_files::list))

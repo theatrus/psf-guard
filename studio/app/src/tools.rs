@@ -1098,6 +1098,14 @@ impl Studio {
     /// tools run on this computer. The canvas takes the new store when the
     /// run ends.
     pub(super) fn run_tools(&mut self) {
+        self.run_tools_of(false);
+    }
+
+    /// [`Self::run_tools`]. With `whole`, the store is prepared again even
+    /// when only tool steps on layers or the picture are left to run: for
+    /// a change outside the document, such as a catalog installed, that
+    /// the preparation reads.
+    pub(super) fn run_tools_of(&mut self, whole: bool) {
         let (Some(store), Some(document)) = (self.tools.store.clone(), self.tools.document.clone())
         else {
             return;
@@ -1121,7 +1129,7 @@ impl Studio {
         }
         // With the store prepared for the document, only the tool steps on
         // layers and the picture are left to run.
-        if self.inputs_to_run().is_empty() && !self.late_to_run().is_empty() {
+        if !whole && self.inputs_to_run().is_empty() && !self.late_to_run().is_empty() {
             self.save_document();
             self.run_late_tools();
             return;

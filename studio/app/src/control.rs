@@ -1696,6 +1696,9 @@ impl Studio {
                 }
                 Ok(self.control_settings())
             }
+            // The Color calibration step's Gaia DR4 block, and a click of
+            // its button.
+            "gaia_dr4" => self.control_gaia_dr4(params),
             // Installs one row of Settings, as its button does.
             "install" => self.control_install(params),
             // Stops the install of the row `key`, or every install.

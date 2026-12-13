@@ -19,7 +19,6 @@ pub use psf_studio_core::calibration::{
 };
 pub(crate) use psf_studio_core::color::interleave;
 use seiza_compose::space::WorkingSpace;
-use seiza_compose::GaiaColors;
 use seiza_stacking::{LinearImage, ReferenceRegion};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -69,6 +68,32 @@ pub struct StackColorCalibrationBasis {
     /// converted them, which is then out of date.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub space: Option<WorkingSpace>,
+    /// The Julian year the reference frame was taken, which Gaia DR4
+    /// positions are moved to ([`basis_epoch`]). Absent while no Gaia DR4
+    /// file is installed, so a record or a key made before DR4 catalogs
+    /// stays the same, and absent when the plate solve records no date.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observation_epoch: Option<f64>,
+}
+
+/// The Julian year `solution`'s frame was taken, when its plate solve
+/// records the date ([`psf_studio_core::gaia_photometry::observation_epoch`]).
+fn observation_epoch(solution: &AstrometrySolutionResponse) -> Option<f64> {
+    solution
+        .capture_time
+        .as_deref()
+        .and_then(psf_studio_core::gaia_photometry::observation_epoch)
+}
+
+/// The year a calibration's basis records: [`observation_epoch`], when a
+/// Gaia DR4 file is installed. The DR3 catalog has no proper motions, so
+/// the year changes nothing while it is all that is installed.
+fn basis_epoch(
+    catalog: Option<&AstrometryCatalogFileSignature>,
+    solution: Option<&AstrometrySolutionResponse>,
+) -> Option<f64> {
+    catalog?.companions.as_ref()?;
+    observation_epoch(solution?)
 }
 
 /// How Gaia stars reach the composition grid: its pixel solve and layout.
@@ -78,6 +103,11 @@ pub(crate) struct StarPlacement {
     #[serde(with = "wcs_form")]
     pub(crate) wcs: seiza::Wcs,
     pub(crate) orientation: StackSkyOrientation,
+    /// The Julian year the solved frame was taken, when its plate solve
+    /// records the date: a Gaia DR4 star is moved to that year by its
+    /// proper motion. `None` reads the stars where they were at J2017.5.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) observation_epoch: Option<f64>,
 }
 
 /// A prepared calibration: what it rests on, and either the way to place
@@ -89,11 +119,12 @@ pub(super) struct ColorCalibrationPlan {
     pub(super) placement: Result<StarPlacement, StackColorCalibrationSkip>,
 }
 
-/// The Gaia catalogs a preview's calibration reads: the photometry catalog,
-/// open, and the folder of the server's catalogs, where a calibration
-/// through curves finds the Gaia spectra catalog when it is installed.
+/// The Gaia catalogs a preview's calibration reads: the installed Gaia
+/// catalogs, open, and the folder of the server's catalogs, where a
+/// calibration through curves finds the Gaia spectra catalog when it is
+/// installed.
 pub(crate) struct OpenedGaia {
-    pub(crate) photometry: std::sync::Arc<seiza::catalog::PhotometryCatalog>,
+    pub(crate) photometry: std::sync::Arc<psf_studio_core::gaia_photometry::GaiaPhotometry>,
     pub(crate) spectra: psf_studio_core::calibration::GaiaSource,
 }
 
@@ -107,10 +138,16 @@ impl OpenedGaia {
         })
     }
 
-    pub(crate) fn catalogs(&self) -> psf_studio_core::calibration::GaiaCatalogs<'_> {
+    /// The catalogs, read at `observation_epoch`: the year of the
+    /// picture's [`StarPlacement`].
+    pub(crate) fn catalogs(
+        &self,
+        observation_epoch: Option<f64>,
+    ) -> psf_studio_core::calibration::GaiaCatalogs<'_> {
         psf_studio_core::calibration::GaiaCatalogs {
             photometry: &self.photometry,
             spectra: &self.spectra,
+            observation_epoch,
         }
     }
 }
@@ -140,6 +177,7 @@ pub(super) fn plan(
             .then(|| psf_studio_core::gaia_spectra::catalog_identity(spectra))
             .flatten(),
         space: settings.uses_curves().then_some(PREVIEW_SPACE),
+        observation_epoch: basis_epoch(catalog.as_ref(), solution),
     };
     let placement = match (solution, orientation) {
         (None, Some(orientation)) if super::canvas_astrometry::is_mosaic(Some(orientation)) => {
@@ -171,6 +209,7 @@ pub(super) fn plan(
         (Some(solution), Some(orientation)) => Ok(StarPlacement {
             wcs: crate::astrometry::wcs_from_response(&solution.wcs),
             orientation: orientation.clone(),
+            observation_epoch: observation_epoch(solution),
         }),
     };
     ColorCalibrationPlan {
@@ -234,6 +273,7 @@ impl StackCalibrationSource {
             sensor: None,
             gaia_spectra: None,
             space: None,
+            observation_epoch: basis_epoch(self.catalog.as_ref(), self.solution.as_ref()),
         }
     }
 
@@ -350,6 +390,11 @@ pub(super) fn calibration_outdated(
         }
         _ => {}
     }
+    // The catalog and the solve are the same, so the solve now records
+    // when the frame was taken, or no longer does.
+    if recorded.observation_epoch != now.observation_epoch {
+        return Some("Out of date — the reference frame's plate solve changed");
+    }
     // Last, so a change the person can act on is named first.
     (recorded.compose_version != now.compose_version)
         .then_some("Out of date — Seiza's color calibration changed")
@@ -414,19 +459,33 @@ pub(super) fn calibrate_stack(
         }
     };
     let mut calibrated = image.clone();
-    let options = plan.settings.options_for_rgb(
-        &wcs,
-        (calibrated.width, calibrated.height),
-        &catalog.spectra,
-        PREVIEW_SPACE,
-    );
-    let outcome: StackColorCalibrationOutcome = seiza_compose::calibrate_color_image(
+    let epoch = placement.observation_epoch;
+    let options = seiza_compose::ColorCalibrationOptions {
+        observation_epoch: epoch,
+        ..plan.settings.options_for_rgb(
+            &wcs,
+            (calibrated.width, calibrated.height),
+            &catalog.spectra,
+            PREVIEW_SPACE,
+        )
+    };
+    let (release, gaia) =
+        catalog
+            .photometry
+            .for_image(&wcs, calibrated.width, calibrated.height, epoch);
+    let outcome = StackColorCalibrationOutcome::from(seiza_compose::calibrate_color_image(
         &mut calibrated,
         Some(&wcs),
-        GaiaColors::Catalog(&catalog.photometry),
+        gaia,
         &options,
-    )
-    .into();
+    ))
+    .against(release)
+    .touching(psf_studio_core::gaia_photometry::dr4_cells(
+        &wcs,
+        calibrated.width,
+        calibrated.height,
+        epoch,
+    ));
     if outcome.is_calibrated() {
         recolor_clipped(&mut calibrated, clipped);
         (Some(calibrated), outcome)
@@ -458,6 +517,7 @@ pub(super) mod tests {
         let placement = StarPlacement {
             wcs: wcs(),
             orientation: layout.clone(),
+            observation_epoch: None,
         };
         let ([mut red, mut green, mut blue], stars) = field(&placement);
         let gaia = catalog(directory.path(), &stars);
@@ -473,6 +533,7 @@ pub(super) mod tests {
             modified_unix_seconds: 1,
             modified_subsec_nanos: 0,
             sha256: None,
+            companions: None,
         };
         let mut solved = solution();
         solved.image_width = 1200;
@@ -548,6 +609,7 @@ pub(super) mod tests {
             modified_unix_seconds: 1,
             modified_subsec_nanos: 0,
             sha256: None,
+            companions: None,
         };
         let current = StackCalibrationSource {
             solve_error: None,
@@ -603,17 +665,18 @@ pub(super) mod tests {
 
     /// `photometry`, and no spectra catalog.
     pub(in crate::server::stack_preview) fn photometry_only(
-        photometry: &seiza::catalog::PhotometryCatalog,
+        photometry: &psf_studio_core::gaia_photometry::GaiaPhotometry,
     ) -> psf_studio_core::calibration::GaiaCatalogs<'_> {
         psf_studio_core::calibration::GaiaCatalogs {
             photometry,
             spectra: &NO_SPECTRA,
+            observation_epoch: None,
         }
     }
 
     /// `photometry` as the server opens it, with no spectra catalog.
     pub(in crate::server::stack_preview) fn opened(
-        photometry: std::sync::Arc<seiza::catalog::PhotometryCatalog>,
+        photometry: std::sync::Arc<psf_studio_core::gaia_photometry::GaiaPhotometry>,
     ) -> OpenedGaia {
         OpenedGaia {
             photometry,
@@ -646,6 +709,7 @@ pub(super) mod tests {
     fn turned() -> StarPlacement {
         StarPlacement {
             wcs: wcs(),
+            observation_epoch: None,
             orientation: StackSkyOrientation {
                 source_to_output: seiza_stacking::AffineTransform {
                     matrix: [[-1.0, 0.0], [0.0, -1.0]],
@@ -759,11 +823,11 @@ pub(super) mod tests {
         )
     }
 
-    /// A Gaia photometry catalog file holding `sources`.
+    /// A Gaia DR3 photometry catalog file holding `sources`, open.
     pub(in crate::server::stack_preview) fn catalog(
         directory: &std::path::Path,
         sources: &[GaiaColorSource],
-    ) -> seiza::catalog::PhotometryCatalog {
+    ) -> psf_studio_core::gaia_photometry::GaiaPhotometry {
         let path = directory.join("stars-gaia-photometry.bin");
         let mut builder = seiza::catalog::PhotometryCatalogBuilder::new(90, 2016.0, "test");
         for source in sources {
@@ -776,13 +840,242 @@ pub(super) mod tests {
             });
         }
         builder.write_to(&path).unwrap();
-        seiza::catalog::PhotometryCatalog::open(&path).unwrap()
+        psf_studio_core::gaia_photometry::GaiaPhotometry::open(
+            &psf_studio_core::gaia_photometry::GaiaFiles::only(&path),
+        )
+        .unwrap()
+    }
+
+    /// A Gaia DR4 science catalog file covering one degree about `center`
+    /// to G `max_mag`, holding the `sources` that lie in it.
+    fn dr4_catalog_file(
+        directory: &std::path::Path,
+        sources: &[GaiaColorSource],
+        center: (f64, f64),
+        max_mag: f32,
+    ) -> std::path::PathBuf {
+        dr4_catalog_file_of_moving_stars(directory, sources, center, max_mag, None)
+    }
+
+    /// [`dr4_catalog_file`], whose stars all have the proper motion
+    /// `motion`: in right ascension and in declination, mas a year.
+    fn dr4_catalog_file_of_moving_stars(
+        directory: &std::path::Path,
+        sources: &[GaiaColorSource],
+        center: (f64, f64),
+        max_mag: f32,
+        motion: Option<(f64, f64)>,
+    ) -> std::path::PathBuf {
+        use seiza::catalog::gaia_dr4::{GaiaDr4Catalog, GaiaDr4Cone, GaiaDr4Star};
+        let rows = sources
+            .iter()
+            .enumerate()
+            // A catalog holds only the stars inside its region and limit.
+            .filter(|(_, source)| {
+                source.g <= max_mag
+                    && seiza::catalog::angular_separation_deg(
+                        source.ra, source.dec, center.0, center.1,
+                    ) < 1.0
+            })
+            .map(|(index, source)| {
+                let half = source.bp_rp.unwrap() / 2.0;
+                GaiaDr4Star {
+                    source_id: index as u64 + 1,
+                    ra: source.ra,
+                    dec: source.dec,
+                    g: source.g,
+                    bp: Some(source.g + half),
+                    rp: Some(source.g - half),
+                    g_flux_over_error: Some(500.0),
+                    bp_flux_over_error: Some(300.0),
+                    rp_flux_over_error: Some(300.0),
+                    ruwe: Some(1.0),
+                    pmra: motion.map(|(ra, _)| ra),
+                    pmdec: motion.map(|(_, dec)| dec),
+                    parallax_mas: None,
+                    parallax_error_mas: None,
+                    gsp_phot_distance: None,
+                    xp: None,
+                }
+            })
+            .collect();
+        let path = directory.join(psf_studio_core::gaia_photometry::GAIA_DR4_FILE);
+        let file = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
+        GaiaDr4Catalog::write_regional(
+            file,
+            GaiaDr4Cone {
+                ra: center.0,
+                dec: center.1,
+                radius_deg: 1.0,
+                max_mag,
+            },
+            rows,
+        )
+        .unwrap();
+        path
+    }
+
+    /// A Gaia DR4 catalog records each star where it was at J2017.5. With
+    /// the year the picture was taken, the stars are measured where their
+    /// proper motions have carried them since.
+    #[test]
+    fn a_dated_picture_is_measured_where_gaia_dr4_stars_had_moved_to() {
+        use psf_studio_core::gaia_photometry::{GaiaFiles, GaiaPhotometry, GaiaRelease};
+        let placement = StarPlacement {
+            wcs: wcs(),
+            orientation: orientation(1200, 1000),
+            observation_epoch: None,
+        };
+        let ([red, green, blue], sources) = field(&placement);
+        // Every star moves north by 2.5″ a year, and the picture shows the
+        // stars as they were eight years after the catalog's year: 20″,
+        // which is 20 pixels, from where the catalog records them.
+        let (taken, north_mas_a_year) = (2025.5, 2500.0);
+        let moved_deg = (taken - 2017.5) * north_mas_a_year / 3.6e6;
+        let at_catalog_year: Vec<GaiaColorSource> = sources
+            .iter()
+            .map(|source| GaiaColorSource {
+                dec: source.dec - moved_deg,
+                ..*source
+            })
+            .collect();
+        let folder = tempfile::tempdir().unwrap();
+        let file = dr4_catalog_file_of_moving_stars(
+            folder.path(),
+            &at_catalog_year,
+            placement.wcs.crval,
+            17.0,
+            Some((0.0, north_mas_a_year)),
+        );
+        let catalog = GaiaPhotometry::open(&GaiaFiles::only(&file)).unwrap();
+        let calibrate = |observation_epoch: Option<f64>| {
+            let [mut red, mut green, mut blue] = [red.clone(), green.clone(), blue.clone()];
+            calibrate_channels(
+                [&mut red, &mut green, &mut blue],
+                &placement.wcs_on(None).unwrap(),
+                psf_studio_core::calibration::GaiaCatalogs {
+                    observation_epoch,
+                    ..photometry_only(&catalog)
+                },
+                &StackColorCalibration::default(),
+                None,
+                PREVIEW_SPACE,
+            )
+        };
+
+        let dated = calibrate(Some(taken));
+        let StackColorCalibrationOutcome::Calibrated(report) = &dated else {
+            panic!("{dated:?}");
+        };
+        assert_eq!(report.gaia_release, GaiaRelease::Dr4, "{report:?}");
+        assert!((report.gains[0] - 1.0 / 0.6).abs() < 0.03, "{report:?}");
+        assert!((report.gains[2] - 1.0 / 1.4).abs() < 0.03, "{report:?}");
+        assert!(report.stars_used >= 20, "{report:?}");
+
+        // Without the year, the stars are looked for where they were.
+        let undated = calibrate(None);
+        let StackColorCalibrationOutcome::Skipped(skip) = &undated else {
+            panic!("{undated:?}");
+        };
+        assert_eq!(
+            skip.reason,
+            StackColorCalibrationSkipReason::TooFewStars,
+            "{skip:?}"
+        );
+    }
+
+    #[test]
+    fn channels_calibrate_against_a_dr4_catalog_and_dr3_where_it_does_not_reach() {
+        use psf_studio_core::gaia_photometry::{GaiaFiles, GaiaPhotometry, GaiaRelease};
+        let placement = StarPlacement {
+            wcs: wcs(),
+            orientation: orientation(1200, 1000),
+            observation_epoch: None,
+        };
+        let ([red, green, blue], sources) = field(&placement);
+        let on_image = placement.wcs.crval;
+        // Ten degrees away: a regional catalog that does not cover the image.
+        let elsewhere = (on_image.0, on_image.1 - 10.0);
+        let calibrate = |catalog: &GaiaPhotometry| {
+            let [mut red, mut green, mut blue] = [red.clone(), green.clone(), blue.clone()];
+            calibrate_channels(
+                [&mut red, &mut green, &mut blue],
+                &placement.wcs_on(None).unwrap(),
+                photometry_only(catalog),
+                &StackColorCalibration::default(),
+                None,
+                PREVIEW_SPACE,
+            )
+        };
+        let calibrated_against = |catalog: &GaiaPhotometry, release: GaiaRelease| {
+            let outcome = calibrate(catalog);
+            let StackColorCalibrationOutcome::Calibrated(report) = outcome else {
+                panic!("{outcome:?}");
+            };
+            assert_eq!(report.gaia_release, release, "{report:?}");
+            // A picture measured against DR3 records the DR4 sky cell it
+            // lies in, which the card offers; one measured against DR4
+            // has nothing to offer.
+            assert_eq!(
+                report.gaia_dr4_cells.len(),
+                usize::from(release == GaiaRelease::Dr3),
+                "{report:?}"
+            );
+            assert!((report.gains[0] - 1.0 / 0.6).abs() < 0.03, "{report:?}");
+            assert!((report.gains[2] - 1.0 / 1.4).abs() < 0.03, "{report:?}");
+            assert!(report.stars_used >= 20, "{report:?}");
+        };
+        let folder = tempfile::tempdir().unwrap();
+        let dr3 = folder.path().join("stars-gaia-photometry.bin");
+        drop(catalog(folder.path(), &sources));
+        let open = |center, max_mag, dr3: Option<&std::path::Path>| {
+            let dr4 = dr4_catalog_file(folder.path(), &sources, center, max_mag);
+            GaiaPhotometry::open(&GaiaFiles {
+                primary: dr4,
+                dr3: dr3.map(std::path::Path::to_path_buf),
+                cells: Vec::new(),
+            })
+            .unwrap()
+        };
+
+        // A DR4 catalog to G 17 on the image calibrates it, alone or with
+        // the DR3 catalog installed.
+        calibrated_against(&open(on_image, 17.0, None), GaiaRelease::Dr4);
+        calibrated_against(&open(on_image, 17.0, Some(&dr3)), GaiaRelease::Dr4);
+        // One that covers another part of the sky leaves the image to DR3.
+        calibrated_against(&open(elsewhere, 17.0, Some(&dr3)), GaiaRelease::Dr3);
+        // So does one to G 13, whose calibrators stop at G 10.
+        calibrated_against(&open(on_image, 13.0, Some(&dr3)), GaiaRelease::Dr3);
+        // With no DR3 catalog, the image the DR4 catalog does not cover is
+        // not calibrated, and the reason is the catalog.
+        let outcome = calibrate(&open(elsewhere, 17.0, None));
+        let StackColorCalibrationOutcome::Skipped(skip) = outcome else {
+            panic!("{outcome:?}");
+        };
+        assert_eq!(
+            skip.reason,
+            StackColorCalibrationSkipReason::NoGaiaCatalog,
+            "{skip:?}"
+        );
+        // A sky cell installed beside the DR3 catalog calibrates the image
+        // it covers, and one for another part of the sky leaves it to DR3.
+        let cell = folder
+            .path()
+            .join("gaia-dr4-g20-science-pixel-00000001.bin");
+        for (center, release) in [(on_image, GaiaRelease::Dr4), (elsewhere, GaiaRelease::Dr3)] {
+            let written = dr4_catalog_file(folder.path(), &sources, center, 20.0);
+            std::fs::rename(written, &cell).unwrap();
+            let files = GaiaFiles::in_folders(&dr3, &[folder.path().to_path_buf()]);
+            assert_eq!(files.cells, std::slice::from_ref(&cell));
+            calibrated_against(&GaiaPhotometry::open(&files).unwrap(), release);
+        }
     }
 
     #[test]
     fn registered_channels_calibrate_against_the_installed_catalog() {
         let placement = StarPlacement {
             wcs: wcs(),
+            observation_epoch: None,
             orientation: StackSkyOrientation {
                 source_to_output: seiza_stacking::AffineTransform {
                     matrix: [[-1.0, 0.0], [0.0, -1.0]],
@@ -825,6 +1118,7 @@ pub(super) mod tests {
         let placement = StarPlacement {
             wcs: wcs(),
             orientation: orientation(1200, 1000),
+            observation_epoch: None,
         };
         let ([mut red, mut green, mut blue], sources) = field(&placement);
         let before = [red.clone(), green.clone(), blue.clone()];
@@ -850,6 +1144,7 @@ pub(super) mod tests {
         let placement = StarPlacement {
             wcs: wcs(),
             orientation: orientation(1200, 1000),
+            observation_epoch: None,
         };
         let ([red, green, blue], sources) = field(&placement);
         let stack = interleave(&red, &green, &blue).unwrap();
@@ -863,6 +1158,7 @@ pub(super) mod tests {
             modified_unix_seconds: 1,
             modified_subsec_nanos: 0,
             sha256: None,
+            companions: None,
         };
         let mut solution = tests::solution();
         solution.image_width = 1200;
@@ -956,6 +1252,69 @@ pub(super) mod tests {
         );
     }
 
+    /// The year the reference frame was taken reaches every calibration
+    /// through the star placement. The basis, which is part of the cache
+    /// key, records it only once a Gaia DR4 file is installed: the DR3
+    /// catalog has no proper motions.
+    #[test]
+    fn the_reference_frame_s_date_is_part_of_the_basis_only_with_gaia_dr4_installed() {
+        let source = |capture_time: Option<&str>, dr4: bool| StackCalibrationSource {
+            solve_error: None,
+            mosaic_retry_fingerprint: None,
+            reference_image_id: Some(7),
+            orientation: Some(orientation(1000, 800)),
+            solution: Some(AstrometrySolutionResponse {
+                capture_time: capture_time.map(str::to_string),
+                ..tests::solution()
+            }),
+            catalog: Some(AstrometryCatalogFileSignature {
+                name: "gaia_photometry".into(),
+                path: "/catalogs/stars-gaia-photometry.bin".into(),
+                format: "SEIZAPH1".into(),
+                size_bytes: 10,
+                modified_unix_seconds: 1,
+                modified_subsec_nanos: 0,
+                sha256: None,
+                companions: dr4.then(|| "a sky cell".to_string()),
+            }),
+            camera: None,
+            spectra: NO_SPECTRA.clone(),
+        };
+        let taken = Some("2026-01-01T00:00:00");
+        let year = |epoch: Option<f64>| epoch.map(|epoch| (epoch * 100.0).round() / 100.0);
+
+        let undated = source(None, true);
+        let dr3_only = source(taken, false);
+        let dated = source(taken, true);
+        for (source, placed, recorded) in [
+            (&undated, None, None),
+            (&dr3_only, Some(2026.0), None),
+            (&dated, Some(2026.0), Some(2026.0)),
+        ] {
+            let plan = source.plan(StackColorCalibration::default());
+            let placement = plan.placement.as_ref().unwrap();
+            assert_eq!(year(placement.observation_epoch), placed);
+            assert_eq!(year(plan.basis.observation_epoch), recorded);
+            assert_eq!(
+                plan.basis.observation_epoch,
+                source.basis().observation_epoch
+            );
+            assert_eq!(
+                calibration_outdated(Some(&source.basis()), None, source),
+                None
+            );
+        }
+        // A basis from before DR4 catalogs reads and writes as it did.
+        let json = serde_json::to_value(dr3_only.basis()).unwrap();
+        assert!(json.get("observation_epoch").is_none(), "{json}");
+        // The same solve and catalogs, and a date the solve did not record
+        // before: the calibration read the stars at another year.
+        assert_eq!(
+            calibration_outdated(Some(&undated.basis()), None, &dated),
+            Some("Out of date — the reference frame's plate solve changed")
+        );
+    }
+
     #[test]
     fn a_new_solve_or_catalog_puts_a_color_stack_out_of_date() {
         let signature = |size_bytes| AstrometryCatalogFileSignature {
@@ -966,6 +1325,7 @@ pub(super) mod tests {
             modified_unix_seconds: 1,
             modified_subsec_nanos: 0,
             sha256: None,
+            companions: None,
         };
         let source = |solved: bool, catalog: Option<u64>| StackCalibrationSource {
             solve_error: None,
@@ -1168,6 +1528,7 @@ pub(super) mod tests {
             modified_unix_seconds: 1,
             modified_subsec_nanos: 0,
             sha256: None,
+            companions: None,
         };
         let layout = orientation(1000, 800);
         let settings = StackColorCalibration::default();
