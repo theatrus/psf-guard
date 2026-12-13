@@ -675,12 +675,13 @@ fn tools() -> Value {
         },
         {
             "name": "studio_export_video",
-            "description": "Writes the video and waits until it is written: to the video file `path` (.mp4, .mov or .mkv; needs ffmpeg on the computer; `hevc` true for HEVC instead of H.264), or as numbered PNG frames into `frames_folder`. Give one of the two. Opens the video mode and prepares the scene first. Answers with how the export ended.",
+            "description": "Writes the video and waits until it is written: to the video file `path` (.mp4, .mov or .mkv; needs ffmpeg on the computer; `format` is h264, hevc, or hdr for an HDR10 video of an HDR picture, which needs an ffmpeg whose libx265 encodes 10 bits), or as numbered PNG frames into `frames_folder`, which are SDR. Give one of the two. Opens the video mode and prepares the scene first. Answers with how the export ended.",
             "inputSchema": object(json!({
                 "instance": instance,
                 "path": { "type": "string" },
                 "frames_folder": { "type": "string" },
-                "hevc": { "type": "boolean" },
+                "format": { "type": "string", "enum": ["h264", "hevc", "hdr"] },
+                "hevc": { "type": "boolean", "description": "The earlier way to ask for HEVC; `format` wins." },
             }), &[]),
         },
         {
@@ -1248,6 +1249,7 @@ impl Server {
                     json!({
                         "path": arguments["path"],
                         "frames_folder": arguments["frames_folder"],
+                        "format": arguments["format"],
                         "hevc": arguments["hevc"],
                     }),
                 )?;

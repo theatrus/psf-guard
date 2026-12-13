@@ -25,7 +25,7 @@ use psf_studio_core::calibration::GaiaSource;
 use psf_studio_scene::depth_planes::DepthCatalogs;
 use psf_studio_scene::parallax_video::{
     ffmpeg_program, prepare_video, source_side, Film, FilmSize, PrepareVideo, VideoFile,
-    VideoScene, LEAST_SIDE,
+    VideoFormat, VideoScene, LEAST_SIDE, NOT_AN_HDR_PICTURE,
 };
 use psf_studio_scene::render::{
     pixel_document, FilesFolder, LayerFiles, NoFiles, Progress, RenderDocument, ResultsBeside,
@@ -525,7 +525,8 @@ pub(super) struct VideoMode {
     writing: Option<Arc<Writing>>,
     /// How the last export ended.
     pub(super) line: String,
-    pub(super) hevc: bool,
+    /// What an exported video file holds.
+    pub(super) format: VideoFormat,
     pub(super) typing: Option<(Field, String)>,
     pub(super) focus: Option<FocusHandle>,
     /// Where the timeline's track and the preview were last drawn.
@@ -562,7 +563,7 @@ impl VideoMode {
             tour_asked: false,
             writing: None,
             line: String::new(),
-            hevc: false,
+            format: VideoFormat::H264,
             typing: None,
             focus: None,
             track: Rc::default(),
@@ -619,6 +620,7 @@ impl VideoMode {
             basis,
             stars,
             planes,
+            hdr_peak: scene.hdr_peak,
             warnings: scene.warnings.clone(),
             not_drawn: scene.not_drawn.clone(),
         })
@@ -653,6 +655,8 @@ pub(super) struct SceneFacts {
     pub(super) basis: String,
     pub(super) stars: usize,
     pub(super) planes: Vec<(String, f64)>,
+    /// The picture's brightest value when it is HDR; 1 is SDR white.
+    pub(super) hdr_peak: Option<f32>,
     pub(super) warnings: Vec<String>,
     pub(super) not_drawn: Vec<String>,
 }
@@ -1208,6 +1212,18 @@ impl Studio {
             .scene_now()
             .ok_or("The video's scene is not ready yet.")?;
         let scene = prepared.scene.clone();
+        // Refused before a larger scene is prepared for it.
+        if scene.hdr_peak.is_none()
+            && matches!(
+                file,
+                VideoFile::Ffmpeg {
+                    format: VideoFormat::Hdr,
+                    ..
+                }
+            )
+        {
+            return Err(NOT_AN_HDR_PICTURE.to_string());
+        }
         let video = self.video_now();
         let side = source_side(video.frame.size(scene.picture));
         let inputs = if side > scene.side {
@@ -1309,8 +1325,9 @@ impl Studio {
             },
             done => match done {
                 Ok(facts) => match &run.file {
-                    VideoFile::Ffmpeg { .. } => format!(
-                        "Saved {place}: {}, {} × {} at {} frames a second, in {:.0} s.",
+                    VideoFile::Ffmpeg { format, .. } => format!(
+                        "Saved {place}: {}, {}, {} × {} at {} frames a second, in {:.0} s.",
+                        format.name(),
                         clock(facts.seconds),
                         facts.size.0,
                         facts.size.1,
@@ -1342,9 +1359,25 @@ impl Studio {
         folder.join(format!("{} frames", file_name(&self.document.name)))
     }
 
-    /// A video file at `path`, written by the ffmpeg found, in the codec
-    /// chosen.
-    pub(super) fn video_file(&self, path: PathBuf, hevc: bool) -> Result<VideoFile, String> {
+    /// The format a video file is exported in: the one chosen, or H.264
+    /// when HDR was chosen and the picture is no longer HDR.
+    pub(super) fn video_format(&self) -> VideoFormat {
+        let hdr_picture = self
+            .video
+            .scene_now()
+            .is_some_and(|prepared| prepared.scene.hdr_peak.is_some());
+        match self.video.format {
+            VideoFormat::Hdr if !hdr_picture => VideoFormat::H264,
+            format => format,
+        }
+    }
+
+    /// A video file at `path`, written by the ffmpeg found, in `format`.
+    pub(super) fn video_file(
+        &self,
+        path: PathBuf,
+        format: VideoFormat,
+    ) -> Result<VideoFile, String> {
         let program = self
             .video
             .ffmpeg
@@ -1361,7 +1394,7 @@ impl Studio {
         Ok(VideoFile::Ffmpeg {
             program,
             file,
-            hevc,
+            format,
         })
     }
 
@@ -1382,6 +1415,8 @@ impl Studio {
                 "depth_planes": facts.planes.iter().map(|(name, parsecs)| json!({
                     "name": name, "distance_pc": parsecs,
                 })).collect::<Vec<_>>(),
+                "hdr": facts.hdr_peak.is_some(),
+                "hdr_peak": facts.hdr_peak,
                 "warnings": facts.warnings,
                 "not_drawn": facts.not_drawn,
             })
@@ -1619,10 +1654,16 @@ impl Studio {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(super) fn control_export_video(&mut self, params: &Value) -> Result<Value, String> {
         let file = match (params["path"].as_str(), params["frames_folder"].as_str()) {
-            (Some(path), None) => self.video_file(
-                PathBuf::from(path),
-                params["hevc"].as_bool().unwrap_or(false),
-            )?,
+            (Some(path), None) => {
+                let format = match params["format"].as_str() {
+                    Some(key) => VideoFormat::from_key(key)
+                        .ok_or_else(|| format!("`{key}` is no format: give h264, hevc or hdr"))?,
+                    // `hevc` is the earlier way to ask for HEVC.
+                    None if params["hevc"].as_bool() == Some(true) => VideoFormat::Hevc,
+                    None => VideoFormat::H264,
+                };
+                self.video_file(PathBuf::from(path), format)?
+            }
             (None, Some(folder)) => VideoFile::Frames {
                 folder: PathBuf::from(folder),
             },

@@ -37,6 +37,7 @@
   toward the nebula while the stars pass at their measured distances and
   a dust cloud in front moves across it. Click **Video** in the top bar,
   set the stops the camera visits or click **Plan a tour**, then export
-  an H.264 or HEVC file, or PNG frames. A video file needs ffmpeg on the
-  computer. See
+  an H.264 or HEVC file, or PNG frames. An HDR picture can also be
+  exported as an HDR video (HDR10), which keeps the highlights brighter
+  than white. A video file needs ffmpeg on the computer. See
   [Make a fly-through video](../../studio/README.md#make-a-fly-through-video).

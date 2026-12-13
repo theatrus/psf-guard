@@ -2844,7 +2844,8 @@ The preview is drawn smaller than the video and shows the same frame.
 ### Export the video
 
 1. Choose **H.264** or **HEVC**. H.264 plays everywhere. HEVC makes a
-   smaller file and takes longer.
+   smaller file and takes longer. For an HDR picture you can also choose
+   **HDR**; see [Export an HDR video](#export-an-hdr-video).
 2. Click **Export video…** and choose a name. The name's ending decides
    the kind of file: `.mp4`, `.mov` or `.mkv`.
 
@@ -2862,14 +2863,40 @@ click **Stop**, the frames already written stay in the folder.
 A **4K** video needs more of the picture than the preview does, so PSF
 Studio prepares the picture again at a larger size before it writes.
 
+### Export an HDR video
+
+An HDR picture has highlights brighter than white: star cores and bright
+nebula. To make a picture HDR, turn on **HDR** in the top bar or under
+**Final picture**. The video mode then offers **HDR** beside **H.264**
+and **HEVC**.
+
+- **HDR** saves an HDR10 video: HEVC with 10 bits a channel, in BT.2020
+  colors on the PQ curve. White in the picture is written at 203 nits,
+  and the highlights go above it, as far as the picture's headroom
+  allows. An HDR screen shows the highlights brighter than white. Most
+  players show the video on an SDR screen too, and darken or compress
+  the highlights in their own way.
+- **H.264** and **HEVC** save an SDR video of the same picture, in sRGB
+  colors. The highlights above white are compressed to fit below white,
+  as PSF Studio shows them on an SDR screen.
+- **Export frames…** always saves SDR frames.
+
+The preview in the video mode is SDR for every format. The camera's
+path, the stops and the titles are the same in all of them; titles and
+the watermark are written at white, not brighter.
+
+An HDR video needs an ffmpeg whose libx265 encoder writes 10 bits. The
+ffmpeg that Homebrew installs does. If yours does not, PSF Studio shows
+a message and writes nothing.
+
 ### What the video does not do yet
 
 - A picture without a layer of removed stars cannot be made into a
   video.
 - A picture cropped at an angle is filmed from the largest upright
   rectangle inside the crop.
-- The video is SDR, in sRGB colors. In an HDR picture, the highlights
-  above white are compressed to fit below white.
+- The preview is SDR, and so are exported frames. Only an HDR video
+  file keeps the highlights above white.
 - The video has no sound.
 - The times are set with the sliders. The timeline's blocks cannot be
   dragged.
@@ -3315,7 +3342,8 @@ them. `studio_video` reads the picture's fly-through video and opens the
 video mode, `studio_set_video` changes its settings and stops,
 `studio_plan_video_tour` plans a tour of the objects on the picture,
 `studio_video_frame` returns one frame as an image, and
-`studio_export_video` writes the video or its frames; see
+`studio_export_video` writes the video or its frames, as H.264, HEVC or,
+for an HDR picture, HDR; see
 [Make a fly-through video](#make-a-fly-through-video).
 `studio_add_file_layer` adds a layer
 that shows an image file. `studio_set_background_reference` gives a

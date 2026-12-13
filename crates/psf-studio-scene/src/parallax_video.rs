@@ -21,13 +21,20 @@
 //! Stops are in the document's pixels. The scene is of the part of the
 //! frame the picture keeps, made smaller by a whole number; this module
 //! converts between the two.
+//!
+//! An SDR picture is filmed in sRGB, as an SDR video shows it. An HDR
+//! picture, one with highlights above SDR white, is filmed in the working
+//! space with its highlights, so the same scene writes an HDR video
+//! ([`VideoFormat::Hdr`]) and, with the highlights rolled off, an SDR
+//! one.
 
 use std::path::{Path, PathBuf};
 
 use psf_studio_core::sky_objects::{picture_wcs, wcs_of_part, wcs_of_smaller};
 use seiza_parallax::{
-    AutoTour, Codec, Event, FfmpegSink, FrameSink, Parallax, ParallaxOptions, PngSequence, Quality,
-    SceneOptions, TourStop, VideoOptions,
+    unscreened, AutoTour, Codec, DisplayFn, DisplayRange, Event, FfmpegHdrSink, FfmpegSink,
+    FrameSink, Parallax, ParallaxOptions, PngSequence, Primaries, Quality, SceneOptions, TourStop,
+    VideoOptions,
 };
 use uuid::Uuid;
 
@@ -73,6 +80,10 @@ pub struct VideoScene {
     pub picture: (usize, usize),
     /// The long side asked for.
     pub side: usize,
+    /// The picture's brightest value when it is HDR: above 1, which is SDR
+    /// white. The scene is then in the working space and keeps the
+    /// highlights. `None` for an SDR picture, whose scene is in sRGB.
+    pub hdr_peak: Option<f32>,
     /// What Seiza did and chose as it cut the scene, in its words.
     pub notes: Vec<String>,
     /// What Seiza went without.
@@ -136,8 +147,19 @@ pub fn prepare_video(
     let size = (whole.image.width, whole.image.height);
     let kept = whole.kept;
     let peak = whole.peak.max(1.0);
+    // An HDR picture is filmed as it is, in the working space, and each
+    // frame is converted for the video it is written to. An SDR picture
+    // is converted once, here.
+    let range = DisplayRange::hdr(peak);
+    let filmed = |image: image::Rgb32FImage| {
+        if range.is_hdr() {
+            image
+        } else {
+            as_video_shows(image, peak)
+        }
+    };
     let (picture, factor) = smaller_part(&whole.image.data, size, kept, prepare.side, peak)?;
-    let picture = as_video_shows(picture, peak);
+    let picture = filmed(picture);
     let not_drawn = whole.not_drawn;
     drop(whole.image);
     let starless = render_document(
@@ -150,8 +172,8 @@ pub fn prepare_video(
     )?;
     let (starless, _) = smaller_part(&starless.image.data, size, kept, prepare.side, peak)?;
     // Both on the same curve, so the stars are their difference alone.
-    let starless = as_video_shows(starless, peak);
-    let stars = unscreened(&picture, &starless);
+    let starless = filmed(starless);
+    let stars = unscreened(&picture, &starless, range);
     drop(picture);
 
     let wcs = picture_wcs(prepare.sources, size.0, size.1)
@@ -183,6 +205,7 @@ pub fn prepare_video(
             object_distances: given(prepare.catalogs.object_distances),
             star_distances: given(prepare.catalogs.star_distances),
             distance_overrides,
+            range,
             ..SceneOptions::default()
         },
         // The scene is filmed anew for the document's stops.
@@ -211,6 +234,7 @@ pub fn prepare_video(
         origin: [kept[0], kept[1]],
         picture: (kept[2], kept[3]),
         side: prepare.side,
+        hdr_peak: range.is_hdr().then_some(range.peak()),
         notes,
         warnings,
         not_drawn,
@@ -236,25 +260,16 @@ fn as_video_shows(image: image::Rgb32FImage, peak: f32) -> image::Rgb32FImage {
     image::Rgb32FImage::from_raw(width, height, values).expect("as many samples as before")
 }
 
-/// The stars of `picture` over `starless`: for each sample, what a screen
-/// blend over the starless sample needs to give the picture's.
-fn unscreened(picture: &image::Rgb32FImage, starless: &image::Rgb32FImage) -> image::Rgb32FImage {
-    let data = picture
-        .as_raw()
-        .iter()
-        .zip(starless.as_raw())
-        .map(|(&picture, &starless)| {
-            // A star cannot darken the picture, and nothing shows over
-            // a starless sample that is white already.
-            if starless >= 1.0 || picture <= starless {
-                0.0
-            } else {
-                (1.0 - (1.0 - picture) / (1.0 - starless)).clamp(0.0, 1.0)
-            }
-        })
+/// A frame of an HDR scene, in the working space with its highlights up
+/// to `peak`, as an SDR video shows it: 8 bits of sRGB.
+fn sdr_frame(frame: image::Rgb32FImage, peak: f32) -> image::RgbImage {
+    let (width, height) = frame.dimensions();
+    let bytes = as_video_shows(frame, peak)
+        .into_raw()
+        .into_iter()
+        .map(|value| (value * 255.0 + 0.5) as u8)
         .collect();
-    image::Rgb32FImage::from_raw(picture.width(), picture.height(), data)
-        .expect("as many samples as the picture has")
+    image::RgbImage::from_raw(width, height, bytes).expect("as many samples as the frame has")
 }
 
 /// How a film is drawn: for the canvas, small and quick, or as the
@@ -447,17 +462,60 @@ pub struct Film {
     pub warnings: Vec<String>,
 }
 
+/// What a video file holds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum VideoFormat {
+    /// SDR, as H.264: plays everywhere.
+    #[default]
+    H264,
+    /// SDR, as HEVC: a smaller file.
+    Hevc,
+    /// HDR10: HEVC in 10 bits, in BT.2020 colors on the PQ curve, with
+    /// the picture's highlights above SDR white. For an HDR picture only.
+    Hdr,
+}
+
+impl VideoFormat {
+    /// The name the control socket and a saved setting use.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::H264 => "h264",
+            Self::Hevc => "hevc",
+            Self::Hdr => "hdr",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        [Self::H264, Self::Hevc, Self::Hdr]
+            .into_iter()
+            .find(|format| format.key() == key)
+    }
+
+    /// The format's name as PSF Studio shows it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::H264 => "H.264",
+            Self::Hevc => "HEVC",
+            Self::Hdr => "HDR",
+        }
+    }
+}
+
+/// The words for an HDR video asked of a picture that is not HDR.
+pub const NOT_AN_HDR_PICTURE: &str = "This picture is not HDR, so an HDR video would show      nothing an SDR one does not. Turn on HDR for the picture, or choose H.264 or HEVC.";
+
 /// Where a video is written.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VideoFile {
     /// A video file through the ffmpeg `program`: MP4, MOV or Matroska by
-    /// the file's extension, as H.264, or as HEVC when `hevc` is true.
+    /// the file's extension.
     Ffmpeg {
         program: PathBuf,
         file: PathBuf,
-        hevc: bool,
+        format: VideoFormat,
     },
-    /// Numbered PNG files, `frame-00000.png` onward, in a folder.
+    /// Numbered PNG files, `frame-00000.png` onward, in a folder. They
+    /// are SDR, in sRGB, for an HDR video too.
     Frames { folder: PathBuf },
 }
 
@@ -519,12 +577,16 @@ impl Film {
         frame.min(self.frames().saturating_sub(1))
     }
 
-    /// Frame `index` as display red, green and blue, 8 bits each, with
-    /// its width and height.
+    /// Frame `index` as an SDR display shows it: sRGB red, green and blue,
+    /// 8 bits each, with its width and height.
     pub fn frame(&self, index: usize) -> (usize, usize, Vec<u8>) {
-        let image = self
-            .parallax
-            .frame(index.min(self.frames().saturating_sub(1)));
+        let index = index.min(self.frames().saturating_sub(1));
+        let range = self.parallax.range();
+        let image = if range.is_hdr() {
+            sdr_frame(self.parallax.frame_display(index), range.peak())
+        } else {
+            self.parallax.frame(index)
+        };
         (
             image.width() as usize,
             image.height() as usize,
@@ -559,6 +621,10 @@ impl Film {
     /// how many frames of the total are written; `stopped` is asked
     /// before each frame. A video file that is stopped or fails is removed;
     /// the PNG frames written before a stop stay in their folder.
+    ///
+    /// [`VideoFormat::Hdr`] is refused for a picture that is not HDR.
+    /// Every other output is SDR, in sRGB, with an HDR picture's
+    /// highlights rolled off.
     pub fn write(
         &self,
         file: &VideoFile,
@@ -566,65 +632,74 @@ impl Film {
         stopped: &dyn Fn() -> bool,
     ) -> Result<(), String> {
         let settings = self.parallax.video_settings();
-        let sink: Box<dyn FrameSink> = match file {
-            VideoFile::Ffmpeg {
-                program,
-                file,
-                hevc,
-            } => {
-                let codec = if *hevc { Codec::Hevc } else { Codec::H264 };
-                FfmpegSink::check(program, file, codec).map_err(|error| error.to_string())?;
-                Box::new(
-                    FfmpegSink::start(program, file, settings, codec)
-                        .map_err(|error| error.to_string())?,
-                )
-            }
-            VideoFile::Frames { folder } => {
-                Box::new(PngSequence::new(folder, settings).map_err(|error| error.to_string())?)
-            }
-        };
+        let range = self.parallax.range();
+        let words = |error: seiza_parallax::encode::Error| error.to_string();
         let mut report = |event: Event| {
             if let Event::Frame { done, total } = event {
                 progress(done, total);
             }
         };
-        self.parallax
-            .render(sink, &mut report, stopped)
-            .map_err(|error| match error {
-                seiza_parallax::pipeline::Error::Stopped => "stopped".to_string(),
-                other => other.to_string(),
-            })
+        let written = match file {
+            VideoFile::Ffmpeg {
+                program,
+                file,
+                format: VideoFormat::Hdr,
+            } => {
+                if !range.is_hdr() {
+                    return Err(NOT_AN_HDR_PICTURE.to_string());
+                }
+                FfmpegHdrSink::check(program, file).map_err(words)?;
+                // The working space's primaries are BT.2020's.
+                let sink = FfmpegHdrSink::start(program, file, settings, Primaries::Rec2020, range)
+                    .map_err(words)?;
+                self.parallax
+                    .render_display(Box::new(sink), &mut report, stopped)
+            }
+            _ => {
+                let mut sink: Box<dyn FrameSink> = match file {
+                    VideoFile::Ffmpeg {
+                        program,
+                        file,
+                        format,
+                    } => {
+                        let codec = if *format == VideoFormat::H264 {
+                            Codec::H264
+                        } else {
+                            Codec::Hevc
+                        };
+                        FfmpegSink::check(program, file, codec).map_err(words)?;
+                        Box::new(FfmpegSink::start(program, file, settings, codec).map_err(words)?)
+                    }
+                    VideoFile::Frames { folder } => {
+                        Box::new(PngSequence::new(folder, settings).map_err(words)?)
+                    }
+                };
+                if range.is_hdr() {
+                    // Each frame of an HDR scene is converted for an SDR
+                    // video on its way out.
+                    let peak = range.peak();
+                    let converted = DisplayFn::new(|frame: &image::Rgb32FImage| {
+                        sink.push(&sdr_frame(frame.clone(), peak))
+                            .map_err(|error| error.to_string())
+                    });
+                    self.parallax
+                        .render_display(Box::new(converted), &mut report, stopped)
+                        .and_then(|()| Ok(sink.finish()?))
+                } else {
+                    self.parallax.render(sink, &mut report, stopped)
+                }
+            }
+        };
+        written.map_err(|error| match error {
+            seiza_parallax::pipeline::Error::Stopped => "stopped".to_string(),
+            other => other.to_string(),
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_stars_are_what_a_screen_blend_needs_over_the_starless_picture() {
-        let image = |values: [f32; 6]| image::Rgb32FImage::from_raw(2, 1, values.to_vec()).unwrap();
-        let starless = image([0.2, 0.5, 0.0, 1.0, 0.4, 0.3]);
-        let stars_were = [0.5, 0.0, 1.0, 0.7, 0.25, 0.0];
-        // The picture is the stars screened over the starless picture.
-        let mut picture = [0.0; 6];
-        for at in 0..6 {
-            picture[at] = 1.0 - (1.0 - starless.as_raw()[at]) * (1.0 - stars_were[at]);
-        }
-        let stars = unscreened(&image(picture), &starless);
-        for (at, (&found, was)) in stars.as_raw().iter().zip(stars_were).enumerate() {
-            // Over white nothing shows, so no star is found there.
-            let expected = if starless.as_raw()[at] >= 1.0 {
-                0.0
-            } else {
-                was
-            };
-            assert!((found - expected).abs() < 1e-6, "sample {at}: {found}");
-        }
-        // A picture darker than its starless version has no stars there.
-        let darker = unscreened(&image([0.1; 6]), &image([0.3; 6]));
-        assert!(darker.as_raw().iter().all(|&value| value == 0.0));
-    }
 
     #[test]
     fn a_video_shows_the_picture_in_srgb_with_hdr_highlights_rolled_off() {
@@ -645,6 +720,32 @@ mod tests {
         let (bright, peak) = (hdr.as_raw()[0], hdr.as_raw()[3]);
         assert!(bright > 0.8 && bright < peak, "{bright} {peak}");
         assert!((peak - 1.0).abs() < 1e-3, "{peak}");
+    }
+
+    #[test]
+    fn an_hdr_scene_s_frame_is_sdr_in_eight_bits_for_an_sdr_video() {
+        // Gray at SDR white's half, a highlight, and the peak.
+        let frame =
+            image::Rgb32FImage::from_raw(3, 1, vec![0.5, 0.5, 0.5, 1.2, 1.2, 1.2, 1.8, 1.8, 1.8])
+                .unwrap();
+        let shown = sdr_frame(frame, 1.8);
+        let gray = shown.get_pixel(0, 0).0;
+        assert!(
+            gray.iter().all(|&value| value.abs_diff(128) <= 1),
+            "{gray:?}"
+        );
+        let (bright, peak) = (shown.get_pixel(1, 0)[0], shown.get_pixel(2, 0)[0]);
+        assert!(bright > 204 && bright < peak, "{bright} {peak}");
+        assert_eq!(peak, 255);
+    }
+
+    #[test]
+    fn a_video_format_is_read_back_from_its_key() {
+        for format in [VideoFormat::H264, VideoFormat::Hevc, VideoFormat::Hdr] {
+            assert_eq!(VideoFormat::from_key(format.key()), Some(format));
+        }
+        assert_eq!(VideoFormat::from_key("cinema"), None);
+        assert_eq!(VideoFormat::default(), VideoFormat::H264);
     }
 
     #[test]

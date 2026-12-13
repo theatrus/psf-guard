@@ -1135,9 +1135,10 @@ const PINNED: [(&str, &str, &str); 1] = [(
 
 /// [`crate::SCENE_VERSION`] and `seiza_compose::OUTPUT_VERSION` when
 /// [`PINNED`] was taken. Seiza's output version went from 0.5.0 to 0.13.0
-/// when its color calibration began to read Gaia DR4 catalogs, and to
-/// 0.15.0 with Seiza 0.71; the digest stayed the same.
-const PINNED_AT: (&str, &str) = ("6", "0.15.0");
+/// when its color calibration began to read Gaia DR4 catalogs, and the
+/// Seiza 0.70 release numbered that output 0.14.0; the digest stayed the
+/// same through both.
+const PINNED_AT: (&str, &str) = ("6", "0.14.0");
 
 /// A few pixels of the picture [`everything`] renders to: the sky, the
 /// nebula's middle and side, and a place under the file layer's mask.

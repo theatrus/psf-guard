@@ -14,7 +14,7 @@ use gpui::{
     canvas, div, img, prelude::*, px, relative, rgb, AnyElement, Context, MouseButton,
     MouseDownEvent, ObjectFit, PathPromptOptions, Pixels, Point, SharedString,
 };
-use psf_studio_scene::parallax_video::VideoFile;
+use psf_studio_scene::parallax_video::{VideoFile, VideoFormat};
 
 /// A hold on the timeline that no stop is selected for.
 const HOLD: u32 = 0x4a4f57;
@@ -115,7 +115,7 @@ impl Studio {
     fn pick_video_file(&mut self, cx: &mut Context<Self>) {
         let directory = super::export_folder::folder(super::export_folder::Export::Picture);
         let name = self.video_file_name();
-        let hevc = self.video.hevc;
+        let format = self.video_format();
         let picked = cx.prompt_for_new_path(&directory, Some(&name));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(path))) = picked.await else {
@@ -124,7 +124,7 @@ impl Studio {
             super::export_folder::remember(&path);
             let _ = this.update(cx, |this, cx| {
                 let started = this
-                    .video_file(path, hevc)
+                    .video_file(path, format)
                     .and_then(|file| this.start_video_export(file));
                 if let Err(why) = started {
                     this.video.line = why;
@@ -1035,23 +1035,32 @@ impl Studio {
         }
         let ready = self.video.scene_ready();
         let has_ffmpeg = self.video.has_ffmpeg();
-        let hevc = self.video.hevc;
+        let format = self.video_format();
+        // HDR is offered for an HDR picture.
+        let hdr_picture = self
+            .video
+            .scene_facts()
+            .is_some_and(|facts| facts.hdr_peak.is_some());
+        let formats: Vec<_> = [VideoFormat::H264, VideoFormat::Hevc, VideoFormat::Hdr]
+            .into_iter()
+            .filter(|offered| *offered != VideoFormat::Hdr || hdr_picture)
+            .map(|offered| {
+                let id = match offered {
+                    VideoFormat::H264 => "video-h264",
+                    VideoFormat::Hevc => "video-hevc",
+                    VideoFormat::Hdr => "video-hdr",
+                };
+                Self::act(offered.name(), id, format == offered, cx, move |this| {
+                    this.video.format = offered
+                })
+            })
+            .collect();
         block
             .when(has_ffmpeg, |block| {
                 block
                     .child(Self::field(
                         "Format",
-                        Self::choices(
-                            2,
-                            [
-                                Self::act("H.264", "video-h264", !hevc, cx, |this| {
-                                    this.video.hevc = false
-                                }),
-                                Self::act("HEVC", "video-hevc", hevc, cx, |this| {
-                                    this.video.hevc = true
-                                }),
-                            ],
-                        ),
+                        Self::choices(formats.len() as u16, formats),
                     ))
                     .child(Self::actions().child(Self::main_action(Self::video_button(
                         "Export video…",
@@ -1087,9 +1096,11 @@ impl Studio {
                         .child(SharedString::from(self.video.line.clone())),
                 )
             })
-            .children(Self::help(
-                "H.264 plays everywhere. HEVC makes a smaller file and takes longer. The video's name decides its kind: .mp4, .mov or .mkv.",
-            ))
+            .children(Self::help(if hdr_picture {
+                "H.264 plays everywhere. HEVC makes a smaller file and takes longer. HDR keeps the picture's highlights above white: it is an HDR10 video, HEVC in 10 bits, for an HDR screen. H.264, HEVC and the PNG frames are SDR: the highlights are compressed to fit below white. The video's name decides its kind: .mp4, .mov or .mkv."
+            } else {
+                "H.264 plays everywhere. HEVC makes a smaller file and takes longer. An HDR picture can also be saved as an HDR video: turn on HDR in the top bar or under Final picture. The video's name decides its kind: .mp4, .mov or .mkv."
+            }))
     }
 
     /// What the scene is made of, and what PSF Studio changed of the

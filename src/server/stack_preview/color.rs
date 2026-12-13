@@ -8179,13 +8179,12 @@ mod tests {
         // monolithic stack began to find defects after each calibration it
         // assigns (output 0.76.0, theatrus/seiza#570), and when color
         // calibration began to read Gaia DR4 catalogs (color composition
-        // output 0.13.0, theatrus/seiza#560), and when Seiza 0.70 and 0.71
-        // numbered that output 0.14.0 and 0.15.0 for the Gaia DR4 default
-        // catalogs and the calibration against DR4 spectra; each
-        // recomposes every color build.
+        // output 0.13.0, theatrus/seiza#560), and when the Seiza 0.70
+        // release gave that output its number, 0.14.0; each recomposes
+        // every color build.
         assert_eq!(
             id,
-            "2a9834902006eafaacc56f106eb88327eff72ee41f7777f1382c30725dfb7bfe"
+            "f36ae9519c0ab067ce9da268dbb2e47c8c838ee901377fdea1fa15f854f20729"
         );
     }
 

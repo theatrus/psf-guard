@@ -1468,8 +1468,9 @@ impl Studio {
             // goes in the temporary folder. The scene must be ready.
             "video_frame" => self.control_video_frame(params),
             // Starts writing the video: to the video file `path` (.mp4,
-            // .mov or .mkv, which needs ffmpeg; `hevc` for HEVC), or as
-            // PNG frames into `frames_folder`. Wait until Studio is idle,
+            // .mov or .mkv, which needs ffmpeg; `format` is h264, hevc,
+            // or hdr for an HDR picture), or as SDR PNG frames into
+            // `frames_folder`. Wait until Studio is idle,
             // then read `video` for how it ended.
             "export_video" => self.control_export_video(params),
             // Stops the video being written. No file is kept.
