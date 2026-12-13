@@ -37,8 +37,8 @@ use gpui::{Bounds, FocusHandle, Pixels, RenderImage};
 use psf_studio_core::calibration::GaiaSource;
 use psf_studio_scene::depth_planes::DepthCatalogs;
 use psf_studio_scene::parallax_video::{
-    ffmpeg_program, prepare_video, source_side, Film, FilmSize, PrepareVideo, VideoFile,
-    VideoFormat, VideoScene, LEAST_SIDE, NOT_AN_HDR_PICTURE,
+    computer_encoder, ffmpeg_program, prepare_video, source_side, Film, FilmSize, PrepareVideo,
+    VideoFile, VideoFormat, VideoScene, LEAST_SIDE, NOT_AN_HDR_PICTURE,
 };
 use psf_studio_scene::render::{
     pixel_document, FilesFolder, LayerFiles, NoFiles, Progress, RenderDocument, ResultsBeside,
@@ -861,7 +861,65 @@ pub(super) struct VideoMode {
     pub(super) screen: Rc<Cell<Bounds<Pixels>>>,
     /// The ffmpeg on this computer, looked for when the mode first opens.
     ffmpeg: Option<Option<PathBuf>>,
+    /// The encoder chosen in the export panel. `None` until one is
+    /// chosen: ffmpeg when it was found, else the computer's own.
+    pub(super) encoder: Option<VideoEncoder>,
 }
+
+/// What writes a video file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum VideoEncoder {
+    /// The ffmpeg program found on this computer.
+    Ffmpeg,
+    /// The computer's own encoder: macOS's or Windows's.
+    Computer,
+}
+
+impl VideoEncoder {
+    /// The name the control socket uses.
+    pub(super) fn key(self) -> &'static str {
+        match self {
+            Self::Ffmpeg => "ffmpeg",
+            Self::Computer => "computer",
+        }
+    }
+
+    pub(super) fn from_key(key: &str) -> Option<Self> {
+        [Self::Ffmpeg, Self::Computer]
+            .into_iter()
+            .find(|encoder| encoder.key() == key)
+    }
+
+    /// The encoder's name as PSF Studio shows it.
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Ffmpeg => "ffmpeg",
+            Self::Computer => computer_encoder().unwrap_or("This computer"),
+        }
+    }
+}
+
+/// The encoder that writes a video file: the one `chosen` when this
+/// computer has it, else ffmpeg when it was found, else the computer's
+/// own. `None` when this computer has neither.
+fn encoder_used(
+    chosen: Option<VideoEncoder>,
+    ffmpeg: bool,
+    computer: bool,
+) -> Option<VideoEncoder> {
+    let has = |encoder: VideoEncoder| match encoder {
+        VideoEncoder::Ffmpeg => ffmpeg,
+        VideoEncoder::Computer => computer,
+    };
+    chosen.filter(|encoder| has(*encoder)).or_else(|| {
+        [VideoEncoder::Ffmpeg, VideoEncoder::Computer]
+            .into_iter()
+            .find(|encoder| has(*encoder))
+    })
+}
+
+/// The words for a video file asked of a computer that can write none.
+const NO_ENCODER: &str = "This computer has no video encoder PSF Studio can use. Install ffmpeg to export a video file, or export the frames as PNG files.";
 
 impl VideoMode {
     pub(super) fn new(tick: TickWake) -> Self {
@@ -899,6 +957,7 @@ impl VideoMode {
             track: Rc::default(),
             screen: Rc::default(),
             ffmpeg: None,
+            encoder: None,
         }
     }
 
@@ -907,9 +966,31 @@ impl VideoMode {
         std::mem::take(&mut self.stale)
     }
 
-    /// Whether a video file can be written: ffmpeg was found.
+    /// Whether ffmpeg was found on this computer.
     pub(super) fn has_ffmpeg(&self) -> bool {
         matches!(self.ffmpeg, Some(Some(_)))
+    }
+
+    /// The encoders this computer has for a video file, ffmpeg first.
+    pub(super) fn encoders(&self) -> Vec<VideoEncoder> {
+        let mut encoders = Vec::new();
+        if self.has_ffmpeg() {
+            encoders.push(VideoEncoder::Ffmpeg);
+        }
+        if computer_encoder().is_some() {
+            encoders.push(VideoEncoder::Computer);
+        }
+        encoders
+    }
+
+    /// The encoder a video file is written with. `None` when this
+    /// computer has none, which leaves the PNG frames.
+    pub(super) fn encoder_used(&self) -> Option<VideoEncoder> {
+        encoder_used(
+            self.encoder,
+            self.has_ffmpeg(),
+            computer_encoder().is_some(),
+        )
     }
 
     /// The share of the scene's renders done, and how long the scene has
@@ -1800,15 +1881,7 @@ impl Studio {
             .ok_or("The video's scene is not ready yet.")?;
         let scene = prepared.scene.clone();
         // Refused before a larger scene is prepared for it.
-        if scene.hdr_peak().is_none()
-            && matches!(
-                file,
-                VideoFile::Ffmpeg {
-                    format: VideoFormat::Hdr,
-                    ..
-                }
-            )
-        {
+        if scene.hdr_peak().is_none() && file.format() == Some(VideoFormat::Hdr) {
             return Err(NOT_AN_HDR_PICTURE.to_string());
         }
         let AnyScene::Fly(fly) = scene.as_ref() else {
@@ -1987,22 +2060,22 @@ impl Studio {
         };
         self.video.writing = None;
         let place = match &run.file {
-            VideoFile::Ffmpeg { file, .. } => file.display().to_string(),
+            VideoFile::Ffmpeg { file, .. } | VideoFile::Computer { file, .. } => {
+                file.display().to_string()
+            }
             VideoFile::Frames { folder } => folder.display().to_string(),
         };
         let line = match done {
             // A video that was written whole before the stop was heard is
             // saved.
-            Err(_) if run.stop.load(Ordering::Relaxed) => match &run.file {
-                VideoFile::Ffmpeg { .. } => "Stopped. No video was saved.".to_string(),
-                VideoFile::Frames { .. } => {
-                    format!("Stopped. The frames written before that are in {place}.")
-                }
+            Err(_) if run.stop.load(Ordering::Relaxed) => match run.file.format() {
+                Some(_) => "Stopped. No video was saved.".to_string(),
+                None => format!("Stopped. The frames written before that are in {place}."),
             },
             done => match done {
                 Ok(facts) => {
-                    let saved = match &run.file {
-                        VideoFile::Ffmpeg { format, .. } => format!(
+                    let saved = match run.file.format() {
+                        Some(format) => format!(
                             "Saved {place}: {}, {}, {} × {} at {} frames a second, in {:.0} s.",
                             format.name(),
                             clock(facts.seconds),
@@ -2011,7 +2084,7 @@ impl Studio {
                             facts.fps,
                             run.started.elapsed().as_secs_f64()
                         ),
-                        VideoFile::Frames { .. } => format!(
+                        None => format!(
                             "Saved {} frames in {place}, {} × {}, for {} frames a second.",
                             facts.frames, facts.size.0, facts.size.1, facts.fps
                         ),
@@ -2064,30 +2137,52 @@ impl Studio {
         }
     }
 
-    /// A video file at `path`, written by the ffmpeg found, in `format`.
+    /// A video file at `path` in `format`, written by `encoder`, or
+    /// without one by the encoder the export panel shows: ffmpeg when it
+    /// was found, else the computer's own.
     pub(super) fn video_file(
-        &self,
+        &mut self,
         path: PathBuf,
         format: VideoFormat,
+        encoder: Option<VideoEncoder>,
     ) -> Result<VideoFile, String> {
-        let program = self
-            .video
-            .ffmpeg
-            .clone()
-            .flatten()
-            .or_else(ffmpeg_program)
-            .ok_or("ffmpeg was not found on this computer. Install ffmpeg to export a video file, or export the frames as PNG files.")?;
+        if self.video.ffmpeg.is_none() {
+            self.video.ffmpeg = Some(ffmpeg_program());
+        }
         // A name without an extension is an MP4's.
         let file = if path.extension().is_some() {
             path
         } else {
             path.with_extension("mp4")
         };
-        Ok(VideoFile::Ffmpeg {
-            program,
-            file,
-            format,
-        })
+        let program = self.video.ffmpeg.clone().flatten();
+        let has_computer = computer_encoder().is_some();
+        match encoder {
+            Some(VideoEncoder::Ffmpeg) if program.is_none() => {
+                return Err("ffmpeg was not found on this computer.".to_string());
+            }
+            Some(VideoEncoder::Computer) if !has_computer => {
+                return Err(
+                    "PSF Studio can use no encoder of this computer's own: a video file needs ffmpeg here."
+                        .to_string(),
+                );
+            }
+            _ => {}
+        }
+        let used = encoder_used(
+            encoder.or(self.video.encoder),
+            program.is_some(),
+            has_computer,
+        );
+        match (used, program) {
+            (Some(VideoEncoder::Ffmpeg), Some(program)) => Ok(VideoFile::Ffmpeg {
+                program,
+                file,
+                format,
+            }),
+            (Some(VideoEncoder::Computer), _) => Ok(VideoFile::Computer { file, format }),
+            _ => Err(NO_ENCODER.to_string()),
+        }
     }
 
     /// The video and what is known of it, for the control socket.
@@ -2228,6 +2323,8 @@ impl Studio {
             "notes": self.video_facts().map(|facts| facts.notes.clone()),
             "camera_refused": self.video.film_refused,
             "ffmpeg": self.video.has_ffmpeg(),
+            "computer_encoder": computer_encoder(),
+            "encoder": self.video.encoder_used().map(VideoEncoder::key),
             "export": match self.video.writing() {
                 Some((WritingNow::Frames(frame, frames), _)) => json!({
                     "writing": true, "frame": frame, "frames": frames,
@@ -2605,7 +2702,13 @@ impl Studio {
                     None if params["hevc"].as_bool() == Some(true) => VideoFormat::Hevc,
                     None => VideoFormat::H264,
                 };
-                self.video_file(PathBuf::from(path), format)?
+                let encoder = match params["encoder"].as_str() {
+                    Some(key) => Some(VideoEncoder::from_key(key).ok_or_else(|| {
+                        format!("`{key}` is no encoder: give ffmpeg or computer")
+                    })?),
+                    None => None,
+                };
+                self.video_file(PathBuf::from(path), format, encoder)?
             }
             (None, Some(folder)) => VideoFile::Frames {
                 folder: PathBuf::from(folder),
@@ -2633,6 +2736,24 @@ mod tests {
         assert_eq!(clock(67.36), "1:07.4");
         assert_eq!(clock(59.96), "1:00.0");
         assert_eq!(clock(-3.0), "0:00.0");
+    }
+
+    #[test]
+    fn a_video_file_is_written_by_ffmpeg_when_it_is_found_unless_another_is_chosen() {
+        use VideoEncoder::{Computer, Ffmpeg};
+        // Nothing chosen: ffmpeg when it was found, else the computer's.
+        assert_eq!(encoder_used(None, true, true), Some(Ffmpeg));
+        assert_eq!(encoder_used(None, false, true), Some(Computer));
+        assert_eq!(encoder_used(None, true, false), Some(Ffmpeg));
+        assert_eq!(encoder_used(None, false, false), None);
+        // The one chosen, when this computer has it.
+        assert_eq!(encoder_used(Some(Computer), true, true), Some(Computer));
+        assert_eq!(encoder_used(Some(Computer), true, false), Some(Ffmpeg));
+        assert_eq!(encoder_used(Some(Ffmpeg), false, true), Some(Computer));
+        for encoder in [Ffmpeg, Computer] {
+            assert_eq!(VideoEncoder::from_key(encoder.key()), Some(encoder));
+        }
+        assert_eq!(VideoEncoder::from_key("system"), None);
     }
 
     #[test]

@@ -6,6 +6,7 @@ on:
     - 'studio/**'
     - 'crates/psf-studio-core/**'
     - 'crates/psf-studio-scene/**'
+    - 'crates/psf-video-encoder/**'
     - 'crates/psf-stacking/**'
     - '.github/workflows/studio.yml'
   push:
@@ -14,6 +15,7 @@ on:
     - 'studio/**'
     - 'crates/psf-studio-core/**'
     - 'crates/psf-studio-scene/**'
+    - 'crates/psf-video-encoder/**'
     - 'crates/psf-stacking/**'
     - '.github/workflows/studio.yml'
   workflow_dispatch:

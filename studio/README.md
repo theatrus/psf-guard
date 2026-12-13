@@ -2763,8 +2763,10 @@ The video needs four things:
 - The **Object catalog**, **Object distances** and **Star distances**
   catalogs. Install them under **Catalogs and models** in
   [Settings](#install-catalogs-and-models).
-- To save a video file, ffmpeg installed on the computer. Without ffmpeg,
-  PSF Studio saves the frames as PNG files.
+- To save a video file on Linux, ffmpeg installed on the computer.
+  Without ffmpeg, PSF Studio on Linux saves the frames as PNG files. On
+  macOS and Windows a video file needs nothing installed; see
+  [What writes the video file](#what-writes-the-video-file).
 
 ### Open the video
 
@@ -2847,21 +2849,45 @@ The preview is drawn smaller than the video and shows the same frame.
    smaller file and takes longer. For an HDR picture you can also choose
    **HDR**; see [Export an HDR video](#export-an-hdr-video).
 2. Click **Export video…** and choose a name. The name's ending decides
-   the kind of file: `.mp4`, `.mov` or `.mkv`.
+   the kind of file; see
+   [What writes the video file](#what-writes-the-video-file).
 
 PSF Studio shows the frame it is writing. Click **Stop** to stop; no
 video file is kept. A 46-second 1080p video took about 40 seconds to
-write on an Apple M-series laptop.
+write through ffmpeg on an Apple M-series laptop.
 
 **Export frames…** saves every frame as a numbered PNG file. Choose a
 folder, and PSF Studio writes the frames into a folder inside it named
 for the picture. Frames from an earlier export in that folder are
 replaced. A video editor opens the folder as an image sequence. Use this
-when ffmpeg is not installed, or to encode the video yourself. If you
-click **Stop**, the frames already written stay in the folder.
+to encode the video yourself, or on Linux when ffmpeg is not installed.
+If you click **Stop**, the frames already written stay in the folder.
 
 A **4K** video needs more of the picture than the preview does, so PSF
 Studio prepares the picture again at a larger size before it writes.
+
+### What writes the video file
+
+PSF Studio writes a video file through ffmpeg, or through the encoder
+that macOS or Windows has built in.
+
+- When ffmpeg is installed, PSF Studio uses it. The video's name can end
+  in `.mp4`, `.mov` or `.mkv`.
+- Without ffmpeg, PSF Studio uses the computer's own encoder. On macOS
+  the name can end in `.mp4`, `.m4v` or `.mov`. On Windows it can end in
+  `.mp4` or `.m4v`.
+- On Linux a video file needs ffmpeg.
+
+When the computer has both, the export panel shows **Encoder** with
+**ffmpeg** and **macOS** (or **Windows**). Both write H.264, HEVC and
+HDR videos with the same colors, and files of about the same size. The
+computer's own encoder is faster: a 10-second 1080p video took 6 seconds
+to write on an Apple M-series laptop, and 10 seconds through ffmpeg; the
+HDR video took 6 seconds, and 19 through ffmpeg.
+
+On Windows, HEVC and HDR need an HEVC encoder on the computer, which
+often comes with its graphics hardware. If the computer has none, PSF
+Studio shows a message and writes nothing; choose **H.264** instead.
 
 ### Export an HDR video
 
@@ -2885,9 +2911,10 @@ The preview in the video mode is SDR for every format. The camera's
 path, the stops and the titles are the same in all of them; titles and
 the watermark are written at white, not brighter.
 
-An HDR video needs an ffmpeg whose libx265 encoder writes 10 bits. The
-ffmpeg that Homebrew installs does. If yours does not, PSF Studio shows
-a message and writes nothing.
+Through ffmpeg, an HDR video needs an ffmpeg whose libx265 encoder
+writes 10 bits. The ffmpeg that Homebrew installs does. If yours does
+not, PSF Studio shows a message and writes nothing; choose the
+computer's own encoder under **Encoder** instead.
 
 ### What the video does not do yet
 
@@ -2911,8 +2938,8 @@ canvas shows it while you edit the step. You can add titles, and move the
 view closer to show what a step changed.
 
 This video needs no catalogs, no plate solution and no layer of removed
-stars. To save a video file, ffmpeg must be installed on the computer.
-Without ffmpeg, PSF Studio saves the frames as PNG files.
+stars. On Linux, saving a video file needs ffmpeg installed on the
+computer; see [What writes the video file](#what-writes-the-video-file).
 
 ### Open the steps video
 

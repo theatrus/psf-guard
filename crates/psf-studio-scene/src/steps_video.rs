@@ -43,10 +43,7 @@
 use std::sync::Arc;
 
 use rayon::prelude::*;
-use seiza_parallax::{
-    title_shares, Codec, Corner, DisplayRange, DisplaySink, FfmpegHdrSink, FfmpegSink, FrameSink,
-    Lettering, PngSequence, Primaries, VideoSettings,
-};
+use seiza_parallax::{title_shares, Corner, DisplayRange, Lettering, VideoSettings};
 use seiza_stretch::StretchModel;
 
 use crate::parallax_video::{
@@ -59,6 +56,7 @@ use crate::render::{
 use crate::studio_model::{
     Document, KeyPicture, KeysShown, Place, ShownUpTo, StepChange, StepsVideo, View,
 };
+use crate::video_writer::{start_writing, Written};
 use std::path::Path;
 
 /// The stretch a channel is drawn with before the document stretches it:
@@ -1111,13 +1109,6 @@ pub struct StepsWritten {
     pub warnings: Vec<String>,
 }
 
-/// Where a video's frames go: an encoder of 8-bit frames, or one of
-/// display values in floats, which an HDR video is made of.
-enum Written {
-    Bytes(Box<dyn FrameSink>),
-    Display(Box<dyn DisplaySink>),
-}
-
 /// What to write of a steps video, and where.
 pub struct WriteSteps<'a> {
     pub video: &'a StepsVideo,
@@ -1181,13 +1172,7 @@ pub fn write_steps_video(
     let mut opened = OpenedStore::open(document, store, files, late, &options)?;
     let finished = opened.render(&pictures[0].document, &pictures[0].view, &[], &options)?;
     let peak = finished.peak.max(1.0);
-    let hdr = matches!(
-        file,
-        VideoFile::Ffmpeg {
-            format: VideoFormat::Hdr,
-            ..
-        }
-    );
+    let hdr = file.format() == Some(VideoFormat::Hdr);
     if hdr && peak <= 1.0 {
         return Err(NOT_AN_HDR_PICTURE.to_string());
     }
@@ -1235,45 +1220,9 @@ pub fn write_steps_video(
         // Half a bit a pixel a frame, as a fly-through's.
         bitrate: (width * height * timeline.fps as usize / 2).min(u32::MAX as usize) as u32,
     };
+    // The frames are in the working space, as a fly-through's are.
+    let mut sink = start_writing(file, settings, DisplayRange::hdr(peak))?;
     let words = |error: seiza_parallax::encode::Error| error.to_string();
-    let mut sink = match file {
-        VideoFile::Ffmpeg {
-            program,
-            file,
-            format: VideoFormat::Hdr,
-        } => {
-            FfmpegHdrSink::check(program, file).map_err(words)?;
-            // The working space's primaries are BT.2020's.
-            Written::Display(Box::new(
-                FfmpegHdrSink::start(
-                    program,
-                    file,
-                    settings,
-                    Primaries::Rec2020,
-                    DisplayRange::hdr(peak),
-                )
-                .map_err(words)?,
-            ))
-        }
-        VideoFile::Ffmpeg {
-            program,
-            file,
-            format,
-        } => {
-            let codec = if *format == VideoFormat::H264 {
-                Codec::H264
-            } else {
-                Codec::Hevc
-            };
-            FfmpegSink::check(program, file, codec).map_err(words)?;
-            Written::Bytes(Box::new(
-                FfmpegSink::start(program, file, settings, codec).map_err(words)?,
-            ))
-        }
-        VideoFile::Frames { folder } => {
-            Written::Bytes(Box::new(PngSequence::new(folder, settings).map_err(words)?))
-        }
-    };
 
     let mut kept: Vec<Option<Shown<f32>>> = pictures.iter().map(|_| None).collect();
     kept[0] = Some(shown(&finished, target, light, levels)?);

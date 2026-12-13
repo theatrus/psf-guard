@@ -8,7 +8,7 @@
 
 use super::panes::{BACKGROUND, CONTROL, PANE, QUIET, SELECTED, TEXT};
 use super::top_bar::tip;
-use super::video::{clock, Field, VideoKind, WritingNow, KEY_SLIDERS, STOP_SLIDERS};
+use super::video::{clock, Field, VideoEncoder, VideoKind, WritingNow, KEY_SLIDERS, STOP_SLIDERS};
 use super::{Drag, SliderId, Studio};
 use crate::studio_model::{
     distance_words, KeyView, ParallaxVideo, ShownUpTo, StepChange, StepsVideo, VideoFrame,
@@ -18,7 +18,7 @@ use gpui::{
     canvas, div, img, prelude::*, px, relative, rgb, AnyElement, Context, MouseButton,
     MouseDownEvent, ObjectFit, PathPromptOptions, Pixels, Point, SharedString,
 };
-use psf_studio_scene::parallax_video::{VideoFile, VideoFormat};
+use psf_studio_scene::parallax_video::{computer_extensions, VideoFile, VideoFormat};
 use uuid::Uuid;
 
 /// A hold on the timeline that no stop is selected for.
@@ -68,6 +68,45 @@ struct Marks {
     times: Vec<(f64, f64)>,
     /// The place of the selected one.
     selected: Option<usize>,
+}
+
+/// The file name endings as a sentence's list: `.mp4, .mov or .mkv`.
+fn endings(extensions: &[&str]) -> String {
+    let names: Vec<String> = extensions.iter().map(|name| format!(".{name}")).collect();
+    match names.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+        _ => names.concat(),
+    }
+}
+
+/// What the export panel's help explains: the formats offered, the file
+/// names the encoder `used` writes, and the Encoder choice when it is
+/// shown.
+fn export_help(hdr_picture: bool, used: Option<VideoEncoder>, choice: bool) -> String {
+    // The computer's encoder takes as long for either.
+    let hevc = if used == Some(VideoEncoder::Computer) {
+        "HEVC makes a smaller file."
+    } else {
+        "HEVC makes a smaller file and takes longer."
+    };
+    let formats = if hdr_picture {
+        format!("H.264 plays everywhere. {hevc} HDR keeps the picture's highlights above white: it is an HDR10 video, HEVC in 10 bits, for an HDR screen. H.264, HEVC and the PNG frames are SDR: the highlights are compressed to fit below white.")
+    } else {
+        format!("H.264 plays everywhere. {hevc} An HDR picture can also be saved as an HDR video: turn on HDR in the top bar or under Final picture.")
+    };
+    let names = match used {
+        Some(VideoEncoder::Computer) => endings(computer_extensions()),
+        _ => endings(&["mp4", "mov", "mkv"]),
+    };
+    let encoder = if choice {
+        format!(
+            " Encoder chooses what writes the file: ffmpeg, or {}'s own encoder, which is faster.",
+            VideoEncoder::Computer.name()
+        )
+    } else {
+        String::new()
+    };
+    format!("{formats} The video's name decides its kind: {names}.{encoder}")
 }
 
 impl Studio {
@@ -143,7 +182,7 @@ impl Studio {
             super::export_folder::remember(&path);
             let _ = this.update(cx, |this, cx| {
                 let started = this
-                    .video_file(path, format)
+                    .video_file(path, format, None)
                     .and_then(|file| this.start_video_export(file));
                 if let Err(why) = started {
                     this.video.line = why;
@@ -1084,8 +1123,8 @@ impl Studio {
             ))
     }
 
-    /// Export: a video file where ffmpeg is installed, and the frames as
-    /// PNG files anywhere.
+    /// Export: a video file through ffmpeg or the computer's own encoder,
+    /// and the frames as PNG files anywhere.
     fn video_export(&self, cx: &mut Context<Self>) -> gpui::Div {
         let block = div()
             .flex()
@@ -1122,7 +1161,23 @@ impl Studio {
                 )));
         }
         let ready = self.video.scene_ready();
-        let has_ffmpeg = self.video.has_ffmpeg();
+        let encoders = self.video.encoders();
+        let used = self.video.encoder_used();
+        let can_write = used.is_some();
+        // A choice only where this computer has both.
+        let encoder_choices: Vec<_> = encoders
+            .iter()
+            .filter(|_| encoders.len() > 1)
+            .map(|&offered| {
+                let id = match offered {
+                    VideoEncoder::Ffmpeg => "video-encoder-ffmpeg",
+                    VideoEncoder::Computer => "video-encoder-computer",
+                };
+                Self::act(offered.name(), id, used == Some(offered), cx, move |this| {
+                    this.video.encoder = Some(offered)
+                })
+            })
+            .collect();
         let format = self.video_format();
         // HDR is offered for an HDR picture.
         let hdr_picture = self.video.hdr_picture();
@@ -1141,12 +1196,18 @@ impl Studio {
             })
             .collect();
         block
-            .when(has_ffmpeg, |block| {
+            .when(can_write, |block| {
                 block
                     .child(Self::field(
                         "Format",
                         Self::choices(formats.len() as u16, formats),
                     ))
+                    .when(!encoder_choices.is_empty(), |block| {
+                        block.child(Self::field(
+                            "Encoder",
+                            Self::choices(encoder_choices.len() as u16, encoder_choices),
+                        ))
+                    })
                     .child(Self::actions().child(Self::main_action(Self::video_button(
                         "Export video…",
                         "video-export",
@@ -1157,7 +1218,7 @@ impl Studio {
                         |this, cx| this.pick_video_file(cx),
                     ))))
             })
-            .when(!has_ffmpeg, |block| {
+            .when(!can_write, |block| {
                 block.child(Self::note(
                     "To save a video file, install ffmpeg and open Video again. Without it, PSF Studio saves the frames as PNG files, which a video editor opens as an image sequence.",
                 ))
@@ -1181,11 +1242,11 @@ impl Studio {
                         .child(SharedString::from(self.video.line.clone())),
                 )
             })
-            .children(Self::help(if hdr_picture {
-                "H.264 plays everywhere. HEVC makes a smaller file and takes longer. HDR keeps the picture's highlights above white: it is an HDR10 video, HEVC in 10 bits, for an HDR screen. H.264, HEVC and the PNG frames are SDR: the highlights are compressed to fit below white. The video's name decides its kind: .mp4, .mov or .mkv."
-            } else {
-                "H.264 plays everywhere. HEVC makes a smaller file and takes longer. An HDR picture can also be saved as an HDR video: turn on HDR in the top bar or under Final picture. The video's name decides its kind: .mp4, .mov or .mkv."
-            }))
+            .children(Self::help(export_help(
+                hdr_picture,
+                used,
+                encoders.len() > 1,
+            )))
     }
 
     /// What the scene is made of, and what PSF Studio changed of the
@@ -1788,6 +1849,24 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_export_help_lists_the_file_names_the_encoder_in_use_writes() {
+        assert_eq!(endings(&["mp4"]), ".mp4");
+        assert_eq!(endings(&["mp4", "mov"]), ".mp4 or .mov");
+        assert_eq!(endings(&["mp4", "mov", "mkv"]), ".mp4, .mov or .mkv");
+        let by_ffmpeg = export_help(true, Some(VideoEncoder::Ffmpeg), false);
+        assert!(by_ffmpeg.ends_with("The video's name decides its kind: .mp4, .mov or .mkv."));
+        assert!(by_ffmpeg.contains("HDR10"));
+        // The computer's encoder writes no Matroska file, and the choice
+        // is explained only where it is shown.
+        let by_computer = export_help(false, Some(VideoEncoder::Computer), false);
+        assert!(!by_computer.contains(".mkv"), "{by_computer}");
+        assert!(!by_computer.contains("Encoder chooses"));
+        assert!(!by_computer.contains("takes longer"), "{by_computer}");
+        let chosen = export_help(false, Some(VideoEncoder::Ffmpeg), true);
+        assert!(chosen.contains("Encoder chooses what writes the file"));
+    }
 
     #[test]
     fn stops_are_timed_by_their_travel_and_stay() {

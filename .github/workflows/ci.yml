@@ -141,6 +141,20 @@ jobs:
     - name: Run doctests
       run: cargo test --doc --workspace
 
+    # PSF Studio writes a video with the computer's own encoder where
+    # there is no ffmpeg (crates/psf-video-encoder). The Windows and macOS
+    # encoders each run only on their own system, and their tests pass on
+    # a runner with no encoder, so this step puts in the log what each
+    # runner wrote: the codec and the colors each file states.
+    - name: Write test videos with the computer's encoder
+      if: matrix.os != 'ubuntu-22.04'
+      shell: bash
+      run: |
+        for kind in h264 hevc hdr; do
+          cargo run -q -p psf-video-encoder --example pattern -- "$RUNNER_TEMP/pattern-$kind.mp4" "$kind" \
+            || echo "::notice::The $kind test video was not written on ${{ matrix.os }}."
+        done
+
     # Only Linux needs a release binary, because only the e2e job consumes
     # one. Release builds its own assets from release.yml, and the Windows and
     # macOS artifacts this job used to upload were downloaded by nothing. The

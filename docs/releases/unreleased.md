@@ -39,7 +39,9 @@
   set the stops the camera visits or click **Plan a tour**, then export
   an H.264 or HEVC file, or PNG frames. An HDR picture can also be
   exported as an HDR video (HDR10), which keeps the highlights brighter
-  than white. A video file needs ffmpeg on the computer. See
+  than white. On macOS and Windows a video file needs nothing installed:
+  without ffmpeg, PSF Studio writes it with the computer's own encoder.
+  On Linux a video file needs ffmpeg. See
   [Make a fly-through video](../../studio/README.md#make-a-fly-through-video).
 - PSF Studio can make a video of how a picture was processed: the stacked
   picture, the picture after each step, then the finished picture. Click

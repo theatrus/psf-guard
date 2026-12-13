@@ -690,13 +690,14 @@ fn tools() -> Value {
         },
         {
             "name": "studio_export_video",
-            "description": "Writes the video and waits until it is written: to the video file `path` (.mp4, .mov or .mkv; needs ffmpeg on the computer; `format` is h264, hevc, or hdr for an HDR10 video of an HDR picture, which needs an ffmpeg whose libx265 encodes 10 bits), or as numbered PNG frames into `frames_folder`, which are SDR. Give one of the two. `kind` (fly_through or steps) chooses the video; without it, the one the video mode shows. A steps video draws each of its pictures at the video's size as it reaches them. Opens the video mode and prepares the scene first. Answers with how the export ended.",
+            "description": "Writes the video and waits until it is written: to the video file `path` (`format` is h264, hevc, or hdr for an HDR10 video of an HDR picture), or as numbered PNG frames into `frames_folder`, which are SDR. Give one of the two. `encoder` chooses what writes a video file: ffmpeg (.mp4, .mov or .mkv; an HDR video needs an ffmpeg whose libx265 encodes 10 bits), or computer for the encoder of macOS (.mp4, .m4v or .mov) or of Windows (.mp4 or .m4v), which needs no ffmpeg; without it, ffmpeg when the computer has it, else the computer's own. On Linux a video file needs ffmpeg. `studio_video` answers with which the computer has. `kind` (fly_through or steps) chooses the video; without it, the one the video mode shows. A steps video draws each of its pictures at the video's size as it reaches them. Opens the video mode and prepares the scene first. Answers with how the export ended.",
             "inputSchema": object(json!({
                 "instance": instance,
                 "kind": { "type": "string", "enum": ["fly_through", "steps"] },
                 "path": { "type": "string" },
                 "frames_folder": { "type": "string" },
                 "format": { "type": "string", "enum": ["h264", "hevc", "hdr"] },
+                "encoder": { "type": "string", "enum": ["ffmpeg", "computer"] },
                 "hevc": { "type": "boolean", "description": "The earlier way to ask for HEVC; `format` wins." },
             }), &[]),
         },
@@ -1267,6 +1268,7 @@ impl Server {
                         "path": arguments["path"],
                         "frames_folder": arguments["frames_folder"],
                         "format": arguments["format"],
+                        "encoder": arguments["encoder"],
                         "hevc": arguments["hevc"],
                     }),
                 )?;

@@ -89,3 +89,7 @@ pub mod tiles;
 pub mod tone_curve_step;
 /// The Tone and color step's settings.
 pub mod tone_step;
+/// What a video's frames are written to: ffmpeg, the computer's own
+/// encoder, or PNG files.
+#[cfg(feature = "depth")]
+pub mod video_writer;

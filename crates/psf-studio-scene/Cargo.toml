@@ -24,9 +24,10 @@ gpu = ["seiza-compose/gpu"]
 # Seiza's writer and rav1e. PSF Studio and PSF Guard both turn it on.
 avif = ["seiza-image-io/avif"]
 # Finding a picture's depth planes (`depth_planes`): the nebulae and dust
-# clouds Seiza places nearer or farther than the main nebula. PSF Studio
-# turns it on.
-depth = ["dep:seiza-parallax", "dep:image"]
+# clouds Seiza places nearer or farther than the main nebula; and the
+# videos made of them and of a picture's steps, written through ffmpeg or
+# the computer's own encoder. PSF Studio turns it on.
+depth = ["dep:seiza-parallax", "dep:image", "dep:psf-video-encoder"]
 
 [dependencies]
 # With `calibration`, which reads the Gaia catalog and a picture's plate
@@ -46,6 +47,9 @@ seiza-image-io = "0.20.0"
 # `image` crate's type.
 seiza-parallax = { version = "0.41.0", optional = true }
 image = { version = "0.25", default-features = false, optional = true }
+# A video file on a computer with no ffmpeg: AVFoundation on macOS, Media
+# Foundation on Windows. It opens no window.
+psf-video-encoder = { path = "../psf-video-encoder", optional = true }
 # The small preview of a picture.
 png = "0.18"
 # The ICC profiles every color file is written with. Built in, so neither

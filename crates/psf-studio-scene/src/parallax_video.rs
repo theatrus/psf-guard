@@ -28,13 +28,12 @@
 //! ([`VideoFormat::Hdr`]) and, with the highlights rolled off, an SDR
 //! one.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use psf_studio_core::sky_objects::{picture_wcs, wcs_of_part, wcs_of_smaller};
 use seiza_parallax::{
-    unscreened, AutoTour, Codec, DisplayFn, DisplayRange, Event, FfmpegHdrSink, FfmpegSink,
-    FrameSink, Parallax, ParallaxOptions, PngSequence, Primaries, Quality, SceneOptions, TourStop,
-    VideoOptions,
+    unscreened, AutoTour, DisplayFn, DisplayRange, Event, Parallax, ParallaxOptions, Quality,
+    SceneOptions, TourStop, VideoOptions,
 };
 use uuid::Uuid;
 
@@ -43,6 +42,11 @@ use crate::render::{
     render_document, LateResults, LayerFiles, Progress, RenderDocument, RenderRegion,
 };
 use crate::studio_model::{Document, ParallaxVideo, Place, VideoStop};
+pub use crate::video_writer::{
+    computer_encoder, computer_extensions, ffmpeg_program, VideoFile, VideoFormat,
+    NOT_AN_HDR_PICTURE,
+};
+use crate::video_writer::{start_writing, Written};
 
 /// The least long side, in pixels, of the picture Seiza films. Below this
 /// it finds too few stars to place the dust.
@@ -467,89 +471,6 @@ pub struct Film {
     pub warnings: Vec<String>,
 }
 
-/// What a video file holds.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum VideoFormat {
-    /// SDR, as H.264: plays everywhere.
-    #[default]
-    H264,
-    /// SDR, as HEVC: a smaller file.
-    Hevc,
-    /// HDR10: HEVC in 10 bits, in BT.2020 colors on the PQ curve, with
-    /// the picture's highlights above SDR white. For an HDR picture only.
-    Hdr,
-}
-
-impl VideoFormat {
-    /// The name the control socket and a saved setting use.
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::H264 => "h264",
-            Self::Hevc => "hevc",
-            Self::Hdr => "hdr",
-        }
-    }
-
-    pub fn from_key(key: &str) -> Option<Self> {
-        [Self::H264, Self::Hevc, Self::Hdr]
-            .into_iter()
-            .find(|format| format.key() == key)
-    }
-
-    /// The format's name as PSF Studio shows it.
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::H264 => "H.264",
-            Self::Hevc => "HEVC",
-            Self::Hdr => "HDR",
-        }
-    }
-}
-
-/// The words for an HDR video asked of a picture that is not HDR.
-pub const NOT_AN_HDR_PICTURE: &str = "This picture is not HDR, so an HDR video would show      nothing an SDR one does not. Turn on HDR for the picture, or choose H.264 or HEVC.";
-
-/// Where a video is written.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum VideoFile {
-    /// A video file through the ffmpeg `program`: MP4, MOV or Matroska by
-    /// the file's extension.
-    Ffmpeg {
-        program: PathBuf,
-        file: PathBuf,
-        format: VideoFormat,
-    },
-    /// Numbered PNG files, `frame-00000.png` onward, in a folder. They
-    /// are SDR, in sRGB, for an HDR video too.
-    Frames { folder: PathBuf },
-}
-
-/// The ffmpeg on this computer: on the `PATH`, or where Homebrew and
-/// MacPorts install it, which an app opened from the Finder does not have
-/// on its `PATH`.
-pub fn ffmpeg_program() -> Option<PathBuf> {
-    let name = if cfg!(windows) {
-        "ffmpeg.exe"
-    } else {
-        "ffmpeg"
-    };
-    let on_path = std::env::var_os("PATH")
-        .map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
-        .unwrap_or_default();
-    let usual = [
-        "/opt/homebrew/bin",
-        "/usr/local/bin",
-        "/opt/local/bin",
-        "/usr/bin",
-    ]
-    .map(PathBuf::from);
-    on_path
-        .into_iter()
-        .chain(usual)
-        .map(|folder| folder.join(name))
-        .find(|program| program.is_file() && FfmpegSink::available(program))
-}
-
 impl Film {
     pub fn frames(&self) -> usize {
         self.parallax.frames()
@@ -638,62 +559,26 @@ impl Film {
     ) -> Result<(), String> {
         let settings = self.parallax.video_settings();
         let range = self.parallax.range();
-        let words = |error: seiza_parallax::encode::Error| error.to_string();
         let mut report = |event: Event| {
             if let Event::Frame { done, total } = event {
                 progress(done, total);
             }
         };
-        let written = match file {
-            VideoFile::Ffmpeg {
-                program,
-                file,
-                format: VideoFormat::Hdr,
-            } => {
-                if !range.is_hdr() {
-                    return Err(NOT_AN_HDR_PICTURE.to_string());
-                }
-                FfmpegHdrSink::check(program, file).map_err(words)?;
-                // The working space's primaries are BT.2020's.
-                let sink = FfmpegHdrSink::start(program, file, settings, Primaries::Rec2020, range)
-                    .map_err(words)?;
+        let written = match start_writing(file, settings, range)? {
+            Written::Display(sink) => self.parallax.render_display(sink, &mut report, stopped),
+            // Each frame of an HDR scene is converted for an SDR video on
+            // its way out.
+            Written::Bytes(mut sink) if range.is_hdr() => {
+                let peak = range.peak();
+                let converted = DisplayFn::new(|frame: &image::Rgb32FImage| {
+                    sink.push(&sdr_frame(frame.clone(), peak))
+                        .map_err(|error| error.to_string())
+                });
                 self.parallax
-                    .render_display(Box::new(sink), &mut report, stopped)
+                    .render_display(Box::new(converted), &mut report, stopped)
+                    .and_then(|()| Ok(sink.finish()?))
             }
-            _ => {
-                let mut sink: Box<dyn FrameSink> = match file {
-                    VideoFile::Ffmpeg {
-                        program,
-                        file,
-                        format,
-                    } => {
-                        let codec = if *format == VideoFormat::H264 {
-                            Codec::H264
-                        } else {
-                            Codec::Hevc
-                        };
-                        FfmpegSink::check(program, file, codec).map_err(words)?;
-                        Box::new(FfmpegSink::start(program, file, settings, codec).map_err(words)?)
-                    }
-                    VideoFile::Frames { folder } => {
-                        Box::new(PngSequence::new(folder, settings).map_err(words)?)
-                    }
-                };
-                if range.is_hdr() {
-                    // Each frame of an HDR scene is converted for an SDR
-                    // video on its way out.
-                    let peak = range.peak();
-                    let converted = DisplayFn::new(|frame: &image::Rgb32FImage| {
-                        sink.push(&sdr_frame(frame.clone(), peak))
-                            .map_err(|error| error.to_string())
-                    });
-                    self.parallax
-                        .render_display(Box::new(converted), &mut report, stopped)
-                        .and_then(|()| Ok(sink.finish()?))
-                } else {
-                    self.parallax.render(sink, &mut report, stopped)
-                }
-            }
+            Written::Bytes(sink) => self.parallax.render(sink, &mut report, stopped),
         };
         written.map_err(|error| match error {
             seiza_parallax::pipeline::Error::Stopped => "stopped".to_string(),
