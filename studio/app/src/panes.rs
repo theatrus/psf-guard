@@ -1065,6 +1065,7 @@ impl Studio {
     pub(super) fn slider_moved(&mut self, slider: SliderId, position: f32) {
         match slider {
             SliderId::VideoStop(index) => self.video_slider_moved(index, position),
+            SliderId::VideoKey(index) => self.key_slider_moved(index, position),
             SliderId::ToolParam(index) => self.tool_slider_moved(index, position),
             SliderId::DeconvolutionParam(index) => {
                 let Some(id) = self.selected_step() else {

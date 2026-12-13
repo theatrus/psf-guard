@@ -46,6 +46,7 @@ mod star_removal_place_tests;
 mod step;
 mod step_defaults;
 mod step_target;
+mod steps_video;
 mod store;
 mod stretch_defaults;
 mod stretch_links;
@@ -167,6 +168,10 @@ pub use step_defaults::{
     Source, AMOUNT, BALANCE, BALANCE_SETTINGS, CORE_COMPRESSION, SKY_FLOOR, STEP_OPERATIONS,
 };
 pub use step_target::{InHand, StepTarget, TargetChoice};
+pub use steps_video::{
+    KeyPicture, KeyView, KeysShown, ShownUpTo, StepChange, StepKey, StepPoint, StepsVideo,
+    STACKS_NAME,
+};
 pub use store::{SampleFormat, StoreLevel, StoreOptions, TileStore};
 pub use stretch_defaults::{
     filled_stretch, new_stretch, starting_stretch, stretch_setting, FAINT_LIGHT,

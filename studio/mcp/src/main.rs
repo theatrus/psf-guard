@@ -634,9 +634,10 @@ fn tools() -> Value {
         },
         {
             "name": "studio_video",
-            "description": "The picture's fly-through video: a camera that flies toward the main nebula, past the stars and the clouds in front of it, through a list of `stops`. Answers with the video's settings, each stop (its `id`, `name`, where it looks, `fly_in`, `zoom`, `turn`, `travel` and `hold` in seconds, and when the camera arrives and leaves), the `scene` (ready, preparing, or refused with `why`), what PSF Studio changed of the stops so the frame stays inside the picture (`notes`), and whether ffmpeg was found. With `open` true it opens the video mode and waits while the scene is prepared, which takes many seconds; false shows the picture again. `stop` selects a stop and `seconds` shows the frame at that time. A picture needs a layer of removed stars, a plate solve and the object and star distance catalogs.",
+            "description": "The picture's fly-through video: a camera that flies toward the main nebula, past the stars and the clouds in front of it, through a list of `stops`. Answers with the video's settings, each stop (its `id`, `name`, where it looks, `fly_in`, `zoom`, `turn`, `travel` and `hold` in seconds, and when the camera arrives and leaves), the `scene` (ready, preparing, or refused with `why`), what PSF Studio changed of the stops so the frame stays inside the picture (`notes`), and whether ffmpeg was found. With `open` true it opens the video mode and waits while the scene is prepared, which takes many seconds; false shows the picture again. `stop` selects a stop and `seconds` shows the frame at that time. A fly-through needs a layer of removed stars, a plate solve and the object and star distance catalogs. The picture has a second video, the steps video, which shows how the picture was processed: the stacked picture, then the picture after each step in the order the steps run, then the finished picture. `kind` (fly_through or steps) chooses which of the two the video mode shows, and the answer's `kind` is the one that shows. `steps` in the answer is the steps video: its settings, its `keys` (key frames, each with its `id`, `name`, what it `shows`, its `view` and what it `follows`, `title`, `aim`, `zoom`, `travel`, `hold`, and when the video arrives and leaves) and its `points`, the steps a key frame can show. While the steps video shows, `stop` selects a key frame, and `scene` has how many `pictures` were drawn and what they do not have (`not_drawn`). A steps video needs no catalogs.",
             "inputSchema": object(json!({
                 "instance": instance,
+                "kind": { "type": "string", "enum": ["fly_through", "steps"] },
                 "open": { "type": "boolean" },
                 "stop": { "type": "string" },
                 "seconds": { "type": "number" },
@@ -644,7 +645,7 @@ fn tools() -> Value {
         },
         {
             "name": "studio_set_video",
-            "description": "Changes the picture's video, which the document keeps. Each setting given is changed: `frame` (hd 1920×1080, uhd 3840×2160, square, tall, or picture for the picture's own shape), `fps` (24, 30, 50 or 60), `looped`, `titles` (show each stop's title), `labels` (name the catalog's objects), `fine` (steadier fine detail, slower export) and `watermark`. `stops` replaces the list of stops, two at least. Each stop has `aim` ([x, y] in the document's pixels, or null for the middle of the picture), `fly_in` (0, the picture as taken, to 0.95), `zoom` (1 to 8), `turn` in degrees, `travel` (seconds from the stop before) and `hold` (seconds it stays), `title`, and `depth_pc` (the distance of what `aim` is on, such as a depth plane's). A stop that gives the `id` of one already there keeps whatever it does not give. Answers as studio_video does.",
+            "description": "Changes the picture's video, which the document keeps. Each setting given is changed: `frame` (hd 1920×1080, uhd 3840×2160, square, tall, or picture for the picture's own shape), `fps` (24, 30, 50 or 60), `looped`, `titles` (show each stop's title), `labels` (name the catalog's objects), `fine` (steadier fine detail, slower export) and `watermark`. `stops` replaces the list of stops, two at least. Each stop has `aim` ([x, y] in the document's pixels, or null for the middle of the picture), `fly_in` (0, the picture as taken, to 0.95), `zoom` (1 to 8), `turn` in degrees, `travel` (seconds from the stop before) and `hold` (seconds it stays), `title`, and `depth_pc` (the distance of what `aim` is on, such as a depth plane's). A stop that gives the `id` of one already there keeps whatever it does not give. `kind` (fly_through or steps) chooses the video the mode shows. `steps` changes the steps video, each setting when given: `frame`, `fps`, `change` (fade, the next picture comes in over the one before; or wipe, a line moves across the picture), `titles`, `watermark`, and `plan` (true replaces the key frames with one for the stacked picture, one for each step and one for the finished picture). `keys` in `steps` replaces the key frames, one at least. Each key frame has `shows` (stacks, finished, or the `step` of one of the `points` studio_video lists), `view` (edited, the default: the key frame follows what its step edits, as the canvas shows it while a person edits the step, so a step of one input shows that input in gray and a layer's own edit shows that layer alone; or picture, the whole picture; studio_video's `follows` is what an edited key frame shows, and null is the whole picture), `title` (shown while the video is there; without one the key frame is titled with its step's name), `aim` ([x, y] in the document's pixels, or null for the middle), `zoom` (1 to 8), `travel` and `hold` in seconds. A key frame that gives the `id` of one already there keeps whatever it does not give. Several key frames can show the same step, so the view can move to what a step changed. Answers as studio_video does.",
             "inputSchema": object(json!({
                 "instance": instance,
                 "frame": { "type": "string", "enum": ["hd", "uhd", "square", "tall", "picture"] },
@@ -655,6 +656,19 @@ fn tools() -> Value {
                 "fine": { "type": "boolean" },
                 "watermark": { "type": ["string", "null"] },
                 "stops": { "type": "array", "items": { "type": "object" } },
+                "kind": { "type": "string", "enum": ["fly_through", "steps"] },
+                "steps": {
+                    "type": "object",
+                    "properties": {
+                        "frame": { "type": "string", "enum": ["hd", "uhd", "square", "tall", "picture"] },
+                        "fps": { "type": "integer", "enum": [24, 30, 50, 60] },
+                        "change": { "type": "string", "enum": ["fade", "wipe"] },
+                        "titles": { "type": "boolean" },
+                        "watermark": { "type": ["string", "null"] },
+                        "plan": { "type": "boolean" },
+                        "keys": { "type": "array", "items": { "type": "object" } },
+                    },
+                },
             }), &[]),
         },
         {
@@ -664,9 +678,10 @@ fn tools() -> Value {
         },
         {
             "name": "studio_video_frame",
-            "description": "One frame of the video as an image: the frame at `seconds`, or the one in which the camera reaches `stop`, a stop's id or its place counted from 1. `side` is the frame's longer side in pixels (1280 unless given), and `path` a PNG file to save it as. Also answers with the video's length, the frame's number and when the camera reaches and leaves each stop. Opens the video mode and prepares the scene first.",
+            "description": "One frame of the video as an image: the frame at `seconds`, or the one in which the video reaches `stop`, the id of a stop or of a steps video's key frame, or its place counted from 1. `side` is the frame's longer side in pixels (1280 unless given), and `path` a PNG file to save it as. Also answers with the video's length, the frame's number and when the video reaches and leaves each stop or key frame. `kind` (fly_through or steps) chooses the video; without it, the one the video mode shows. Opens the video mode and prepares the scene first.",
             "inputSchema": object(json!({
                 "instance": instance,
+                "kind": { "type": "string", "enum": ["fly_through", "steps"] },
                 "seconds": { "type": "number" },
                 "stop": { "type": ["string", "integer"] },
                 "side": { "type": "integer" },
@@ -675,9 +690,10 @@ fn tools() -> Value {
         },
         {
             "name": "studio_export_video",
-            "description": "Writes the video and waits until it is written: to the video file `path` (.mp4, .mov or .mkv; needs ffmpeg on the computer; `format` is h264, hevc, or hdr for an HDR10 video of an HDR picture, which needs an ffmpeg whose libx265 encodes 10 bits), or as numbered PNG frames into `frames_folder`, which are SDR. Give one of the two. Opens the video mode and prepares the scene first. Answers with how the export ended.",
+            "description": "Writes the video and waits until it is written: to the video file `path` (.mp4, .mov or .mkv; needs ffmpeg on the computer; `format` is h264, hevc, or hdr for an HDR10 video of an HDR picture, which needs an ffmpeg whose libx265 encodes 10 bits), or as numbered PNG frames into `frames_folder`, which are SDR. Give one of the two. `kind` (fly_through or steps) chooses the video; without it, the one the video mode shows. A steps video draws each of its pictures at the video's size as it reaches them. Opens the video mode and prepares the scene first. Answers with how the export ended.",
             "inputSchema": object(json!({
                 "instance": instance,
+                "kind": { "type": "string", "enum": ["fly_through", "steps"] },
                 "path": { "type": "string" },
                 "frames_folder": { "type": "string" },
                 "format": { "type": "string", "enum": ["h264", "hevc", "hdr"] },
@@ -1190,6 +1206,7 @@ impl Server {
             "studio_video" => {
                 let pid = self.instance(arguments)?;
                 let ask = json!({
+                    "kind": arguments["kind"],
                     "open": arguments["open"],
                     "stop": arguments["stop"],
                     "seconds": arguments["seconds"],
@@ -1217,7 +1234,7 @@ impl Server {
             }
             "studio_plan_video_tour" => {
                 let pid = self.instance(arguments)?;
-                video_ready(pid)?;
+                video_ready(pid, &json!("fly_through"))?;
                 request(
                     pid,
                     "plan_video_tour",
@@ -1228,7 +1245,7 @@ impl Server {
             }
             "studio_video_frame" => {
                 let pid = self.instance(arguments)?;
-                video_ready(pid)?;
+                video_ready(pid, &arguments["kind"])?;
                 with_image(request(
                     pid,
                     "video_frame",
@@ -1242,7 +1259,7 @@ impl Server {
             }
             "studio_export_video" => {
                 let pid = self.instance(arguments)?;
-                video_ready(pid)?;
+                video_ready(pid, &arguments["kind"])?;
                 request(
                     pid,
                     "export_video",
@@ -1428,10 +1445,12 @@ fn depth_planes(pid: u32, again: Value) -> Result<Value, String> {
     request(pid, "depth_planes", json!({ "start": false }))
 }
 
-/// Opens the video mode and waits until its scene is prepared. Answers
-/// with the video, or with why the picture cannot be made into one.
-fn video_ready(pid: u32) -> Result<Value, String> {
-    request(pid, "video", json!({ "open": true }))?;
+/// Opens the video mode on the video of `kind`, or on the one it showed
+/// last when `kind` is null, and waits until its scene is prepared.
+/// Answers with the video, or with why the picture cannot be made into
+/// one.
+fn video_ready(pid: u32, kind: &Value) -> Result<Value, String> {
+    request(pid, "video", json!({ "open": true, "kind": kind }))?;
     wait_idle(pid, Duration::from_secs(900))?;
     let video = request(pid, "video", json!({}))?;
     match video["scene"]["state"].as_str() {

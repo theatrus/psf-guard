@@ -1452,6 +1452,11 @@ pub struct Document {
     /// video is drawn. `None` until a person opens the video.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub video: Option<super::video::ParallaxVideo>,
+    /// The picture's steps video: the key frames that show the picture
+    /// up to each step of its processing. `None` until a person changes
+    /// the video planned from the picture's steps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steps_video: Option<super::steps_video::StepsVideo>,
 }
 
 /// What part of the image a picture keeps.
@@ -1590,6 +1595,7 @@ impl Document {
             output_intent: None,
             depth: None,
             video: None,
+            steps_video: None,
         }
     }
 

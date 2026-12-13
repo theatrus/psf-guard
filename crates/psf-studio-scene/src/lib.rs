@@ -78,6 +78,9 @@ pub mod sampling;
 pub mod scene;
 /// The signal to noise of a picture's stacks, and a map of it.
 pub mod signal_map;
+/// A video of a picture's processing, step by step.
+#[cfg(feature = "depth")]
+pub mod steps_video;
 /// A tile store as a source of tiles, and its bands.
 pub mod store_tiles;
 /// The tile pyramid of a document, and a source of its tiles.

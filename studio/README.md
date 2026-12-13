@@ -2901,6 +2901,127 @@ a message and writes nothing.
 - The times are set with the sliders. The timeline's blocks cannot be
   dragged.
 
+## Make a video of the processing steps
+
+PSF Studio can make a video that shows how a picture was processed. The
+video starts with the stacked picture, shows the picture after each step
+in the order the steps run, and ends with the finished picture. A step
+that edits one input or one layer is shown on that input or layer, as the
+canvas shows it while you edit the step. You can add titles, and move the
+view closer to show what a step changed.
+
+This video needs no catalogs, no plate solution and no layer of removed
+stars. To save a video file, ffmpeg must be installed on the computer.
+Without ffmpeg, PSF Studio saves the frames as PNG files.
+
+### Open the steps video
+
+1. Click **Video** at the end of the top bar.
+2. Click **Steps** at the top of the panel. **Fly-through** shows the
+   [fly-through video](#make-a-fly-through-video) again.
+
+PSF Studio draws one picture for each key frame. This takes a few seconds
+for each key frame of a large picture: 28 seconds for a picture of 12
+steps on an Apple M-series laptop. The preview then shows the video's
+first frame, which is the stacked picture.
+
+The stacked picture and the pictures of the early steps are still linear,
+so they would look black. PSF Studio shows them with the same automatic
+stretch that the canvas uses before you add a stretch. A channel that a
+step has stretched is shown as the step left it.
+
+The video starts with one key frame for the stacked picture, one for
+each step that is on, and one for the finished picture. Steps of the same
+name that run one after another on the same thing share one key frame.
+The video is saved with the picture, and undo and redo work on it as on
+any other edit.
+
+### What a key frame shows
+
+A key frame follows what its step edits:
+
+- A step of one input, such as the stretch of Ha, shows that input in
+  gray, up to that step. This is what the canvas shows when you select
+  the step under its input.
+- An edit that belongs to one layer shows that layer alone.
+- A step of a group of inputs, of every input, or of the whole picture
+  shows the whole picture up to that step. So do the stacked picture and
+  the finished picture.
+
+To show the whole picture at a step of one input or one layer, select
+the key frame and choose **Whole picture** under **View**. **What the
+step edits** follows the step again. PSF Studio draws the picture the
+first time a key frame needs it.
+
+### Set the key frames
+
+A key frame shows the picture up to one step, in one view. The **Key
+frames** list shows each key frame with the time the video arrives and
+leaves. Click a key frame to see its frame and its settings.
+
+- **Add** adds a copy of the selected key frame after it. **Remove**
+  removes the key frame; a video keeps at least one. **Earlier** and
+  **Later** move it.
+- **Shows** is the step the picture is shown up to. **Step before** and
+  **Step after** choose another step.
+- **View** appears for a step of one input or one layer; see
+  [What a key frame shows](#what-a-key-frame-shows). **Follows** is the
+  input or the layer the key frame shows.
+- **Title** is drawn on the video while the video is at the key frame,
+  when **Titles** is on. A key frame without a title of its own is titled
+  with its step's name.
+- **Zoom ×** magnifies the view. At 1 the whole picture shows.
+- **Travel s** is how long the video takes to arrive from the key frame
+  before. The picture changes and the view moves during this time.
+  **Stay s** is how long the video stays.
+- **Centers** is the place in the middle of a magnified view. Click
+  **Pick in the preview**, then click the place in the preview.
+  **Middle** returns to the middle of the picture.
+
+To look closer at what a step changed, select the step's key frame, click
+**Add**, and give the copy a zoom and a place. Both key frames show the
+same step, so the picture stays the same and only the view moves.
+
+When you add or remove steps, click **Plan from the steps** to replace
+the key frames with one for each step as the steps are now. PSF Studio
+asks before it replaces key frames you changed. Undo brings them back. A
+key frame whose step was removed shows the finished picture.
+
+### Choose the steps video's settings
+
+- **Frame** and **Frames a second** are the same as for the
+  [fly-through video](#choose-the-videos-settings).
+- **Change** is how one step's picture becomes the next. **Fade** lets
+  the next picture come in over the one before. **Wipe** moves a line
+  across the picture from the left, with the next picture behind it.
+- **Titles** draws each key frame's title.
+- **Watermark** is a line of text in the corner of every frame.
+
+Play the video as described in [Play the video](#play-the-video).
+
+### Export the steps video
+
+Export works as described in [Export the video](#export-the-video) and
+[Export an HDR video](#export-an-hdr-video). PSF Studio draws each
+picture again at the video's size when the video reaches it, and shows
+the name of the picture it is drawing.
+
+In an HDR video, the finished picture and every step's picture keep
+their highlights brighter than white.
+
+### What the steps video does not do yet
+
+- The whole picture at a step is the picture with every later step
+  turned off. A layer's blend, opacity and masks are the same in every
+  picture.
+- A key frame cannot show an input before any step, or an input of your
+  choice at a step of another input.
+- The video shows steps in the order they run, which can differ from the
+  order in the layer list.
+- The video has no sound.
+- The times are set with the sliders. The timeline's blocks cannot be
+  dragged.
+
 ## Edit a picture in another app
 
 1. Select **Final picture**, or any row, and click **Open in external
@@ -3344,7 +3465,11 @@ video mode, `studio_set_video` changes its settings and stops,
 `studio_video_frame` returns one frame as an image, and
 `studio_export_video` writes the video or its frames, as H.264, HEVC or,
 for an HDR picture, HDR; see
-[Make a fly-through video](#make-a-fly-through-video).
+[Make a fly-through video](#make-a-fly-through-video). Each of these tools
+takes `kind`, which chooses the fly-through or the steps video, and
+`studio_set_video` changes the steps video's settings and key frames with
+`steps`, where a key frame's `view` is `edited` or `picture`; see
+[Make a video of the processing steps](#make-a-video-of-the-processing-steps).
 `studio_add_file_layer` adds a layer
 that shows an image file. `studio_set_background_reference` gives a
 Background extraction step its reference image, or removes it. `studio_open_in_editor` exports a picture for an

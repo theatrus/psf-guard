@@ -258,6 +258,9 @@ enum SliderId {
     /// One setting of the video's selected stop, by its place in
     /// [`video::STOP_SLIDERS`].
     VideoStop(usize),
+    /// One setting of the steps video's selected key frame, by its place
+    /// in [`video::KEY_SLIDERS`].
+    VideoKey(usize),
     /// The hue in the middle of the range of color the selected shared
     /// mask selects.
     ColorHue,

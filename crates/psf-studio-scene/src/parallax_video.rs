@@ -245,7 +245,7 @@ pub fn prepare_video(
 /// players take a video tagged BT.709 to be in, from 0 to 1. Values above
 /// SDR white, up to `peak`, roll off into the top of the range as they do
 /// in a preview, so an HDR picture's highlights keep their shape.
-fn as_video_shows(image: image::Rgb32FImage, peak: f32) -> image::Rgb32FImage {
+pub(crate) fn as_video_shows(image: image::Rgb32FImage, peak: f32) -> image::Rgb32FImage {
     let (width, height) = image.dimensions();
     let mut values = image.into_raw();
     if peak > 1.0 {
@@ -281,6 +281,20 @@ pub enum FilmSize {
     /// The document's frame made smaller to fit inside this many pixels
     /// on its longer side, and drawn at standard quality.
     Preview(usize),
+}
+
+/// A frame of `whole` pixels drawn at `size`: as it is, or made smaller to
+/// fit a preview, with even sides.
+pub(crate) fn sized(whole: (usize, usize), size: FilmSize) -> (usize, usize) {
+    match size {
+        FilmSize::Whole => whole,
+        FilmSize::Preview(side) => {
+            let scale = (side as f64 / whole.0.max(whole.1) as f64).min(1.0);
+            let even =
+                |length: usize| (((length as f64 * scale) / 2.0).round() as usize * 2).max(16);
+            (even(whole.0), even(whole.1))
+        }
+    }
 }
 
 impl VideoScene {
@@ -330,16 +344,7 @@ impl VideoScene {
 
     /// The frame of `video` at `size`, in pixels.
     pub fn frame_size(&self, video: &ParallaxVideo, size: FilmSize) -> (usize, usize) {
-        let whole = video.frame.size(self.picture);
-        match size {
-            FilmSize::Whole => whole,
-            FilmSize::Preview(side) => {
-                let scale = (side as f64 / whole.0.max(whole.1) as f64).min(1.0);
-                let even =
-                    |length: usize| (((length as f64 * scale) / 2.0).round() as usize * 2).max(16);
-                (even(whole.0), even(whole.1))
-            }
-        }
+        sized(video.frame.size(self.picture), size)
     }
 
     fn options(&self, video: &ParallaxVideo, size: FilmSize) -> VideoOptions {

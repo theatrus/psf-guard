@@ -81,6 +81,28 @@ fn document_changes(before: &Document, after: &Document, changes: &mut Vec<Strin
             _ => "Changed the video's settings".to_string(),
         });
     }
+    if before.steps_video != after.steps_video {
+        // A video that was only planned has every key frame of the plan.
+        let planned;
+        let was = match &before.steps_video {
+            Some(video) => video,
+            None => {
+                planned = before.steps_video_now();
+                &planned
+            }
+        };
+        changes.push(match &after.steps_video {
+            None => "Planned the steps video again".to_string(),
+            Some(now) if was.keys.len() + 1 == now.keys.len() => {
+                "Added a key frame to the steps video".to_string()
+            }
+            Some(now) if was.keys.len() == now.keys.len() + 1 => {
+                "Removed a key frame from the steps video".to_string()
+            }
+            Some(now) if was.keys != now.keys => "Changed the steps video's key frames".to_string(),
+            Some(_) => "Changed the steps video's settings".to_string(),
+        });
+    }
     if before.name != after.name {
         changes.push(format!("Renamed the picture to {}", after.name));
     }

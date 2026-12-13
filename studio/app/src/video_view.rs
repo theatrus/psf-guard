@@ -1,20 +1,25 @@
 //! The video mode on screen: the preview, the buttons that play it, the
-//! timeline of stops, and a panel of the selected stop's settings, the
-//! video's settings and its export.
+//! timeline of the fly-through's stops or the steps video's key frames,
+//! and a panel of the selected one's settings, the video's settings and
+//! its export.
 //!
 //! The mode covers the canvas and the panels beside it. `video.rs` holds
 //! what it shows and does the work.
 
 use super::panes::{BACKGROUND, CONTROL, PANE, QUIET, SELECTED, TEXT};
 use super::top_bar::tip;
-use super::video::{clock, Field, WritingNow, STOP_SLIDERS};
+use super::video::{clock, Field, VideoKind, WritingNow, KEY_SLIDERS, STOP_SLIDERS};
 use super::{Drag, SliderId, Studio};
-use crate::studio_model::{distance_words, ParallaxVideo, VideoFrame};
+use crate::studio_model::{
+    distance_words, KeyView, ParallaxVideo, ShownUpTo, StepChange, StepsVideo, VideoFrame,
+    STACKS_NAME,
+};
 use gpui::{
     canvas, div, img, prelude::*, px, relative, rgb, AnyElement, Context, MouseButton,
     MouseDownEvent, ObjectFit, PathPromptOptions, Pixels, Point, SharedString,
 };
 use psf_studio_scene::parallax_video::{VideoFile, VideoFormat};
+use uuid::Uuid;
 
 /// A hold on the timeline that no stop is selected for.
 const HOLD: u32 = 0x4a4f57;
@@ -52,6 +57,17 @@ fn fitted(area: (f32, f32), frame: (usize, usize)) -> [f32; 4] {
         width,
         height,
     ]
+}
+
+/// What the timeline shows of a video of either kind.
+struct Marks {
+    /// Each stop or key frame's id and name.
+    marks: Vec<(Uuid, String)>,
+    /// When the video reaches each and leaves it, in seconds. A
+    /// fly-through that loops has one more time than stops.
+    times: Vec<(f64, f64)>,
+    /// The place of the selected one.
+    selected: Option<usize>,
 }
 
 impl Studio {
@@ -102,9 +118,12 @@ impl Studio {
             "right" => self.step_video(if modifiers.shift { 10 } else { 1 }),
             "home" => self.show_video_at(0.0),
             "end" => self.show_video_at(f64::MAX),
-            "escape" if self.video.aiming || self.video.tour_asked => {
+            "escape"
+                if self.video.aiming || self.video.tour_asked || self.video.steps_plan_asked =>
+            {
                 self.video.aiming = false;
                 self.video.tour_asked = false;
+                self.video.steps_plan_asked = false;
             }
             _ => return false,
         }
@@ -191,6 +210,11 @@ impl Studio {
                         .change_video_stop(id, |stop| stop.title = typed);
                 }
                 Field::Watermark => self.edit_video(|video| video.watermark = typed),
+                Field::KeyTitle(id) => {
+                    self.pause_video();
+                    self.document.change_step_key(id, |key| key.title = typed);
+                }
+                Field::StepsWatermark => self.edit_steps_video(|video| video.watermark = typed),
             }
         } else if keystroke.key == "escape" {
             self.video.typing = None;
@@ -211,10 +235,11 @@ impl Studio {
         &self,
         field: Field,
         kept: Option<String>,
-        empty: &'static str,
+        empty: impl Into<SharedString>,
         id: &'static str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let empty: SharedString = empty.into();
         let typing = self
             .video
             .typing
@@ -321,13 +346,18 @@ impl Studio {
                 )
                 .into_any_element()
         };
+        let steps = self.video.kind == VideoKind::Steps;
         if let Some(why) = self.video.refusal() {
             return Some(card(
                 div()
                     .child(
                         div()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child("This picture cannot be made into a fly-through video yet"),
+                            .child(if steps {
+                                "This picture cannot be made into a steps video yet"
+                            } else {
+                                "This picture cannot be made into a fly-through video yet"
+                            }),
                     )
                     .child(div().text_xs().child(SharedString::from(why.to_string())))
                     .child(Self::action_line().child(Self::video_button(
@@ -355,7 +385,9 @@ impl Studio {
                         rendering.then_some(share),
                         elapsed,
                     ))
-                    .child(Self::note(if rendering {
+                    .child(Self::note(if steps {
+                        "Drawing the picture at each of its steps."
+                    } else if rendering {
                         "Drawing the picture with its stars and without them."
                     } else {
                         "Placing the stars and the clouds at their distances."
@@ -364,7 +396,11 @@ impl Studio {
         }
         if let Some(why) = &self.video.film_refused {
             return Some(card(div().child(div().text_xs().child(
-                SharedString::from(format!("The camera cannot follow these stops: {why}")),
+                SharedString::from(if steps {
+                    format!("The video cannot be drawn: {why}")
+                } else {
+                    format!("The camera cannot follow these stops: {why}")
+                }),
             ))));
         }
         None
@@ -404,7 +440,11 @@ impl Studio {
                         .rounded_sm()
                         .bg(rgb(SELECTED))
                         .text_xs()
-                        .child("Click where the camera should look. Esc cancels."),
+                        .child(if self.video.kind == VideoKind::Steps {
+                            "Click the place the frame should center. Esc cancels."
+                        } else {
+                            "Click where the camera should look. Esc cancels."
+                        }),
                 )
             })
             .children(self.video_screen_words(cx))
@@ -420,6 +460,49 @@ impl Studio {
                     cx.notify();
                 }),
             )
+    }
+
+    /// What the timeline shows of the video.
+    fn video_marks(&self) -> Marks {
+        match self.video.kind {
+            VideoKind::FlyThrough => {
+                let video = self.video_now();
+                let marks = video
+                    .stops
+                    .iter()
+                    .enumerate()
+                    .map(|(at, stop)| (stop.id, video.stop_name(at)))
+                    .collect();
+                Marks {
+                    marks,
+                    times: self.video_stop_times(&video),
+                    selected: self.video_stop_selected().map(|(at, _)| at),
+                }
+            }
+            VideoKind::Steps => {
+                let video = self.steps_video_now();
+                let marks = video
+                    .keys
+                    .iter()
+                    .enumerate()
+                    .map(|(at, key)| (key.id, video.key_name(&self.document, at)))
+                    .collect();
+                Marks {
+                    marks,
+                    times: self.step_key_times(&video),
+                    selected: self.step_key_selected().map(|(at, _)| at),
+                }
+            }
+        }
+    }
+
+    /// The key frame times the timeline shows: as filmed while those are
+    /// of the key frames as they are, else as the key frames give them.
+    fn step_key_times(&self, video: &StepsVideo) -> Vec<(f64, f64)> {
+        match self.video_facts() {
+            Some(facts) if facts.stop_times.len() == video.keys.len() => facts.stop_times.clone(),
+            _ => video.key_times(),
+        }
     }
 
     /// The buttons that play the video, and where it is.
@@ -510,17 +593,19 @@ impl Studio {
     /// time it stays, and a line at the frame shown. A click on a stop
     /// selects it; a press anywhere else shows the frame there.
     fn video_timeline(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let video = self.video_now();
-        let times = self.video_stop_times(&video);
+        let Marks {
+            marks,
+            times,
+            selected,
+        } = self.video_marks();
         let length = self.video_length();
         let share = |seconds: f64| (seconds / length).clamp(0.0, 1.0) as f32;
-        let selected = self.video_stop_selected().map(|(at, _)| at);
         let track = self.video.track.clone();
         let names = times.iter().enumerate().map(|(at, (arrive, _))| {
             // A name has room up to the next stop.
             let until = times.get(at + 1).map_or(length, |(next, _)| *next);
-            let name = match video.stops.get(at) {
-                Some(_) => video.stop_name(at),
+            let name = match marks.get(at) {
+                Some((_, name)) => name.clone(),
                 // A video that loops ends where it began.
                 None => "Back to the start".to_string(),
             };
@@ -536,7 +621,7 @@ impl Studio {
                 .child(SharedString::from(name))
         });
         let holds = times.iter().enumerate().map(|(at, (arrive, leave))| {
-            let stop = video.stops.get(at).map(|stop| stop.id);
+            let stop = marks.get(at).map(|(id, _)| *id);
             let hold = div()
                 .id(("video-hold", at))
                 .absolute()
@@ -553,7 +638,7 @@ impl Studio {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                            this.select_video_stop(id);
+                            this.select_video_mark(id);
                             cx.stop_propagation();
                             cx.notify();
                         }),
@@ -1017,6 +1102,9 @@ impl Studio {
                     (frames > 0).then(|| frame as f32 / frames.max(1) as f32),
                     format!("Writing frame {frame} of {frames}."),
                 ),
+                WritingNow::Picture(name, number, of) => {
+                    (None, format!("Drawing {name}: picture {number} of {of}."))
+                }
             };
             return block
                 .child(Self::progress_bar(240.0, share, elapsed))
@@ -1037,10 +1125,7 @@ impl Studio {
         let has_ffmpeg = self.video.has_ffmpeg();
         let format = self.video_format();
         // HDR is offered for an HDR picture.
-        let hdr_picture = self
-            .video
-            .scene_facts()
-            .is_some_and(|facts| facts.hdr_peak.is_some());
+        let hdr_picture = self.video.hdr_picture();
         let formats: Vec<_> = [VideoFormat::H264, VideoFormat::Hevc, VideoFormat::Hdr]
             .into_iter()
             .filter(|offered| *offered != VideoFormat::Hdr || hdr_picture)
@@ -1147,9 +1232,438 @@ impl Studio {
         )
     }
 
+    /// The list of a steps video's key frames, and the buttons that add,
+    /// remove and move one.
+    fn step_keys_list(&self, video: &StepsVideo, cx: &mut Context<Self>) -> gpui::Div {
+        let times = self.step_key_times(video);
+        let selected = self.step_key_selected().map(|(at, _)| at);
+        let rows = video.keys.iter().enumerate().map(|(at, key)| {
+            let id = key.id;
+            let when = times.get(at).map_or(String::new(), |(arrive, leave)| {
+                if leave > arrive {
+                    format!("{} to {}", clock(*arrive), clock(*leave))
+                } else {
+                    clock(*arrive)
+                }
+            });
+            div()
+                .id(("video-key", at))
+                .px_2()
+                .py_1()
+                .rounded_sm()
+                .cursor_pointer()
+                .bg(rgb(if selected == Some(at) {
+                    SELECTED
+                } else {
+                    CONTROL
+                }))
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(16.0))
+                        .text_xs()
+                        .text_color(rgb(if selected == Some(at) { TEXT } else { QUIET }))
+                        .child(format!("{}", at + 1)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(SharedString::from(video.key_name(&self.document, at))),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .text_xs()
+                        .text_color(rgb(if selected == Some(at) { TEXT } else { QUIET }))
+                        .child(when),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.select_step_key(id);
+                    cx.stop_propagation();
+                    cx.notify();
+                }))
+        });
+        let chosen = self.step_key_selected().map(|(_, key)| key.id);
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(Self::heading("Key frames"))
+            .children(rows)
+            .child(
+                Self::choice_row()
+                    .child(Self::video_button(
+                        "Add",
+                        "video-key-add",
+                        false,
+                        "Add a key frame",
+                        "A copy of this key frame, after it",
+                        cx,
+                        move |this, _| {
+                            this.pause_video();
+                            if let Some(added) = this.document.add_step_key(chosen) {
+                                this.select_step_key(added);
+                            }
+                        },
+                    ))
+                    .child(Self::video_button(
+                        "Remove",
+                        "video-key-remove",
+                        false,
+                        "Remove this key frame",
+                        "A video keeps one key frame",
+                        cx,
+                        move |this, _| {
+                            let Some((at, key)) = this.step_key_selected() else {
+                                return;
+                            };
+                            this.pause_video();
+                            if this.document.remove_step_key(key.id) {
+                                let video = this.steps_video_now();
+                                let next = video.keys.get(at.min(video.keys.len() - 1));
+                                if let Some(next) = next.map(|key| key.id) {
+                                    this.select_step_key(next);
+                                }
+                            }
+                        },
+                    ))
+                    .child(Self::video_button(
+                        "Earlier",
+                        "video-key-earlier",
+                        false,
+                        "Earlier",
+                        "Move this key frame one place earlier",
+                        cx,
+                        move |this, _| {
+                            if let Some(id) = chosen {
+                                this.pause_video();
+                                this.document.move_step_key(id, true);
+                            }
+                        },
+                    ))
+                    .child(Self::video_button(
+                        "Later",
+                        "video-key-later",
+                        false,
+                        "Later",
+                        "Move this key frame one place later",
+                        cx,
+                        move |this, _| {
+                            if let Some(id) = chosen {
+                                this.pause_video();
+                                this.document.move_step_key(id, false);
+                            }
+                        },
+                    )),
+            )
+    }
+
+    /// The selected key frame's settings.
+    fn step_key_settings(&self, video: &StepsVideo, cx: &mut Context<Self>) -> gpui::Div {
+        let Some((at, key)) = self.step_key_selected() else {
+            return div();
+        };
+        let shows = match key.shows {
+            ShownUpTo::Stacks => format!("{STACKS_NAME}, before any step"),
+            ShownUpTo::Finished => "The finished picture".to_string(),
+            ShownUpTo::Step(_) => match video.shown_name(&self.document, at) {
+                name if name.is_empty() => "A step that is gone: the finished picture".to_string(),
+                name => format!("Up to {name}"),
+            },
+        };
+        let sliders: Vec<gpui::Div> = KEY_SLIDERS
+            .iter()
+            .enumerate()
+            // The video travels to every key frame but the first.
+            .filter(|(index, _)| !(at == 0 && *index == 1))
+            .map(|(index, (name, low, high))| {
+                self.value_slider(
+                    *name,
+                    Self::key_slider_value(&key, index).clamp(*low, *high),
+                    *low,
+                    *high,
+                    false,
+                    SliderId::VideoKey(index),
+                    9300 + index,
+                    cx,
+                )
+            })
+            .collect();
+        let centers = match key.aim {
+            None => "The middle of the picture".to_string(),
+            Some([x, y]) => format!("Pixel {x:.0}, {y:.0}"),
+        };
+        // The title a key frame shows without one of its own.
+        let named = video.shown_name(&self.document, at);
+        let no_title = if named.is_empty() || !video.titles {
+            "No title".to_string()
+        } else {
+            named
+        };
+        let aiming = self.video.aiming;
+        // A step of one input or one layer can be followed: the key
+        // frame then shows what the canvas shows while a person edits it.
+        let view = self.step_key_can_follow().then(|| {
+            let mut views = Vec::new();
+            for (index, view) in KeyView::ALL.into_iter().enumerate() {
+                views.push(Self::act(
+                    view.label(),
+                    ("video-key-view", index),
+                    key.view == view,
+                    cx,
+                    move |this| this.edit_step_key(|key| key.view = view),
+                ));
+            }
+            let follows = self
+                .document
+                .step_key_place(&key)
+                .map(|place| Self::reading("Follows", place.name(&self.document)));
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(Self::field("View", Self::choices(1, views)))
+                .children(follows)
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(Self::heading(format!("Key frame {}", at + 1)))
+            .child(Self::reading("Shows", shows))
+            .child(
+                Self::choice_row()
+                    .child(Self::video_button(
+                        "Step before",
+                        "video-key-shows-before",
+                        false,
+                        "Step before",
+                        "Show the picture one step earlier",
+                        cx,
+                        |this, _| this.step_key_shows(false),
+                    ))
+                    .child(Self::video_button(
+                        "Step after",
+                        "video-key-shows-after",
+                        false,
+                        "Step after",
+                        "Show the picture one step later",
+                        cx,
+                        |this, _| this.step_key_shows(true),
+                    )),
+            )
+            .children(view)
+            .child(Self::field(
+                "Title",
+                self.video_text_field(
+                    Field::KeyTitle(key.id),
+                    key.title.clone(),
+                    no_title,
+                    "video-key-title",
+                    cx,
+                ),
+            ))
+            .children(sliders)
+            .child(Self::reading("Centers", centers))
+            .child(
+                Self::choice_flow()
+                    .child(Self::video_button(
+                        "Pick in the preview",
+                        "video-key-aim-pick",
+                        aiming,
+                        "Pick in the preview",
+                        "Click the place to center",
+                        cx,
+                        |this, _| {
+                            this.pause_video();
+                            this.video.aiming = !this.video.aiming;
+                        },
+                    ))
+                    .child(Self::video_button(
+                        "Middle",
+                        "video-key-aim-middle",
+                        false,
+                        "Middle",
+                        "Center the middle of the picture",
+                        cx,
+                        |this, _| {
+                            this.video.aiming = false;
+                            this.edit_step_key(|key| key.aim = None);
+                        },
+                    )),
+            )
+            .children(Self::help(
+                "A key frame shows the picture up to one step. For a step of one input or one layer, the key frame shows what that step edits, as the canvas does while you edit it: the input in gray, or the layer alone. Choose Whole picture to show the whole picture instead. Without a title of its own it is titled with that step's name. Zoom magnifies the place it centers; at 1 the whole picture shows. Travel is how long the video takes to come here from the key frame before, while the picture changes and the view moves. Stay is how long it stays. Add a key frame to look closer at what a step did: a copy shows the same step, so only the view moves.",
+            ))
+    }
+
+    /// The settings of the whole steps video.
+    fn steps_video_settings(&self, video: &StepsVideo, cx: &mut Context<Self>) -> gpui::Div {
+        let mut frames = Vec::new();
+        for (index, frame) in VideoFrame::ALL.into_iter().enumerate() {
+            frames.push(Self::act(
+                frame.label(),
+                ("steps-video-frame", index),
+                video.frame == frame,
+                cx,
+                move |this| this.edit_steps_video(|video| video.frame = frame),
+            ));
+        }
+        let mut rates = Vec::new();
+        for (index, fps) in StepsVideo::RATES.into_iter().enumerate() {
+            rates.push(Self::act(
+                format!("{fps}"),
+                ("steps-video-fps", index),
+                video.fps == fps,
+                cx,
+                move |this| this.edit_steps_video(|video| video.fps = fps),
+            ));
+        }
+        let mut changes = Vec::new();
+        for (index, change) in StepChange::ALL.into_iter().enumerate() {
+            changes.push(Self::act(
+                change.label(),
+                ("steps-video-change", index),
+                video.change == change,
+                cx,
+                move |this| this.edit_steps_video(|video| video.change = change),
+            ));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(Self::heading("Video"))
+            .child(Self::field("Frame", Self::choices(1, frames)))
+            .child(Self::field("Frames a second", Self::choices(4, rates)))
+            .child(Self::field("Change", Self::choices(2, changes)))
+            .child(Self::field(
+                "Titles",
+                div().flex().child(Self::on_off(
+                    "steps-video-titles",
+                    video.titles,
+                    cx,
+                    |this, on| this.edit_steps_video(|video| video.titles = on),
+                )),
+            ))
+            .child(Self::field(
+                "Watermark",
+                self.video_text_field(
+                    Field::StepsWatermark,
+                    video.watermark.clone(),
+                    "None",
+                    "steps-video-watermark",
+                    cx,
+                ),
+            ))
+            .children(Self::help(
+                "Change is how one step's picture becomes the next: Fade lets the next picture come in over the one before, and Wipe moves a line across the picture with the next picture behind it. Titles shows each key frame's title while the video is there. The watermark is a line of text in the corner of every frame.",
+            ))
+    }
+
+    /// Plan from the steps, which asks before it replaces key frames a
+    /// person has changed.
+    fn steps_video_plan(&self, video: &StepsVideo, cx: &mut Context<Self>) -> gpui::Div {
+        let block = div().flex().flex_col().gap_1().child(Self::heading("Plan"));
+        if self.video.steps_plan_asked {
+            return block
+                .child(Self::warning(format!(
+                    "Replace the {} of this video with one for each step? Undo brings them back.",
+                    super::panes::counted(video.keys.len(), "key frame")
+                )))
+                .child(
+                    Self::choice_row()
+                        .child(Self::video_button(
+                            "Replace the key frames",
+                            "steps-video-plan-yes",
+                            false,
+                            "Replace the key frames",
+                            "One key frame for each step",
+                            cx,
+                            |this, _| {
+                                let count = this.plan_steps_video();
+                                this.video.line = format!(
+                                    "Planned {}.",
+                                    super::panes::counted(count, "key frame")
+                                );
+                            },
+                        ))
+                        .child(Self::video_button(
+                            "Keep the key frames",
+                            "steps-video-plan-no",
+                            false,
+                            "Keep the key frames",
+                            "Plan nothing",
+                            cx,
+                            |this, _| this.video.steps_plan_asked = false,
+                        )),
+                );
+        }
+        block
+            .child(Self::actions().child(Self::video_button(
+                "Plan from the steps",
+                "steps-video-plan",
+                false,
+                "Plan from the steps",
+                "One key frame for each step",
+                cx,
+                |this, _| {
+                    this.pause_video();
+                    // Key frames that are as planned hold no work.
+                    let planned = StepsVideo::planned(&this.document).keys;
+                    if this.steps_video_now().keys == planned {
+                        this.video.line = "The key frames are already one for each step.".to_string();
+                    } else if this.document.steps_video.is_none() {
+                        this.plan_steps_video();
+                    } else {
+                        this.video.steps_plan_asked = true;
+                    }
+                },
+            )))
+            .children(Self::help(
+                "Plan from the steps replaces the key frames with one for the stacked picture, one for each step that is on, and one for the finished picture. Use it after you add or remove steps. The video's other settings stay.",
+            ))
+    }
+
+    /// How many pictures the steps video is made of, and what they do not
+    /// have.
+    fn steps_scene_notes(&self) -> Option<gpui::Div> {
+        let (pictures, not_drawn) = self.video.steps_scene_facts()?;
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(Self::heading("Pictures"))
+                .child(Self::note(format!(
+                    "{} drawn for the key frames.",
+                    super::panes::counted(pictures, "picture")
+                )))
+                .children(not_drawn.into_iter().map(|what| {
+                    Self::warning(SharedString::from(format!("Not in the video: {what}")))
+                })),
+        )
+    }
+
     /// The video mode, over the canvas and the panels beside it.
     pub(super) fn video_view(&self, cx: &mut Context<Self>) -> AnyElement {
         let video = self.video_now();
+        let kind = self.video.kind;
+        let mut kinds = Vec::new();
+        for (index, offered) in VideoKind::ALL.into_iter().enumerate() {
+            kinds.push(Self::act(
+                offered.label(),
+                ("video-kind", index),
+                kind == offered,
+                cx,
+                move |this| this.set_video_kind(offered),
+            ));
+        }
         // What Seiza changed of the stops so the frame stays inside the
         // picture. Its line that only counts the stops is left out.
         let notes: Vec<String> = self
@@ -1199,15 +1713,32 @@ impl Studio {
                         |this, _| this.close_video(),
                     ))),
             )
-            .children(Self::help(
-                "A fly-through video of the picture. The camera flies toward the main nebula, past the stars and the clouds in front of it, each at the distance the catalogs give. The stops below say where the camera goes; drag on the timeline to look at any moment. The video is kept with the picture.",
-            ))
-            .child(self.video_stops_list(&video, cx))
-            .child(self.video_stop_settings(cx))
-            .child(self.video_settings(&video, cx))
-            .child(self.video_tour(&video, cx))
-            .child(self.video_export(cx))
-            .children(self.video_scene_notes());
+            .child(Self::choices(2, kinds));
+        let panel = match kind {
+            VideoKind::FlyThrough => panel
+                .children(Self::help(
+                    "A fly-through video of the picture. The camera flies toward the main nebula, past the stars and the clouds in front of it, each at the distance the catalogs give. The stops below say where the camera goes; drag on the timeline to look at any moment. The video is kept with the picture.",
+                ))
+                .child(self.video_stops_list(&video, cx))
+                .child(self.video_stop_settings(cx))
+                .child(self.video_settings(&video, cx))
+                .child(self.video_tour(&video, cx))
+                .child(self.video_export(cx))
+                .children(self.video_scene_notes()),
+            VideoKind::Steps => {
+                let steps = self.steps_video_now();
+                panel
+                    .children(Self::help(
+                        "A video of how the picture was processed. It starts with the stacked picture and shows each step in the order it runs, up to the finished picture. Each key frame below shows the picture up to one step; drag on the timeline to look at any moment. The video is kept with the picture.",
+                    ))
+                    .child(self.step_keys_list(&steps, cx))
+                    .child(self.step_key_settings(&steps, cx))
+                    .child(self.steps_video_settings(&steps, cx))
+                    .child(self.steps_video_plan(&steps, cx))
+                    .child(self.video_export(cx))
+                    .children(self.steps_scene_notes())
+            }
+        };
         div()
             .id("video-mode")
             .absolute()
@@ -1240,7 +1771,11 @@ impl Studio {
                                 .bg(rgb(PANE))
                                 .flex()
                                 .flex_col()
-                                .child(Self::heading("About the camera's path"))
+                                .child(Self::heading(if kind == VideoKind::Steps {
+                                    "About the video"
+                                } else {
+                                    "About the camera's path"
+                                }))
                                 .children(notes.into_iter().map(Self::note)),
                         )
                     }),

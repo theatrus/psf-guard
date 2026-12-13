@@ -70,6 +70,7 @@ pub use psf_studio_core::tools::host::STOPPED;
 use seiza_compose::picture::Picture;
 use seiza_compose::render::{render_image, RenderOptions};
 use seiza_compose::{LinearImage, ReferenceRegion};
+use seiza_stretch::StretchModel;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU32;
 use std::sync::Arc;
@@ -124,7 +125,7 @@ impl LateResults for ResultsBeside {
 }
 
 /// `document` as JSON with what changes no pixel taken out: its name, the
-/// depth planes found on it, its video, and
+/// depth planes found on it, its videos, and
 /// what its file layers record of the computer they were added on
 /// ([`crate::late_tools::without_machine_paths`]). Two documents that give
 /// the same value here render the same picture from the same store, files
@@ -136,6 +137,7 @@ pub fn pixel_document(document: &Document) -> serde_json::Value {
         map.remove("name");
         map.remove("depth");
         map.remove("video");
+        map.remove("steps_video");
     }
     crate::late_tools::without_machine_paths(&mut value);
     value
@@ -438,6 +440,10 @@ pub(crate) struct Work<'a> {
     pub(crate) size: (u32, u32),
     /// What the store measured of the area its inputs cover.
     crops: MeasuredCrops,
+    /// The stretch a channel is drawn with where no step of the document
+    /// has stretched it yet. Empty leaves such a channel linear, as an
+    /// export does.
+    view_stretch: Vec<StretchModel>,
 }
 
 impl<'a> Work<'a> {
@@ -485,6 +491,7 @@ impl<'a> Work<'a> {
             stop,
             size,
             crops,
+            view_stretch: Vec::new(),
         };
         read_files(&mut work, store, files, late, crops, size);
         Ok(work)
@@ -516,6 +523,7 @@ impl<'a> Work<'a> {
             stop: options.stop.as_ref(),
             size,
             crops: bands.crops(),
+            view_stretch: Vec::new(),
         })
     }
 
@@ -530,11 +538,21 @@ impl<'a> Work<'a> {
     pub(crate) fn resolve(&mut self, unit_done: &mut dyn FnMut()) -> Result<(), String> {
         let document = self.document;
         let measured = self.measured();
+        let view_stretch = self.view_stretch.clone();
+        let view_stretch = view_stretch.as_slice();
 
         // The narrowband balance, from the bands' stretches in the final
         // picture: output stretches do not change it, so it comes first.
         let (final_scene, states) = self.settled(&|bands, chains| {
-            scene(document, bands, &Place::Final.view(), 0, None, chains, &[])
+            scene(
+                document,
+                bands,
+                &Place::Final.view(),
+                0,
+                None,
+                chains,
+                view_stretch,
+            )
         })?;
         if !self.planes.is_empty() {
             unit_done();
@@ -545,8 +563,9 @@ impl<'a> Work<'a> {
         // bottom first: a stretch above another reads what the lower one
         // left.
         for (at, (step, view)) in beneath_views(document).into_iter().enumerate() {
-            let (beneath, _) =
-                self.settled(&|bands, chains| scene(document, bands, &view, 0, None, chains, &[]))?;
+            let (beneath, _) = self.settled(&|bands, chains| {
+                scene(document, bands, &view, 0, None, chains, view_stretch)
+            })?;
             // A stretch beneath this one that could not be resolved leaves
             // this one unresolved too; the picture lists both.
             if beneath
@@ -579,9 +598,12 @@ impl<'a> Work<'a> {
         // it: the output stretches resolved from the picture, and Texture.
         // A view that stops before all of them, as an input's does, reads
         // none.
+        let view_stretch = self.view_stretch.clone();
+        let view_stretch = view_stretch.as_slice();
         let samples = if needs_picture(document) && view_reads_picture(document, view) {
-            let (sampled, _) =
-                self.settled(&|bands, chains| sampled_scene(document, bands, 0, chains, &[]))?;
+            let (sampled, _) = self.settled(&|bands, chains| {
+                sampled_scene(document, bands, 0, chains, view_stretch)
+            })?;
             let image = self.render(&sampled.combined(&[]), self.measured(), None)?;
             self.chains.whole = Some((image.width, image.height));
             unit_done();
@@ -599,7 +621,7 @@ impl<'a> Work<'a> {
                 0,
                 samples.as_deref().map(|samples| (WHOLE_PICTURE, samples)),
                 chains,
-                &[],
+                view_stretch,
             )
         })?;
         drop(samples);
@@ -853,7 +875,23 @@ pub fn render_view(
         }
     };
     tell(0.0);
-    let mut work = Work::open(document, store, files, late, options)?;
+    let work = Work::open(document, store, files, late, options)?;
+    rendered_by(work, document, view, options).map(|(rendered, _)| rendered)
+}
+
+/// The picture `work` renders of `view` of `document`, and the planes the
+/// work then has in hand.
+fn rendered_by(
+    mut work: Work,
+    document: &Document,
+    view: &View,
+    options: &RenderDocument,
+) -> Result<(Rendered, Vec<Arc<DerivedPlane>>), String> {
+    let tell = |share: f32| {
+        if let Some(progress) = &options.progress {
+            progress.set(share);
+        }
+    };
     let size = work.size;
     let automatic = work.base.automatic_crop;
     let measured = work.measured();
@@ -923,14 +961,78 @@ pub fn render_view(
         }
     }
     tell(1.0);
-    Ok(Rendered {
-        image,
-        peak,
-        gray: false,
-        not_drawn,
-        awaited,
-        kept,
-    })
+    Ok((
+        Rendered {
+            image,
+            peak,
+            gray: false,
+            not_drawn,
+            awaited,
+            kept,
+        },
+        work.planes,
+    ))
+}
+
+/// A store opened once to render a picture several times, with other
+/// steps on each time, as a video of the picture's processing does.
+///
+/// Opening a store reads the whole image, which takes seconds for a large
+/// picture. The planes worked out for one render are kept for the next.
+pub struct OpenedStore {
+    bands: Bands,
+    planes: Vec<Arc<DerivedPlane>>,
+    /// What of the document's files and tool results could not be read.
+    not_drawn: Vec<String>,
+}
+
+impl OpenedStore {
+    /// Opens `store` for `document`: the document whose tool results and
+    /// layer files every render from this store reads. The arguments are
+    /// as [`render_document`] takes them.
+    pub fn open(
+        document: &Document,
+        store: &Path,
+        files: &dyn LayerFiles,
+        late: &dyn LateResults,
+        options: &RenderDocument,
+    ) -> Result<Self, String> {
+        let work = Work::open(document, store, files, late, options)?;
+        Ok(Self {
+            bands: work.base,
+            planes: work.planes,
+            not_drawn: work.not_drawn,
+        })
+    }
+
+    /// What `view` shows of `variant`: the document the store was opened
+    /// for, or that one with some of its steps turned off.
+    ///
+    /// `view_stretch` draws a channel that no step of `variant` that is
+    /// on stretches, as the canvas draws it. Empty leaves it linear, and
+    /// the final picture is then what [`render_document`] gives.
+    pub fn render(
+        &mut self,
+        variant: &Document,
+        view: &View,
+        view_stretch: &[StretchModel],
+        options: &RenderDocument,
+    ) -> Result<Rendered, String> {
+        if let Some(progress) = &options.progress {
+            progress.set(0.0);
+        }
+        let mut work = Work::ready(variant, &self.bands, &self.planes, options)
+            .ok_or("the picture has no store to render from")?;
+        work.view_stretch = view_stretch.to_vec();
+        let (mut rendered, planes) = rendered_by(work, variant, view, options)?;
+        self.planes = planes;
+        for words in &self.not_drawn {
+            if !rendered.not_drawn.contains(words) {
+                rendered.not_drawn.push(words.clone());
+            }
+        }
+        Ok(rendered)
+    }
 }
 
 #[cfg(test)]

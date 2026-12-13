@@ -1,0 +1,1866 @@
+//! A video of a picture's processing: the picture as it was stacked, then
+//! with each of its steps, up to the finished picture.
+//!
+//! The document keeps the video as key frames ([`StepsVideo`]). Each shows
+//! the picture up to one step. This module renders the picture each key
+//! frame shows, and draws every frame from two of those pictures: the one
+//! the video is leaving and the one it is coming to.
+//!
+//! - **The whole picture up to a step** is the document with every later
+//!   step turned off (`Document::shown_up_to`), rendered as an export
+//!   renders the document. A channel that no step has stretched yet is
+//!   drawn with the automatic stretch the canvas uses, so the first
+//!   pictures are not black. The finished picture is the document as it
+//!   is.
+//! - **What a step edits** is the place a canvas pane shows while a
+//!   person edits the step: one input in gray up to the step, or one
+//!   layer alone ([`KeyPicture::Place`]). It is rendered as that pane's
+//!   view.
+//! - **A frame** shows the picture inside the video's frame, whole at a
+//!   zoom of 1. A key frame may center another place and magnify. Between
+//!   two key frames the view moves and the picture changes: the next one
+//!   fades in, or a line crosses the picture with the next one behind it.
+//! - **Titles and the watermark** are drawn by Seiza, as a fly-through
+//!   video's are.
+//!
+//! The work is in two parts, as a fly-through's is:
+//!
+//! - [`prepare_steps`] renders the pictures the key frames show and keeps
+//!   each small, in 8 bits. It gives a [`StepsScene`], which holds for as
+//!   long as the picture's pixels do and the key frames show the same
+//!   pictures. A scene for other key frames keeps the pictures the one
+//!   before it drew. [`StepsScene::film`] then draws any frame of the
+//!   key frames on request, for the preview.
+//! - [`write_steps_video`] writes the video file. It renders each picture
+//!   at the size the file needs when the video reaches it, and lets it go
+//!   once the video has passed it, so a long video needs no more memory
+//!   than a short one.
+//!
+//! An HDR picture is written as HDR with its highlights
+//! ([`VideoFormat::Hdr`]). Every other file, and the preview, is SDR in
+//! sRGB with the highlights rolled off.
+
+use std::sync::Arc;
+
+use rayon::prelude::*;
+use seiza_parallax::{
+    title_shares, Codec, Corner, DisplayRange, DisplaySink, FfmpegHdrSink, FfmpegSink, FrameSink,
+    Lettering, PngSequence, Primaries, VideoSettings,
+};
+use seiza_stretch::StretchModel;
+
+use crate::parallax_video::{
+    as_video_shows, sized, FilmSize, VideoFile, VideoFormat, NOT_AN_HDR_PICTURE,
+};
+use crate::render::{
+    pixel_document, LateResults, LayerFiles, OpenedStore, Progress, RenderDocument, RenderRegion,
+    Rendered, STOPPED,
+};
+use crate::studio_model::{
+    Document, KeyPicture, KeysShown, Place, ShownUpTo, StepChange, StepsVideo, View,
+};
+use std::path::Path;
+
+/// The stretch a channel is drawn with before the document stretches it:
+/// the canvas's automatic one.
+fn automatic_stretch() -> Vec<StretchModel> {
+    vec![StretchModel::AutoMtf(Default::default())]
+}
+
+/// How opaque the watermark is, as a fly-through's.
+const WATERMARK_OPACITY: f32 = 0.8;
+
+/// A sample of a picture kept for a video: 8 bits for the preview, a float
+/// for a video file.
+pub trait Sample: Copy + Send + Sync + 'static {
+    /// The sample as light, where 1 is SDR white.
+    fn light(self) -> f32;
+    fn of(light: f32) -> Self;
+}
+
+impl Sample for u8 {
+    fn light(self) -> f32 {
+        f32::from(self) / 255.0
+    }
+
+    fn of(light: f32) -> Self {
+        (light.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
+    }
+}
+
+impl Sample for f32 {
+    fn light(self) -> f32 {
+        self
+    }
+
+    fn of(light: f32) -> Self {
+        light
+    }
+}
+
+/// A picture at one size: red, green and blue interleaved.
+struct Level<S> {
+    width: usize,
+    height: usize,
+    rgb: Vec<S>,
+}
+
+impl<S: Sample> Level<S> {
+    /// The color at a place given as shares of the width and the height,
+    /// between the four pixels around it.
+    fn at(&self, across: f64, down: f64) -> [f32; 3] {
+        let x = (across * self.width as f64 - 0.5).clamp(0.0, (self.width - 1) as f64);
+        let y = (down * self.height as f64 - 0.5).clamp(0.0, (self.height - 1) as f64);
+        let (left, top) = (x as usize, y as usize);
+        let (right, bottom) = (
+            (left + 1).min(self.width - 1),
+            (top + 1).min(self.height - 1),
+        );
+        let (share_x, share_y) = ((x - left as f64) as f32, (y - top as f64) as f32);
+        let pixel = |x: usize, y: usize| {
+            let at = (y * self.width + x) * 3;
+            [
+                self.rgb[at].light(),
+                self.rgb[at + 1].light(),
+                self.rgb[at + 2].light(),
+            ]
+        };
+        // A place on a pixel's center, as every place is at a zoom of 1,
+        // is that pixel.
+        if share_x == 0.0 && share_y == 0.0 {
+            return pixel(left, top);
+        }
+        let upper = mixed(pixel(left, top), pixel(right, top), share_x);
+        let lower = mixed(pixel(left, bottom), pixel(right, bottom), share_x);
+        mixed(upper, lower, share_y)
+    }
+
+    /// The picture at half the size: each pixel the mean of four.
+    fn halved(&self) -> Self {
+        let (width, height) = ((self.width / 2).max(1), (self.height / 2).max(1));
+        let mut rgb = Vec::with_capacity(width * height * 3);
+        for y in 0..height {
+            let rows = [y * 2, (y * 2 + 1).min(self.height - 1)];
+            for x in 0..width {
+                let columns = [x * 2, (x * 2 + 1).min(self.width - 1)];
+                for channel in 0..3 {
+                    let mut sum = 0.0;
+                    for row in rows {
+                        for column in columns {
+                            sum += self.rgb[(row * self.width + column) * 3 + channel].light();
+                        }
+                    }
+                    rgb.push(S::of(sum / 4.0));
+                }
+            }
+        }
+        Self { width, height, rgb }
+    }
+}
+
+/// `first` with `share` of `second` in its place.
+fn mixed(first: [f32; 3], second: [f32; 3], share: f32) -> [f32; 3] {
+    [
+        first[0] + (second[0] - first[0]) * share,
+        first[1] + (second[1] - first[1]) * share,
+        first[2] + (second[2] - first[2]) * share,
+    ]
+}
+
+/// One of a video's pictures, at the size it is kept at and at each half
+/// of that, for a frame that shows it smaller.
+pub struct Shown<S> {
+    levels: Vec<Level<S>>,
+}
+
+/// A picture read at one scale: from the size nearest above the frame's
+/// and, between two sizes, from both.
+struct Reader<'a, S> {
+    fine: &'a Level<S>,
+    coarse: Option<(&'a Level<S>, f32)>,
+}
+
+impl<S: Sample> Reader<'_, S> {
+    fn at(&self, across: f64, down: f64) -> [f32; 3] {
+        let fine = self.fine.at(across, down);
+        match self.coarse {
+            Some((coarse, share)) => mixed(fine, coarse.at(across, down), share),
+            None => fine,
+        }
+    }
+}
+
+impl<S: Sample> Shown<S> {
+    /// The picture kept at `values`' size and at `levels` sizes in all,
+    /// each half the one before.
+    fn new(width: usize, height: usize, values: &[f32], levels: usize) -> Self {
+        let mut all = vec![Level {
+            width,
+            height,
+            rgb: values.iter().map(|value| S::of(*value)).collect(),
+        }];
+        while all.len() < levels.max(1) {
+            let last = all.last().expect("the picture's own size");
+            if last.width.max(last.height) <= 1 {
+                break;
+            }
+            all.push(last.halved());
+        }
+        Self { levels: all }
+    }
+
+    /// A reader for a frame that draws the whole picture `across` pixels
+    /// wide.
+    fn reader(&self, across: f64) -> Reader<'_, S> {
+        // How many of the picture's pixels one of the frame's covers.
+        let covered = self.levels[0].width as f64 / across.max(f64::EPSILON);
+        let depth = covered.log2().clamp(0.0, (self.levels.len() - 1) as f64);
+        let fine = depth.floor() as usize;
+        let share = (depth - fine as f64) as f32;
+        Reader {
+            fine: &self.levels[fine],
+            coarse: (share > 1e-3)
+                .then(|| self.levels.get(fine + 1).map(|level| (level, share)))
+                .flatten(),
+        }
+    }
+}
+
+/// How a picture's values are kept for a video.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Light {
+    /// In sRGB from 0 to 1, as an SDR video shows it. Values above SDR
+    /// white, up to `peak`, are rolled off.
+    Sdr { peak: f32 },
+    /// In the working space with its highlights, up to `peak`.
+    Hdr { peak: f32 },
+}
+
+impl Light {
+    fn peak(self) -> f32 {
+        match self {
+            Light::Sdr { peak } | Light::Hdr { peak } => peak.max(1.0),
+        }
+    }
+}
+
+/// The part of an interleaved RGB image `part` gives as x, y, width and
+/// height, made `target` pixels in size: each pixel the mean of the part
+/// of the image it covers, with a pixel it covers in part counted by that
+/// part. Values are kept from 0 to `most`, and a value that is not a
+/// number counts as 0.
+fn resized(
+    rgb: &[f32],
+    width: usize,
+    [left, top, part_width, part_height]: [usize; 4],
+    (target_width, target_height): (usize, usize),
+    most: f32,
+) -> Vec<f32> {
+    // For each pixel of the target along one side, the first pixel of the
+    // part it covers and the share of its light each one gives.
+    let covered = |length: usize, target: usize| -> Vec<(usize, Vec<f32>)> {
+        let ratio = length as f64 / target as f64;
+        (0..target)
+            .map(|at| {
+                let (from, to) = (at as f64 * ratio, (at + 1) as f64 * ratio);
+                let first = (from.floor() as usize).min(length - 1);
+                let last = (to.ceil() as usize).clamp(first + 1, length);
+                let shares = (first..last)
+                    .map(|pixel| {
+                        let part = (to.min((pixel + 1) as f64) - from.max(pixel as f64)).max(0.0);
+                        (part / (to - from)) as f32
+                    })
+                    .collect();
+                (first, shares)
+            })
+            .collect()
+    };
+    let columns = covered(part_width, target_width);
+    let rows = covered(part_height, target_height);
+    let mut small = vec![0.0_f32; target_width * target_height * 3];
+    small
+        .par_chunks_mut(target_width * 3)
+        .zip(rows.par_iter())
+        .for_each(|(out, (first_row, row_shares))| {
+            for (row, row_share) in row_shares.iter().enumerate() {
+                let start = ((top + first_row + row) * width + left) * 3;
+                let line = &rgb[start..start + part_width * 3];
+                for (pixel, (first, shares)) in out.as_chunks_mut::<3>().0.iter_mut().zip(&columns)
+                {
+                    for (column, share) in shares.iter().enumerate() {
+                        let at = (first + column) * 3;
+                        for channel in 0..3 {
+                            let value = line[at + channel];
+                            if value.is_finite() {
+                                pixel[channel] += value.clamp(0.0, most) * share * row_share;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    small
+}
+
+/// The picture a render gave, kept `target` pixels in size as `light`
+/// says, at `levels` sizes.
+fn shown<S: Sample>(
+    rendered: &Rendered,
+    target: (usize, usize),
+    light: Light,
+    levels: usize,
+) -> Result<Shown<S>, String> {
+    let image = &rendered.image;
+    let [left, top, width, height] = rendered.kept;
+    let inside = left + width <= image.width && top + height <= image.height;
+    if image.channels != 3 || width == 0 || height == 0 || !inside {
+        return Err("the picture was not rendered in color".to_string());
+    }
+    let values = resized(
+        &image.data,
+        image.width,
+        rendered.kept,
+        target,
+        light.peak(),
+    );
+    let values = match light {
+        Light::Sdr { peak } => {
+            let image = image::Rgb32FImage::from_raw(target.0 as u32, target.1 as u32, values)
+                .ok_or("the picture is too large for a video")?;
+            as_video_shows(image, peak.max(1.0)).into_raw()
+        }
+        Light::Hdr { .. } => values,
+    };
+    Ok(Shown::new(target.0, target.1, &values, levels))
+}
+
+/// One picture a video shows, as the document and the view that render
+/// it.
+struct Variant {
+    document: Document,
+    /// What of the document the picture shows: the final picture, or a
+    /// place of the canvas.
+    view: View,
+    /// What it is, for a line that says what is being rendered.
+    name: String,
+    /// Whether what it has not stretched is drawn with the automatic
+    /// stretch. The finished picture is rendered as an export renders it.
+    early: bool,
+}
+
+/// The picture every scene and every video file has: the document as it
+/// is.
+const FINISHED: KeyPicture = KeyPicture::Whole(ShownUpTo::Finished);
+
+/// The pictures `wanted` are drawn from, each once: the finished picture
+/// first, whether or not it is wanted, then the others. Two that render
+/// the same are one. The second list is each wanted picture's place in
+/// the first.
+fn variants(document: &Document, wanted: &[KeyPicture]) -> (Vec<Variant>, Vec<usize>) {
+    let finished = Place::Final.view();
+    let mut pictures = vec![Variant {
+        document: document.clone(),
+        view: finished.clone(),
+        name: "the finished picture".to_string(),
+        early: false,
+    }];
+    let whole = pixel_document(document);
+    let mut drawn = vec![(whole.clone(), finished.clone())];
+    let points = document.step_points();
+    let places = wanted
+        .iter()
+        .map(|picture| {
+            let (variant, pixels) = match picture {
+                KeyPicture::Whole(ShownUpTo::Finished) => return 0,
+                KeyPicture::Whole(shows) => {
+                    let earlier = document.shown_up_to(*shows);
+                    let name = match shows {
+                        ShownUpTo::Step(step) => points
+                            .iter()
+                            .find(|point| point.steps.contains(step))
+                            .map_or("a step".to_string(), |point| point.name.clone()),
+                        _ => "the stacked picture".to_string(),
+                    };
+                    let pixels = pixel_document(&earlier);
+                    (
+                        Variant {
+                            document: earlier,
+                            view: finished.clone(),
+                            name,
+                            early: true,
+                        },
+                        pixels,
+                    )
+                }
+                // A place is of the document as it is: its view leaves
+                // out the steps after it.
+                KeyPicture::Place(place) => (
+                    Variant {
+                        document: document.clone(),
+                        view: place.view(),
+                        name: place.name(document),
+                        early: true,
+                    },
+                    whole.clone(),
+                ),
+            };
+            let key = (pixels, variant.view.clone());
+            match drawn.iter().position(|other| *other == key) {
+                Some(at) => at,
+                None => {
+                    drawn.push(key);
+                    pictures.push(variant);
+                    pictures.len() - 1
+                }
+            }
+        })
+        .collect();
+    (pictures, places)
+}
+
+/// The size a picture of `picture` pixels is kept at for a preview whose
+/// pictures are `side` on their long side.
+fn kept_size(picture: (usize, usize), side: usize) -> (usize, usize) {
+    let (width, height) = picture;
+    let scale = (side.max(16) as f64 / width.max(height).max(1) as f64).min(1.0);
+    let side = |length: usize| ((length as f64 * scale).round() as usize).max(1);
+    (side(width), side(height))
+}
+
+/// Where the picture lies in the document, and the frame it is shown in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Geometry {
+    /// Where the picture begins in the document, in its pixels.
+    origin: [usize; 2],
+    /// The picture's size, in the document's pixels.
+    picture: (usize, usize),
+    /// The frame's size.
+    frame: (usize, usize),
+}
+
+impl Geometry {
+    /// The frame's pixels the whole picture is across and down at a zoom
+    /// of 1, where it fits inside the frame.
+    fn fit(&self) -> (f64, f64) {
+        let (width, height) = (self.picture.0.max(1) as f64, self.picture.1.max(1) as f64);
+        let scale = (self.frame.0 as f64 / width).min(self.frame.1 as f64 / height);
+        (width * scale, height * scale)
+    }
+
+    /// A place in the document's pixels as shares of the picture's width
+    /// and height. `None` is the picture's middle.
+    fn share(&self, aim: Option<[f32; 2]>) -> [f64; 2] {
+        match aim {
+            None => [0.5, 0.5],
+            Some([x, y]) => [
+                ((f64::from(x) + 0.5 - self.origin[0] as f64) / self.picture.0.max(1) as f64)
+                    .clamp(0.0, 1.0),
+                ((f64::from(y) + 0.5 - self.origin[1] as f64) / self.picture.1.max(1) as f64)
+                    .clamp(0.0, 1.0),
+            ],
+        }
+    }
+
+    /// [`Self::share`] the other way.
+    fn in_document(&self, share: [f64; 2]) -> [f32; 2] {
+        [
+            (share[0] * self.picture.0 as f64 - 0.5 + self.origin[0] as f64) as f32,
+            (share[1] * self.picture.1 as f64 - 0.5 + self.origin[1] as f64) as f32,
+        ]
+    }
+
+    /// `center` moved so that a frame at `zoom` shows nothing beyond the
+    /// picture's edge. A side the frame shows whole is centered.
+    fn inside(&self, center: [f64; 2], zoom: f64) -> [f64; 2] {
+        let (across, down) = self.fit();
+        let along = |center: f64, fit: f64, frame: usize| {
+            // The share of the picture's side the frame shows.
+            let seen = frame as f64 / (fit * zoom);
+            if seen >= 1.0 {
+                0.5
+            } else {
+                center.clamp(seen / 2.0, 1.0 - seen / 2.0)
+            }
+        };
+        [
+            along(center[0], across, self.frame.0),
+            along(center[1], down, self.frame.1),
+        ]
+    }
+
+    /// The size a picture is kept at for frames that magnify it up to
+    /// `sharp` times without showing its pixels: that many times its size
+    /// in the frame, and never more than its own.
+    fn kept(&self, sharp: f64) -> (usize, usize) {
+        let (across, down) = self.fit();
+        let (width, height) = (
+            (across * sharp).round().max(1.0) as usize,
+            (down * sharp).round().max(1.0) as usize,
+        );
+        if width > self.picture.0 || height > self.picture.1 {
+            self.picture
+        } else {
+            (width, height)
+        }
+    }
+}
+
+/// One key frame as the frames are drawn from it.
+#[derive(Clone, Debug, PartialEq)]
+struct TimedKey {
+    picture: usize,
+    /// The place the frame centers, as shares of the picture.
+    center: [f64; 2],
+    zoom: f64,
+    /// When the video reaches the key frame and when it leaves, in seconds.
+    reached: f64,
+    left: f64,
+}
+
+/// What one frame shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Shot {
+    /// The picture the frame shows, or the one it is leaving.
+    from: usize,
+    /// The picture it is coming to, and how far the change has got, from
+    /// 0 to 1.
+    to: Option<(usize, f32)>,
+    center: [f64; 2],
+    zoom: f64,
+}
+
+/// A steps video as times and places: what every frame is drawn from.
+#[derive(Clone, Debug, PartialEq)]
+struct Timeline {
+    keys: Vec<TimedKey>,
+    /// Each key frame's title, when the video shows titles.
+    titles: Vec<Option<String>>,
+    change: StepChange,
+    fps: u32,
+    frames: usize,
+    geometry: Geometry,
+}
+
+/// A change that starts and ends slowly.
+fn eased(share: f64) -> f64 {
+    let share = share.clamp(0.0, 1.0);
+    share * share * (3.0 - 2.0 * share)
+}
+
+impl Timeline {
+    /// `titles` is each key frame's title, as
+    /// `StepsVideo::shown_titles` gives them, and `pictures` the place of
+    /// each key frame's picture among the pictures drawn. A key frame
+    /// without one shows the first, the finished picture.
+    fn new(
+        video: &StepsVideo,
+        titles: Vec<Option<String>>,
+        pictures: &[usize],
+        geometry: Geometry,
+    ) -> Self {
+        let keys = video
+            .keys
+            .iter()
+            .zip(video.key_times())
+            .enumerate()
+            .map(|(at, (key, (reached, left)))| {
+                let zoom = f64::from(key.zoom).max(1.0);
+                TimedKey {
+                    picture: pictures.get(at).copied().unwrap_or(0),
+                    center: geometry.inside(geometry.share(key.aim), zoom),
+                    zoom,
+                    reached,
+                    left,
+                }
+            })
+            .collect::<Vec<_>>();
+        let fps = video.fps.max(1);
+        let seconds = keys.last().map_or(0.0, |key| key.left);
+        Self {
+            keys,
+            titles,
+            change: video.change,
+            fps,
+            frames: ((seconds * f64::from(fps)).round() as usize).max(1),
+            geometry,
+        }
+    }
+
+    fn seconds_at(&self, frame: usize) -> f64 {
+        frame as f64 / f64::from(self.fps)
+    }
+
+    fn shot(&self, frame: usize) -> Shot {
+        let now = self.seconds_at(frame);
+        let last = self.keys.len() - 1;
+        let at = self
+            .keys
+            .iter()
+            .position(|key| now <= key.left)
+            .unwrap_or(last);
+        let key = &self.keys[at];
+        if at == 0 || now >= key.reached {
+            return Shot {
+                from: key.picture,
+                to: None,
+                center: key.center,
+                zoom: key.zoom,
+            };
+        }
+        let before = &self.keys[at - 1];
+        let share = eased((now - before.left) / (key.reached - before.left).max(f64::EPSILON));
+        // A zoom changes by the same factor in the same time.
+        let zoom = before.zoom * (key.zoom / before.zoom).powf(share);
+        let center = [
+            before.center[0] + (key.center[0] - before.center[0]) * share,
+            before.center[1] + (key.center[1] - before.center[1]) * share,
+        ];
+        Shot {
+            from: before.picture,
+            to: (before.picture != key.picture).then_some((key.picture, share as f32)),
+            center: self.geometry.inside(center, zoom),
+            zoom,
+        }
+    }
+
+    /// The titles frame `frame` shows, each with how much of it shows.
+    fn titles(&self, frame: usize) -> Vec<(&str, f32)> {
+        let times: Vec<(f64, f64)> = self
+            .keys
+            .iter()
+            .map(|key| (key.reached, key.left))
+            .collect();
+        let titled: Vec<bool> = self.titles.iter().map(Option::is_some).collect();
+        title_shares(&times, &titled, false, self.seconds_at(frame))
+            .into_iter()
+            .filter_map(|(at, share)| Some((self.titles.get(at)?.as_deref()?, share)))
+            .collect()
+    }
+
+    /// The place in the document frame `frame` shows at `at`: a place in
+    /// the frame as shares of its width and height.
+    fn aim_at(&self, frame: usize, at: [f64; 2]) -> [f32; 2] {
+        let shot = self.shot(frame);
+        let (across, down) = self.geometry.fit();
+        let (width, height) = self.geometry.frame;
+        self.geometry.in_document([
+            (shot.center[0] + (at[0] - 0.5) * width as f64 / (across * shot.zoom)).clamp(0.0, 1.0),
+            (shot.center[1] + (at[1] - 0.5) * height as f64 / (down * shot.zoom)).clamp(0.0, 1.0),
+        ])
+    }
+
+    /// Where frame `frame` shows the document's pixel `aim`, as shares of
+    /// the frame. `None` when it is outside the frame.
+    fn where_shown(&self, frame: usize, aim: [f32; 2]) -> Option<[f64; 2]> {
+        let shot = self.shot(frame);
+        let (across, down) = self.geometry.fit();
+        let (width, height) = self.geometry.frame;
+        let share = self.geometry.share(Some(aim));
+        let at = [
+            0.5 + (share[0] - shot.center[0]) * across * shot.zoom / width as f64,
+            0.5 + (share[1] - shot.center[1]) * down * shot.zoom / height as f64,
+        ];
+        at.iter()
+            .all(|side| (0.0..=1.0).contains(side))
+            .then_some(at)
+    }
+
+    /// The warnings for text the video's typeface cannot draw.
+    fn unwritable(&self, lettering: &Lettering, watermark: Option<&str>) -> Vec<String> {
+        self.titles
+            .iter()
+            .flatten()
+            .map(String::as_str)
+            .chain(watermark)
+            .filter_map(|text| {
+                let missing = lettering.missing_glyphs(text);
+                (!missing.is_empty()).then(|| {
+                    let missing: Vec<String> = missing.iter().map(char::to_string).collect();
+                    format!(
+                        "The video's typeface cannot draw {} in “{text}”, so the video leaves a \
+                         gap there.",
+                        missing.join(" ")
+                    )
+                })
+            })
+            .collect()
+    }
+}
+
+/// How bright the line of a wipe is, and how much of what is under it it
+/// covers.
+const WIPE_LINE: (f32, f32) = (1.0, 0.8);
+
+/// Draws one frame into `out`: red, green and blue interleaved, in the
+/// pictures' own values. What lies outside the picture is black.
+fn draw<S: Sample>(
+    out: &mut [f32],
+    geometry: &Geometry,
+    shot: &Shot,
+    change: StepChange,
+    from: &Shown<S>,
+    to: Option<&Shown<S>>,
+) {
+    let (width, height) = geometry.frame;
+    let (across, down) = geometry.fit();
+    let (across, down) = (across * shot.zoom, down * shot.zoom);
+    // Where the picture's left and top edges are in the frame.
+    let left = width as f64 / 2.0 - shot.center[0] * across;
+    let top = height as f64 / 2.0 - shot.center[1] * down;
+    let mix = shot.to.map_or(0.0, |(_, share)| share);
+    let to = to.filter(|_| shot.to.is_some());
+    // A wipe's line crosses the part of the picture the frame shows.
+    let line = {
+        let (start, end) = (left.max(0.0), (left + across).min(width as f64));
+        start + f64::from(mix) * (end - start)
+    };
+    let line_width = (height as f64 / 540.0).max(2.0);
+    let drawn_line = to.is_some() && change == StepChange::Wipe && mix > 0.0 && mix < 1.0;
+    let first = from.reader(across);
+    let second = to.map(|to| to.reader(across));
+    out.par_chunks_mut(width * 3)
+        .enumerate()
+        .for_each(|(row, values)| {
+            let y = (row as f64 + 0.5 - top) / down;
+            if !(0.0..1.0).contains(&y) {
+                values.fill(0.0);
+                return;
+            }
+            for (column, pixel) in values.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+                let middle = column as f64 + 0.5;
+                let x = (middle - left) / across;
+                if !(0.0..1.0).contains(&x) {
+                    pixel.fill(0.0);
+                    continue;
+                }
+                let color = match (&second, change) {
+                    (None, _) => first.at(x, y),
+                    (Some(second), StepChange::Fade) => mixed(first.at(x, y), second.at(x, y), mix),
+                    (Some(second), StepChange::Wipe) => {
+                        if middle < line {
+                            second.at(x, y)
+                        } else {
+                            first.at(x, y)
+                        }
+                    }
+                };
+                let color = if drawn_line && (middle - line).abs() <= line_width / 2.0 {
+                    mixed(color, [WIPE_LINE.0; 3], WIPE_LINE.1)
+                } else {
+                    color
+                };
+                pixel.copy_from_slice(&color);
+            }
+        });
+}
+
+/// A frame's values, from 0 to 1, as 8 bits.
+fn as_bytes(values: &[f32], (width, height): (usize, usize)) -> image::RgbImage {
+    let bytes = values.iter().map(|value| u8::of(*value)).collect();
+    image::RgbImage::from_raw(width as u32, height as u32, bytes)
+        .expect("as many samples as the frame has")
+}
+
+/// What to prepare of a picture for a steps video's preview.
+pub struct PrepareSteps<'a> {
+    /// The long side, in pixels, each picture is kept at: twice the
+    /// preview's long side, so a key frame that magnifies still shows
+    /// detail.
+    pub side: usize,
+    /// A way to stop, and to follow the renders.
+    pub render: RenderDocument,
+    /// The pictures the video's key frames show
+    /// ([`KeysShown::pictures`]). The finished picture is drawn too.
+    pub pictures: &'a [KeyPicture],
+    /// A scene of the same document's pixels, whose pictures are kept
+    /// and not rendered again. One of another side is not used.
+    pub reuse: Option<&'a StepsScene>,
+}
+
+/// The pictures a steps video's key frames show, ready to be shown as a
+/// video.
+pub struct StepsScene {
+    pictures: Vec<Arc<Shown<u8>>>,
+    /// What each picture is of. Several may be of one picture.
+    drawn: Vec<(KeyPicture, usize)>,
+    /// Where the picture begins in the document, in its pixels.
+    origin: [usize; 2],
+    /// The picture's size, in the document's pixels.
+    pub picture: (usize, usize),
+    /// The long side asked for.
+    pub side: usize,
+    /// The finished picture's brightest value when it is HDR: above 1,
+    /// which is SDR white. `None` for an SDR picture.
+    pub hdr_peak: Option<f32>,
+    /// What the document asks for that the renders did not have.
+    pub not_drawn: Vec<String>,
+}
+
+/// `words` with each of `more` it does not have yet.
+fn with_new(words: &mut Vec<String>, more: &[String]) {
+    for word in more {
+        if !words.contains(word) {
+            words.push(word.clone());
+        }
+    }
+}
+
+/// How many pictures a scene keeps from the scene before it beyond those
+/// its key frames show.
+const MOST_SPARE: usize = 12;
+
+/// What [`StepsScene::film`] answers for key frames whose pictures the
+/// scene does not hold.
+pub const NOT_DRAWN_YET: &str = "The pictures of these key frames are not drawn yet.";
+
+/// Renders the pictures the key frames of `document`'s steps video show.
+///
+/// `store`, `files` and `late` are as [`crate::render::render_document`]
+/// takes them. The store is read once, and each picture is one render of
+/// the whole frame, so a video of many steps takes a while: the progress
+/// of `prepare.render` runs from the first render to the last. A picture
+/// `prepare.reuse` holds is not rendered.
+pub fn prepare_steps(
+    document: &Document,
+    store: &Path,
+    files: &dyn LayerFiles,
+    late: &dyn LateResults,
+    prepare: &PrepareSteps,
+) -> Result<StepsScene, String> {
+    let (pictures, places) = variants(document, prepare.pictures);
+    // What each picture is of, the finished one first.
+    let mut drawn = vec![(FINISHED, 0)];
+    for (picture, place) in prepare.pictures.iter().zip(&places) {
+        if !drawn.iter().any(|(other, _)| other == picture) {
+            drawn.push((picture.clone(), *place));
+        }
+    }
+    // A scene of this side that has the finished picture, which sets what
+    // the others share.
+    let reuse = prepare.reuse.filter(|scene| {
+        scene.side == prepare.side && scene.drawn.iter().any(|(picture, _)| *picture == FINISHED)
+    });
+    let mut kept: Vec<Option<Arc<Shown<u8>>>> = (0..pictures.len())
+        .map(|at| {
+            let scene = reuse?;
+            drawn
+                .iter()
+                .filter(|(_, place)| *place == at)
+                .find_map(|(picture, _)| {
+                    let (_, held) = scene.drawn.iter().find(|(other, _)| other == picture)?;
+                    scene.pictures.get(*held).cloned()
+                })
+        })
+        .collect();
+    let to_render: Vec<usize> = (0..pictures.len())
+        .filter(|at| kept[*at].is_none())
+        .collect();
+    let count = to_render.len().max(1);
+    let part = |number: usize| RenderDocument {
+        region: RenderRegion::Frame,
+        stop: prepare.render.stop.clone(),
+        progress: prepare.render.progress.clone().map(|told| {
+            Progress::new(move |share| told.set((number as f32 + share) / count as f32))
+        }),
+    };
+    let mut not_drawn = reuse.map_or(Vec::new(), |scene| scene.not_drawn.clone());
+    let mut frame = reuse.map(|scene| (scene.origin, scene.picture, scene.hdr_peak.unwrap_or(1.0)));
+    if !to_render.is_empty() {
+        let mut opened = OpenedStore::open(document, store, files, late, &part(0))?;
+        for (number, at) in to_render.into_iter().enumerate() {
+            let variant = &pictures[at];
+            let stretch = if variant.early {
+                automatic_stretch()
+            } else {
+                Vec::new()
+            };
+            let mut rendered =
+                opened.render(&variant.document, &variant.view, &stretch, &part(number))?;
+            with_new(&mut not_drawn, &rendered.not_drawn);
+            // The finished picture is the first rendered when no scene is
+            // reused.
+            let (origin, picture, peak) = *frame.get_or_insert_with(|| {
+                let [left, top, width, height] = rendered.kept;
+                ([left, top], (width, height), rendered.peak.max(1.0))
+            });
+            // A crop is not a step, so every picture keeps the same part.
+            rendered.kept = [origin[0], origin[1], picture.0, picture.1];
+            let target = kept_size(picture, prepare.side);
+            // Down to a size no preview is smaller than.
+            let levels = (target.0.max(target.1) as f64 / 128.0)
+                .log2()
+                .ceil()
+                .max(0.0) as usize
+                + 1;
+            kept[at] = Some(Arc::new(shown::<u8>(
+                &rendered,
+                target,
+                Light::Sdr { peak },
+                levels,
+            )?));
+        }
+    }
+    let (origin, picture, peak) = frame.ok_or("the picture has nothing to show")?;
+    let mut pictures = kept
+        .into_iter()
+        .collect::<Option<Vec<_>>>()
+        .ok_or("a picture of the video was not rendered")?;
+    // A few pictures of the scene before that these key frames do not
+    // show stay, so a key frame set back to one shows it at once.
+    if let Some(scene) = reuse {
+        let mut spare = MOST_SPARE;
+        for (picture, held) in &scene.drawn {
+            if drawn.iter().any(|(other, _)| other == picture) {
+                continue;
+            }
+            let Some(held) = scene.pictures.get(*held) else {
+                continue;
+            };
+            let at = match pictures.iter().position(|other| Arc::ptr_eq(other, held)) {
+                Some(at) => at,
+                None if spare == 0 => continue,
+                None => {
+                    spare -= 1;
+                    pictures.push(held.clone());
+                    pictures.len() - 1
+                }
+            };
+            drawn.push((picture.clone(), at));
+        }
+    }
+    Ok(StepsScene {
+        pictures,
+        drawn,
+        origin,
+        picture,
+        side: prepare.side,
+        hdr_peak: (peak > 1.0).then_some(peak),
+        not_drawn,
+    })
+}
+
+impl StepsScene {
+    /// The frame of `video` at `size`, in pixels.
+    pub fn frame_size(&self, video: &StepsVideo, size: FilmSize) -> (usize, usize) {
+        sized(video.frame.size(self.picture), size)
+    }
+
+    /// How many pictures the scene holds: the finished picture, and one
+    /// for each picture of the key frames that differs from it and from
+    /// the others.
+    pub fn pictures(&self) -> usize {
+        self.pictures.len()
+    }
+
+    /// Whether the scene holds every one of `pictures`, so a video whose
+    /// key frames show them can be filmed.
+    pub fn holds(&self, pictures: &[KeyPicture]) -> bool {
+        pictures
+            .iter()
+            .all(|picture| self.drawn.iter().any(|(drawn, _)| drawn == picture))
+    }
+
+    /// The film of `video`: any frame of it, drawn on request. Nothing is
+    /// rendered. `shown` is what the document gives each key frame, as
+    /// `StepsVideo::keys_shown` gives it. Key frames that show a picture
+    /// the scene does not hold are refused with [`NOT_DRAWN_YET`].
+    pub fn film(
+        &self,
+        video: &StepsVideo,
+        shown: &KeysShown,
+        size: FilmSize,
+    ) -> Result<StepsFilm, String> {
+        let video = video.clone().within_limits();
+        let pictures = shown
+            .pictures
+            .iter()
+            .map(|picture| {
+                self.drawn
+                    .iter()
+                    .find(|(drawn, _)| drawn == picture)
+                    .map(|(_, at)| *at)
+            })
+            .collect::<Option<Vec<usize>>>()
+            .ok_or(NOT_DRAWN_YET)?;
+        let geometry = Geometry {
+            origin: self.origin,
+            picture: self.picture,
+            frame: self.frame_size(&video, size),
+        };
+        let timeline = Timeline::new(&video, shown.titles.clone(), &pictures, geometry);
+        let lettering = Lettering::new(
+            geometry.frame,
+            video.watermark.as_deref(),
+            Corner::BottomRight,
+            WATERMARK_OPACITY,
+        )
+        .map_err(|error| error.to_string())?;
+        let warnings = timeline.unwritable(&lettering, video.watermark.as_deref());
+        Ok(StepsFilm {
+            timeline,
+            pictures: self.pictures.clone(),
+            lettering,
+            warnings,
+        })
+    }
+}
+
+/// A steps video whose every frame can be drawn: the preview.
+pub struct StepsFilm {
+    timeline: Timeline,
+    pictures: Vec<Arc<Shown<u8>>>,
+    lettering: Lettering,
+    /// What of the video's text cannot be drawn.
+    pub warnings: Vec<String>,
+}
+
+impl StepsFilm {
+    pub fn frames(&self) -> usize {
+        self.timeline.frames
+    }
+
+    pub fn fps(&self) -> u32 {
+        self.timeline.fps
+    }
+
+    /// The frame's width and height, in pixels.
+    pub fn size(&self) -> (usize, usize) {
+        self.timeline.geometry.frame
+    }
+
+    /// The video's length, in seconds.
+    pub fn seconds(&self) -> f64 {
+        self.frames() as f64 / f64::from(self.fps())
+    }
+
+    /// When the video reaches each key frame and leaves it, in seconds
+    /// from the start.
+    pub fn key_times(&self) -> Vec<(f64, f64)> {
+        self.timeline
+            .keys
+            .iter()
+            .map(|key| (key.reached, key.left))
+            .collect()
+    }
+
+    /// The frame nearest `seconds` from the start.
+    pub fn frame_at(&self, seconds: f64) -> usize {
+        let frame = (seconds.max(0.0) * f64::from(self.fps())).round() as usize;
+        frame.min(self.frames().saturating_sub(1))
+    }
+
+    /// Frame `index` as an SDR display shows it: sRGB red, green and blue,
+    /// 8 bits each, with its width and height.
+    pub fn frame(&self, index: usize) -> (usize, usize, Vec<u8>) {
+        let index = index.min(self.frames().saturating_sub(1));
+        let size = self.size();
+        let shot = self.timeline.shot(index);
+        let mut values = vec![0.0_f32; size.0 * size.1 * 3];
+        draw(
+            &mut values,
+            &self.timeline.geometry,
+            &shot,
+            self.timeline.change,
+            self.pictures[shot.from].as_ref(),
+            shot.to.map(|(to, _)| self.pictures[to].as_ref()),
+        );
+        let mut image = as_bytes(&values, size);
+        self.lettering
+            .draw(&mut image, &self.timeline.titles(index));
+        (size.0, size.1, image.into_raw())
+    }
+
+    /// The pixel of the document that frame `index` shows at `at`: a
+    /// place in the frame as shares of its width and height, from its top
+    /// left corner.
+    pub fn aim_at(&self, index: usize, at: [f64; 2]) -> [f32; 2] {
+        self.timeline.aim_at(index, at)
+    }
+
+    /// Where frame `index` shows the document's pixel `aim`, as shares of
+    /// the frame's width and height. `None` when the frame does not show
+    /// it.
+    pub fn where_shown(&self, index: usize, aim: [f32; 2]) -> Option<[f64; 2]> {
+        self.timeline.where_shown(index, aim)
+    }
+}
+
+/// How far the writing of a steps video has got.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepsProgress<'a> {
+    /// A picture is being rendered: its name, and its number among the
+    /// pictures the video shows.
+    Picture {
+        name: &'a str,
+        number: usize,
+        of: usize,
+    },
+    /// This many of the video's frames are written.
+    Frame { done: usize, total: usize },
+}
+
+/// What a written steps video left to say.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StepsWritten {
+    pub frames: usize,
+    /// The frame's width and height, in pixels.
+    pub size: (usize, usize),
+    /// What the document asks for that the renders did not have.
+    pub not_drawn: Vec<String>,
+    /// What of the video's text could not be drawn.
+    pub warnings: Vec<String>,
+}
+
+/// Where a video's frames go: an encoder of 8-bit frames, or one of
+/// display values in floats, which an HDR video is made of.
+enum Written {
+    Bytes(Box<dyn FrameSink>),
+    Display(Box<dyn DisplaySink>),
+}
+
+/// What to write of a steps video, and where.
+pub struct WriteSteps<'a> {
+    pub video: &'a StepsVideo,
+    pub file: &'a VideoFile,
+    /// Gives a way to stop. Its region and its progress are not used.
+    pub render: &'a RenderDocument,
+}
+
+/// Renders `document` up to each step its video shows and writes the
+/// video to `write.file`.
+///
+/// `store`, `files` and `late` are as [`crate::render::render_document`]
+/// takes them. `progress` hears each picture as its render starts and
+/// each frame as it is written. A video file that is stopped or fails is
+/// removed; the PNG frames written before a stop stay in their folder.
+///
+/// [`VideoFormat::Hdr`] is refused for a picture that is not HDR. Every
+/// other output is SDR, in sRGB, with an HDR picture's highlights rolled
+/// off.
+pub fn write_steps_video(
+    document: &Document,
+    store: &Path,
+    files: &dyn LayerFiles,
+    late: &dyn LateResults,
+    write: &WriteSteps,
+    progress: &mut dyn FnMut(StepsProgress),
+) -> Result<StepsWritten, String> {
+    let WriteSteps {
+        video,
+        file,
+        render,
+    } = *write;
+    let video = video.clone().within_limits();
+    let shown_by_keys = video.keys_shown(document);
+    let (pictures, places) = variants(document, &shown_by_keys.pictures);
+    let options = RenderDocument {
+        region: RenderRegion::Frame,
+        stop: render.stop.clone(),
+        progress: None,
+    };
+    let stopped = || {
+        options
+            .stop
+            .as_ref()
+            .is_some_and(|stop| stop.is_cancelled())
+    };
+    // The pictures the key frames show, and the finished one, which sets
+    // the size and the brightness of the rest.
+    let of = pictures.len();
+    let mut number = 0;
+    let mut told = |name: &str, progress: &mut dyn FnMut(StepsProgress)| {
+        number += 1;
+        progress(StepsProgress::Picture {
+            name,
+            number: number.min(of),
+            of,
+        });
+    };
+
+    told(&pictures[0].name, progress);
+    let mut opened = OpenedStore::open(document, store, files, late, &options)?;
+    let finished = opened.render(&pictures[0].document, &pictures[0].view, &[], &options)?;
+    let peak = finished.peak.max(1.0);
+    let hdr = matches!(
+        file,
+        VideoFile::Ffmpeg {
+            format: VideoFormat::Hdr,
+            ..
+        }
+    );
+    if hdr && peak <= 1.0 {
+        return Err(NOT_AN_HDR_PICTURE.to_string());
+    }
+    let light = if hdr {
+        Light::Hdr { peak }
+    } else {
+        Light::Sdr { peak }
+    };
+    let part = finished.kept;
+    let picture = (part[2], part[3]);
+    let geometry = Geometry {
+        origin: [part[0], part[1]],
+        picture,
+        frame: video.frame.size(picture),
+    };
+    // A video that magnifies keeps its pictures at twice their size in
+    // the frame, and at half of that for the frames that do not.
+    let magnifies = video.keys.iter().any(|key| key.zoom > 1.0);
+    let target = geometry.kept(if magnifies { 2.0 } else { 1.0 });
+    let levels = if target.0 as f64 > geometry.fit().0 * 1.01 {
+        2
+    } else {
+        1
+    };
+    let timeline = Timeline::new(&video, shown_by_keys.titles, &places, geometry);
+    let lettering = Lettering::new(
+        geometry.frame,
+        video.watermark.as_deref(),
+        Corner::BottomRight,
+        WATERMARK_OPACITY,
+    )
+    .map_err(|error| error.to_string())?;
+    let mut written = StepsWritten {
+        frames: timeline.frames,
+        size: geometry.frame,
+        not_drawn: finished.not_drawn.clone(),
+        warnings: timeline.unwritable(&lettering, video.watermark.as_deref()),
+    };
+
+    let (width, height) = geometry.frame;
+    let settings = VideoSettings {
+        width: width as u32,
+        height: height as u32,
+        fps: timeline.fps,
+        // Half a bit a pixel a frame, as a fly-through's.
+        bitrate: (width * height * timeline.fps as usize / 2).min(u32::MAX as usize) as u32,
+    };
+    let words = |error: seiza_parallax::encode::Error| error.to_string();
+    let mut sink = match file {
+        VideoFile::Ffmpeg {
+            program,
+            file,
+            format: VideoFormat::Hdr,
+        } => {
+            FfmpegHdrSink::check(program, file).map_err(words)?;
+            // The working space's primaries are BT.2020's.
+            Written::Display(Box::new(
+                FfmpegHdrSink::start(
+                    program,
+                    file,
+                    settings,
+                    Primaries::Rec2020,
+                    DisplayRange::hdr(peak),
+                )
+                .map_err(words)?,
+            ))
+        }
+        VideoFile::Ffmpeg {
+            program,
+            file,
+            format,
+        } => {
+            let codec = if *format == VideoFormat::H264 {
+                Codec::H264
+            } else {
+                Codec::Hevc
+            };
+            FfmpegSink::check(program, file, codec).map_err(words)?;
+            Written::Bytes(Box::new(
+                FfmpegSink::start(program, file, settings, codec).map_err(words)?,
+            ))
+        }
+        VideoFile::Frames { folder } => {
+            Written::Bytes(Box::new(PngSequence::new(folder, settings).map_err(words)?))
+        }
+    };
+
+    let mut kept: Vec<Option<Shown<f32>>> = pictures.iter().map(|_| None).collect();
+    kept[0] = Some(shown(&finished, target, light, levels)?);
+    drop(finished);
+    let mut values = vec![0.0_f32; width * height * 3];
+    let mut drawn: Option<Shot> = None;
+    for frame in 0..timeline.frames {
+        if stopped() {
+            return Err(STOPPED.to_string());
+        }
+        let shot = timeline.shot(frame);
+        let shown_now = [Some(shot.from), shot.to.map(|(to, _)| to)];
+        for at in shown_now.into_iter().flatten() {
+            if kept[at].is_some() {
+                continue;
+            }
+            // The pictures the video has passed make room for this one.
+            for (other, picture) in kept.iter_mut().enumerate() {
+                if other != 0 && !shown_now.contains(&Some(other)) {
+                    *picture = None;
+                }
+            }
+            let variant = &pictures[at];
+            told(&variant.name, progress);
+            let stretch = if variant.early {
+                automatic_stretch()
+            } else {
+                Vec::new()
+            };
+            let mut rendered =
+                opened.render(&variant.document, &variant.view, &stretch, &options)?;
+            with_new(&mut written.not_drawn, &rendered.not_drawn);
+            // A crop is not a step, so every picture keeps the same part.
+            rendered.kept = part;
+            kept[at] = Some(shown(&rendered, target, light, levels)?);
+        }
+        if drawn != Some(shot) {
+            let picture = |at: usize| kept[at].as_ref().expect("the picture was just rendered");
+            draw(
+                &mut values,
+                &geometry,
+                &shot,
+                timeline.change,
+                picture(shot.from),
+                shot.to.map(|(to, _)| picture(to)),
+            );
+            drawn = Some(shot);
+        }
+        let titles = timeline.titles(frame);
+        match &mut sink {
+            Written::Bytes(sink) => {
+                let mut image = as_bytes(&values, geometry.frame);
+                lettering.draw(&mut image, &titles);
+                sink.push(&image).map_err(words)?;
+            }
+            Written::Display(sink) => {
+                let mut image =
+                    image::Rgb32FImage::from_raw(width as u32, height as u32, values.clone())
+                        .expect("as many samples as the frame has");
+                lettering.draw_display(&mut image, &titles);
+                sink.push(&image).map_err(words)?;
+            }
+        }
+        progress(StepsProgress::Frame {
+            done: frame + 1,
+            total: timeline.frames,
+        });
+    }
+    match sink {
+        Written::Bytes(sink) => sink.finish(),
+        Written::Display(sink) => sink.finish(),
+    }
+    .map_err(words)?;
+    Ok(written)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::render::{NoFiles, ResultsBeside};
+    use crate::render_tests::{document, sky, write_store};
+    use crate::studio_model::{KeyView, StepKey, VideoFrame};
+    use uuid::Uuid;
+
+    fn geometry(picture: (usize, usize), frame: (usize, usize)) -> Geometry {
+        Geometry {
+            origin: [0, 0],
+            picture,
+            frame,
+        }
+    }
+
+    /// A picture of one color.
+    fn flat(width: usize, height: usize, color: [f32; 3]) -> Shown<f32> {
+        let values: Vec<f32> = (0..width * height).flat_map(|_| color).collect();
+        Shown::new(width, height, &values, 1)
+    }
+
+    #[test]
+    fn a_picture_is_made_smaller_as_the_mean_of_what_each_pixel_covers() {
+        // 4 by 2, each pixel its column's number in red, inside a 6 by 4
+        // image whose other pixels are bright.
+        let (width, height) = (6, 4);
+        let mut rgb = vec![9.0_f32; width * height * 3];
+        for y in 1..3 {
+            for x in 1..5 {
+                let at = (y * width + x) * 3;
+                rgb[at..at + 3].copy_from_slice(&[(x - 1) as f32, 0.5, f32::NAN]);
+            }
+        }
+        let part = [1, 1, 4, 2];
+        // Halved: the means of columns 0 and 1, and of 2 and 3.
+        let half = resized(&rgb, width, part, (2, 1), 10.0);
+        assert_eq!(half, [0.5, 0.5, 0.0, 2.5, 0.5, 0.0]);
+        // To three columns: each covers one and a third of the part's.
+        let thirds = resized(&rgb, width, part, (3, 2), 10.0);
+        let reds: Vec<f32> = thirds
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|pixel| pixel[0])
+            .collect();
+        for (red, wanted) in reds.iter().zip([0.25, 1.5, 2.75, 0.25, 1.5, 2.75]) {
+            assert!((red - wanted).abs() < 1e-5, "{reds:?}");
+        }
+        // Its own size is the part as it is, and values stop at the most.
+        let same = resized(&rgb, width, part, (4, 2), 2.0);
+        let reds: Vec<f32> = same
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|pixel| pixel[0])
+            .collect();
+        assert_eq!(reds, [0.0, 1.0, 2.0, 2.0, 0.0, 1.0, 2.0, 2.0]);
+    }
+
+    #[test]
+    fn a_picture_fits_inside_the_frame_and_a_zoom_stays_inside_the_picture() {
+        // A picture twice as wide as high in a square frame: bars above
+        // and below.
+        let wide = geometry((400, 200), (100, 100));
+        assert_eq!(wide.fit(), (100.0, 50.0));
+        // At a zoom of 1 the middle is centered whatever is aimed at.
+        assert_eq!(wide.inside([0.0, 0.0], 1.0), [0.5, 0.5]);
+        // At 4 the frame shows a quarter of the width and half the
+        // height, so the center stays that far from each edge.
+        assert_eq!(wide.inside([0.0, 1.0], 4.0), [0.125, 0.75]);
+        assert_eq!(wide.inside([0.4, 0.5], 4.0), [0.4, 0.5]);
+        // A place in the document is a share of the picture, and back.
+        let cropped = Geometry {
+            origin: [100, 50],
+            ..wide
+        };
+        let share = cropped.share(Some([299.5, 99.5]));
+        assert_eq!(share, [0.5, 0.25]);
+        assert_eq!(cropped.in_document(share), [299.5, 99.5]);
+        assert_eq!(cropped.share(None), [0.5, 0.5]);
+        // Kept at its size in the frame, at twice that for a video that
+        // magnifies, and never above its own size.
+        assert_eq!(wide.kept(1.0), (100, 50));
+        assert_eq!(wide.kept(2.0), (200, 100));
+        assert_eq!(wide.kept(8.0), (400, 200));
+    }
+
+    fn key(shows: ShownUpTo, travel: f32, hold: f32) -> StepKey {
+        StepKey {
+            travel,
+            hold,
+            ..StepKey::of(shows)
+        }
+    }
+
+    fn video(keys: Vec<StepKey>) -> StepsVideo {
+        StepsVideo {
+            keys,
+            frame: VideoFrame::Square,
+            fps: 10,
+            change: StepChange::Fade,
+            titles: true,
+            watermark: None,
+        }
+    }
+
+    #[test]
+    fn a_frame_holds_a_key_frame_s_picture_and_changes_on_the_way_to_the_next() {
+        let step = Uuid::from_u128(7);
+        // The picture of each key frame below, among the pictures drawn.
+        let pictures = [1, 2, 2, 0];
+        let mut second = key(ShownUpTo::Step(step), 2.0, 1.0);
+        second.zoom = 4.0;
+        second.aim = Some([0.0, 0.0]);
+        let video = video(vec![
+            key(ShownUpTo::Stacks, 1.0, 1.0),
+            second,
+            // The same picture again, from the middle: the view moves and
+            // nothing changes.
+            StepKey {
+                zoom: 4.0,
+                ..key(ShownUpTo::Step(step), 1.0, 0.0)
+            },
+            // The finished picture, the first of the pictures drawn.
+            key(ShownUpTo::Finished, 1.0, 1.0),
+        ]);
+        let document = document(&["ha"]);
+        let timeline = Timeline::new(
+            &video,
+            video.shown_titles(&document),
+            &pictures,
+            geometry((100, 100), (100, 100)),
+        );
+        // 1 held, 2 on the way, 1 held, 1 on the way, 1 on the way, 1 held.
+        assert_eq!(timeline.frames, 70);
+        let held = timeline.shot(5);
+        assert_eq!((held.from, held.to, held.zoom), (1, None, 1.0));
+        // Halfway there: half changed, and the zoom at its geometric
+        // middle.
+        let halfway = timeline.shot(20);
+        assert_eq!(halfway.from, 1);
+        assert_eq!(halfway.to, Some((2, 0.5)));
+        assert!((halfway.zoom - 2.0).abs() < 1e-9, "{}", halfway.zoom);
+        // The aim at the corner is held inside the picture.
+        let reached = timeline.shot(35);
+        assert_eq!((reached.from, reached.to), (2, None));
+        assert_eq!(reached.center, [0.125, 0.125]);
+        let moving = timeline.shot(45);
+        assert_eq!((moving.from, moving.to), (2, None));
+        assert!(moving.center[0] > 0.125 && moving.center[0] < 0.5);
+        assert_eq!(timeline.shot(69).from, 0);
+        // The change starts and ends slowly.
+        let early = timeline.shot(12).to.unwrap().1;
+        assert!(early > 0.0 && early < 0.1, "{early}");
+    }
+
+    #[test]
+    fn a_frame_is_the_picture_pixel_for_pixel_at_a_zoom_of_one_with_black_around_it() {
+        // 4 by 2, each pixel its own number, in a 4 by 4 frame.
+        let values: Vec<f32> = (0..8).flat_map(|at| [at as f32 / 10.0; 3]).collect();
+        let picture = Shown::<f32>::new(4, 2, &values, 1);
+        let geometry = geometry((40, 20), (4, 4));
+        let shot = Shot {
+            from: 0,
+            to: None,
+            center: [0.5, 0.5],
+            zoom: 1.0,
+        };
+        let mut out = vec![1.0_f32; 4 * 4 * 3];
+        draw(&mut out, &geometry, &shot, StepChange::Fade, &picture, None);
+        let reds: Vec<f32> = out
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|pixel| pixel[0])
+            .collect();
+        let mut wanted = vec![0.0; 4];
+        wanted.extend((0..8).map(|at| at as f32 / 10.0));
+        wanted.extend([0.0; 4]);
+        assert_eq!(reds, wanted);
+    }
+
+    #[test]
+    fn a_fade_mixes_two_pictures_and_a_wipe_shows_the_next_behind_its_line() {
+        let (dark, bright) = (flat(8, 8, [0.2; 3]), flat(8, 8, [0.8; 3]));
+        let geometry = geometry((8, 8), (8, 8));
+        let shot = Shot {
+            from: 0,
+            to: Some((1, 0.25)),
+            center: [0.5, 0.5],
+            zoom: 1.0,
+        };
+        let mut out = vec![0.0_f32; 8 * 8 * 3];
+        draw(
+            &mut out,
+            &geometry,
+            &shot,
+            StepChange::Fade,
+            &dark,
+            Some(&bright),
+        );
+        assert!(out.iter().all(|value| (value - 0.35).abs() < 1e-6));
+        // The line is a quarter of the way across: the next picture to
+        // its left, the line itself, and the first picture to its right.
+        draw(
+            &mut out,
+            &geometry,
+            &shot,
+            StepChange::Wipe,
+            &dark,
+            Some(&bright),
+        );
+        let row: Vec<f32> = out[..8 * 3]
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|pixel| pixel[0])
+            .collect();
+        assert!((row[0] - 0.8).abs() < 1e-6, "{row:?}");
+        assert!(row[1] > 0.9 && row[2] > 0.8, "{row:?}");
+        assert!((row[3] - 0.2).abs() < 1e-6, "{row:?}");
+        assert!(row[4..].iter().all(|value| (value - 0.2).abs() < 1e-6));
+        // With no change under way the frame is the first picture.
+        let held = Shot { to: None, ..shot };
+        draw(
+            &mut out,
+            &geometry,
+            &held,
+            StepChange::Wipe,
+            &dark,
+            Some(&bright),
+        );
+        assert!(out.iter().all(|value| (value - 0.2).abs() < 1e-6));
+    }
+
+    #[test]
+    fn a_frame_that_shows_a_picture_smaller_reads_its_smaller_sizes() {
+        // A checkerboard of single pixels: at half size it is even gray.
+        let values: Vec<f32> = (0..16 * 16)
+            .flat_map(|at| [((at % 16 + at / 16) % 2) as f32; 3])
+            .collect();
+        let picture = Shown::<f32>::new(16, 16, &values, 3);
+        assert_eq!(picture.levels.len(), 3);
+        assert_eq!((picture.levels[2].width, picture.levels[2].height), (4, 4));
+        let geometry = geometry((16, 16), (8, 8));
+        let shot = Shot {
+            from: 0,
+            to: None,
+            center: [0.5, 0.5],
+            zoom: 1.0,
+        };
+        let mut out = vec![0.0_f32; 8 * 8 * 3];
+        draw(&mut out, &geometry, &shot, StepChange::Fade, &picture, None);
+        assert!(out.iter().all(|value| (value - 0.5).abs() < 1e-6));
+        // In 8 bits too.
+        let bytes = Shown::<u8>::new(16, 16, &values, 2);
+        draw(&mut out, &geometry, &shot, StepChange::Fade, &bytes, None);
+        assert!(out.iter().all(|value| (value - 0.5).abs() < 0.01));
+    }
+
+    /// A document of two inputs with a step on the finished picture, and
+    /// its store.
+    fn picture_with_steps(folder: &Path) -> (Document, std::path::PathBuf) {
+        let store = write_store(folder, 96, 64, &["ha", "oiii"], &sky(96, 64));
+        (document(&["ha", "oiii"]), store)
+    }
+
+    #[test]
+    fn the_pictures_of_a_video_are_those_its_key_frames_show_each_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let (document, _) = picture_with_steps(folder.path());
+        let points = document.step_points();
+        assert!(!points.is_empty(), "the document has steps to show");
+        let video = document.steps_video_now();
+        let wanted = video.keys_shown(&document).pictures;
+        let (pictures, places) = variants(&document, &wanted);
+        assert_eq!(places.len(), video.keys.len());
+        // The finished picture is the first and is rendered as an export
+        // renders it. The stacks are drawn with the automatic stretch.
+        assert!(!pictures[0].early);
+        assert_eq!(*places.last().unwrap(), 0);
+        assert_eq!(places[0], 1);
+        assert!(pictures[1].early);
+        assert_eq!(pictures[1].name, "the stacked picture");
+        // The whole picture up to the last step is the finished picture,
+        // so it is not rendered twice, and neither is a picture two key
+        // frames show.
+        let last = KeyPicture::Whole(ShownUpTo::Step(points.last().unwrap().last()));
+        let twice = [wanted[0].clone(), last, wanted[0].clone(), FINISHED];
+        let (pictures, places) = variants(&document, &twice);
+        assert_eq!(pictures.len(), 2);
+        assert_eq!(places, [1, 0, 1, 0]);
+        // One input up to its step is that input's place on the canvas,
+        // of the document as it is.
+        let own = points
+            .iter()
+            .find_map(|point| point.place.clone())
+            .expect("the document has a step of one input");
+        let (pictures, places) = variants(&document, &[KeyPicture::Place(own.clone())]);
+        assert_eq!(places, [1]);
+        assert_eq!(pictures[1].view, own.view());
+        assert_eq!(pictures[1].document, document);
+        // A video of nothing still has the finished picture.
+        assert_eq!(variants(&document, &[]).0.len(), 1);
+    }
+
+    #[test]
+    fn a_scene_draws_each_key_frame_s_picture_and_the_change_between_them() {
+        let folder = tempfile::tempdir().unwrap();
+        let (document, store) = picture_with_steps(folder.path());
+        // Without titles, so a frame is its picture alone.
+        let video = StepsVideo {
+            titles: false,
+            ..document.steps_video_now()
+        };
+        let shown = video.keys_shown(&document);
+        let prepare = |pictures: &[KeyPicture], reuse: Option<&StepsScene>| {
+            prepare_steps(
+                &document,
+                &store,
+                &NoFiles,
+                &ResultsBeside(store.clone()),
+                &PrepareSteps {
+                    side: 96,
+                    render: RenderDocument::default(),
+                    pictures,
+                    reuse,
+                },
+            )
+            .unwrap()
+        };
+        let scene = prepare(&shown.pictures, None);
+        assert_eq!(scene.picture, (96, 64));
+        assert_eq!(
+            scene.pictures(),
+            variants(&document, &shown.pictures).0.len()
+        );
+        assert!(scene.holds(&shown.pictures));
+        assert_eq!(scene.hdr_peak, None);
+        let film = scene.film(&video, &shown, FilmSize::Preview(48)).unwrap();
+        assert_eq!(film.size(), (48, 32));
+        assert_eq!(film.key_times().len(), video.keys.len());
+        assert_eq!(film.frames(), (video.seconds() * 30.0).round() as usize);
+        // The first frame is the stacks and the last the finished
+        // picture, which differ; a frame on the way between two key
+        // frames differs from both.
+        let (width, height, first) = film.frame(0);
+        assert_eq!((width, height, first.len()), (48, 32, 48 * 32 * 3));
+        let last = film.frame(film.frames() - 1).2;
+        assert_ne!(first, last);
+        let times = film.key_times();
+        let between = film.frame_at((times[0].1 + times[1].0) / 2.0);
+        let middle = film.frame(between).2;
+        assert_ne!(middle, first);
+        // The same frame twice is the same bytes.
+        assert_eq!(film.frame(between).2, middle);
+        // A place in the frame is a place in the document, and back.
+        let aim = film.aim_at(0, [0.25, 0.75]);
+        assert!(
+            (aim[0] - 23.5).abs() < 1e-3 && (aim[1] - 47.5).abs() < 1e-3,
+            "{aim:?}"
+        );
+        let back = film.where_shown(0, aim).unwrap();
+        assert!((back[0] - 0.25).abs() < 1e-6 && (back[1] - 0.75).abs() < 1e-6);
+
+        // A key frame of one input shows that input in gray, where the
+        // whole picture up to the same step is in color.
+        let own = shown
+            .pictures
+            .iter()
+            .position(|picture| matches!(picture, KeyPicture::Place(Place::Input { .. })))
+            .expect("the document has a step of one input");
+        let gray = film.frame(film.frame_at(times[own].0)).2;
+        assert!(
+            gray.as_chunks::<3>()
+                .0
+                .iter()
+                .all(|pixel| pixel[0].abs_diff(pixel[1]) <= 1 && pixel[1].abs_diff(pixel[2]) <= 1),
+            "an input is drawn in gray"
+        );
+        let mut whole = video.clone();
+        whole.keys[own].view = KeyView::Picture;
+        let whole_shown = whole.keys_shown(&document);
+        assert!(matches!(whole_shown.pictures[own], KeyPicture::Whole(_)));
+        // The scene does not hold that picture yet, so the film is
+        // refused, and a scene that reuses this one renders only it.
+        assert!(!scene.holds(&whole_shown.pictures));
+        assert_eq!(
+            scene
+                .film(&whole, &whole_shown, FilmSize::Preview(48))
+                .err()
+                .as_deref(),
+            Some(NOT_DRAWN_YET)
+        );
+        let next = prepare(&whole_shown.pictures, Some(&scene));
+        assert!(next.holds(&whole_shown.pictures));
+        // It keeps the input's picture too, for a key frame set back.
+        assert!(next.holds(&shown.pictures));
+        assert_eq!(next.pictures(), scene.pictures() + 1);
+        let held = |scene: &StepsScene, picture: &KeyPicture| {
+            let (_, at) = scene
+                .drawn
+                .iter()
+                .find(|(drawn, _)| drawn == picture)
+                .unwrap();
+            scene.pictures[*at].clone()
+        };
+        assert!(Arc::ptr_eq(
+            &held(&scene, &FINISHED),
+            &held(&next, &FINISHED)
+        ));
+        assert!(Arc::ptr_eq(
+            &held(&scene, &shown.pictures[0]),
+            &held(&next, &shown.pictures[0])
+        ));
+        let color = next
+            .film(&whole, &whole_shown, FilmSize::Preview(48))
+            .unwrap()
+            .frame(film.frame_at(times[own].0))
+            .2;
+        assert_ne!(color, gray);
+    }
+
+    #[test]
+    fn a_video_is_written_as_frames_and_a_stop_ends_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let (document, store) = picture_with_steps(folder.path());
+        let video = StepsVideo {
+            fps: 24,
+            keys: vec![
+                key(ShownUpTo::Stacks, 1.0, 0.25),
+                StepKey {
+                    zoom: 2.0,
+                    title: Some("Done".to_string()),
+                    ..key(ShownUpTo::Finished, 0.5, 0.25)
+                },
+            ],
+            watermark: Some("A name".to_string()),
+            ..document.steps_video_now()
+        };
+        let frames = folder.path().join("frames");
+        let mut told = Vec::new();
+        let written = write_steps_video(
+            &document,
+            &store,
+            &NoFiles,
+            &ResultsBeside(store.clone()),
+            &WriteSteps {
+                video: &video,
+                file: &VideoFile::Frames {
+                    folder: frames.clone(),
+                },
+                render: &RenderDocument::default(),
+            },
+            &mut |progress| {
+                told.push(match progress {
+                    StepsProgress::Picture { name, number, of } => format!("{name} {number}/{of}"),
+                    StepsProgress::Frame { done, total } => format!("{done} of {total}"),
+                })
+            },
+        )
+        .unwrap();
+        // A quarter second, half a second on the way, a quarter second.
+        assert_eq!(written.frames, 24);
+        assert_eq!(written.size.0, 1920);
+        assert_eq!(std::fs::read_dir(&frames).unwrap().count(), 24);
+        assert_eq!(told[0], "the finished picture 1/2");
+        assert!(
+            told.contains(&"the stacked picture 2/2".to_string()),
+            "{told:?}"
+        );
+        assert_eq!(told.last().unwrap(), "24 of 24");
+
+        // An HDR video of a picture that is not HDR is refused before
+        // anything is written.
+        let refused = write_steps_video(
+            &document,
+            &store,
+            &NoFiles,
+            &ResultsBeside(store.clone()),
+            &WriteSteps {
+                video: &video,
+                file: &VideoFile::Ffmpeg {
+                    program: "ffmpeg".into(),
+                    file: folder.path().join("video.mp4"),
+                    format: VideoFormat::Hdr,
+                },
+                render: &RenderDocument::default(),
+            },
+            &mut |_| {},
+        );
+        assert_eq!(refused.unwrap_err(), NOT_AN_HDR_PICTURE);
+
+        // A stop asked for before the first frame.
+        let stop = psf_studio_core::tools::host::CancelSignal::new(|| true);
+        let stopped = write_steps_video(
+            &document,
+            &store,
+            &NoFiles,
+            &ResultsBeside(store.clone()),
+            &WriteSteps {
+                video: &video,
+                file: &VideoFile::Frames { folder: frames },
+                render: &RenderDocument {
+                    stop: Some(stop),
+                    ..RenderDocument::default()
+                },
+            },
+            &mut |_| {},
+        );
+        assert_eq!(stopped.unwrap_err(), STOPPED);
+    }
+}

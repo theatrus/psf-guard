@@ -1,17 +1,27 @@
-//! The video mode: a fly-through video of the open picture, edited as a
-//! timeline of camera stops.
+//! The video mode: the open picture's two videos, each edited on a
+//! timeline.
 //!
-//! The document keeps the stops ([`ParallaxVideo`]). Seiza draws the
-//! frames, through `psf_studio_scene::parallax_video`, in three kinds of
-//! work that each run on a thread of their own, so the window never waits:
+//! - The fly-through ([`VideoKind::FlyThrough`]) is a camera that flies
+//!   through the picture's depths. The document keeps its stops
+//!   ([`ParallaxVideo`]), and Seiza draws the frames, through
+//!   `psf_studio_scene::parallax_video`.
+//! - The steps video ([`VideoKind::Steps`]) shows the picture's
+//!   processing, step by step. The document keeps its key frames
+//!   ([`StepsVideo`]), and `psf_studio_scene::steps_video` draws the
+//!   frames.
 //!
-//! - Preparing the scene. The picture is rendered with and without its
-//!   stars and cut into depths, which takes many seconds. It is done when
-//!   the mode opens, and again when the picture's pixels change.
-//! - Drawing frames for the preview. One thread keeps a camera fitted to
-//!   the stops, draws the frame last asked for, and plays the video at
-//!   its own pace. A change to a stop fits the camera again, which is
-//!   quick, so the preview follows a slider.
+//! Both are made in three kinds of work that each run on a thread of
+//! their own, so the window never waits:
+//!
+//! - Preparing the scene. For a fly-through the picture is rendered with
+//!   and without its stars and cut into depths. For a steps video it is
+//!   rendered up to each of its steps. Either takes many seconds. It is
+//!   done when the mode opens, and again when the picture's pixels
+//!   change.
+//! - Drawing frames for the preview. One thread keeps a film of the
+//!   video as it is, draws the frame last asked for, and plays the video
+//!   at its own pace. A change to a stop or a key frame films again,
+//!   which is quick, so the preview follows a slider.
 //! - Writing the video to a file.
 //!
 //! The window's tick takes in what each has done. `video_view.rs` draws
@@ -19,7 +29,10 @@
 
 use super::tools::PictureId;
 use super::{Studio, TickWake};
-use crate::studio_model::{ParallaxVideo, VideoFrame, VideoStop};
+use crate::studio_model::{
+    KeyPicture, KeyView, KeysShown, ParallaxVideo, ShownUpTo, StepChange, StepKey, StepsVideo,
+    VideoFrame, VideoStop,
+};
 use gpui::{Bounds, FocusHandle, Pixels, RenderImage};
 use psf_studio_core::calibration::GaiaSource;
 use psf_studio_scene::depth_planes::DepthCatalogs;
@@ -29,6 +42,10 @@ use psf_studio_scene::parallax_video::{
 };
 use psf_studio_scene::render::{
     pixel_document, FilesFolder, LayerFiles, NoFiles, Progress, RenderDocument, ResultsBeside,
+};
+use psf_studio_scene::steps_video::{
+    prepare_steps, write_steps_video, PrepareSteps, StepsFilm, StepsProgress, StepsScene,
+    StepsWritten, WriteSteps,
 };
 use serde_json::{json, Value};
 use std::cell::Cell;
@@ -49,22 +66,241 @@ pub(super) const STOP_SLIDERS: [(&str, f64, f64); 5] = [
     ("Stay s", 0.0, 15.0),
 ];
 
-/// What a prepared scene is of: the picture, and the pixels its document
-/// gives. A scene is used only while both are as they were.
+/// The sliders of a steps video's key frame: its name, and the least and
+/// greatest value it shows. Travel and Stay are in seconds.
+pub(super) const KEY_SLIDERS: [(&str, f64, f64); 3] = [
+    ("Zoom ×", 1.0, 8.0),
+    ("Travel s", 0.2, 30.0),
+    ("Stay s", 0.0, 15.0),
+];
+
+/// The long side, in pixels, a steps video's pictures are kept at for the
+/// preview: more than the preview's own, so a key frame that magnifies
+/// still shows detail.
+const STEPS_SIDE: usize = 2400;
+
+/// Which of a picture's two videos the mode shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum VideoKind {
+    /// A camera that flies through the picture's depths.
+    #[default]
+    FlyThrough,
+    /// The picture's processing, step by step.
+    Steps,
+}
+
+impl VideoKind {
+    pub(super) const ALL: [VideoKind; 2] = [VideoKind::FlyThrough, VideoKind::Steps];
+
+    /// The kind's name on its button.
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            VideoKind::FlyThrough => "Fly-through",
+            VideoKind::Steps => "Steps",
+        }
+    }
+
+    /// The name the control socket gives it.
+    pub(super) fn key(self) -> &'static str {
+        match self {
+            VideoKind::FlyThrough => "fly_through",
+            VideoKind::Steps => "steps",
+        }
+    }
+
+    pub(super) fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.key() == key)
+    }
+}
+
+/// A video of either kind, as its frames are drawn from it.
+#[derive(Clone, PartialEq)]
+pub(super) enum AnyVideo {
+    Fly(ParallaxVideo),
+    /// With what the document gives each key frame: its title, and the
+    /// picture it is drawn from.
+    Steps(StepsVideo, KeysShown),
+}
+
+impl AnyVideo {
+    fn looped(&self) -> bool {
+        matches!(self, AnyVideo::Fly(video) if video.looped)
+    }
+
+    /// The place of the stop or the key frame `id` among the video's.
+    fn position(&self, id: Uuid) -> Option<usize> {
+        match self {
+            AnyVideo::Fly(video) => video.position(id),
+            AnyVideo::Steps(video, _) => video.position(id),
+        }
+    }
+
+    fn fps(&self) -> u32 {
+        match self {
+            AnyVideo::Fly(video) => video.fps,
+            AnyVideo::Steps(video, _) => video.fps,
+        }
+    }
+
+    /// The video's length as its stops or key frames give it, in seconds.
+    fn seconds(&self) -> f32 {
+        match self {
+            AnyVideo::Fly(video) => video.seconds(),
+            AnyVideo::Steps(video, _) => video.seconds(),
+        }
+    }
+
+    fn frame(&self) -> VideoFrame {
+        match self {
+            AnyVideo::Fly(video) => video.frame,
+            AnyVideo::Steps(video, _) => video.frame,
+        }
+    }
+}
+
+/// A picture prepared for a video of either kind.
+pub(super) enum AnyScene {
+    Fly(Box<VideoScene>),
+    Steps(StepsScene),
+}
+
+/// The words for a video asked of the other kind's scene, which the mode
+/// never does.
+const OTHER_KIND: &str = "the picture was prepared for the other kind of video";
+
+impl AnyScene {
+    /// The size of the picture the video shows, in the document's pixels.
+    fn picture(&self) -> (usize, usize) {
+        match self {
+            AnyScene::Fly(scene) => scene.picture,
+            AnyScene::Steps(scene) => scene.picture,
+        }
+    }
+
+    /// The picture's brightest value when it is HDR; 1 is SDR white.
+    pub(super) fn hdr_peak(&self) -> Option<f32> {
+        match self {
+            AnyScene::Fly(scene) => scene.hdr_peak,
+            AnyScene::Steps(scene) => scene.hdr_peak,
+        }
+    }
+
+    /// A film of `video` at `size`. `stopped` is asked while a camera is
+    /// fitted to a fly-through's stops.
+    fn film(
+        &self,
+        video: &AnyVideo,
+        size: FilmSize,
+        stopped: &dyn Fn() -> bool,
+    ) -> Result<AnyFilm, String> {
+        match (self, video) {
+            (AnyScene::Fly(scene), AnyVideo::Fly(video)) => scene
+                .film(video, size, stopped)
+                .map(|film| AnyFilm::Fly(Box::new(film))),
+            (AnyScene::Steps(scene), AnyVideo::Steps(video, shown)) => scene
+                .film(video, shown, size)
+                .map(|film| AnyFilm::Steps(Box::new(film))),
+            _ => Err(OTHER_KIND.to_string()),
+        }
+    }
+}
+
+/// A film of either kind: any frame of a video, drawn on request.
+enum AnyFilm {
+    Fly(Box<Film>),
+    Steps(Box<StepsFilm>),
+}
+
+impl AnyFilm {
+    fn frames(&self) -> usize {
+        match self {
+            AnyFilm::Fly(film) => film.frames(),
+            AnyFilm::Steps(film) => film.frames(),
+        }
+    }
+
+    fn fps(&self) -> u32 {
+        match self {
+            AnyFilm::Fly(film) => film.fps(),
+            AnyFilm::Steps(film) => film.fps(),
+        }
+    }
+
+    fn size(&self) -> (usize, usize) {
+        match self {
+            AnyFilm::Fly(film) => film.size(),
+            AnyFilm::Steps(film) => film.size(),
+        }
+    }
+
+    fn seconds(&self) -> f64 {
+        match self {
+            AnyFilm::Fly(film) => film.seconds(),
+            AnyFilm::Steps(film) => film.seconds(),
+        }
+    }
+
+    /// When the video reaches each stop or key frame and leaves it.
+    fn times(&self) -> Vec<(f64, f64)> {
+        match self {
+            AnyFilm::Fly(film) => film.stop_times(),
+            AnyFilm::Steps(film) => film.key_times(),
+        }
+    }
+
+    fn frame_at(&self, seconds: f64) -> usize {
+        match self {
+            AnyFilm::Fly(film) => film.frame_at(seconds),
+            AnyFilm::Steps(film) => film.frame_at(seconds),
+        }
+    }
+
+    fn frame(&self, index: usize) -> (usize, usize, Vec<u8>) {
+        match self {
+            AnyFilm::Fly(film) => film.frame(index),
+            AnyFilm::Steps(film) => film.frame(index),
+        }
+    }
+
+    /// The pixel of the document frame `index` shows at `at`.
+    fn aim_at(&self, scene: &AnyScene, index: usize, at: [f64; 2]) -> Option<[f32; 2]> {
+        match (self, scene) {
+            (AnyFilm::Fly(film), AnyScene::Fly(scene)) => Some(film.aim_at(scene, index, at)),
+            (AnyFilm::Steps(film), _) => Some(film.aim_at(index, at)),
+            _ => None,
+        }
+    }
+
+    /// What was changed of the video, or could not be drawn of it.
+    fn notes(&self) -> Vec<String> {
+        match self {
+            AnyFilm::Fly(film) => film.notes.iter().chain(&film.warnings).cloned().collect(),
+            AnyFilm::Steps(film) => film.warnings.clone(),
+        }
+    }
+}
+
+/// What a prepared scene is of: the picture, the pixels its document
+/// gives, and the kind of video. A scene is used only while all are as
+/// they were.
 #[derive(Clone, PartialEq)]
 struct SceneKey {
     picture: PictureId,
     /// A hash of the document without what changes no pixel.
     pixels: u64,
+    kind: VideoKind,
+    /// A hash of the pictures a steps video's key frames show, which the
+    /// scene holds. Zero for a fly-through.
+    shows: u64,
 }
 
 /// A scene that is being prepared.
 struct Preparing {
     key: SceneKey,
     stop: AtomicBool,
-    /// Thousandths of the two renders done.
+    /// Thousandths of the renders done.
     rendered: AtomicU32,
-    done: Mutex<Option<Result<VideoScene, String>>>,
+    done: Mutex<Option<Result<AnyScene, String>>>,
     started: Instant,
 }
 
@@ -73,7 +309,7 @@ struct Prepared {
     key: SceneKey,
     /// Counts the scenes prepared, so the preview knows a new one.
     serial: u64,
-    scene: Arc<VideoScene>,
+    scene: Arc<AnyScene>,
 }
 
 /// What the document needs to be rendered away from the window.
@@ -93,10 +329,7 @@ impl SceneInputs {
         stopped: impl Fn() -> bool + Send + Sync + 'static,
         told: impl Fn(f32) + Send + Sync + 'static,
     ) -> Result<VideoScene, String> {
-        let files: Box<dyn LayerFiles> = match &self.files {
-            Some(folder) => Box::new(FilesFolder(folder.clone())),
-            None => Box::new(NoFiles),
-        };
+        let files = self.files();
         let started = Instant::now();
         let scene = prepare_video(
             &self.document,
@@ -126,6 +359,82 @@ impl SceneInputs {
         }
         scene
     }
+
+    fn files(&self) -> Box<dyn LayerFiles> {
+        match &self.files {
+            Some(folder) => Box::new(FilesFolder(folder.clone())),
+            None => Box::new(NoFiles),
+        }
+    }
+
+    /// The pictures the key frames of the steps video show, for its
+    /// preview. The pictures `reuse` holds, a scene of the same picture,
+    /// are not drawn again.
+    fn prepare_steps(
+        &self,
+        reuse: Option<&AnyScene>,
+        stopped: impl Fn() -> bool + Send + Sync + 'static,
+        told: impl Fn(f32) + Send + Sync + 'static,
+    ) -> Result<StepsScene, String> {
+        let pictures = self
+            .document
+            .steps_video_now()
+            .keys_shown(&self.document)
+            .pictures;
+        let reuse = match reuse {
+            Some(AnyScene::Steps(scene)) => Some(scene),
+            _ => None,
+        };
+        let started = Instant::now();
+        let scene = prepare_steps(
+            &self.document,
+            &self.store,
+            self.files().as_ref(),
+            &ResultsBeside(self.store.clone()),
+            &PrepareSteps {
+                side: STEPS_SIDE,
+                render: RenderDocument {
+                    stop: Some(psf_studio_core::tools::host::CancelSignal::new(stopped)),
+                    progress: Some(Progress::new(told)),
+                    ..RenderDocument::default()
+                },
+                pictures: &pictures,
+                reuse,
+            },
+        );
+        if super::timing() {
+            eprintln!(
+                "steps video scene: {:.1} s",
+                started.elapsed().as_secs_f64()
+            );
+        }
+        scene
+    }
+
+    /// Writes the steps video `video` to `file`.
+    fn write_steps(
+        &self,
+        video: &StepsVideo,
+        file: &VideoFile,
+        stopped: impl Fn() -> bool + Send + Sync + 'static,
+        progress: &mut dyn FnMut(StepsProgress),
+    ) -> Result<StepsWritten, String> {
+        write_steps_video(
+            &self.document,
+            &self.store,
+            self.files().as_ref(),
+            &ResultsBeside(self.store.clone()),
+            &WriteSteps {
+                video,
+                file,
+                render: &RenderDocument {
+                    stop: Some(psf_studio_core::tools::host::CancelSignal::new(stopped)),
+                    ..RenderDocument::default()
+                },
+            },
+            progress,
+        )
+    }
 }
 
 /// Which frame the preview shows.
@@ -133,8 +442,8 @@ impl SceneInputs {
 pub(super) enum Head {
     /// The frame this many seconds from the start.
     Seconds(f64),
-    /// The frame in which the camera reaches this stop, wherever a change
-    /// to the stops moves it in time.
+    /// The frame in which the video reaches this stop or key frame,
+    /// wherever a change to the video moves it in time.
     Stop(Uuid),
 }
 
@@ -142,7 +451,7 @@ pub(super) enum Head {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum At {
     Seconds(f64),
-    /// The stop at this place among the stops.
+    /// The stop or key frame at this place among the video's.
     Stop(usize),
     /// Every frame from this many seconds on, at the video's pace.
     Play(f64),
@@ -152,9 +461,9 @@ enum At {
 /// one it has not started on.
 struct Ask {
     serial: u64,
-    scene: Arc<VideoScene>,
+    scene: Arc<AnyScene>,
     scene_serial: u64,
-    video: ParallaxVideo,
+    video: AnyVideo,
     /// The long side of the preview, in pixels.
     side: usize,
     at: At,
@@ -171,18 +480,21 @@ struct Drawn {
     facts: FilmFacts,
 }
 
-/// What is known of the video once a camera is fitted to its stops.
+/// What is known of the video once it is filmed: a camera fitted to a
+/// fly-through's stops, or a steps video's key frames timed.
 #[derive(Clone)]
 pub(super) struct FilmFacts {
-    /// The video the camera was fitted to.
-    of: ParallaxVideo,
+    /// The video that was filmed.
+    of: AnyVideo,
     pub(super) seconds: f64,
     pub(super) frames: usize,
     pub(super) fps: u32,
     pub(super) size: (usize, usize),
-    /// When the camera reaches each stop and leaves it, in seconds.
+    /// When the video reaches each stop or key frame and leaves it, in
+    /// seconds.
     pub(super) stop_times: Vec<(f64, f64)>,
-    /// What Seiza changed of the stops so the camera stays in the picture.
+    /// What Seiza changed of the stops so the camera stays in the
+    /// picture, and what of the video's text cannot be drawn.
     pub(super) notes: Vec<String>,
 }
 
@@ -265,15 +577,15 @@ fn render_image((width, height, rgb): (usize, usize, Vec<u8>)) -> Option<Arc<Ren
     ])))
 }
 
-fn facts_of(film: &Film, video: &ParallaxVideo) -> FilmFacts {
+fn facts_of(film: &AnyFilm, video: &AnyVideo) -> FilmFacts {
     FilmFacts {
         of: video.clone(),
         seconds: film.seconds(),
         frames: film.frames(),
         fps: film.fps(),
         size: film.size(),
-        stop_times: film.stop_times(),
-        notes: film.notes.iter().chain(&film.warnings).cloned().collect(),
+        stop_times: film.times(),
+        notes: film.notes(),
     }
 }
 
@@ -281,11 +593,11 @@ fn facts_of(film: &Film, video: &ParallaxVideo) -> FilmFacts {
 /// draws the frame it asks for, and plays on from there when asked.
 fn draw_previews(shared: &PreviewShared) {
     struct Filmed {
-        scene: Arc<VideoScene>,
+        scene: Arc<AnyScene>,
         scene_serial: u64,
-        video: ParallaxVideo,
+        video: AnyVideo,
         side: usize,
-        film: Film,
+        film: AnyFilm,
         facts: FilmFacts,
     }
     struct Playing {
@@ -394,7 +706,7 @@ fn draw_previews(shared: &PreviewShared) {
             let frame = filmed.film.frame_at(seconds);
             let aimed = ask
                 .aim
-                .map(|at| filmed.film.aim_at(&filmed.scene, frame, at));
+                .and_then(|at| filmed.film.aim_at(&filmed.scene, frame, at));
             let drawn = render_image(filmed.film.frame(frame))
                 .map(|image| Drawn {
                     image,
@@ -420,7 +732,7 @@ fn draw_previews(shared: &PreviewShared) {
         let mut seconds = play.from + play.started.elapsed().as_secs_f64();
         let mut ended = false;
         if seconds >= length {
-            if filmed.video.looped && length > 0.0 {
+            if filmed.video.looped() && length > 0.0 {
                 seconds %= length;
                 play.from = seconds;
                 play.started = Instant::now();
@@ -465,6 +777,9 @@ struct Writing {
     rendered: AtomicU32,
     /// Whether the frames are being written yet.
     filming: AtomicBool,
+    /// The picture of a steps video that is being rendered: its name, and
+    /// its number among the pictures the video shows.
+    rendering: Mutex<Option<(String, usize, usize)>>,
     frame: AtomicUsize,
     frames: AtomicUsize,
     done: Mutex<Option<Result<FilmFacts, String>>>,
@@ -477,6 +792,10 @@ pub(super) enum Field {
     /// A stop's title.
     Title(Uuid),
     Watermark,
+    /// A steps video's key frame's title.
+    KeyTitle(Uuid),
+    /// A steps video's watermark.
+    StepsWatermark,
 }
 
 /// The frame the preview shows.
@@ -491,9 +810,14 @@ pub(super) struct VideoMode {
     pub(super) open: bool,
     /// The picture the mode is open on.
     picture: Option<PictureId>,
+    /// Which of the picture's videos shows.
+    pub(super) kind: VideoKind,
     /// The stop whose settings show.
     pub(super) selected: Option<Uuid>,
-    scene: Option<Prepared>,
+    /// The key frame of the steps video whose settings show.
+    pub(super) selected_key: Option<Uuid>,
+    /// The scenes prepared: one of each kind at most.
+    kept: Vec<Prepared>,
     scenes: u64,
     preparing: Option<Arc<Preparing>>,
     /// Why the scene of this key could not be prepared.
@@ -514,14 +838,17 @@ pub(super) struct VideoMode {
     pub(super) head: Head,
     pub(super) playing: bool,
     /// The video as it was when it began to play.
-    played: Option<ParallaxVideo>,
+    played: Option<AnyVideo>,
     asked: u64,
     answered: u64,
-    last_ask: Option<(u64, ParallaxVideo, At, usize)>,
+    last_ask: Option<(u64, AnyVideo, At, usize)>,
     /// Whether a click in the preview sets where the selected stop looks.
     pub(super) aiming: bool,
     /// Whether Plan a tour waits for a yes before it replaces the stops.
     pub(super) tour_asked: bool,
+    /// Whether Plan from the steps waits for a yes before it replaces the
+    /// key frames.
+    pub(super) steps_plan_asked: bool,
     writing: Option<Arc<Writing>>,
     /// How the last export ended.
     pub(super) line: String,
@@ -541,8 +868,10 @@ impl VideoMode {
         Self {
             open: false,
             picture: None,
+            kind: VideoKind::default(),
             selected: None,
-            scene: None,
+            selected_key: None,
+            kept: Vec::new(),
             scenes: 0,
             preparing: None,
             refused: None,
@@ -561,6 +890,7 @@ impl VideoMode {
             last_ask: None,
             aiming: false,
             tour_asked: false,
+            steps_plan_asked: false,
             writing: None,
             line: String::new(),
             format: VideoFormat::H264,
@@ -582,8 +912,8 @@ impl VideoMode {
         matches!(self.ffmpeg, Some(Some(_)))
     }
 
-    /// The share of the scene's two renders done, and how long the scene
-    /// has been in the making, while one is.
+    /// The share of the scene's renders done, and how long the scene has
+    /// been in the making, while one is.
     pub(super) fn preparing(&self) -> Option<(f32, Duration)> {
         let run = self.preparing.as_ref()?;
         Some((
@@ -600,9 +930,24 @@ impl VideoMode {
 
     /// The scene, when it is of the picture as it is now.
     fn scene_now(&self) -> Option<&Prepared> {
-        self.scene
-            .as_ref()
-            .filter(|prepared| Some(&prepared.key) == self.key.as_ref())
+        self.kept
+            .iter()
+            .find(|prepared| Some(&prepared.key) == self.key.as_ref())
+    }
+
+    /// Whether the scene is of an HDR picture, whose video can be HDR.
+    pub(super) fn hdr_picture(&self) -> bool {
+        self.scene_now()
+            .is_some_and(|prepared| prepared.scene.hdr_peak().is_some())
+    }
+
+    /// How many pictures a steps video's scene holds, and what the
+    /// document asks for that they do not have.
+    pub(super) fn steps_scene_facts(&self) -> Option<(usize, Vec<String>)> {
+        match self.scene_now()?.scene.as_ref() {
+            AnyScene::Steps(scene) => Some((scene.pictures(), scene.not_drawn.clone())),
+            AnyScene::Fly(_) => None,
+        }
     }
 
     pub(super) fn scene_ready(&self) -> bool {
@@ -612,7 +957,9 @@ impl VideoMode {
     /// The main nebula's distance and how it was found, how many stars
     /// have a distance of their own, and the depth planes.
     pub(super) fn scene_facts(&self) -> Option<SceneFacts> {
-        let scene = &self.scene_now()?.scene;
+        let AnyScene::Fly(scene) = self.scene_now()?.scene.as_ref() else {
+            return None;
+        };
         let (nebula_pc, basis) = scene.nebula();
         let (stars, planes) = scene.depths();
         Some(SceneFacts {
@@ -630,7 +977,10 @@ impl VideoMode {
     /// scene's renders done, and how long the export has run.
     pub(super) fn writing(&self) -> Option<(WritingNow, Duration)> {
         let run = self.writing.as_ref()?;
-        let now = if run.filming.load(Ordering::Relaxed) {
+        let rendering = run.rendering.lock().expect("video export").clone();
+        let now = if let Some((name, number, of)) = rendering {
+            WritingNow::Picture(name, number, of)
+        } else if run.filming.load(Ordering::Relaxed) {
             WritingNow::Frames(
                 run.frame.load(Ordering::Relaxed),
                 run.frames.load(Ordering::Relaxed),
@@ -648,6 +998,9 @@ pub(super) enum WritingNow {
     Scene(f32),
     /// Writing this frame of this many.
     Frames(usize, usize),
+    /// Rendering a steps video's picture of this name: its number among
+    /// the pictures the video shows, and how many those are.
+    Picture(String, usize, usize),
 }
 
 pub(super) struct SceneFacts {
@@ -672,6 +1025,24 @@ fn hashed(text: &str) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     text.hash(&mut hasher);
     hasher.finish()
+}
+
+/// A hash of the pictures a steps video's key frames show, whatever
+/// their order and however many key frames show each.
+fn pictures_hashed(pictures: &[KeyPicture]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let one = |value: &dyn Fn(&mut std::collections::hash_map::DefaultHasher)| {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        value(&mut hasher);
+        hasher.finish()
+    };
+    let mut each: Vec<u64> = pictures
+        .iter()
+        .map(|picture| one(&|hasher| picture.hash(hasher)))
+        .collect();
+    each.sort_unstable();
+    each.dedup();
+    one(&|hasher| each.hash(hasher))
 }
 
 /// A file name without what a file name cannot hold.
@@ -699,6 +1070,169 @@ impl Studio {
             Some(video) => video.clone().within_limits(),
             None => ParallaxVideo::starting(),
         }
+    }
+
+    /// The picture's steps video: the one its document keeps, or the one
+    /// planned from its steps.
+    pub(super) fn steps_video_now(&self) -> StepsVideo {
+        self.document.steps_video_now()
+    }
+
+    /// The video the mode shows, as its frames are drawn from it.
+    pub(super) fn any_video_now(&self) -> AnyVideo {
+        match self.video.kind {
+            VideoKind::FlyThrough => AnyVideo::Fly(self.video_now()),
+            VideoKind::Steps => {
+                let video = self.steps_video_now();
+                let shown = video.keys_shown(&self.document);
+                AnyVideo::Steps(video, shown)
+            }
+        }
+    }
+
+    /// The key frame whose settings show: the selected one while the
+    /// steps video has it, else the first.
+    pub(super) fn step_key_selected(&self) -> Option<(usize, StepKey)> {
+        let video = self.steps_video_now();
+        let at = self
+            .video
+            .selected_key
+            .and_then(|id| video.position(id))
+            .unwrap_or(0);
+        video.keys.get(at).cloned().map(|key| (at, key))
+    }
+
+    /// Shows the other kind of video. Each kind keeps its scene, so coming
+    /// back to one prepares nothing again while the picture is the same.
+    pub(super) fn set_video_kind(&mut self, kind: VideoKind) {
+        if self.video.kind == kind {
+            return;
+        }
+        self.pause_video();
+        self.video.kind = kind;
+        self.video.aiming = false;
+        self.video.tour_asked = false;
+        self.video.steps_plan_asked = false;
+        self.video.typing = None;
+        self.slider_entry = None;
+        // What is shown and known is of the other kind's video.
+        if let Some(old) = self.video.shown.take() {
+            self.video.stale.push(old.image);
+        }
+        self.video.last_ask = None;
+        self.video.facts = None;
+        self.video.film_refused = None;
+        self.video.head = Head::Seconds(0.0);
+        self.video.key = None;
+        if self.video.selected_key.is_none() {
+            self.video.selected_key = self.steps_video_now().keys.first().map(|key| key.id);
+        }
+        if self.video.open {
+            self.follow_video();
+        }
+    }
+
+    /// Changes the picture's steps video, which the document then keeps,
+    /// and brings it inside its limits. A video that is playing stops.
+    pub(super) fn edit_steps_video(&mut self, change: impl FnOnce(&mut StepsVideo)) {
+        self.pause_video();
+        let video = self.document.steps_video_or_start();
+        change(video);
+        *video = video.clone().within_limits();
+    }
+
+    /// Changes the selected key frame.
+    pub(super) fn edit_step_key(&mut self, change: impl FnOnce(&mut StepKey)) {
+        let Some((_, key)) = self.step_key_selected() else {
+            return;
+        };
+        self.pause_video();
+        self.document.change_step_key(key.id, change);
+        // The preview shows the key frame that changed.
+        self.video.head = Head::Stop(key.id);
+    }
+
+    /// Selects a key frame and shows the frame in which the video
+    /// reaches it.
+    pub(super) fn select_step_key(&mut self, id: Uuid) {
+        self.pause_video();
+        if self.video.selected_key != Some(id) {
+            // A number being typed was for the key frame selected before.
+            self.slider_entry = None;
+            self.video.typing = None;
+        }
+        self.video.selected_key = Some(id);
+        self.video.head = Head::Stop(id);
+        self.ask_video_frame();
+    }
+
+    /// Selects the stop or the key frame `id` of the video that shows.
+    pub(super) fn select_video_mark(&mut self, id: Uuid) {
+        match self.video.kind {
+            VideoKind::FlyThrough => self.select_video_stop(id),
+            VideoKind::Steps => self.select_step_key(id),
+        }
+    }
+
+    /// One of the selected key frame's sliders moved to `position`, from
+    /// 0 to 1 along its range.
+    pub(super) fn key_slider_moved(&mut self, index: usize, position: f32) {
+        let Some((_, low, high)) = KEY_SLIDERS.get(index).copied() else {
+            return;
+        };
+        let Some((_, key)) = self.step_key_selected() else {
+            return;
+        };
+        // One drag on one key frame is one edit to undo.
+        self.edit_continues(("video key", key.id, index));
+        let value = (low + (high - low) * f64::from(position)) as f32;
+        self.edit_step_key(|key| match index {
+            0 => key.zoom = value,
+            1 => key.travel = value,
+            _ => key.hold = value,
+        });
+        self.ask_video_frame();
+    }
+
+    /// The value one of the key frame's sliders shows.
+    pub(super) fn key_slider_value(key: &StepKey, index: usize) -> f64 {
+        f64::from(match index {
+            0 => key.zoom,
+            1 => key.travel,
+            _ => key.hold,
+        })
+    }
+
+    /// Whether the selected key frame can follow what its step edits: the
+    /// step is one input's or one layer's.
+    pub(super) fn step_key_can_follow(&self) -> bool {
+        self.step_key_selected()
+            .is_some_and(|(_, key)| self.document.step_key_can_follow(key.shows))
+    }
+
+    /// What the selected key frame shows becomes the step after it, or
+    /// the one before.
+    pub(super) fn step_key_shows(&mut self, later: bool) {
+        let Some((_, key)) = self.step_key_selected() else {
+            return;
+        };
+        if let Some(shows) = self.document.step_key_shows_next(key.shows, later) {
+            self.edit_step_key(|key| key.shows = shows);
+        }
+    }
+
+    /// Replaces the steps video's key frames with the ones planned from
+    /// the picture's steps as they are now. The video's other settings
+    /// stay. Returns how many key frames it then has.
+    pub(super) fn plan_steps_video(&mut self) -> usize {
+        let planned = StepsVideo::planned(&self.document).keys;
+        let count = planned.len();
+        let first = planned.first().map(|key| key.id);
+        self.edit_steps_video(|video| video.keys = planned);
+        self.video.selected_key = first;
+        self.video.head = Head::Seconds(0.0);
+        self.video.steps_plan_asked = false;
+        count
     }
 
     /// The stop whose settings show: the selected one while the video has
@@ -730,6 +1264,9 @@ impl Studio {
         if self.video.selected.is_none() {
             self.video.selected = self.video_now().stops.first().map(|stop| stop.id);
         }
+        if self.video.selected_key.is_none() {
+            self.video.selected_key = self.steps_video_now().keys.first().map(|key| key.id);
+        }
         self.follow_video();
     }
 
@@ -740,6 +1277,7 @@ impl Studio {
         self.video.open = false;
         self.video.aiming = false;
         self.video.tour_asked = false;
+        self.video.steps_plan_asked = false;
         self.video.typing = None;
         if let Some(run) = &self.video.preparing {
             run.stop.store(true, Ordering::Relaxed);
@@ -823,7 +1361,7 @@ impl Studio {
 
     /// Shows the frame `frames` after the one shown, or before it.
     pub(super) fn step_video(&mut self, frames: i64) {
-        let fps = f64::from(self.video_now().fps.max(1));
+        let fps = f64::from(self.any_video_now().fps().max(1));
         let now = self.video.shown.as_ref().map_or(0.0, |shown| shown.seconds);
         self.show_video_at(now + frames as f64 / fps);
     }
@@ -838,18 +1376,18 @@ impl Studio {
         }
     }
 
-    /// What a camera fitted to the video's stops knows: its length, its
-    /// frames, and when the camera reaches each stop. `None` until one
-    /// has been fitted to the video as it is now.
+    /// What a film of the video knows: its length, its frames, and when
+    /// it reaches each stop or key frame. `None` until the video has been
+    /// filmed as it is now.
     pub(super) fn video_facts(&self) -> Option<&FilmFacts> {
         let facts = self.video.facts.as_ref()?;
-        (facts.of == self.video_now()).then_some(facts)
+        (facts.of == self.any_video_now()).then_some(facts)
     }
 
     /// The frame the video is written in, in pixels.
     pub(super) fn video_frame_size(&self) -> Option<(usize, usize)> {
-        let picture = self.video.scene_now()?.scene.picture;
-        Some(self.video_now().frame.size(picture))
+        let picture = self.video.scene_now()?.scene.picture();
+        Some(self.any_video_now().frame().size(picture))
     }
 
     /// The video's length in seconds: as filmed when that is known, else
@@ -858,7 +1396,7 @@ impl Studio {
         self.video_facts()
             .map(|facts| facts.seconds)
             .filter(|seconds| *seconds > 0.0)
-            .unwrap_or_else(|| f64::from(self.video_now().seconds()))
+            .unwrap_or_else(|| f64::from(self.any_video_now().seconds()))
             .max(0.1)
     }
 
@@ -873,7 +1411,7 @@ impl Studio {
             return;
         };
         let (scene, scene_serial) = (prepared.scene.clone(), prepared.serial);
-        let video = self.video_now();
+        let video = self.any_video_now();
         let from = self.video_seconds();
         self.video.asked += 1;
         self.video.last_ask = None;
@@ -923,7 +1461,7 @@ impl Studio {
             return;
         };
         let (scene, scene_serial) = (prepared.scene.clone(), prepared.serial);
-        let video = self.video_now();
+        let video = self.any_video_now();
         let at = match self.video.head {
             Head::Seconds(seconds) => At::Seconds(seconds),
             Head::Stop(id) => match video.position(id) {
@@ -952,7 +1490,7 @@ impl Studio {
 
     /// Asks which pixel of the document the frame shown has at `at`, a
     /// place as shares of the frame's width and height. The answer
-    /// becomes where the selected stop looks.
+    /// becomes where the selected stop or key frame looks.
     pub(super) fn aim_video_stop(&mut self, at: [f64; 2]) {
         self.pause_video();
         let Some(prepared) = self.video.scene_now() else {
@@ -966,7 +1504,7 @@ impl Studio {
             serial: self.video.asked,
             scene,
             scene_serial,
-            video: self.video_now(),
+            video: self.any_video_now(),
             side: self.video_preview_side(),
             at: At::Seconds(seconds),
             aim: Some(at),
@@ -1007,18 +1545,35 @@ impl Studio {
             started: Instant::now(),
         });
         self.video.preparing = Some(run.clone());
+        // A steps scene of the same picture keeps the pictures it drew.
+        let reuse = self
+            .video
+            .kept
+            .iter()
+            .find(|prepared| {
+                prepared.key.kind == VideoKind::Steps
+                    && run.key.kind == VideoKind::Steps
+                    && prepared.key.picture == run.key.picture
+                    && prepared.key.pixels == run.key.pixels
+            })
+            .map(|prepared| prepared.scene.clone());
         let tick = self.canvas.read(|shared| shared.tick_wake.clone());
         std::thread::spawn(move || {
             let (stopping, telling) = (run.clone(), run.clone());
-            let scene = inputs.prepare(
-                LEAST_SIDE,
-                move || stopping.stop.load(Ordering::Relaxed),
-                move |share| {
-                    telling
-                        .rendered
-                        .store((share * 1000.0) as u32, Ordering::Relaxed);
-                },
-            );
+            let stopped = move || stopping.stop.load(Ordering::Relaxed);
+            let told = move |share: f32| {
+                telling
+                    .rendered
+                    .store((share * 1000.0) as u32, Ordering::Relaxed);
+            };
+            let scene = match run.key.kind {
+                VideoKind::FlyThrough => inputs
+                    .prepare(LEAST_SIDE, stopped, told)
+                    .map(|scene| AnyScene::Fly(Box::new(scene))),
+                VideoKind::Steps => inputs
+                    .prepare_steps(reuse.as_deref(), stopped, told)
+                    .map(AnyScene::Steps),
+            };
             *run.done.lock().expect("video scene") = Some(scene);
             tick.wake();
         });
@@ -1039,11 +1594,12 @@ impl Studio {
             if self.video.picture.is_some() {
                 self.close_video();
                 self.video.selected = None;
+                self.video.selected_key = None;
                 if let Some(old) = self.video.shown.take() {
                     self.video.stale.push(old.image);
                 }
-                // The other picture's scene is of no use here.
-                self.video.scene = None;
+                // The other picture's scenes are of no use here.
+                self.video.kept.clear();
                 self.video.refused = None;
                 self.video.last_ask = None;
                 self.video.facts = None;
@@ -1062,9 +1618,32 @@ impl Studio {
         let seen = hashed(self.saved_document());
         if seen != self.video.seen || self.video.key.is_none() {
             self.video.seen = seen;
+            let pixels = hashed(&pixel_document(&self.document).to_string());
+            let kind = self.video.kind;
+            let shows = match kind {
+                VideoKind::FlyThrough => 0,
+                VideoKind::Steps => {
+                    let pictures = self.steps_video_now().keys_shown(&self.document).pictures;
+                    // A scene that holds every picture the key frames
+                    // show is still the one to use, whatever more it
+                    // holds.
+                    self.video
+                        .kept
+                        .iter()
+                        .find(|prepared| {
+                            prepared.key.picture == picture
+                                && prepared.key.pixels == pixels
+                                && matches!(prepared.scene.as_ref(),
+                                    AnyScene::Steps(scene) if scene.holds(&pictures))
+                        })
+                        .map_or_else(|| pictures_hashed(&pictures), |held| held.key.shows)
+                }
+            };
             self.video.key = Some(SceneKey {
                 picture,
-                pixels: hashed(&pixel_document(&self.document).to_string()),
+                pixels,
+                kind,
+                shows,
             });
         }
         let key = self.video.key.clone().expect("the key was made above");
@@ -1076,9 +1655,8 @@ impl Studio {
                 None => self.prepare_video_scene(key),
             }
         }
-        // A change to the stops ends the playing of the stops as they
-        // were.
-        if self.video.playing && self.video.played.as_ref() != Some(&self.video_now()) {
+        // A change to the video ends the playing of the video as it was.
+        if self.video.playing && self.video.played.as_ref() != Some(&self.any_video_now()) {
             self.pause_video();
         }
         self.follow_video_frames();
@@ -1099,7 +1677,11 @@ impl Studio {
         match done {
             Ok(scene) => {
                 self.video.scenes += 1;
-                self.video.scene = Some(Prepared {
+                // One scene of each kind is kept.
+                self.video
+                    .kept
+                    .retain(|prepared| prepared.key.kind != run.key.kind);
+                self.video.kept.push(Prepared {
                     key: run.key.clone(),
                     serial: self.video.scenes,
                     scene: Arc::new(scene),
@@ -1136,12 +1718,15 @@ impl Studio {
             && self.video.aiming
         {
             self.video.aiming = false;
-            self.edit_video_stop(|stop| {
-                stop.aim = Some(aim);
-                // The place is on the picture, at the distance of
-                // whatever the picture shows there.
-                stop.depth_pc = None;
-            });
+            match self.video.kind {
+                VideoKind::FlyThrough => self.edit_video_stop(|stop| {
+                    stop.aim = Some(aim);
+                    // The place is on the picture, at the distance of
+                    // whatever the picture shows there.
+                    stop.depth_pc = None;
+                }),
+                VideoKind::Steps => self.edit_step_key(|key| key.aim = Some(aim)),
+            }
         }
     }
 
@@ -1170,8 +1755,10 @@ impl Studio {
             .video
             .scene_now()
             .ok_or("The video's scene is not ready yet.")?;
-        let stops = prepared
-            .scene
+        let AnyScene::Fly(scene) = prepared.scene.as_ref() else {
+            return Err("A tour is planned for the fly-through video.".to_string());
+        };
+        let stops = scene
             .planned_tour(&self.video_now(), objects)
             .map_err(|why| format!("No tour could be planned: {why}"))?;
         let count = stops.len();
@@ -1213,7 +1800,7 @@ impl Studio {
             .ok_or("The video's scene is not ready yet.")?;
         let scene = prepared.scene.clone();
         // Refused before a larger scene is prepared for it.
-        if scene.hdr_peak.is_none()
+        if scene.hdr_peak().is_none()
             && matches!(
                 file,
                 VideoFile::Ffmpeg {
@@ -1224,9 +1811,12 @@ impl Studio {
         {
             return Err(NOT_AN_HDR_PICTURE.to_string());
         }
+        let AnyScene::Fly(fly) = scene.as_ref() else {
+            return self.start_steps_export(file);
+        };
         let video = self.video_now();
-        let side = source_side(video.frame.size(scene.picture));
-        let inputs = if side > scene.side {
+        let side = source_side(video.frame.size(fly.picture));
+        let inputs = if side > fly.side {
             Some(self.video_scene_inputs()?)
         } else {
             None
@@ -1237,6 +1827,7 @@ impl Studio {
             stop: AtomicBool::new(false),
             rendered: AtomicU32::new(0),
             filming: AtomicBool::new(inputs.is_none()),
+            rendering: Mutex::new(None),
             frame: AtomicUsize::new(0),
             frames: AtomicUsize::new(0),
             done: Mutex::new(None),
@@ -1260,9 +1851,12 @@ impl Studio {
                                 .store((share * 1000.0) as u32, Ordering::Relaxed);
                         })?;
                         run.filming.store(true, Ordering::Relaxed);
-                        Arc::new(larger)
+                        Arc::new(AnyScene::Fly(Box::new(larger)))
                     }
                     None => scene,
+                };
+                let AnyScene::Fly(scene) = scene.as_ref() else {
+                    return Err(OTHER_KIND.to_string());
                 };
                 let film = scene.film(&video, FilmSize::Whole, &stopped)?;
                 run.frames.store(film.frames(), Ordering::Relaxed);
@@ -1283,8 +1877,90 @@ impl Studio {
                         started.elapsed().as_secs_f64()
                     );
                 }
-                Ok(facts_of(&film, &video))
+                Ok(facts_of(
+                    &AnyFilm::Fly(Box::new(film)),
+                    &AnyVideo::Fly(video),
+                ))
             })();
+            *run.done.lock().expect("video export") = Some(written);
+            tick.wake();
+        });
+        Ok(())
+    }
+
+    /// Writes the steps video to `file` on a thread. Each picture is
+    /// rendered at the video's size when the video reaches it.
+    fn start_steps_export(&mut self, file: VideoFile) -> Result<(), String> {
+        let inputs = self.video_scene_inputs()?;
+        let any = self.any_video_now();
+        let AnyVideo::Steps(video, _) = &any else {
+            return Err(OTHER_KIND.to_string());
+        };
+        let video = video.clone();
+        let run = Arc::new(Writing {
+            picture: self.picture_id(),
+            file: file.clone(),
+            stop: AtomicBool::new(false),
+            rendered: AtomicU32::new(0),
+            filming: AtomicBool::new(true),
+            rendering: Mutex::new(None),
+            frame: AtomicUsize::new(0),
+            frames: AtomicUsize::new(0),
+            done: Mutex::new(None),
+            started: Instant::now(),
+        });
+        self.video.writing = Some(run.clone());
+        self.video.line.clear();
+        let tick = self.canvas.read(|shared| shared.tick_wake.clone());
+        std::thread::spawn(move || {
+            let stopped = {
+                let run = run.clone();
+                move || run.stop.load(Ordering::Relaxed)
+            };
+            let started = Instant::now();
+            let written = inputs.write_steps(&video, &file, stopped, &mut |progress| {
+                let mut rendering = run.rendering.lock().expect("video export");
+                match progress {
+                    StepsProgress::Picture { name, number, of } => {
+                        *rendering = Some((name.to_string(), number, of));
+                    }
+                    StepsProgress::Frame { done, total } => {
+                        *rendering = None;
+                        run.frame.store(done, Ordering::Relaxed);
+                        run.frames.store(total, Ordering::Relaxed);
+                    }
+                }
+                drop(rendering);
+                tick.wake();
+            });
+            let written = written.map(|written| {
+                if super::timing() {
+                    eprintln!(
+                        "steps video: {} frames in {:.1} s",
+                        written.frames,
+                        started.elapsed().as_secs_f64()
+                    );
+                }
+                let fps = video.fps.max(1);
+                FilmFacts {
+                    seconds: written.frames as f64 / f64::from(fps),
+                    frames: written.frames,
+                    fps,
+                    size: written.size,
+                    stop_times: video.key_times(),
+                    notes: written
+                        .warnings
+                        .into_iter()
+                        .chain(
+                            written
+                                .not_drawn
+                                .into_iter()
+                                .map(|what| format!("Not in the video: {what}")),
+                        )
+                        .collect(),
+                    of: any,
+                }
+            });
             *run.done.lock().expect("video export") = Some(written);
             tick.wake();
         });
@@ -1324,21 +2000,30 @@ impl Studio {
                 }
             },
             done => match done {
-                Ok(facts) => match &run.file {
-                    VideoFile::Ffmpeg { format, .. } => format!(
-                        "Saved {place}: {}, {}, {} × {} at {} frames a second, in {:.0} s.",
-                        format.name(),
-                        clock(facts.seconds),
-                        facts.size.0,
-                        facts.size.1,
-                        facts.fps,
-                        run.started.elapsed().as_secs_f64()
-                    ),
-                    VideoFile::Frames { .. } => format!(
-                        "Saved {} frames in {place}, {} × {}, for {} frames a second.",
-                        facts.frames, facts.size.0, facts.size.1, facts.fps
-                    ),
-                },
+                Ok(facts) => {
+                    let saved = match &run.file {
+                        VideoFile::Ffmpeg { format, .. } => format!(
+                            "Saved {place}: {}, {}, {} × {} at {} frames a second, in {:.0} s.",
+                            format.name(),
+                            clock(facts.seconds),
+                            facts.size.0,
+                            facts.size.1,
+                            facts.fps,
+                            run.started.elapsed().as_secs_f64()
+                        ),
+                        VideoFile::Frames { .. } => format!(
+                            "Saved {} frames in {place}, {} × {}, for {} frames a second.",
+                            facts.frames, facts.size.0, facts.size.1, facts.fps
+                        ),
+                    };
+                    // What a steps video could not draw is said with it.
+                    match &facts.of {
+                        AnyVideo::Steps(..) if !facts.notes.is_empty() => {
+                            format!("{saved} {}", facts.notes.join(" "))
+                        }
+                        _ => saved,
+                    }
+                }
                 Err(why) => format!("The video could not be saved: {why}"),
             },
         };
@@ -1351,21 +2036,28 @@ impl Studio {
 
     /// The file a video of the open picture is offered to be saved as.
     pub(super) fn video_file_name(&self) -> String {
-        format!("{}.mp4", file_name(&self.document.name))
+        match self.video.kind {
+            VideoKind::FlyThrough => format!("{}.mp4", file_name(&self.document.name)),
+            VideoKind::Steps => format!("{} steps.mp4", file_name(&self.document.name)),
+        }
     }
 
     /// The folder the picture's frames go in, inside `folder`.
     pub(super) fn video_frames_folder(&self, folder: &Path) -> PathBuf {
-        folder.join(format!("{} frames", file_name(&self.document.name)))
+        match self.video.kind {
+            VideoKind::FlyThrough => {
+                folder.join(format!("{} frames", file_name(&self.document.name)))
+            }
+            VideoKind::Steps => {
+                folder.join(format!("{} steps frames", file_name(&self.document.name)))
+            }
+        }
     }
 
     /// The format a video file is exported in: the one chosen, or H.264
     /// when HDR was chosen and the picture is no longer HDR.
     pub(super) fn video_format(&self) -> VideoFormat {
-        let hdr_picture = self
-            .video
-            .scene_now()
-            .is_some_and(|prepared| prepared.scene.hdr_peak.is_some());
+        let hdr_picture = self.video.hdr_picture();
         match self.video.format {
             VideoFormat::Hdr if !hdr_picture => VideoFormat::H264,
             format => format,
@@ -1406,6 +2098,13 @@ impl Studio {
             json!({ "state": "refused", "why": why })
         } else if let Some((share, elapsed)) = self.video.preparing() {
             json!({ "state": "preparing", "rendered": share, "seconds": elapsed.as_secs_f32() })
+        } else if let Some((pictures, not_drawn)) = self.video.steps_scene_facts() {
+            json!({
+                "state": "ready",
+                "pictures": pictures,
+                "hdr": self.video.hdr_picture(),
+                "not_drawn": not_drawn,
+            })
         } else if let Some(facts) = self.video.scene_facts() {
             json!({
                 "state": "ready",
@@ -1424,6 +2123,57 @@ impl Studio {
             json!({ "state": "not_prepared" })
         };
         let times = self.video_facts().map(|facts| &facts.stop_times);
+        // The stops' times are known while the fly-through shows, and the
+        // key frames' while the steps video does.
+        let (stop_times, key_times) = match self.video.kind {
+            VideoKind::FlyThrough => (times, None),
+            VideoKind::Steps => (None, times),
+        };
+        let times = stop_times;
+        let steps = self.steps_video_now();
+        let planned_times = steps.key_times();
+        let keys: Vec<Value> = steps
+            .keys
+            .iter()
+            .enumerate()
+            .map(|(at, key)| {
+                let (arrives, leaves) = key_times
+                    .and_then(|times| times.get(at))
+                    .or(planned_times.get(at))
+                    .copied()
+                    .unwrap_or_default();
+                json!({
+                    "id": key.id,
+                    "name": steps.key_name(&self.document, at),
+                    "shows": match key.shows {
+                        ShownUpTo::Stacks => json!("stacks"),
+                        ShownUpTo::Finished => json!("finished"),
+                        ShownUpTo::Step(step) => json!(step),
+                    },
+                    "shows_name": steps.shown_name(&self.document, at),
+                    "view": key.view.key(),
+                    // What the key frame follows: one input or one layer,
+                    // as the canvas shows it. Null is the whole picture.
+                    "follows": self
+                        .document
+                        .step_key_place(key)
+                        .map(|place| place.name(&self.document)),
+                    "title": key.title,
+                    "aim": key.aim,
+                    "zoom": key.zoom,
+                    "travel": key.travel,
+                    "hold": key.hold,
+                    "arrives": arrives,
+                    "leaves": leaves,
+                })
+            })
+            .collect();
+        let points: Vec<Value> = self
+            .document
+            .step_points()
+            .iter()
+            .map(|point| json!({ "step": point.last(), "name": point.name }))
+            .collect();
         let stops: Vec<Value> = video
             .stops
             .iter()
@@ -1447,6 +2197,19 @@ impl Studio {
             .collect();
         json!({
             "open": self.video.open,
+            "kind": self.video.kind.key(),
+            "steps": {
+                "kept_in_document": self.document.steps_video.is_some(),
+                "frame": steps.frame.key(),
+                "fps": steps.fps,
+                "change": steps.change.key(),
+                "titles": steps.titles,
+                "watermark": steps.watermark,
+                "seconds": steps.seconds(),
+                "keys": keys,
+                "selected": self.step_key_selected().map(|(_, key)| key.id),
+                "points": points,
+            },
             "kept_in_document": self.document.video.is_some(),
             "scene": scene,
             "frame": video.frame.key(),
@@ -1472,6 +2235,9 @@ impl Studio {
                 Some((WritingNow::Scene(share), _)) => json!({
                     "writing": true, "scene_rendered": share,
                 }),
+                Some((WritingNow::Picture(name, number, of), _)) => json!({
+                    "writing": true, "rendering": name, "picture": number, "pictures": of,
+                }),
                 None => json!({ "writing": false, "last": self.video.line }),
             },
         })
@@ -1483,6 +2249,18 @@ impl Studio {
     /// not give.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(super) fn control_set_video(&mut self, params: &Value) -> Result<Value, String> {
+        if let Some(key) = params["kind"].as_str() {
+            let kind = VideoKind::from_key(key)
+                .ok_or_else(|| format!("`{key}` is no kind of video: give fly_through or steps"))?;
+            self.set_video_kind(kind);
+        }
+        if !params["steps"].is_null() {
+            self.control_set_steps_video(&params["steps"])?;
+            // The key frames may show pictures the scene does not hold:
+            // the scene is looked for again now, so the answer says
+            // whether it is being prepared.
+            self.video.key = None;
+        }
         let frame = match params["frame"].as_str() {
             Some(key) => Some(VideoFrame::from_key(key).ok_or_else(|| {
                 format!(
@@ -1558,6 +2336,18 @@ impl Studio {
             }
             None => None,
         };
+        // A call that changes only the steps video, or which video shows,
+        // leaves the fly-through as it is.
+        let fly_through = frame.is_some()
+            || fps.is_some()
+            || stops.is_some()
+            || ["looped", "titles", "labels", "fine", "watermark"]
+                .iter()
+                .any(|key| params.get(*key).is_some());
+        if !fly_through {
+            self.follow_video();
+            return Ok(self.control_video());
+        }
         self.edit_video(|video| {
             if let Some(frame) = frame {
                 video.frame = frame;
@@ -1586,21 +2376,172 @@ impl Studio {
         Ok(self.control_video())
     }
 
-    /// Draws one frame of the video to a PNG file, for the control
-    /// socket: the frame at `seconds`, or the one in which the camera
-    /// reaches the stop `stop`, an id or a place counted from 1. Returns
-    /// the file and what the frame is.
+    /// Changes the steps video, for the control socket: `frame`, `fps`,
+    /// `change` (fade or wipe), `titles` and `watermark`, each when
+    /// given. `plan` true replaces the key frames with the ones planned
+    /// from the picture's steps. `keys`, when given, replaces the list,
+    /// and a key frame that gives the id of one there keeps what it does
+    /// not give.
+    fn control_set_steps_video(&mut self, params: &Value) -> Result<(), String> {
+        let frame = match params["frame"].as_str() {
+            Some(key) => Some(VideoFrame::from_key(key).ok_or_else(|| {
+                format!(
+                    "`{key}` is no frame; the frames are {}",
+                    VideoFrame::ALL.map(VideoFrame::key).join(", ")
+                )
+            })?),
+            None => None,
+        };
+        let fps = match params["fps"].as_u64() {
+            Some(fps) if StepsVideo::RATES.contains(&(fps as u32)) => Some(fps as u32),
+            Some(fps) => {
+                return Err(format!(
+                    "{fps} is no frame rate; the rates are {:?}",
+                    StepsVideo::RATES
+                ))
+            }
+            None => None,
+        };
+        let change = match params["change"].as_str() {
+            Some(key) => Some(
+                StepChange::from_key(key)
+                    .ok_or_else(|| format!("`{key}` is no change: give fade or wipe"))?,
+            ),
+            None => None,
+        };
+        // Planned key frames are checked with the rest before anything
+        // changes.
+        let planned = (params["plan"].as_bool() == Some(true))
+            .then(|| StepsVideo::planned(&self.document).keys);
+        let mut before = self.steps_video_now();
+        if let Some(planned) = &planned {
+            before.keys = planned.clone();
+        }
+        let points = self.document.step_points();
+        let keys = match params["keys"].as_array() {
+            Some(given) => {
+                let mut keys = Vec::new();
+                for given in given {
+                    let kept = given["id"]
+                        .as_str()
+                        .and_then(|id| Uuid::parse_str(id).ok())
+                        .and_then(|id| before.key(id).cloned());
+                    let mut key = kept.unwrap_or_else(|| StepKey::of(ShownUpTo::Finished));
+                    match given.get("shows").and_then(Value::as_str) {
+                        Some("stacks") => key.shows = ShownUpTo::Stacks,
+                        Some("finished") => key.shows = ShownUpTo::Finished,
+                        Some(step) => {
+                            let step = Uuid::parse_str(step)
+                                .ok()
+                                .filter(|step| {
+                                    points.iter().any(|point| point.steps.contains(step))
+                                })
+                                .ok_or_else(|| {
+                                    format!(
+                                        "`{step}` is not what a key frame shows: give stacks,                                          finished, or the `step` of one of the video's `points`"
+                                    )
+                                })?;
+                            key.shows = ShownUpTo::Step(step);
+                        }
+                        None => {}
+                    }
+                    if let Some(aim) = given.get("aim") {
+                        key.aim = match aim.as_array().map(Vec::as_slice) {
+                            Some([x, y]) => match (x.as_f64(), y.as_f64()) {
+                                (Some(x), Some(y)) => Some([x as f32, y as f32]),
+                                _ => return Err(
+                                    "a key frame's aim is [x, y] in the document's pixels, or null"
+                                        .to_string(),
+                                ),
+                            },
+                            _ if aim.is_null() => None,
+                            _ => {
+                                return Err(
+                                    "a key frame's aim is [x, y] in the document's pixels, or null"
+                                        .to_string(),
+                                )
+                            }
+                        };
+                    }
+                    if let Some(title) = given.get("title") {
+                        key.title = title.as_str().map(str::to_string);
+                    }
+                    if let Some(view) = given.get("view").and_then(Value::as_str) {
+                        key.view = KeyView::from_key(view).ok_or_else(|| {
+                            format!("`{view}` is no view of a key frame: give edited or picture")
+                        })?;
+                    }
+                    let number = |name: &str| given[name].as_f64().map(|value| value as f32);
+                    key.zoom = number("zoom").unwrap_or(key.zoom);
+                    key.travel = number("travel").unwrap_or(key.travel);
+                    key.hold = number("hold").unwrap_or(key.hold);
+                    keys.push(key);
+                }
+                if keys.is_empty() {
+                    return Err("a steps video has one key frame at least".to_string());
+                }
+                if keys.len() > StepsVideo::MOST_KEYS {
+                    return Err(format!(
+                        "a steps video has {} key frames at most",
+                        StepsVideo::MOST_KEYS
+                    ));
+                }
+                Some(keys)
+            }
+            None => None,
+        };
+        self.edit_steps_video(|video| {
+            if let Some(frame) = frame {
+                video.frame = frame;
+            }
+            if let Some(fps) = fps {
+                video.fps = fps;
+            }
+            if let Some(change) = change {
+                video.change = change;
+            }
+            if let Some(on) = params["titles"].as_bool() {
+                video.titles = on;
+            }
+            if let Some(words) = params.get("watermark") {
+                video.watermark = words.as_str().map(str::to_string);
+            }
+            if let Some(keys) = keys.or(planned) {
+                video.keys = keys;
+            }
+        });
+        // A key frame that is gone is no longer the selected one.
+        let now = self.steps_video_now();
+        if self
+            .video
+            .selected_key
+            .is_none_or(|id| now.position(id).is_none())
+        {
+            self.video.selected_key = now.keys.first().map(|key| key.id);
+            self.video.head = Head::Seconds(0.0);
+        }
+        Ok(())
+    }
+
+    /// Draws one frame of the video that shows to a PNG file, for the
+    /// control socket: the frame at `seconds`, or the one in which the
+    /// video reaches the stop or key frame `stop`, an id or a place
+    /// counted from 1. Returns the file and what the frame is.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(super) fn control_video_frame(&mut self, params: &Value) -> Result<Value, String> {
         let prepared = self.video.scene_now().ok_or(
             "The video's scene is not ready yet. Open the video, wait until Studio is idle, and ask again.",
         )?;
-        let video = self.video_now();
+        let video = self.any_video_now();
+        let marks = match &video {
+            AnyVideo::Fly(video) => video.stops.len(),
+            AnyVideo::Steps(video, _) => video.keys.len(),
+        };
         let side = params["side"].as_u64().unwrap_or(1280).clamp(320, 3840) as usize;
         let film = prepared
             .scene
             .film(&video, FilmSize::Preview(side), &|| false)?;
-        let times = film.stop_times();
+        let times = film.times();
         let seconds = match (&params["stop"], params["seconds"].as_f64()) {
             (Value::Null, seconds) => seconds.unwrap_or(0.0),
             (stop, _) => {
@@ -1608,12 +2549,14 @@ impl Studio {
                     Value::String(id) => Uuid::parse_str(id)
                         .ok()
                         .and_then(|id| video.position(id))
-                        .ok_or_else(|| format!("the video has no stop {id}"))?,
+                        .ok_or_else(|| format!("the video has no stop or key frame {id}"))?,
                     other => other
                         .as_u64()
                         .and_then(|place| (place as usize).checked_sub(1))
-                        .filter(|at| *at < video.stops.len())
-                        .ok_or("`stop` is a stop's id, or its place counted from 1")?,
+                        .filter(|at| *at < marks)
+                        .ok_or(
+                            "`stop` is the id of a stop or a key frame, or its place counted                              from 1",
+                        )?,
                 };
                 times.get(at).map_or(0.0, |(arrive, _)| *arrive)
             }
@@ -1645,7 +2588,7 @@ impl Studio {
             "seconds": frame as f64 / f64::from(film.fps().max(1)),
             "length_seconds": film.seconds(),
             "stop_times": times,
-            "notes": film.notes,
+            "notes": film.notes(),
         }))
     }
 
@@ -1690,6 +2633,59 @@ mod tests {
         assert_eq!(clock(67.36), "1:07.4");
         assert_eq!(clock(59.96), "1:00.0");
         assert_eq!(clock(-3.0), "0:00.0");
+    }
+
+    #[test]
+    fn a_kind_of_video_is_read_from_the_name_the_control_socket_gives_it() {
+        for kind in VideoKind::ALL {
+            assert_eq!(VideoKind::from_key(kind.key()), Some(kind));
+        }
+        assert_eq!(VideoKind::from_key("parallax"), None);
+        assert_eq!(VideoKind::default(), VideoKind::FlyThrough);
+    }
+
+    #[test]
+    fn a_video_of_either_kind_answers_for_its_stops_or_its_key_frames() {
+        let fly = ParallaxVideo::starting();
+        let stop = fly.stops[1].id;
+        let any = AnyVideo::Fly(fly.clone());
+        assert_eq!(any.position(stop), Some(1));
+        assert_eq!(any.fps(), fly.fps);
+        assert_eq!(any.seconds(), fly.seconds());
+        assert!(!any.looped());
+        let mut looped = fly.clone();
+        looped.looped = true;
+        assert!(AnyVideo::Fly(looped).looped());
+
+        let steps = StepsVideo::planned(&crate::studio_model::Document::new("test"));
+        let key = steps
+            .keys
+            .last()
+            .expect("a planned video has key frames")
+            .id;
+        let document = crate::studio_model::Document::new("test");
+        let shown = steps.keys_shown(&document);
+        let any = AnyVideo::Steps(steps.clone(), shown.clone());
+        assert_eq!(any.position(key), Some(steps.keys.len() - 1));
+        assert_eq!(any.seconds(), steps.seconds());
+        assert_eq!(any.frame(), steps.frame);
+        // A steps video never loops, and one with other titles is another
+        // video, so the preview films it again.
+        assert!(!any.looped());
+        let mut retitled = shown.clone();
+        retitled.titles[0] = Some("Start".to_string());
+        assert!(any != AnyVideo::Steps(steps, retitled));
+        // The pictures hash the same in any order and however often each
+        // is shown, so a copy of a key frame prepares nothing.
+        let (stacks, finished) = (
+            KeyPicture::Whole(ShownUpTo::Stacks),
+            KeyPicture::Whole(ShownUpTo::Finished),
+        );
+        assert_eq!(
+            pictures_hashed(&[stacks.clone(), finished.clone()]),
+            pictures_hashed(&[finished.clone(), stacks.clone(), finished.clone()])
+        );
+        assert_ne!(pictures_hashed(&[stacks]), pictures_hashed(&[finished]));
     }
 
     #[test]

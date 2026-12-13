@@ -41,3 +41,12 @@
   exported as an HDR video (HDR10), which keeps the highlights brighter
   than white. A video file needs ffmpeg on the computer. See
   [Make a fly-through video](../../studio/README.md#make-a-fly-through-video).
+- PSF Studio can make a video of how a picture was processed: the stacked
+  picture, the picture after each step, then the finished picture. Click
+  **Video** in the top bar, then **Steps**. A step of one input or one
+  layer is shown on that input or layer, as the canvas shows it while you
+  edit the step, or on the whole picture if you choose. Each key frame
+  can have a title and a closer view, and one step's picture fades or
+  wipes into the next. The video exports as H.264, HEVC, HDR for an HDR picture, or PNG
+  frames. See
+  [Make a video of the processing steps](../../studio/README.md#make-a-video-of-the-processing-steps).

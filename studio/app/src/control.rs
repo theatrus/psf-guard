@@ -1417,30 +1417,48 @@ impl Studio {
                 Ok(json!({ "was_running": running }))
             }
             // The picture's fly-through video and what is known of it.
-            // `open` opens the video mode, which prepares the scene, or
-            // closes it; `stop`, a stop's id, selects that stop and shows
-            // the frame in which the camera reaches it; `seconds` shows
-            // the frame at that time; `play` plays the video or pauses
-            // it. Preparing takes many seconds: wait until Studio is idle
-            // and ask again.
+            // `kind`, fly_through or steps, chooses which of the picture's
+            // videos the mode shows. `open` opens the video mode, which
+            // prepares the scene, or closes it; `stop`, the id of a stop
+            // or of a steps video's key frame, selects it and shows the
+            // frame in which the video reaches it; `seconds` shows the
+            // frame at that time; `play` plays the video or pauses it.
+            // Preparing takes many seconds: wait until Studio is idle and
+            // ask again.
             "video" => {
-                match params["open"].as_bool() {
-                    Some(true) => self.open_video(),
-                    Some(false) => self.close_video(),
-                    None => {}
+                let kind = params["kind"]
+                    .as_str()
+                    .map(|key| {
+                        super::video::VideoKind::from_key(key).ok_or_else(|| {
+                            format!("`{key}` is no kind of video: give fly_through or steps")
+                        })
+                    })
+                    .transpose();
+                match kind {
+                    Err(why) => Err(why),
+                    Ok(kind) => {
+                        if let Some(kind) = kind {
+                            self.set_video_kind(kind);
+                        }
+                        match params["open"].as_bool() {
+                            Some(true) => self.open_video(),
+                            Some(false) => self.close_video(),
+                            None => {}
+                        }
+                        if let Ok(stop) = uuid_param(params, "stop") {
+                            self.select_video_mark(stop);
+                        }
+                        if let Some(seconds) = params["seconds"].as_f64() {
+                            self.show_video_at(seconds);
+                        }
+                        if let Some(play) = params["play"].as_bool()
+                            && play != self.video.playing
+                        {
+                            self.toggle_video_play();
+                        }
+                        Ok(self.control_video())
+                    }
                 }
-                if let Ok(stop) = uuid_param(params, "stop") {
-                    self.select_video_stop(stop);
-                }
-                if let Some(seconds) = params["seconds"].as_f64() {
-                    self.show_video_at(seconds);
-                }
-                if let Some(play) = params["play"].as_bool()
-                    && play != self.video.playing
-                {
-                    self.toggle_video_play();
-                }
-                Ok(self.control_video())
             }
             // Changes the video: `frame` (hd, uhd, square, tall or
             // picture), `fps`, `looped`, `titles`, `labels`, `fine` and
@@ -1449,7 +1467,15 @@ impl Studio {
             // null for the middle), `fly_in` (0 to 0.95), `zoom`, `turn`
             // in degrees, `travel` and `hold` in seconds, `title` and
             // `depth_pc`; one that gives the `id` of a stop there keeps
-            // what it does not give.
+            // what it does not give. `kind` chooses the video that shows.
+            // `steps` changes the steps video: `frame`, `fps`, `change`
+            // (fade or wipe), `titles`, `watermark`, `plan` (true plans
+            // the key frames from the picture's steps again) and `keys`,
+            // which replaces the key frames: each has `shows` (stacks,
+            // finished, or the `step` of one of the video's `points`),
+            // `view` (edited, what the step edits as the canvas shows it,
+            // or picture, the whole picture), `aim`, `zoom`, `travel`,
+            // `hold` and `title`.
             "set_video" => self.control_set_video(params),
             // Replaces the video's stops with a tour of the catalog's
             // objects on the picture; `objects` is how many to visit.
