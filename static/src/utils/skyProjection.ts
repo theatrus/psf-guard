@@ -401,7 +401,8 @@ export function formatDec(decDeg: number): string {
 export function formatAngle(arcsec: number): string {
   if (arcsec >= 3600) return `${(arcsec / 3600).toFixed(2)}°`;
   if (arcsec >= 60) return `${(arcsec / 60).toFixed(1)}′`;
-  return `${arcsec.toFixed(0)}″`;
+  // Below 10″ a whole number can round a real spread to 0″.
+  return arcsec < 10 ? `${arcsec.toFixed(1)}″` : `${arcsec.toFixed(0)}″`;
 }
 
 /** Declination in degrees as `+41° 16′`. */

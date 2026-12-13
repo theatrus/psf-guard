@@ -14,7 +14,7 @@ interface AstrometryPanelProps {
   onToggleOverlay: () => void;
   onSolve: () => void;
   /** Opens the dialog that moves the target to where its frames point.
-   *  Without it, an out-of-frame target shows no button. */
+   *  Without it, a target far from the frame's center shows no button. */
   onFixTargetPosition?: () => void;
   /** Folded, the heading says only whether and where the field solved. */
   open?: boolean;
@@ -107,6 +107,14 @@ export default function AstrometryPanel({
         ? { ra: analysis.expected_source.ra_deg, dec: analysis.expected_source.dec_deg }
         : null;
   const shownHits = analysis.catalog_hits.slice(0, 6);
+  // A target outside the frame, or a quarter of the field's short side from
+  // its center, may be stored in the wrong place. A wide field can hold a
+  // target that is far off yet still in the frame.
+  const shortSide = solution?.pixel_scale_arcsec_per_pixel != null && solution.image_width && solution.image_height
+    ? solution.pixel_scale_arcsec_per_pixel * Math.min(solution.image_width, solution.image_height)
+    : null;
+  const farFromTarget = !!analysis.pointing && (!analysis.pointing.target_in_frame
+    || (shortSide != null && analysis.pointing.separation_arcsec >= 0.25 * shortSide));
 
   return (
     <DetailSection
@@ -167,7 +175,7 @@ export default function AstrometryPanel({
               <dt>Target</dt>
               <dd className={analysis.pointing.target_in_frame ? 'target-in-frame' : 'target-out-of-frame'}>
                 {analysis.pointing.target_in_frame ? 'In frame' : 'Outside frame'} · {analysis.pointing.separation_arcsec.toFixed(0)}″ from center
-                {!analysis.pointing.target_in_frame && onFixTargetPosition && (
+                {farFromTarget && onFixTargetPosition && (
                   <button type="button" className="astrometry-fix-target" onClick={onFixTargetPosition}>
                     Fix target position
                   </button>

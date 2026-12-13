@@ -106,7 +106,9 @@ mount centered by offset rather than synced can report a position a degree or
 more from the sky in its frames.
 
 1. Open a frame of the target. In **Sky context**, the **Target** row shows
-   `Outside frame`.
+   **Fix target position** when the target is outside the frame, or at least
+   a quarter of the field's short side from its center. A wide field can
+   hold a misplaced target that is still in the frame.
 2. Click **Fix target position**. The dialog shows where the target is stored
    and where its solved frames point.
 3. Click **Move target**. PSF Guard stores the position the frames agree on
