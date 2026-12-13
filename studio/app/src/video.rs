@@ -37,8 +37,8 @@ use gpui::{Bounds, FocusHandle, Pixels, RenderImage};
 use psf_studio_core::calibration::GaiaSource;
 use psf_studio_scene::depth_planes::DepthCatalogs;
 use psf_studio_scene::parallax_video::{
-    computer_encoder, ffmpeg_program, prepare_video, source_side, Film, FilmSize, PrepareVideo,
-    VideoFile, VideoFormat, VideoScene, LEAST_SIDE, NOT_AN_HDR_PICTURE,
+    computer_can_write, computer_encoder, ffmpeg_program, prepare_video, source_side, Film,
+    FilmSize, PrepareVideo, VideoFile, VideoFormat, VideoScene, LEAST_SIDE, NOT_AN_HDR_PICTURE,
 };
 use psf_studio_scene::render::{
     pixel_document, FilesFolder, LayerFiles, NoFiles, Progress, RenderDocument, ResultsBeside,
@@ -862,7 +862,7 @@ pub(super) struct VideoMode {
     /// The ffmpeg on this computer, looked for when the mode first opens.
     ffmpeg: Option<Option<PathBuf>>,
     /// The encoder chosen in the export panel. `None` until one is
-    /// chosen: ffmpeg when it was found, else the computer's own.
+    /// chosen: the computer's own, else ffmpeg.
     pub(super) encoder: Option<VideoEncoder>,
 }
 
@@ -900,8 +900,8 @@ impl VideoEncoder {
 }
 
 /// The encoder that writes a video file: the one `chosen` when this
-/// computer has it, else ffmpeg when it was found, else the computer's
-/// own. `None` when this computer has neither.
+/// computer has it, else the computer's own, else ffmpeg when it was
+/// found. `None` when this computer has neither.
 fn encoder_used(
     chosen: Option<VideoEncoder>,
     ffmpeg: bool,
@@ -912,10 +912,30 @@ fn encoder_used(
         VideoEncoder::Computer => computer,
     };
     chosen.filter(|encoder| has(*encoder)).or_else(|| {
-        [VideoEncoder::Ffmpeg, VideoEncoder::Computer]
+        [VideoEncoder::Computer, VideoEncoder::Ffmpeg]
             .into_iter()
             .find(|encoder| has(*encoder))
     })
+}
+
+/// The encoder that writes one video file. With one `chosen`, that one.
+/// With none chosen, the computer's own when it can write this video
+/// (`computer_can_write` is asked only then), else ffmpeg when it was
+/// found: a file name the computer's encoder does not write, or a format
+/// it has no encoder for, goes to ffmpeg. Without ffmpeg the computer's
+/// encoder is kept, and it explains why it refuses.
+fn encoder_for_file(
+    chosen: Option<VideoEncoder>,
+    ffmpeg: bool,
+    computer: bool,
+    computer_can_write: impl FnOnce() -> bool,
+) -> Option<VideoEncoder> {
+    match encoder_used(chosen, ffmpeg, computer) {
+        Some(VideoEncoder::Computer) if chosen.is_none() && ffmpeg && !computer_can_write() => {
+            Some(VideoEncoder::Ffmpeg)
+        }
+        used => used,
+    }
 }
 
 /// The words for a video file asked of a computer that can write none.
@@ -971,14 +991,14 @@ impl VideoMode {
         matches!(self.ffmpeg, Some(Some(_)))
     }
 
-    /// The encoders this computer has for a video file, ffmpeg first.
+    /// The encoders this computer has for a video file, its own first.
     pub(super) fn encoders(&self) -> Vec<VideoEncoder> {
         let mut encoders = Vec::new();
-        if self.has_ffmpeg() {
-            encoders.push(VideoEncoder::Ffmpeg);
-        }
         if computer_encoder().is_some() {
             encoders.push(VideoEncoder::Computer);
+        }
+        if self.has_ffmpeg() {
+            encoders.push(VideoEncoder::Ffmpeg);
         }
         encoders
     }
@@ -2076,13 +2096,17 @@ impl Studio {
                 Ok(facts) => {
                     let saved = match run.file.format() {
                         Some(format) => format!(
-                            "Saved {place}: {}, {}, {} × {} at {} frames a second, in {:.0} s.",
+                            "Saved {place}: {}, {}, {} × {} at {} frames a second, in {:.0} s with {}.",
                             format.name(),
                             clock(facts.seconds),
                             facts.size.0,
                             facts.size.1,
                             facts.fps,
-                            run.started.elapsed().as_secs_f64()
+                            run.started.elapsed().as_secs_f64(),
+                            match &run.file {
+                                VideoFile::Ffmpeg { .. } => VideoEncoder::Ffmpeg.name(),
+                                _ => VideoEncoder::Computer.name(),
+                            }
                         ),
                         None => format!(
                             "Saved {} frames in {place}, {} × {}, for {} frames a second.",
@@ -2138,8 +2162,9 @@ impl Studio {
     }
 
     /// A video file at `path` in `format`, written by `encoder`, or
-    /// without one by the encoder the export panel shows: ffmpeg when it
-    /// was found, else the computer's own.
+    /// without one by the encoder chosen in the export panel. With none
+    /// chosen there either, the computer's own encoder writes the file
+    /// when it can, else ffmpeg.
     pub(super) fn video_file(
         &mut self,
         path: PathBuf,
@@ -2169,10 +2194,11 @@ impl Studio {
             }
             _ => {}
         }
-        let used = encoder_used(
+        let used = encoder_for_file(
             encoder.or(self.video.encoder),
             program.is_some(),
             has_computer,
+            || computer_can_write(&file, format).is_ok(),
         );
         match (used, program) {
             (Some(VideoEncoder::Ffmpeg), Some(program)) => Ok(VideoFile::Ffmpeg {
@@ -2739,21 +2765,46 @@ mod tests {
     }
 
     #[test]
-    fn a_video_file_is_written_by_ffmpeg_when_it_is_found_unless_another_is_chosen() {
+    fn a_video_file_is_written_by_the_computer_s_encoder_unless_another_is_chosen() {
         use VideoEncoder::{Computer, Ffmpeg};
-        // Nothing chosen: ffmpeg when it was found, else the computer's.
-        assert_eq!(encoder_used(None, true, true), Some(Ffmpeg));
+        // Nothing chosen: the computer's own, else ffmpeg.
+        assert_eq!(encoder_used(None, true, true), Some(Computer));
         assert_eq!(encoder_used(None, false, true), Some(Computer));
         assert_eq!(encoder_used(None, true, false), Some(Ffmpeg));
         assert_eq!(encoder_used(None, false, false), None);
         // The one chosen, when this computer has it.
-        assert_eq!(encoder_used(Some(Computer), true, true), Some(Computer));
+        assert_eq!(encoder_used(Some(Ffmpeg), true, true), Some(Ffmpeg));
         assert_eq!(encoder_used(Some(Computer), true, false), Some(Ffmpeg));
         assert_eq!(encoder_used(Some(Ffmpeg), false, true), Some(Computer));
         for encoder in [Ffmpeg, Computer] {
             assert_eq!(VideoEncoder::from_key(encoder.key()), Some(encoder));
         }
         assert_eq!(VideoEncoder::from_key("system"), None);
+    }
+
+    #[test]
+    fn a_video_the_computer_s_encoder_cannot_write_goes_to_ffmpeg_unless_it_was_chosen() {
+        use VideoEncoder::{Computer, Ffmpeg};
+        let (can, cannot) = (|| true, || false);
+        // Nothing chosen: the computer's encoder when it can write the
+        // video, else ffmpeg.
+        assert_eq!(encoder_for_file(None, true, true, can), Some(Computer));
+        assert_eq!(encoder_for_file(None, true, true, cannot), Some(Ffmpeg));
+        // Without ffmpeg the computer's encoder is kept, to say why.
+        assert_eq!(encoder_for_file(None, false, true, cannot), Some(Computer));
+        // The computer's encoder, chosen, is kept too.
+        assert_eq!(
+            encoder_for_file(Some(Computer), true, true, cannot),
+            Some(Computer)
+        );
+        // It is asked only when it would write the file.
+        let never = || -> bool { panic!("not asked") };
+        assert_eq!(
+            encoder_for_file(Some(Ffmpeg), true, true, never),
+            Some(Ffmpeg)
+        );
+        assert_eq!(encoder_for_file(None, true, false, never), Some(Ffmpeg));
+        assert_eq!(encoder_for_file(None, false, false, never), None);
     }
 
     #[test]

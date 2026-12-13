@@ -100,7 +100,7 @@ fn export_help(hdr_picture: bool, used: Option<VideoEncoder>, choice: bool) -> S
     };
     let encoder = if choice {
         format!(
-            " Encoder chooses what writes the file: ffmpeg, or {}'s own encoder, which is faster.",
+            " Encoder chooses what writes the file: {}'s own encoder, which is faster, or ffmpeg, which also writes .mkv.",
             VideoEncoder::Computer.name()
         )
     } else {

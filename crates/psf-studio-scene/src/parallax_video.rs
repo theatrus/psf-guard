@@ -43,8 +43,8 @@ use crate::render::{
 };
 use crate::studio_model::{Document, ParallaxVideo, Place, VideoStop};
 pub use crate::video_writer::{
-    computer_encoder, computer_extensions, ffmpeg_program, VideoFile, VideoFormat,
-    NOT_AN_HDR_PICTURE,
+    computer_can_write, computer_encoder, computer_extensions, ffmpeg_program, VideoFile,
+    VideoFormat, NOT_AN_HDR_PICTURE,
 };
 use crate::video_writer::{start_writing, Written};
 

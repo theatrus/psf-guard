@@ -127,6 +127,38 @@ pub fn computer_extensions() -> &'static [&'static str] {
     computer::EXTENSIONS
 }
 
+/// Whether the computer's own encoder can write a video of `format` to
+/// `file`, or why it cannot: the computer has no such encoder, or the
+/// file's name is of a kind it does not write. Nothing is written.
+///
+/// The video's size is not looked at: an encoder that refuses a size says
+/// so when the video is started.
+pub fn computer_can_write(file: &Path, format: VideoFormat) -> Result<(), String> {
+    // A 1080p video, as most are.
+    let settings = computer::Settings {
+        width: 1920,
+        height: 1080,
+        fps: 30,
+        bitrate: 12_000_000,
+        codec: computer_codec(format),
+        signal: match format {
+            VideoFormat::Hdr => computer::Signal::Hdr10 {
+                brightest_nits: 1_000.0,
+                mastering_nits: 1_000.0,
+            },
+            VideoFormat::H264 | VideoFormat::Hevc => computer::Signal::Sdr,
+        },
+    };
+    computer::check(file, &settings).map_err(|error| error.to_string())
+}
+
+fn computer_codec(format: VideoFormat) -> computer::Codec {
+    match format {
+        VideoFormat::H264 => computer::Codec::H264,
+        VideoFormat::Hevc | VideoFormat::Hdr => computer::Codec::Hevc,
+    }
+}
+
 /// Where a video's frames go: an encoder of 8-bit frames, or one of
 /// display values in floats, which an HDR video is made of.
 pub(crate) enum Written {
@@ -196,10 +228,7 @@ fn by_computer(
         height: settings.height,
         fps: settings.fps,
         bitrate: computer_bitrate(settings.bitrate, format),
-        codec: match format {
-            VideoFormat::H264 => computer::Codec::H264,
-            VideoFormat::Hevc | VideoFormat::Hdr => computer::Codec::Hevc,
-        },
+        codec: computer_codec(format),
         signal: match format {
             VideoFormat::Hdr => computer::Signal::Hdr10 {
                 brightest_nits: signal.brightest_nits(),
@@ -317,6 +346,26 @@ mod tests {
         assert_eq!(VideoFormat::from_key("av1"), None);
         let folder = PathBuf::from("frames");
         assert_eq!(VideoFile::Frames { folder }.format(), None);
+    }
+
+    #[test]
+    fn the_computer_s_encoder_is_asked_before_a_video_whether_it_can_write_it() {
+        let folder = tempfile::tempdir().unwrap();
+        // A Matroska file is one it never writes, on any computer.
+        let matroska = folder.path().join("video.mkv");
+        assert!(computer_can_write(&matroska, VideoFormat::H264).is_err());
+        let file = folder.path().join("video.mp4");
+        if computer_encoder().is_none() {
+            assert!(computer_can_write(&file, VideoFormat::H264).is_err());
+        }
+        // Asking writes nothing.
+        let _ = computer_can_write(&file, VideoFormat::H264);
+        let _ = computer_can_write(&file, VideoFormat::Hdr);
+        assert!(!file.exists() && !matroska.exists());
+        #[cfg(target_os = "macos")]
+        for format in [VideoFormat::H264, VideoFormat::Hevc] {
+            assert_eq!(computer_can_write(&file, format), Ok(()));
+        }
     }
 
     #[test]

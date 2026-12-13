@@ -2854,7 +2854,8 @@ The preview is drawn smaller than the video and shows the same frame.
 
 PSF Studio shows the frame it is writing. Click **Stop** to stop; no
 video file is kept. A 46-second 1080p video took about 40 seconds to
-write through ffmpeg on an Apple M-series laptop.
+write through ffmpeg on an Apple M-series laptop; the computer's own
+encoder is faster.
 
 **Export frames…** saves every frame as a numbered PNG file. Choose a
 folder, and PSF Studio writes the frames into a folder inside it named
@@ -2868,26 +2869,33 @@ Studio prepares the picture again at a larger size before it writes.
 
 ### What writes the video file
 
-PSF Studio writes a video file through ffmpeg, or through the encoder
-that macOS or Windows has built in.
+PSF Studio writes a video file with the encoder that macOS or Windows
+has built in, or through ffmpeg.
 
-- When ffmpeg is installed, PSF Studio uses it. The video's name can end
-  in `.mp4`, `.mov` or `.mkv`.
-- Without ffmpeg, PSF Studio uses the computer's own encoder. On macOS
-  the name can end in `.mp4`, `.m4v` or `.mov`. On Windows it can end in
-  `.mp4` or `.m4v`.
-- On Linux a video file needs ffmpeg.
+- On macOS and Windows, PSF Studio uses the computer's own encoder. On
+  macOS the video's name can end in `.mp4`, `.m4v` or `.mov`. On Windows
+  it can end in `.mp4` or `.m4v`.
+- When the computer's own encoder cannot write a video and ffmpeg is
+  installed, PSF Studio uses ffmpeg for that video. This happens for a
+  name that ends in `.mkv`, and on a Windows computer that has no encoder
+  for the format you chose.
+- On Linux a video file needs ffmpeg. Through ffmpeg the name can end in
+  `.mp4`, `.mov` or `.mkv`.
+
+When PSF Studio has saved the video, it shows which encoder wrote it.
 
 When the computer has both, the export panel shows **Encoder** with
-**ffmpeg** and **macOS** (or **Windows**). Both write H.264, HEVC and
-HDR videos with the same colors, and files of about the same size. The
-computer's own encoder is faster: a 10-second 1080p video took 6 seconds
-to write on an Apple M-series laptop, and 10 seconds through ffmpeg; the
-HDR video took 6 seconds, and 19 through ffmpeg.
+**macOS** (or **Windows**) and **ffmpeg**. Click one to use it for every
+video; PSF Studio then does not switch to the other. Both write H.264,
+HEVC and HDR videos with the same colors, and files of about the same
+size. The computer's own encoder is faster: a 10-second 1080p video took
+7 seconds to write on an Apple M-series laptop, and 10 seconds through
+ffmpeg; the HDR video took 6 seconds, and 19 through ffmpeg.
 
 On Windows, HEVC and HDR need an HEVC encoder on the computer, which
-often comes with its graphics hardware. If the computer has none, PSF
-Studio shows a message and writes nothing; choose **H.264** instead.
+often comes with its graphics hardware. If the computer has none and
+ffmpeg is not installed, PSF Studio shows a message and writes nothing;
+choose **H.264** instead.
 
 ### Export an HDR video
 
@@ -2913,8 +2921,9 @@ the watermark are written at white, not brighter.
 
 Through ffmpeg, an HDR video needs an ffmpeg whose libx265 encoder
 writes 10 bits. The ffmpeg that Homebrew installs does. If yours does
-not, PSF Studio shows a message and writes nothing; choose the
-computer's own encoder under **Encoder** instead.
+not, PSF Studio shows a message and writes nothing. This applies when
+ffmpeg writes the video: on Linux, or when you chose **ffmpeg** under
+**Encoder**.
 
 ### What the video does not do yet
 
