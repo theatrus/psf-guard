@@ -394,20 +394,33 @@ impl Studio {
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .child(if steps {
                                 "This picture cannot be made into a steps video yet"
+                            } else if super::settings::settings_installs_for_video(why) {
+                                "A fly-through video needs catalogs of distances"
                             } else {
                                 "This picture cannot be made into a fly-through video yet"
                             }),
                     )
                     .child(div().text_xs().child(SharedString::from(why.to_string())))
-                    .child(Self::action_line().child(Self::video_button(
-                        "Try again",
-                        "video-prepare-again",
-                        false,
-                        "Try again",
-                        "Prepare the picture again",
-                        cx,
-                        |this, _| this.prepare_video_again(),
-                    ))),
+                    .child(
+                        Self::action_line()
+                            .children(super::settings::settings_installs_for_video(why).then(
+                                || {
+                                    Self::main_action(Self::open_settings_button(
+                                        "video-open-settings",
+                                        cx,
+                                    ))
+                                },
+                            ))
+                            .child(Self::video_button(
+                                "Try again",
+                                "video-prepare-again",
+                                false,
+                                "Try again",
+                                "Prepare the picture again",
+                                cx,
+                                |this, _| this.prepare_video_again(),
+                            )),
+                    ),
             ));
         }
         if let Some((share, elapsed)) = self.video.preparing() {
@@ -1261,8 +1274,9 @@ impl Studio {
                 facts.basis
             ),
             format!(
-                "{} at distances of their own.",
-                super::panes::counted(facts.stars, "star")
+                "{} at distances of their own, {} of them measured by Gaia.",
+                super::panes::counted(facts.stars, "star"),
+                facts.measured
             ),
         ];
         for (name, parsecs) in &facts.planes {

@@ -208,6 +208,11 @@ pub fn prepare_video(
             objects: given(prepare.catalogs.objects),
             object_distances: given(prepare.catalogs.object_distances),
             star_distances: given(prepare.catalogs.star_distances),
+            // As faint as the installed star distances reach.
+            gaia_max_mag: psf_studio_core::calibration::StarDistanceFile::match_magnitude(
+                prepare.catalogs.star_distances,
+                SceneOptions::default().gaia_max_mag,
+            ),
             distance_overrides,
             range,
             ..SceneOptions::default()
@@ -344,6 +349,14 @@ impl VideoScene {
                 .map(|plane| (plane.name.clone(), plane.distance_pc))
                 .collect(),
         )
+    }
+
+    /// How many of the picture's stars the star distances hold, and how
+    /// many of those have a measured distance. The other stars fly at one
+    /// distance, behind the stars that have their own.
+    pub fn measured_stars(&self) -> (usize, usize) {
+        let summary = self.parallax.summary();
+        (summary.gaia_matches, summary.with_distance)
     }
 
     /// The frame of `video` at `size`, in pixels.

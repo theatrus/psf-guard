@@ -938,6 +938,21 @@ fn encoder_for_file(
     }
 }
 
+/// Why a fly-through is not prepared while the catalogs `missing` are not
+/// installed, and what to do.
+fn distances_needed(missing: &[&str]) -> String {
+    let names = match missing {
+        [] => String::new(),
+        [one] => (*one).to_string(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    };
+    format!(
+        "A fly-through video moves each star and nebula by its distance, and {names} {} not installed on this computer. Install {} in Settings, under Catalogs and models. Studio prepares the video when you close Settings.",
+        if missing.len() == 1 { "is" } else { "are" },
+        if missing.len() == 1 { "it" } else { "them" },
+    )
+}
+
 /// The words for a video file asked of a computer that can write none.
 const NO_ENCODER: &str = "This computer has no video encoder PSF Studio can use. Install ffmpeg to export a video file, or export the frames as PNG files.";
 
@@ -1067,6 +1082,7 @@ impl VideoMode {
             nebula_pc,
             basis,
             stars,
+            measured: scene.measured_stars().1,
             planes,
             hdr_peak: scene.hdr_peak,
             warnings: scene.warnings.clone(),
@@ -1108,6 +1124,8 @@ pub(super) struct SceneFacts {
     pub(super) nebula_pc: f64,
     pub(super) basis: String,
     pub(super) stars: usize,
+    /// How many of the stars have a distance Gaia measured.
+    pub(super) measured: usize,
     pub(super) planes: Vec<(String, f64)>,
     /// The picture's brightest value when it is HDR; 1 is SDR white.
     pub(super) hdr_peak: Option<f32>,
@@ -1629,8 +1647,17 @@ impl Studio {
         })
     }
 
-    /// Starts preparing the scene of the picture as it is now.
+    /// Starts preparing the scene of the picture as it is now. A
+    /// fly-through is not prepared while a catalog of distances is
+    /// missing: the reason says which to install.
     fn prepare_video_scene(&mut self, key: SceneKey) {
+        if key.kind == VideoKind::FlyThrough {
+            let missing = self.distance_catalogs_missing();
+            if !missing.is_empty() {
+                self.video.refused = Some((key, distances_needed(&missing)));
+                return;
+            }
+        }
         let inputs = match self.video_scene_inputs() {
             Ok(inputs) => inputs,
             Err(why) => {
@@ -1678,6 +1705,28 @@ impl Studio {
             *run.done.lock().expect("video scene") = Some(scene);
             tick.wake();
         });
+    }
+
+    /// Forgets every fly-through scene, and stops one being prepared: a
+    /// catalog of distances changed, so the stars and nebulae are placed
+    /// again the next time the fly-through shows.
+    pub(super) fn forget_fly_through_scenes(&mut self) {
+        self.video
+            .kept
+            .retain(|prepared| prepared.key.kind != VideoKind::FlyThrough);
+        if let Some(run) = &self.video.preparing
+            && run.key.kind == VideoKind::FlyThrough
+        {
+            run.stop.store(true, Ordering::Relaxed);
+        }
+        if self
+            .video
+            .refused
+            .as_ref()
+            .is_some_and(|(key, _)| key.kind == VideoKind::FlyThrough)
+        {
+            self.video.refused = None;
+        }
     }
 
     /// Prepares the scene again, as the button of a refusal asks.
@@ -2232,6 +2281,7 @@ impl Studio {
                 "main_nebula_pc": facts.nebula_pc,
                 "main_nebula_basis": facts.basis,
                 "stars_at_their_distance": facts.stars,
+                "stars_with_measured_distance": facts.measured,
                 "depth_planes": facts.planes.iter().map(|(name, parsecs)| json!({
                     "name": name, "distance_pc": parsecs,
                 })).collect::<Vec<_>>(),
@@ -2805,6 +2855,20 @@ mod tests {
         );
         assert_eq!(encoder_for_file(None, true, false, never), Some(Ffmpeg));
         assert_eq!(encoder_for_file(None, false, false, never), None);
+    }
+
+    #[test]
+    fn a_fly_through_without_its_distance_catalogs_says_which_to_install() {
+        let one = distances_needed(&["Star distances"]);
+        assert!(one.contains("and Star distances is not installed on this computer"));
+        assert!(one.contains("Install it in Settings"));
+        let two = distances_needed(&["Star distances", "Object distances"]);
+        assert!(two.contains("Star distances and Object distances are not installed"));
+        assert!(two.contains("Install them in Settings"));
+        let three = distances_needed(&["Star distances", "Object distances", "Object catalog"]);
+        assert!(three.contains("Star distances, Object distances and Object catalog are"));
+        // The video mode offers Settings for this reason.
+        assert!(super::super::settings::settings_installs_for_video(&three));
     }
 
     #[test]

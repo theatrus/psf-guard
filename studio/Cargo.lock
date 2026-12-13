@@ -4604,6 +4604,7 @@ dependencies = [
  "psf-studio-scene",
  "raw-window-handle",
  "security-framework",
+ "seiza",
  "seiza-compose",
  "seiza-fits",
  "seiza-image-io",

@@ -31,7 +31,9 @@
   farther than a picture's main nebula, so you can process each one
   separately. Click **From depth** in the **Masks** section. Each depth
   plane shows its distance, from the object catalog and Gaia's star
-  distances. See
+  distances. **Star distances** in Settings installs the Gaia DR4
+  distances to magnitude 17, about 2 GB, and offers them over an earlier
+  file. See
   [Make a mask of a cloud in front of the nebula or behind it](../../studio/README.md#make-a-mask-of-a-cloud-in-front-of-the-nebula-or-behind-it).
 - PSF Studio can make a fly-through video of a picture: the camera flies
   toward the nebula while the stars pass at their measured distances and

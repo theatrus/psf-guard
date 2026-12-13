@@ -18,7 +18,7 @@
 
 use std::path::Path;
 
-use psf_studio_core::calibration::GaiaSource;
+use psf_studio_core::calibration::{GaiaSource, StarDistanceFile};
 use psf_studio_core::sky_objects::{discs_of_coverage, picture_wcs, wcs_of_smaller, Wcs};
 use seiza_parallax::{Event, Parallax, ParallaxOptions, Region, SceneOptions};
 use uuid::Uuid;
@@ -148,6 +148,11 @@ pub fn planes_of_picture(
             objects: given(catalogs.objects),
             object_distances: given(catalogs.object_distances),
             star_distances: given(catalogs.star_distances),
+            // As faint as the installed star distances reach.
+            gaia_max_mag: StarDistanceFile::match_magnitude(
+                catalogs.star_distances,
+                SceneOptions::default().gaia_max_mag,
+            ),
             ..SceneOptions::default()
         },
         ..ParallaxOptions::default()

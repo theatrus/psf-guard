@@ -2762,7 +2762,9 @@ The video needs four things:
 - A plate solution.
 - The **Object catalog**, **Object distances** and **Star distances**
   catalogs. Install them under **Catalogs and models** in
-  [Settings](#install-catalogs-and-models).
+  [Settings](#install-catalogs-and-models). When one is not installed,
+  the video mode shows which, with an **Open Settings** button, and
+  prepares the video when you close Settings.
 - To save a video file on Linux, ffmpeg installed on the computer.
   Without ffmpeg, PSF Studio on Linux saves the frames as PNG files. On
   macOS and Windows a video file needs nothing installed; see
@@ -3258,8 +3260,8 @@ model. Each needs files on your computer:
 | Star catalog | Plate solving a picture made from stack files |
 | Blind index | Plate solving a stack file whose header does not record where it points |
 | Object catalog | A mask of a galaxy, nebula or cluster, and protecting them from a background extraction |
-| Star distances | Finding dust clouds in front of a nebula and behind it, for a [mask of a depth plane](#make-a-mask-of-a-cloud-in-front-of-the-nebula-or-behind-it) |
-| Object distances | Finding nebulae nearer or farther than a picture's main nebula, for the same mask. It needs the Object catalog |
+| Star distances | Moving each star by its distance in a [fly-through video](#make-a-fly-through-video), and finding dust clouds in front of a nebula and behind it, for a [mask of a depth plane](#make-a-mask-of-a-cloud-in-front-of-the-nebula-or-behind-it) |
+| Object distances | Finding nebulae nearer or farther than a picture's main nebula, for the same video and mask. It needs the Object catalog |
 | Seiza noise model | The Seiza noise model tool, which reduces noise |
 | Seiza sharpen model | The Seiza sharpen model tool, which sharpens stars and detail |
 | ONNX Runtime | Running the Seiza noise model and the Seiza sharpen model |
@@ -3276,6 +3278,15 @@ whether it is installed, its path and its size.
   **Download from *server***. The row shows the size of the download.
 - Otherwise click **Install**. Studio downloads the item from Seiza's
   public downloads, or for ONNX Runtime from its release, and verifies it.
+
+**Star distances** installs the distances Gaia DR4 measured for stars
+down to magnitude 17, about 2 GB. Its row shows what the installed file
+holds, such as **Gaia DR3 stars to magnitude 16**. When the installed
+file is an earlier or a smaller one, the row also shows **Install Gaia
+DR4**, which replaces the file. A fly-through video and a depth mask
+then place more stars at measured distances: on one 4° picture, 26,669
+stars in place of 14,964. The video mode's panel shows how many of the
+picture's stars Gaia measured.
 
 A row shows the download's progress and a **Stop** button. Stop removes
 the partial download. If an install fails, the row shows the reason and

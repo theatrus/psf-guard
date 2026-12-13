@@ -49,13 +49,45 @@ pub async fn install(
     on_download: impl Fn(DownloadEvent) + Send + Sync + 'static,
     on_install: impl Fn(DownloadEvent) + Send + Sync + 'static,
 ) -> Result<String, String> {
+    install_from(
+        HostedSet::Standard,
+        datasets,
+        output,
+        on_download,
+        on_install,
+    )
+    .await
+}
+
+/// Which of the catalog sets Seiza hosts a download reads. Seiza hosts a
+/// file of one name, such as `star-distances.bin`, in more than one set,
+/// each to its own depth.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostedSet {
+    /// The set Seiza chooses for each catalog: Gaia DR4 to magnitude 13,
+    /// and the Gaia DR3 set for the catalogs only that set holds.
+    Standard,
+    /// Gaia DR4 to magnitude 17: the larger files.
+    GaiaDr4Deep,
+}
+
+/// Installs `datasets` as [`install`] does, from the hosted set `from`.
+pub async fn install_from(
+    from: HostedSet,
+    datasets: &[Dataset],
+    output: &Path,
+    on_download: impl Fn(DownloadEvent) + Send + Sync + 'static,
+    on_install: impl Fn(DownloadEvent) + Send + Sync + 'static,
+) -> Result<String, String> {
     let selection = datasets
         .iter()
         .fold(CatalogSet::empty(), |set, dataset| set.with(*dataset));
-    let manager = CatalogManager::builder()
-        .policy(CachePolicy::ForceRefresh)
-        .build()
-        .map_err(|error| error.to_string())?;
+    let manager = CatalogManager::builder().policy(CachePolicy::ForceRefresh);
+    let manager = match from {
+        HostedSet::Standard => manager,
+        HostedSet::GaiaDr4Deep => manager.base_url(seiza_download::DR4_G17_BUNDLE_BASE_URL),
+    };
+    let manager = manager.build().map_err(|error| error.to_string())?;
     let bundle = manager
         .ensure_with(&selection, on_download)
         .await
