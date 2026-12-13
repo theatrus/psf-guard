@@ -80,7 +80,7 @@ embed-resource = "3"
 
 [dev-dependencies]
 # Writes a star distance file for the Settings tests.
-seiza = "0.71.0"
+seiza = "0.71.1"
 tempfile = "3"
 
 [target.'cfg(windows)'.dev-dependencies]

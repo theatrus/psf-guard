@@ -53,7 +53,7 @@ sha2 = "0.11"
 # Catalogs, plate solving and the WCS, for `calibration`.
 # Star detection, as Seiza's continuum fit finds its stars
 # (`saturated_stars`); seiza-stacking builds it either way.
-seiza = "0.71.0"
+seiza = "0.71.1"
 tracing = { version = "0.1", optional = true }
 seiza-background = "0.5.0"
 seiza-compose = { version = "0.15.0", default-features = false }
