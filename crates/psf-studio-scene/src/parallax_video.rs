@@ -537,7 +537,10 @@ impl VideoScene {
         places: &[TourPlace],
         pace: TourPace,
     ) -> Result<Vec<VideoStop>, String> {
-        let auto = pace.auto(Some(places.len().max(1)));
+        if places.is_empty() {
+            return Err("a tour needs a place to visit".to_string());
+        }
+        let auto = pace.auto(Some(places.len()));
         auto.check()?;
         let targets = place_targets(places, |at| self.in_scene(at), self.factor as f64);
         let planned = seiza_parallax::tour::plan(
@@ -547,6 +550,14 @@ impl VideoScene {
             &auto,
             1.0,
         );
+        // Seiza leaves out a place the whole view already shows. A tour
+        // of no place is the whole view twice.
+        if planned.iter().all(|stop| stop.stop.focus.is_none()) {
+            return Err(
+                "each place is as large as the whole picture, so the camera has nowhere to fly to"
+                    .to_string(),
+            );
+        }
         Ok(self.stops_of(planned))
     }
 
@@ -850,6 +861,26 @@ mod tests {
         assert!(visits.iter().any(|(name, _)| *name == "The rim"));
         // The first places stay half as long again.
         assert!(visits.iter().all(|(_, hold)| *hold == 4.5), "{visits:?}");
+
+        // A place as large as the picture has no view of its own. Seiza
+        // then plans the whole view alone, which is no tour.
+        let whole = [TourPlace {
+            at: [1_100.0, 660.0],
+            radius: 4_000.0,
+            name: None,
+        }];
+        let targets = place_targets(
+            &whole,
+            |at| {
+                (
+                    f64::from(at[0] - 100.0) / 4.0,
+                    f64::from(at[1] - 60.0) / 4.0,
+                )
+            },
+            4.0,
+        );
+        let planned = seiza_parallax::tour::plan(&targets, (500, 300), (1920, 1080), &auto, 1.0);
+        assert!(planned.iter().all(|stop| stop.stop.focus.is_none()));
     }
 
     #[test]

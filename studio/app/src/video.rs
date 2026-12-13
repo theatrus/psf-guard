@@ -2938,8 +2938,9 @@ impl Studio {
                         .collect::<Vec<_>>(),
                     "aim": key.aim,
                     // How much the key frame's steps change its picture:
-                    // the mean change of its light, from 0 to 1. Null
-                    // until the scene's pictures are drawn.
+                    // the mean of how far its red, green and blue move,
+                    // from 0 to 1. Null until the scene's pictures are
+                    // drawn.
                     "change": measures.get(at).copied().flatten().map(|measure| measure.change),
                     "zoom": key.zoom,
                     "travel": key.travel,

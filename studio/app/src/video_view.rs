@@ -1814,7 +1814,9 @@ impl Studio {
                     }
                     percent => format!("{percent:.1}%"),
                 };
-                Self::reading("Change", reads)
+                // Change is the video's setting for how pictures follow
+                // one another, so this reading says what changed.
+                Self::reading("Picture change", reads)
             });
         // A step with changed settings can be shown with only the first
         // of them made.

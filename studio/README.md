@@ -3029,8 +3029,8 @@ Every key frame is yours to change after that.
 ### How the measured change fits the key frames
 
 When the pictures are drawn, PSF Studio compares each key frame's picture
-with the picture before its steps. The **Change** reading in the key
-frame's settings shows the result: how far the picture's red, green and
+with the picture before its steps. The **Picture change** reading in the
+key frame's settings shows the result: how far the picture's red, green and
 blue move, as an average over the picture, in percent of white. The two
 pictures are compared in the key frame's view, so a step of one input is
 measured on that input.
@@ -3044,8 +3044,8 @@ PSF Studio then fits the key frames that are still as it planned them:
   not a single star. When no part changes clearly more than the middle,
   the key frame stays on the middle.
 - A key frame whose steps change the picture by less than 0.1% stays for
-  0.8 seconds and shows no picture before the steps. **Change** reads
-  **little** beside the number. A magnified key frame is planned to show
+  0.8 seconds and shows no picture before the steps. **Picture change**
+  shows **little** beside the number. A magnified key frame is planned to show
   small detail, so it is shortened only when its steps change nothing.
 
 A key frame that you have changed keeps your settings. When you change
