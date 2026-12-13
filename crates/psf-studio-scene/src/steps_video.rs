@@ -52,7 +52,8 @@
 //! ([`VideoFormat::Hdr`]). Every other file, and the preview, is SDR in
 //! sRGB with the highlights rolled off.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use rayon::prelude::*;
 use seiza_parallax::{title_shares, Corner, DisplayRange, Lettering, VideoSettings};
@@ -67,8 +68,8 @@ use crate::render::{
 };
 use crate::settings_card::{CardLine, SettingsCard};
 use crate::studio_model::{
-    Document, KeyPicture, KeySetting, KeysShown, Place, ShownUpTo, StepChange, StepKey, StepsVideo,
-    View,
+    Document, KeyMeasure, KeyPicture, KeySetting, KeysShown, Place, ShownUpTo, StepChange, StepKey,
+    StepsVideo, View,
 };
 use crate::video_writer::{start_writing, Written};
 use std::path::Path;
@@ -299,6 +300,54 @@ impl Picture {
         match self {
             Picture::Sdr(shown) => side(shown.size()),
             Picture::Hdr(shown) => side(shown.size()),
+        }
+    }
+
+    /// The size the picture is kept at.
+    fn size(&self) -> (usize, usize) {
+        match self {
+            Picture::Sdr(shown) => shown.size(),
+            Picture::Hdr(shown) => shown.size(),
+        }
+        .unwrap_or_default()
+    }
+
+    /// The color of each pixel of the picture `width` across and `height`
+    /// down, each of red, green and blue held to white.
+    ///
+    /// A size the picture is kept at is read as it is. Any other is read
+    /// as a frame of that size reads the picture.
+    fn colors(&self, width: usize, height: usize) -> Vec<[f32; 3]> {
+        fn light(rgb: [f32; 3]) -> [f32; 3] {
+            rgb.map(|value| value.clamp(0.0, 1.0))
+        }
+        fn of<S: Sample>(shown: &Shown<S>, width: usize, height: usize) -> Vec<[f32; 3]> {
+            let kept = shown
+                .levels
+                .iter()
+                .find(|level| (level.width, level.height) == (width, height));
+            if let Some(level) = kept {
+                return level
+                    .rgb
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .map(|rgb| light(rgb.map(Sample::light)))
+                    .collect();
+            }
+            let reader = shown.reader(width as f64);
+            let mut colors = Vec::with_capacity(width * height);
+            for y in 0..height {
+                let down = (y as f64 + 0.5) / height as f64;
+                for x in 0..width {
+                    colors.push(light(reader.at((x as f64 + 0.5) / width as f64, down)));
+                }
+            }
+            colors
+        }
+        match self {
+            Picture::Sdr(shown) => of(shown, width, height),
+            Picture::Hdr(shown) => of(shown, width, height),
         }
     }
 
@@ -1089,6 +1138,84 @@ pub struct StepsScene {
     pub hdr_peak: Option<f32>,
     /// What the document asks for that the renders did not have.
     pub not_drawn: Vec<String>,
+    /// What [`Self::measure`] found, by the two pictures' places and the
+    /// zoom's bits, so each pair is measured once.
+    measured: Mutex<HashMap<(usize, usize, u32), Option<KeyMeasure>>>,
+}
+
+/// How much a picture changes from `before` to `own`, two lists of the
+/// color of each pixel of pictures `width` across and `height` down: the
+/// mean change, and for a `zoom` above 1 the middle of the part that
+/// changes most, as shares of the width and the height.
+///
+/// A pixel's change is the mean of how far its red, green and blue move,
+/// so a change of color counts though the pixel is as bright as before.
+///
+/// The part is as large as a frame of the picture's shape shows at
+/// `zoom`. Each pixel counts for at most four times the mean change, so a
+/// part with much changed detail is chosen over a part with one changed
+/// star. No part is given when none changes more than the middle by a
+/// sixth, since the middle is where a key frame looks unless told.
+fn changed(
+    before: &[[f32; 3]],
+    own: &[[f32; 3]],
+    width: usize,
+    height: usize,
+    zoom: f32,
+) -> (f32, Option<[f64; 2]>) {
+    let changes: Vec<f32> = before
+        .iter()
+        .zip(own)
+        .map(|(before, own)| {
+            ((own[0] - before[0]).abs() + (own[1] - before[1]).abs() + (own[2] - before[2]).abs())
+                / 3.0
+        })
+        .collect();
+    let mean = (changes.iter().map(|change| f64::from(*change)).sum::<f64>()
+        / changes.len().max(1) as f64) as f32;
+    if zoom <= 1.0 || mean <= 0.0 || width == 0 || height == 0 {
+        return (mean, None);
+    }
+    // The sum of the changes above and left of each pixel, so the sum
+    // over any part is four reads.
+    let cap = mean * 4.0;
+    let across = width + 1;
+    let mut sums = vec![0.0_f64; across * (height + 1)];
+    for y in 0..height {
+        let mut row = 0.0;
+        for x in 0..width {
+            row += f64::from(changes[y * width + x].min(cap));
+            sums[(y + 1) * across + x + 1] = sums[y * across + x + 1] + row;
+        }
+    }
+    let part = (
+        ((width as f32 / zoom).round() as usize).clamp(1, width),
+        ((height as f32 / zoom).round() as usize).clamp(1, height),
+    );
+    let over = |x: usize, y: usize| {
+        sums[(y + part.1) * across + x + part.0] + sums[y * across + x]
+            - sums[y * across + x + part.0]
+            - sums[(y + part.1) * across + x]
+    };
+    let step = (part.0.min(part.1) / 8).max(1);
+    let places = |room: usize| (0..=room).step_by(step).chain([room]);
+    let middle = ((width - part.0) / 2, (height - part.1) / 2);
+    let mut most = (over(middle.0, middle.1) * 7.0 / 6.0, None);
+    for y in places(height - part.1) {
+        for x in places(width - part.0) {
+            let sum = over(x, y);
+            if sum > most.0 {
+                most = (sum, Some((x, y)));
+            }
+        }
+    }
+    let at = most.1.map(|(x, y)| {
+        [
+            (x as f64 + part.0 as f64 / 2.0) / width as f64,
+            (y as f64 + part.1 as f64 / 2.0) / height as f64,
+        ]
+    });
+    (mean, at)
 }
 
 /// `words` with each of `more` it does not have yet.
@@ -1247,6 +1374,7 @@ pub fn prepare_steps(
         side: prepare.side,
         hdr_peak: (peak > 1.0).then_some(peak),
         not_drawn,
+        measured: Mutex::default(),
     })
 }
 
@@ -1254,6 +1382,65 @@ impl StepsScene {
     /// The frame of `video` at `size`, in pixels.
     pub fn frame_size(&self, video: &StepsVideo, size: FilmSize) -> (usize, usize) {
         sized(video.frame.size(self.picture), size)
+    }
+
+    /// How much a key frame's steps change its picture: `own` against
+    /// `before`, the same view before the steps, for a key frame at
+    /// `zoom`. `None` when the scene does not hold both pictures.
+    ///
+    /// The two are compared at the smaller of the sizes they are kept
+    /// at. A pair is measured once: asking again is a lookup.
+    pub fn measure(&self, before: &KeyPicture, own: &KeyPicture, zoom: f32) -> Option<KeyMeasure> {
+        let held = |picture: &KeyPicture| {
+            self.drawn
+                .iter()
+                .find(|(drawn, _)| drawn == picture)
+                .map(|(_, at)| *at)
+        };
+        let (before, own) = (held(before)?, held(own)?);
+        let key = (before, own, zoom.to_bits());
+        if let Some(known) = self.measured.lock().expect("steps measures").get(&key) {
+            return *known;
+        }
+        let measure = || {
+            let (before, own) = (&self.pictures[before], &self.pictures[own]);
+            if before.same(own) {
+                return Some(KeyMeasure {
+                    change: 0.0,
+                    detail_at: None,
+                });
+            }
+            // The smaller of the two sizes: a picture a key frame
+            // magnifies is kept larger than one no key frame does.
+            let (width, height) = [before.size(), own.size()]
+                .into_iter()
+                .min_by_key(|size| size.0)?;
+            if width == 0 || height == 0 {
+                return None;
+            }
+            let (change, at) = changed(
+                &before.colors(width, height),
+                &own.colors(width, height),
+                width,
+                height,
+                zoom,
+            );
+            Some(KeyMeasure {
+                change,
+                detail_at: at.map(|share| {
+                    [
+                        (share[0] * self.picture.0 as f64 - 0.5 + self.origin[0] as f64) as f32,
+                        (share[1] * self.picture.1 as f64 - 0.5 + self.origin[1] as f64) as f32,
+                    ]
+                }),
+            })
+        };
+        let measure = measure();
+        self.measured
+            .lock()
+            .expect("steps measures")
+            .insert(key, measure);
+        measure
     }
 
     /// How many pictures the scene holds: the finished picture, and one
@@ -1798,6 +1985,7 @@ mod tests {
                 befores: vec![None; pictures.len()],
                 before_titles: none,
                 settings: vec![Vec::new(); pictures.len()],
+                compared: vec![None; pictures.len()],
             },
             KeyPlaces {
                 pictures: pictures.to_vec(),
@@ -2455,6 +2643,144 @@ mod tests {
         // Two wanted pictures that are one render take the larger zoom.
         assert_eq!(magnified(3, &[1, 2, 1], &[1.0, 2.5, 4.0]), [1.0, 4.0, 2.5]);
         assert_eq!(magnified(2, &[1], &[f32::NAN]), [1.0, 1.0]);
+    }
+
+    #[test]
+    fn a_change_is_its_mean_and_the_part_that_changes_most() {
+        let (width, height) = (64, 48);
+        let before = vec![[0.25_f32; 3]; width * height];
+        // No change has no part.
+        assert_eq!(changed(&before, &before, width, height, 4.0), (0.0, None));
+        // Nor has a change that is the same everywhere.
+        let even: Vec<[f32; 3]> = before
+            .iter()
+            .map(|rgb| rgb.map(|light| light + 0.1))
+            .collect();
+        let (mean, at) = changed(&before, &even, width, height, 4.0);
+        assert!((mean - 0.1).abs() < 1e-6, "{mean}");
+        assert_eq!(at, None);
+
+        // Detail in a part as large as a frame shows at four times, and
+        // one star elsewhere that changes far more than any of it.
+        let mut own = before.clone();
+        for y in 30..42 {
+            for x in 40..56 {
+                own[y * width + x] = [0.3; 3];
+            }
+        }
+        own[5 * width + 5] = [1.0; 3];
+        let (mean, at) = changed(&before, &own, width, height, 4.0);
+        let sum = 16.0 * 12.0 * 0.05 + 0.75;
+        assert!(
+            (mean - sum / (width * height) as f32).abs() < 1e-6,
+            "{mean}"
+        );
+        assert_eq!(at, Some([48.0 / 64.0, 36.0 / 48.0]));
+        // A frame of the whole picture has no part to choose.
+        assert_eq!(changed(&before, &own, width, height, 1.0).1, None);
+        // The part is never placed beyond the picture's edge.
+        let mut corner = before.clone();
+        corner[(height - 1) * width + width - 1] = [1.0; 3];
+        let (_, at) = changed(&before, &corner, width, height, 4.0);
+        assert_eq!(at, Some([56.0 / 64.0, 42.0 / 48.0]));
+        // A change of color counts where the pixel is as bright as it
+        // was: a third of white moved from blue to red.
+        let tinted = vec![[0.25 + 1.0 / 3.0, 0.25, 0.25 - 1.0 / 3.0]; width * height];
+        let (mean, _) = changed(&before, &tinted, width, height, 1.0);
+        assert!((mean - 2.0 / 9.0).abs() < 1e-6, "{mean}");
+    }
+
+    #[test]
+    fn a_scene_measures_what_each_key_frame_s_steps_change() {
+        let folder = tempfile::tempdir().unwrap();
+        let (document, store) = picture_with_steps(folder.path());
+        let video = document.steps_video_now();
+        let shown = video.keys_shown(&document);
+        let prepare = |zooms: &[f32]| {
+            prepare_steps(
+                &document,
+                &store,
+                &NoFiles,
+                &ResultsBeside(store.clone()),
+                &PrepareSteps {
+                    side: 96,
+                    render: RenderDocument::default(),
+                    pictures: &shown.all_pictures(),
+                    zooms,
+                    reuse: None,
+                },
+            )
+            .unwrap()
+        };
+        let scene = prepare(&shown.zooms(&video.keys));
+        let measure =
+            |before: &KeyPicture, own: &KeyPicture, zoom: f32| scene.measure(before, own, zoom);
+        let measures = document.step_key_measures(&video, &measure);
+        let last = video.keys.len() - 1;
+        assert!(measures[0].is_none() && measures[last].is_none());
+        assert!(
+            measures[1..last].iter().all(Option::is_some),
+            "{measures:?}"
+        );
+        // Some step of the picture changes it, and none by more than
+        // black to white.
+        let most = measures
+            .iter()
+            .flatten()
+            .map(|measure| measure.change)
+            .fold(0.0, f32::max);
+        assert!(most > StepKey::LITTLE_CHANGE && most <= 1.0, "{most}");
+        // A part to center is a pixel of the picture.
+        for at in measures
+            .iter()
+            .flatten()
+            .filter_map(|measure| measure.detail_at)
+        {
+            assert!(
+                (0.0..96.0).contains(&at[0]) && (0.0..64.0).contains(&at[1]),
+                "{at:?}"
+            );
+        }
+        // The video with these measures is the one fitted to them.
+        let fitted = document.steps_video_fitted(&measure);
+        for ((key, planned), measure) in fitted.keys.iter().zip(&video.keys).zip(&measures) {
+            match measure {
+                Some(measure) => assert_eq!(*key, planned.clone().fitted(*measure)),
+                None => assert_eq!(key, planned),
+            }
+        }
+
+        // A picture is no different from itself, and a picture the scene
+        // does not hold is not measured.
+        let (before, own) = (
+            shown.compared[1].clone().unwrap(),
+            shown.pictures[1].clone(),
+        );
+        assert_eq!(
+            scene.measure(&own, &own, 1.0),
+            Some(KeyMeasure {
+                change: 0.0,
+                detail_at: None
+            })
+        );
+        let unknown = KeyPicture::Whole(ShownUpTo::Step(uuid::Uuid::from_u128(77)));
+        assert_eq!(scene.measure(&before, &unknown, 1.0), None);
+        // Two pictures kept at different sizes are compared at the
+        // smaller, and measure much the same as at one size.
+        let zooms: Vec<f32> = shown
+            .all_pictures()
+            .iter()
+            .map(|picture| if *picture == own { 6.0 } else { 1.0 })
+            .collect();
+        let uneven = prepare(&zooms);
+        let (even, other) = (
+            scene.measure(&before, &own, 1.0).unwrap().change,
+            uneven.measure(&before, &own, 1.0).unwrap().change,
+        );
+        assert!(
+            (even - other).abs() <= even * 0.25 + 0.002,
+            "{even} {other}"
+        );
     }
 
     #[test]

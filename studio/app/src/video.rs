@@ -30,8 +30,8 @@
 use super::tools::PictureId;
 use super::{CanvasHandle, Studio, TickWake};
 use crate::studio_model::{
-    KeyPicture, KeyView, KeysShown, ParallaxVideo, SettingState, SettingsShown, ShownUpTo,
-    StepChange, StepDetail, StepKey, StepsVideo, VideoFrame, VideoStop,
+    KeyMeasure, KeyPicture, KeyView, KeysShown, ParallaxVideo, SettingState, SettingsShown,
+    ShownUpTo, StepChange, StepDetail, StepKey, StepsVideo, VideoFrame, VideoStop,
 };
 use gpui::{Bounds, FocusHandle, Pixels, RenderImage};
 use psf_studio_core::calibration::GaiaSource;
@@ -438,6 +438,14 @@ impl SceneInputs {
                 reuse,
             },
         );
+        // What each key frame's steps change is measured here, so the
+        // window's thread only looks it up.
+        if let Ok(scene) = &scene {
+            self.document
+                .step_key_measures(&video, &|before, own, zoom| {
+                    scene.measure(before, own, zoom)
+                });
+        }
         if super::timing() {
             eprintln!(
                 "steps video scene: {:.1} s",
@@ -1484,9 +1492,70 @@ impl Studio {
     }
 
     /// The picture's steps video: the one its document keeps, or the one
-    /// planned from its steps.
+    /// planned from its steps. While the scene of its pictures is ready,
+    /// each key frame that is still as planned is fitted to what its
+    /// steps change in them.
     pub(super) fn steps_video_now(&self) -> StepsVideo {
-        self.document.steps_video_now()
+        match self.steps_scene_now() {
+            Some(scene) => self
+                .document
+                .steps_video_fitted(&|before, own, zoom| scene.measure(before, own, zoom)),
+            None => self.document.steps_video_now(),
+        }
+    }
+
+    /// The scene of the steps video's pictures, when it is of the picture
+    /// as it is now.
+    fn steps_scene_now(&self) -> Option<&StepsScene> {
+        match self.video.scene_now()?.scene.as_ref() {
+            AnyScene::Steps(scene) => Some(scene),
+            AnyScene::Fly(_) => None,
+        }
+    }
+
+    /// How much the steps of each key frame of `video` change its
+    /// picture, where the scene's pictures say.
+    pub(super) fn step_key_measures(&self, video: &StepsVideo) -> Vec<Option<KeyMeasure>> {
+        match self.steps_scene_now() {
+            Some(scene) => self
+                .document
+                .step_key_measures(video, &|before, own, zoom| scene.measure(before, own, zoom)),
+            None => vec![None; video.keys.len()],
+        }
+    }
+
+    /// Keeps the steps video in the document as it shows, before one of
+    /// its key frames changes: a key frame fitted to what its step
+    /// changes then stays as a person saw it.
+    fn keep_steps_video_as_shown(&mut self) {
+        let shown = self.steps_video_now();
+        if self.document.steps_video_now() != shown {
+            self.document.steps_video = Some(shown);
+        }
+    }
+
+    /// Changes the key frame `id` of the steps video.
+    pub(super) fn change_step_key(&mut self, id: Uuid, change: impl FnOnce(&mut StepKey)) -> bool {
+        self.keep_steps_video_as_shown();
+        self.document.change_step_key(id, change)
+    }
+
+    /// Adds a key frame to the steps video after `after`, or at the end.
+    pub(super) fn add_step_key(&mut self, after: Option<Uuid>) -> Option<Uuid> {
+        self.keep_steps_video_as_shown();
+        self.document.add_step_key(after)
+    }
+
+    /// Removes the key frame `id` of the steps video.
+    pub(super) fn remove_step_key(&mut self, id: Uuid) -> bool {
+        self.keep_steps_video_as_shown();
+        self.document.remove_step_key(id)
+    }
+
+    /// Moves the key frame `id` of the steps video one place.
+    pub(super) fn move_step_key(&mut self, id: Uuid, earlier: bool) -> bool {
+        self.keep_steps_video_as_shown();
+        self.document.move_step_key(id, earlier)
     }
 
     /// The video the mode shows, as its frames are drawn from it.
@@ -1558,7 +1627,7 @@ impl Studio {
             return;
         };
         self.pause_video();
-        self.document.change_step_key(key.id, change);
+        self.change_step_key(key.id, change);
         // The preview shows the key frame that changed.
         self.video.head = Head::Stop(key.id);
     }
@@ -2691,6 +2760,7 @@ impl Studio {
         let steps = self.steps_video_now();
         let planned_times = steps.key_times();
         let shown = steps.keys_shown(&self.document);
+        let measures = self.step_key_measures(&steps);
         let keys: Vec<Value> = steps
             .keys
             .iter()
@@ -2752,6 +2822,10 @@ impl Studio {
                         }))
                         .collect::<Vec<_>>(),
                     "aim": key.aim,
+                    // How much the key frame's steps change its picture:
+                    // the mean change of its light, from 0 to 1. Null
+                    // until the scene's pictures are drawn.
+                    "change": measures.get(at).copied().flatten().map(|measure| measure.change),
                     "zoom": key.zoom,
                     "travel": key.travel,
                     "hold": key.hold,

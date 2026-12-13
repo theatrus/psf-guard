@@ -3026,6 +3026,31 @@ picture would not show what their steps change:
 
 Every key frame is yours to change after that.
 
+### How the measured change fits the key frames
+
+When the pictures are drawn, PSF Studio compares each key frame's picture
+with the picture before its steps. The **Change** reading in the key
+frame's settings shows the result: how far the picture's red, green and
+blue move, as an average over the picture, in percent of white. The two
+pictures are compared in the key frame's view, so a step of one input is
+measured on that input.
+
+PSF Studio then fits the key frames that are still as it planned them:
+
+- A magnified key frame centers the part of the picture that its steps
+  change most, in place of the middle. The part is as large as the frame
+  shows at the key frame's zoom. One star that changes a lot counts no
+  more than a few pixels of nebula, so the frame shows changed detail and
+  not a single star.
+- A key frame whose steps change the picture by less than 0.1% stays for
+  0.8 seconds and shows no picture before the steps. **Change** reads
+  **little** beside the number. A magnified key frame is planned to show
+  small detail, so it is shortened only when its steps change nothing.
+
+A key frame that you have changed keeps your settings. When you change
+any key frame, PSF Studio saves the video as the panel shows it, with
+the fitted key frames.
+
 ### What a key frame shows
 
 A key frame follows what its step edits:
@@ -3225,6 +3250,10 @@ their highlights brighter than white.
   either: the step as it was added is shown with your choice.
 - The settings are the ones the step has now. The video does not replay
   the edits you made on the way.
+- The measured change is of the picture as the video draws it. A step
+  before the stretch is drawn with the automatic stretch, which can hide
+  what the step changed: see
+  [Open the steps video](#open-the-steps-video).
 - The video has no sound.
 
 ## Edit a picture in another app

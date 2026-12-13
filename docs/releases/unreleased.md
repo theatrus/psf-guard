@@ -88,4 +88,7 @@
   you changed is shown as it was added, then once more for each changed
   setting, with the value moving to yours as the picture changes.
   **Step settings** chooses which settings are listed, and **Each changed
-  setting** turns the extra key frames off.
+  setting** turns the extra key frames off. Once the pictures are drawn,
+  PSF Studio measures how much each step changes the picture. A magnified
+  key frame then centers the part the step changes most, and a step that
+  changes little gets a short key frame.

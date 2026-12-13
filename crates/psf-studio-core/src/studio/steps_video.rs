@@ -142,6 +142,22 @@ impl KeySetting {
     }
 }
 
+/// How much a key frame's steps change its picture, measured on the
+/// pictures a video is drawn from: the key frame's own, and the same view
+/// before its steps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct KeyMeasure {
+    /// How much the picture changes, as the mean over its pixels and
+    /// over their red, green and blue: 0 for no change, and 1 for black
+    /// to white everywhere.
+    pub change: f32,
+    /// The pixel of the document at the middle of the part of the
+    /// picture that changes most, of the size a frame shows at the key
+    /// frame's zoom. `None` for a key frame that shows the whole picture,
+    /// and when no part changes much more than the middle.
+    pub detail_at: Option<[f32; 2]>,
+}
+
 /// Which settings of a key frame's steps a video lists.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -204,6 +220,11 @@ pub struct KeysShown {
     /// frame's steps that [`StepsVideo::settings`] asks for, and at most
     /// [`StepsVideo::MOST_SETTINGS`]. None over a before picture.
     pub settings: Vec<Vec<KeySetting>>,
+    /// The picture before each key frame's steps, in the key frame's
+    /// view, whether or not the key frame shows it: its `befores` entry
+    /// when it has one. What the steps change is measured against it
+    /// ([`KeyMeasure`]). None for the stacks and the finished picture.
+    pub compared: Vec<Option<KeyPicture>>,
 }
 
 impl KeysShown {
@@ -211,7 +232,12 @@ impl KeysShown {
     /// pictures a scene has to hold to film them.
     pub fn all_pictures(&self) -> Vec<KeyPicture> {
         let mut all: Vec<KeyPicture> = Vec::new();
-        for picture in self.pictures.iter().chain(self.befores.iter().flatten()) {
+        for picture in self
+            .pictures
+            .iter()
+            .chain(self.befores.iter().flatten())
+            .chain(self.compared.iter().flatten())
+        {
             if !all.contains(picture) {
                 all.push(picture.clone());
             }
@@ -231,6 +257,7 @@ impl KeysShown {
                 let shown = |at: usize| {
                     self.pictures.get(at) == Some(picture)
                         || self.befores.get(at).and_then(Option::as_ref) == Some(picture)
+                        || self.compared.get(at).and_then(Option::as_ref) == Some(picture)
                 };
                 keys.iter()
                     .enumerate()
@@ -398,6 +425,37 @@ impl StepKey {
     /// Seconds a planned key frame of one changed setting stays, when
     /// another change follows it.
     pub const PLANNED_SETTING_HOLD: f32 = 1.0;
+    /// A [`KeyMeasure::change`] below this is a step that changes little:
+    /// a thousandth of white on average, a quarter of one level of an
+    /// 8-bit picture.
+    pub const LITTLE_CHANGE: f32 = 0.001;
+
+    /// A [`KeyMeasure::change`] below this is no change a person sees:
+    /// a twentieth of [`Self::LITTLE_CHANGE`].
+    pub const NO_CHANGE: f32 = 0.00005;
+
+    /// The key frame as it is planned once what its steps change is
+    /// measured.
+    ///
+    /// A key frame whose steps change little is planned short, without
+    /// the picture before them. A magnified key frame is planned to show
+    /// detail, which a small change to the whole picture can still be:
+    /// it is shortened only when nothing changes, and otherwise centers
+    /// the part that changes most.
+    pub fn fitted(mut self, measure: KeyMeasure) -> Self {
+        let magnified = self.zoom > 1.0;
+        let little = match magnified {
+            true => Self::NO_CHANGE,
+            false => Self::LITTLE_CHANGE,
+        };
+        if measure.change < little {
+            self.before = 0.0;
+            self.hold = self.hold.min(Self::PLANNED_SHORT_HOLD);
+        } else if magnified {
+            self.aim = measure.detail_at.or(self.aim);
+        }
+        self
+    }
 
     /// A key frame of the whole picture.
     pub fn of(shows: ShownUpTo) -> Self {
@@ -825,6 +883,7 @@ impl StepsVideo {
                 .map(|key| key_picture(document, &points, key))
                 .collect(),
             befores: keys_befores(document, &points, &self.keys),
+            compared: keys_compared(document, &points, &self.keys),
             settings: self
                 .keys
                 .iter()
@@ -1099,6 +1158,24 @@ fn drawn_with_the_view_stretch(planned: &ViewPlan) -> Vec<String> {
         }
     }
     inputs
+}
+
+/// The picture before the steps of each of `keys`, whether or not the key
+/// frame shows it: what [`keys_befores`] gives when every key frame of a
+/// step shows a before.
+fn keys_compared(
+    document: &Document,
+    points: &[StepPoint],
+    keys: &[StepKey],
+) -> Vec<Option<KeyPicture>> {
+    let showing: Vec<StepKey> = keys
+        .iter()
+        .map(|key| StepKey {
+            before: key.before.max(StepKey::PLANNED_BEFORE),
+            ..key.clone()
+        })
+        .collect();
+    keys_befores(document, points, &showing)
 }
 
 /// The picture each of `keys` shows first: [`key_before`], as
@@ -1531,6 +1608,54 @@ impl Document {
             Some(video) => video.clone().within_limits(),
             None => StepsVideo::planned(self),
         }
+    }
+
+    /// [`Self::steps_video_now`] with each key frame that is still as
+    /// planned fitted to what its steps change ([`StepKey::fitted`]).
+    /// `measure` gives that for a key frame's picture before its steps,
+    /// its own picture and its zoom, when both pictures are drawn.
+    ///
+    /// A key frame a person changed is left as it is, and so is one this
+    /// fitted before the video was kept.
+    pub fn steps_video_fitted(
+        &self,
+        measure: &dyn Fn(&KeyPicture, &KeyPicture, f32) -> Option<KeyMeasure>,
+    ) -> StepsVideo {
+        let mut video = self.steps_video_now();
+        let planned = match &self.steps_video {
+            Some(kept) => StepsVideo::planned_as(self, kept.detail, kept.each_setting).keys,
+            None => video.keys.clone(),
+        };
+        let points = self.step_edits(video.detail);
+        let compared = keys_compared(self, &points, &video.keys);
+        for (key, before) in video.keys.iter_mut().zip(compared) {
+            let Some(before) = before.filter(|_| planned.contains(key)) else {
+                continue;
+            };
+            let own = key_picture(self, &points, key);
+            if let Some(measure) = measure(&before, &own, key.zoom) {
+                *key = key.clone().fitted(measure);
+            }
+        }
+        video
+    }
+
+    /// What `measure` gives each key frame of `video`, as
+    /// [`Self::steps_video_fitted`] asks it. `None` for a key frame with
+    /// no picture before its steps.
+    pub fn step_key_measures(
+        &self,
+        video: &StepsVideo,
+        measure: &dyn Fn(&KeyPicture, &KeyPicture, f32) -> Option<KeyMeasure>,
+    ) -> Vec<Option<KeyMeasure>> {
+        let points = self.step_edits(video.detail);
+        let compared = keys_compared(self, &points, &video.keys);
+        video
+            .keys
+            .iter()
+            .zip(compared)
+            .map(|(key, before)| measure(&before?, &key_picture(self, &points, key), key.zoom))
+            .collect()
     }
 
     /// The picture's steps video, started from its steps when it has
@@ -2479,6 +2604,146 @@ mod tests {
         }
         assert!(document.set_step_settings(id, settings));
         (document, id)
+    }
+
+    #[test]
+    fn a_key_frame_is_fitted_to_what_its_steps_change() {
+        let measured = |change: f32| KeyMeasure {
+            change,
+            detail_at: Some([40.0, 30.0]),
+        };
+        let key = StepKey {
+            before: StepKey::PLANNED_BEFORE,
+            hold: 1.5,
+            ..StepKey::of(ShownUpTo::Step(Uuid::from_u128(7)))
+        };
+        // Steps that change the picture keep their key frame, which
+        // shows the whole picture and so has no part to center.
+        assert_eq!(key.clone().fitted(measured(0.05)), key);
+        // Steps that change little have a short key frame with no
+        // picture before them.
+        let short = key.clone().fitted(measured(StepKey::LITTLE_CHANGE / 2.0));
+        assert_eq!(short.before, 0.0);
+        assert_eq!(short.hold, StepKey::PLANNED_SHORT_HOLD);
+        assert_eq!(short.aim, None);
+        // A key frame already shorter is not made longer.
+        let shorter = StepKey {
+            hold: 0.5,
+            ..key.clone()
+        };
+        assert_eq!(shorter.fitted(measured(0.0)).hold, 0.5);
+
+        // A magnified key frame centers the part that changes most, and
+        // keeps its time though the whole picture changes little.
+        let near = StepKey {
+            zoom: 4.0,
+            ..key.clone()
+        };
+        let aimed = near.clone().fitted(measured(StepKey::LITTLE_CHANGE / 2.0));
+        assert_eq!(aimed.aim, Some([40.0, 30.0]));
+        assert_eq!((aimed.before, aimed.hold), (near.before, near.hold));
+        // With no part that changes most, it looks where it did.
+        let placed = StepKey {
+            aim: Some([1.0, 2.0]),
+            ..near.clone()
+        };
+        let nowhere = KeyMeasure {
+            change: 0.05,
+            detail_at: None,
+        };
+        assert_eq!(placed.clone().fitted(nowhere), placed);
+        // Steps that change nothing have nothing to magnify.
+        let nothing = near.fitted(measured(0.0));
+        assert_eq!(nothing.before, 0.0);
+        assert_eq!(nothing.hold, StepKey::PLANNED_SHORT_HOLD);
+        assert_eq!(nothing.aim, None);
+    }
+
+    #[test]
+    fn a_video_is_fitted_where_its_key_frames_are_still_as_planned() {
+        let (document, _) = picture_of_a_changed_stretch();
+        let planned = document.steps_video_now();
+        let shown = planned.keys_shown(&document);
+        let last = planned.keys.len() - 1;
+        // The stacks and the finished picture have no steps of their
+        // own. Each other key frame is compared with the picture before
+        // its steps, though it shows none.
+        assert_eq!(shown.compared[0], None);
+        assert_eq!(shown.compared[last], None);
+        assert!(shown.compared[1..last].iter().all(Option::is_some));
+        assert_eq!(shown.befores[2], None);
+        assert_eq!(shown.compared[2].as_ref(), Some(&shown.pictures[1]));
+        assert_eq!(shown.compared[3].as_ref(), Some(&shown.pictures[2]));
+
+        let asked = std::cell::RefCell::new(Vec::new());
+        let little = |before: &KeyPicture, own: &KeyPicture, _zoom: f32| {
+            asked.borrow_mut().push((before.clone(), own.clone()));
+            Some(KeyMeasure {
+                change: 0.0,
+                detail_at: None,
+            })
+        };
+        let fitted = document.steps_video_fitted(&little);
+        let wanted: Vec<_> = (1..last)
+            .map(|at| {
+                (
+                    shown.compared[at].clone().unwrap(),
+                    shown.pictures[at].clone(),
+                )
+            })
+            .collect();
+        assert_eq!(*asked.borrow(), wanted);
+        assert_eq!(fitted.keys[0], planned.keys[0]);
+        assert_eq!(fitted.keys[last], planned.keys[last]);
+        assert!(fitted.keys[1..last]
+            .iter()
+            .all(|key| key.before == 0.0 && key.hold == StepKey::PLANNED_SHORT_HOLD));
+        // The key frames are the same ones, and the document keeps none.
+        let ids = |video: &StepsVideo| video.keys.iter().map(|key| key.id).collect::<Vec<_>>();
+        assert_eq!(ids(&fitted), ids(&planned));
+        assert_eq!(document.steps_video, None);
+        // Pictures that are not drawn yet leave the video as planned.
+        assert_eq!(document.steps_video_fitted(&|_, _, _| None), planned);
+        let measures = document.step_key_measures(&planned, &little);
+        assert_eq!(measures.len(), planned.keys.len());
+        assert!(measures[0].is_none() && measures[last].is_none());
+        assert!(measures[1..last].iter().all(Option::is_some));
+
+        // A key frame a person changed is left as it is. The others of
+        // the video the document then keeps are still fitted.
+        let mut kept = document.clone();
+        kept.steps_video_or_start();
+        assert!(kept.change_step_key(planned.keys[1].id, |key| key.hold = 4.0));
+        let fitted = kept.steps_video_fitted(&little);
+        assert_eq!(fitted.keys[1].hold, 4.0);
+        assert_eq!(fitted.keys[2].hold, StepKey::PLANNED_SHORT_HOLD);
+        // A video kept as it was fitted is that video.
+        kept.steps_video = Some(fitted.clone());
+        assert_eq!(
+            kept.steps_video_fitted(&|_, _, _| panic!("measured")).keys[2],
+            fitted.keys[2]
+        );
+    }
+
+    #[test]
+    fn a_scene_holds_the_picture_a_key_frame_is_compared_with() {
+        let (document, _) = picture_of_a_changed_stretch();
+        let planned = document.steps_video_now();
+        // The key frame with both changes and the finished picture: the
+        // picture with one change is in neither.
+        let video = StepsVideo {
+            keys: vec![planned.keys[3].clone(), planned.keys[4].clone()],
+            ..planned.clone()
+        };
+        let shown = video.keys_shown(&document);
+        let before = shown.compared[0]
+            .clone()
+            .expect("the picture with one change");
+        assert_eq!(shown.befores[0], None);
+        assert!(!shown.pictures.contains(&before));
+        let all = shown.all_pictures();
+        assert!(all.contains(&before));
+        assert_eq!(shown.zooms(&video.keys).len(), all.len());
     }
 
     #[test]

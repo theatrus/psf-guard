@@ -15,7 +15,7 @@ use super::video::{
 use super::{Drag, SliderId, Studio};
 use crate::studio_model::{
     distance_words, KeyView, ParallaxVideo, SettingsShown, ShownUpTo, StepChange, StepDetail,
-    StepsVideo, VideoFrame, STACKS_NAME,
+    StepKey, StepsVideo, VideoFrame, STACKS_NAME,
 };
 use gpui::{
     canvas, div, img, prelude::*, px, relative, rgb, AnyElement, Context, MouseButton,
@@ -288,7 +288,7 @@ impl Studio {
                         });
                     }
                     VideoKind::Steps => {
-                        self.document.change_step_key(drag.id, |key| {
+                        self.change_step_key(drag.id, |key| {
                             if to_reach {
                                 key.travel = seconds;
                             } else {
@@ -322,7 +322,7 @@ impl Studio {
                             self.document.video_or_start();
                             self.document.move_video_stop(drag.id, to < at)
                         }
-                        VideoKind::Steps => self.document.move_step_key(drag.id, to < at),
+                        VideoKind::Steps => self.move_step_key(drag.id, to < at),
                     };
                     if !moved {
                         break;
@@ -445,7 +445,7 @@ impl Studio {
                 Field::Watermark => self.edit_video(|video| video.watermark = typed),
                 Field::KeyTitle(id) => {
                     self.pause_video();
-                    self.document.change_step_key(id, |key| key.title = typed);
+                    self.change_step_key(id, |key| key.title = typed);
                 }
                 Field::StepsWatermark => self.edit_steps_video(|video| video.watermark = typed),
             }
@@ -1670,7 +1670,7 @@ impl Studio {
                         cx,
                         move |this, _| {
                             this.pause_video();
-                            if let Some(added) = this.document.add_step_key(chosen) {
+                            if let Some(added) = this.add_step_key(chosen) {
                                 this.select_step_key(added);
                             }
                         },
@@ -1687,7 +1687,7 @@ impl Studio {
                                 return;
                             };
                             this.pause_video();
-                            if this.document.remove_step_key(key.id) {
+                            if this.remove_step_key(key.id) {
                                 let video = this.steps_video_now();
                                 let next = video.keys.get(at.min(video.keys.len() - 1));
                                 if let Some(next) = next.map(|key| key.id) {
@@ -1706,7 +1706,7 @@ impl Studio {
                         move |this, _| {
                             if let Some(id) = chosen {
                                 this.pause_video();
-                                this.document.move_step_key(id, true);
+                                this.move_step_key(id, true);
                             }
                         },
                     ))
@@ -1720,7 +1720,7 @@ impl Studio {
                         move |this, _| {
                             if let Some(id) = chosen {
                                 this.pause_video();
-                                this.document.move_step_key(id, false);
+                                this.move_step_key(id, false);
                             }
                         },
                     )),
@@ -1798,6 +1798,24 @@ impl Studio {
                 .child(Self::field("View", Self::choices(1, views)))
                 .children(follows)
         });
+        // How much the key frame's steps change its picture, once the
+        // scene's pictures are drawn.
+        let changes_by = self
+            .step_key_measures(video)
+            .get(at)
+            .copied()
+            .flatten()
+            .map(|measure| {
+                let percent = measure.change * 100.0;
+                let reads = match percent {
+                    _ if measure.change < StepKey::NO_CHANGE => "None".to_string(),
+                    percent if measure.change < StepKey::LITTLE_CHANGE => {
+                        format!("{percent:.2}%, little")
+                    }
+                    percent => format!("{percent:.1}%"),
+                };
+                Self::reading("Change", reads)
+            });
         // A step with changed settings can be shown with only the first
         // of them made.
         let changes = self.document.step_key_setting_changes(&key);
@@ -1881,6 +1899,7 @@ impl Studio {
             )
             .children(view)
             .children(settings)
+            .children(changes_by)
             .child(Self::field(
                 "Title",
                 self.video_text_field(
@@ -2050,7 +2069,9 @@ impl Studio {
         // video has them now. Key frames that are as planned hold no work.
         fn plan(this: &mut Studio, detail: Option<StepDetail>, each_setting: Option<bool>) {
             this.pause_video();
-            let now = this.steps_video_now();
+            // The video as the document keeps it: a key frame fitted to
+            // what its step changes is still as planned.
+            let now = this.document.steps_video_now();
             let same_plan = detail.is_none_or(|detail| detail == now.detail)
                 && each_setting.is_none_or(|each| each == now.each_setting);
             let planned = this.planned_step_keys(detail, each_setting);
