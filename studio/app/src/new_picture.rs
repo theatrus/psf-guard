@@ -976,7 +976,10 @@ impl Studio {
                 .into_any_element(),
         );
         rows.push(
-            Self::note("Add one stacked FITS or XISF file for each filter.").into_any_element(),
+            Self::note(
+                "Add one stacked FITS or XISF file for each filter. Several stacks of one filter are fused into one.",
+            )
+            .into_any_element(),
         );
         if files.is_empty() {
             return rows;

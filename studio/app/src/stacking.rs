@@ -1360,6 +1360,8 @@ impl Studio {
             }
             None => ((0, 0), None),
         };
+        // Folders with no light frames have their stacked images stacked.
+        let stacked = found.as_ref().is_some_and(|found| found.stacked_lights);
         for (index, input) in self.stacking.inputs.iter().enumerate() {
             let frames = found
                 .as_ref()
@@ -1367,7 +1369,10 @@ impl Studio {
                 .map(|(lights, calibration)| {
                     format!(
                         "{} · {}",
-                        count(*lights, "light frame", "light frames"),
+                        match stacked {
+                            true => count(*lights, "stacked image", "stacked images"),
+                            false => count(*lights, "light frame", "light frames"),
+                        },
                         count(*calibration, "calibration frame", "calibration frames")
                     )
                 });
@@ -1472,7 +1477,10 @@ impl Studio {
             Self::card_name(SharedString::from(format!(
                 "{}: {}, {}",
                 capitalized(display_target(&target.name)),
-                count(target.frames(), "light frame", "light frames"),
+                match found.stacked_lights {
+                    true => count(target.frames(), "stacked image", "stacked images"),
+                    false => count(target.frames(), "light frame", "light frames"),
+                },
                 exposure_words(target.exposure_seconds())
             )))
             .pt_2()
