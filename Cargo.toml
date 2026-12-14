@@ -32,7 +32,7 @@ psf-guard-director-meta = { path = "crates/director-meta" }
 psf-guard-director-interop = { path = "crates/director-interop" }
 psf-guard-ts-planner = { path = "crates/ts-planner" }
 clap = { version = "4", features = ["derive"] }
-rusqlite = { version = "0.43", features = ["backup", "bundled", "hooks"] }
+rusqlite = { version = "0.44", features = ["backup", "bundled", "hooks"] }
 serde = { version = "1.0", features = ["derive"] }
 # `float_roundtrip` makes float parsing correctly rounded. A workspace crate
 # turned it on in September 2026 and feature unification switched the whole
@@ -46,7 +46,7 @@ half = "2"
 argon2 = "0.6.0"
 chrono = { version = "0.4", features = ["serde"] }
 # IANA time zones, for the local times in a rig's plan for tonight.
-jiff = "0.2"
+jiff = "1.1"
 uuid = { version = "1", features = ["v4", "v5"] }
 regex = "1.12"
 # N.I.N.A. profile import. Already in the tree; read with DTDs refused.
