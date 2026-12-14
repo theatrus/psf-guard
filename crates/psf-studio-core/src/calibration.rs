@@ -1304,7 +1304,7 @@ pub enum GaiaSource {
 }
 
 impl GaiaSource {
-    pub(crate) fn given(&self) -> Option<&Path> {
+    pub fn given(&self) -> Option<&Path> {
         match self {
             Self::Standard => None,
             Self::At(path) => Some(path),
@@ -1379,6 +1379,66 @@ pub fn standard_catalog_folder() -> PathBuf {
     seiza::data_paths::default_catalog_dir()
 }
 
+/// What a star distance file holds.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StarDistanceFile {
+    /// The Gaia release its stars are from, such as `Gaia DR4`.
+    pub release: String,
+    /// The faintest Gaia G magnitude it holds.
+    pub faintest: f32,
+    /// How many stars it holds.
+    pub stars: u64,
+}
+
+impl StarDistanceFile {
+    /// Reads what the star distance file at `path` holds. `None` for a
+    /// file that is not a star distance file.
+    pub fn read(path: &Path) -> Option<Self> {
+        let catalog = seiza::catalog::StarDistanceCatalog::open(path).ok()?;
+        Some(Self::of(
+            catalog.attribution(),
+            catalog.max_mag(),
+            catalog.star_count(),
+        ))
+    }
+
+    /// What the star distance file `source` reads holds, when one is
+    /// installed there.
+    pub fn installed(source: &GaiaSource) -> Option<Self> {
+        let path = seiza::data_paths::star_distances(source.given()).ok()??;
+        Self::read(&path)
+    }
+
+    /// The faintest Gaia magnitude to match a picture's stars to, given
+    /// the magnitude `usual` that Seiza matches to: the installed file's
+    /// depth when it reaches fainter, so its faint stars are used too.
+    pub fn match_magnitude(source: &GaiaSource, usual: f32) -> f32 {
+        Self::installed(source).map_or(usual, |file| file.faintest.max(usual))
+    }
+
+    /// The file a catalog with this credit line, depth and star count is.
+    fn of(attribution: &str, faintest: f32, stars: u64) -> Self {
+        // The credit line starts with the release, then its license in
+        // brackets.
+        let release = attribution
+            .split(['(', ';', ','])
+            .next()
+            .map(str::trim)
+            .filter(|release| !release.is_empty())
+            .unwrap_or("Gaia");
+        Self {
+            release: release.to_string(),
+            faintest,
+            stars,
+        }
+    }
+
+    /// The file in a few words, such as `Gaia DR3 stars to magnitude 16`.
+    pub fn words(&self) -> String {
+        format!("{} stars to magnitude {:.0}", self.release, self.faintest)
+    }
+}
+
 /// One catalog Studio reads, and whether it is on this computer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CatalogFile {
@@ -1439,6 +1499,18 @@ pub fn catalog_files(source: &GaiaSource) -> Vec<CatalogFile> {
             "masks and protected regions of galaxies, nebulae and clusters",
             false,
             seiza::data_paths::objects(given).ok(),
+        ),
+        found(
+            "Star distances",
+            "finding dust clouds in front of a nebula and behind it",
+            false,
+            seiza::data_paths::star_distances(given).ok().flatten(),
+        ),
+        found(
+            "Object distances",
+            "finding nebulae in front of a picture's main nebula and behind it",
+            false,
+            seiza::data_paths::object_distances(given).ok().flatten(),
         ),
     ]
 }
@@ -1911,6 +1983,60 @@ pub fn solve_stack_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_star_distance_file_tells_its_release_and_depth() {
+        use seiza::catalog::{DistanceStar, StarDistanceCatalogBuilder};
+        let folder = tempfile::tempdir().unwrap();
+        let written = |name: &str, faintest: f32, credit: &str| {
+            let path = folder.path().join(name);
+            let mut catalog = StarDistanceCatalogBuilder::new(180, 2017.5, faintest, credit);
+            catalog.add(DistanceStar {
+                ra: 20.0,
+                dec: 10.0,
+                mag: 12.0,
+                distance_pc: Some(500.0),
+                hipparcos: false,
+            });
+            catalog.write_to(&path).unwrap();
+            StarDistanceFile::read(&path).unwrap()
+        };
+        // The three files Seiza hosts under one name.
+        let dr3 = written(
+            "dr3.bin",
+            16.0,
+            "Gaia DR3 (ESA/Gaia/DPAC, CC BY-SA 3.0 IGO); distances from a paper",
+        );
+        assert_eq!(dr3.words(), "Gaia DR3 stars to magnitude 16");
+        assert_eq!(dr3.stars, 1);
+        let shallow = written("g13.bin", 13.0, "Gaia DR4 (ESA/Gaia/DPAC)");
+        assert_eq!(shallow.words(), "Gaia DR4 stars to magnitude 13");
+        let deep = written("g17.bin", 17.0, "Gaia DR4 (ESA/Gaia/DPAC)");
+        assert_eq!(deep.words(), "Gaia DR4 stars to magnitude 17");
+        // A file of another kind is not one.
+        let other = folder.path().join("other.bin");
+        std::fs::write(&other, b"not a catalog").unwrap();
+        assert_eq!(StarDistanceFile::read(&other), None);
+        // A scene matches stars as faint as a deeper file holds, and no
+        // brighter than usual with a shallower one or none.
+        let at = |name: &str| GaiaSource::At(folder.path().join(name));
+        assert_eq!(
+            StarDistanceFile::match_magnitude(&at("g17.bin"), 16.0),
+            17.0
+        );
+        assert_eq!(
+            StarDistanceFile::match_magnitude(&at("dr3.bin"), 16.0),
+            16.0
+        );
+        assert_eq!(
+            StarDistanceFile::match_magnitude(&at("g13.bin"), 16.0),
+            16.0
+        );
+        assert_eq!(
+            StarDistanceFile::match_magnitude(&at("other.bin"), 16.0),
+            16.0
+        );
+    }
 
     #[test]
     fn chosen_filters_make_the_calibration_spectral_and_narrowband_renders_lines_equal() {
@@ -2622,7 +2748,7 @@ mod tests {
             "{error}"
         );
         let listed = catalog_files(&empty);
-        assert_eq!(listed.len(), 5);
+        assert_eq!(listed.len(), 7);
         assert!(listed
             .iter()
             .all(|file| file.path.is_none() && file.bytes.is_none()));

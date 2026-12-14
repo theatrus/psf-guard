@@ -30,12 +30,14 @@ use crate::server::state::AppState;
 /// [`psf_studio_core::calibration::catalog_files`] lists them. A test checks
 /// that the two lists are the same length, as a catalog without a key is
 /// left out of the list.
-const CATALOG_KEYS: [&str; 5] = [
+const CATALOG_KEYS: [&str; 7] = [
     "gaia_photometry",
     "star_catalog",
     "blind_index",
     "gaia_spectra",
     "object_catalog",
+    "star_distances",
+    "object_distances",
 ];
 /// The kind of a noise model's file, and the start of its key; the file's
 /// path under the models folder follows the key's `/`.

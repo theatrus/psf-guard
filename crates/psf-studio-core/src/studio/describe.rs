@@ -38,6 +38,75 @@ fn percent(value: f32) -> String {
 }
 
 fn document_changes(before: &Document, after: &Document, changes: &mut Vec<String>) {
+    if before.depth != after.depth {
+        let ids = |document: &Document| -> Vec<uuid::Uuid> {
+            let planes = document.depth.iter().flat_map(|depth| &depth.planes);
+            let mut ids: Vec<_> = planes.map(|plane| plane.id).collect();
+            ids.sort();
+            ids
+        };
+        changes.push(match &after.depth {
+            // The same planes: a distance was changed.
+            Some(_) if before.depth.is_some() && ids(before) == ids(after) => {
+                "Changed a depth plane's distance".to_string()
+            }
+            Some(depth) => format!(
+                "Found {}",
+                super::row_text::counted(depth.planes.len(), "depth plane")
+            ),
+            None => "Forgot the depth planes".to_string(),
+        });
+    }
+    if before.video != after.video {
+        changes.push(match (&before.video, &after.video) {
+            (None, Some(_)) => "Started the video".to_string(),
+            (Some(_), None) => "Removed the video".to_string(),
+            // One stop more or fewer, the rest as they were. A planned
+            // tour replaces them all.
+            (Some(was), Some(now))
+                if was.stops.len() + 1 == now.stops.len()
+                    && was.stops.iter().all(|stop| now.stops.contains(stop)) =>
+            {
+                "Added a stop to the video".to_string()
+            }
+            (Some(was), Some(now))
+                if was.stops.len() == now.stops.len() + 1
+                    && now.stops.iter().all(|stop| was.stops.contains(stop)) =>
+            {
+                "Removed a stop from the video".to_string()
+            }
+            (Some(was), Some(now)) if was.stops != now.stops => {
+                "Changed the video's stops".to_string()
+            }
+            _ => "Changed the video's settings".to_string(),
+        });
+    }
+    if before.steps_video != after.steps_video {
+        // A video that was only planned has every key frame of the plan.
+        let planned;
+        let was = match &before.steps_video {
+            Some(video) => video,
+            None => {
+                planned = before.steps_video_now();
+                &planned
+            }
+        };
+        changes.push(match &after.steps_video {
+            None => "Planned the steps video again".to_string(),
+            Some(now) if was.detail != now.detail => format!(
+                "Planned the steps video's key frames: {}",
+                now.detail.label().to_lowercase()
+            ),
+            Some(now) if was.keys.len() + 1 == now.keys.len() => {
+                "Added a key frame to the steps video".to_string()
+            }
+            Some(now) if was.keys.len() == now.keys.len() + 1 => {
+                "Removed a key frame from the steps video".to_string()
+            }
+            Some(now) if was.keys != now.keys => "Changed the steps video's key frames".to_string(),
+            Some(_) => "Changed the steps video's settings".to_string(),
+        });
+    }
     if before.name != after.name {
         changes.push(format!("Renamed the picture to {}", after.name));
     }

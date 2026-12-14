@@ -21,6 +21,7 @@ mod controls;
 mod crop;
 #[cfg(test)]
 mod crop_tests;
+mod depth;
 mod describe;
 mod document;
 mod edit;
@@ -44,11 +45,14 @@ mod star_removal_place;
 mod star_removal_place_tests;
 mod step;
 mod step_defaults;
+mod step_settings;
 mod step_target;
+mod steps_video;
 mod store;
 mod stretch_defaults;
 mod stretch_links;
 mod stroke;
+mod video;
 mod view;
 
 #[cfg(test)]
@@ -98,6 +102,7 @@ pub use controls::{
     STAR_PRESERVE_HIGHLIGHTS, STAR_PRESERVE_HIGHLIGHTS_DEFAULT, STRETCHES, TONE_SCALES,
 };
 pub use crop::{crop_limit, turned, CropFrame, CropGrip, CropHandle, MIN_CROP};
+pub use depth::{distance_words, DepthPlane, DepthPlanes, DepthSide};
 pub use describe::describe_edit;
 pub(crate) use document::StepScope;
 pub use document::{
@@ -163,13 +168,19 @@ pub use step_defaults::{
     starting_surface_background, step_amount, step_operations, step_setting, Drawing, Operation,
     Source, AMOUNT, BALANCE, BALANCE_SETTINGS, CORE_COMPRESSION, SKY_FLOOR, STEP_OPERATIONS,
 };
+pub use step_settings::{SettingChange, SettingValue, StepSetting};
 pub use step_target::{InHand, StepTarget, TargetChoice};
+pub use steps_video::{
+    KeyMeasure, KeyPicture, KeySetting, KeyView, KeysShown, SettingState, SettingsShown, ShownUpTo,
+    StepChange, StepDetail, StepKey, StepPoint, StepsVideo, STACKS_NAME,
+};
 pub use store::{SampleFormat, StoreLevel, StoreOptions, TileStore};
 pub use stretch_defaults::{
     filled_stretch, new_stretch, starting_stretch, stretch_setting, FAINT_LIGHT,
     STARTING_FAINT_LIGHT,
 };
 pub use stroke::{GradientShape, Heal, HealSurface, MaskGradient, PaintedMask, Stroke, StrokeMode};
+pub use video::{ParallaxVideo, VideoFrame, VideoStop};
 pub use view::{
     own_step_for_channel, plan, replaces_shared_step, shared_step_of, step_shown_for, ChannelPlan,
     DisplayStretch, OwnUntil, PlannedStretch, StackEntry, Subject, UpTo, View, ViewPlan,

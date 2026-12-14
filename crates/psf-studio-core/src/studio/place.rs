@@ -74,7 +74,7 @@ pub enum Row {
 }
 
 /// What a canvas pane shows: the result up to and including a row.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Place {
     /// One input in gray, after `after` and the steps before it. `None` is

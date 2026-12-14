@@ -255,6 +255,12 @@ enum SliderId {
     ObjectSize,
     /// How softly that mask ends.
     ObjectSoftness,
+    /// One setting of the video's selected stop, by its place in
+    /// [`video::STOP_SLIDERS`].
+    VideoStop(usize),
+    /// One setting of the steps video's selected key frame, by its place
+    /// in [`video::KEY_SLIDERS`].
+    VideoKey(usize),
     /// The hue in the middle of the range of color the selected shared
     /// mask selects.
     ColorHue,
@@ -310,6 +316,11 @@ enum Drag {
     Tree,
     /// The color picker's field, for the layer by its id.
     ColorField(uuid::Uuid),
+    /// The video's timeline: the frame under the pointer shows.
+    VideoTime,
+    /// A stop or key frame on the video's timeline: an edge sets one of
+    /// its times, and the block itself changes its place.
+    VideoBlock(video_view::BlockDrag),
 }
 
 /// What the canvas draws: the view, the band settings and the strokes.
@@ -362,6 +373,17 @@ pub struct CanvasState {
     pub capture: Option<String>,
     /// A capture the control socket asked for, by its number.
     pub control_capture: Option<u64>,
+    /// A picture to show in place of the document's: a frame of the
+    /// video mode's preview, which the preview thread sets.
+    pub slide: Option<Arc<video::SlidePicture>>,
+    /// Whether the canvas shows `slide`: set while the video mode's
+    /// preview is where the canvas is laid out.
+    pub slide_shown: bool,
+    /// The size of the place the canvas is laid out in while it shows
+    /// `slide`, in pixels. `surface_size` stays the size of the canvas's
+    /// own place, so the view of the picture is not changed by the video
+    /// mode.
+    pub slide_size: (u32, u32),
     /// Whether clipped pixels are marked: red at the peak, blue at black,
     /// over the picture in gray.
     pub show_clipping: bool,
@@ -486,6 +508,9 @@ impl CanvasState {
             refit: false,
             capture: None,
             control_capture: None,
+            slide: None,
+            slide_shown: false,
+            slide_size: (1, 1),
             show_clipping: false,
             show_hdr_range: false,
             show_gamut: None,
@@ -595,6 +620,40 @@ impl CanvasState {
         self.view = View {
             center,
             zoom: self.fit_zoom(),
+        };
+    }
+
+    /// Shows the whole picture, as a fit does, unless the part of the
+    /// document that reaches `radii` to each side of `center` is already
+    /// all in view in one of `panes` panes. A row that opens a second pane
+    /// leaves each pane half as wide at the same zoom, so what the row is
+    /// about can lie outside both. `panes` is given because the scenes of
+    /// a selection just made have not arrived yet.
+    pub fn fit_unless_in_view(&mut self, panes: usize, center: [f64; 2], radii: [f64; 2]) {
+        // A wipe lays its two scenes out over the whole surface.
+        let wiped = self.wipe.is_some() && panes == 2;
+        let [_, _, width, height] = if wiped {
+            [0, 0, self.surface_size.0, self.surface_size.1]
+        } else {
+            pane_rect(0, panes, self.surface_size)
+        };
+        let (width, height) = (width as f64, height as f64);
+        let half = [width, height].map(|side| side / 2.0 / self.view.zoom.max(f64::EPSILON));
+        let away = [0, 1].map(|axis| (center[axis] - self.view.center[axis]).abs());
+        let in_view = if self.turn == 0.0 {
+            (0..2).all(|axis| away[axis] + radii[axis] <= half[axis])
+        } else {
+            // A turned picture: the circle about the part, in the circle
+            // the pane holds whichever way it is turned.
+            away[0].hypot(away[1]) + radii[0].max(radii[1]) <= half[0].min(half[1])
+        };
+        if in_view {
+            return;
+        }
+        let (center, size) = self.fitted();
+        self.view = View {
+            center,
+            zoom: (width / size[0].max(1.0)).min(height / size[1].max(1.0)),
         };
     }
 
@@ -943,6 +1002,16 @@ fn take_held<T>(held: &mut Vec<(u64, T)>, version: u64) -> Option<T> {
 struct CanvasHandle(Arc<(Mutex<Shared>, Condvar)>);
 
 impl CanvasHandle {
+    /// Gives the canvas a picture to show in place of the document's
+    /// while [`CanvasState::slide_shown`] is set, and wakes the render
+    /// thread. The video mode's preview thread calls this for each frame.
+    fn show_slide(&self, slide: Arc<video::SlidePicture>) {
+        let mut shared = self.0 .0.lock().expect("canvas state");
+        shared.canvas.slide = Some(slide);
+        shared.dirty = true;
+        self.0 .1.notify_one();
+    }
+
     /// Changes the canvas and wakes the render thread.
     fn edit<R>(&self, edit: impl FnOnce(&mut CanvasState) -> R) -> R {
         let mut shared = self.0 .0.lock().expect("canvas state");
@@ -1252,6 +1321,9 @@ fn render_thread(
             canvas.loupe_stacks = shared.canvas.loupe_stacks.clone();
             canvas.signal_map = shared.canvas.signal_map.clone();
             canvas.control_capture = shared.canvas.control_capture.take();
+            canvas.slide = shared.canvas.slide.clone();
+            canvas.slide_shown = shared.canvas.slide_shown;
+            canvas.slide_size = shared.canvas.slide_size;
             if !shared.canvas.fitted && canvas.surface_size.0 > 1 {
                 canvas.fit();
                 shared.canvas.view = canvas.view;
@@ -1397,6 +1469,7 @@ fn render_thread(
                 turn: second.turn as f32,
                 marks: None,
                 still: false,
+                slide: None,
             };
             // A capture the control socket asked of this canvas.
             let capture = second.control_capture.take();
@@ -1428,7 +1501,14 @@ fn render_thread(
             std::thread::sleep(Duration::from_millis(5));
             continue;
         }
-        renderer.resize(width, height);
+        // While the canvas shows the video mode's preview it is laid out
+        // there, and its surface is that place's size.
+        let shows_slide = canvas.slide_shown && canvas.slide.is_some();
+        if shows_slide && canvas.slide_size.0 > 1 && canvas.slide_size.1 > 1 {
+            renderer.resize(canvas.slide_size.0, canvas.slide_size.1);
+        } else {
+            renderer.resize(width, height);
+        }
 
         if let Some(bench) = &mut bench {
             bench.before_frame(&mut canvas);
@@ -1491,6 +1571,11 @@ fn render_thread(
                 line: *line,
             }),
             still: !main_changed && !redraw && !repacked && bench.is_none(),
+            slide: canvas
+                .slide
+                .as_ref()
+                .filter(|_| shows_slide)
+                .map(|slide| slide.as_slide()),
         };
         let capture = canvas.capture.take();
         let mut captures = capture.is_some() && options.capture_prefix.is_some();
@@ -2341,6 +2426,8 @@ pub struct Studio {
     history_writer: history::HistoryWriter,
     /// Where the tree's rows are scrolled to.
     tree_scroll: gpui::ScrollHandle,
+    /// Where the video mode's side panel is scrolled to.
+    video_panel_scroll: gpui::ScrollHandle,
     /// Who is editing the document now: a program through the MCP server
     /// while one of its requests is answered, else a person.
     editing: history::Maker,
@@ -2403,6 +2490,13 @@ pub struct Studio {
     /// The galaxies, nebulae and clusters of the object catalog on the
     /// open picture.
     sky: sky_objects::PictureObjects,
+    /// The search for the open picture's depth planes, while it runs.
+    depth_finding: Option<Arc<depth::DepthFinding>>,
+    /// How the last search ended, for the control socket.
+    depth_searched: Option<depth::DepthSearched>,
+    /// The video mode: a fly-through video of the picture, edited as a
+    /// timeline of camera stops.
+    video: video::VideoMode,
 }
 
 impl Studio {
@@ -2741,6 +2835,8 @@ impl Studio {
                 this.follow_exact_resolve();
                 this.follow_export();
                 this.follow_edge_match();
+                this.follow_depth_search();
+                this.follow_video();
                 this.follow_file_layers();
                 this.follow_heal_matches();
                 this.follow_workspace();
@@ -2794,6 +2890,7 @@ impl Studio {
         let mut document = opened.unwrap_or_else(|| panes::flow_document(&band_info.names));
         adopt(&mut document);
         let scene_worker = scene_worker::SceneWorker::start(canvas.clone(), tick_wake.clone());
+        let video = video::VideoMode::new(tick_wake.clone(), canvas.clone());
         let mut studio = Self {
             #[cfg(target_os = "macos")]
             native_view,
@@ -2963,6 +3060,7 @@ impl Studio {
             history_kept: 0,
             history_writer: history::HistoryWriter::default(),
             tree_scroll: gpui::ScrollHandle::new(),
+            video_panel_scroll: gpui::ScrollHandle::new(),
             editing: history::Maker::Person,
             mcp_feed: mcp_feed::McpFeed::default(),
             snapshots: snapshots::Snapshots::default(),
@@ -2991,6 +3089,9 @@ impl Studio {
             new_picture: new_picture::StackFiles::default(),
             picture_files: new_picture::PictureFiles::default(),
             sky: sky_objects::PictureObjects::default(),
+            depth_finding: None,
+            depth_searched: None,
+            video,
         };
         psf_studio_core::studio::layer_color::set_new_layer_colors(
             studio.canvas_settings.new_layer_colors,
@@ -3249,6 +3350,14 @@ impl Studio {
                 self.color_field_moved(id, event.position);
                 cx.notify();
             }
+            Some(Drag::VideoTime) => {
+                self.video_time_dragged(event.position);
+                cx.notify();
+            }
+            Some(Drag::VideoBlock(drag)) => {
+                self.video_block_dragged(drag, event.position);
+                cx.notify();
+            }
             Some(Drag::Panel) => {
                 let window_width = f32::from(window.viewport_size().width);
                 self.panel_width = canvas_settings::panel_width_for(
@@ -3370,6 +3479,11 @@ impl Studio {
         if matches!(self.drag, Some(Drag::Panel | Drag::Tree)) {
             self.keep_panel_width();
         }
+        // The timeline is drawn to the video's new length once a drag of
+        // one of its blocks ends.
+        if matches!(self.drag, Some(Drag::VideoBlock(_))) {
+            cx.notify();
+        }
         self.drag = None;
         self.slider_grab = None;
         if let Some(center) = self.protect_from.take() {
@@ -3462,23 +3576,58 @@ impl Studio {
         self.brush_view_changed(event.position);
     }
 
+    /// Whether the canvas draws values above SDR white, and whether the
+    /// display shows them.
+    fn canvas_hdr_state(&self) -> (bool, bool) {
+        #[cfg(target_os = "macos")]
+        {
+            let extended = self.canvas.read(|shared| shared.readout.layer_extended);
+            // SAFETY: the view is alive, and this runs on the main thread.
+            let display_hdr = extended && unsafe { screen_shows_hdr(&self._ns_view) };
+            (extended, display_hdr)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            self.canvas
+                .read(|shared| (shared.readout.layer_extended, shared.readout.display_hdr))
+        }
+    }
+
+    /// Whether the canvas shows an HDR picture's highlights brighter than
+    /// SDR white.
+    pub(super) fn canvas_shows_hdr(&self) -> bool {
+        self.canvas_hdr_state() == (true, true)
+    }
+
+    /// Whether the canvas has a surface of its own that it draws to: the
+    /// video mode's preview is then shown by the canvas.
+    pub(super) fn canvas_has_surface(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        let surface = true;
+        #[cfg(not(target_os = "macos"))]
+        let surface = self.composed.is_some();
+        surface && !self.canvas.read(|shared| shared.readout.error.is_some())
+    }
+
+    /// The canvas as an element: the view its surface is shown in, or on a
+    /// window without one, the last frame it drew.
+    pub(super) fn canvas_element(&self) -> Option<gpui::AnyElement> {
+        #[cfg(target_os = "macos")]
+        let element = Some(self.native_view.clone().into_any_element());
+        #[cfg(not(target_os = "macos"))]
+        let element = match &self.composed {
+            // A canvas that could not render explains why in the window.
+            Some(composed) if !self.canvas.read(|shared| shared.readout.error.is_some()) => {
+                Some(composed.native_view.clone().into_any_element())
+            }
+            _ => windows_canvas::element(&self.canvas, self.canvas_image.as_ref()),
+        };
+        element
+    }
+
     /// Why an HDR picture is shown in SDR.
     pub(super) fn hdr_not_shown(&self) -> Option<&'static str> {
-        hdr_display_warning(self.document.headroom, || {
-            #[cfg(target_os = "macos")]
-            {
-                let extended = self.canvas.read(|shared| shared.readout.layer_extended);
-                // SAFETY: the view is alive, and the panes are drawn on the
-                // main thread.
-                let display_hdr = extended && unsafe { screen_shows_hdr(&self._ns_view) };
-                (extended, display_hdr)
-            }
-            #[cfg(not(target_os = "macos"))]
-            {
-                self.canvas
-                    .read(|shared| (shared.readout.layer_extended, shared.readout.display_hdr))
-            }
-        })
+        hdr_display_warning(self.document.headroom, || self.canvas_hdr_state())
     }
 
     /// The warning for an HDR picture on a canvas that cannot show it
@@ -3941,6 +4090,8 @@ mod control;
 mod crop_tool;
 #[path = "curve_editor.rs"]
 mod curve_editor;
+#[path = "depth.rs"]
+mod depth;
 #[path = "edge_match.rs"]
 mod edge_match;
 #[path = "editor.rs"]
@@ -4047,6 +4198,10 @@ mod top_bar;
 mod tree;
 #[path = "update_notice.rs"]
 mod update_notice;
+#[path = "video.rs"]
+mod video;
+#[path = "video_view.rs"]
+mod video_view;
 #[path = "widgets.rs"]
 mod widgets;
 #[cfg(not(target_os = "macos"))]

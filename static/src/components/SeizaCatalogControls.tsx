@@ -14,9 +14,34 @@ const PRESETS: Array<{
   description: string;
 }> = [
   {
+    value: 'gaia_dr4_smaller',
+    label: 'Gaia DR4, smaller set (recommended)',
+    description:
+      'Gaia DR4 stars to magnitude 13 with their blind index, star colors and star distances,'
+      + ' plus objects, minor bodies, and transients. About 2 GB. A narrow field holds few'
+      + ' stars this bright, so it needs the bigger set.',
+  },
+  {
+    value: 'gaia_dr4_bigger',
+    label: 'Gaia DR4, bigger set',
+    description:
+      'Gaia DR4 stars to magnitude 17 with their blind index, star colors and star distances,'
+      + ' plus objects, minor bodies, and transients. About 18 GB. The star colors are'
+      + ' 11.6 GB of that and install last.',
+  },
+  {
+    value: 'gaia_dr4_deepest',
+    label: 'Gaia DR4 stars to magnitude 20',
+    description:
+      'The deepest star catalog for plate solving, for the whole sky, with its blind index.'
+      + ' About 12 GB. It holds no star colors or distances, so install a Gaia DR4 set as well.',
+  },
+  {
     value: 'blind_deep',
-    label: 'Blind solving (recommended)',
-    description: 'Deep Gaia stars, blind index, objects, minor bodies, and transients.',
+    label: 'Gaia DR3 blind solving',
+    description:
+      'Gaia DR3 stars to magnitude 17, blind index, objects, minor bodies, and transients.'
+      + ' About 3.5 GB.',
   },
   {
     value: 'solver_lite',
@@ -30,8 +55,8 @@ const PRESETS: Array<{
   },
   {
     value: 'blind_deep_gaia20',
-    label: 'Deepest blind solving',
-    description: 'G≤20 Gaia data plus the blind index. This adds about 9 GB.',
+    label: 'Gaia DR3 deepest blind solving',
+    description: 'Gaia DR3 stars to magnitude 20 plus the blind index. This adds about 9 GB.',
   },
 ];
 
@@ -65,6 +90,7 @@ function OptionalCatalog({
   busy,
   onInstall,
   buttonRef,
+  fromSet = false,
 }: {
   id: string;
   name: string;
@@ -74,8 +100,12 @@ function OptionalCatalog({
   busy: boolean;
   onInstall: () => void;
   buttonRef?: Ref<HTMLButtonElement>;
+  /** The file in use came with a Gaia DR4 set, so the button installs
+   *  this item's own Gaia DR3 catalog beside it rather than updating it. */
+  fromSet?: boolean;
 }) {
   const installed = resource?.status === 'available';
+  const size = resource?.size_bytes ? ` · ${formatBytes(resource.size_bytes)}` : '';
   return (
     <section className="catalog-optional" aria-labelledby={id}>
       <div>
@@ -83,19 +113,23 @@ function OptionalCatalog({
         <small>{about}</small>
       </div>
       <span className="catalog-optional-state" data-installed={installed ? 'true' : 'false'}>
-        {installed
-          ? `Installed${resource?.size_bytes ? ` · ${formatBytes(resource.size_bytes)}` : ''}`
-          : installing ? 'Installing…' : 'Not installed'}
+        {installing && fromSet
+          ? 'Installing…'
+          : installed
+            ? `${fromSet ? 'Installed with a Gaia DR4 set' : 'Installed'}${size}`
+            : installing ? 'Installing…' : 'Not installed'}
       </span>
       <button
         ref={buttonRef}
         type="button"
         className="browse-button"
-        aria-label={installed ? `Update ${name}` : `Install ${name}`}
+        aria-label={
+          fromSet ? `Install ${name} from Gaia DR3` : installed ? `Update ${name}` : `Install ${name}`
+        }
         onClick={onInstall}
         disabled={busy}
       >
-        {installing ? 'Installing…' : installed ? 'Update' : 'Install'}
+        {installing ? 'Installing…' : fromSet ? 'Install Gaia DR3' : installed ? 'Update' : 'Install'}
       </button>
       {resource?.status === 'invalid' && resource.error && (
         <small className="catalog-optional-error">{resource.error}</small>
@@ -112,7 +146,7 @@ export default function SeizaCatalogControls({
   focus?: string | null;
 } = {}) {
   const queryClient = useQueryClient();
-  const [preset, setPreset] = useState<CatalogInstallPreset>('blind_deep');
+  const [preset, setPreset] = useState<CatalogInstallPreset>('gaia_dr4_smaller');
   const gaiaInstall = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (focus !== GAIA_COLORS_FIELD) return;
@@ -222,12 +256,20 @@ export default function SeizaCatalogControls({
       <OptionalCatalog
         id="gaia-colors-title"
         name="Gaia colors"
-        about="Star colors for color calibration · about 480 MB"
+        about={
+          'Gaia DR3 star colors for color calibration · about 480 MB. A Gaia DR4 set has its'
+          + ' own star colors. With the smaller set, install these as well: color calibration'
+          + ' then measures fainter stars.'
+        }
         resource={resources?.gaia_photometry}
         installing={running && progress?.preset === 'gaia_photometry'}
         busy={busy}
         onInstall={() => install.mutate('gaia_photometry')}
         buttonRef={gaiaInstall}
+        fromSet={
+          resources?.gaia_photometry?.status === 'available'
+          && /(^|[\\/])gaia-dr4\.bin$/.test(resources.gaia_photometry.path ?? '')
+        }
       />
       {/* A server older than the spectra catalog does not report it. */}
       {resources?.gaia_spectra && (
@@ -322,8 +364,8 @@ export default function SeizaCatalogControls({
       )}
 
       <p className="catalog-footnote">
-        Packages are additive. PSF Guard keeps existing catalog files and uses the deepest
-        compatible star catalog it finds.
+        Packages are additive: PSF Guard keeps existing catalog files. It reads the Gaia DR4
+        stars to magnitude 20 first, then a Gaia DR4 set, then Gaia DR3 catalogs.
       </p>
     </section>
   );

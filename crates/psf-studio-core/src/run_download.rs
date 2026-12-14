@@ -5,7 +5,8 @@
 //! [`crate::noise_model::install`] are futures. PSF Guard's server awaits
 //! them on its own runtime. PSF Studio calls [`until_stopped`], which
 //! starts a runtime for the one download and drops the download when a
-//! person stops it; a dropped download removes its partial files.
+//! person stops it. A dropped catalog download removes its partial files
+//! from Seiza's cache (`PartialFiles` in [`crate::catalog_install`]).
 
 use std::future::Future;
 use std::time::Duration;

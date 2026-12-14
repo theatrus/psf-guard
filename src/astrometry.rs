@@ -681,6 +681,15 @@ impl AstrometryContext {
         }
     }
 
+    /// Whether Seiza reads this server's catalog folder alone: the
+    /// settings give the folder, or `SEIZA_CATALOG_DIR` does. Otherwise
+    /// Seiza reads a Gaia DR4 set from a folder of its own inside the
+    /// catalog folder, and an installation puts the set there.
+    pub fn catalog_one_folder(&self) -> bool {
+        self.catalog_source() != psf_studio_core::calibration::GaiaSource::Standard
+            || psf_studio_core::catalog_install::one_catalog_folder()
+    }
+
     pub fn object_catalog(&self) -> Result<Arc<ObjectCatalog>, String> {
         self.load_object_catalog().map(|loaded| loaded.value)
     }
