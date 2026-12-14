@@ -29,6 +29,7 @@ pub mod concurrency;
 pub mod db;
 pub mod directory_tree;
 pub mod frame_headers;
+pub mod fuse;
 pub mod hosted;
 pub mod models;
 pub mod stacking;

@@ -493,6 +493,14 @@ pub(super) fn object_source() -> GaiaSource {
     catalog_source(4, &GaiaSource::Standard, &Kept::in_use())
 }
 
+/// Whether the star catalog a plate solve reads is on this computer.
+pub(super) fn star_catalog_installed() -> bool {
+    let source = catalog_source(1, &GaiaSource::Standard, &Kept::in_use());
+    catalog_files(&source)
+        .get(1)
+        .is_some_and(|catalog| catalog.path.is_some())
+}
+
 /// Where the distances of the catalog's objects are read from.
 pub(super) fn object_distance_source() -> GaiaSource {
     catalog_source(6, &GaiaSource::Standard, &Kept::in_use())

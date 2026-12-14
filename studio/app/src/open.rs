@@ -547,8 +547,12 @@ pub(super) fn prepare_files(
         for mut stack in of_file {
             stack.stars = of_stars;
             stack.comet = of_comet;
+            // A channel's second stack is fused with its first further on.
             if let Some(other) = stacks.iter().find(|other| {
-                other.role == stack.role && other.stars == stack.stars && other.comet == stack.comet
+                (stack.stars || stack.comet)
+                    && other.role == stack.role
+                    && other.stars == stack.stars
+                    && other.comet == stack.comet
             }) {
                 if stack.stars {
                     anyhow::bail!(
@@ -558,17 +562,9 @@ pub(super) fn prepare_files(
                         stack.role.label()
                     );
                 }
-                if stack.comet {
-                    anyhow::bail!(
-                        "{} and {} are both stacks of {} made on the comet: a picture takes one \
-                         per channel",
-                        other.label,
-                        stack.label,
-                        stack.role.label()
-                    );
-                }
                 anyhow::bail!(
-                    "{} and {} are both {}: a picture takes one stack per channel",
+                    "{} and {} are both stacks of {} made on the comet: a picture takes one \
+                     per channel",
                     other.label,
                     stack.label,
                     stack.role.label()
@@ -592,6 +588,16 @@ pub(super) fn prepare_files(
             comet.role.label()
         );
     }
+    // A channel with several stacks gets one, fused from them. A picture
+    // that is prepared again keeps each channel on the pixels it was on.
+    let earlier = psf_studio_core::prepare::picture_grid_files(&folder);
+    super::fuse_files::fuse_channels(
+        &mut stacks,
+        &earlier,
+        &folder,
+        super::settings::solve_folder().as_deref(),
+        run,
+    )?;
     // The stacks before the stars, so the first file is a stack: its grid
     // is the picture's, and it is plate solved. The stacks made on a comet
     // come after the others: they are the picture's second set. A starless

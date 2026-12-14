@@ -45,6 +45,9 @@ fn main() -> Result<(), String> {
                 channel.frames,
                 channel.exposure_seconds
             );
+            for telescope in &channel.telescopes {
+                println!("    from {telescope}");
+            }
         }
     }
     println!(

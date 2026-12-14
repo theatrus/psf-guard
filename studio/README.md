@@ -228,7 +228,9 @@ The Tools controls explain why a tool cannot run, such as a missing license.
 1. Click **Open**.
 2. Under **New picture from stack files**, click **Add stack files…** and
    choose one stacked FITS or XISF file for each filter. You can add more
-   files later; a file already on the list is not added twice.
+   files later; a file already on the list is not added twice. When you
+   have several stacks of one filter, add them all: see
+   [Fuse several stacks of one channel](#fuse-several-stacks-of-one-channel).
 3. Check the row Studio shows for each file:
    - **Channel** is the channel Studio read from the file's `FILTER`
      header, or from its name, such as `M42_Ha.fits`. Click another
@@ -254,12 +256,54 @@ The Tools controls explain why a tool cannot run, such as a missing license.
 
 **Open picture** is disabled while the list cannot make a picture. Studio
 shows the reason above the button: a file needs a channel, two files are
-stacks of the same channel, a file of stars or a comet stack has no stack
-of its channel on the list, or a file could not be read.
+the stars or the comet stacks of the same channel, a file of stars or a
+comet stack has no stack of its channel on the list, or a file could not
+be read.
 
 The same files with the same choices are the same picture. Opening them
 again opens that picture with its edits. A file opened as another channel,
 or a color stack split another way, makes another picture.
+
+### Fuse several stacks of one channel
+
+When you have two or more stacks of one channel, such as an H-alpha stack
+from each of two telescopes, add them all. Studio fuses them into the
+channel's stack. The star catalog must be installed: see
+[Install catalogs and models](#install-catalogs-and-models).
+
+1. Add every stack file, and check each row's **Channel**. Leave **Holds**
+   at **A stack**.
+2. Check the note under the list. For each channel with more than one
+   stack, it lists the files Studio will fuse, and shows whether the star
+   catalog is installed.
+3. Click **Open picture**.
+
+Studio plate solves each of the channel's stacks and fuses them with Seiza,
+as it fuses the stacks of
+[lights from several telescopes](#stack-lights-from-several-telescopes).
+The fused stack is the stacks' mean, and each stack counts by how sharp its
+stars are and how little noise it has. The picture has one input for the
+channel.
+
+The fused stack is on the pixels of the stack with the finest pixels. When
+you add a stack to a channel an open picture already has, the fused stack
+stays on the pixels of the stack the picture had, so its crop and its
+masks stay in place.
+
+**Stack files** in Picture setup lists every file. Under the list it shows
+each file's share of the fused stack and the file whose pixels the stack
+is on. It also notes a stack whose stars are too small for its pixels, and
+one whose stars do not line up with the others'.
+
+Studio keeps the fused stack with the picture and fuses again only when one
+of the files changes.
+
+The picture is not opened when a stack cannot be plate solved, or when the
+stacks share too few stars. Studio shows the reason. To open the picture
+without fusing, leave one stack of the channel on the list.
+
+A channel with several stacks takes no **Stars only** file and no **A comet
+stack**: each of those belongs to one stack's pixels.
 
 ## Add stack files to an open picture
 
@@ -279,7 +323,9 @@ light frames, and choose afterwards what each file holds.
 3. Any other file goes on the **Stack files** list in **Picture setup**, and
    Picture setup opens. This covers several files at once, a file whose channel
    Studio cannot read, and a second file of a channel the picture already
-   has.
+   has. Studio fuses a second stack of a channel with the stack the picture
+   has: see
+   [Fuse several stacks of one channel](#fuse-several-stacks-of-one-channel).
 4. In the file's row, choose its **Channel** if none is selected, and
    choose what it **Holds**: **A stack**, **Stars only** or **A comet
    stack**.
@@ -523,7 +569,10 @@ Studio leaves out:
 
 - frames in a folder whose name contains `reject`, such as `LIGHT_REJECT`.
   To stack them too, add that folder as well;
-- files that are already stacks. Open those with **Add stack files…**;
+- files that are already stacks, when the folders also have light frames.
+  Open those with **Add stack files…**. Folders with stacked images and no
+  light frames are stacked: see
+  [Stack a mosaic from stacked panels](#stack-a-mosaic-from-stacked-panels);
 - files whose header cannot be read.
 
 Studio does not grade frames. To leave a frame out of a stack, move the
@@ -558,11 +607,117 @@ the panel's best frame, and the panels are joined where their stars
 overlap, so neighboring panels must overlap. The picture is named for what
 the panels' names share: `M31 Panel 1` and `M31 Panel 2` make `M31`.
 
+Studio lays the canvas out around one panel: that panel keeps its shape,
+and the panels farthest from it are stretched most. For a mosaic of three
+or more panels, Studio chooses the panel nearest the middle of them, from
+the `RA` and `DEC` headers of every panel's lights. When several panels
+are equally near the middle, it takes the first of them by name. Picture
+setup shows the choice under the folders, such as **The canvas is laid out
+around M31 Panel 5.** Studio uses the first panel by name when the mosaic
+has two panels or when a panel's lights have no `RA` and `DEC` headers.
+
+Every stack of a picture is laid out around the same panel, and a picture
+keeps its panel when you update its stacks, so its crop and its masks stay
+in place. A mosaic you stacked with an earlier version stays laid out
+around its first panel.
+
 A filter needs lights of every panel. A filter that one panel lacks is not
 stacked, and the run's page shows which panel has no frames: leave the
 filter out, or add the panel's frames. A mosaic's stack is built again
 from every frame when its frames change, because the canvas is planned
 from all of them.
+
+### Stack a mosaic from stacked panels
+
+When each panel of a mosaic is already a stacked image, made in Studio or
+in another program, Studio can join the stacked panels into one picture.
+
+1. Put the panels' stacked images in folders that hold no light frames,
+   and add those folders as
+   [Stack light frames into a picture](#stack-light-frames-into-a-picture)
+   describes. A note under the table of filters shows that Studio found
+   stacked images and no light frames.
+2. Beside **Picture of**, click **Mosaic**, and check the panels.
+3. Click **Stack and open**.
+
+Studio stacks stacked images as they are. It applies no calibration frames
+to them, because a stacked image is calibrated already, and frame
+selection does not judge them. Each stack's row in Picture setup has a
+note that says so.
+
+A program that stacks a mosaic's panels often writes the same `OBJECT`
+header into every panel's stack. Studio then tells the panels apart by
+where their headers record they point. Stacked images of one target that
+point more than a quarter of a field apart are different panels, and
+Studio names them after the target, such as `M31 panel 1` and `M31 panel
+2`, in the order of their files. The same panel in another filter gets the
+same name. For this, each stacked image's header needs its pointing (`RA`
+and `DEC`) and its pixel scale (the focal length and the pixel size).
+Without them, the stacked images of one `OBJECT` stay one target: give
+each panel's stack its own `OBJECT` header instead.
+
+Stacked images of one target that point at the same field are stacked
+together as that target's lights. When they are from different
+telescopes, Studio fuses them, as
+[Stack lights from several telescopes](#stack-lights-from-several-telescopes)
+describes. Two telescopes rarely frame a target the same way, so Studio
+names panels only when two stacked images with the same pixel scale point
+apart. Stacked images of one target with different pixel scales stay one
+target however far apart they point.
+
+Folders that have light frames as well as stacked images are stacked from
+the light frames, as before. Studio leaves the stacked images out, and a
+note under the table of filters shows how many.
+
+### Stack lights from several telescopes
+
+You can stack one target's lights from two or more telescopes or cameras
+into one picture. The star catalog must be installed: see
+[Install catalogs and models](#install-catalogs-and-models).
+
+1. Add the folders with every telescope's lights, and each telescope's
+   calibration frames, as
+   [Stack light frames into a picture](#stack-light-frames-into-a-picture)
+   describes.
+2. Check the note under the table of filters. It lists the telescopes
+   Studio found for a filter, and shows whether the star catalog is
+   installed.
+3. Click **Stack and open**.
+
+Studio sorts each filter's lights by the telescope and camera their headers
+record: `TELESCOP`, `INSTRUME`, the focal length, the frame size and the
+binning. A light whose header leaves out the telescope, the camera or the
+focal length goes with the lights the rest of its header matches. Focal
+lengths within 5% of each other are one telescope's.
+
+For a filter with lights from more than one telescope, Studio stacks each
+telescope's lights on their own, with that telescope's calibration frames.
+It then plate solves each stack and fuses the stacks into the filter's
+stack with Seiza. The fused stack is the stacks' mean, and each stack
+counts by how sharp its stars are and how little noise it has. A sharp
+stack counts for more than its frame count alone would give it, and a
+noisy or soft stack counts for less. Where one telescope's frame ends, or
+its stars are clipped, the fused stack is made of the other telescopes'
+stacks, and changes smoothly across the edge.
+
+The fused stack is on the pixels of the telescope with the finest pixels.
+A picture you already stacked stays on the pixels it was on, so its crop
+and its masks stay in place. The fused stack is no sharper than its
+sharpest stack: fusing does not deconvolve.
+
+The run's page shows which telescope's lights are being stacked. Picture
+setup shows, under the filter's row, each telescope's share of the fused
+stack and the telescope whose pixels the stack is on. It also notes a
+telescope whose stars are too small for its pixels, and one whose stars do
+not line up with the others'.
+
+A filter is not stacked when one of its stacks cannot be plate solved, or
+when the stacks share too few stars. The run's page shows the reason. To
+stack every telescope's lights as one stack, choose **Stack together**
+under **Lights from several telescopes**. Lights whose frames are another
+size than the reference frame's are then left out.
+
+A mosaic's lights are always stacked together.
 
 ### Add new frames to a picture's stacks
 
@@ -667,6 +822,11 @@ you last left it, on the start page and in Picture setup.
 
   A filter with fewer than 3 measured lights keeps all of them. Picture setup
   lists each light left out with the measurement that failed.
+- **Lights from several telescopes** chooses what Studio does with a
+  filter's lights from more than one telescope or camera. **Fuse** stacks
+  each telescope's lights on their own and fuses the stacks. **Stack
+  together** makes one stack of all of them. See
+  [Stack lights from several telescopes](#stack-lights-from-several-telescopes).
 
 ### Read how the stacks were built
 
@@ -3501,7 +3661,7 @@ model. Each needs files on your computer:
 | Gaia DR4 catalogs | One install of Gaia photometry, the star catalog, the blind index and the star distances, in a smaller or a bigger size |
 | Gaia photometry | Color calibration |
 | Gaia spectra | Optional: predicting a star's color from its measured spectrum in color calibration |
-| Star catalog | Plate solving a picture made from stack files |
+| Star catalog | Plate solving a picture made from stack files, and fusing the stacks of several telescopes or several stack files of one channel |
 | Blind index | Plate solving a stack file whose header does not record where it points |
 | Object catalog | A mask of a galaxy, nebula or cluster, and protecting them from a background extraction |
 | Star distances | Moving each star by its distance in a [fly-through video](#make-a-fly-through-video), and finding dust clouds in front of a nebula and behind it, for a [mask of a depth plane](#make-a-mask-of-a-cloud-in-front-of-the-nebula-or-behind-it) |

@@ -1982,6 +1982,10 @@ pub fn write_file_sources(
             if stack.comet {
                 record["comet"] = serde_json::Value::Bool(true);
             }
+            // Only a stack fused from several files lists them.
+            if let Some(fused) = &stack.fused {
+                record["fused_from"] = serde_json::to_value(fused)?;
+            }
             Ok(record)
         })
         .collect::<Result<Vec<_>>>()?;
@@ -2019,6 +2023,10 @@ pub struct StackFile {
     /// picture's second set of stacks, placed by the channel's stack made
     /// on the stars ([`Document::follow_comet`]).
     pub comet: bool,
+    /// The stack files this channel's stack was fused from, when a person
+    /// has more than one stack of the channel: `path` is then the fused
+    /// stack, a file in the picture's sources folder.
+    pub fused: Option<FusedOrigin>,
 }
 
 /// The stack files a person marked as other than a channel's stack, beyond
@@ -2041,6 +2049,87 @@ pub struct OscOrigin {
     pub filter: Option<String>,
     /// How the stack was split.
     pub split: OscSplit,
+}
+
+/// The stack files one channel's stack was fused from, as a picture's
+/// sources folder records it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct FusedOrigin {
+    /// The channel's stacks, in the order a person listed their files.
+    pub parts: Vec<FusedPart>,
+    /// Which of `parts` the fused stack has the pixels of.
+    pub grid: usize,
+}
+
+/// One of the stacks a channel's stack was fused from.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct FusedPart {
+    /// The stack file a person has, as a whole path: for a channel split
+    /// from a one-shot-color stack, that stack's file.
+    pub file: PathBuf,
+    /// The one-shot-color stack the channel was split from, when the file
+    /// is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub osc: Option<OscOrigin>,
+}
+
+impl FusedPart {
+    /// The part `stack` is.
+    pub fn of(stack: &StackFile) -> Self {
+        Self {
+            file: stack
+                .osc
+                .as_ref()
+                .map_or_else(|| stack.path.clone(), |origin| origin.file.clone()),
+            osc: stack.osc.clone(),
+        }
+    }
+}
+
+/// The stack `parts`, a channel's stacks, are fused into: a file in
+/// `folder`, the picture's sources folder, with `grid` the part whose
+/// pixels it has.
+///
+/// The file is named by its identity, which is made of `made_with`, the
+/// parts' identities in their order and `grid`. So a file that is there
+/// already is these stacks fused this way, and is kept; a changed stack
+/// file, another list, another grid or a newer way of fusing give another
+/// file. Nothing is written here.
+pub fn fused_stack_file(
+    parts: &[StackFile],
+    grid: usize,
+    made_with: &str,
+    folder: &Path,
+) -> Result<StackFile> {
+    use sha2::{Digest, Sha256};
+    let Some(first) = parts.first() else {
+        bail!("no stacks were given to fuse");
+    };
+    let mut hasher = Sha256::new();
+    hasher.update(format!("fused|{made_with}|{grid}").as_bytes());
+    for part in parts {
+        hasher.update(format!("|{}", part.identity).as_bytes());
+    }
+    let identity: String = hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let names: Vec<&str> = parts.iter().map(|part| part.label.as_str()).collect();
+    Ok(StackFile {
+        role: first.role,
+        path: folder.join(stack_file_name(&identity, 0)),
+        revision: identity.clone(),
+        identity,
+        label: format!("Fused: {}", names.join(", ")),
+        osc: None,
+        stars: false,
+        comet: false,
+        fused: Some(FusedOrigin {
+            parts: parts.iter().map(FusedPart::of).collect(),
+            grid,
+        }),
+    })
 }
 
 impl StackFile {
@@ -2077,6 +2166,7 @@ impl StackFile {
             osc: None,
             stars: false,
             comet: false,
+            fused: None,
         })
     }
 
@@ -2228,6 +2318,7 @@ pub fn osc_stack_files(path: &Path, split: &OscSplit, folder: &Path) -> Result<V
                 }),
                 stars: false,
                 comet: false,
+                fused: None,
             })
         })
         .collect::<Result<_>>()?;
@@ -2254,13 +2345,75 @@ pub fn osc_origins(folder: &Path) -> Vec<OscOrigin> {
         .unwrap_or_default();
     let mut origins: Vec<OscOrigin> = Vec::new();
     for record in &records {
-        if let Ok(origin) = serde_json::from_value::<OscOrigin>(record["osc"].clone())
-            && !origins.iter().any(|kept| kept.file == origin.file)
-        {
-            origins.push(origin);
+        let split = serde_json::from_value::<OscOrigin>(record["osc"].clone()).ok();
+        let fused = fused_origin(record)
+            .into_iter()
+            .flat_map(|fused| fused.parts)
+            .filter_map(|part| part.osc);
+        for origin in split.into_iter().chain(fused) {
+            if !origins.iter().any(|kept| kept.file == origin.file) {
+                origins.push(origin);
+            }
         }
     }
     origins
+}
+
+/// The stack files the stack of `record`, one of a sources folder's list,
+/// was fused from, when it was.
+fn fused_origin(record: &serde_json::Value) -> Option<FusedOrigin> {
+    serde_json::from_value(record["fused_from"].clone()).ok()
+}
+
+/// The stacks of the picture whose sources are in `folder` that were fused
+/// from several stack files: each one's channel and the fused stack's file.
+pub fn picture_fused_stacks(folder: &Path) -> Vec<(StackColorRole, PathBuf)> {
+    let read = |name: &str| std::fs::read_to_string(folder.join(name)).ok();
+    let records: Vec<serde_json::Value> = read(SOURCES_FILE)
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    let paths: BTreeMap<String, PathBuf> = read(PATHS_FILE)
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    records
+        .iter()
+        .filter(|record| fused_origin(record).is_some())
+        .filter_map(|record| {
+            let role = serde_json::from_value(record["role"].clone()).ok()?;
+            Some((role, paths.get(record["job_id"].as_str()?)?.clone()))
+        })
+        .collect()
+}
+
+/// For each channel of the picture whose sources are in `folder`, the stack
+/// file a person has whose pixels the channel's stack is on: the file
+/// itself, the one-shot-color stack it was split from, or for a stack fused
+/// from several files the one the fused stack has the pixels of. Stars and
+/// stacks made on a comet are not listed. Empty for a picture from a
+/// server.
+pub fn picture_grid_files(folder: &Path) -> BTreeMap<StackColorRole, PathBuf> {
+    let read = |name: &str| std::fs::read_to_string(folder.join(name)).ok();
+    let records: Vec<serde_json::Value> = read(SOURCES_FILE)
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    let paths: BTreeMap<String, PathBuf> = read(PATHS_FILE)
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    records
+        .iter()
+        .filter(|record| record["stars"] != true && record["comet"] != true)
+        .filter_map(|record| {
+            let role = serde_json::from_value(record["role"].clone()).ok()?;
+            let file = match fused_origin(record) {
+                Some(fused) => fused.parts.get(fused.grid)?.file.clone(),
+                None => match serde_json::from_value::<OscOrigin>(record["osc"].clone()) {
+                    Ok(origin) => origin.file,
+                    Err(_) => paths.get(record["job_id"].as_str()?)?.clone(),
+                },
+            };
+            Some((role, file))
+        })
+        .collect()
 }
 
 /// What a picture's sources folder records about one input's stack.
@@ -2358,12 +2511,20 @@ pub fn picture_files(folder: &Path) -> Option<Vec<PathBuf>> {
         serde_json::from_str(&std::fs::read_to_string(folder.join(PATHS_FILE)).ok()?).ok()?;
     let mut files: Vec<PathBuf> = Vec::new();
     for record in &records {
-        let file = match serde_json::from_value::<OscOrigin>(record["osc"].clone()) {
-            Ok(origin) => origin.file,
-            Err(_) => paths.get(record["job_id"].as_str()?)?.clone(),
+        // A stack fused from several files is listed by those files.
+        let of_record = match fused_origin(record) {
+            Some(fused) => fused.parts.into_iter().map(|part| part.file).collect(),
+            None => vec![
+                match serde_json::from_value::<OscOrigin>(record["osc"].clone()) {
+                    Ok(origin) => origin.file,
+                    Err(_) => paths.get(record["job_id"].as_str()?)?.clone(),
+                },
+            ],
         };
-        if !files.contains(&file) {
-            files.push(file);
+        for file in of_record {
+            if !files.contains(&file) {
+                files.push(file);
+            }
         }
     }
     (!files.is_empty()).then_some(files)
@@ -2384,10 +2545,26 @@ pub fn picture_roles(folder: &Path) -> BTreeMap<PathBuf, StackColorRole> {
     records
         .iter()
         .filter(|record| record["osc"].is_null())
-        .filter_map(|record| {
-            let file = paths.get(record["job_id"].as_str()?)?.clone();
-            let role = serde_json::from_value(record["role"].clone()).ok()?;
-            Some((file, role))
+        .flat_map(|record| {
+            let Ok(role) = serde_json::from_value::<StackColorRole>(record["role"].clone()) else {
+                return Vec::new();
+            };
+            // Each file a stack was fused from is that channel's, except
+            // a one-shot-color stack, which has several.
+            let files: Vec<PathBuf> = match fused_origin(record) {
+                Some(fused) => fused
+                    .parts
+                    .into_iter()
+                    .filter(|part| part.osc.is_none())
+                    .map(|part| part.file)
+                    .collect(),
+                None => record["job_id"]
+                    .as_str()
+                    .and_then(|job| paths.get(job).cloned())
+                    .into_iter()
+                    .collect(),
+            };
+            files.into_iter().map(|file| (file, role)).collect()
         })
         .collect()
 }
@@ -6412,11 +6589,63 @@ mod tests {
             osc: None,
             stars: false,
             comet: false,
+            fused: None,
         };
         let folder = tempfile::tempdir().unwrap();
         let sources = folder.path().join("sources");
         assert!(write_file_sources(&sources, &[stack], (4, 3)).is_err());
         assert!(!sources.exists());
+    }
+
+    /// A channel's stack fused from two files is listed by those files:
+    /// Setup shows them, each with the channel, and the picture is
+    /// prepared from them again.
+    #[test]
+    fn a_fused_stack_is_listed_by_the_files_it_was_fused_from() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = |name: &str| {
+            let path = folder.path().join(name);
+            std::fs::write(&path, b"stack").unwrap();
+            path
+        };
+        let wide = StackFile::new(StackColorRole::Ha, &file("wide_Ha.fits")).unwrap();
+        let narrow = StackFile::new(StackColorRole::Ha, &file("narrow_Ha.fits")).unwrap();
+        let oiii = StackFile::new(StackColorRole::Oiii, &file("wide_OIII.fits")).unwrap();
+        let sources = folder.path().join("sources");
+        let parts = [wide.clone(), narrow.clone()];
+        let fused = fused_stack_file(&parts, 1, "v1", &sources).unwrap();
+        assert_eq!(fused.role, StackColorRole::Ha);
+        assert_eq!(fused.label, "Fused: wide_Ha.fits, narrow_Ha.fits");
+        assert!(fused.path.starts_with(&sources));
+        // The same files fused the same way are the same file; another
+        // order, another way of fusing or another grid are not.
+        let again = fused_stack_file(&parts, 1, "v1", &sources).unwrap();
+        assert_eq!(again.path, fused.path);
+        for other in [
+            fused_stack_file(&[narrow.clone(), wide.clone()], 1, "v1", &sources).unwrap(),
+            fused_stack_file(&parts, 1, "v2", &sources).unwrap(),
+            fused_stack_file(&parts, 0, "v1", &sources).unwrap(),
+        ] {
+            assert_ne!(other.path, fused.path);
+        }
+
+        write_file_sources(&sources, &[fused, oiii.clone()], (4, 3)).unwrap();
+        assert_eq!(
+            picture_files(&sources).unwrap(),
+            vec![wide.path.clone(), narrow.path.clone(), oiii.path.clone()]
+        );
+        let roles = picture_roles(&sources);
+        assert_eq!(roles.get(&wide.path), Some(&StackColorRole::Ha));
+        assert_eq!(roles.get(&narrow.path), Some(&StackColorRole::Ha));
+        assert_eq!(roles.get(&oiii.path), Some(&StackColorRole::Oiii));
+        let fused_stacks = picture_fused_stacks(&sources);
+        assert_eq!(fused_stacks.len(), 1);
+        assert_eq!(fused_stacks[0].0, StackColorRole::Ha);
+        assert!(fused_stacks[0].1.starts_with(&sources));
+        let grids = picture_grid_files(&sources);
+        assert_eq!(grids.get(&StackColorRole::Ha), Some(&narrow.path));
+        assert_eq!(grids.get(&StackColorRole::Oiii), Some(&oiii.path));
+        assert_eq!(picture_marks(&sources), FileMarks::default());
     }
 
     /// A file's channel comes from its name when its header has none.

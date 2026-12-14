@@ -107,3 +107,31 @@
   PSF Studio measures how much each step changes the picture. A magnified
   key frame then centers the part the step changes most, and a step that
   changes little gets a short key frame.
+- A mosaic PSF Studio stacks from light frames is laid out around the
+  panel nearest its middle, not the first panel by name, so the panels at
+  the edges are stretched less. Studio chooses the panel from the lights'
+  `RA` and `DEC` headers, for a mosaic of three or more panels, and Picture
+  setup shows which panel it chose. A mosaic you already stacked keeps its
+  layout. See [Stack a mosaic](../../studio/README.md#stack-a-mosaic).
+- PSF Studio stacks one target's lights from several telescopes or cameras
+  into one picture. For a filter with lights from more than one telescope,
+  Studio stacks each telescope's lights on their own, then fuses the
+  stacks: each counts by how sharp and how clean it is. Fusing needs the
+  star catalog. To stack all of a filter's lights as one stack, as before,
+  choose **Stack together** under **Lights from several telescopes**. See
+  [Stack lights from several telescopes](../../studio/README.md#stack-lights-from-several-telescopes).
+- PSF Studio opens a picture from two or more stack files of one channel,
+  such as an H-alpha stack from each of two telescopes. Until now it asked
+  you to remove one. Studio fuses the channel's stacks into one stack, each
+  counting by how sharp and how clean it is, and Picture setup shows each
+  file's share. You can also add a second stack to a channel of an open
+  picture. Fusing needs the star catalog. See
+  [Fuse several stacks of one channel](../../studio/README.md#fuse-several-stacks-of-one-channel).
+- PSF Studio stacks folders that hold stacked images and no light frames,
+  so a mosaic whose panels are already stacked can be joined into one
+  picture. Until now it found no light frames in such folders. Studio
+  stacks the stacked images as they are, with no calibration frames, and
+  tells panels that share an `OBJECT` header apart by where they point.
+  Folders with light frames are stacked from the light frames as before,
+  and the start page shows how many stacked images it left out. See
+  [Stack a mosaic from stacked panels](../../studio/README.md#stack-a-mosaic-from-stacked-panels).

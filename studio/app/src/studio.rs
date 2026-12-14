@@ -4106,6 +4106,8 @@ mod export_folder;
 mod eyedropper;
 #[path = "file_layers.rs"]
 mod file_layers;
+#[path = "fuse_files.rs"]
+mod fuse_files;
 #[path = "gaia_dr4.rs"]
 mod gaia_dr4;
 #[path = "gradient.rs"]

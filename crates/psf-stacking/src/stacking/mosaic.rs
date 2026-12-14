@@ -70,6 +70,25 @@ pub fn panel_references(
     Ok(references)
 }
 
+/// The panels' reference frames in the order the canvas is planned from:
+/// the first anchors its projection and levels.
+///
+/// The anchor is the same panel in every channel, not the best frame of
+/// all, which can be of a different panel for each filter. It is the
+/// group's [`PreparedGroup::mosaic_anchor`], or the panel with the lowest
+/// target ID. The other panels follow by target ID.
+fn reference_order(group: &PreparedGroup, references: BTreeMap<i32, usize>) -> Vec<usize> {
+    let anchor = group
+        .mosaic_anchor
+        .filter(|anchor| references.contains_key(anchor));
+    let mut indices = references.into_values().collect::<Vec<_>>();
+    indices.sort_by_key(|&index| {
+        let panel = group.frames[index].target_id;
+        (Some(panel) != anchor, panel)
+    });
+    indices
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn plan(
     group: &PreparedGroup,
@@ -89,10 +108,7 @@ pub fn plan(
         .prefix("mosaic-reference-")
         .tempdir_in(scratch)
         .map_err(|e| e.to_string())?;
-    let mut indices = references.into_values().collect::<Vec<_>>();
-    // Anchor on the same first panel in every channel, rather than on the
-    // globally best frame (which can be a different panel for each filter).
-    indices.sort_by_key(|&index| group.frames[index].target_id);
+    let indices = reference_order(group, references);
     let mut paths = Vec::new();
     for index in indices {
         if cancel.requested() {
@@ -237,6 +253,7 @@ mod tests {
             comet: None,
             index: 0,
             mosaic: true,
+            mosaic_anchor: None,
             mosaic_panels: vec![1, 2, 3, 4],
             calibration: crate::calibration::CalibrationMode::Off,
             flat_star_masking: false,
@@ -345,6 +362,28 @@ mod tests {
         );
         assert_eq!(final_stack.accepted_frames as usize, group.frames.len());
         final_stack
+    }
+
+    #[test]
+    fn the_canvas_is_planned_from_the_anchor_panel_first() {
+        let frames: Vec<PreparedFrame> = (1..=4)
+            .map(|panel| frame(PathBuf::from(format!("panel-{panel}.fits")), panel, panel))
+            .collect();
+        let references = |group: &PreparedGroup| panel_references(group, false).unwrap();
+        let panels = |group: &PreparedGroup| -> Vec<i32> {
+            reference_order(group, references(group))
+                .into_iter()
+                .map(|index| group.frames[index].target_id)
+                .collect()
+        };
+        // Without an anchor the panel with the lowest ID is first.
+        let mut mosaic = group(frames);
+        assert_eq!(panels(&mosaic), [1, 2, 3, 4]);
+        mosaic.mosaic_anchor = Some(3);
+        assert_eq!(panels(&mosaic), [3, 1, 2, 4]);
+        // An anchor that is no panel of the group is not followed.
+        mosaic.mosaic_anchor = Some(9);
+        assert_eq!(panels(&mosaic), [1, 2, 3, 4]);
     }
 
     #[test]

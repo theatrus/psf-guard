@@ -343,6 +343,11 @@ pub struct PreparedGroup {
     pub mosaic: bool,
     #[serde(default)]
     pub mosaic_panels: Vec<i32>,
+    /// The panel a mosaic's canvas is laid out around, by its target ID:
+    /// its reference frame anchors the canvas's projection and levels.
+    /// `None` is the panel with the lowest target ID.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mosaic_anchor: Option<i32>,
     /// The mode this channel calibrates under: its request override, or the
     /// request-wide mode.
     pub calibration: crate::calibration::CalibrationMode,

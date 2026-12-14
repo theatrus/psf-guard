@@ -75,6 +75,48 @@ pub(super) struct Found {
     pub other: usize,
     /// Frame files in folders named for rejects, which are not read.
     pub set_aside: usize,
+    /// Whether the lights are stacked images: the folders have no light
+    /// frames.
+    pub stacked_lights: bool,
+    /// The stacked images among `other`, left out because the folders
+    /// also have light frames.
+    pub stacks_set_aside: usize,
+}
+
+/// What Studio does with folders of stacked images and no light frames,
+/// for the start page.
+pub(super) const STACKED_LIGHTS: &str = "These folders have stacked images and no light frames, so Studio stacks the stacked images as they are: no calibration frames are applied, and frame selection does not judge them. To join the panels of a mosaic, click Mosaic beside Picture of.";
+
+/// The frame files a scan left out, a sentence for each reason.
+pub(super) fn left_out(found: &Found) -> Vec<String> {
+    let mut notes = Vec::new();
+    if found.unreadable > 0 {
+        notes.push(format!(
+            "{} could not be read and {} left out.",
+            count(found.unreadable, "file", "files"),
+            if found.unreadable == 1 { "is" } else { "are" }
+        ));
+    }
+    if found.set_aside > 0 {
+        notes.push(format!(
+            "Left out {} in reject folders. Add a reject folder itself to stack its frames.",
+            count(found.set_aside, "frame", "frames")
+        ));
+    }
+    if found.stacks_set_aside > 0 {
+        notes.push(format!(
+            "Left out {}: these folders also have light frames. To make a picture from stacked images, add only them.",
+            count(found.stacks_set_aside, "stacked image", "stacked images")
+        ));
+    }
+    let other = found.other.saturating_sub(found.stacks_set_aside);
+    if other > 0 {
+        notes.push(format!(
+            "Left out {}: not light or calibration frames.",
+            count(other, "file", "files")
+        ));
+    }
+    notes
 }
 
 /// A scan of the chosen folders, on a thread of its own.
@@ -257,6 +299,54 @@ pub(super) fn filter_label(channel: &ChannelSummary) -> &str {
     channel.filter.as_deref().unwrap_or(NO_FILTER)
 }
 
+/// What a run does with the filters of `target` whose lights are from more
+/// than one telescope or camera, as sentences for the start page. Empty
+/// when no stacked filter has such lights, and for a mosaic, whose lights
+/// are stacked together. `catalog` says whether the star catalog, which
+/// fusing plate solves with, is on this computer; it is asked only when
+/// stacks are to be fused.
+pub(super) fn telescopes_note(
+    target: &TargetSummary,
+    request: &Request,
+    catalog: impl FnOnce() -> bool,
+) -> Option<String> {
+    use psf_stacking::workspace::Telescopes;
+    if request.is_mosaic() {
+        return None;
+    }
+    let several: Vec<&ChannelSummary> = target
+        .channels
+        .iter()
+        .filter(|channel| !request.leaves_out(channel) && channel.telescopes.len() > 1)
+        .collect();
+    let first = several.first()?;
+    let filters = match several.as_slice() {
+        [one] => format!("{} has", filter_label(one)),
+        many => format!("{} filters have", many.len()),
+    };
+    let from = format!(
+        "{filters} lights from {} telescopes or cameras ({})",
+        first.telescopes.len(),
+        first.telescopes.join("; ")
+    );
+    let fuses = request.stacking.telescopes == Telescopes::Fuse;
+    Some(match (request.stacking.telescopes, fuses && catalog()) {
+        (Telescopes::Together, _) => format!(
+            "{from}. They are stacked as one stack: lights whose frames are another size \
+             than the reference frame's are left out."
+        ),
+        (Telescopes::Fuse, true) => format!(
+            "{from}. Each one's lights are stacked on their own, and the stacks are fused: \
+             each counts by how sharp and how clean it is."
+        ),
+        (Telescopes::Fuse, false) => format!(
+            "{from}. Fusing their stacks needs the star catalog, which is not installed. \
+             Install it in Settings, or choose Stack together under Lights from several \
+             telescopes."
+        ),
+    })
+}
+
 /// How many of a filter's `frames` lights have matching calibration frames
 /// of one kind, for a table cell.
 pub(super) fn matched_words(matched: Option<usize>, frames: usize) -> String {
@@ -288,6 +378,9 @@ pub(super) fn request_line(request: &Request) -> Option<String> {
             request.panels.len(),
             request.panels.join(", ")
         ));
+        if let Some(anchor) = &request.anchor {
+            chosen.push(format!("The canvas is laid out around {anchor}."));
+        }
     }
     if !request.leave_out.is_empty() {
         chosen.push(format!("Left out: {}.", request.leave_out.join(", ")));
@@ -362,6 +455,8 @@ pub(super) fn request_of(
             .map(str::to_string)
             .collect(),
         panels,
+        // The run chooses the panel the canvas is laid out around.
+        anchor: None,
         stacking: StackingChoices::default(),
     };
     Some((request, chosen))
@@ -826,6 +921,8 @@ impl Studio {
                 unreadable: scan.unreadable.len(),
                 other: scan.other,
                 set_aside: scan.set_aside,
+                stacked_lights: scan.stacked_lights,
+                stacks_set_aside: scan.stacks_set_aside,
             });
         });
     }
@@ -843,7 +940,11 @@ impl Studio {
         let store = folder.join(format!("{name}.pgtiles"));
         let document = folder.join(format!("{name}.json"));
         let from_start = self.start_shown();
-        self.start_stacking(request, RunOptions::default(), store, document, from_start)
+        let options = RunOptions {
+            catalogs: super::settings::solve_folder(),
+            ..RunOptions::default()
+        };
+        self.start_stacking(request, options, store, document, from_start)
     }
 
     /// Reads the open picture's folders again, adds the new frames to its
@@ -871,6 +972,7 @@ impl Studio {
         }
         let options = RunOptions {
             fresh,
+            catalogs: super::settings::solve_folder(),
             ..RunOptions::default()
         };
         self.start_stacking(request, options, store, document, false)
@@ -1177,6 +1279,8 @@ impl Studio {
                 "unreadable": found.unreadable,
                 "other": found.other,
                 "set_aside": found.set_aside,
+                "stacked_lights": found.stacked_lights,
+                "stacks_set_aside": found.stacks_set_aside,
             })),
         })
     }
@@ -1256,6 +1360,8 @@ impl Studio {
             }
             None => ((0, 0), None),
         };
+        // Folders with no light frames have their stacked images stacked.
+        let stacked = found.as_ref().is_some_and(|found| found.stacked_lights);
         for (index, input) in self.stacking.inputs.iter().enumerate() {
             let frames = found
                 .as_ref()
@@ -1263,7 +1369,10 @@ impl Studio {
                 .map(|(lights, calibration)| {
                     format!(
                         "{} · {}",
-                        count(*lights, "light frame", "light frames"),
+                        match stacked {
+                            true => count(*lights, "stacked image", "stacked images"),
+                            false => count(*lights, "light frame", "light frames"),
+                        },
                         count(*calibration, "calibration frame", "calibration frames")
                     )
                 });
@@ -1368,7 +1477,10 @@ impl Studio {
             Self::card_name(SharedString::from(format!(
                 "{}: {}, {}",
                 capitalized(display_target(&target.name)),
-                count(target.frames(), "light frame", "light frames"),
+                match found.stacked_lights {
+                    true => count(target.frames(), "stacked image", "stacked images"),
+                    false => count(target.frames(), "light frame", "light frames"),
+                },
                 exposure_words(target.exposure_seconds())
             )))
             .pt_2()
@@ -1424,8 +1536,14 @@ impl Studio {
         });
         let filters: Vec<_> = filters.collect();
         rows.push(Table::new(FILTER_COLUMNS).rows(filters).into_any_element());
+        if let Some(note) =
+            telescopes_note(target, &request, super::settings::star_catalog_installed)
+        {
+            rows.push(Self::note(SharedString::from(note)).into_any_element());
+        }
         rows.push(
             Self::note(match &found.unmatched {
+                _ if found.stacked_lights => SharedString::from(STACKED_LIGHTS),
                 Some(why) => {
                     SharedString::from(format!("Calibration frames could not be matched: {why}"))
                 }
@@ -1510,36 +1628,10 @@ impl Studio {
 
     /// Notes on the frame files a scan left out.
     fn scan_notes(found: &Found) -> Vec<AnyElement> {
-        let mut rows: Vec<AnyElement> = Vec::new();
-        if found.unreadable > 0 {
-            rows.push(
-                Self::note(SharedString::from(format!(
-                    "{} could not be read and {} left out.",
-                    count(found.unreadable, "file", "files"),
-                    if found.unreadable == 1 { "is" } else { "are" }
-                )))
-                .into_any_element(),
-            );
-        }
-        if found.set_aside > 0 {
-            rows.push(
-                Self::note(SharedString::from(format!(
-                    "Left out {} in reject folders. Add a reject folder itself to stack its frames.",
-                    count(found.set_aside, "frame", "frames")
-                )))
-                .into_any_element(),
-            );
-        }
-        if found.other > 0 {
-            rows.push(
-                Self::note(SharedString::from(format!(
-                    "Left out {}: not light or calibration frames.",
-                    count(found.other, "file", "files")
-                )))
-                .into_any_element(),
-            );
-        }
-        rows
+        left_out(found)
+            .into_iter()
+            .map(|note| Self::note(SharedString::from(note)).into_any_element())
+            .collect()
     }
 
     /// The table of a stacking run's filters: each filter's lights and how
@@ -2316,6 +2408,62 @@ mod tests {
         assert!(picture_name(&request(&["/frames"], None)).starts_with("stack-"));
     }
 
+    #[test]
+    fn the_start_page_says_what_becomes_of_lights_from_several_telescopes() {
+        use psf_stacking::workspace::{StackingChoices, Telescopes};
+        let channel = |filter: &str, telescopes: &[&str]| ChannelSummary {
+            filter: Some(filter.to_string()),
+            frames: 10,
+            exposure_seconds: 3000.0,
+            one_shot_color: false,
+            matched: None,
+            telescopes: telescopes.iter().map(|name| name.to_string()).collect(),
+        };
+        let target = TargetSummary {
+            name: "Field".to_string(),
+            channels: vec![
+                channel("Ha", &["Refractor", "Reflector"]),
+                channel("O3", &[]),
+            ],
+        };
+        let request = Request::default();
+        assert_eq!(
+            telescopes_note(&target, &request, || true).as_deref(),
+            Some(
+                "Ha has lights from 2 telescopes or cameras (Refractor; Reflector). Each \
+                 one's lights are stacked on their own, and the stacks are fused: each counts \
+                 by how sharp and how clean it is."
+            )
+        );
+        let missing = telescopes_note(&target, &request, || false).unwrap();
+        assert!(
+            missing.contains("needs the star catalog, which is not installed"),
+            "{missing}"
+        );
+        let together = Request {
+            stacking: StackingChoices {
+                telescopes: Telescopes::Together,
+                ..StackingChoices::default()
+            },
+            ..Request::default()
+        };
+        // The catalog is not asked about when nothing is fused.
+        let said = telescopes_note(&target, &together, || panic!("not asked")).unwrap();
+        assert!(said.contains("They are stacked as one stack"), "{said}");
+        // A filter that is left out, a mosaic, and lights of one telescope
+        // need no sentence.
+        let left_out = Request {
+            leave_out: vec!["Ha".to_string()],
+            ..Request::default()
+        };
+        assert_eq!(telescopes_note(&target, &left_out, || true), None);
+        let mosaic = Request {
+            panels: vec!["Field 1".to_string(), "Field 2".to_string()],
+            ..Request::default()
+        };
+        assert_eq!(telescopes_note(&target, &mosaic, || true), None);
+    }
+
     fn found() -> Found {
         let channel = |filter: Option<&str>, frames, flat| ChannelSummary {
             filter: filter.map(str::to_string),
@@ -2328,6 +2476,7 @@ mod tests {
                 dark_flat: 0,
                 flat,
             }),
+            telescopes: Vec::new(),
         };
         Found {
             targets: vec![
@@ -2346,7 +2495,38 @@ mod tests {
             unreadable: 0,
             other: 0,
             set_aside: 0,
+            stacked_lights: false,
+            stacks_set_aside: 0,
         }
+    }
+
+    /// The start page counts stacked images that were left out apart from
+    /// the other files, and shows why.
+    #[test]
+    fn stacked_images_left_out_beside_lights_are_counted_apart() {
+        assert!(left_out(&found()).is_empty());
+        let some = Found {
+            unreadable: 1,
+            set_aside: 2,
+            other: 7,
+            stacks_set_aside: 4,
+            ..found()
+        };
+        assert_eq!(
+            left_out(&some),
+            [
+                "1 file could not be read and is left out.",
+                "Left out 2 frames in reject folders. Add a reject folder itself to stack its frames.",
+                "Left out 4 stacked images: these folders also have light frames. To make a picture from stacked images, add only them.",
+                "Left out 3 files: not light or calibration frames.",
+            ]
+        );
+        let stacks_only = Found {
+            other: 1,
+            stacks_set_aside: 1,
+            ..found()
+        };
+        assert_eq!(left_out(&stacks_only).len(), 1);
     }
 
     /// The run's page shows a row for each filter: waiting, what the run
@@ -2525,6 +2705,17 @@ mod tests {
         assert_eq!(
             request_line(&mosaic).as_deref(),
             Some("Mosaic of 2 panels: M42, M43. Left out: No filter.")
+        );
+        // Setup shows the panel a run laid the canvas out around.
+        let laid_out = Request {
+            anchor: Some("M43".to_string()),
+            ..mosaic.clone()
+        };
+        assert_eq!(
+            request_line(&laid_out).as_deref(),
+            Some(
+                "Mosaic of 2 panels: M42, M43. The canvas is laid out around M43. Left out: No filter."
+            )
         );
         // Targets named as panels are the ones a mosaic starts with.
         let named = |names: &[&str]| -> Vec<TargetSummary> {
