@@ -82,6 +82,7 @@ describe('this computer\'s worker', () => {
       work_dir: null,
       rc_astro: null,
       onnxruntime: null,
+      both_engines: false,
       work: ['stack'],
       slots: 1,
       token: 'psfw_secret',
@@ -217,6 +218,50 @@ describe('this computer\'s worker', () => {
     expect(screen.queryByLabelText('ONNX Runtime path')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Download noise model' }));
     expect(native.downloadNoiseModel).toHaveBeenCalledWith({ runtime: false, model: true });
+  });
+
+  it('offers both engines on a computer that has them and saves the choice', async () => {
+    worker = {
+      ...worker,
+      has_token: true,
+      settings: {
+        server: 'http://observatory:3000', name: null, files: 'remote', maps: [],
+        work_dir: null, rc_astro: null, onnxruntime: null, work: [], slots: 1,
+      },
+    };
+    native.noiseModel.mockImplementation(async () => ({
+      installed: { folder: '/Users/ann/Library/Application Support/psf-guard/noise-model' },
+      runtime_download: '1.31.1',
+      offers_both_engines: true,
+    }));
+    mount(<DesktopWorkerSettings />);
+
+    // Settings saved by an app older than the choice run on the GPU alone.
+    const choice = await screen.findByRole('checkbox', { name: 'Use the GPU and Neural Engine together' });
+    expect(choice).not.toBeChecked();
+    expect(choice).toHaveAccessibleDescription(/Runs a model on both at once/);
+    await userEvent.click(choice);
+    await userEvent.click(screen.getByRole('button', { name: 'Save worker settings' }));
+    expect(native.save.mock.calls[0][0]).toMatchObject({ both_engines: true });
+  });
+
+  it('does not offer both engines on a computer without them', async () => {
+    worker = {
+      ...worker,
+      has_token: true,
+      settings: {
+        server: 'http://observatory:3000', name: null, files: 'remote', maps: [],
+        work_dir: null, rc_astro: null, onnxruntime: null, work: [], slots: 1,
+      },
+    };
+    native.noiseModel.mockImplementation(async () => ({
+      installed: { folder: '/home/ann/.local/share/psf-guard/noise-model' },
+      runtime_download: '1.31.1',
+    }));
+    mount(<DesktopWorkerSettings />);
+
+    await screen.findByRole('group', { name: 'Seiza models' });
+    expect(screen.queryByRole('checkbox', { name: /GPU and Neural Engine/ })).toBeNull();
   });
 
   it('downloads the sharpen model on its own, without ONNX Runtime when that is installed', async () => {

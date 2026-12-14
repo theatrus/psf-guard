@@ -2306,14 +2306,22 @@ export const apiClient = {
     await apiInstance.post('/tools/noise-model/download/stop');
   },
 
-  /** Set, or with an empty path clear, the ONNX Runtime the server uses. */
-  updateNoiseModelSettings: async (onnxruntime: string): Promise<SeizaNoiseModel> => {
+  /** Set, or with an empty path clear, the ONNX Runtime the server uses.
+   *  `bothEngines` sets whether a model runs on the GPU and the Neural
+   *  Engine at once; left out, the server keeps its saved choice. */
+  updateNoiseModelSettings: async (
+    onnxruntime: string,
+    bothEngines?: boolean,
+  ): Promise<SeizaNoiseModel> => {
     const apiInstance = await getApi();
     const { data } = await apiInstance.put<ApiResponse<SeizaNoiseModel>>(
       '/settings/noise-model',
-      { onnxruntime: onnxruntime.trim() || null }
+      {
+        onnxruntime: onnxruntime.trim() || null,
+        ...(bothEngines === undefined ? {} : { both_engines: bothEngines }),
+      }
     );
-    if (!data.data) throw new Error(data.error || 'Failed to save the ONNX Runtime path');
+    if (!data.data) throw new Error(data.error || 'Failed to save the Seiza model settings');
     return data.data;
   },
 

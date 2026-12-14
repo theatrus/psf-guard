@@ -758,6 +758,7 @@ fn maps_imply_shared_files_and_must_name_both_sides() {
         rc_astro: None,
         graxpert: None,
         onnxruntime: None,
+        both_engines: false,
         work: Vec::new(),
         slots: 1,
     };

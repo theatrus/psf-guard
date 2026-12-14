@@ -523,7 +523,8 @@ pub(super) fn solve_folder() -> Option<PathBuf> {
 /// Studio's own noise model folders: where it installs the models and ONNX
 /// Runtime, which is the folder PSF Guard on this computer uses.
 fn own_noise_config() -> model::Config {
-    let mut config = model::Config::new(None, true);
+    let mut config =
+        model::Config::new(None, true).with_both_engines(super::model_settings::both_engines());
     config.program = "PSF Studio".to_string();
     config.onnxruntime = std::env::current_exe()
         .ok()
@@ -1815,6 +1816,8 @@ impl Studio {
             "asking_servers": self.settings.asking.is_some(),
             "catalogs_install_into": standard_catalog_folder(),
             "models_install_into": own_noise_config().folder,
+            "models_on_both_engines": super::model_settings::both_engines(),
+            "offers_both_engines": super::model_settings::offers_both_engines(),
             "read_in_place": {
                 "catalog_folder": self.settings.kept.catalog_folder,
                 "noise_model_folder": self.settings.kept.noise_model_folder,
@@ -1994,6 +1997,7 @@ impl Studio {
             ))
             .card("PSF Guard servers")
             .children(servers.into_iter().map(Self::note))
+            .with_all(self.model_settings_block(cx))
             .with(self.canvas_settings_block(cx))
             .with(self.color_settings_block(cx))
             .with(self.editor_settings_block(cx))

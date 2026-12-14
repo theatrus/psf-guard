@@ -2293,6 +2293,32 @@ automatic run, such as a re-apply after a rebuild, pauses between tiles
 while your own work runs, and gives up this server's worker when you apply
 a step that needs it; it then starts again from the beginning.
 
+#### Run the models on the GPU and Neural Engine together
+
+On a Mac with Apple silicon, PSF Guard can run the noise model and the
+sharpen model on the GPU and the Neural Engine at once, each over a share
+of the stack's tiles. This is faster than the GPU alone.
+
+1. Open **Settings › Processing › Processing tools**.
+2. Turn on **Use the GPU and Neural Engine together**. The checkbox is
+   shown once ONNX Runtime is installed on a server that has both engines,
+   to a person who may manage the server.
+
+PSF Guard uses both engines for the next step that runs a model. Before you
+turn the setting on, consider the following:
+
+- The Neural Engine computes in 16-bit floats. Bright star cores can differ
+  by about 1% from a run on the GPU alone.
+- Seiza shares the tiles between the two engines each time a model opens,
+  so two runs of one step can differ in the same small way.
+- The backend is part of a step's cache identity, so processing steps that
+  use a model run again after you change the setting.
+- The setting has no effect while **Use the GPU** is off: the models then
+  run on the CPU.
+
+The setting applies to this server's own runs. A worker has its own; see
+[Noise model on a worker](REMOTE_WORKERS.md#noise-model-on-a-worker).
+
 ### Seiza's sharpen model
 
 **Seiza sharpen model** is a **Sharpening** provider that needs no RC-Astro

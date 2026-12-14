@@ -21,6 +21,7 @@ const DEFAULTS: Settings = {
   work_dir: null,
   rc_astro: null,
   onnxruntime: null,
+  both_engines: false,
   work: [],
   slots: 1,
 };
@@ -150,6 +151,7 @@ export default function DesktopWorkerSettings() {
         work_dir: draft.work_dir?.trim() ? draft.work_dir.trim() : null,
         rc_astro: draft.rc_astro,
         onnxruntime: draft.onnxruntime?.trim() ? draft.onnxruntime.trim() : null,
+        both_engines: !!draft.both_engines,
         work: workOf(draft),
         slots: draft.slots,
         token: draft.token.trim() || null,
@@ -324,6 +326,8 @@ export default function DesktopWorkerSettings() {
         <NoiseModelOnThisComputer
           path={draft.onnxruntime ?? ''}
           onPath={(onnxruntime) => update({ onnxruntime })}
+          bothEngines={!!draft.both_engines}
+          onBothEngines={(both_engines) => update({ both_engines })}
           disabled={busy}
         />
         <div className="database-config">
@@ -460,10 +464,15 @@ export default function DesktopWorkerSettings() {
 function NoiseModelOnThisComputer({
   path,
   onPath,
+  bothEngines,
+  onBothEngines,
   disabled,
 }: {
   path: string;
   onPath: (path: string) => void;
+  /** Whether the worker runs a model on the GPU and the Neural Engine at once. */
+  bothEngines: boolean;
+  onBothEngines: (both: boolean) => void;
   disabled: boolean;
 }) {
   const client = useQueryClient();
@@ -546,6 +555,24 @@ function NoiseModelOnThisComputer({
           library file or the folder that contains it.
         </p>
       </div>}
+      {data.offers_both_engines && (
+        <>
+          <label className="desktop-worker-login">
+            <input
+              type="checkbox"
+              aria-describedby="desktop-worker-both-engines-help"
+              checked={bothEngines}
+              onChange={(event) => onBothEngines(event.target.checked)}
+              disabled={disabled}
+            />
+            Use the GPU and Neural Engine together
+          </label>
+          <p className="muted" id="desktop-worker-both-engines-help">
+            Runs a model on both at once, which is faster. Bright star cores can differ by about
+            1% from a run on the GPU alone, and two runs can differ slightly from each other.
+          </p>
+        </>
+      )}
       {download.error && <p className="error-text" role="alert">{errorText(download.error)}</p>}
     </fieldset>
   );

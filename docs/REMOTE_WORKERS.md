@@ -398,7 +398,21 @@ on each computer to give them the same model.
 A worker runs the model on the backend Seiza picks for that computer: the
 CPU on Linux and Windows, the GPU through Core ML on a Mac with Apple
 silicon. The server's **Use the GPU** setting applies to the server's own
-runs. A Windows service runs as one account: run the download as that
+runs.
+
+A worker on a Mac with Apple silicon can run the models on the GPU and the
+Neural Engine at once, which is faster. Turn on **Use the GPU and Neural
+Engine together** in the desktop app's worker settings, start the worker
+with `--both-engines`, or set `"both_engines": true` in its settings file,
+then restart the worker. Bright star cores can differ by about 1% from a
+run on the GPU alone, and two runs can differ slightly from each other.
+The worker then offers the model on a different backend, so the server
+runs a processing step again when its result came from the GPU alone. The
+server's own choice is **Use the GPU and Neural Engine together** in
+**Settings › Processing › Processing tools**; see
+[Run the models on the GPU and Neural Engine together](STACKING_PREVIEWS.md#run-the-models-on-the-gpu-and-neural-engine-together).
+
+A Windows service runs as one account: run the download as that
 account, or set `PSF_GUARD_NOISE_MODEL_DIR` for both.
 
 Update workers with the server. A worker from before this release still

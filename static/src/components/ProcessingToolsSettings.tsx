@@ -98,6 +98,17 @@ export default function ProcessingToolsSettings({
     },
   });
 
+  // The saved path goes with the choice: a request without a path clears it.
+  const saveEngines = useMutation({
+    mutationFn: (both: boolean) => apiClient.updateNoiseModelSettings(savedPath, both),
+    onSuccess: (saved) => {
+      queryClient.setQueryData<ProcessingCapabilities>(processingCapabilitiesKey, (current) =>
+        current ? { ...current, seiza: saved } : current);
+      // The choice changes what each model's step runs on.
+      return refresh();
+    },
+  });
+
   const progress = seiza?.download;
   const running = !!progress?.running;
   // Ask once more when a download ends, so the providers include what it
@@ -258,9 +269,29 @@ export default function ProcessingToolsSettings({
         </form>
       )}
 
-      {(download.error || savePath.error || stop.error) && (
+      {seiza && installed?.both_engines_available && canManage && (
+        <label className="review-preference">
+          <input
+            type="checkbox"
+            checked={!!seiza.both_engines}
+            disabled={saveEngines.isPending}
+            onChange={(event) => saveEngines.mutate(event.target.checked)}
+          />
+          <span>
+            <span className="stack-method-label">Use the GPU and Neural Engine together</span>
+            <small>
+              Runs the Seiza noise model and sharpen model on both at once, which is faster.
+              Bright star cores can differ by about 1% from a run on the GPU alone, and two
+              runs can differ slightly from each other. Processing steps that use a model run
+              again after you change this. It has no effect while Use the GPU is off.
+            </small>
+          </span>
+        </label>
+      )}
+
+      {(download.error || savePath.error || saveEngines.error || stop.error) && (
         <div className="catalog-error" role="alert">
-          {(download.error ?? savePath.error ?? stop.error)?.message}
+          {(download.error ?? savePath.error ?? saveEngines.error ?? stop.error)?.message}
         </div>
       )}
 

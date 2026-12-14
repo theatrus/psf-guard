@@ -3830,6 +3830,28 @@ the stars of the image it sharpens, so it cannot run on an image with too
 few stars, such as one whose stars were removed. If Studio had already
 opened another copy of ONNX Runtime, restart Studio to use the new one.
 
+### Run the models on the GPU and Neural Engine together
+
+On a Mac with Apple silicon, Studio runs the noise model and the sharpen
+model on the GPU. It can also run them on the GPU and the Neural Engine at
+once, each over a share of the image's tiles, which is faster.
+
+1. Open **Settings**.
+2. Under **Models**, in **Run on**, click **GPU and Neural Engine**. Click
+   **GPU** to go back.
+
+Studio uses your choice for the next run and keeps it for the next start.
+Before you change it, consider the following:
+
+- The Neural Engine computes in 16-bit floats. Bright star cores can differ
+  by about 1% from a run on the GPU alone.
+- Seiza shares the tiles between the two engines each time a model opens,
+  so two runs of one step can differ in the same small way.
+- A picture's noise and sharpen steps run again the next time its tools
+  run, because what a model runs on is part of what its step was run with.
+
+Studio shows **Models** only on a Mac with Apple silicon.
+
 Studio saves your edits automatically. Open the same target or files again
 to resume editing. Studio stores pictures under
 `%LOCALAPPDATA%\psf-studio\pictures` on Windows and
@@ -4014,7 +4036,9 @@ that shows an image file. `studio_set_background_reference` gives a
 Background extraction step its reference image, or removes it. `studio_open_in_editor` exports a picture for an
 external editor and adds its layer; it opens no app unless `launch` is
 true, so a test can write the file itself. `studio_editor_settings` reads
-and sets the editor's file format and app. `studio_export_workspace` and
+and sets the editor's file format and app. `studio_model_engines` reads and
+sets whether the Seiza models run on the GPU alone or on the GPU and the
+Neural Engine at once. `studio_export_workspace` and
 `studio_import_workspace` write and open a workspace file.
 `studio_scan_frames` reads the headers of folders of frames and lists the
 targets found, `studio_stack_frames` stacks one target's lights, or the

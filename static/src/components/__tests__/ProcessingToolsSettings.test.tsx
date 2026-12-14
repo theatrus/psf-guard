@@ -249,6 +249,47 @@ describe('ProcessingToolsSettings', () => {
     await waitFor(() => expect(row('noise-model').getByText('Ready')).toBeInTheDocument());
   });
 
+  it('offers both engines only where the server can run them, and saves the choice with the path', async () => {
+    const both = { ...seizaReady.installed, both_engines_available: true };
+    let state = answer({ ...seizaReady, installed: both, onnxruntime: '/opt/onnxruntime/lib' }, true);
+    const saved: unknown[] = [];
+    server.use(
+      http.get('/api/tools/rc-astro', () => ok(state)),
+      http.put('/api/settings/noise-model', async ({ request }) => {
+        saved.push(await request.json());
+        const seiza = { ...state.seiza!, both_engines: true };
+        state = answer(seiza, true);
+        return ok(seiza);
+      }),
+    );
+    render(<ProcessingToolsSettings canManage />, { wrapper: wrapper() });
+
+    const choice = await screen.findByRole('checkbox', { name: /^Use the GPU and Neural Engine together/ });
+    expect(choice).not.toBeChecked();
+    await userEvent.click(choice);
+    // A request without the path would clear it, so the saved path is sent.
+    await waitFor(() => expect(saved).toEqual([
+      { onnxruntime: '/opt/onnxruntime/lib', both_engines: true },
+    ]));
+    await waitFor(() => expect(choice).toBeChecked());
+  });
+
+  it('does not offer both engines where the server cannot run them, or to a viewer', async () => {
+    server.use(http.get('/api/tools/rc-astro', () => ok(answer(seizaReady, true))));
+    const first = render(<ProcessingToolsSettings canManage />, { wrapper: wrapper() });
+    await screen.findByRole('textbox', { name: 'ONNX Runtime path' });
+    expect(screen.queryByRole('checkbox', { name: /GPU and Neural Engine/ })).toBeNull();
+    first.unmount();
+
+    server.use(http.get('/api/tools/rc-astro', () => ok(answer({
+      ...seizaReady,
+      installed: { ...seizaReady.installed, both_engines_available: true },
+    }, true))));
+    render(<ProcessingToolsSettings canManage={false} />, { wrapper: wrapper() });
+    await screen.findByText('Installed · 1.31.1');
+    expect(screen.queryByRole('checkbox', { name: /GPU and Neural Engine/ })).toBeNull();
+  });
+
   it('offers no ONNX Runtime download or path when the library is inside the app', async () => {
     server.use(http.get('/api/tools/rc-astro', () => ok(answer({
       ...seizaReady,

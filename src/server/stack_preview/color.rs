@@ -8181,11 +8181,13 @@ mod tests {
         // calibration began to read Gaia DR4 catalogs (color composition
         // output 0.13.0, theatrus/seiza#560), and when Seiza 0.70 and 0.71
         // numbered that output 0.14.0 and 0.15.0 for the Gaia DR4 default
-        // catalogs and the calibration against DR4 spectra; each
-        // recomposes every color build.
+        // catalogs and the calibration against DR4 spectra, and for the
+        // Seiza 0.72.1 release (seiza-stacking output 0.81.0, where a
+        // wide-field mosaic keeps its lens correction, and seiza-background
+        // 0.5.1); each recomposes every color build.
         assert_eq!(
             id,
-            "2a9834902006eafaacc56f106eb88327eff72ee41f7777f1382c30725dfb7bfe"
+            "167eb06ea2e1aa744fc456ca138bae9b9c657bf2bdd720e2f5b6a113997ca35a"
         );
     }
 

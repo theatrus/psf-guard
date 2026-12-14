@@ -6,6 +6,32 @@
 
 ## Changes
 
+- PSF Guard and PSF Studio use Seiza 0.72.1.
+  - Star detection, and the star measurement the sharpen model starts
+    with, are several times faster, with the same results.
+  - A wide-field mosaic keeps its lens correction in cases where Seiza
+    used to drop it, and its panels register more closely where they
+    overlap. A mosaic's build notes now show the part of the sensor where
+    the lens fit is worst, a lens refinement that failed, and whether
+    panel backgrounds will be matched.
+  - Seiza's stacking output changed, so stacks, calibration masters and
+    color previews made before this update are made again the next time
+    they are needed. Update every remote worker to this release too: a
+    worker running an older PSF Guard is not given stacking work until it
+    is updated, though it still runs processing tools.
+  - Gaia DR4 catalogs now download from one place. Your installed catalogs
+    stay as they are, and a file already in the download cache is not
+    downloaded again.
+- On a Mac with Apple silicon, the Seiza noise model and sharpen model can
+  run on the GPU and the Neural Engine at once, which is faster than the
+  GPU alone. Turn on **Use the GPU and Neural Engine together** in
+  **Settings › Processing › Processing tools** for the server, in the
+  desktop app's worker settings (or `--both-engines`) for a worker, and
+  under **Settings › Models** in PSF Studio. The setting is off by
+  default. Bright star cores can differ by about 1% from a run on the GPU
+  alone, and steps that use a model run again after you change it. See
+  [Run the models on the GPU and Neural Engine together](../STACKING_PREVIEWS.md#run-the-models-on-the-gpu-and-neural-engine-together).
+
 - A folder import places a new target where N.I.N.A. recorded the object
   being imaged (`OBJCTRA` and `OBJCTDEC`), not where the mount reported it
   was pointing (`RA` and `DEC`). A mount centered by offset rather than
