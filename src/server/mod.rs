@@ -86,6 +86,7 @@ pub mod studio_documents;
 pub mod studio_home;
 pub mod sync_preview;
 pub mod sync_sequence;
+pub mod target_position;
 pub mod ts_sync;
 pub mod update_notice;
 pub mod user_admin;
@@ -523,6 +524,10 @@ pub fn api_router(state: Arc<AppState>) -> Router {
             get(scheduler::get_project_scheduler),
         )
         .route("/targets/{target_id}", put(handlers::update_target_route))
+        .route(
+            "/targets/{target_id}/position-from-frames",
+            get(target_position::get_preview).post(target_position::move_target),
+        )
         .route(
             "/targets/{target_id}/exposure-plans",
             post(scheduler::create_exposure_plan),

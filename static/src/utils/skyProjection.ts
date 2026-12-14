@@ -376,6 +376,35 @@ export function formatRaShort(raDeg: number): string {
   return `${h}h ${m.toString().padStart(2, '0')}m`;
 }
 
+/** Right ascension in degrees as `07h 28m 58.8s`. */
+export function formatRa(raDeg: number): string {
+  const totalHours = ((raDeg % 360) + 360) % 360 / 15;
+  const hours = Math.floor(totalHours);
+  const minutesFloat = (totalHours - hours) * 60;
+  const minutes = Math.floor(minutesFloat);
+  const seconds = (minutesFloat - minutes) * 60;
+  return `${String(hours).padStart(2, '0')}h ${String(minutes).padStart(2, '0')}m ${seconds.toFixed(1).padStart(4, '0')}s`;
+}
+
+/** Declination in degrees as `+13° 19′ 52″`. */
+export function formatDec(decDeg: number): string {
+  const sign = decDeg < 0 ? '−' : '+';
+  const absolute = Math.abs(decDeg);
+  const degrees = Math.floor(absolute);
+  const minutesFloat = (absolute - degrees) * 60;
+  const minutes = Math.floor(minutesFloat);
+  const seconds = (minutesFloat - minutes) * 60;
+  return `${sign}${String(degrees).padStart(2, '0')}° ${String(minutes).padStart(2, '0')}′ ${seconds.toFixed(0).padStart(2, '0')}″`;
+}
+
+/** An angle on the sky in the unit that reads best: 45″, 12.3′ or 1.73°. */
+export function formatAngle(arcsec: number): string {
+  if (arcsec >= 3600) return `${(arcsec / 3600).toFixed(2)}°`;
+  if (arcsec >= 60) return `${(arcsec / 60).toFixed(1)}′`;
+  // Below 10″ a whole number can round a real spread to 0″.
+  return arcsec < 10 ? `${arcsec.toFixed(1)}″` : `${arcsec.toFixed(0)}″`;
+}
+
 /** Declination in degrees as `+41° 16′`. */
 export function formatDecShort(decDeg: number): string {
   const sign = decDeg < 0 ? '−' : '+';
