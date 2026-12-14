@@ -398,6 +398,14 @@ fn tools() -> Value {
             }), &[]),
         },
         {
+            "name": "studio_model_engines",
+            "description": "Settings › Models: what the Seiza noise model and sharpen model run on, which Studio keeps for the next start. `both` true runs a model on Apple's GPU and Neural Engine at once, which is faster; false runs it on the GPU alone. Bright star cores can differ by about 1% between the two, so a picture's noise and sharpen steps run again after a change. Leave `both` out to read the setting. Answers with `both` and `offered`, whether this computer has both engines: without them the setting has no effect.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "both": { "type": "boolean" }
+            }), &[]),
+        },
+        {
             "name": "studio_export_workspace",
             "description": "Writes the open picture as one stand-alone workspace file at `path` (.psfstudio is added when missing), as Export workspace… does: its document, history, the files its file layers show and its channel stacks. Follow it with studio_wait_idle, then studio_state's `status`.",
             "inputSchema": object(json!({ "instance": instance, "path": { "type": "string" } }), &["path"]),
@@ -1023,6 +1031,13 @@ impl Server {
                     params["app"] = app.clone();
                 }
                 forward(self.instance(arguments)?, "editor_settings", params)
+            }
+            "studio_model_engines" => {
+                let mut params = json!({});
+                if let Some(both) = arguments.get("both") {
+                    params["both"] = both.clone();
+                }
+                forward(self.instance(arguments)?, "model_engines", params)
             }
             "studio_export_workspace" => forward(
                 self.instance(arguments)?,

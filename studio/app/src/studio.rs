@@ -4136,6 +4136,8 @@ mod mask_view;
 mod math_editor;
 #[path = "mcp_feed.rs"]
 mod mcp_feed;
+#[path = "model_settings.rs"]
+mod model_settings;
 #[path = "new_picture.rs"]
 mod new_picture;
 #[path = "open.rs"]

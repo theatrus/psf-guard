@@ -93,6 +93,11 @@ fn status(config: &Config) {
     }
     for line in &installed.backends {
         match (&line.unavailable, line.automatic) {
+            (None, _) if line.by_setting => println!(
+                "  {:<14} available: used when \"Use the GPU and Neural Engine together\" is on \
+                 (a worker's --both-engines)",
+                line.backend
+            ),
             (None, true) => println!("  {:<14} available", line.backend),
             (None, false) => println!(
                 "  {:<14} available, but not used: Seiza has not measured it on this hardware",

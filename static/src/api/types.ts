@@ -1856,6 +1856,9 @@ export interface NoiseModelInstalled {
    *  is none. Absent from a server older than the sharpen model. */
   sharpen?: { model?: string; problem?: string };
   backends?: Array<{ backend: string; unavailable?: string; automatic: boolean }>;
+  /** Whether this server can run a model on Apple's GPU and Neural Engine
+   *  at once. Known once ONNX Runtime is installed. */
+  both_engines_available?: boolean;
   /** The folder the downloads go to; empty for a viewer. */
   folder: string;
 }
@@ -1944,6 +1947,9 @@ export interface SeizaNoiseModel {
   /** Whether ONNX Runtime is inside the macOS app this server runs from.
    *  The app then uses that library and no other. */
   runtime_in_app?: boolean;
+  /** The saved choice to run a model on the GPU and the Neural Engine at
+   *  once. */
+  both_engines?: boolean;
   download: NoiseModelDownloadProgress;
 }
 

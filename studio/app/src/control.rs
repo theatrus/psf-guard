@@ -352,6 +352,17 @@ impl Studio {
                 },
                 _ => Ok(json!({ "sliders": self.slider_labels_shown() })),
             },
+            // What the Seiza models run on, as Settings › Models sets it:
+            // `both` true for the GPU and the Neural Engine at once.
+            "model_engines" => {
+                if let Some(both) = params["both"].as_bool() {
+                    self.choose_both_engines(both);
+                }
+                Ok(json!({
+                    "both": super::model_settings::both_engines(),
+                    "offered": super::model_settings::offers_both_engines(),
+                }))
+            }
             // The canvas's sample precision, as Settings sets it: `float`
             // for 32-bit samples.
             "canvas_samples" => {

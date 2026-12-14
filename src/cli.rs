@@ -1736,7 +1736,7 @@ pub enum Commands {
         #[arg(
             long,
             value_name = "FILE",
-            conflicts_with_all = ["server", "token", "name", "files", "maps", "work_dir", "rc_astro", "graxpert", "onnxruntime", "work", "slots"]
+            conflicts_with_all = ["server", "token", "name", "files", "maps", "work_dir", "rc_astro", "graxpert", "onnxruntime", "both_engines", "work", "slots"]
         )]
         config: Option<String>,
 
@@ -1745,7 +1745,7 @@ pub enum Commands {
         /// Desktop app builds only.
         #[arg(
             long,
-            conflicts_with_all = ["server", "token", "name", "files", "maps", "work_dir", "rc_astro", "graxpert", "onnxruntime", "work", "slots"]
+            conflicts_with_all = ["server", "token", "name", "files", "maps", "work_dir", "rc_astro", "graxpert", "onnxruntime", "both_engines", "work", "slots"]
         )]
         tray: bool,
 
@@ -1795,6 +1795,13 @@ pub enum Commands {
         /// (defaults to the one `psf-guard noise-model download` fetched).
         #[arg(long, value_name = "PATH")]
         onnxruntime: Option<String>,
+
+        /// Run the noise model and the sharpen model on Apple's GPU and
+        /// Neural Engine at once, which is faster. It has an effect only
+        /// on a Mac with Apple silicon. Bright star cores can differ by
+        /// about 1% from a run on the GPU alone.
+        #[arg(long)]
+        both_engines: bool,
 
         /// Work this worker accepts: `stack` for stack builds, `processing`
         /// (or `rc-astro`) for every processing step, or `noise-model`,

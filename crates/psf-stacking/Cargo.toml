@@ -31,10 +31,10 @@ tempfile = "3.27"
 dunce = "1"
 # `Stop::stopped`, which async work races against.
 tokio = { version = "1", features = ["time"] }
-seiza = "0.71.1"
+seiza = "0.72.1"
 seiza-fits = "=0.15.0"
 seiza-image-io = "0.20.0"
-seiza-stacking = "0.79.0"
+seiza-stacking = "0.81.0"
 seiza-calibration = "0.13.0"
 # `calibration` is the plate solve of a stack file, which fusing the stacks of
 # different telescopes needs. Both programs turn it on already.

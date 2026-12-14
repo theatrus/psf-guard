@@ -47,6 +47,9 @@ pub struct WorkerArgs {
     pub graxpert: Option<String>,
     /// An ONNX Runtime the person installed, for the noise model.
     pub onnxruntime: Option<String>,
+    /// Run a model on Apple's GPU and Neural Engine at once, on a computer
+    /// that has both.
+    pub both_engines: bool,
     pub work: Vec<String>,
     pub slots: usize,
 }
@@ -207,12 +210,15 @@ fn options(args: WorkerArgs) -> Result<WorkerOptions> {
             rc_astro,
             graxpert: crate::remote_work::graxpert::locate(args.graxpert.as_deref().map(Path::new)),
             // A worker runs a model on the backend Seiza picks for this
-            // machine; the server's GPU switch is for the server's own runs.
+            // machine, or on the GPU and the Neural Engine at once when its
+            // own settings ask for both; the server's GPU switch and choice
+            // of engines are for the server's own runs.
             seiza_models: Some(crate::remote_work::noise_model::SeizaEngine::new(
                 crate::remote_work::noise_model::Config::new(
                     args.onnxruntime.map(PathBuf::from),
                     true,
-                ),
+                )
+                .with_both_engines(args.both_engines),
             )),
             compute: None,
             yield_to_person: None,

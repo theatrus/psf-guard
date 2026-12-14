@@ -204,6 +204,9 @@ export interface DesktopWorkerSettings {
   /** An ONNX Runtime the person installed, for the noise model and the
    *  sharpen model: its library, or the folder that contains it. */
   onnxruntime?: string | null;
+  /** Run a model on Apple's GPU and Neural Engine at once. Absent from an
+   *  app older than the choice. */
+  both_engines?: boolean;
   /** `--work` choices; empty takes everything the worker can run. */
   work: string[];
   slots: number;
@@ -258,6 +261,9 @@ export interface DesktopWorkerNoiseModel {
   /** Whether ONNX Runtime is inside the macOS app, which then uses that
    *  library and no other. Absent from an older app. */
   runtime_in_app?: boolean;
+  /** Whether this computer has both Apple's GPU and its Neural Engine, so
+   *  a model can run on the two at once. Absent from an older app. */
+  offers_both_engines?: boolean;
 }
 
 // The worker this computer runs in the menu bar or the system tray.

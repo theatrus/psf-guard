@@ -44,6 +44,10 @@ pub struct WorkerSettings {
     /// downloaded on this computer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub onnxruntime: Option<String>,
+    /// Run the noise model and the sharpen model on Apple's GPU and Neural
+    /// Engine at once. It has an effect only on a Mac with Apple silicon.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub both_engines: bool,
     /// The work the worker accepts, as `--work` takes it. Empty accepts
     /// everything the worker can run.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -68,6 +72,7 @@ impl Default for WorkerSettings {
             rc_astro: None,
             graxpert: None,
             onnxruntime: None,
+            both_engines: false,
             work: Vec::new(),
             slots: 1,
         }
@@ -155,6 +160,7 @@ impl WorkerSettings {
             rc_astro: blank_is_none(self.rc_astro),
             graxpert: blank_is_none(self.graxpert),
             onnxruntime: blank_is_none(self.onnxruntime),
+            both_engines: self.both_engines,
             work: self.work,
             slots: self.slots,
         }
@@ -199,6 +205,7 @@ mod tests {
             }],
             work: vec!["stack".into()],
             onnxruntime: Some("/opt/onnxruntime/lib".into()),
+            both_engines: true,
             graxpert: Some("/opt/GraXpert/GraXpert".into()),
             slots: 2,
             ..Default::default()
@@ -225,12 +232,14 @@ mod tests {
         assert_eq!(args.slots, 2);
         assert_eq!(args.onnxruntime.as_deref(), Some("/opt/onnxruntime/lib"));
         assert_eq!(args.graxpert.as_deref(), Some("/opt/GraXpert/GraXpert"));
+        assert!(args.both_engines);
         // A settings file from before the noise model and GraXpert has
-        // neither path.
+        // neither path, and runs a model on the backend Seiza picks.
         let old: WorkerSettings =
             serde_json::from_str(r#"{"server": "http://s:3000", "token": "psfw_x"}"#).unwrap();
         assert_eq!(old.onnxruntime, None);
         assert_eq!(old.graxpert, None);
+        assert!(!old.both_engines);
     }
 
     #[test]

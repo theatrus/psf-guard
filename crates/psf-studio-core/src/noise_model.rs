@@ -521,6 +521,12 @@ pub struct Config {
     pub more_models: Option<PathBuf>,
     /// Whether a model may run on a GPU. Off keeps it on the CPU.
     pub use_gpu: bool,
+    /// Whether a model runs on Apple's GPU and Neural Engine at once on a
+    /// machine that has both. Seiza runs the two together only when asked.
+    /// It has no effect while [`Self::use_gpu`] is off, and none on a
+    /// machine that cannot run both: the model then runs on the backend
+    /// Seiza picks.
+    pub both_engines: bool,
     /// The program that runs the model, as its messages name it: a process
     /// opens ONNX Runtime once, so some problems end with "Restart …".
     pub program: String,
@@ -556,8 +562,15 @@ impl Config {
             folder: default_folder(),
             more_models: None,
             use_gpu,
+            both_engines: false,
             program: PSF_GUARD.to_string(),
         }
+    }
+
+    /// This configuration with [`Self::both_engines`] set to `both`.
+    pub fn with_both_engines(mut self, both: bool) -> Self {
+        self.both_engines = both;
+        self
     }
 
     /// The folder the models are installed in, each in a folder of its own.
@@ -729,6 +742,11 @@ pub struct Installed {
     /// Each backend Seiza knows, and why it cannot run here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub backends: Vec<BackendLine>,
+    /// Whether this machine can run a model on the GPU and the Neural
+    /// Engine at once, so Settings can offer it. Known once ONNX Runtime
+    /// is open.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub both_engines_available: bool,
     /// The folder the downloads go to.
     pub folder: String,
 }
@@ -767,6 +785,39 @@ pub struct BackendLine {
     /// Whether PSF Guard picks it. Seiza picks only backends it has
     /// measured on this kind of hardware.
     pub automatic: bool,
+    /// Whether it runs only when the settings ask for it:
+    /// [`Config::both_engines`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_setting: bool,
+}
+
+/// Apple's GPU and Neural Engine at once: the backend
+/// [`Config::both_engines`] asks for.
+const BOTH_ENGINES: seiza_model::Backend =
+    seiza_model::Backend::CoreMl(seiza_model::CoreMlUnits::GpuAndNeuralEngine);
+
+/// Whether this kind of computer has both Apple's GPU and its Neural
+/// Engine: a Mac with Apple silicon. A settings page that does not open
+/// ONNX Runtime offers [`Config::both_engines`] by this.
+pub fn computer_has_both_engines() -> bool {
+    cfg!(all(target_os = "macos", target_arch = "aarch64"))
+}
+
+/// Whether this machine's ONNX Runtime can run [`BOTH_ENGINES`].
+fn both_engines_run_here(options: &seiza_model::BackendOptions) -> bool {
+    seiza_model::Backend::available(options)
+        .iter()
+        .any(|status| status.backend == BOTH_ENGINES && status.unavailable.is_none())
+}
+
+/// Whether `bundle` can run on [`BOTH_ENGINES`]: its card allows the
+/// backend, and it has the f32 graph the GPU runs and the f16 graph the
+/// Neural Engine runs.
+fn model_runs_on_both_engines(bundle: &seiza_model::ModelBundle) -> bool {
+    bundle.card().allows(BOTH_ENGINES)
+        && [seiza_model::Precision::F32, seiza_model::Precision::F16]
+            .into_iter()
+            .all(|precision| bundle.graph(precision).is_some())
 }
 
 /// Seiza's models through `seiza-model` and ONNX Runtime.
@@ -811,17 +862,23 @@ impl SeizaEngine {
     }
 
     /// The backend a model runs on here: the best Seiza picks for this
-    /// machine, or the CPU when the GPU is turned off.
+    /// machine, the GPU and the Neural Engine at once when the settings ask
+    /// for both and this machine and the model can run them, or the CPU
+    /// when the GPU is turned off.
     fn backend(
         &self,
         bundle: &seiza_model::ModelBundle,
         options: &seiza_model::BackendOptions,
     ) -> Result<seiza_model::Backend, String> {
-        if self.config.use_gpu {
-            seiza_model::Backend::detect(bundle, options).map_err(|error| error.to_string())
-        } else {
-            Ok(seiza_model::Backend::Cpu)
+        if !self.config.use_gpu {
+            return Ok(seiza_model::Backend::Cpu);
         }
+        let picked =
+            seiza_model::Backend::detect(bundle, options).map_err(|error| error.to_string())?;
+        let both = self.config.both_engines
+            && both_engines_run_here(options)
+            && model_runs_on_both_engines(bundle);
+        Ok(if both { BOTH_ENGINES } else { picked })
     }
 
     fn identity_of(
@@ -924,8 +981,10 @@ impl SeizaEngine {
                 backend: status.backend.to_string(),
                 unavailable: status.unavailable,
                 automatic: status.automatic,
+                by_setting: status.backend == BOTH_ENGINES,
             })
             .collect();
+        installed.both_engines_available = both_engines_run_here(&options);
         for (model, bundle) in bundles {
             let Some(bundle) = bundle else { continue };
             let mut state = installed.state(model);
@@ -1496,36 +1555,39 @@ mod tests {
     /// `PSF_GUARD_NOISE_MODEL_DIR`):
     /// `cargo test -p psf-studio-core --features noise-model the_real_models -- --ignored --nocapture`.
     /// The image is a field of stars on a faint gradient with grain a
-    /// pixel wide, since the sharpen model measures the stars.
+    /// pixel wide, since the sharpen model measures the stars. On a
+    /// computer with Apple's GPU and Neural Engine, each model also runs on
+    /// both at once, over an image of several tiles.
     #[test]
     #[ignore = "needs ONNX Runtime and a model"]
     fn the_real_models_run_through_the_tool() {
-        let (width, height) = (768, 768);
-        let mut data: Vec<f32> = (0..width * height)
-            .map(|at| {
-                let (x, y) = (at % width, at / width);
-                let mut hashed = (x as u64) << 32 | y as u64;
-                hashed = (hashed ^ (hashed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-                hashed = (hashed ^ (hashed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-                let grain = ((hashed >> 40) as f32 / (1_u64 << 24) as f32 - 0.5) * 0.004;
-                0.05 + 0.02 * x as f32 / width as f32 + grain
-            })
-            .collect();
-        // Round stars 4 pixels wide at half height, 48 pixels apart.
-        let sigma = 4.0_f32 / 2.355;
-        for star_y in (24..height).step_by(48) {
-            for star_x in (24..width).step_by(48) {
-                let peak = 0.1 + 0.4 * ((star_x * 7 + star_y * 13) % 17) as f32 / 17.0;
-                for y in star_y - 12..star_y + 12 {
-                    for x in star_x - 12..star_x + 12 {
-                        let (dx, dy) = (x as f32 - star_x as f32, y as f32 - star_y as f32);
-                        data[y * width + x] +=
-                            peak * (-(dx * dx + dy * dy) / (2.0 * sigma * sigma)).exp();
+        let field = |width: usize, height: usize| {
+            let mut data: Vec<f32> = (0..width * height)
+                .map(|at| {
+                    let (x, y) = (at % width, at / width);
+                    let mut hashed = (x as u64) << 32 | y as u64;
+                    hashed = (hashed ^ (hashed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+                    hashed = (hashed ^ (hashed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+                    let grain = ((hashed >> 40) as f32 / (1_u64 << 24) as f32 - 0.5) * 0.004;
+                    0.05 + 0.02 * x as f32 / width as f32 + grain
+                })
+                .collect();
+            // Round stars 4 pixels wide at half height, 48 pixels apart.
+            let sigma = 4.0_f32 / 2.355;
+            for star_y in (24..height).step_by(48) {
+                for star_x in (24..width).step_by(48) {
+                    let peak = 0.1 + 0.4 * ((star_x * 7 + star_y * 13) % 17) as f32 / 17.0;
+                    for y in star_y - 12..star_y + 12 {
+                        for x in star_x - 12..star_x + 12 {
+                            let (dx, dy) = (x as f32 - star_x as f32, y as f32 - star_y as f32);
+                            data[y * width + x] +=
+                                peak * (-(dx * dx + dy * dy) / (2.0 * sigma * sigma)).exp();
+                        }
                     }
                 }
             }
-        }
-        let image = LinearImage::new(width, height, 1, data).unwrap();
+            LinearImage::new(width, height, 1, data).unwrap()
+        };
         // The grain: the median difference between neighbours.
         let spread = |image: &LinearImage| {
             let mut differences: Vec<f32> = image
@@ -1539,44 +1601,60 @@ mod tests {
         };
         // A star's height above the sky beside it.
         let star = |image: &LinearImage| {
-            image.data[24 * width + 24 + 48] - image.data[24 * width + 24 + 48 + 20]
+            image.data[24 * image.width + 24 + 48] - image.data[24 * image.width + 24 + 48 + 20]
         };
+        // Both engines share an image's tiles, so that run has several.
+        let mut runs = vec![(false, field(768, 768))];
+        if computer_has_both_engines() {
+            runs.push((true, field(2304, 1536)));
+        }
         let mut ran = 0;
-        for model in Model::ALL {
-            let tool = ModelTool::new(Config::new(None, true), model, 0);
-            let schema = match tool.tool_schema(model.tool()) {
-                Ok(schema) => schema,
-                Err(why) => {
-                    println!("not run: {why}");
-                    continue;
+        for (both, image) in &runs {
+            for model in Model::ALL {
+                let config = Config::new(None, true).with_both_engines(*both);
+                let tool = ModelTool::new(config, model, 0);
+                let schema = match tool.tool_schema(model.tool()) {
+                    Ok(schema) => schema,
+                    Err(why) => {
+                        println!("not run: {why}");
+                        continue;
+                    }
+                };
+                ran += 1;
+                let version = display_version(&schema.cli_version);
+                println!("runs {version}");
+                assert_eq!(
+                    version.contains(&format!(" {BOTH_ENGINES} ")),
+                    *both,
+                    "{version}"
+                );
+                let started = std::time::Instant::now();
+                let after = tool
+                    .run(
+                        model.tool(),
+                        &serde_json::Value::Null,
+                        image,
+                        &|_| {},
+                        &|| false,
+                    )
+                    .unwrap();
+                println!(
+                    "{}: {}×{} in {:.2} s; median neighbour difference {} before, {} after; a \
+                     star's height {} before, {} after",
+                    model.name(),
+                    image.width,
+                    image.height,
+                    started.elapsed().as_secs_f64(),
+                    spread(image),
+                    spread(&after),
+                    star(image),
+                    star(&after)
+                );
+                assert_eq!((after.width, after.height), (image.width, image.height));
+                match model {
+                    Model::Noise => assert!(spread(&after) < spread(image)),
+                    Model::Sharpen => assert!(star(&after) > star(image)),
                 }
-            };
-            ran += 1;
-            println!("runs {}", display_version(&schema.cli_version));
-            let started = std::time::Instant::now();
-            let after = tool
-                .run(
-                    model.tool(),
-                    &serde_json::Value::Null,
-                    &image,
-                    &|_| {},
-                    &|| false,
-                )
-                .unwrap();
-            println!(
-                "{}: {width}×{height} in {:.2} s; median neighbour difference {} before, {} \
-                 after; a star's height {} before, {} after",
-                model.name(),
-                started.elapsed().as_secs_f64(),
-                spread(&image),
-                spread(&after),
-                star(&image),
-                star(&after)
-            );
-            assert_eq!((after.width, after.height), (width, height));
-            match model {
-                Model::Noise => assert!(spread(&after) < spread(&image)),
-                Model::Sharpen => assert!(star(&after) > star(&image)),
             }
         }
         assert!(ran > 0, "neither model is installed");
@@ -1866,6 +1944,7 @@ mod tests {
             folder: folder.to_path_buf(),
             more_models: None,
             use_gpu: true,
+            both_engines: false,
             program: PSF_GUARD.into(),
         }
     }
@@ -1963,6 +2042,70 @@ mod tests {
         let folder = models.join(name);
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("card.json"), card.replace("NAME", name)).unwrap();
+    }
+
+    /// A noise model in a folder of its own whose card lists the backends
+    /// `parity` and has a graph at each of `precisions`.
+    fn bundle_with(parity: &[&str], precisions: &[&str]) -> seiza_model::ModelBundle {
+        let folder = tempfile::tempdir().unwrap();
+        let config = config_at(folder.path());
+        write_card(&config.models(), "noise-test", false);
+        let path = config.models().join("noise-test").join("card.json");
+        let mut card: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let graph = card["graphs"][0].clone();
+        card["graphs"] = precisions
+            .iter()
+            .map(|precision| {
+                let mut graph = graph.clone();
+                graph["precision"] = (*precision).into();
+                graph["file"] = format!("model-{precision}.onnx").into();
+                graph
+            })
+            .collect();
+        card["parity"] = parity.iter().copied().collect();
+        std::fs::write(&path, card.to_string()).unwrap();
+        config.bundle(Model::Noise).unwrap()
+    }
+
+    #[test]
+    fn a_model_runs_on_both_engines_when_its_card_allows_them_and_it_has_both_graphs() {
+        // A card that lists no backend allows every one.
+        assert!(model_runs_on_both_engines(&bundle_with(
+            &[],
+            &["f32", "f16"]
+        )));
+        assert!(model_runs_on_both_engines(&bundle_with(
+            &["coreml-gpu", "coreml-gpu+neural-engine"],
+            &["f32", "f16"]
+        )));
+        // The GPU runs the f32 graph and the Neural Engine the f16 one.
+        assert!(!model_runs_on_both_engines(&bundle_with(&[], &["f32"])));
+        assert!(!model_runs_on_both_engines(&bundle_with(&[], &["f16"])));
+        // A card that lists backends without this one does not allow it.
+        assert!(!model_runs_on_both_engines(&bundle_with(
+            &["coreml-gpu", "neural-engine"],
+            &["f32", "f16"]
+        )));
+    }
+
+    #[test]
+    fn a_model_stays_on_the_cpu_with_the_gpu_off_whatever_both_engines_asks() {
+        let folder = tempfile::tempdir().unwrap();
+        let config = Config {
+            use_gpu: false,
+            both_engines: true,
+            ..config_at(folder.path())
+        };
+        let bundle = bundle_with(&[], &["f32", "f16"]);
+        // The GPU switch is read first, so ONNX Runtime is never opened.
+        let options = SeizaEngine::options(folder.path().join("no-library"));
+        assert_eq!(
+            SeizaEngine::new(config).backend(&bundle, &options),
+            Ok(seiza_model::Backend::Cpu)
+        );
+        assert!(!Config::new(None, true).both_engines);
+        assert!(Config::new(None, true).with_both_engines(true).both_engines);
     }
 
     #[test]

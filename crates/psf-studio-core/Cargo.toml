@@ -53,20 +53,20 @@ sha2 = "0.11"
 # Catalogs, plate solving and the WCS, for `calibration`.
 # Star detection, as Seiza's continuum fit finds its stars
 # (`saturated_stars`); seiza-stacking builds it either way.
-seiza = "0.71.1"
+seiza = "0.72.1"
 tracing = { version = "0.1", optional = true }
-seiza-background = "0.5.0"
-seiza-compose = { version = "0.15.0", default-features = false }
+seiza-background = "0.5.1"
+seiza-compose = { version = "0.17.0", default-features = false }
 seiza-deconvolution = "0.3.6"
 seiza-fits = "0.15.0"
 seiza-image-io = "0.20.0"
-seiza-stacking = "0.79.0"
+seiza-stacking = "0.81.0"
 seiza-stretch = "0.9.0"
 # Without `download`: PSF Guard installs the model, and this crate only
 # runs it.
-seiza-model = { version = "0.22.0", default-features = false, optional = true }
+seiza-model = { version = "0.24.0", default-features = false, optional = true }
 dirs = { version = "7.0", optional = true }
-seiza-download = { version = "0.15.0", optional = true }
+seiza-download = { version = "0.16.0", optional = true }
 reqwest = { version = "0.13.5", default-features = false, features = ["stream", "rustls"], optional = true }
 tokio = { version = "1", features = ["fs", "io-util", "rt", "time", "macros"], optional = true }
 tar = { version = "0.4", default-features = false, optional = true }

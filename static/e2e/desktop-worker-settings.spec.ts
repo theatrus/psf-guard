@@ -98,6 +98,7 @@ test('this computer saves its worker settings, then starts and stops the worker'
     work_dir: null,
     rc_astro: null,
     onnxruntime: null,
+    both_engines: false,
     work: ['stack'],
     slots: 1,
     token: `psfw_${'a'.repeat(64)}`,

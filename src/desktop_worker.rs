@@ -28,6 +28,9 @@ pub struct WorkerSettingsView {
     pub rc_astro: Option<String>,
     #[serde(default)]
     pub onnxruntime: Option<String>,
+    /// Run a model on Apple's GPU and Neural Engine at once.
+    #[serde(default)]
+    pub both_engines: bool,
     pub work: Vec<String>,
     pub slots: usize,
 }
@@ -91,6 +94,7 @@ async fn describe() -> Result<DesktopWorker, String> {
             work_dir: settings.work_dir,
             rc_astro: settings.rc_astro,
             onnxruntime: settings.onnxruntime,
+            both_engines: settings.both_engines,
             work: settings.work,
             slots: settings.slots,
         }),
@@ -132,6 +136,7 @@ pub async fn save_desktop_worker(worker: SaveDesktopWorker) -> Result<DesktopWor
         rc_astro: view.rc_astro,
         graxpert,
         onnxruntime: view.onnxruntime,
+        both_engines: view.both_engines,
         work: view.work,
         slots: view.slots,
     };
@@ -222,15 +227,18 @@ pub async fn pause_desktop_worker(paused: bool) -> Result<DesktopWorker, String>
 }
 
 /// Where this computer's worker finds ONNX Runtime and the model: its saved
-/// ONNX Runtime path, when it has one, and PSF Guard's own folder.
+/// ONNX Runtime path, when it has one, and PSF Guard's own folder. The
+/// worker's saved choice of engines comes with it.
 fn noise_model_config() -> Result<crate::remote_work::noise_model::Config, String> {
     let saved = WorkerSettings::load(&settings_path()?).map_err(|error| format!("{error:#}"))?;
+    let both_engines = saved.as_ref().is_some_and(|saved| saved.both_engines);
     Ok(crate::remote_work::noise_model::Config::new(
         saved
             .and_then(|settings| settings.onnxruntime)
             .map(PathBuf::from),
         true,
-    ))
+    )
+    .with_both_engines(both_engines))
 }
 
 /// What Settings shows about ONNX Runtime, the noise model and the sharpen
@@ -244,6 +252,10 @@ pub struct WorkerNoiseModel {
     /// Whether ONNX Runtime is inside the macOS app. The worker then uses
     /// that library and no other.
     pub runtime_in_app: bool,
+    /// Whether this computer has both Apple's GPU and its Neural Engine,
+    /// so Settings offers to run a model on the two at once. The app does
+    /// not open ONNX Runtime to ask it, so this is the kind of computer.
+    pub offers_both_engines: bool,
 }
 
 /// What this computer has on disk for Seiza's models. The app does not
@@ -261,6 +273,7 @@ pub async fn get_worker_noise_model() -> Result<WorkerNoiseModel, String> {
         installed,
         runtime_download: install::release().map(|_| install::ONNXRUNTIME_VERSION.to_string()),
         runtime_in_app: crate::remote_work::noise_model::running_app_library().is_some(),
+        offers_both_engines: crate::remote_work::noise_model::computer_has_both_engines(),
     })
 }
 

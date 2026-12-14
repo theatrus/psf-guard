@@ -910,6 +910,7 @@ mod tests {
             folder: folder.path().to_path_buf(),
             more_models: None,
             use_gpu: true,
+            both_engines: false,
             program: "PSF Guard".into(),
         };
         let library = install(folder.path(), "a", b"first").unwrap();

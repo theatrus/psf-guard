@@ -5,7 +5,7 @@
 //! and checks it against the manifest; the files are then placed in the
 //! folder the caller names, which is the folder the programs read.
 
-use seiza_download::{CachePolicy, CatalogManager, CatalogSet};
+use seiza_download::{CachePolicy, CatalogManager, CatalogSet, GaiaRelease};
 use std::path::Path;
 
 pub use seiza_download::{Dataset, DownloadEvent, Dr4RegionalFile, Dr4RegionalKind};
@@ -87,8 +87,8 @@ pub async fn install_from(
     let manager = CatalogManager::builder().policy(CachePolicy::ForceRefresh);
     let manager = match from {
         HostedSet::Standard => manager,
-        HostedSet::GaiaDr4Deep => manager.base_url(seiza_download::DR4_G17_BUNDLE_BASE_URL),
-        HostedSet::GaiaDr3 => manager.base_url(seiza_download::DR3_BUNDLE_BASE_URL),
+        HostedSet::GaiaDr4Deep => manager.gaia_release(GaiaRelease::Dr4G17),
+        HostedSet::GaiaDr3 => manager.gaia_release(GaiaRelease::Dr3),
     };
     let manager = manager.build().map_err(|error| error.to_string())?;
     let names: Vec<&str> = datasets.iter().map(|dataset| dataset.file_name()).collect();
@@ -864,5 +864,41 @@ mod tests {
             installed.display(),
             heard.lock().unwrap()
         );
+    }
+
+    /// Installs the star distances of the standard set from Seiza's public
+    /// downloads. Seiza hosts that file to magnitude 13 under a name of
+    /// its own beside the file to magnitude 17, and installs it under the
+    /// name every reader opens. It reaches the network and writes Seiza's
+    /// download cache, so it runs only when asked for:
+    /// `cargo test -p psf-studio-core --all-features -- --ignored`.
+    #[test]
+    #[ignore = "downloads about 100 MB from Seiza's public catalogs"]
+    fn the_standard_set_installs_the_smaller_star_distances_under_the_usual_name() {
+        let folder = tempfile::tempdir().unwrap();
+        crate::run_download::until_stopped(
+            install_from(
+                HostedSet::Standard,
+                &[Dataset::StarDistances],
+                folder.path(),
+                |_| {},
+                |_| {},
+            ),
+            || false,
+        )
+        .unwrap()
+        .expect("not stopped")
+        .expect("installed");
+        let names: Vec<String> = std::fs::read_dir(folder.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, [Dataset::StarDistances.file_name()]);
+        // The file to magnitude 17 is about 2 GB.
+        let bytes = std::fs::metadata(folder.path().join(&names[0]))
+            .unwrap()
+            .len();
+        assert!((50_000_000..500_000_000).contains(&bytes), "{bytes}");
+        println!("installed {} ({bytes} bytes)", names[0]);
     }
 }

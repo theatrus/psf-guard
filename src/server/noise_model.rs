@@ -9,6 +9,7 @@
 //! for it fails with what to click.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -28,9 +29,39 @@ pub struct NoiseModelSettings {
     /// contains it. Absent uses the one PSF Guard downloaded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub onnxruntime: Option<String>,
+    /// Run a model on Apple's GPU and Neural Engine at once, on a server
+    /// that has both. Off runs it on the backend Seiza picks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub both_engines: bool,
+}
+
+/// `PUT /api/settings/noise-model`. An absent `onnxruntime` clears the
+/// path; an absent `both_engines` keeps the saved choice, so a client from
+/// before the choice existed does not turn it off.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct NoiseModelSettingsRequest {
+    #[serde(default)]
+    pub onnxruntime: Option<String>,
+    #[serde(default)]
+    pub both_engines: Option<bool>,
+}
+
+impl NoiseModelSettingsRequest {
+    /// The settings the request asks for, where `both_engines` is the
+    /// saved choice.
+    fn settings(self, both_engines: bool) -> NoiseModelSettings {
+        NoiseModelSettings {
+            onnxruntime: self
+                .onnxruntime
+                .map(|path| path.trim().to_string())
+                .filter(|path| !path.is_empty()),
+            both_engines: self.both_engines.unwrap_or(both_engines),
+        }
+    }
 }
 
 static ONNXRUNTIME: RwLock<Option<PathBuf>> = RwLock::new(None);
+static BOTH_ENGINES: AtomicBool = AtomicBool::new(false);
 
 /// Use `settings` for every run and probe from now on. ONNX Runtime opens
 /// once per process, so a path changed after a run needs a restart; the
@@ -41,10 +72,15 @@ pub fn configure(settings: Option<&NoiseModelSettings>) {
         .map(str::trim)
         .filter(|path| !path.is_empty())
         .map(PathBuf::from);
+    BOTH_ENGINES.store(
+        settings.is_some_and(|settings| settings.both_engines),
+        Ordering::Relaxed,
+    );
 }
 
-/// Where this server's ONNX Runtime and models are, and whether a model
-/// may use the GPU: Settings › GPU's main switch, as stacking reads it.
+/// Where this server's ONNX Runtime and models are, whether a model may
+/// use the GPU (Settings › GPU's main switch, as stacking reads it), and
+/// whether it runs on the GPU and the Neural Engine at once.
 pub fn config() -> Config {
     Config::new(
         ONNXRUNTIME
@@ -53,6 +89,7 @@ pub fn config() -> Config {
             .clone(),
         crate::server::stack_preview::gpu::current().enabled,
     )
+    .with_both_engines(BOTH_ENGINES.load(Ordering::Relaxed))
 }
 
 /// What this server has installed for Seiza's models, and the download
@@ -72,6 +109,10 @@ pub struct SeizaInstall {
     /// The app then uses that library and no other.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub runtime_in_app: bool,
+    /// The saved choice to run a model on the GPU and the Neural Engine at
+    /// once. `installed.both_engines_available` is whether this server can.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub both_engines: bool,
     pub download: DownloadProgress,
 }
 
@@ -120,6 +161,7 @@ pub fn install_state(state: &AppState) -> SeizaInstall {
         onnxruntime: config().onnxruntime.map(|path| path.display().to_string()),
         runtime_download: install::release().map(|_| install::ONNXRUNTIME_VERSION.to_string()),
         runtime_in_app: noise_model::running_app_library().is_some(),
+        both_engines: config().both_engines,
         download: state.noise_model_downloads.progress(),
     }
 }
@@ -129,15 +171,10 @@ pub fn install_state(state: &AppState) -> SeizaInstall {
 /// The request gives a path on the server, so it needs database management.
 pub async fn update_settings(
     State(state): State<Arc<AppState>>,
-    Json(request): Json<NoiseModelSettings>,
+    Json(request): Json<NoiseModelSettingsRequest>,
 ) -> Result<Json<ApiResponse<SeizaInstall>>, AppError> {
     require_database_management_allowed(&state)?;
-    let settings = NoiseModelSettings {
-        onnxruntime: request
-            .onnxruntime
-            .map(|path| path.trim().to_string())
-            .filter(|path| !path.is_empty()),
-    };
+    let settings = request.settings(config().both_engines);
     if let Some(path) = &settings.onnxruntime {
         let given = Config {
             onnxruntime: Some(PathBuf::from(path)),
@@ -544,6 +581,48 @@ mod tests {
     }
 
     #[test]
+    fn a_request_without_both_engines_keeps_the_saved_choice() {
+        let request = |json: &str| serde_json::from_str::<NoiseModelSettingsRequest>(json).unwrap();
+        // A client from before the choice existed saves a path alone.
+        let path_only = request(r#"{"onnxruntime": " /opt/onnx "}"#);
+        assert_eq!(
+            path_only.clone().settings(true),
+            NoiseModelSettings {
+                onnxruntime: Some("/opt/onnx".into()),
+                both_engines: true,
+            }
+        );
+        assert!(!path_only.settings(false).both_engines);
+        assert!(
+            request(r#"{"both_engines": true}"#)
+                .settings(false)
+                .both_engines
+        );
+        assert!(
+            !request(r#"{"both_engines": false}"#)
+                .settings(true)
+                .both_engines
+        );
+        // The registry stores the choice only when it is on, and a registry
+        // from before the choice reads as off.
+        let on = NoiseModelSettings {
+            both_engines: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            serde_json::to_string(&on).unwrap(),
+            r#"{"both_engines":true}"#
+        );
+        assert_eq!(
+            serde_json::from_str::<NoiseModelSettings>(r#"{"onnxruntime": "/opt/onnx"}"#).unwrap(),
+            NoiseModelSettings {
+                onnxruntime: Some("/opt/onnx".into()),
+                both_engines: false,
+            }
+        );
+    }
+
+    #[test]
     fn a_viewer_sees_no_server_paths() {
         let install = SeizaInstall {
             installed: Installed {
@@ -563,6 +642,7 @@ mod tests {
                     backend: "cuda".into(),
                     unavailable: Some("/opt/onnx/libonnxruntime.so has no CUDA".into()),
                     automatic: false,
+                    by_setting: false,
                 }],
                 folder: "/srv/psf-guard/noise-model".into(),
                 ..Default::default()
@@ -570,6 +650,7 @@ mod tests {
             onnxruntime: Some("/opt/onnx".into()),
             runtime_download: None,
             runtime_in_app: false,
+            both_engines: false,
             download: DownloadProgress {
                 message: "The download failed: Creating /srv/psf-guard/noise-model: denied".into(),
                 error: Some("Creating /srv/psf-guard/noise-model: denied".into()),
@@ -600,6 +681,7 @@ mod tests {
             onnxruntime: None,
             runtime_download: None,
             runtime_in_app: false,
+            both_engines: false,
             download: DownloadProgress::default(),
         }
         .for_viewer();

@@ -2089,6 +2089,7 @@ pub fn main() -> Result<()> {
             rc_astro,
             graxpert,
             onnxruntime,
+            both_engines,
             work,
             slots,
         } => {
@@ -2115,6 +2116,7 @@ pub fn main() -> Result<()> {
                         rc_astro,
                         graxpert,
                         onnxruntime,
+                        both_engines,
                         work,
                         slots,
                     },
