@@ -33,9 +33,10 @@ env:
 jobs:
   test:
     name: Test on ${{ matrix.os }}
-    # macOS jobs run on our self-hosted Apple silicon runner, except for pull
-    # requests from forks, which stay on GitHub's runners.
-    runs-on: ${{ matrix.os == 'macos-latest' && !github.event.pull_request.head.repo.fork && fromJSON('["self-hosted","macos","arm64","ghr-macos-arm64"]') || matrix.os }}
+    # macOS and Windows jobs run on our self-hosted runners (Apple silicon VMs
+    # on m6mini, Windows VMs on drpl), except for pull requests from forks,
+    # which stay on GitHub's runners.
+    runs-on: ${{ !github.event.pull_request.head.repo.fork && (matrix.os == 'macos-latest' && fromJSON('["self-hosted","macos","arm64","ghr-macos-arm64"]') || matrix.os == 'windows-latest' && fromJSON('["self-hosted","windows","x64","ghr-windows-local"]')) || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -259,12 +260,14 @@ jobs:
 
   test-tauri:
     name: Test Tauri Build on ${{ matrix.os }}
-    # macOS jobs run on our self-hosted Apple silicon runner, except for pull
-    # requests from forks, which stay on GitHub's runners. The runner's VM
-    # outlives a job, so it deletes every keychain but the login keychain, and
-    # empties the workspace, before and after each job: the certificate the
-    # signing steps import does not stay behind.
-    runs-on: ${{ matrix.os == 'macos-latest' && !github.event.pull_request.head.repo.fork && fromJSON('["self-hosted","macos","arm64","ghr-macos-arm64"]') || matrix.os }}
+    # macOS and Windows jobs run on our self-hosted runners (Apple silicon VMs
+    # on m6mini, Windows VMs on drpl), except for pull requests from forks,
+    # which stay on GitHub's runners. The runner's VM outlives a job, so
+    # before and after each job it empties the workspace (but for target/)
+    # and drops imported certificates (macOS: every keychain but the login
+    # keychain): the certificate the signing steps import does not stay
+    # behind.
+    runs-on: ${{ !github.event.pull_request.head.repo.fork && (matrix.os == 'macos-latest' && fromJSON('["self-hosted","macos","arm64","ghr-macos-arm64"]') || matrix.os == 'windows-latest' && fromJSON('["self-hosted","windows","x64","ghr-windows-local"]')) || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
