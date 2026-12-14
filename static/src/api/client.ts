@@ -114,6 +114,9 @@ import type { GuidFillReport, GuidReport, ImportedCopiesMerge, ImportedCopiesRep
   DeletedProject,
   ProjectRemovalOutcome,
   ProjectRemovalPreview,
+  SkyPosition,
+  TargetPositionOutcome,
+  TargetPositionPreview,
   ProjectSchedulerUpdate,
   TargetSchedulerUpdate,
   CreateExposurePlanRequest,
@@ -3332,6 +3335,32 @@ export const apiClient = {
   },
 
   /** What deleting a project would take from its catalog. */
+  /** Where a target's solved frames place it, and what moving it would change. */
+  getTargetPositionFromFrames: async (dbId: string, targetId: number): Promise<TargetPositionPreview> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.get<ApiResponse<TargetPositionPreview>>(
+      dbPath(dbId, `/targets/${targetId}/position-from-frames`)
+    );
+    if (!data.data) throw new Error(data.error || 'Failed to read where the target\'s frames point');
+    return data.data;
+  },
+
+  /** Move a target to where its frames point, as previewed; a changed target answers with a new preview. */
+  moveTargetToFrames: async (
+    dbId: string,
+    targetId: number,
+    from: SkyPosition | null,
+    to: SkyPosition
+  ): Promise<TargetPositionOutcome> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.post<ApiResponse<TargetPositionOutcome>>(
+      dbPath(dbId, `/targets/${targetId}/position-from-frames`),
+      { from, to }
+    );
+    if (!data.data) throw new Error(data.error || 'Failed to move the target');
+    return data.data;
+  },
+
   getProjectRemoval: async (dbId: string, projectId: number): Promise<ProjectRemovalPreview> => {
     const apiInstance = await getApi();
     const { data } = await apiInstance.get<ApiResponse<ProjectRemovalPreview>>(

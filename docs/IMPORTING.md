@@ -253,8 +253,12 @@ The grouping rules stay conservative:
 - Panel-style targets share a mosaic project only when their names have the
   same panel root, their centers are within five degrees, and their capture
   dates are within 14 days by default.
-- Target coordinates use the median FITS coordinates. Target Scheduler stores
-  RA as decimal hours and Dec as degrees.
+- Target coordinates use the median FITS coordinates. Each light contributes
+  the imaged object's position (`OBJCTRA` and `OBJCTDEC`) when its header
+  records both, and otherwise the telescope's (`RA` and `DEC`). A mount
+  centered by offset rather than synced can report a position well away from
+  the sky in its frames. Target Scheduler stores RA as decimal hours and Dec
+  as degrees.
 - Filter, gain, offset, binning, and numeric readout mode group the lights,
   and each group's exposure length becomes an exposure plan. The imported
   frame count seeds its desired and acquired counts.

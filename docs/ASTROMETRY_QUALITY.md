@@ -97,6 +97,43 @@ If no authoritative target is available, solved centers still support
 anchored at the first solved frame, which handles RA=0 wrap and polar fields.
 It does not label a frame "Off target" without an authoritative target.
 
+### Fix a target stored in the wrong place
+
+When every frame of a target is marked off target but the frames clearly show
+the object, the stored target position is probably wrong rather than the
+frames. Folder imports used to store the position the mount reported, and a
+mount centered by offset rather than synced can report a position a degree or
+more from the sky in its frames.
+
+1. Open a frame of the target that has a plate solve from its pixels. In
+   **Sky context**, the **Target** row shows **Fix target position** when
+   the target's solved frames agree on a position away from the stored one.
+   The target can still be in the frame: a wide field can hold a misplaced
+   target.
+2. Click **Fix target position**. The dialog shows where the target is stored
+   and where its solved frames point.
+3. Click **Move target**. PSF Guard stores the position the frames agree on
+   as the target's J2000 position. The target keeps its frames, grades and
+   exposure plans.
+
+Frames rejected with an `[Auto] Astrometry: Off target` reason return to
+Pending when their own plate solve agrees with the new position. A frame
+whose solve points elsewhere, or that has no plate solve from its pixels,
+keeps its rejection. Other grades, including your own rejections, stay as
+they are.
+Sequence analysis measures from the new position the next time it runs.
+
+Only fresh plate solves of each frame's own pixels count. PSF Guard offers the
+move when at least 80% of the solved frames point within a quarter of a field
+of one another, and the target is more than a tenth of a field from that
+point. A target whose frames point at several places, such as mosaic panels
+recorded under one target, stays where it is, and the button does not
+appear. The button appears only for accounts that can grade.
+
+When N.I.N.A. uses the database, Target Scheduler points at the new position
+the next time it schedules the target. A plan in **Planning** keeps its own
+framing; check its center on **Framing**.
+
 ## Review and apply recommendations
 
 Use **Select Off Target**, **Select Unsolved**, or **Select Recommended**.

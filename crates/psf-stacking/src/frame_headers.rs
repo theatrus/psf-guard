@@ -56,6 +56,9 @@ pub struct FrameMeta {
     pub bayer_pattern: Option<String>,
     pub bayer_x_offset: Option<i64>,
     pub bayer_y_offset: Option<i64>,
+    /// Where the frame was meant to point: the imaged object's position
+    /// (OBJCTRA and OBJCTDEC) when the header records both, otherwise the
+    /// telescope's (RA and DEC). Import places and matches targets with it.
     pub ra_deg: Option<f64>,
     pub dec_deg: Option<f64>,
     pub telescope: Option<String>,
@@ -235,8 +238,20 @@ pub fn read_frame_meta_named(path: &Path, declared: &Path) -> FrameMeta {
         .map(|pattern| pattern.as_str().to_string());
     meta.bayer_x_offset = i64_of(&["XBAYROFF"]);
     meta.bayer_y_offset = i64_of(&["YBAYROFF"]);
-    meta.ra_deg = coordinate(&["RA", "OBJCTRA", "OBJRA", "TELRA"], parse_ra_deg);
-    meta.dec_deg = coordinate(&["DEC", "OBJCTDEC", "OBJDEC", "TELDEC"], parse_dec_deg);
+    // N.I.N.A. writes the target's position as OBJCTRA and OBJCTDEC and the
+    // mount's reported position as RA and DEC. A mount that is centered by
+    // offset rather than synced, as on many hosted rigs, can report a
+    // position a degree or more from the sky its frames show, so the
+    // target's position is used whenever the header records both halves.
+    let object = coordinate(&["OBJCTRA", "OBJRA"], parse_ra_deg)
+        .zip(coordinate(&["OBJCTDEC", "OBJDEC"], parse_dec_deg));
+    (meta.ra_deg, meta.dec_deg) = match object {
+        Some((ra, dec)) => (Some(ra), Some(dec)),
+        None => (
+            coordinate(&["RA", "OBJCTRA", "OBJRA", "TELRA"], parse_ra_deg),
+            coordinate(&["DEC", "OBJCTDEC", "OBJDEC", "TELDEC"], parse_dec_deg),
+        ),
+    };
     meta.telescope = text(&["TELESCOP"]);
     meta.camera = text(&["INSTRUME"]);
     meta.focal_length_mm = f64_of(&["FOCALLEN", "FOCAL"]).filter(|v| *v > 0.0);
@@ -443,6 +458,54 @@ pub mod tests {
             meta.readout_mode_name, None,
             "a quoted number is still no name"
         );
+    }
+
+    #[test]
+    fn a_frame_points_at_its_object_rather_than_where_the_mount_says() {
+        let temp = tempfile::tempdir().unwrap();
+        // The mount reports a place 1.7 degrees from the target it was
+        // centered on by offset; the frame belongs to the target.
+        let offset = temp.path().join("offset.fits");
+        write_fits(
+            &offset,
+            &[
+                "RA      =     110.644970000000 / [deg] RA of telescope",
+                "DEC     =     14.0891100000000 / [deg] Declination of telescope",
+                "OBJCTRA = '07 29 02'           / [H M S] RA of imaged object",
+                "OBJCTDEC= '+13 14 48'          / [D M S] Declination of imaged object",
+            ],
+        );
+        let meta = read_frame_meta(&offset);
+        assert!(
+            (meta.ra_deg.unwrap() - 112.258_333).abs() < 1e-5,
+            "{meta:?}"
+        );
+        assert!(
+            (meta.dec_deg.unwrap() - 13.246_667).abs() < 1e-5,
+            "{meta:?}"
+        );
+
+        // Without both halves of the object's position, the telescope's is
+        // used whole rather than mixed with half of the object's.
+        let half = temp.path().join("half.fits");
+        write_fits(
+            &half,
+            &[
+                "RA      =     110.644970000000",
+                "DEC     =     14.0891100000000",
+                "OBJCTRA = '07 29 02'",
+            ],
+        );
+        let meta = read_frame_meta(&half);
+        assert_eq!(
+            (meta.ra_deg, meta.dec_deg),
+            (Some(110.64497), Some(14.08911))
+        );
+
+        let telescope_only = temp.path().join("telescope.fits");
+        write_fits(&telescope_only, &["RA      = 83.82", "DEC     = -5.39"]);
+        let meta = read_frame_meta(&telescope_only);
+        assert_eq!((meta.ra_deg, meta.dec_deg), (Some(83.82), Some(-5.39)));
     }
 
     #[test]
