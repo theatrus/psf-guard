@@ -14,6 +14,7 @@ use super::panes::{PANE, QUIET, TEXT};
 use super::signal_noise::{ratio_words, sample_words};
 use super::Studio;
 use crate::histogram::{clipping, Clipping, CLIPPED};
+use crate::studio_model::layer_color::hue_shown;
 use gpui::{div, prelude::*, px, rgb, AnyElement, FontFeatures};
 use psf_studio_scene::pixel_color::cie;
 use seiza_compose::space::OutputSpace;
@@ -143,7 +144,7 @@ impl Studio {
                 "Hue, saturation",
                 [
                     blank(),
-                    tone.map_or_else(none, |(hue, _)| format!("{hue:.0}°")),
+                    tone.map_or_else(none, |(hue, _)| format!("{}°", hue_shown(hue))),
                     tone.map_or_else(none, |(_, saturation)| {
                         format!("{:.0}%", saturation * 100.0)
                     }),

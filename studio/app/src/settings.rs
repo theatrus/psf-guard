@@ -1,10 +1,10 @@
 //! Settings: the catalogs and models Studio reads, and installing them.
 //!
 //! Color calibration reads Gaia's photometry, a plate solve of a stack file
-//! reads the star catalog and the blind index, and the Seiza noise model
-//! and Seiza sharpen model tools each run a model through ONNX Runtime. The
-//! page lists the six, says where each is on this computer, and installs
-//! the ones that are missing.
+//! reads the star catalog and the blind index, and the Seiza noise model,
+//! Seiza sharpen model and Seiza star removal model tools each run a model
+//! through ONNX Runtime. The page lists them, shows where each is on this
+//! computer, and installs the ones that are missing.
 //!
 //! A file can come from three places, in this order of preference:
 //!
@@ -67,11 +67,12 @@ pub enum Item {
     ObjectDistances,
     NoiseModel,
     SharpenModel,
+    StarlessModel,
     OnnxRuntime,
 }
 
 impl Item {
-    pub const ALL: [Item; 11] = [
+    pub const ALL: [Item; 12] = [
         Item::GaiaDr4,
         Item::GaiaPhotometry,
         Item::GaiaSpectra,
@@ -82,6 +83,7 @@ impl Item {
         Item::ObjectDistances,
         Item::NoiseModel,
         Item::SharpenModel,
+        Item::StarlessModel,
         Item::OnnxRuntime,
     ];
 
@@ -99,6 +101,7 @@ impl Item {
             Item::ObjectDistances => "object_distances",
             Item::NoiseModel => "noise_model",
             Item::SharpenModel => "sharpen_model",
+            Item::StarlessModel => "starless_model",
             Item::OnnxRuntime => "onnx_runtime",
         }
     }
@@ -109,6 +112,7 @@ impl Item {
         match self {
             Item::NoiseModel => Some(model::Model::Noise),
             Item::SharpenModel => Some(model::Model::Sharpen),
+            Item::StarlessModel => Some(model::Model::Starless),
             _ => None,
         }
     }
@@ -132,6 +136,7 @@ impl Item {
             Item::ObjectDistances => "Object distances",
             Item::NoiseModel => model::NAME,
             Item::SharpenModel => model::SHARPEN_NAME,
+            Item::StarlessModel => model::STARLESS_NAME,
             Item::OnnxRuntime => "ONNX Runtime",
         }
     }
@@ -167,9 +172,10 @@ impl Item {
             Item::SharpenModel => {
                 "Sharpens stars and fine detail in a channel stack."
             }
-            Item::OnnxRuntime => {
-                "Runs the Seiza noise and sharpen models."
+            Item::StarlessModel => {
+                "Removes the stars from a channel stack before the stretch and keeps them as an image of their own. It takes out the stars the Star catalog lists, so it needs the Star catalog. With the Object catalog it leaves a galaxy's bright knots in place."
             }
+            Item::OnnxRuntime => "Runs the Seiza models.",
         }
     }
 
@@ -183,7 +189,11 @@ impl Item {
             Item::ObjectCatalog => Some(4),
             Item::StarDistances => Some(5),
             Item::ObjectDistances => Some(6),
-            Item::GaiaDr4 | Item::NoiseModel | Item::SharpenModel | Item::OnnxRuntime => None,
+            Item::GaiaDr4
+            | Item::NoiseModel
+            | Item::SharpenModel
+            | Item::StarlessModel
+            | Item::OnnxRuntime => None,
         }
     }
 
@@ -256,6 +266,7 @@ impl Item {
             Item::ObjectDistances => "10 MB",
             Item::NoiseModel => "560 MB",
             Item::SharpenModel => "1 GB",
+            Item::StarlessModel => "60 MB",
             _ => "",
         }
     }
@@ -806,7 +817,9 @@ pub fn offers(item: Item, servers: &[ServerFiles], runtime_release: bool) -> Vec
                 .iter()
                 .filter(|file| match item {
                     // A server lists a model's files under the item's key.
-                    Item::NoiseModel | Item::SharpenModel => file.kind == item.key(),
+                    Item::NoiseModel | Item::SharpenModel | Item::StarlessModel => {
+                        file.kind == item.key()
+                    }
                     // ONNX Runtime is built for one kind of computer, so a
                     // server's copy is not offered.
                     Item::OnnxRuntime => false,
@@ -842,7 +855,7 @@ pub fn offers(item: Item, servers: &[ServerFiles], runtime_release: bool) -> Vec
             "ONNX Runtime {} for this computer, from its release, checked against its SHA-256",
             model::install::ONNXRUNTIME_VERSION
         )),
-        Item::NoiseModel | Item::SharpenModel => Some(format!(
+        Item::NoiseModel | Item::SharpenModel | Item::StarlessModel => Some(format!(
             "The latest {} Seiza publishes, about {}, checked against Seiza's manifest",
             item.model().map_or("model", model::Model::noun),
             item.public_size()
@@ -1193,7 +1206,7 @@ fn public_install(item: Item, shared: &Shared) -> Result<End, String> {
                 installed.library.display()
             )))
         }
-        Item::NoiseModel | Item::SharpenModel => {
+        Item::NoiseModel | Item::SharpenModel | Item::StarlessModel => {
             let wanted = item.model().expect("the item is a model");
             let done = until_stopped(
                 model::install::download_model(&config, wanted, &step),
@@ -1560,14 +1573,12 @@ impl Studio {
         }
         let adopted = adopted(&self.settings.kept, &self.settings.servers);
         if adopted != self.settings.kept {
-            let models_moved = adopted.noise_model_folder != self.settings.kept.noise_model_folder;
             self.settings.kept = adopted;
             if let Err(error) = self.settings.kept.save(&Kept::path()) {
                 self.say(&format!("Settings were not saved: {error}"));
             }
-            if models_moved {
-                self.read_tools_again();
-            }
+            // A model's folder or a catalog's folder moved.
+            self.read_tools_again();
         }
         self.read_settings();
     }
@@ -1607,9 +1618,9 @@ impl Studio {
                 End::Done(_) => {
                     let verb = if item.plural() { "are" } else { "is" };
                     self.say(&format!("{} {verb} installed.", item.name()));
-                    if item.model().is_some() || item == Item::OnnxRuntime {
-                        self.read_tools_again();
-                    }
+                    // A model's tool can run now, or the star removal
+                    // model reads the catalog that was installed.
+                    self.read_tools_again();
                     if matches!(
                         item,
                         Item::GaiaDr4
@@ -1978,12 +1989,12 @@ impl Studio {
             .with_all(self.update_settings_block(cx))
             .card("Catalogs and models")
             .child(Self::note(
-                "Studio uses local catalogs to solve images and calibrate color. The Seiza models sharpen detail and reduce noise. Click Install or Download to get missing files.",
+                "Studio uses local catalogs to solve images and calibrate color. The Seiza models sharpen detail, reduce noise and remove stars. Click Install or Download to get missing files.",
             ))
             .children(rows)
             .card("Where Studio installs")
             .child(Self::note(format!(
-                "Catalogs: {}.{} The noise model, the sharpen model and ONNX Runtime: {}. PSF Guard on this computer reads the same folders.",
+                "Catalogs: {}.{} The Seiza models and ONNX Runtime: {}. PSF Guard on this computer reads the same folders.",
                 standard_catalog_folder().display(),
                 if psf_studio_core::catalog_install::one_catalog_folder() {
                     ""
@@ -2805,6 +2816,19 @@ mod tests {
         assert_eq!(Item::SharpenModel.key(), "sharpen_model");
         assert_eq!(Item::SharpenModel.name(), "Seiza sharpen model");
         assert_eq!(Item::SharpenModel.model(), Some(model::Model::Sharpen));
+        assert_eq!(Item::StarlessModel.key(), "starless_model");
+        assert_eq!(Item::StarlessModel.name(), "Seiza star removal model");
+        assert_eq!(Item::StarlessModel.model(), Some(model::Model::Starless));
+        assert_eq!(Item::from_key("starless_model"), Some(Item::StarlessModel));
+        // No PSF Guard server lists a star removal model, so its one
+        // offer is Seiza's download.
+        let offered = offers(Item::StarlessModel, &[], true);
+        assert_eq!(offered.len(), 1);
+        assert_eq!(offered[0].source, Source::Public);
+        assert_eq!(
+            offered[0].note,
+            "The latest star removal model Seiza publishes, about 60 MB, checked against Seiza's manifest"
+        );
         assert_eq!(Item::OnnxRuntime.model(), None);
         // A reason that leads to Settings, for either model.
         for name in ["noise", "sharpen"] {

@@ -25,7 +25,7 @@
 //! | `sources/sources.json` | `sources-list` | The list of the stacks. |
 //! | `sources/<job>-<group>.fits` or `.xisf` | `stack` | One channel stack, in its own container. |
 //! | `sources/<job>-<group>-clipped.fits` | `clipping-map` | A stack's clipping map. |
-//! | `sources/<name>.json` | `source-record` | Another record of the sources folder, such as a plate solve. |
+//! | `sources/<name>.json` | `source-record` | Another record of the sources folder, such as a plate solve or a stack's coverage and rejection maps (`<job>-<group>-maps.json`). |
 //! | `stacking/<name>.json` | `stacking-record` | A record of the picture's stacking from light frames: the folders it reads, and how its last run went. |
 //! | `manifest.json` | | The manifest, last. |
 //!
@@ -37,8 +37,8 @@
 //! manifest, and only then moves the picture's files into place.
 
 use crate::prepare::{
-    clipped_file_name, is_xisf_path, stack_file_name, stacks_of_sources, write_atomically,
-    xisf_stack_file_name, PATHS_FILE, SOURCES_FILE,
+    clipped_file_name, is_xisf_path, stack_file_name, stack_maps_path_beside, stacks_of_sources,
+    write_atomically, xisf_stack_file_name, PATHS_FILE, SOURCES_FILE,
 };
 use crate::studio::{layer_files_folder, Document};
 use anyhow::{anyhow, bail, Context, Result};
@@ -325,6 +325,18 @@ pub fn picture_items(document: &Path, store: &Path) -> Result<(String, Vec<Item>
                 kind: EntryKind::ClippingMap,
                 path: format!("{SOURCES}/{}", clipped_file_name(job, group)),
                 content: Content::File(clipping.clone()),
+            });
+        }
+        // The coverage and rejection maps kept beside a stack read in
+        // place. A downloaded stack's are in the folder, and are among its
+        // other records.
+        let maps = stack_maps_path_beside(&stack.path);
+        if maps.is_file() && maps.parent() != Some(sources.as_path()) {
+            let name = stack_maps_path_beside(Path::new(&stack_file_name(job, group)));
+            items.push(Item {
+                kind: EntryKind::SourceRecord,
+                path: format!("{SOURCES}/{}", name.display()),
+                content: Content::File(maps),
             });
         }
     }
@@ -865,6 +877,55 @@ mod tests {
         .unwrap();
         std::fs::write(sources.join("solve.json"), b"{}").unwrap();
         (document_path, store)
+    }
+
+    /// A stack read in place keeps its coverage and rejection maps beside
+    /// it. A workspace brings them into the sources folder under the
+    /// stack's name there, where an import finds them.
+    #[test]
+    fn a_workspace_brings_the_maps_kept_beside_a_stack_read_in_place() {
+        let here = tempfile::tempdir().unwrap();
+        let (document, store) = picture(here.path());
+        let maps = here.path().join("elsewhere").join("Iris_L-maps.json");
+        std::fs::write(&maps, b"{\"version\":1}").unwrap();
+        let workspace = here.path().join(format!("Field.{EXTENSION}"));
+        let manifest = export_picture(&document, &store, &workspace, &Watch::none()).unwrap();
+        let carried: Vec<&str> = manifest
+            .entries
+            .iter()
+            .filter(|entry| entry.kind == EntryKind::SourceRecord)
+            .map(|entry| entry.path.as_str())
+            .collect();
+        assert_eq!(
+            carried,
+            ["sources/abc123-0-maps.json", "sources/solve.json"]
+        );
+
+        let pictures = here.path().join("pictures");
+        let imported = import_picture(&workspace, &pictures, &Watch::none()).unwrap();
+        let sources = crate::tools::host::sources_folder(&imported.store);
+        assert_eq!(
+            std::fs::read(sources.join("abc123-0-maps.json")).unwrap(),
+            b"{\"version\":1}"
+        );
+        let facts = crate::prepare::stack_facts(&sources);
+        assert_eq!(
+            facts[0].maps.as_deref(),
+            Some(sources.join("abc123-0-maps.json").as_path())
+        );
+        // Exported again, the maps are carried once: they are among the
+        // folder's records now.
+        let second = pictures.join("again.psfstudio");
+        let again =
+            export_picture(&imported.document, &imported.store, &second, &Watch::none()).unwrap();
+        assert_eq!(
+            again
+                .entries
+                .iter()
+                .filter(|entry| entry.path == "sources/abc123-0-maps.json")
+                .count(),
+            1
+        );
     }
 
     /// Seiza chooses a frame's container by the file's extension, so an

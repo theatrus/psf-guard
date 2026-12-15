@@ -22,6 +22,29 @@ members = ["crates/psf-studio-core", "crates/psf-studio-scene", "crates/psf-vide
 default-members = ["."]
 resolver = "3"
 
+# Versions the workspace's crates share. A crate writes
+# `name.workspace = true` and adds its own features. PSF Studio's workspace
+# in `studio/` builds some of these crates by path; they still read their
+# versions from this table.
+[workspace.dependencies]
+seiza = "0.72.3"
+seiza-background = "0.5.1"
+seiza-calibration = "0.13.0"
+seiza-compose = { version = "0.18.0", default-features = false }
+seiza-deconvolution = "0.3.6"
+seiza-download = "0.16.0"
+seiza-draw = "0.1.1"
+seiza-fits = "=0.15.0"
+seiza-image-io = "0.20.0"
+seiza-imgproc = "0.3.2"
+seiza-model = { version = "0.26.0", default-features = false }
+seiza-parallax = "0.43.0"
+seiza-satellites = "0.30.0"
+seiza-stacking = "0.82.0"
+seiza-stars = "0.7.7"
+seiza-stretch = "0.9.0"
+seiza-xisf = "0.16.0"
+
 [lib]
 name = "psf_guard"
 path = "src/lib.rs"
@@ -56,20 +79,20 @@ globset = "0.4"
 semver = "1"
 url = "2"
 byteorder = "1.5"
-seiza = "0.72.3"
-seiza-download = "0.16.0"
+seiza.workspace = true
+seiza-download.workspace = true
 # The learned noise model. It links nothing native: ONNX Runtime is found and
 # opened at run time, and only after a person asked PSF Guard to download it.
-seiza-model = "0.26.0"
-seiza-imgproc = { version = "0.3.2", features = ["parallel"] }
-seiza-fits = "=0.15.0"
-seiza-image-io = "0.20.0"
-seiza-satellites = { version = "0.30.0", features = ["serde"] }
-seiza-stacking = "0.82.0"
+seiza-model = { workspace = true, default-features = true }
+seiza-imgproc = { workspace = true, features = ["parallel"] }
+seiza-fits.workspace = true
+seiza-image-io.workspace = true
+seiza-satellites = { workspace = true, features = ["serde"] }
+seiza-stacking.workspace = true
 # Color composition: palettes, LRGB, color calibration, star layers and the
 # compositor PSF Studio draws with.
-seiza-compose = { version = "0.18.0", default-features = false }
-seiza-stretch = "0.9.0"
+seiza-compose.workspace = true
+seiza-stretch.workspace = true
 # The Studio document model, image steps and frame reading, shared with
 # PSF Studio.
 psf-studio-core = { path = "crates/psf-studio-core", features = ["noise-model", "calibration", "downloads"] }
@@ -81,11 +104,11 @@ psf-studio-scene = { path = "crates/psf-studio-scene", features = ["avif"] }
 psf-stacking = { path = "crates/psf-stacking" }
 # XISF reading. Already in the tree through seiza-stacking, which decodes both
 # containers into the same `seiza_fits::FitsImage`.
-seiza-xisf = "0.16.0"
-seiza-background = "0.5.1"
-seiza-calibration = "0.13.0"
-seiza-deconvolution = "0.3.6"
-seiza-stars = "0.7.7"
+seiza-xisf.workspace = true
+seiza-background.workspace = true
+seiza-calibration.workspace = true
+seiza-deconvolution.workspace = true
+seiza-stars.workspace = true
 sha2 = "0.11"
 base64 = "0.23"
 rayon = "1"

@@ -828,6 +828,27 @@ impl Client {
         ))
     }
 
+    /// A channel stack's coverage and rejection maps. `None` when the
+    /// server keeps none for the stack: it was built before the server
+    /// kept them.
+    pub fn stack_maps(
+        &self,
+        database: &str,
+        job: &str,
+        group: u64,
+    ) -> Result<Option<psf_stacking::stacking::maps::StackMaps>, Failure> {
+        #[derive(serde::Deserialize)]
+        struct Answer {
+            maps: Option<psf_stacking::stacking::maps::StackMaps>,
+        }
+        let answer: Answer = self.get(&format!(
+            "/db/{}/stack-previews/{}/{group}/maps",
+            path_part(database),
+            path_part(job)
+        ))?;
+        Ok(answer.maps)
+    }
+
     /// Downloads one file of a channel stack to `path`, through a
     /// temporary file beside it: `file` is `fits` for the stack or
     /// `clipped` for its clipping map. `progress` is given the bytes
@@ -1604,6 +1625,21 @@ mod tests {
         let other: &'static [u8] = br#"{"success":true,"data":{}}"#;
         let client = Client::new(&slow_server(other, 1, Duration::ZERO), None);
         assert!(client.rig_filters("main", 7).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_stack_s_maps_are_read_from_the_server() {
+        let kept: &'static [u8] = br#"{"success":true,"data":{"maps":{"version":1,"stack_width":4,"stack_height":2,"width":2,"height":1,"channels":1,"accepted_frames":3,"coverage":[2.0,3.0],"rejected":[0.0,1.0]}}}"#;
+        let client = Client::new(&slow_server(kept, 1, Duration::ZERO), None);
+        let maps = client.stack_maps("main", "job", 0).unwrap().unwrap();
+        assert_eq!((maps.stack_width, maps.stack_height), (4, 2));
+        assert_eq!(maps.accepted_frames, 3);
+        assert_eq!(maps.coverage, [2.0, 3.0]);
+        assert_eq!(maps.rejected.as_deref(), Some(&[0.0, 1.0][..]));
+        // A stack built before the server kept maps has none.
+        let none: &'static [u8] = br#"{"success":true,"data":{"maps":null}}"#;
+        let client = Client::new(&slow_server(none, 1, Duration::ZERO), None);
+        assert!(client.stack_maps("main", "job", 0).unwrap().is_none());
     }
 
     #[test]

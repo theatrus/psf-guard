@@ -370,6 +370,106 @@ pub struct LinearProgram<'a, R: LinearTools> {
     /// the channel keeps its samples from before the step
     /// ([`StepMask`]).
     pub masks: BTreeMap<uuid::Uuid, StepMask>,
+    /// The plate solution of the reference grid, the first stack's pixels,
+    /// when the picture has one. A tool reads it in the headers given with
+    /// each image, for the image's own pixels ([`tool_headers`]): Seiza's
+    /// star removal model lists the image's stars from the star catalog
+    /// with it.
+    pub sky: Option<seiza::Wcs>,
+}
+
+/// Whether a FITS card is part of a plate solution: its projection,
+/// reference point, matrix, SIP distortion or coordinate frame.
+fn is_plate_solution_card(key: &str) -> bool {
+    let key = key.to_ascii_uppercase();
+    let ends = |prefixes: &[&str], endings: &[&str]| {
+        prefixes.iter().any(|prefix| {
+            key.strip_prefix(prefix)
+                .is_some_and(|rest| endings.contains(&rest))
+        })
+    };
+    let sip = ["A_", "B_", "AP_", "BP_"].iter().any(|prefix| {
+        key.strip_prefix(prefix).is_some_and(|rest| {
+            matches!(rest, "ORDER" | "DMAX")
+                || matches!(rest.as_bytes(), [p, b'_', q] if p.is_ascii_digit() && q.is_ascii_digit())
+        })
+    });
+    ends(
+        &["CTYPE", "CRPIX", "CRVAL", "CDELT", "CROTA", "CUNIT"],
+        &["1", "2"],
+    ) || ends(&["CD", "PC"], &["1_1", "1_2", "2_1", "2_2"])
+        || sip
+        || matches!(
+            key.as_str(),
+            "LONPOLE" | "LATPOLE" | "EQUINOX" | "RADESYS" | "RADECSYS"
+        )
+}
+
+/// The headers a tool reads with an image of one channel: the stack's own
+/// `headers`, with the plate solution of the image's pixels in place of
+/// any the stack's file records.
+///
+/// `sky` is the solution of the reference grid. An image on the grid, or
+/// one of the channel that is the grid (`moved` is `None`), has that
+/// solution. An image in the frame of a channel that is moved onto the
+/// grid has it carried back through `moved`, the channel's mapping onto
+/// the grid.
+///
+/// Without a solution for the image, the stack's own cards stay when the
+/// image is in the stack's frame. They are left out when the image is on
+/// another stack's grid, where they would place the sky wrongly.
+fn tool_headers(
+    headers: &[(String, seiza_fits::HeaderValue)],
+    sky: Option<&seiza::Wcs>,
+    moved: Option<seiza_stacking::SimilarityTransform>,
+    on_grid: bool,
+) -> Vec<(String, seiza_fits::HeaderValue)> {
+    let solution = match (sky, moved) {
+        (Some(sky), Some(moved)) if !on_grid => {
+            // From the grid's pixels back to the channel's own.
+            let (translation_x, translation_y) = moved.inverse_apply(0.0, 0.0);
+            let back = seiza_stacking::SimilarityTransform {
+                scale: 1.0 / moved.scale,
+                rotation_radians: -moved.rotation_radians,
+                translation_x,
+                translation_y,
+            };
+            seiza_compose::transform_wcs(sky, back.as_affine()).ok()
+        }
+        (Some(sky), _) => Some(sky.clone()),
+        (None, _) => None,
+    };
+    let in_own_frame = moved.is_none() || !on_grid;
+    if solution.is_none() && in_own_frame {
+        return headers.to_vec();
+    }
+    let mut cards: Vec<_> = headers
+        .iter()
+        .filter(|(key, _)| !is_plate_solution_card(key))
+        .cloned()
+        .collect();
+    if let Some(solution) = solution {
+        cards.extend(
+            solution
+                .fits_header_cards()
+                .into_iter()
+                .map(|(key, value)| {
+                    let value = match value {
+                        seiza::wcs::FitsCardValue::Text(text) => {
+                            seiza_fits::HeaderValue::String(text.into())
+                        }
+                        seiza::wcs::FitsCardValue::Integer(number) => {
+                            seiza_fits::HeaderValue::Integer(number.into())
+                        }
+                        seiza::wcs::FitsCardValue::Number(number) => {
+                            seiza_fits::HeaderValue::Float(number)
+                        }
+                    };
+                    (key, value)
+                }),
+        );
+    }
+    cards
 }
 
 /// A Linear step's mask: the painted mask's parts, in reference-grid
@@ -1073,6 +1173,13 @@ impl<'a, 'b, R: LinearTools> Run<'a, 'b, R> {
                         join(&revision_of),
                     )
                 };
+                // The stars are on the reference grid.
+                let headers = tool_headers(
+                    &frames[members[0]].headers,
+                    program.sky.as_ref(),
+                    transforms[members[0]],
+                    true,
+                );
                 let outcome = run_passes(
                     tools,
                     &ChainRun {
@@ -1081,7 +1188,7 @@ impl<'a, 'b, R: LinearTools> Run<'a, 'b, R> {
                         revision: &revision,
                         deconvolution: None,
                         image: &start,
-                        headers: &frames[members[0]].headers,
+                        headers: &headers,
                     },
                     *shifted,
                     label,
@@ -1234,6 +1341,12 @@ impl<'a, 'b, R: LinearTools> Run<'a, 'b, R> {
             }
         };
         let source = &program.sources[&roles[channel]].0;
+        let headers = tool_headers(
+            &frames[channel].headers,
+            program.sky.as_ref(),
+            transforms[channel],
+            track.on_grid,
+        );
         let outcome = run_passes(
             tools,
             &ChainRun {
@@ -1242,7 +1355,7 @@ impl<'a, 'b, R: LinearTools> Run<'a, 'b, R> {
                 revision: &track.revision,
                 deconvolution: track.deconvolution.as_deref(),
                 image: &track.start,
-                headers: &frames[channel].headers,
+                headers: &headers,
             },
             *shifted,
             label,
@@ -1393,7 +1506,13 @@ impl<'a, 'b, R: LinearTools> Run<'a, 'b, R> {
                 }
             }
         };
-        let headers = &frames[members[0]].headers;
+        // The group's channels are on the reference grid.
+        let headers = tool_headers(
+            &frames[members[0]].headers,
+            program.sky.as_ref(),
+            transforms[members[0]],
+            true,
+        );
         let outcome = run_passes(
             tools,
             &ChainRun {
@@ -1402,7 +1521,7 @@ impl<'a, 'b, R: LinearTools> Run<'a, 'b, R> {
                 revision: &track.revision,
                 deconvolution: None,
                 image: &track.start,
-                headers,
+                headers: &headers,
             },
             *shifted,
             label,
@@ -1753,6 +1872,12 @@ impl<'a, 'b, R: LinearTools> Run<'a, 'b, R> {
                 // The tool starts a chain of its own, on the
                 // channel as it is now.
                 track.settle();
+                let headers = tool_headers(
+                    &frames[*channel].headers,
+                    program.sky.as_ref(),
+                    transforms[*channel],
+                    track.on_grid,
+                );
                 let outcome = tools
                     .run_chain(
                         &ChainRun {
@@ -1761,7 +1886,7 @@ impl<'a, 'b, R: LinearTools> Run<'a, 'b, R> {
                             revision: &track.revision,
                             deconvolution: None,
                             image: &track.image,
-                            headers: &frames[*channel].headers,
+                            headers: &headers,
                         },
                         &|running, fraction| (program.progress)(label, running, fraction),
                     )
@@ -3672,6 +3797,86 @@ impl RegisteredChannels {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A tool reads the plate solution of the pixels it is given: the
+    /// grid's for an image on the grid, and that carried back through the
+    /// channel's registration for an image in a moved channel's own frame.
+    #[test]
+    fn a_tool_is_given_the_plate_solution_of_its_own_pixels() {
+        use seiza_fits::HeaderValue;
+        let sky =
+            seiza::Wcs::from_center_scale_rotation((83.8, -5.4), (500.0, 400.0), 2.0, 12.0, false);
+        let read = |cards: &[(String, HeaderValue)]| {
+            let card = |key: &str| cards.iter().find(|(name, _)| name == key).map(|(_, v)| v);
+            seiza::Wcs::from_fits_values(
+                |key| card(key).and_then(HeaderValue::as_f64),
+                |key| card(key).and_then(|value| value.as_str().map(str::to_owned)),
+            )
+        };
+        // The stack's file records a solution of its own, and other cards.
+        let own = seiza::Wcs::from_center_scale_rotation((10.0, 20.0), (5.0, 5.0), 1.0, 0.0, false);
+        let mut file: Vec<(String, HeaderValue)> = vec![
+            ("FILTER".into(), HeaderValue::String("Ha".into())),
+            ("A_ORDER".into(), HeaderValue::Integer(2)),
+            ("A_0_2".into(), HeaderValue::Float(1e-7)),
+        ];
+        file.extend(tool_headers(&[], Some(&own), None, true));
+        assert!(read(&file).is_some());
+        let moved = seiza_stacking::SimilarityTransform {
+            scale: 1.002,
+            rotation_radians: 0.01,
+            translation_x: 14.5,
+            translation_y: -9.25,
+        };
+        let same_sky = |left: (f64, f64), right: (f64, f64)| {
+            (left.0 - right.0).abs() < 1e-7 && (left.1 - right.1).abs() < 1e-7
+        };
+
+        // Without a solution of the picture, a stack in its own frame keeps
+        // its file's cards, and one moved onto another stack's grid loses
+        // them: they place the sky as the stack lay before it was moved.
+        assert_eq!(tool_headers(&file, None, None, true), file);
+        assert_eq!(tool_headers(&file, None, Some(moved), false), file);
+        let on_another_grid = tool_headers(&file, None, Some(moved), true);
+        assert!(read(&on_another_grid).is_none());
+        assert_eq!(
+            on_another_grid,
+            [("FILTER".to_string(), HeaderValue::String("Ha".into()))]
+        );
+
+        // On the grid, the picture's solution replaces the file's.
+        for moved in [None, Some(moved)] {
+            let cards = tool_headers(&file, Some(&sky), moved, true);
+            let found = read(&cards).expect("a plate solution");
+            assert!(same_sky(
+                found.pixel_to_world(120.0, 340.0),
+                sky.pixel_to_world(120.0, 340.0)
+            ));
+            assert!(cards.iter().any(|(key, _)| key == "FILTER"));
+            assert!(!cards.iter().any(|(key, _)| key.starts_with("A_")));
+        }
+
+        // In a moved channel's own frame, a pixel is on the sky where the
+        // grid's solution puts the pixel it is moved to.
+        let cards = tool_headers(&file, Some(&sky), Some(moved), false);
+        let found = read(&cards).expect("a plate solution");
+        let (x, y) = moved.apply(120.0, 340.0);
+        assert!(same_sky(
+            found.pixel_to_world(120.0, 340.0),
+            sky.pixel_to_world(x, y)
+        ));
+        assert!(!same_sky(
+            found.pixel_to_world(120.0, 340.0),
+            sky.pixel_to_world(120.0, 340.0)
+        ));
+
+        assert!(is_plate_solution_card("crval1"));
+        assert!(is_plate_solution_card("CD2_1"));
+        assert!(is_plate_solution_card("BP_1_0"));
+        for kept in ["CREATOR", "A_SCALE", "CDATE", "PCOUNT", "BPIX1", "DATE-OBS"] {
+            assert!(!is_plate_solution_card(kept), "{kept}");
+        }
+    }
 
     /// A sky levelled before a camera matrix is not level after it: the
     /// matrix keeps each channel's mean but mixes the others' noise and

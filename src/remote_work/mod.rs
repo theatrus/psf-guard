@@ -151,7 +151,7 @@ impl Default for WorkChoice {
         Self {
             rc_astro_tools: None,
             stack: true,
-            models: noise_model::Model::ALL.to_vec(),
+            models: noise_model::Model::IN_PSF_GUARD.to_vec(),
             graxpert: true,
         }
     }
@@ -182,7 +182,7 @@ impl WorkChoice {
                 // of a processing step, as the server's placement does.
                 "rc-astro" | "processing" => {
                     tools.extend(rc_astro::TOOLS.iter().map(|tool| tool.to_string()));
-                    models.extend(noise_model::Model::ALL);
+                    models.extend(noise_model::Model::IN_PSF_GUARD);
                     graxpert = true;
                 }
                 graxpert::KEY => graxpert = true,
@@ -230,7 +230,8 @@ impl WorkChoice {
             Some(steps::Engine::SeizaNoiseModel) => self.takes_model(noise_model::Model::Noise),
             Some(steps::Engine::SeizaSharpenModel) => self.takes_model(noise_model::Model::Sharpen),
             Some(steps::Engine::GraXpert) => self.graxpert,
-            None => false,
+            // PSF Studio runs the star removal model; a worker does not.
+            Some(steps::Engine::SeizaStarlessModel) | None => false,
         }
     }
 
@@ -410,7 +411,7 @@ mod tests {
         assert!(!stack.takes_rc_astro_tool("bxt"));
         // Each model is a choice of its own, beside the RC-Astro tools.
         use noise_model::Model;
-        for model in Model::ALL {
+        for model in Model::IN_PSF_GUARD {
             assert!(everything.takes_model(model));
             assert!(all.takes_model(model));
             assert!(!stack.takes_model(model));

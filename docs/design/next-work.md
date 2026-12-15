@@ -14,11 +14,11 @@ Agreed on 2026-12-14. Each item is one pull request unless it says otherwise.
 
 | # | Item | Status |
 |---|---|---|
-| 1 | [Write each dependency version once](#write-each-dependency-version-once) | Not started |
-| 2 | [Seiza's star removal in PSF Studio](#seizas-star-removal) | Not started |
-| 3 | [Split `calibration.rs` and `color.rs`](#split-the-largest-files) | Not started |
+| 1 | [Write each dependency version once](#write-each-dependency-version-once) | Done (2026-12-15) |
+| 2 | [Seiza's star removal in PSF Studio](#seizas-star-removal) | Done (2026-12-15) |
+| 3 | [Split `calibration.rs` and `color.rs`](#split-the-largest-files) | `calibration.rs` split on 2026-12-15; `color.rs` not started |
 | 4 | [Generate the browser's API types](#generate-the-browsers-api-types) | Not started |
-| 5 | [Rejection and coverage maps](#rejection-and-coverage-maps) | Not started |
+| 5 | [Rejection and coverage maps](#rejection-and-coverage-maps) | Done (2026-12-15) |
 | 6 | [Trim the PSF Studio design record](#trim-the-psf-studio-design-record) | Not started |
 
 The items under [Cleanup and structure](#cleanup-and-structure) and the two
@@ -40,6 +40,12 @@ that those crates still resolve the root workspace's versions when
 `studio/` builds them. Done when a Seiza update changes one manifest per
 workspace.
 
+Done on 2026-12-15. Each workspace writes the Seiza versions once, in the
+`[workspace.dependencies]` of `Cargo.toml` and of `studio/Cargo.toml`, and
+every crate inherits them. A crate under `crates/` takes the versions of
+the workspace that builds it, so a Seiza update changes both tables and both
+lock files.
+
 ### Split the largest files
 
 Split each file by what its parts do, with no change in behavior, one pull
@@ -47,13 +53,20 @@ request per file. Tests move with the code they cover.
 
 | File | Lines | Contents |
 |---|---|---|
-| `crates/psf-stacking/src/calibration.rs` | 14,040 | The calibration catalog, matching, and master provenance |
 | `src/server/stack_preview/color.rs` | 11,341 | Color composition for previews |
 | `src/sequence_analysis.rs` | 8,349 | Sequence scoring; half the file is tests |
 | `crates/psf-studio-core/src/prepare.rs` | 6,967 | Preparing a picture's inputs |
 
-The first two are item 3. The other two follow when a change next touches
-them.
+`color.rs` is the rest of item 3. The other two follow when a change next
+touches them.
+
+`crates/psf-stacking/src/calibration.rs` was 14,040 lines. It now holds the
+module's shared types and re-exports, and its parts are files under
+`crates/psf-stacking/src/calibration/`: `schema`, `catalog`, `matching`,
+`report`, `explain`, `masters`, `master_build`, `master_records`, `rigs`,
+`fingerprint`, `configure` and `export`. Each part's tests are in
+`<part>/tests.rs`, and the helpers that several parts' tests share are in
+`calibration/tests.rs`.
 
 ### Generate the browser's API types
 
@@ -106,17 +119,51 @@ Star removal step runs StarXTerminator or StarNet, so a person who owns
 neither has no star removal. Offer the Seiza model as a third choice,
 installed from **Settings** like the noise and sharpen models.
 
-Seiza's model returns the starless image and the stars as layers that add
-back to the image. Decide whether Studio shows the diffraction spikes and
-galaxies as layers of their own, or only the starless image and the stars
-as the other tools give them.
+Built on 2026-12-15. **Settings** installs **Seiza star removal model**,
+and a **Star removal** step lists it under **Stars**; see
+[Remove stars with the Seiza star removal model](../../studio/README.md#remove-stars-with-the-seiza-star-removal-model).
+The decisions made while building it, which a person has not confirmed:
+
+- The model needs the plate solution of the first stack, and the tools stop
+  with the reason when there is none. On its detector's stars alone the
+  model left most stars in place.
+- The model's step runs before the stretch only. On stretched layers it
+  removed next to nothing.
+- Studio shows the starless image and the stars, as the other tools give
+  them. Spikes go with the stars, and a catalogued galaxy stays in the
+  starless image.
+
+Still open:
+
+- PSF Guard's server and workers do not run the model. A picture with the
+  step shows on the web once PSF Studio has run it.
+- A note from a run, such as an object catalog that could not be read, is
+  stored with the result and not shown.
+- Diffraction spikes and galaxies as layers of their own, if they are
+  wanted.
 
 ### Rejection and coverage maps
 
-Asked for on 2026-12-09. A stack's rejection and coverage maps are not shown
-in PSF Guard or in PSF Studio. PSF Guard writes them with the stack; Studio
-shows them as views of an input. See
-[Rejection maps from PSF Guard](psf-studio.md#rejection-maps-from-psf-guard).
+Asked for on 2026-12-09. PSF Guard writes a stack's rejection and coverage
+maps with the stack and shows them on the stack's card; see
+[Coverage and rejection maps](../STACKING_PREVIEWS.md#coverage-and-rejection-maps).
+
+PSF Studio downloads the maps with a server picture's stacks, reads the
+maps its own stacker wrote, and shows both on an input's **Stack** row; see
+[See a stack's coverage and rejection maps](../../studio/README.md#see-a-stacks-coverage-and-rejection-maps).
+
+Not built:
+
+- **The maps in a pane.** The maps are block means on at most 128 by 128
+  cells, drawn in the inspector. A map on the canvas, lined up with the
+  picture, needs the maps at the stack's resolution and a place in the
+  picture's store.
+- **Maps for a channel the server split from a color camera's stack.** The
+  server builds each band as a stack of its own, without maps. PSF Studio
+  shows the color stack's maps only for a stack it split itself.
+- **Maps for a stack fused from several files.**
+
+See [Rejection maps from PSF Guard](psf-studio.md#rejection-maps-from-psf-guard).
 
 ### Other items
 
@@ -127,7 +174,6 @@ shows them as views of an input. See
 - **PSD/PSB export.** Not started.
 - **Names for stack sets.** A second set of stacks is numbered, as in “R 2”.
   The label should say what the set is.
-- **Hue to 0.1°** in the hue controls and the picker.
 - **Masks for background extraction.**
 - **Pixel math controls in PSF Guard's web editor.**
 - **An HDR canvas on Linux.**

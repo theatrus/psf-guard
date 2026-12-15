@@ -15,7 +15,8 @@
 //! catalog that still holds the twins does not bring them back
 //! ([`sync_merges`], [`fold_merged`]). Nothing here moves or deletes a file.
 
-use super::{canonical_text, hex_digest, CalibrationKind};
+use super::fingerprint::{canonical_text, hex_digest};
+use super::CalibrationKind;
 use crate::frame_headers::FrameMeta;
 use anyhow::{Context, Result};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
@@ -203,9 +204,13 @@ impl HeaderSettings {
                 .map(str::to_lowercase)
         };
         both(self.exposure_s, other.exposure_s, |left, right| {
-            super::exposure_matches(Some(left), Some(right))
+            seiza_calibration::library::matching::exposure_matches(Some(left), Some(right))
         }) && both(self.camera_temp, other.camera_temp, |left, right| {
-            super::temperature_matches(Some(left), Some(right), super::rules::defaults())
+            seiza_calibration::library::matching::temperature_matches(
+                Some(left),
+                Some(right),
+                super::rules::defaults(),
+            )
         }) && self.gain == other.gain
             && self.offset == other.offset
             && filter(&self.filter) == filter(&other.filter)
@@ -688,7 +693,7 @@ pub fn duplicate_snapshot(conn: &Connection) -> Result<DuplicateSnapshot> {
             ..Default::default()
         });
     }
-    let has_validity = super::table_column_names(conn, "psf_guard_calibration_frame")?
+    let has_validity = super::catalog::table_column_names(conn, "psf_guard_calibration_frame")?
         .iter()
         .any(|name| name.eq_ignore_ascii_case("valid_direction"));
     let validity = if has_validity {
@@ -1562,7 +1567,7 @@ struct Merge<'a> {
 /// are the caller's. Returns the rows deleted.
 fn merge_rows(conn: &Connection, merge: &Merge<'_>, remote_table: bool, now: i64) -> Result<usize> {
     if let Some(target) = merge.repoint_from {
-        let present = super::table_column_names(conn, "psf_guard_calibration_frame")?
+        let present = super::catalog::table_column_names(conn, "psf_guard_calibration_frame")?
             .into_iter()
             .map(|name| name.to_ascii_lowercase())
             .collect::<HashSet<_>>();

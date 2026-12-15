@@ -14,6 +14,7 @@
 //! decided in `psf-studio-core`'s `studio/place.rs`, which knows of no toolkit. These files
 //! only lay that out with GPUI, and turn a place into what the canvas draws.
 
+use super::sliders::{layer_hue_at, mask_hue_at};
 use super::{picture_patches, Drag, SliderId, Studio, Tool};
 use crate::studio_model::InputName;
 // The scene a document becomes, and the settings of the steps a person
@@ -1456,8 +1457,8 @@ impl Studio {
                 }
             }
             SliderId::ColorHue => {
-                // A whole turn of the color wheel, in degrees.
-                self.change_mask_color(|range| range.hue = (position * 360.0).round() % 360.0);
+                // A whole turn of the color wheel, in tenths of a degree.
+                self.change_mask_color(|range| range.hue = mask_hue_at(position));
             }
             SliderId::ColorWidth => {
                 self.change_mask_color(|range| range.width = (1.0 + position * 359.0).round());
@@ -1562,7 +1563,7 @@ impl Studio {
             self.gray_hues.get(&id).copied().unwrap_or(hue)
         };
         let (hue, saturation) = if hue_moved {
-            (position * 359.9, saturation)
+            (layer_hue_at(position), saturation)
         } else {
             (hue, position)
         };
@@ -2174,6 +2175,12 @@ impl Render for Studio {
         // The window forgets the video frames it no longer shows.
         for frame in self.video.take_stale() {
             let _ = window.drop_image(frame);
+        }
+        // The selected Stack row's maps are read here, so they follow the
+        // row however it was selected.
+        self.follow_stack_maps();
+        for picture in self.take_stale_stack_maps() {
+            let _ = window.drop_image(picture);
         }
         let scale_factor = self.scale_factor;
         let handle = self.canvas.clone();

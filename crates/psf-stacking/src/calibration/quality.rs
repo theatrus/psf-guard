@@ -12,9 +12,10 @@
 //! file changed, or that an older algorithm measured. Grading needs no
 //! pixels, so it runs again after every pass.
 
+use super::catalog::{frame_select, row_to_frame};
 use super::{
-    frame_select, row_to_frame, schema_supports_current_reads, CalibrationChoiceCounts,
-    CalibrationFrame, CalibrationKind, CalibrationSyncCounts, Nights,
+    schema_supports_current_reads, CalibrationChoiceCounts, CalibrationFrame, CalibrationKind,
+    CalibrationSyncCounts, Nights,
 };
 use anyhow::{Context, Result};
 use rusqlite::types::Value;
@@ -253,7 +254,7 @@ pub struct GradeOutcome {
 fn grades_here(conn: &Connection) -> bool {
     schema_supports_current_reads(conn)
         && table_exists(conn)
-        && super::recorded_schema_version(conn)
+        && super::schema::recorded_schema_version(conn)
             .is_ok_and(|version| version <= super::CALIBRATION_SCHEMA_VERSION)
 }
 
@@ -1494,7 +1495,7 @@ pub(super) mod tests {
         let temp = tempfile::tempdir().unwrap();
         let (mut conn, _) = dark_library(temp.path());
         let frame_columns = |conn: &Connection| {
-            super::super::table_column_names(conn, "psf_guard_calibration_frame")
+            super::super::catalog::table_column_names(conn, "psf_guard_calibration_frame")
         };
         let before = frame_columns(&conn).unwrap();
         measure_and_grade(&conn).unwrap();

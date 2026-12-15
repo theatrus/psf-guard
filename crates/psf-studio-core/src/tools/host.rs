@@ -479,8 +479,8 @@ impl ToolEngine for crate::noise_model::ModelTool {
     }
 
     /// The noise model keeps the image's holes from the network itself.
-    /// The sharpen model's card has no such guard, so the chain fills the
-    /// holes before it runs.
+    /// The other models' cards have no such guard, so the chain fills the
+    /// holes before they run.
     fn reads_holes(&self) -> bool {
         self.model() == crate::noise_model::Model::Noise
     }
@@ -490,14 +490,23 @@ impl ToolEngine for crate::noise_model::ModelTool {
         schema: &ExternalToolSchema,
         request: &ExternalToolRequest,
         image: &LinearImage,
-        _headers: &[(String, seiza_fits::HeaderValue)],
+        headers: &[(String, seiza_fits::HeaderValue)],
         stopped: &(dyn Fn() -> bool + Sync),
         progress: &(dyn Fn(f32) + Sync),
     ) -> Result<ProcessedStackImage, String> {
         // The schema's version is the model the step was planned with: a
         // result is kept under it, so another model must not write it.
-        let image =
-            self.run_request(request, Some(&schema.cli_version), image, progress, stopped)?;
+        let planned = Some(schema.cli_version.as_str());
+        if self.model() == crate::noise_model::Model::Starless {
+            let removed = self.remove_stars(request, planned, image, headers, progress, stopped)?;
+            return Ok(ProcessedStackImage {
+                image: removed.starless,
+                stars: Some(removed.stars),
+                device: None,
+                warnings: removed.notes,
+            });
+        }
+        let image = self.run_request(request, planned, image, progress, stopped)?;
         Ok(ProcessedStackImage {
             image,
             stars: None,
@@ -618,7 +627,7 @@ impl ToolHost for LocalHost {
                     ))
                 }
             }
-            Engine::SeizaNoiseModel | Engine::SeizaSharpenModel => {
+            Engine::SeizaNoiseModel | Engine::SeizaSharpenModel | Engine::SeizaStarlessModel => {
                 Err(format!("{} does not run in this program yet", known.name))
             }
             // A host made without GraXpert's engine has no GraXpert.
@@ -901,6 +910,88 @@ mod tests {
             image.data.iter_mut().for_each(|sample| *sample *= 2.0);
             Ok(image)
         }
+
+        /// A quarter of each sample leaves as the stars.
+        fn remove_stars(
+            &self,
+            _wanted: &crate::noise_model::Identity,
+            image: &LinearImage,
+            headers: &[(String, seiza_fits::HeaderValue)],
+            _settings: crate::noise_model::StarRemoval,
+            _stop: &(dyn Fn() -> bool + Sync),
+            _progress: &(dyn Fn(f32) + Sync),
+        ) -> Result<crate::noise_model::StarsRemoved, String> {
+            assert!(image.data.iter().all(|sample| sample.is_finite()));
+            let mut starless = image.clone();
+            let mut stars = image.clone();
+            starless.data.iter_mut().for_each(|sample| *sample *= 0.75);
+            stars.data.iter_mut().for_each(|sample| *sample *= 0.25);
+            Ok(crate::noise_model::StarsRemoved {
+                starless,
+                stars,
+                notes: vec![format!("{} cards", headers.len())],
+            })
+        }
+    }
+
+    #[cfg(feature = "noise-model")]
+    #[test]
+    fn the_star_removal_model_is_listed_beside_starxterminator_and_keeps_its_stars() {
+        use crate::noise_model::{testing::identity, Model, ModelTool};
+        let host = LocalHost::with_rc_astro(None).with_engine(Box::new(ModelTool::with_engine(
+            Arc::new(Doubling(Ok(identity("starless-v1")))),
+            Model::Starless,
+            1,
+        )));
+        let listed = list_tools(&host);
+        let removers: Vec<&serde_json::Value> = listed
+            .iter()
+            .filter(|tool| tool["category"] == "star_removal")
+            .collect();
+        assert_eq!(removers.len(), 2);
+        assert_eq!(removers[0]["key"], "sxt");
+        assert_eq!(removers[1]["key"], steps::STARLESS_MODEL);
+        assert_eq!(removers[1]["name"], steps::STARLESS_MODEL_NAME);
+        assert!(removers[1]["unavailable"].is_null());
+        assert!(!host.reads_holes(steps::STARLESS_MODEL));
+
+        // A chain turns the stars on, and the run returns them beside the
+        // starless image. The hole stays a hole in both.
+        let folder = tempfile::tempdir().unwrap();
+        let image = LinearImage::new(2, 2, 1, vec![0.4, f32::NAN, 0.4, 0.8]).unwrap();
+        let step = ProcessingStep {
+            provider: steps::STARLESS_MODEL.to_string(),
+            parameters: Default::default(),
+        };
+        let chain = ToolChain::resolve(
+            &host,
+            &ProcessingChain { steps: vec![step] },
+            "studio",
+            "mono:job:0",
+            "r1",
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            chain.config.steps[0].parameters.get("stars"),
+            Some(&seiza_stacking::ExternalParameterValue::Bool(true))
+        );
+        let cards = [("CRVAL1".to_string(), seiza_fits::HeaderValue::Float(10.0))];
+        let outcome = run_tool_chain(
+            &host,
+            folder.path(),
+            &chain,
+            &image,
+            &cards,
+            None,
+            &mut |_, _| {},
+        )
+        .unwrap();
+        assert!((outcome.image.data[0] - 0.3).abs() < 1e-6);
+        assert!(outcome.image.data[1].is_nan());
+        let stars = outcome.stars.expect("the stars the model took out");
+        assert!((stars.data[3] - 0.2).abs() < 1e-6);
+        assert!(stars.data[1].is_nan());
     }
 
     #[cfg(feature = "noise-model")]

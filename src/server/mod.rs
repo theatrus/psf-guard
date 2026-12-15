@@ -709,6 +709,10 @@ pub fn api_router(state: Arc<AppState>) -> Router {
             get(stack_preview::get_stack_preview_snr),
         )
         .route(
+            "/stack-previews/{job_id}/{group_index}/maps",
+            get(stack_preview::get_stack_preview_maps),
+        )
+        .route(
             "/stack-previews/color/{job_id}/preview",
             get(stack_preview::color::get_stack_color_image),
         )

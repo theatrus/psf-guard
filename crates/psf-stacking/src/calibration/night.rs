@@ -107,7 +107,7 @@ pub fn add_site_table(conn: &Connection) -> Result<bool> {
     }
     if super::schema_exists(conn) {
         for (column, declaration) in FRAME_SITE_COLUMNS {
-            changed |= super::add_column_if_missing(
+            changed |= super::schema::add_column_if_missing(
                 conn,
                 "psf_guard_calibration_frame",
                 column,
