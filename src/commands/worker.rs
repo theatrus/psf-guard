@@ -712,7 +712,7 @@ pub async fn serve(options: WorkerOptions, shutdown: impl Future<Output = ()>) -
             );
         }
     }
-    for model in crate::remote_work::noise_model::Model::ALL {
+    for model in crate::remote_work::noise_model::Model::IN_PSF_GUARD {
         let noun = model.noun();
         let offer = offers
             .steps
@@ -734,6 +734,8 @@ pub async fn serve(options: WorkerOptions, shutdown: impl Future<Output = ()>) -
                     crate::remote_work::noise_model::Model::Sharpen => {
                         "psf-guard noise-model download --sharpen-model"
                     }
+                    // A worker does not run the star removal model.
+                    crate::remote_work::noise_model::Model::Starless => continue,
                 };
                 tracing::info!(
                     "This worker does not run the {noun}: {}. Run `{download}` on this \

@@ -530,7 +530,7 @@ impl Studio {
             ))
             .card("Catalogs and models")
             .child(Self::note(
-                "Install the star catalogs and the Seiza models that color calibration, plate solving, noise reduction and sharpening need.",
+                "Install the star catalogs and the Seiza models that color calibration, plate solving, noise reduction, sharpening and star removal need.",
             ))
             .child(Self::action_line().child(
                 button("Settings…", "start-settings").on_click(cx.listener(|this, _, _, cx| {

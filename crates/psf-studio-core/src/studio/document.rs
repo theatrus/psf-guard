@@ -384,8 +384,8 @@ impl ColorRange {
             return rest;
         }
         format!(
-            "near_hue(hue({color}), {:.0}, {:.0}, {:.1}) * {rest}",
-            range.hue,
+            "near_hue(hue({color}), {}, {:.0}, {:.1}) * {rest}",
+            super::layer_color::hue_in_math(range.hue),
             range.width,
             range.softness * Self::SOFTEST_HUE,
         )

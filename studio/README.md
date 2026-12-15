@@ -247,6 +247,8 @@ needs no PSF Guard program on the computer. RC-Astro's BlurXTerminator,
 NoiseXTerminator and StarXTerminator run through RC-Astro's `rc-astro`
 command-line program, which Studio looks for in the `PSF_GUARD_RC_ASTRO`
 environment variable, on your PATH and in RC-Astro's own install folders.
+The Seiza noise model, sharpen model and star removal model need no
+license: see [Install catalogs and models](#install-catalogs-and-models).
 The Tools controls explain why a tool cannot run, such as a missing license.
 
 ## Start a picture from stack files
@@ -1032,7 +1034,8 @@ Before you start, build the comet target's stacks in PSF Guard. See
    **G** and **B**.
 3. A new picture starts with the **Comet over its stars** recipe: the
    comet's red, green and blue with their stars removed, under the stars
-   of the star stacks. The recipe needs StarXTerminator.
+   of the star stacks. The recipe needs a star removal tool:
+   StarXTerminator or the [Seiza star removal model](#remove-stars-with-the-seiza-star-removal-model).
 
 ### Open a comet from files
 
@@ -1917,7 +1920,9 @@ the part under **Applies to**.
 ## Remove stars after the stretch
 
 A Star removal step can run before the stretch or after it. Choose with
-**Removes stars** in the step's inspector.
+**Removes stars** in the step's inspector. A step whose tool is the
+Seiza star removal model runs before the stretch only; see
+[Remove stars with the Seiza star removal model](#remove-stars-with-the-seiza-star-removal-model).
 
 - **Before the stretch**: the tool reads the linear stacks. The stars it
   removes become inputs of their own, such as **Ha stars**, which a part
@@ -2327,7 +2332,8 @@ you add hydrogen, or to change only the stars of one color.
 2. Under **1 · Computed from**, click **Select a color**. The mask
    starts with blue.
 3. Choose the color: click a name beside **Hue**, such as **Red**, or
-   drag the **Hue** slider.
+   drag the **Hue** slider. To set a hue to a tenth of a degree, click
+   the number, type it and press Return.
 4. Set **Width**, which is how much of the color wheel around that hue
    the mask includes. 60° is one color. At 360° the mask includes every
    hue, and only saturation and brightness select.
@@ -2687,6 +2693,16 @@ exported from Studio is in the working space.
 2. Drag in the field: hue across, saturation up. The layer's color changes
    on the canvas as you drag.
 3. Click **Done**, click outside the picker or press Escape.
+
+The picker and the **Hue** slider under **Color** show the hue to a tenth
+of a degree, such as 27.4°. To set an exact hue, click the number on the
+**Hue** slider, type it and press Return. A drag with Shift held moves the
+slider a tenth as far as the pointer.
+
+When **Picker** is set to **Color space** and the picture's **Color
+space** is Display P3, a red at full saturation can show a hue up to one
+degree from the hue you typed. Display P3's purest reds are a little
+outside Rec. 2020, so Studio keeps the nearest color Rec. 2020 holds.
 
 Studio keeps layer colors in Rec. 2020, which holds more saturated colors
 than most screens and files. The picker's field covers the colors inside
@@ -3683,8 +3699,8 @@ as **Changed in PSF Guard by ana** or **Changed on Dome PC by ana**, with
 ## Install catalogs and models
 
 PSF Studio calibrates colors against Gaia, plate solves a picture made
-from stack files, and runs the Seiza noise model and the Seiza sharpen
-model. Each needs files on your computer:
+from stack files, and runs the Seiza noise model, the Seiza sharpen
+model and the Seiza star removal model. Each needs files on your computer:
 
 | Item | Needed for |
 |---|---|
@@ -3698,7 +3714,8 @@ model. Each needs files on your computer:
 | Object distances | Finding nebulae nearer or farther than a picture's main nebula, for the same video and mask. It needs the Object catalog |
 | Seiza noise model | The Seiza noise model tool, which reduces noise |
 | Seiza sharpen model | The Seiza sharpen model tool, which sharpens stars and detail |
-| ONNX Runtime | Running the Seiza noise model and the Seiza sharpen model |
+| Seiza star removal model | The Seiza star removal model tool, which removes the stars and keeps them as an image of their own |
+| ONNX Runtime | Running the Seiza models |
 
 Click the **Settings** button at the right of the top bar, or
 **Settings…** on the start page. **Catalogs and models** shows each item,
@@ -3818,7 +3835,7 @@ ONNX Runtime you install here.
 
 Studio installs catalogs in Seiza's catalog folder
 (`~/Library/Application Support/fyi.Seiza.seiza/catalogs` on macOS, or
-`SEIZA_CATALOG_DIR`) and the noise model, the sharpen model and ONNX
+`SEIZA_CATALOG_DIR`) and the Seiza models and ONNX
 Runtime in PSF Guard's noise model folder (`~/Library/Application Support/psf-guard/noise-model`
 on macOS, or `PSF_GUARD_NOISE_MODEL_DIR`). PSF Guard on the same computer
 reads both folders.
@@ -3854,17 +3871,64 @@ catalog folder in place. See
 [Calibrate against Gaia DR4](../docs/STACKING_PREVIEWS.md#calibrate-against-gaia-dr4).
 
 After you install a model and ONNX Runtime, the Tools controls list the
-model's tool: **Seiza noise model** under Denoise, and **Seiza sharpen
-model** under Sharpen, beside BlurXTerminator. The sharpen model measures
-the stars of the image it sharpens, so it cannot run on an image with too
-few stars, such as one whose stars were removed. If Studio had already
-opened another copy of ONNX Runtime, restart Studio to use the new one.
+model's tool: **Seiza noise model** under Denoise, **Seiza sharpen
+model** under Sharpen, beside BlurXTerminator, and **Seiza star removal
+model** under Star removal, beside StarXTerminator. The sharpen model
+measures the stars of the image it sharpens, so it cannot run on an image
+with too few stars, such as one whose stars were removed. If Studio had
+already opened another copy of ONNX Runtime, restart Studio to use the new
+one.
+
+### Remove stars with the Seiza star removal model
+
+The Seiza star removal model removes the stars from an input and keeps
+them as an image of their own, as StarXTerminator does. It needs no
+license. The starless image and the stars add back to the input exactly.
+
+1. Open **Settings** and install **Seiza star removal model**, about
+   60 MB, and **ONNX Runtime**.
+2. Select an input's **Star removal** step, or add one, and choose
+   **Seiza star removal model** as its tool.
+3. Run the tools.
+
+The model removes the stars that the star catalog lists over the picture,
+and the stars its own detector finds that the catalog lacks. It needs two
+things for that:
+
+- The **Star catalog**, installed in **Settings**.
+- A plate solution of the picture. A picture from a PSF Guard server
+  usually has one. For any other picture, Studio plate solves the first
+  stack before it runs the tools.
+
+Without a plate solution the tools do not run, and the message explains
+why the first stack could not be solved. The model does not run on its
+detector's stars alone: the detector finds a small share of a picture's
+stars, so most of them would stay.
+
+The model reads linear images, so its step removes stars **before the
+stretch** only. While the model is the step's tool, clicking **After the
+stretch** under **Removes stars** leaves the step where it is, and the
+status line explains why. A **Star removal** layer does not list the
+model among its tools. To remove stars after the stretch, choose
+StarXTerminator.
+
+With the Object catalog installed, the model leaves the bright knots of a
+catalogued galaxy in the starless image. A comet stack's stars are trails,
+which the model removes along the comet's recorded path.
+
+**Halos kept** is the share of each bright star's halo that stays in the
+starless image, from 0 to 1. The rest leaves with the star. The model's
+own default is the starting value.
+
+PSF Studio alone runs this model. A PSF Guard server and its workers do
+not, so a picture whose stars the model removed shows on the web once
+PSF Studio has run the step and saved the picture.
 
 ### Run the models on the GPU and Neural Engine together
 
-On a Mac with Apple silicon, Studio runs the noise model and the sharpen
-model on the GPU. It can also run them on the GPU and the Neural Engine at
-once, each over a share of the image's tiles, which is faster.
+On a Mac with Apple silicon, Studio runs the Seiza models on the GPU. It
+can also run them on the GPU and the Neural Engine at once, each over a share of the image's tiles, which is faster.
+The star removal model runs on the GPU alone with either choice.
 
 1. Open **Settings**.
 2. Under **Models**, in **Run on**, click **GPU and Neural Engine**. Click
@@ -3877,8 +3941,9 @@ Before you change it, consider the following:
   by about 1% from a run on the GPU alone.
 - Seiza shares the tiles between the two engines each time a model opens,
   so two runs of one step can differ in the same small way.
-- A picture's noise and sharpen steps run again the next time its tools
-  run, because what a model runs on is part of what its step was run with.
+- A picture's steps that run a Seiza model run again the next time its
+  tools run, because what a model runs on is part of what its step was run
+  with.
 
 Studio shows **Models** only on a Mac with Apple silicon.
 

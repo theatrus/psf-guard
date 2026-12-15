@@ -2,8 +2,9 @@
 //! them for an input, their settings, and running them.
 //!
 //! The tools are the ones PSF Guard has: sharpening, noise reduction and
-//! star removal, each by a provider, such as an RC-Astro tool, Seiza's
-//! noise model or Seiza's sharpen model. The app runs them itself, through
+//! star removal, each by a provider, such as an RC-Astro tool or one of
+//! Seiza's models. PSF Studio alone runs Seiza's star removal model. The
+//! app runs them itself, through
 //! `psf_studio_core::tools`: it reads which tools this computer has, keeps
 //! a person's choice in the document as PSF Guard's own settings, and
 //! prepares the store again on a thread of its own when a person runs them.
@@ -696,14 +697,20 @@ impl Studio {
         if !shows_stars {
             return;
         }
-        let Some(provider) = self
-            .tools
-            .tools
-            .iter()
-            .find(|tool| tool.category == STARS)
+        // The first star removal tool that can run here. With none that
+        // can, the first listed, whose run gives the reason.
+        let removers = || {
+            self.tools
+                .tools
+                .iter()
+                .filter(|tool| tool.category == STARS)
+        };
+        let Some(provider) = removers()
+            .find(|tool| tool.unavailable.is_none())
+            .or_else(|| removers().next())
             .map(|tool| tool.key.clone())
         else {
-            self.tools.status = "Not separated: the stars layers need a star removal tool, such as RC-Astro StarXTerminator, and this computer has none.".to_string();
+            self.tools.status = "Not separated: the stars layers need a star removal tool, such as RC-Astro StarXTerminator or the Seiza star removal model, and this computer has none.".to_string();
             return;
         };
         for input in self.shown_inputs() {
@@ -1263,10 +1270,10 @@ impl Studio {
         })
     }
 
-    /// Reads this computer's tools again, after Settings installed the
-    /// noise model, the sharpen model or ONNX Runtime, or began to read
-    /// them in another folder. A run under way keeps the tools it started
-    /// with.
+    /// Reads this computer's tools again, after Settings installed a Seiza
+    /// model, ONNX Runtime or a catalog, or began to read them in another
+    /// folder. The star removal model reads the star catalog and the
+    /// object catalog. A run under way keeps the tools it started with.
     pub(super) fn read_tools_again(&mut self) {
         self.tools.host = super::local_tools::host();
         start_listing(self.tools.host.clone(), self.tools.listing.clone());
@@ -2519,8 +2526,9 @@ pub(super) fn set_line(run: &Arc<Mutex<Run>>, line: &str) {
 }
 
 impl Studio {
-    /// A new tool step of one kind, with the first tool of that kind this
-    /// computer has.
+    /// A new tool step of one kind for a layer or the picture, with the
+    /// first tool of that kind this computer has that runs after the
+    /// stretch.
     pub(super) fn new_tool_step(&self, operation: &str) -> StepRecord {
         let category = match operation {
             flow_operations::SHARPENING => "sharpen",
@@ -2536,7 +2544,11 @@ impl Studio {
             .tools
             .tools
             .iter()
-            .find(|tool| tool.category == category && tool.unavailable.is_none())
+            .find(|tool| {
+                tool.category == category
+                    && tool.unavailable.is_none()
+                    && !psf_studio_core::tools::steps::before_stretch_only(&tool.key)
+            })
             .map_or(fallback.to_string(), |tool| tool.key.clone());
         crate::studio_model::tool_step(serde_json::json!({ "provider": provider }))
     }
@@ -2603,12 +2615,18 @@ impl Studio {
         if let Some(why) = self.cannot_run() {
             block = block.child(Self::note(why));
         }
-        // The tool: any of this kind this computer has.
+        // The tool: any of this kind this computer has that runs after
+        // the stretch.
+        let before_stretch_only = psf_studio_core::tools::steps::before_stretch_only;
         let picks: Vec<_> = self
             .tools
             .tools
             .iter()
-            .filter(|offered| offered.category == category && offered.unavailable.is_none())
+            .filter(|offered| {
+                offered.category == category
+                    && offered.unavailable.is_none()
+                    && !before_stretch_only(&offered.key)
+            })
             .enumerate()
             .map(|(index, offered)| {
                 let key = offered.key.clone();
@@ -2652,15 +2670,20 @@ impl Studio {
         ));
         // A tool of this kind that cannot run here is not in the menu: why
         // not is under it.
-        for missing in self
-            .tools
-            .tools
-            .iter()
-            .filter(|offered| offered.category == category && offered.key != provider)
-        {
+        for missing in self.tools.tools.iter().filter(|offered| {
+            offered.category == category
+                && offered.key != provider
+                && !before_stretch_only(&offered.key)
+        }) {
             if let Some(why) = &missing.unavailable {
                 block = block.child(Self::note(why.clone()));
             }
+        }
+        // A step saved with a tool for linear images does not run here.
+        if before_stretch_only(&provider) {
+            block = block.child(Self::note(
+                psf_studio_scene::late_tools::BEFORE_STRETCH_ONLY,
+            ));
         }
         block = block.child(Self::note(if self.late.has(id) {
             format!("Drawn from its result: the tool ran on {on} as the steps before it leave it.")
