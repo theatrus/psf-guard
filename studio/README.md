@@ -2,8 +2,8 @@
 
 PSF Studio is the native editor that starts from PSF Guard's channel stacks
 and does the color processing as a document of layers. Its program is
-`psf-studio`. The [design record](../docs/design/psf-studio.md) lists what is
-built and what is not.
+`psf-studio`. The [design record](../docs/design/psf-studio.md) keeps the
+decisions the code follows and the list of what is open.
 
 PSF Studio is its own Cargo workspace. It is not part of the PSF Guard
 build: GPUI is a git dependency on Zed and needs Rust 1.100. The document
@@ -3679,7 +3679,7 @@ workspace brought and follow no file. A picture that was linked to a PSF
 Guard server keeps its link and can be saved back to that server.
 
 The format is described in
-[The workspace file](../docs/design/psf-studio.md#the-workspace-file-2026-11-29).
+[The workspace file](../docs/design/psf-studio.md#the-workspace-file).
 
 ## Update a picture's stacks from the server
 

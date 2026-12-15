@@ -17,12 +17,24 @@ Agreed on 2026-12-14. Each item is one pull request unless it says otherwise.
 | 1 | [Write each dependency version once](#write-each-dependency-version-once) | Done (2026-12-15) |
 | 2 | [Seiza's star removal in PSF Studio](#seizas-star-removal) | Done (2026-12-15) |
 | 3 | [Split `calibration.rs` and `color.rs`](#split-the-largest-files) | Done (2026-12-15) |
-| 4 | [Generate the browser's API types](#generate-the-browsers-api-types) | Not started |
+| 4 | [Generate the browser's API types](#generate-the-browsers-api-types) | Started (2026-12-15): the mosaic types are generated |
 | 5 | [Rejection and coverage maps](#rejection-and-coverage-maps) | Done (2026-12-15) |
-| 6 | [Trim the PSF Studio design record](#trim-the-psf-studio-design-record) | Not started |
+| 6 | [Trim the PSF Studio design record](#trim-the-psf-studio-design-record) | Done (2026-12-15); the guide is not split |
 
-The items under [Cleanup and structure](#cleanup-and-structure) and the two
-feature lists that have no number are not ordered yet.
+The second round, proposed on 2026-12-15. The module moves wait until the
+open PSF Studio pull requests have merged, so that they do not conflict
+with them.
+
+| # | Item | Status |
+|---|---|---|
+| 7 | Names for stack sets | Done (2026-12-15) for stacks with a recorded exposure length; the rest is under [Other items](#other-items) |
+| 8 | [Group the PSF Studio app's modules](#group-the-psf-studio-apps-modules) | Done (2026-12-15); `studio.rs` is not split |
+| 9 | Panel names for collaboration targets | Done (2026-12-15) |
+| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Build measured; not started |
+| 11 | [Starting values measured from the picture](#other-items) | Not started |
+
+The other items under [Cleanup and structure](#cleanup-and-structure) and
+in the two feature lists are not ordered yet.
 
 ## Cleanup and structure
 
@@ -91,6 +103,19 @@ types against a schema in CI. `schemars` is already a dependency, for the MCP
 server. Start with one area, such as the mosaic and stack responses, and
 decide from that whether to convert the rest.
 
+Started on 2026-12-15. The mosaic types and `SkyPreview` are generated from
+the Rust types with `ts-rs` into `static/src/generated/api/mosaic.ts`, and a
+test fails when the file differs from the Rust types.
+[Generated API types](../../static/README.md#generated-api-types) explains
+how to generate another.
+
+Proposed for the rest, and not confirmed: convert an area when a change
+next touches its types, and generate every new response type from the
+start. `types.ts` has about 530 hand-written types, so converting them all
+at once would be a large change with little to check it against. A type in
+`psf-stacking` or `psf-studio-core` would need the derive there, which adds
+`ts-rs` to PSF Studio's build.
+
 ### Move the planner and stack previews into their own crates
 
 `src/server` holds 238,000 lines of Rust in the main crate. `director` has
@@ -98,8 +123,31 @@ decide from that whether to convert the rest.
 compile separately from the rest of the server, and what they use from the
 server would be written down as a dependency.
 
-The saving in build time is not measured. Measure a build after a one-line
-change in each module before starting. Do this after the file splits.
+Measured on 2026-12-15 on macOS, in the development profile with a warm
+cache:
+
+| Change | `cargo check` | `cargo build --lib` |
+|---|---|---|
+| None | | 0.2 s |
+| One line in a function in `src/server/director.rs` | 5.7 s | 68 s |
+| One line in `src/server/stack_preview.rs` | 5.8 s | 70 s |
+
+The type check takes about 6 s. The rest of the 68 s is code generation
+for the one crate, and linking the binaries after it takes 1 s. So a crate
+split can save at most the code generation of the modules that did not
+change. What the same change costs once the modules are crates is not
+measured, and neither is a release build or a build on Linux or Windows.
+
+Before starting: `director` and `stack_preview` use `AppState`, and the
+server uses both modules. A crate split needs that dependency made
+one-way first.
+
+Building the main crate alone without optimization halves the rebuild
+after a one-line change (34 s against 68 s), with the dependencies left
+optimized. It is not a setting to turn on as it is: the unit tests then
+stop in `cli::tests::backup_parses_its_scope_and_dry_run`, where the
+command parser overflows the test thread's stack. How much slower the
+tests and the browser tests' server run that way is not measured.
 
 ### Group the PSF Studio app's modules
 
@@ -116,10 +164,25 @@ files.
 
 ### Trim the PSF Studio design record
 
-`docs/design/psf-studio.md` is 9,575 lines with 18 dated sections, and most
-of their items are marked built. Keep the contracts that still hold, and one
-list of what is open. Move anything a user needs into
-`studio/README.md`, which is 4,151 lines and could be split by task.
+Done on 2026-12-15. `docs/design/psf-studio.md` was about 9,600 lines,
+written as dated sections in the order the parts were proposed and built.
+It is now about 6,200 lines in sections by subject, with one list of what
+is open and one list of what was decided against. About three quarters of
+its lines are the earlier text unchanged. The proposals as first written,
+the measurements on real pictures and the order of the work are in the
+file's history.
+
+Nothing moved to `studio/README.md`. Compared by heading, the guide
+already covers what the record described for a user.
+
+Still open:
+
+- `studio/README.md` is about 4,200 lines and is not split by task.
+- The record still describes some pages in the detail of a guide: the start
+  page, the top bar and the loupe. That text can move when the guide is
+  split.
+- The kept text was not checked line by line against the code. A statement
+  that was already out of date before the trim is still there.
 
 ### Pass a request struct in place of a long argument list
 
@@ -205,7 +268,6 @@ See [Rejection maps from PSF Guard](psf-studio.md#rejection-maps-from-psf-guard)
   Target Scheduler keeps its stored pattern after a target is renamed there.
 - **Marking a defect on frames.** A dust shadow that moves between frames is
   marked on the affected frames, and the stack rejects it there.
-- **MCP tools for night plans and Live.**
 - **Open issues:**
   [#1219](https://github.com/theatrus/psf-guard/issues/1219), where “Target
   outside frame” looks wrong;

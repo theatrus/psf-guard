@@ -1,4 +1,4 @@
-//! Investigation 3 of docs/design/psf-studio.md: a heavy step previewed on a
+//! An investigation for docs/design/psf-studio.md: a heavy step previewed on a
 //! full-resolution crop, with Seiza's Richardson-Lucy deconvolution.
 //!
 //! `bench <file>` measures the step in this process and writes JSON.
