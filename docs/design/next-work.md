@@ -188,7 +188,6 @@ See [Rejection maps from PSF Guard](psf-studio.md#rejection-maps-from-psf-guard)
   recorded one. Master lights made in another program are still numbered,
   as in “R 2”, and so are a set's groups and sums.
 - **Masks for background extraction.**
-- **Pixel math controls in PSF Guard's web editor.**
 - **An HDR canvas on Linux.**
 - **Unchecked work.** One recipe has been compared with a finished picture
   of the same data; the others have not. The Windows video encoder has not

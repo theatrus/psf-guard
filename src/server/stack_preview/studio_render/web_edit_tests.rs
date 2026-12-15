@@ -613,6 +613,92 @@ async fn an_edit_makes_a_draft_and_says_which_rows_changed() {
     );
 }
 
+/// A Pixel math step is added here, and its row has the expression, the
+/// choices and the templates the picture's inputs can fill. An expression
+/// that cannot run is refused with what is wrong.
+#[tokio::test]
+async fn a_pixel_math_step_is_added_and_written_on_the_page() {
+    let server = Server::new();
+    let id = server.save(&document(), Vec::new());
+    let added = server
+        .edit(
+            &id,
+            Base::Revision(1),
+            vec![json!({ "command": "add_picture_step", "operation": "Pixel math" })],
+        )
+        .await
+        .unwrap();
+    let top = &added["tree"]["rows"][1];
+    assert_eq!(top["name"], "Pixel math");
+    assert_eq!(top["edit"]["removable"], true);
+    // Nothing of the step's settings is left to PSF Studio: only a mask.
+    assert_eq!(
+        top["edit"]["in_studio"],
+        json!(["A mask is added in PSF Studio."])
+    );
+    let controls = top["edit"]["controls"].as_array().unwrap();
+    let ids: Vec<&str> = controls
+        .iter()
+        .map(|control| control["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["mode", "rgb", "result"]);
+    assert_eq!(controls[1]["value"], "t");
+    let templates = top["edit"]["pixel_math_templates"].as_array().unwrap();
+    assert!(templates
+        .iter()
+        .any(|template| template["name"] == "Invert"));
+    // A template that names sulfur is not offered: the picture has none.
+    assert!(templates
+        .iter()
+        .all(|template| template["name"] != "Foraxx, SHO"));
+
+    let step = top["edit"]["step"].clone();
+    let draft = || Base::Draft(added["draft"].as_str().unwrap().to_string());
+    let written = server
+        .edit(
+            &id,
+            draft(),
+            vec![json!({
+                "command": "set_step_setting", "step": step, "path": "rgb", "value": "t * ~OIII",
+            })],
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        written["tree"]["rows"][1]["edit"]["controls"][1]["value"],
+        "t * ~OIII"
+    );
+    let inverted = server
+        .edit(
+            &id,
+            draft(),
+            vec![json!({
+                "command": "use_pixel_math_template", "step": step, "name": "Invert",
+            })],
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        inverted["tree"]["rows"][1]["edit"]["controls"][1]["value"],
+        "~t"
+    );
+    for (value, word) in [("t * sii", "There is no input `sii`"), ("min(t,", "")] {
+        let refused = server
+            .edit(
+                &id,
+                draft(),
+                vec![json!({
+                    "command": "set_step_setting", "step": step, "path": "rgb", "value": value,
+                })],
+            )
+            .await;
+        match refused {
+            Err(AppError::BadRequest(message)) => assert!(message.contains(word), "{message}"),
+            other => panic!("not refused: {:?}", other.map(|_| ())),
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_forgotten_draft_is_not_found_and_can_be_made_again() {
     let server = Server::new();

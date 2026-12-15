@@ -1027,6 +1027,7 @@ commands)` applies them to a copy through the document's own methods:
 | `set_hdr`, `set_headroom`, `set_knee` | The picture's HDR switch, headroom and knee. |
 | `choose_recipe`, `choose_palette` | One of the recipes or palettes the inputs can fill. |
 | `set_range_mask { of, from?, to?, softness? }` | The numbers of a mask by brightness. |
+| `use_pixel_math_template { step, name }` | Writes one of `Document::pixel_math_templates` into a Pixel math step. |
 
 A number is held to its control's range. A command that does not apply is
 refused with the reason, and then no command of the request is applied.
@@ -9559,8 +9560,11 @@ Open, checked on 2026-12-06:
   “R 2 as red” and `red.2`. The labels should say what the set is, such as
   the comet stacks, an exposure length or a night. Stored input names stay
   as they are.
-- [ ] **Pixel math on the web.** PSF Guard's web editor shows a Pixel math
-  step without controls; its expressions can be changed only in Studio.
+- [x] **Pixel math on the web.** Built on 2026-12-15. A Pixel math step's
+  expressions are controls of the kind `expression` in the control schema,
+  set with `set_step_setting`; the web page adds the step, writes its
+  expressions and uses a template. The page's field is plain text: it has
+  no coloring and no completions, which PSF Studio's editor has.
 - [ ] **ONNX Runtime in the PSF Guard desktop app for macOS.** The
   notarized desktop app may refuse the downloaded runtime as Studio did.
   Not tested.

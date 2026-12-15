@@ -1061,3 +1061,184 @@ fn a_mask_of_objects_covers_the_ones_chosen() {
     let plain = serde_json::to_value(SharedMask::new(vec!["ha".into()])).unwrap();
     assert!(plain.get("objects").is_none());
 }
+
+/// A document with a Pixel math step on the picture, and the step.
+fn with_pixel_math(document: &Document) -> (Document, Uuid) {
+    let (document, applied) = apply_edits(
+        document,
+        vec![EditCommand::AddPictureStep {
+            operation: step_operations::PIXEL_MATH.to_string(),
+            step: None,
+            layer: None,
+        }],
+    )
+    .unwrap();
+    let EditCommand::AddPictureStep {
+        step: Some(step), ..
+    } = applied[0]
+    else {
+        panic!("the applied command has the ids it made");
+    };
+    (document, step)
+}
+
+/// A Pixel math step is added and written through its controls: one
+/// expression for red, green and blue or one for each, and what happens to
+/// a result outside the picture's range. Each mode keeps what was written
+/// in it.
+#[test]
+fn a_pixel_math_step_is_written_through_its_controls() {
+    let (document, step) = with_pixel_math(&document(&["ha", "oiii", "sii"]));
+    let set = |document: &Document, path: &str, value: Value| {
+        edited(
+            document,
+            EditCommand::SetStepSetting {
+                step,
+                path: path.to_string(),
+                value,
+            },
+        )
+    };
+    let shown = |document: &Document| -> Vec<String> {
+        shown_controls(
+            step_operations::PIXEL_MATH,
+            &settings_of(document, step),
+            &document.control_context(step),
+        )
+        .into_iter()
+        .map(|control| control.label)
+        .collect()
+    };
+    assert_eq!(
+        shown(&document),
+        ["Expressions", "Red, green and blue", "Result"]
+    );
+
+    let one = set(&document, "rgb", json!("  ~t ")).unwrap();
+    let settings = settings_of(&one, step);
+    assert_eq!(settings["rgb"], "~t");
+    assert_eq!(pixel_math_expressions(&settings), ["~t", "~t", "~t"]);
+    // A channel's own expression is not a control while one expression is
+    // for all three.
+    let refused = set(&one, "red", json!("r")).unwrap_err().to_string();
+    assert!(refused.contains("does not apply"), "{refused}");
+
+    let split = set(&one, "mode", json!("split")).unwrap();
+    assert_eq!(
+        shown(&split),
+        ["Expressions", "Red", "Green", "Blue", "Result"]
+    );
+    let split = set(&split, "blue", json!("OIII ^ ~OIII")).unwrap();
+    let settings = settings_of(&split, step);
+    assert_eq!(
+        pixel_math_expressions(&settings),
+        ["r", "g", "OIII ^ ~OIII"]
+    );
+    assert_eq!(settings["rgb"], "~t");
+    let back = set(&split, "mode", json!("rgb")).unwrap();
+    let settings = settings_of(&back, step);
+    assert_eq!(pixel_math_expressions(&settings), ["~t", "~t", "~t"]);
+    assert_eq!(settings["blue"], "OIII ^ ~OIII");
+
+    assert!(!pixel_math_rescales(&settings_of(&split, step)));
+    let rescaled = set(&split, "result", json!("rescale")).unwrap();
+    assert!(pixel_math_rescales(&settings_of(&rescaled, step)));
+}
+
+/// An expression that does not read as pixel math, or names something the
+/// picture lacks, is refused with what is wrong, and the step is left as
+/// it was.
+#[test]
+fn a_pixel_math_expression_that_cannot_run_is_refused() {
+    let (document, step) = with_pixel_math(&document(&["ha", "oiii", "sii"]));
+    let refused = |value: Value| {
+        refusal(
+            &document,
+            EditCommand::SetStepSetting {
+                step,
+                path: "rgb".to_string(),
+                value,
+            },
+        )
+    };
+    assert!(!refused(json!("min(t,")).is_empty());
+    let unknown = refused(json!("t * luminance_of_nothing"));
+    assert!(
+        unknown.contains("There is no input `luminance_of_nothing`"),
+        "{unknown}"
+    );
+    assert!(unknown.contains("ha, oiii, sii"), "{unknown}");
+    let number = refused(json!(3));
+    assert!(number.contains("takes an expression as text"), "{number}");
+    let mode = refusal(
+        &document,
+        EditCommand::SetStepSetting {
+            step,
+            path: "mode".to_string(),
+            value: json!("both"),
+        },
+    );
+    assert!(mode.contains("takes one of rgb, split"), "{mode}");
+}
+
+/// A Pixel math step saved before it had a mode holds an expression for
+/// each channel, and its controls show it as split.
+#[test]
+fn a_pixel_math_step_without_a_mode_shows_as_split() {
+    let (mut document, step) = with_pixel_math(&document(&["red", "green", "blue"]));
+    document.set_step_settings(step, json!({ "red": "g", "green": "g", "blue": "b" }));
+    let settings = settings_of(&document, step);
+    let context = document.control_context(step);
+    let controls = shown_controls(step_operations::PIXEL_MATH, &settings, &context);
+    let value = |id: &str| {
+        let control = controls.iter().find(|control| control.id == id).unwrap();
+        control_value(step_operations::PIXEL_MATH, &settings, control, &context)
+    };
+    assert_eq!(value("mode"), "split");
+    assert_eq!(value("red"), "g");
+    assert_eq!(value("result"), "computed");
+    assert!(controls.iter().all(|control| control.id != "rgb"));
+}
+
+/// A template is written into a Pixel math step by its name. One whose
+/// inputs the picture lacks is refused with the templates that fit.
+#[test]
+fn a_pixel_math_template_is_used_by_its_name() {
+    let broadband = document(&["red", "green", "blue"]);
+    let (narrowband, step) = with_pixel_math(&document(&["ha", "oiii", "sii"]));
+    let used = |name: &str| {
+        edited(
+            &narrowband,
+            EditCommand::UsePixelMathTemplate {
+                step,
+                name: name.to_string(),
+            },
+        )
+    };
+    let inverted = used("Invert").unwrap();
+    assert_eq!(
+        pixel_math_expressions(&settings_of(&inverted, step)),
+        ["~t", "~t", "~t"]
+    );
+    let (broadband, step) = with_pixel_math(&broadband);
+    let refused = refusal(
+        &broadband,
+        EditCommand::UsePixelMathTemplate {
+            step,
+            name: "Foraxx, SHO".to_string(),
+        },
+    );
+    assert!(
+        refused.contains("No pixel math template `Foraxx, SHO` fits"),
+        "{refused}"
+    );
+    assert!(refused.contains("Invert"), "{refused}");
+    // The command reads from a request, and a video lists no settings for
+    // the step.
+    let read = EditCommand::from_json(&json!({
+        "command": "use_pixel_math_template", "step": step, "name": "Invert",
+    }))
+    .unwrap();
+    assert!(matches!(read, EditCommand::UsePixelMathTemplate { .. }));
+    assert!(broadband.step_settings(step).is_empty());
+}
