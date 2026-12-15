@@ -15,7 +15,7 @@
 //! (`seiza_calibration::library::rules`), shared with the desktop apps; this
 //! module keeps the settings in force here.
 //!
-//! A rig is the calibration library's rig ([`super::rig_signature`]): its
+//! A rig is the calibration library's rig ([`super::rigs::rig_signature`]): its
 //! telescope, camera, frame size and binning. The UUID is a hash of those,
 //! so one rig has the same key in every catalog, and a light's rig is read
 //! off its own header.
@@ -55,7 +55,7 @@ impl SetBy for Rules {
 /// The rig a light was shot with, by the key the library files rigs
 /// under.
 pub fn light_rig_uuid(light: &FrameMeta) -> String {
-    super::stable_uuid(&super::rig_signature(None, light))
+    super::rigs::stable_uuid(&super::rigs::rig_signature(None, light))
 }
 
 static BOOK: LazyLock<RwLock<Arc<RuleBook>>> =
