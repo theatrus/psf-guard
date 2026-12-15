@@ -177,6 +177,20 @@
   Folders with light frames are stacked from the light frames as before,
   and the start page shows how many stacked images it left out. See
   [Stack a mosaic from stacked panels](../../studio/README.md#stack-a-mosaic-from-stacked-panels).
+- Each stack PSF Guard builds keeps a coverage map and a rejection map.
+  Open **Coverage and rejection maps** on a stack's card to see how many
+  frames reached each part of the stack, and how many samples the stack
+  left out there. A stack built before this release has no maps until you
+  rebuild it. See
+  [Coverage and rejection maps](../STACKING_PREVIEWS.md#coverage-and-rejection-maps).
+- PSF Studio shows a stack's coverage and rejection maps. Select an
+  input's **Stack** row and look under **Maps**. A picture opened from a
+  server downloads the maps with its stacks, and a stack PSF Studio built
+  from light frames has its own. See
+  [See a stack's coverage and rejection maps](../../studio/README.md#see-a-stacks-coverage-and-rejection-maps).
+- In Images, Enter opens the frame the cursor is on when you press it right
+  after an arrow key, and C compares that frame with the next. Either key
+  could act on the frame the cursor had just left.
 - PSF Studio shows and sets a hue to a tenth of a degree, such as 27.4°:
   a layer's **Hue**, the hue of a mask made with **Select a color**, the
   **Hue** of each part of a Color grading step, and the hue the color

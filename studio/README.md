@@ -1098,6 +1098,9 @@ rows:
   and its split mode. Under **Empty edges** they show how much of the
   stack has no picture in it, and whether PSF Studio leaves those pixels
   out: see [Leave out a stack's empty edges](#leave-out-a-stacks-empty-edges).
+  Under **Maps** they show the stack's coverage and rejection maps, when
+  the stack has them: see
+  [See a stack's coverage and rejection maps](#see-a-stacks-coverage-and-rejection-maps).
   You cannot turn off, move or remove **Stack**.
 
 The bottom row of a group under **Stars and lines** has the name of what
@@ -1105,6 +1108,38 @@ the tool took out, such as **Stars from Ha** or **Line from OIII**.
 
 An input with no steps shows the same picture on its own row and on
 **Stack**.
+
+### See a stack's coverage and rejection maps
+
+A stack that PSF Guard or PSF Studio built keeps two maps of itself.
+**Coverage** shows how many frames reached each part of the stack: an edge
+that only some frames cover is darker, and noisier in the picture.
+**Rejected samples** shows how many samples the stack left out at each
+part, such as where a satellite trail crossed.
+
+1. In the tree, open the input and select **Stack**, its bottom row.
+2. Look under **Maps**. Each map is drawn in gray, and the line under it
+   gives its range.
+
+White is the highest value on the coverage map. On the rejection map,
+white is the value that 99 of 100 cells stay at or below, so a few cells
+with many rejected samples do not leave the rest of the map black. Each map
+has at most 128 by 128 cells over the stack, so it shows which part of a
+stack is thin, not single pixels.
+
+Where the maps come from:
+
+- A picture opened from a PSF Guard server downloads each stack's maps with
+  the stack.
+- A stack PSF Studio built from light frames has its maps from that run.
+- A channel split from a one-shot-color stack shows the color stack's
+  maps: its own color's for red, green and blue, and the mean of the three
+  for a line.
+- A workspace file carries the maps with the stacks.
+
+**Maps** is not shown for a stack with no maps: a stack file from other
+software, a stack built before PSF Guard 0.17, or a stack fused from
+several files.
 
 ### Picture setup
 

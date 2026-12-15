@@ -898,10 +898,14 @@ export default function GroupedImageGrid({ useLazyImages = false }: GroupedImage
   }, gridHotkeyOptions, [gradeImage, gradeBatch, selectedImages.size, isLiveGridRoute]);
   useHotkeys('enter', () => {
     if (!isLiveGridRoute()) return;
-    if (lastSelectedImageId) {
-      navigateToDetail(lastSelectedImageId);
+    // The cursor as the arrow keys last set it. `lastSelectedImageId`
+    // follows the cursor an effect later, so Enter pressed right after an
+    // arrow key would open the frame the cursor had just left.
+    const currentImageId = activeImageIdRef.current;
+    if (currentImageId) {
+      navigateToDetail(currentImageId);
     }
-  }, gridPressHotkeyOptions, [lastSelectedImageId, navigateToDetail, isLiveGridRoute]);
+  }, gridPressHotkeyOptions, [navigateToDetail, isLiveGridRoute]);
   useHotkeys('escape', () => {
     if (!isLiveGridRoute()) return;
     // Just clear selection on escape (we're already in grid view)
@@ -922,21 +926,23 @@ export default function GroupedImageGrid({ useLazyImages = false }: GroupedImage
       if (selectedArray[0] !== selectedArray[1]) {
         navigateToComparison(selectedArray[0], selectedArray[1]);
       }
-    } else if (lastSelectedImageId) {
-      // Use current image + next different image for comparison
-      const currentIndex = flatImages.findIndex(image => image.id === lastSelectedImageId);
+    } else if (activeImageIdRef.current) {
+      // Use current image + next different image for comparison. The
+      // cursor is read as the arrow keys last set it, as Enter reads it.
+      const currentImageId = activeImageIdRef.current;
+      const currentIndex = flatImages.findIndex(image => image.id === currentImageId);
       if (currentIndex !== -1) {
         // Find the next image that is different from the current one
         for (let i = currentIndex + 1; i < flatImages.length; i++) {
           const nextImageId = flatImages[i].id;
-          if (lastSelectedImageId !== nextImageId) {
-            navigateToComparison(lastSelectedImageId, nextImageId);
+          if (currentImageId !== nextImageId) {
+            navigateToComparison(currentImageId, nextImageId);
             break;
           }
         }
       }
     }
-  }, gridHotkeyOptions, [selectedImages, lastSelectedImageId, flatImages, navigateToComparison, isLiveGridRoute]);
+  }, gridHotkeyOptions, [selectedImages, flatImages, navigateToComparison, isLiveGridRoute]);
   
   // Grouping mode shortcuts
   useHotkeys('g', () => {

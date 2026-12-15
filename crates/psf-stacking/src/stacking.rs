@@ -13,6 +13,7 @@ pub mod execution;
 pub mod final_integration;
 pub mod gpu;
 pub mod integrate;
+pub mod maps;
 pub mod method;
 pub mod method_choices;
 pub mod mosaic;

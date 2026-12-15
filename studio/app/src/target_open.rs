@@ -12,11 +12,12 @@
 
 use super::servers::{Client, Failure};
 use super::tools::{is_stopped, set_line, Run};
+use psf_stacking::stacking::maps::write_stack_maps;
 use psf_studio_core::color::StackColorRole;
 use psf_studio_core::filter_sets::{is_line, FilterSets};
 use psf_studio_core::prepare::{
-    clipped_file_name, listed_stack, picture_document, stack_file_name, write_atomically,
-    PrepareStack, SOURCES_FILE,
+    clipped_file_name, listed_stack, picture_document, stack_file_name, stack_maps_path_beside,
+    write_atomically, PrepareStack, SOURCES_FILE,
 };
 use psf_studio_core::tools::host::LocalHost;
 use serde_json::Value;
@@ -664,6 +665,7 @@ pub(super) fn open_target(open: &TargetOpen, run: &Arc<Mutex<Run>>) -> Result<()
         }
         let path = folder.join(stack.file());
         let clipped = folder.join(stack.clipped_file());
+        let maps = stack_maps_path_beside(&path);
         let progress_of = |what: String| {
             move |bytes: u64, total: Option<u64>| {
                 set_line(
@@ -704,6 +706,11 @@ pub(super) fn open_target(open: &TargetOpen, run: &Arc<Mutex<Run>>) -> Result<()
                 } else {
                     let _ = std::fs::remove_file(&clipped);
                 }
+                let other_maps = stack_maps_path_beside(&other.join(stack.file()));
+                let _ = std::fs::remove_file(&maps);
+                if other_maps.is_file() {
+                    let _ = share_file(&other_maps, &maps);
+                }
             } else {
                 if part("fits", &path, format!("the {place}"))
                     .map_err(said)?
@@ -713,8 +720,18 @@ pub(super) fn open_target(open: &TargetOpen, run: &Arc<Mutex<Run>>) -> Result<()
                 }
                 // A map kept from an earlier build is not this stack's.
                 let _ = std::fs::remove_file(&clipped);
+                let _ = std::fs::remove_file(&maps);
                 downloaded += 1;
             }
+        }
+        // How many frames reached each part of the stack, and how many
+        // samples it left out there, for the Stack row. A server that
+        // keeps no maps for the stack, or is older than the maps, gives
+        // none, and the picture opens without them.
+        if !maps.is_file()
+            && let Ok(Some(found)) = client.stack_maps(&open.database, &stack.job, stack.group)
+        {
+            let _ = write_stack_maps(&maps, Some(&found));
         }
         // Where the stack's frames clipped, for continuum subtraction.
         if needs_maps && !clipped.is_file() {
