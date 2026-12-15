@@ -1244,6 +1244,18 @@ impl KeptSolve {
     }
 }
 
+/// The plate solution of a picture's grid, the first stack's pixels, from
+/// the solve kept in `sources_folder`: what a tool that reads the sky is
+/// given ([`crate::channels::LinearProgram::sky`]). `None` when the stack
+/// records no sky layout, when no solve of it is kept, and for a mosaic
+/// without a solve of its own.
+pub fn grid_solution(sources_folder: &Path, first: &FirstStack) -> Option<seiza::Wcs> {
+    let layout = first.layout.as_ref()?;
+    read_solve::<KeptSolve>(sources_folder, &first.identity)?
+        .on_stack(layout)
+        .ok()
+}
+
 /// The first stack of a picture, whose grid every channel is registered
 /// to: what a kept solve is checked against, and how the stack lies on the
 /// sky.

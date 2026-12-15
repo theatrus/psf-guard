@@ -53,6 +53,10 @@ fn refuse(why: &str) -> StudioError {
     StudioError::Document(why.to_string())
 }
 
+/// Why a Star removal step whose tool is the Seiza star removal model
+/// stays before the stretch.
+pub const MODEL_RUNS_BEFORE_STRETCH: &str = "the Seiza star removal model reads linear images, so it removes stars before the stretch only. To remove stars after the stretch, choose another tool for the step first";
+
 impl Document {
     /// When the Star removal step `step` runs. `None` for any other step.
     pub fn star_removal_runs(&self, step: Uuid) -> Option<StarRemovalRuns> {
@@ -93,6 +97,10 @@ impl Document {
     /// The layer of its stars goes. The stars become inputs once the tools
     /// have run, and PSF Studio then adds a layer for them as it does for
     /// any new Star removal step.
+    ///
+    /// A step whose tool runs before the stretch only
+    /// ([`crate::tools::steps::before_stretch_only`]) is not moved after
+    /// it.
     pub fn set_star_removal_runs(
         &mut self,
         step: Uuid,
@@ -103,6 +111,13 @@ impl Document {
             .ok_or_else(|| refuse("the step is not a star removal"))?;
         match (now, runs) {
             (StarRemovalRuns::BeforeStretch, StarRemovalRuns::AfterStretch) => {
+                let provider = self
+                    .step(step)
+                    .and_then(|(_, record)| super::tool_of(record))
+                    .and_then(|tool| tool["provider"].as_str());
+                if provider.is_some_and(crate::tools::steps::before_stretch_only) {
+                    return Err(refuse(MODEL_RUNS_BEFORE_STRETCH));
+                }
                 self.run_star_removal_after_stretch(step)
             }
             (StarRemovalRuns::AfterStretch, StarRemovalRuns::BeforeStretch) => {

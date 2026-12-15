@@ -718,8 +718,16 @@ pub fn unavailable<H: psf_studio_core::tools::host::ToolHost + ?Sized>(
     step: &LateStep,
 ) -> Option<String> {
     let provider = step.tool["provider"].as_str().unwrap_or("");
+    // A tool for linear images takes next to nothing out of stretched
+    // layers, so it is not run on them.
+    if psf_studio_core::tools::steps::before_stretch_only(provider) {
+        return Some(BEFORE_STRETCH_ONLY.to_string());
+    }
     host.schema(provider).err()
 }
+
+/// Why a tool that reads linear images does not run on a layer.
+pub const BEFORE_STRETCH_ONLY: &str = "The Seiza star removal model reads linear images, so it removes stars before the stretch only. Choose another tool for this step, or remove the step and add a Star removal for the inputs";
 
 /// Why each of `steps` cannot run on `host` now, in the order they run, as
 /// [`late_steps`] lists them. `None` for a step that can run, and for one
@@ -811,6 +819,9 @@ pub enum Running<'a> {
 /// record that they were absent, so a result made without them would be
 /// read as the step's once they arrive.
 ///
+/// A tool that reads linear images is not run on a layer
+/// ([`BEFORE_STRETCH_ONLY`]).
+///
 /// PSF Studio's Run tools calls this for each step of [`to_run`] on the
 /// tools of this computer, and PSF Guard's server calls it on its workers.
 pub fn run_step<H: psf_studio_core::tools::host::ToolHost + ?Sized>(
@@ -832,6 +843,11 @@ pub fn run_step<H: psf_studio_core::tools::host::ToolHost + ?Sized>(
             NotRun::Failed(reason)
         }
     };
+    if let Some(provider) = step.tool["provider"].as_str()
+        && psf_studio_core::tools::steps::before_stretch_only(provider)
+    {
+        return Err(NotRun::Failed(BEFORE_STRETCH_ONLY.to_string()));
+    }
     let folder = folder(store);
     std::fs::create_dir_all(&folder).map_err(|error| failed(error.to_string()))?;
     // The results of the tools before this one are beside the store.
