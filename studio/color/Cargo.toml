@@ -12,6 +12,6 @@ wgpu.workspace = true
 bytemuck.workspace = true
 # Built in, so PSF Studio.app runs on a Mac without Little CMS installed.
 lcms2 = { version = "6", features = ["static"] }
-pollster = "0.4"
-png = "0.17"
+pollster = "1.0"
+png = "0.18"
 serde_json = "1"

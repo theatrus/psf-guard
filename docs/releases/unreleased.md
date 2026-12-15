@@ -57,7 +57,14 @@
   only in PSF Studio. An expression that cannot run is refused with what is
   wrong, and the picture stays as it was. See
   [Write pixel math on a picture's page](../STACKING_PREVIEWS.md#write-pixel-math-on-a-pictures-page).
-- PSF Guard and PSF Studio use Seiza 0.72.3.
+- PSF Guard and PSF Studio use Seiza 0.72.6.
+  - A wide mosaic's background drifts less from one side to the other,
+    and panels that overlap only a little keep even coverage where their
+    brightness differs.
+  - PSF Studio's Seiza star removal reads the deepest star catalog
+    installed, so a catalog to magnitude 17 is used when the standard one
+    to magnitude 13 is installed beside it. A star removal runs again
+    after a deeper catalog is installed.
   - Star detection, and the star measurement the sharpen model starts
     with, are several times faster, with the same results.
   - A wide-field mosaic keeps its lens correction in cases where Seiza

@@ -3940,6 +3940,13 @@ why the first stack could not be solved. The model does not run on its
 detector's stars alone: the detector finds a small share of a picture's
 stars, so most of them would stay.
 
+The model expects a star catalog to magnitude 17 or deeper. It reads the
+deepest star catalog installed, which can be a deeper one than a plate
+solve reads. When the catalog lists stars over the picture only to a
+brighter magnitude, many fainter stars may stay in the starless image.
+Install the bigger Gaia DR4 set, to magnitude 17, and run the tools
+again.
+
 The model reads linear images, so its step removes stars **before the
 stretch** only. While the model is the step's tool, clicking **After the
 stretch** under **Removes stars** leaves the step where it is, and the
