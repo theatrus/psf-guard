@@ -1,17 +1,25 @@
 //! Tests of a composition's channel tools and its RC-Astro chain.
 
 use super::*;
-use crate::concurrency::Stop;
-use crate::server::stack_preview::color::identity::{channel_tools, color_rc_astro_chain_ids};
-use crate::server::stack_preview::color::progress::color_progress;
 use crate::server::stack_preview::color::sources::color_artifacts_exist;
-use crate::server::stack_preview::color::storage::{color_input_fits_path, persist_latest_color};
+use crate::server::stack_preview::color::storage::color_input_fits_path;
 use crate::server::stack_preview::color::tests::*;
 use crate::server::stack_preview::color::*;
-use crate::server::workers::Workers;
-// Only the tests that run the stand-in rc-astro use it.
+
+// Only the tests that run the stand-in rc-astro use the imports below. Those
+// tests are Unix only.
+#[cfg(unix)]
+use crate::concurrency::Stop;
+#[cfg(unix)]
+use crate::server::stack_preview::color::identity::{channel_tools, color_rc_astro_chain_ids};
+#[cfg(unix)]
+use crate::server::stack_preview::color::progress::color_progress;
+#[cfg(unix)]
+use crate::server::stack_preview::color::storage::persist_latest_color;
 #[cfg(unix)]
 use crate::server::workers::rc_astro::RcAstroRunner;
+#[cfg(unix)]
+use crate::server::workers::Workers;
 
 #[test]
 fn a_color_build_runs_channel_tools_before_registration_and_shares_them() {

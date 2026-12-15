@@ -1,10 +1,13 @@
 //! Tests of the quick lane, stopping, and preparing a composition at its turn.
 
 use super::*;
+// Only the tests that run the stand-in rc-astro use these two.
+#[cfg(unix)]
 use crate::server::stack_preview::color::identity::color_rc_astro_chain_ids;
 use crate::server::stack_preview::color::storage::{color_input_manifest_path, write_json_atomic};
 use crate::server::stack_preview::color::tests::*;
 use crate::server::stack_preview::color::*;
+#[cfg(unix)]
 use crate::server::workers::Workers;
 // Only the tests that run the stand-in rc-astro use it.
 #[cfg(unix)]

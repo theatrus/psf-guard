@@ -954,9 +954,13 @@ pub(super) fn balance(
 #[cfg(test)]
 mod tests {
     use super::super::identity::{color_job_id, ColorJobIdentity};
+    // Only the tests that run the stand-in rc-astro use the gated imports.
+    #[cfg(unix)]
     use super::super::storage::{persist_color_manifest, persist_latest_color};
     use super::*;
+    #[cfg(unix)]
     use crate::concurrency::Stop;
+    #[cfg(unix)]
     use crate::server::stack_preview::color_calibration;
     use crate::server::workers::Workers;
 
