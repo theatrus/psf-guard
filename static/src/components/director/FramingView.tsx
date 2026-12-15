@@ -20,7 +20,7 @@ import { SkyInViewLayer, SkyInViewPanel } from './SkyInView';
 import { useSkyInView } from './useSkyInView';
 import type { ShownRig } from './visibilityRig';
 import MosaicPanels, { type ExtendScope } from './MosaicPanels';
-import { asGrid, cameraStep, keepHandUnlocks, cameraToPlane, describeIssue, extendFrom, extendMosaic, fillHoles, findPanel, flaggedPanels, freshIssues, movePanel, planeToCamera, ringAround, setLocked, snapPlacement, snapTurn, turnOf, turnPanel, wrapTurn, type Direction } from './mosaicLayout';
+import { asGrid, cameraStep, keepHandUnlocks, cameraToPlane, describeIssue, extendFrom, extendMosaic, fillHoles, findPanel, flaggedPanels, freshIssues, labelOf, movePanel, panelLabel, planeToCamera, ringAround, setLocked, snapPlacement, snapTurn, turnOf, turnPanel, wrapTurn, type Direction, fitPanelLabel } from './mosaicLayout';
 import { shapeCenter, shapeOverlap, sharedStrips, splitApart, type PanelShape, type Point, type ShapeReading } from './panelShape';
 import CometFraming from './CometFraming';
 import TargetSearch, { type TargetPick } from './TargetSearch';
@@ -139,9 +139,10 @@ const shownStack = (panel: DirectorMosaicPanel, choice: string): SkyPreview | nu
   choice ? panel.stacks.find(stack => stack.key === choice) ?? null : panel.stacks[0] ?? panel.preview;
 /** One line per panel: whose it is, how far along, and whether the stack it
  *  shows can be placed. Before an activation a panel is a linked project's
- *  target, so it goes by the target's name. */
-function describeStack(panel: DirectorMosaicPanel, choice: string, choiceName: string, activated = true): string {
-  const who = `${!activated && panel.target_name ? panel.target_name : panel.panel_id}, ${panel.catalog_name || panel.rig.name}`;
+ *  target, so it goes by the target's name; after one, by what the plan
+ *  calls it (`called`), or its id. */
+function describeStack(panel: DirectorMosaicPanel, choice: string, choiceName: string, activated = true, called = panel.panel_id): string {
+  const who = `${!activated && panel.target_name ? panel.target_name : called}, ${panel.catalog_name || panel.rig.name}`;
   const done = panel.progress ? `${panel.progress.accepted}/${panel.progress.desired} frames accepted` : 'no exposure plans';
   if (panel.status === 'missing_target') return `${who}: target no longer in the database.`;
   if (panel.status === 'missing_catalog') return `${who}: database no longer registered.`;
@@ -745,7 +746,7 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
           if (saved && (Math.abs(saved.x - next.x) > 1e-9 || Math.abs(saved.y - next.y) > 1e-9 || turnOf(saved) !== turnOf(next))) {
             next = { ...next, x: saved.x, y: saved.y };
             if (turnOf(saved) === 0) delete next.angle_offset_degrees; else next.angle_offset_degrees = turnOf(saved);
-            restored?.push(next.id);
+            restored?.push(panelLabel(next));
           }
         }
         const shot = next.locked ? measuredByKey.get(`${rig ?? ''}|${next.id}`) : undefined;
@@ -796,15 +797,15 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
     const step = cameraStep(direction, active.positionAngle);
     const chosen = extendScope === 'panel' && selectedPanel && findPanel(active.layout, selectedPanel);
     const result = chosen ? extendFrom(active.layout, chosen.id, step, addOverlap, activeBoxes, overlapOf) : extendMosaic(active.layout, step, addOverlap, activeBoxes, overlapOf);
-    if (result.added.length === 0) { setPanelNotice(result.skipped.length ? `A panel is already there: ${result.skipped.join(', ')}.` : 'Nothing to add.'); return; }
-    editLayout(result.layout, `Added ${result.added.join(', ')} ${chosen ? `${direction} of ${chosen.id}` : `on the ${direction} side`}.`);
+    if (result.added.length === 0) { setPanelNotice(result.skipped.length ? `A panel is already there: ${result.skipped.map(id => labelOf(active.layout, id)).join(', ')}.` : 'Nothing to add.'); return; }
+    editLayout(result.layout, `Added ${result.added.map(id => labelOf(result.layout, id)).join(', ')} ${chosen ? `${direction} of ${panelLabel(chosen)}` : `on the ${direction} side`}.`);
     if (result.added.length === 1) setSelectedPanel(result.added[0]);
   };
   const addAt = (fromId: string, step: [number, number]) => {
     if (!active) return;
     const result = extendFrom(active.layout, fromId, step, addOverlap, activeBoxes, overlapOf);
-    if (result.added.length === 0) { setPanelNotice(`A panel is already there: ${result.skipped.join(', ')}.`); return; }
-    editLayout(result.layout, `Added ${result.added[0]} beside ${fromId}.`);
+    if (result.added.length === 0) { setPanelNotice(`A panel is already there: ${result.skipped.map(id => labelOf(active.layout, id)).join(', ')}.`); return; }
+    editLayout(result.layout, `Added ${labelOf(result.layout, result.added[0])} beside ${labelOf(active.layout, fromId)}.`);
     setSelectedPanel(result.added[0]);
   };
   // The turns a turned panel settles on: the framing's own, and each other
@@ -817,7 +818,7 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
     const next = turnPanel(active.layout, id, degrees);
     const fresh = freshFrom(active.layout, next, id);
     const turn = turnOf(findPanel(next, id) ?? { id, x: 0, y: 0, locked: false });
-    editLayout(next, `${turn === 0 ? `Turned ${id} back to the framing angle` : `Turned ${id} ${signedTurn(turn)} from the framing`}${fresh.length ? `, but ${fresh.map(issue => describeIssue(issue)).join('; ')}` : ''}.`);
+    editLayout(next, `${turn === 0 ? `Turned ${labelOf(next, id)} back to the framing angle` : `Turned ${labelOf(next, id)} ${signedTurn(turn)} from the framing`}${fresh.length ? `, but ${fresh.map(issue => describeIssue(issue, panel => labelOf(next, panel))).join('; ')}` : ''}.`);
   };
   // What each panel is short of, for the sky and the list.
   const layoutIssueList = useMemo(() => (active?.panel && coverageFor(cover, active.rig, active.layout)?.issues) || (active?.geometry?.issues ?? []), [active, cover]);
@@ -988,7 +989,7 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
       const { id, rig, before, moved } = ended.panel;
       if (moved) {
         update(current => withLayout(current, rig, before));
-        if (say) setPanelNotice(`Put ${id} back.`);
+        if (say) setPanelNotice(`Put ${labelOf(before, id)} back.`);
       }
     } else if (ended.kind === 'look') update({ viewCenter: ended.center });
     else if (ended.kind === 'sky') update({ viewCenter: ended.center, center: ended.target });
@@ -1062,7 +1063,7 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
         panel = { id: pressed, rig: active.rig, before: active.layout, moved: false };
       } else {
         kind = 'look';
-        if (canWrite) setPanelNotice(`${pressed} is locked${panelFrames(pressed) > 0 ? ` by its ${panelFrames(pressed)} frames` : ''}.`);
+        if (canWrite) setPanelNotice(`${labelOf(active.layout, pressed)} is locked${panelFrames(pressed) > 0 ? ` by its ${panelFrames(pressed)} frames` : ''}.`);
       }
     }
     // Locked panels hold the shared center and angle: dragging the
@@ -1173,7 +1174,7 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
   /** Keep a placement or a turn the rule found short, as one undoable step. */
   const keepAnyway = (rig: string | null, id: string, before: DirectorLayout, after: DirectorLayout, said: string) => () => {
     const now = stateRef.current ? layoutIn(stateRef.current, rig) : null;
-    if (!now || JSON.stringify(now) !== JSON.stringify(before)) { setPanelNotice(`The panels changed since; drag ${id} again.`); return; }
+    if (!now || JSON.stringify(now) !== JSON.stringify(before)) { setPanelNotice(`The panels changed since; drag ${labelOf(before, id)} again.`); return; }
     setPast(list => [...list.slice(-49), { rig, layout: before }]);
     setFuture([]);
     update(current => withLayout(current, rig, after));
@@ -1198,8 +1199,8 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
       // A placement or a turn that leaves a thin overlap, a gap or a lone
       // panel the layout did not have springs back unless Alt asks for it.
       const fresh = freshFrom(before, after, id);
-      const short = fresh.map(issue => describeIssue(issue)).join('; ');
-      const offRule = `${turned ? 'Turned' : 'Placed'} ${id}, but ${short}.`;
+      const short = fresh.map(issue => describeIssue(issue, panel => labelOf(after, panel))).join('; ');
+      const offRule = `${turned ? 'Turned' : 'Placed'} ${labelOf(after, id)}, but ${short}.`;
       if (fresh.length > 0 && snap && !event.altKey) {
         update(current => withLayout(current, rig, before));
         setPanelNotice(`Not ${turned ? 'turned' : 'placed'}: ${short}.`,
@@ -1242,21 +1243,21 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
     if (event.code === 'KeyL' && !mod) {
       event.preventDefault();
       const held = panelLocked(chosen.id);
-      editLayout(setLocked(layout, chosen.id, !held, panelFrames(chosen.id) > 0), held ? `Unlocked ${chosen.id}.` : `Locked ${chosen.id}.`);
+      editLayout(setLocked(layout, chosen.id, !held, panelFrames(chosen.id) > 0), held ? `Unlocked ${panelLabel(chosen)}.` : `Locked ${panelLabel(chosen)}.`);
       return;
     }
     if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
-      if (panelLocked(chosen.id)) { setPanelNotice(`${chosen.id} is locked: unlock it to remove it.`); return; }
-      if (layout.panels.length < 2) { setPanelNotice(`${chosen.id} is the only panel. A framing needs at least one.`); return; }
-      editLayout({ ...layout, panels: layout.panels.filter(panel => panel.id !== chosen.id) }, `Removed ${chosen.id}.`);
+      if (panelLocked(chosen.id)) { setPanelNotice(`${panelLabel(chosen)} is locked: unlock it to remove it.`); return; }
+      if (layout.panels.length < 2) { setPanelNotice(`${panelLabel(chosen)} is the only panel. A framing needs at least one.`); return; }
+      editLayout({ ...layout, panels: layout.panels.filter(panel => panel.id !== chosen.id) }, `Removed ${panelLabel(chosen)}.`);
       setSelectedPanel(null);
       return;
     }
     // By the key's place, so Shift and keyboard layouts do not change it.
     if (!mod && (event.code === 'BracketLeft' || event.code === 'BracketRight')) {
       event.preventDefault();
-      if (panelLocked(chosen.id)) { setPanelNotice(`${chosen.id} is locked: unlock it to turn it.`); return; }
+      if (panelLocked(chosen.id)) { setPanelNotice(`${panelLabel(chosen)} is locked: unlock it to turn it.`); return; }
       turnChosen(chosen.id, turnOf(chosen) + (event.code === 'BracketRight' ? 1 : -1) * TURN_STEP * (event.shiftKey ? 10 : 1));
       return;
     }
@@ -1264,7 +1265,7 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
     const arrow = arrows[event.key];
     if (!arrow || !active.panel) return;
     event.preventDefault();
-    if (panelLocked(chosen.id)) { setPanelNotice(`${chosen.id} is locked: unlock it to move it.`); return; }
+    if (panelLocked(chosen.id)) { setPanelNotice(`${panelLabel(chosen)} is locked: unlock it to move it.`); return; }
     // The arrow's way on screen, taken onto the sky and into the camera frame.
     const rad = (skyRotation * Math.PI) / 180;
     const screen: [number, number] = [-arrow[0], -arrow[1]];
@@ -1272,7 +1273,7 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
     const camera = planeToCamera(plane, { width_degrees: 1, height_degrees: 1 }, active.positionAngle);
     const size = NUDGE * (event.shiftKey ? 10 : 1);
     const step: [number, number] = Math.abs(camera[0]) >= Math.abs(camera[1]) ? [Math.sign(camera[0]) * size, 0] : [0, Math.sign(camera[1]) * size];
-    editLayout(movePanel(layout, chosen.id, chosen.x + step[0], chosen.y + step[1]), `Nudged ${chosen.id}.`);
+    editLayout(movePanel(layout, chosen.id, chosen.x + step[0], chosen.y + step[1]), `Nudged ${panelLabel(chosen)}.`);
   };
   const turn = (delta: number) => update(current => ({ positionAngle: normaliseAngle(current.positionAngle + delta) }));
   const zoomBy = (factor: number) => update(current => ({ viewFov: clampFov(current.viewFov * factor) }));
@@ -1523,7 +1524,7 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
           {ownRigs.map(({ rigId, geometry: own }, index) => rigId === activeRig ? null : <g key={rigId} className={`framing-rig-panels framing-rig-${index % 4}${rigId === editingRig ? ' is-editing' : ''}${rigLive(rigId) ? '' : ' is-off'}`} data-testid="framing-rig-panels" data-rig={rigId}>
             {own.panels.map(panel => { const corners = stageCorners(panel.corners, view); return corners && <g key={panel.id}>
               <polygon points={polygonPoints(corners, state.viewFov, stageSize)} />
-              <text x={toStage(corners[0], state.viewFov, stageSize)[0] + 8} y={toStage(corners[0], state.viewFov, stageSize)[1] + 20}>{rigName(rigId)}{own.panels.length > 1 ? ` ${panel.id}` : ''}</text>
+              <text x={toStage(corners[0], state.viewFov, stageSize)[0] + 8} y={toStage(corners[0], state.viewFov, stageSize)[1] + 20}>{rigName(rigId)}{own.panels.length > 1 ? ` ${panel.name ?? panel.id}` : ''}</text>
             </g>; })}
           </g>)}
           <g className="framing-panels" data-testid="framing-panels" data-framing={activeRig ? 'rig' : 'shared'} data-rig-index={activeIndex ?? undefined}>
@@ -1537,13 +1538,18 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
             const lift = 0.15 * (active?.panel?.height_degrees ?? 0);
             const [lx, ly] = (shape && degreesOnStage([shapeCenter(shape)[0], shapeCenter(shape)[1] + lift], view)) ?? toStage(corners[0], state.viewFov, stageSize);
             const label = panelPolygons.length > 1;
-            const half = label ? (panel.id.length * 7.5) / 2 + 10 : 0;
+            // A name wider than its panel is cut short, so it stays clear
+            // of the neighbours; hovering shows all of it.
+            const across = corners.map(corner => toStage(corner, state.viewFov, stageSize)[0]);
+            const called = panel.name ?? panel.id;
+            const shown = fitPanelLabel(called, Math.max(...across) - Math.min(...across));
+            const half = label ? (shown.length * 7.5) / 2 + 10 : 0;
             return <g key={panel.id} className="framing-panel" data-testid="framing-panel" data-panel-id={panel.id}
               data-panel-state={held ? 'locked' : flagged.has(panel.id) ? 'invalid' : undefined} data-selected={panel.id === selectedPanel ? 'true' : undefined}
               data-shot={panel.measured ? panel.measured.source : undefined}>
               <polygon points={polygonPoints(corners, state.viewFov, stageSize)} />
               {held && <g className="framing-panel-lock" transform={`translate(${(lx - half).toFixed(1)} ${(ly - (label ? 9 : 4)).toFixed(1)})`}><rect x={-6} y={-1} width={12} height={10} rx={2} /><path d="M-3.5 -1 v-3 a3.5 3.5 0 0 1 7 0 v3" /></g>}
-              {label && <text x={lx} y={ly} textAnchor="middle">{panel.id}</text>}
+              {label && <text x={lx} y={ly} textAnchor="middle">{shown}{shown !== called && <title>{called}</title>}</text>}
             </g>;
           })}
           </g>
@@ -1623,7 +1629,7 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
         </div>}
         {mosaic.data.framing_stale && <p className="director-muted">The framing changed since the last activation, so stacks may not line up with the panels.</p>}
         {mosaic.data.warnings.map(warning => <p key={warning} className="director-muted">{warning}</p>)}
-        <ul>{mosaic.data.panels.map(panel => <li key={`${panel.rig.id}-${panel.panel_id}`}>{describeStack(panel, stackChoice, stackChoiceName ? stackName(stackChoiceName) : '', mosaic.data!.activation_revision !== null)}</li>)}</ul>
+        <ul>{mosaic.data.panels.map(panel => <li key={`${panel.rig.id}-${panel.panel_id}`}>{describeStack(panel, stackChoice, stackChoiceName ? stackName(stackChoiceName) : '', mosaic.data!.activation_revision !== null, labelOf(state.rigFramings.find(own => own.rig_id === panel.rig.id)?.layout ?? state.layout, panel.panel_id))}</li>)}</ul>
       </div>}
       <p className="director-muted framing-attribution">{survey ? `${survey.name}: ${survey.bandpass}. ${survey.attribution}.` : 'Choose a survey.'}</p>
       <OfflineMapOffer surveys={surveys.data} canWrite={canWrite} />

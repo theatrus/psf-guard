@@ -1,5 +1,25 @@
 [
   {
+    "version": "0.16.2",
+    "deprecations": [],
+    "upgradeNotes": [
+      {
+        "title": "Older versions cannot open the planning store afterwards",
+        "body": "Panel names are stored with each plan. Once 0.16.2 has opened the planning store, 0.16.1 and earlier refuse to open it. Catalogs, images and Target Scheduler databases are not affected."
+      }
+    ],
+    "highlights": [
+      {
+        "title": "Name mosaic panels",
+        "body": "In a plan's Framing tab, choose Numbered, Lettered or your own pattern under Panel names, or choose one panel and type its Name. Target Scheduler shows the name after the target's name, as in M31 Panel 2."
+      },
+      {
+        "title": "Names from Target Scheduler and in the Library",
+        "body": "A plan made from a Target Scheduler project starts with the names its targets have, and the Library's mosaic views show panel names in place of ids."
+      }
+    ]
+  },
+  {
     "version": "0.16.1",
     "deprecations": [],
     "upgradeNotes": [

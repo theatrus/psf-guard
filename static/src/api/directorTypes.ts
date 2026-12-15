@@ -266,8 +266,18 @@ export interface DirectorPanelPlacement {
   measured?: DirectorMeasuredGeometry | null;
   /** Degrees counter-clockwise from the framing's angle on the plane; absent for 0. */
   angle_offset_degrees?: number;
+  /** The name a person or the layout's name pattern gave the panel. It is shown in
+   *  place of the id, and activation writes it after the target's name. Absent: the
+   *  id is the name, and activation leaves an existing target's name as it is. */
+  name?: string;
 }
-export interface DirectorLayout { min_overlap_percent: number; panels: DirectorPanelPlacement[] }
+export interface DirectorLayout {
+  min_overlap_percent: number;
+  panels: DirectorPanelPlacement[];
+  /** How a panel added from now on is named: `{n}` becomes its number and `{a}` its
+   *  letter. Absent: a new panel has no name and is called by its id. */
+  name_pattern?: string;
+}
 export type DirectorLayoutIssueKind = 'thin_overlap' | 'gap' | 'isolated' | 'disconnected';
 export interface DirectorLayoutIssue { kind: DirectorLayoutIssueKind; panels: string[]; percent: number | null }
 export interface DirectorFramingRequest {
@@ -294,6 +304,8 @@ export interface DirectorFramingPreview {
     position_angle_degrees: number;
     angle_offset_degrees: number;
     measured?: DirectorMeasuredGeometry | null;
+    /** The name a person gave the panel; absent, its id is its name. */
+    name?: string;
   }>;
   overlays: DirectorFootprint[];
   extent: DirectorPanelSize;

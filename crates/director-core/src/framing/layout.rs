@@ -18,6 +18,16 @@ use serde::{Deserialize, Serialize};
 /// The longest panel id: activation records it beside the target, and
 /// Target Scheduler shows it at the end of the target's name.
 pub const MAX_PANEL_ID_LEN: usize = 32;
+/// The longest name a person gives a panel, in characters. Target Scheduler
+/// shows the name after the target's, and N.I.N.A. writes it into the file
+/// names of the panel's frames.
+pub const MAX_PANEL_NAME_LEN: usize = 40;
+/// Characters a Windows file name cannot hold. N.I.N.A. saves a panel's
+/// frames under its target's name, so a panel's name has none of them.
+pub const PANEL_NAME_FORBIDDEN: [char; 9] = ['\\', '/', ':', '*', '?', '"', '<', '>', '|'];
+/// A name pattern is checked with this number in place of `{n}` and
+/// `{a}`, so a name stays within the limit however many panels are added.
+const PATTERN_CHECK_NUMBER: usize = 9999;
 /// Overlap and gap comparisons forgive this much of a panel side, far below
 /// a pixel, so a place snapped to the minimum reads as the minimum.
 pub const PLACE_TOLERANCE: f64 = 1e-6;
@@ -56,6 +66,12 @@ pub struct PanelPlacement {
     /// position angle turns), -180 to 180. Most panels keep 0.
     #[serde(default, skip_serializing_if = "is_unturned")]
     pub angle_offset_degrees: f64,
+    /// The name a person gave the panel, or the layout's name pattern gave
+    /// it when it was added. It is shown in place of the id, and activation
+    /// writes it after the target's name. Without one the id is the name,
+    /// and activation leaves the name of a target that already exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 fn is_unturned(degrees: &f64) -> bool {
@@ -73,8 +89,139 @@ impl PanelPlacement {
             unlocked_by_hand: false,
             measured: None,
             angle_offset_degrees: 0.0,
+            name: None,
         }
     }
+
+    /// What the panel is called: its name, or its id without one.
+    pub fn label(&self) -> &str {
+        self.name.as_deref().unwrap_or(&self.id)
+    }
+}
+
+/// Whether `name` can be a panel's name: one to 40 characters with no
+/// space at either end, no control character and none a file name cannot
+/// hold.
+pub fn valid_panel_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.chars().count() <= MAX_PANEL_NAME_LEN
+        && name.trim() == name
+        && !name
+            .chars()
+            .any(|c| c.is_control() || PANEL_NAME_FORBIDDEN.contains(&c))
+}
+
+/// A panel's letter: 1 is `A`, 26 is `Z`, 27 is `AA`.
+fn panel_letters(mut number: usize) -> String {
+    let mut letters = Vec::new();
+    while number > 0 {
+        number -= 1;
+        letters.push(b'A' + (number % 26) as u8);
+        number /= 26;
+    }
+    letters.reverse();
+    String::from_utf8(letters).unwrap_or_default()
+}
+
+/// The name a pattern gives panel `number`, counted from one: `{n}` becomes
+/// the number and `{a}` its letter, so `Panel {n}` names the third panel
+/// `Panel 3` and `{a}` names it `C`.
+pub fn pattern_name(pattern: &str, number: usize) -> String {
+    pattern
+        .replace("{n}", &number.to_string())
+        .replace("{a}", &panel_letters(number))
+}
+
+/// Words that come before a panel's number or letter in a target's name,
+/// as in N.I.N.A.'s `M31 Panel 2`. They belong to the panel's name, not to
+/// the target's.
+const PANEL_WORDS: [&str; 3] = ["panel", "pane", "tile"];
+
+/// What the names of a mosaic's targets say its panels are called: the
+/// target's name, which every name starts with, and what each adds after
+/// one space. `M31 Panel 1` and `M31 Panel 2` are the panels `Panel 1` and
+/// `Panel 2` of `M31`; `M31 Core` and `M31 West wing` are `Core` and
+/// `West wing`. The target's name, a space and a panel's name give back
+/// that target's name exactly, so an activation that writes them renames
+/// nothing. `None` when the names share no whole word, or what they add is
+/// not a valid panel name each panel has to itself.
+pub fn panel_names_in(names: &[&str]) -> Option<(String, Vec<String>)> {
+    let first = *names.first()?;
+    if names.len() < 2 {
+        return None;
+    }
+    // The longest start, up to a space, that every name has and adds to.
+    let cut = first.match_indices(' ').map(|(at, _)| at).rfind(|at| {
+        names
+            .iter()
+            .all(|name| name.len() > at + 1 && name.starts_with(&first[..=*at]))
+    })?;
+    let mut base = &first[..cut];
+    let mut word = "";
+    if let Some((head, last)) = base.rsplit_once(' ')
+        && !head.is_empty()
+        && PANEL_WORDS.contains(&last.to_lowercase().as_str())
+    {
+        base = head;
+        word = last;
+    }
+    if base.is_empty() || base.trim() != base {
+        return None;
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut panels = Vec::with_capacity(names.len());
+    for name in names {
+        let added = &name[cut + 1..];
+        let panel = if word.is_empty() {
+            added.to_owned()
+        } else {
+            format!("{word} {added}")
+        };
+        if !valid_panel_name(&panel) || !seen.insert(panel.to_lowercase()) {
+            return None;
+        }
+        panels.push(panel);
+    }
+    Some((base.to_owned(), panels))
+}
+
+/// The pattern that makes every one of `names`, when one does: `Panel 1`
+/// and `Panel 2` come from `Panel {n}`, `A` and `B` from `{a}`. Panels
+/// added later are then named on from the highest. `None` for names no one
+/// pattern makes, such as `Core` and `West wing`.
+pub fn name_pattern_of(names: &[&str]) -> Option<String> {
+    let first = *names.first()?;
+    let numbered = first.trim_end_matches(|c: char| c.is_ascii_digit());
+    let lettered = first.trim_end_matches(|c: char| c.is_ascii_uppercase());
+    [(numbered, "{n}"), (lettered, "{a}")]
+        .into_iter()
+        .filter(|(stem, _)| stem.len() < first.len() && !stem.contains(['{', '}']))
+        .map(|(stem, token)| format!("{stem}{token}"))
+        .find(|pattern| {
+            valid_name_pattern(pattern)
+                && names.iter().all(|name| {
+                    let Some(end) = name.strip_prefix(&pattern[..pattern.len() - 3]) else {
+                        return false;
+                    };
+                    // The number or letter a name ends with, read back: a
+                    // number as it is written, a letter up to `ZZ`.
+                    if pattern.ends_with("{n}") {
+                        end.parse::<usize>()
+                            .is_ok_and(|n| n > 0 && n.to_string() == end)
+                    } else {
+                        (1..=2).contains(&end.len()) && end.chars().all(|c| c.is_ascii_uppercase())
+                    }
+                })
+        })
+}
+
+/// Whether `pattern` can name panels: it holds `{n}` or `{a}`, so every
+/// panel gets a name of its own, and the names it makes are valid.
+pub fn valid_name_pattern(pattern: &str) -> bool {
+    let made = pattern_name(pattern, PATTERN_CHECK_NUMBER);
+    (pattern.contains("{n}") || pattern.contains("{a}"))
+        && !made.contains(['{', '}'])
+        && valid_panel_name(&made)
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -84,6 +231,10 @@ pub struct Layout {
     /// a percentage of the panel side across their seam, 0 to 90.
     pub min_overlap_percent: u32,
     pub panels: Vec<PanelPlacement>,
+    /// How the planner names a panel added from now on ([`pattern_name`]).
+    /// Without one a new panel has no name and is called by its id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_pattern: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -165,6 +316,7 @@ impl Layout {
         Self {
             min_overlap_percent: mosaic.overlap_percent,
             panels,
+            name_pattern: None,
         }
     }
 
@@ -226,16 +378,35 @@ impl Layout {
     }
 
     /// The structure a save needs: one to 256 panels with distinct ids and
-    /// places, finite offsets, and a minimum overlap up to 90%. Gaps and
-    /// thin overlaps are [`Layout::issues`], not errors.
+    /// places, finite offsets, and a minimum overlap up to 90%. A panel's
+    /// name and the name pattern must be valid, and no two panels may be
+    /// called the same, whatever the letters' case: activation would write
+    /// two targets of one name. Gaps and thin overlaps are
+    /// [`Layout::issues`], not errors.
     pub fn validate(&self) -> Result<(), FramingError> {
         if self.panels.is_empty() || self.panels.len() > MAX_PANELS || self.min_overlap_percent > 90
         {
             return Err(FramingError::InvalidMosaic);
         }
+        if self
+            .name_pattern
+            .as_deref()
+            .is_some_and(|pattern| !valid_name_pattern(pattern))
+        {
+            return Err(FramingError::InvalidMosaic);
+        }
         let mut ids = std::collections::BTreeSet::new();
+        let mut labels = std::collections::BTreeSet::new();
         for panel in &self.panels {
             if !valid_id(&panel.id) || !ids.insert(panel.id.as_str()) {
+                return Err(FramingError::InvalidMosaic);
+            }
+            if panel
+                .name
+                .as_deref()
+                .is_some_and(|name| !valid_panel_name(name))
+                || !labels.insert(panel.label().to_lowercase())
+            {
                 return Err(FramingError::InvalidMosaic);
             }
             if !panel.x.is_finite()
@@ -340,6 +511,7 @@ mod tests {
     fn layout(panels: Vec<PanelPlacement>) -> Layout {
         Layout {
             min_overlap_percent: 20,
+            name_pattern: None,
             panels,
         }
     }
@@ -350,6 +522,146 @@ mod tests {
             .into_iter()
             .map(|issue| (issue.kind, issue.panels))
             .collect()
+    }
+
+    fn named(id: &str, x: f64, name: &str) -> PanelPlacement {
+        let mut panel = place(id, x, 0.0);
+        panel.name = Some(name.into());
+        panel
+    }
+
+    #[test]
+    fn a_panel_is_called_by_its_name_and_by_its_id_without_one() {
+        assert_eq!(place("r1c2", 0.0, 0.0).label(), "r1c2");
+        assert_eq!(named("r1c2", 0.0, "Core").label(), "Core");
+        // A layout stored before panels had names reads as it did, and a
+        // layout without names is stored as it was.
+        let stored =
+            r#"{"min_overlap_percent":20,"panels":[{"id":"r1c1","x":0.0,"y":0.0,"locked":false}]}"#;
+        let read: Layout = serde_json::from_str(stored).unwrap();
+        assert_eq!(read, Layout::single(20));
+        assert_eq!(serde_json::to_string(&read).unwrap(), stored);
+    }
+
+    #[test]
+    fn target_names_say_what_their_panels_are_called() {
+        // As N.I.N.A.'s framing assistant names a mosaic's targets.
+        let (target, panels) =
+            panel_names_in(&["M31 Panel 1", "M31 Panel 2", "M31 Panel 10"]).unwrap();
+        assert_eq!(target, "M31");
+        assert_eq!(panels, ["Panel 1", "Panel 2", "Panel 10"]);
+        assert_eq!(
+            name_pattern_of(&["Panel 1", "Panel 2", "Panel 10"]).as_deref(),
+            Some("Panel {n}")
+        );
+        // Names someone typed, and a target's name of several words.
+        let (target, panels) =
+            panel_names_in(&["Lantern Field Core", "Lantern Field West wing"]).unwrap();
+        assert_eq!(target, "Lantern Field");
+        assert_eq!(panels, ["Core", "West wing"]);
+        assert_eq!(name_pattern_of(&["Core", "West wing"]), None);
+        // The target's name, a space and the panel's name give the target back.
+        for names in [
+            vec!["M31 Panel 1", "M31 Panel 2"],
+            vec!["Wide field tile A", "Wide field tile B"],
+            vec!["Panel 1", "Panel 2"],
+            vec!["M31 r1c1", "M31 r1c2"],
+        ] {
+            let (target, panels) = panel_names_in(&names).unwrap();
+            for (name, panel) in names.iter().zip(&panels) {
+                assert_eq!(format!("{target} {panel}"), *name);
+            }
+        }
+        assert_eq!(panel_names_in(&["Panel 1", "Panel 2"]).unwrap().0, "Panel");
+        assert_eq!(name_pattern_of(&["A", "B", "AA"]).as_deref(), Some("{a}"));
+        assert_eq!(name_pattern_of(&["P1", "P2"]).as_deref(), Some("P{n}"));
+        // A number written with a zero in front is not one the pattern makes.
+        assert_eq!(name_pattern_of(&["P01", "P02"]), None);
+        assert_eq!(name_pattern_of(&["P1", "Q2"]), None);
+        assert_eq!(name_pattern_of(&["NORTH", "SOUTH"]), None);
+        // Nothing shared up to a space, two targets of one name, another
+        // separator, or a part no file name can hold: no panel names.
+        for names in [
+            vec!["M31", "M33"],
+            vec!["M31 Core", "M31 Core"],
+            vec!["M31 Core", "M31 core"],
+            vec!["M31-P1", "M31-P2"],
+            vec!["M31  Core", "M31  Halo"],
+            vec!["M31 a/b", "M31 c"],
+            vec!["M31 Core"],
+            vec![],
+        ] {
+            assert_eq!(panel_names_in(&names), None, "{names:?}");
+        }
+    }
+
+    #[test]
+    fn a_pattern_numbers_or_letters_each_panel() {
+        assert_eq!(pattern_name("Panel {n}", 3), "Panel 3");
+        assert_eq!(pattern_name("{a}", 1), "A");
+        assert_eq!(pattern_name("{a}", 26), "Z");
+        assert_eq!(pattern_name("{a}", 27), "AA");
+        assert_eq!(pattern_name("{a}", 52), "AZ");
+        assert_eq!(pattern_name("{a}", 53), "BA");
+        assert_eq!(pattern_name("Tile {a}-{n}", 2), "Tile B-2");
+        for pattern in ["Panel {n}", "{a}", "P{n}", "{n}"] {
+            assert!(valid_name_pattern(pattern), "{pattern}");
+        }
+        // Every panel needs a name of its own, and a name a file can hold.
+        for pattern in [
+            "",
+            "Panel",
+            "Panel {x}",
+            "{n} ",
+            "a/{n}",
+            "{n}{",
+            &format!("{}{{n}}", "x".repeat(MAX_PANEL_NAME_LEN - 3)),
+        ] {
+            assert!(!valid_name_pattern(pattern), "{pattern}");
+        }
+    }
+
+    #[test]
+    fn a_save_refuses_a_bad_name_and_two_panels_called_the_same() {
+        let with = |panels: Vec<PanelPlacement>| layout(panels).validate();
+        assert!(with(vec![
+            named("r1c1", 0.0, "Core"),
+            named("r1c2", 0.8, "East wing")
+        ])
+        .is_ok());
+        // A name may be another panel's id once that panel has its own name.
+        assert!(with(vec![named("r1c1", 0.0, "r1c2"), named("r1c2", 0.8, "r1c1")]).is_ok());
+        for bad in [
+            "",
+            " Core",
+            "Core ",
+            "a/b",
+            "a:b",
+            "tab\there",
+            &"x".repeat(MAX_PANEL_NAME_LEN + 1),
+        ] {
+            assert_eq!(
+                with(vec![named("r1c1", 0.0, bad)]),
+                Err(FramingError::InvalidMosaic),
+                "{bad:?}"
+            );
+        }
+        assert!(with(vec![named("r1c1", 0.0, &"é".repeat(MAX_PANEL_NAME_LEN))]).is_ok());
+        // The same name twice, whatever the case, or a name that is the id
+        // another panel goes by.
+        assert_eq!(
+            with(vec![named("r1c1", 0.0, "Core"), named("r1c2", 0.8, "core")]),
+            Err(FramingError::InvalidMosaic)
+        );
+        assert_eq!(
+            with(vec![named("r1c1", 0.0, "R1C2"), place("r1c2", 0.8, 0.0)]),
+            Err(FramingError::InvalidMosaic)
+        );
+        let mut patterned = layout(vec![place("r1c1", 0.0, 0.0)]);
+        patterned.name_pattern = Some("Panel {n}".into());
+        assert!(patterned.validate().is_ok());
+        patterned.name_pattern = Some("Panel".into());
+        assert_eq!(patterned.validate(), Err(FramingError::InvalidMosaic));
     }
 
     #[test]

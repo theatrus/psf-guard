@@ -9,6 +9,7 @@ import { DEFAULT_SIMPLIFY_CARDS, useDisplayPreferences } from '../hooks/useDispl
 import { useImageOrder, useLatestSearchParams } from '../hooks/useUrlState';
 import { useNewFrameIds } from '../hooks/useNewFrames';
 import { useNavigateNow } from '../hooks/useNavigateNow';
+import { mosaicPanelLabel } from '../utils/mosaicPanelLabel';
 
 interface MosaicSequenceProps {
   dbId: string;
@@ -87,7 +88,7 @@ export default function MosaicSequence({ dbId, mosaic, images }: MosaicSequenceP
             {mosaic.panels.map(panel => (
               <button key={panel.target_id} type="button" className="target-card-btn" title={panel.target_name}
                 onClick={() => openPanel(panel.target_id)}>
-                <span className="target-card-name">{panel.panel_id}</span>
+                <span className="target-card-name">{mosaicPanelLabel(panel)}</span>
                 <span className="target-card-count">{panel.target_name}</span>
               </button>
             ))}
@@ -102,7 +103,7 @@ export default function MosaicSequence({ dbId, mosaic, images }: MosaicSequenceP
             const panel = panelOf.get(image.target_id)!;
             return (
               <li key={image.id} data-image-id={image.id} className="mosaic-sequence-frame card-slot">
-                <span className="mosaic-sequence-panel" title={panel.target_name}>{panel.panel_id}</span>
+                <span className="mosaic-sequence-panel" title={panel.target_name}>{mosaicPanelLabel(panel)}</span>
                 <ImageCard
                   dbId={dbId}
                   image={image}
