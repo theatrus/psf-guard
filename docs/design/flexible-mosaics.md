@@ -715,11 +715,15 @@ the name is a label on top of it.
   names. It reads them from the targets' names the same way
   (`panel_name` on a mosaic's panel), so it shows what Target Scheduler
   shows whether the planner, N.I.N.A. or a person named the targets.
+- **Schema 39.** A panel's name and the layout's pattern are optional
+  fields that a layout without them never writes, so nothing is
+  rewritten: a schema 38 store opens byte for byte the same. The bump
+  keeps a build that cannot read the fields (layouts refuse unknown
+  fields) from opening a store that may hold them. A test opens a schema
+  38 store with its drafts unchanged and checks that names are written
+  only when set.
 - **Not built.** A collaboration's targets are still
-  `{target} panel {index}`. A PSF Guard older than panel names refuses a
-  layout that carries them, since the layout type rejects unknown fields;
-  both ends of a peer connection need this version before panels are
-  named.
+  `{target} panel {index}`.
 
 ## Open questions
 

@@ -1628,6 +1628,9 @@ them), and no two panels of one framing may be called the same. The
 chosen panel's id is shown beside its name. On the sky, a name too long for
 its panel is cut short; hover over it to read all of it.
 
+Panel names are stored with the plan (meta schema 39). After this release
+opens the planning store, a PSF Guard older than it cannot open the store.
+
 Names take effect in Target Scheduler at the next activation:
 
 - A new target takes its panel's name.

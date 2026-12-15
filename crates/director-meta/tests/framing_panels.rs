@@ -157,7 +157,7 @@ fn stored_grids_from_every_older_shape_become_their_panels_in_place() {
     assert_eq!(
         conn.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))
             .unwrap(),
-        38
+        39
     );
     for (index, project) in projects[..4].iter().enumerate() {
         let stored = raw(&conn, *project);
@@ -468,7 +468,7 @@ fn a_schema_29_store_opens_unchanged_and_keeps_measured_panels() {
     assert_eq!(
         conn.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))
             .unwrap(),
-        38
+        39
     );
     assert_eq!([raw(&conn, project), raw(&conn, plain)], before);
     assert_eq!(store.framing_draft(project).unwrap().unwrap(), saved);
@@ -628,6 +628,48 @@ fn moving_then_locking_a_panel_in_one_save_is_taken() {
 
 /// Activation writes a panel's name into its target's, so a rename asks
 /// for activation; the pattern that names later panels writes nothing.
+/// Schema 39 adds panel names and the name pattern. A store at 38 opens at
+/// 39 with its drafts as they were, and a draft without names writes
+/// neither field, so only a store that may hold names is closed to older
+/// builds.
+#[test]
+fn a_schema_38_store_opens_unchanged_and_panel_names_are_written_only_when_set() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("meta.sqlite");
+    let mut store = MetaStore::create(&path).unwrap();
+    let project = store.create_project(Uuid::new_v4(), "Lantern").unwrap().id;
+    let mut draft = single(project);
+    draft.layout.panels.push(place("p2", -0.8, 0.0, false));
+    let saved = store.save_framing_draft(&draft, 0).unwrap();
+    drop(store);
+    let conn = Connection::open(&path).unwrap();
+    let before = raw(&conn, project);
+    assert!(
+        !before.contains(r#""name":"#) && !before.contains("name_pattern"),
+        "{before}"
+    );
+    conn.pragma_update(None, "user_version", 38).unwrap();
+
+    let mut store = MetaStore::open(&path).unwrap();
+    assert_eq!(
+        conn.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))
+            .unwrap(),
+        39
+    );
+    assert_eq!(raw(&conn, project), before);
+    assert_eq!(store.framing_draft(project).unwrap().unwrap(), saved);
+
+    let mut named = saved.clone();
+    named.layout.panels[1].name = Some("West wing".into());
+    named.layout.name_pattern = Some("Panel {n}".into());
+    store.save_framing_draft(&named, 1).unwrap();
+    let after = raw(&conn, project);
+    assert!(
+        after.contains(r#""name":"West wing""#) && after.contains(r#""name_pattern":"Panel {n}""#),
+        "{after}"
+    );
+}
+
 #[test]
 fn renaming_a_panel_is_a_layout_change_and_the_name_pattern_is_not() {
     let dir = TempDir::new().unwrap();

@@ -19,7 +19,8 @@
   so a mosaic made in N.I.N.A.'s framing assistant shows `Panel 1` to
   `Panel 4`. The Library's mosaic views show the names too. **Rename in
   order** numbers the panels from the top left again after you add a row
-  or column. See
+  or column. After this release opens the planning store, an older PSF
+  Guard cannot open it. See
   [Name mosaic panels](../DIRECTOR.md#name-mosaic-panels).
 - PSF Guard and PSF Studio use Seiza 0.72.1.
   - Star detection, and the star measurement the sharpen model starts
