@@ -13,6 +13,17 @@ import { boundsOf, rectangleShape, shapeIssues, type Bounds, type PanelShape } f
 
 export const MAX_PANELS = 256;
 export const MAX_PANEL_ID_LEN = 32;
+/** The longest name a person gives a panel, in characters. */
+export const MAX_PANEL_NAME_LEN = 40;
+/** Characters a Windows file name cannot hold: N.I.N.A. saves a panel's
+ *  frames under its target's name. */
+const NAME_FORBIDDEN = /[\\/:*?"<>|]/;
+/** The control characters the core refuses in a name. */
+// eslint-disable-next-line no-control-regex
+const NAME_CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+/** The name patterns the planner offers by name. */
+export const NUMBERED_PATTERN = 'Panel {n}';
+export const LETTERED_PATTERN = '{a}';
 /** Overlap and gap comparisons forgive this much of a panel side. */
 export const PLACE_TOLERANCE = 1e-6;
 /** Panels sharing at least this much of a side along their seam sit side by side. */
@@ -74,6 +85,108 @@ export function asGrid(layout: DirectorLayout): DirectorMosaic | null {
 export const turnOf = (panel: DirectorPanelPlacement) => panel.angle_offset_degrees ?? 0;
 export const findPanel = (layout: DirectorLayout, id: string) => layout.panels.find(panel => panel.id === id);
 
+/** What a panel is called: its name, or its id without one. */
+export const panelLabel = (panel: Pick<DirectorPanelPlacement, 'id' | 'name'>) => panel.name ?? panel.id;
+/** What panel `id` of a layout is called; an id the layout lacks reads as it is. */
+export const labelOf = (layout: DirectorLayout, id: string) => { const panel = findPanel(layout, id); return panel ? panelLabel(panel) : id; };
+
+/** Why `name` cannot be a panel's name, in a few words; null when it can.
+ *  The core's `valid_panel_name`. */
+export function panelNameProblem(name: string): string | null {
+  if (name.length === 0) return 'a name needs at least one character';
+  if ([...name].length > MAX_PANEL_NAME_LEN) return `at most ${MAX_PANEL_NAME_LEN} characters`;
+  if (name.trim() !== name) return 'no space at the start or the end';
+  if (NAME_CONTROL.test(name) || NAME_FORBIDDEN.test(name)) return 'none of \\ / : * ? " < > |, which a file name cannot hold';
+  return null;
+}
+
+/** A panel's letter: 1 is `A`, 26 is `Z`, 27 is `AA`. */
+export function panelLetters(number: number): string {
+  let letters = '';
+  for (let n = Math.floor(number); n > 0; n = Math.floor((n - 1) / 26)) letters = String.fromCharCode(65 + ((n - 1) % 26)) + letters;
+  return letters;
+}
+
+/** The name a pattern gives panel `number`, counted from one: `{n}` becomes
+ *  the number and `{a}` its letter. The core's `pattern_name`. */
+export function patternName(pattern: string, number: number): string {
+  return pattern.split('{n}').join(String(number)).split('{a}').join(panelLetters(number));
+}
+
+/** Why `pattern` cannot name panels, in a few words; null when it can. The
+ *  core's `valid_name_pattern`, which checks the name the pattern makes at
+ *  9999 so later panels stay within the limit. */
+export function namePatternProblem(pattern: string): string | null {
+  if (!pattern.includes('{n}') && !pattern.includes('{a}')) return 'add {n} for the panel\'s number or {a} for its letter';
+  const made = patternName(pattern, 9999);
+  if (/[{}]/.test(made)) return 'only {n} and {a} go in braces';
+  return panelNameProblem(made);
+}
+
+/** The name the layout's pattern gives its next panel: numbered on from the
+ *  highest name of the pattern in use, so a name is not given twice. None
+ *  without a pattern. */
+export function nextPanelName(layout: DirectorLayout): string | undefined {
+  const pattern = layout.name_pattern;
+  if (!pattern) return undefined;
+  const used = new Set(layout.panels.map(panel => panelLabel(panel).toLowerCase()));
+  let highest = 0;
+  for (let n = 1; n <= MAX_PANELS * 4; n += 1) if (used.has(patternName(pattern, n).toLowerCase())) highest = n;
+  let n = highest + 1;
+  while (used.has(patternName(pattern, n).toLowerCase())) n += 1;
+  return patternName(pattern, n);
+}
+
+/** The names someone typed: those the layout's pattern does not make.
+ *  Naming every panel again replaces them. */
+export function typedNames(layout: DirectorLayout): string[] {
+  const pattern = layout.name_pattern;
+  const made = new Set<string>();
+  if (pattern) for (let n = 1; n <= MAX_PANELS * 4; n += 1) made.add(patternName(pattern, n));
+  return layout.panels.flatMap(panel => panel.name !== undefined && !made.has(panel.name) ? [panel.name] : []);
+}
+
+/** A panel as the layout adds it at a place, named by the layout's pattern. */
+const addedPanel = (layout: DirectorLayout, id: string, x: number, y: number): DirectorPanelPlacement => {
+  const name = nextPanelName(layout);
+  return { id, x, y, locked: false, ...(name ? { name } : {}) };
+};
+
+/** Panel `id` named `name`, or left without a name of its own for null. */
+export function renamePanel(layout: DirectorLayout, id: string, name: string | null): DirectorLayout {
+  return { ...layout, panels: layout.panels.map(panel => {
+    if (panel.id !== id) return panel;
+    const rest = { ...panel };
+    delete rest.name;
+    return name ? { ...rest, name } : rest;
+  }) };
+}
+
+/** Every panel named by `pattern`, numbered row by row from the top left as
+ *  the panels are listed, and the pattern kept for panels added later. For
+ *  null every panel loses its name and the layout its pattern, so panels
+ *  are called by their ids. */
+export function nameByPattern(layout: DirectorLayout, pattern: string | null): DirectorLayout {
+  const rest = { ...layout };
+  delete rest.name_pattern;
+  if (!pattern) return { ...rest, panels: layout.panels.map(panel => { const bare = { ...panel }; delete bare.name; return bare; }) };
+  const cells = layoutCells(layout);
+  const order = layout.panels.map((_, index) => index).sort((a, b) => cells[a][0] - cells[b][0] || cells[a][1] - cells[b][1]);
+  const names = new Map(order.map((index, place) => [index, patternName(pattern, place + 1)]));
+  return { ...rest, name_pattern: pattern, panels: layout.panels.map((panel, index) => ({ ...panel, name: names.get(index)! })) };
+}
+
+/** `next`, a grid laid out again from `before`, with the names `before`
+ *  had. The same cells keep their names, so a new overlap renames nothing.
+ *  Other rows or columns put the cells on other sky: they are named by the
+ *  pattern again, or by their ids without one. */
+export function keepNames(next: DirectorLayout, before: DirectorLayout): DirectorLayout {
+  const pattern = before.name_pattern;
+  const sameCells = next.panels.length === before.panels.length && next.panels.every(panel => findPanel(before, panel.id));
+  if (!sameCells) return pattern ? nameByPattern(next, pattern) : next;
+  return { ...next, ...(pattern ? { name_pattern: pattern } : {}), panels: next.panels.map(panel => { const name = findPanel(before, panel.id)?.name; return name ? { ...panel, name } : panel; }) };
+}
+
 /** A fresh id: `p{n}`, numbered on from the panels there are. */
 export function nextPanelId(layout: DirectorLayout): string {
   const highest = Math.max(0, ...layout.panels.map(panel => /^p(\d+)$/.exec(panel.id)).filter(Boolean).map(match => Number(match![1])));
@@ -89,17 +202,25 @@ export function layoutStructureProblem(layout: DirectorLayout): string | null {
   if (layout.panels.length === 0) return 'a mosaic needs a panel';
   if (layout.panels.length > MAX_PANELS) return `at most ${MAX_PANELS} panels`;
   if (!(layout.min_overlap_percent >= 0 && layout.min_overlap_percent <= 90)) return 'minimum overlap 0 to 90%';
+  const pattern = layout.name_pattern === undefined ? null : namePatternProblem(layout.name_pattern);
+  if (pattern) return `the name pattern: ${pattern}`;
   const ids = new Set<string>();
+  const labels = new Set<string>();
   for (const panel of layout.panels) {
     if (!validId(panel.id) || ids.has(panel.id)) return 'every panel needs its own id';
     ids.add(panel.id);
+    const name = panel.name === undefined ? null : panelNameProblem(panel.name);
+    if (name) return `the name of ${panel.id}: ${name}`;
+    const label = panelLabel(panel).toLowerCase();
+    if (labels.has(label)) return `two panels are called ${panelLabel(panel)}`;
+    labels.add(label);
     if (!Number.isFinite(panel.x) || !Number.isFinite(panel.y)) return 'a panel has no place';
     if (!(turnOf(panel) >= -180 && turnOf(panel) <= 180)) return 'a panel turns at most half a turn either way';
     if (panel.measured && !panel.locked) return 'only a locked panel keeps the place it was shot';
   }
   for (let i = 0; i < layout.panels.length; i += 1) for (let j = i + 1; j < layout.panels.length; j += 1) {
     const a = layout.panels[i]; const b = layout.panels[j];
-    if (Math.abs(a.x - b.x) < SAME_PLACE && Math.abs(a.y - b.y) < SAME_PLACE) return `${a.id} and ${b.id} sit on one spot`;
+    if (Math.abs(a.x - b.x) < SAME_PLACE && Math.abs(a.y - b.y) < SAME_PLACE) return `${panelLabel(a)} and ${panelLabel(b)} sit on one spot`;
   }
   return null;
 }
@@ -143,9 +264,10 @@ export function layoutIssues(layout: DirectorLayout): DirectorLayoutIssue[] {
   return shapeIssues(layout.panels.map(unitShape), layout.min_overlap_percent);
 }
 
-/** An issue in a few words, for the panel list and the sky. */
-export function describeIssue(issue: DirectorLayoutIssue): string {
-  const pair = issue.panels.join(' and ');
+/** An issue in a few words, for the panel list and the sky. `label` gives
+ *  what a panel is called in place of its id. */
+export function describeIssue(issue: DirectorLayoutIssue, label: (id: string) => string = id => id): string {
+  const pair = issue.panels.map(label).join(' and ');
   switch (issue.kind) {
     case 'thin_overlap': return `${pair} overlap by only ${issue.percent ?? 0}%`;
     case 'gap': return `${pair} leave a gap of ${issue.percent ?? 0}% of a panel`;
@@ -216,7 +338,9 @@ export function extendFrom(layout: DirectorLayout, fromId: string, step: [number
   let x = cx + step[0] * beside(box[1] - box[0], 1, share);
   let y = cy + step[1] * beside(box[3] - box[2], 1, share);
   const id = nextPanelId(layout);
-  const placed = (px: number, py: number): DirectorLayout => ({ ...layout, panels: [...layout.panels, { id, x: px, y: py, locked: false }] });
+  // Named once: the place is tried many times below.
+  const added = addedPanel(layout, id, 0, 0);
+  const placed = (px: number, py: number): DirectorLayout => ({ ...layout, panels: [...layout.panels, { ...added, x: px, y: py }] });
   const short = (px: number, py: number) => (overlapOf?.(placed(px, py), fromId, id) ?? share) + 1e-9 < share;
   // Straight out only: a corner's overlap is no seam.
   if (overlapOf && (step[0] === 0) !== (step[1] === 0) && short(x, y)) {
@@ -288,7 +412,7 @@ export function fillHoles(layout: DirectorLayout): Extended | null {
       const x = origin.x + i * keep; const y = origin.y + j * keep;
       if (taken(current, x, y, unitBox)) continue;
       const id = nextPanelId(current);
-      current = { ...current, panels: [...current.panels, { id, x, y, locked: false }] };
+      current = { ...current, panels: [...current.panels, addedPanel(current, id, x, y)] };
       added.push(id);
     }
   }

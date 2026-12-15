@@ -10,7 +10,7 @@ import { useAccess } from '../../auth/access';
 import type { DirectorContribution, DirectorFrameCounts, DirectorGoal, DirectorObjective, DirectorPlanDraft, DirectorPlanView, DirectorRigProfileSummary, DirectorTemplate } from '../../api/directorTypes';
 import { layoutOf } from './framingModel';
 import { hasFilter } from './rigProfileForm';
-import { PURPOSES, bandpassKind, nextObjectiveBand, bandpassOptions, bindOwnTemplates, choiceFrom, convertGoal, coverageGaps, goalFor, speedAdjustedHours, defaultExposure, emptyPlan, formatHours, framesFor, goalExposure, hoursFor, libraryChoice, libraryFor, newContribution, newLibraryContribution, newObjective, objectiveName, onePartEach, ownTwin, panelIds, partStatus, panelsByRig, planProblem, rigPanels, rigStatus, rigTotals, samePlan, shootingRigs, templateValue, templatesFor } from './planModel';
+import { PURPOSES, bandpassKind, nextObjectiveBand, bandpassOptions, bindOwnTemplates, choiceFrom, convertGoal, coverageGaps, goalFor, panelLabelsByRig, speedAdjustedHours, defaultExposure, emptyPlan, formatHours, framesFor, goalExposure, hoursFor, libraryChoice, libraryFor, newContribution, newLibraryContribution, newObjective, objectiveName, onePartEach, ownTwin, panelIds, partStatus, panelsByRig, planProblem, rigPanels, rigStatus, rigTotals, samePlan, shootingRigs, templateValue, templatesFor } from './planModel';
 import './PlanEditor.css';
 
 const message = (error: unknown) => error instanceof Error ? error.message : 'Plan request failed';
@@ -73,6 +73,8 @@ export default function PlanEditor({ projectId, linkedRigIds = [], rigExtras, fo
   }, [rigList, templateQueries]);
   // A rig framed on its own owns its own grid; the rest share the framing's.
   const panelsFor = useMemo(() => panelsByRig(framing.data?.draft, rigList.map(rig => rig.rig.id)), [framing.data, rigList]);
+  // A panel someone named is shown by its name; contributions keep its id.
+  const panelNames = useMemo(() => panelLabelsByRig(framing.data?.draft, rigList.map(rig => rig.rig.id)), [framing.data, rigList]);
   const ownFramed = useMemo(() => (framing.data?.draft?.rig_framings ?? []).map(own => own.rig_id), [framing.data]);
   const [plan, setPlan] = useState<DirectorPlanDraft | null>(null);
   // The saved copy the draft started from: what it is compared with, and
@@ -277,6 +279,7 @@ export default function PlanEditor({ projectId, linkedRigIds = [], rigExtras, fo
     const index = rigList.indexOf(rig);
     const templates = templatesByRig[rig.rig.id] ?? [];
     const panels = panelsFor[rig.rig.id] ?? sharedPanels;
+    const named = (id: string) => (panelNames.byRig[rig.rig.id] ?? panelNames.shared)[id] ?? id;
     const ownGrid = ownFramed.includes(rig.rig.id);
     const loadingTemplates = templateQueries[index]?.isPending;
     // Templates the server left out (Moon rules it cannot use), by name.
@@ -299,7 +302,7 @@ export default function PlanEditor({ projectId, linkedRigIds = [], rigExtras, fo
         return <div className="plan-panels" role="group" aria-label={`${rig.catalog_name} panels`}>
           <span className="director-muted">{ownGrid ? 'Separate panels:' : 'Panels:'}</span>
           <label className="plan-panel"><input type="checkbox" aria-label={`${rig.catalog_name} shoots every panel`} checked={owned.length === panels.length} onChange={event => setRigPanels(rig, event.target.checked ? panels : [])} />All</label>
-          {panels.map(id => <label key={id} className="plan-panel"><input type="checkbox" aria-label={`${rig.catalog_name} shoots panel ${id}`} checked={owned.includes(id)} onChange={event => setRigPanels(rig, event.target.checked ? [...owned, id] : owned.filter(p => p !== id))} />{id}</label>)}
+          {panels.map(id => <label key={id} className="plan-panel"><input type="checkbox" aria-label={`${rig.catalog_name} shoots panel ${named(id)}`} checked={owned.includes(id)} onChange={event => setRigPanels(rig, event.target.checked ? [...owned, id] : owned.filter(p => p !== id))} />{named(id)}</label>)}
           {owned.length === 0 && <span className="director-error">No panel chosen; this rig shoots nothing.</span>}
         </div>;
       })()}
@@ -425,7 +428,7 @@ export default function PlanEditor({ projectId, linkedRigIds = [], rigExtras, fo
       {sharedPanels.length > 1 && <fieldset><legend>Coverage</legend>
         {gaps.length === 0
           ? <p className="director-muted" data-testid="plan-coverage">{plan.objectives.length === 0 ? `${sharedPanels.length} panels, no objectives yet.` : `Every objective has a rig on all ${sharedPanels.length} panels.`}</p>
-          : <ul className="plan-gaps" data-testid="plan-coverage">{gaps.map(gap => <li key={gap.objective.id} className="director-error">{options.find(o => o.id === gap.objective.bandpass_id)?.name ?? gap.objective.bandpass_id}: no rig on {gap.panels.length === sharedPanels.length ? 'any panel' : `panel${gap.panels.length === 1 ? '' : 's'} ${gap.panels.join(', ')}`}.</li>)}</ul>}
+          : <ul className="plan-gaps" data-testid="plan-coverage">{gaps.map(gap => <li key={gap.objective.id} className="director-error">{options.find(o => o.id === gap.objective.bandpass_id)?.name ?? gap.objective.bandpass_id}: no rig on {gap.panels.length === sharedPanels.length ? 'any panel' : `panel${gap.panels.length === 1 ? '' : 's'} ${gap.panels.map(id => panelNames.shared[id] ?? id).join(', ')}`}.</li>)}</ul>}
       </fieldset>}
       {notice && <p role="status">{notice}</p>}
       {stale && <p className="director-error" role="alert">This plan changed since you loaded it. <button type="button" onClick={reload}>Reload</button></p>}

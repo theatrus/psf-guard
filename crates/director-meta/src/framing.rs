@@ -123,8 +123,9 @@ fn same_position(a: &IcrsPosition, b: &IcrsPosition) -> bool {
         && (a.dec_degrees - b.dec_degrees).abs() <= LAYOUT_TOLERANCE_DEGREES
 }
 
-/// Whether two layouts put the same panels in the same places: the same
-/// ids, each where it was. Order, locks and the minimum overlap do not
+/// Whether two layouts put the same panels in the same places under the
+/// same names: the same ids, each where it was and named as it was. Order,
+/// locks, the minimum overlap and the name pattern for later panels do not
 /// change what activation writes, nor does a shot panel's frame count or
 /// how sure its reading is, only where it puts the panel.
 pub fn same_places(a: &Layout, b: &Layout) -> bool {
@@ -155,6 +156,8 @@ fn same_places_in(a: &Layout, b: &Layout, frame: Option<PlannedFrame>) -> bool {
                 (panel.x - other.x).abs() <= PLACE_TOLERANCE_PANELS
                     && (panel.y - other.y).abs() <= PLACE_TOLERANCE_PANELS
                     && same_angle(panel.angle_offset_degrees, other.angle_offset_degrees)
+                    // Activation writes a panel's name into its target's.
+                    && panel.name == other.name
                     // A panel redrawn from solves that put it elsewhere moves.
                     && match (&panel.measured, &other.measured) {
                         (None, None) => true,

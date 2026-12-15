@@ -2191,10 +2191,14 @@ fn write_rig_inner(tx: &Connection, inputs: &Inputs<'_>) -> Result<Outcome, RigE
             let index = a.panel_index(&panel.footprint.id).ok_or(Error::Invalid)?;
             format!("{target_base} panel {index}")
         } else if mosaic {
-            format!("{target_base} {}", panel.footprint.id)
+            format!("{target_base} {}", panel.label())
         } else {
             target_base.clone()
         };
+        // A panel someone named gives its name to a target that already
+        // exists. Without a name the target keeps the name it has, which
+        // may have been typed in Target Scheduler.
+        let renames = inputs.collaboration.is_none() && mosaic && panel.name.is_some();
         let ra_hours = panel.footprint.center.ra_degrees / 15.0;
         let dec = panel.footprint.center.dec_degrees;
         // Each panel's own angle: the framing's plus its turn, plus north's
@@ -2335,13 +2339,31 @@ fn write_rig_inner(tx: &Connection, inputs: &Inputs<'_>) -> Result<Outcome, RigE
                                     params![guid, ra_hours, dec, in_place, project_row_id],
                                 )?;
                             }
+                            let renamed = renames && name0 != name;
+                            if renamed {
+                                tx.execute(
+                                    "UPDATE target SET name=?2 WHERE guid=?1",
+                                    params![guid, name],
+                                )?;
+                            }
+                            shown = if renamed { name.clone() } else { name0.clone() };
                             changes.push(Change {
                                 kind: "target",
-                                action: if same { "unchanged" } else { "update" },
-                                name: name0.clone(),
-                                detail: in_place_detail,
+                                action: if same && !renamed {
+                                    "unchanged"
+                                } else {
+                                    "update"
+                                },
+                                name: shown.clone(),
+                                detail: if renamed {
+                                    format!(
+                                        "{in_place_detail}; {}",
+                                        describe_rename(&name0, frames)
+                                    )
+                                } else {
+                                    in_place_detail
+                                },
                             });
-                            shown = name0;
                             guid
                         }
                     }
@@ -2409,7 +2431,7 @@ fn write_rig_inner(tx: &Connection, inputs: &Inputs<'_>) -> Result<Outcome, RigE
                 });
                 let found = if left_alone.is_some() { None } else { found };
                 match found {
-                    Some(found) => {
+                    Some(mut found) => {
                         // Director writes J2000 coordinates and plans the target,
                         // so a JNOW or switched-off target is put right too; the
                         // program only serves J2000 targets that are on.
@@ -2458,16 +2480,28 @@ fn write_rig_inner(tx: &Connection, inputs: &Inputs<'_>) -> Result<Outcome, RigE
                         }
                         let mut notes = Vec::new();
                         if found.epochcode != 2 {
-                            notes.push("now J2000");
+                            notes.push("now J2000".to_string());
                         }
                         if !found.active {
-                            notes.push("turned on");
+                            notes.push("turned on".to_string());
                         }
+                        let renamed = renames && found.name != name;
+                        if renamed {
+                            tx.execute(
+                                "UPDATE target SET name=?2 WHERE guid=?1",
+                                params![found.guid, name],
+                            )?;
+                            notes.push(describe_rename(&found.name, found.frames));
+                        }
+                        let same = same && !renamed;
                         let notes = if notes.is_empty() {
                             String::new()
                         } else {
                             format!("; {}", notes.join(", "))
                         };
+                        if renamed {
+                            found.name = name.clone();
+                        }
                         changes.push(Change {
                             kind: "target",
                             action: if same { "unchanged" } else { "adopt" },
@@ -3441,6 +3475,23 @@ struct Adoptable {
     active: bool,
     /// Frames its exposure plans have taken.
     frames: i64,
+}
+
+/// What activation says of a target it renames after its panel. Frames
+/// already shot keep their files; N.I.N.A. writes the target's name into
+/// the files it saves from then on.
+fn describe_rename(old: &str, frames: i64) -> String {
+    if frames == 1 {
+        format!(
+            "renamed from {old}; its frame keeps its file name, and later frames are saved under the new name"
+        )
+    } else if frames > 1 {
+        format!(
+            "renamed from {old}; its {frames} frames keep their file names, and later frames are saved under the new name"
+        )
+    } else {
+        format!("renamed from {old}")
+    }
 }
 
 /// Where a panel sits, as Target Scheduler stores it, and its shorter side.

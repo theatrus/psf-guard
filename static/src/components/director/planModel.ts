@@ -1,5 +1,5 @@
 import type { DirectorContribution, DirectorObjectiveProgress, DirectorRigProgress, DirectorGoal, DirectorLibraryTemplate, DirectorMoonPolicy, DirectorLayout, DirectorMosaic, DirectorObjective, DirectorPlanDraft, DirectorRigProfileSummary, DirectorTemplate, DirectorTemplateChoice, DirectorFramingDraft} from '../../api/directorTypes';
-import { gridLayout, layoutCells } from './mosaicLayout';
+import { gridLayout, layoutCells, panelLabel } from './mosaicLayout';
 import { layoutOf } from './framingModel';
 
 export const PURPOSES: Array<{ id: string; name: string }> = [
@@ -268,6 +268,20 @@ export function panelsByRig(draft: DirectorFramingDraft | null | undefined, rigI
     map[rigId] = own ? panelIds(layoutOf(own)) : shared;
   }
   return map;
+}
+
+/** What each panel is called, by id, for each rig: its own panels' names
+ *  when it is framed on its own, else the shared framing's. A panel without
+ *  a name is called by its id. */
+export function panelLabelsByRig(draft: DirectorFramingDraft | null | undefined, rigIds: string[]): { shared: Record<string, string>; byRig: Record<string, Record<string, string>> } {
+  const labels = (layout: DirectorLayout | DirectorMosaic | null | undefined) => layout && 'panels' in layout ? Object.fromEntries(layout.panels.map(panel => [panel.id, panelLabel(panel)])) : {};
+  const shared = draft ? labels(layoutOf(draft)) : {};
+  const byRig: Record<string, Record<string, string>> = {};
+  for (const rigId of rigIds) {
+    const own = draft?.rig_framings?.find(entry => entry.rig_id === rigId);
+    byRig[rigId] = own ? labels(layoutOf(own)) : shared;
+  }
+  return { shared, byRig };
 }
 
 /** The panels a rig owns: the union over its contributions; empty means all. */

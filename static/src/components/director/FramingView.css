@@ -296,6 +296,12 @@
 .framing-turn { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-top: 6px; }
 .framing-turn label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--color-text-secondary); }
 .framing-turn .framing-input { max-width: 120px; }
+/* How the panels are named, and the chosen panel's own name. */
+.framing-panel-names { display: flex; flex-direction: column; gap: 8px; }
+.framing-panel-names select, .framing-panel-names input { max-width: 16rem; }
+.framing-panel-names > p { margin: 0; font-size: 12px; }
+.framing-rename { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.framing-rename input { max-width: 16rem; }
 .framing-issues { margin: 0; padding-left: 18px; font-size: 13px; color: var(--color-error-light); }
 .framing-rig-ask { margin: 0; padding: 6px 9px; font-size: 13px; color: var(--color-text-primary); background: var(--color-bg-secondary); border-left: 3px solid var(--color-border-tertiary); border-radius: 4px; }
 

@@ -829,13 +829,15 @@ pub(super) fn refresh_drafts(
         framing.project_id = project_id;
         // How the person looks at it stays theirs, and so do the edits that
         // change nothing activation writes: locks (with a locked panel's
-        // shot geometry) and the minimum overlap. They leave the plan
-        // following, so a refresh must not drop them.
+        // shot geometry), the minimum overlap and the pattern that names
+        // later panels. They leave the plan following, so a refresh must
+        // not drop them.
         if let Some(stored) = &stored_framing {
             framing.survey_id = stored.survey_id.clone();
             framing.view_fov_degrees = stored.view_fov_degrees;
             framing.shown_rig_ids = stored.shown_rig_ids.clone();
             framing.layout.min_overlap_percent = stored.layout.min_overlap_percent;
+            framing.layout.name_pattern = stored.layout.name_pattern.clone();
             // A locked panel Target Scheduler no longer has is the plan's
             // own to keep: it stops following rather than lose it.
             if stored
@@ -852,6 +854,7 @@ pub(super) fn refresh_drafts(
                     panel.locked = kept.locked;
                     panel.unlocked_by_hand = kept.unlocked_by_hand;
                     panel.measured = kept.measured.clone().filter(|_| kept.locked);
+                    panel.name = kept.name.clone();
                 }
             }
         }

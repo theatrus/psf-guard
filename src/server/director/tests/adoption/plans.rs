@@ -1660,13 +1660,15 @@ async fn an_imported_plan_follows_target_scheduler_until_it_is_saved_here() {
     assert!((moved.center.dec_degrees - 1.0).abs() < 1e-3, "{moved:?}");
     assert_eq!(moved.survey_id, "nina:FramingAssistantCache");
 
-    // A lock and a new minimum overlap change nothing activation writes, so
-    // the plan still follows; a refresh keeps them.
+    // A lock, a new minimum overlap and a pattern for naming later panels
+    // change nothing activation writes, so the plan still follows; a
+    // refresh keeps them.
     {
         let mut store = f.state.director.as_ref().unwrap().writer.lock().unwrap();
         let mut locked = moved.clone();
         locked.layout.panels[1].locked = true;
         locked.layout.min_overlap_percent = 30;
+        locked.layout.name_pattern = Some("Panel {n}".into());
         let locked = store.save_framing_draft(&locked, moved.revision).unwrap();
         assert_eq!(locked.layout_revision, moved.layout_revision);
     }
@@ -1678,6 +1680,7 @@ async fn an_imported_plan_follows_target_scheduler_until_it_is_saved_here() {
     assert!(kept.layout.panels[1].locked, "{kept:?}");
     assert!(!kept.layout.panels[0].locked);
     assert_eq!(kept.layout.min_overlap_percent, 30);
+    assert_eq!(kept.layout.name_pattern.as_deref(), Some("Panel {n}"));
     assert!(import_kept.is_some(), "still following");
     // Target Scheduler moving the locked panel's target: the plan keeps its
     // own framing and stops following.

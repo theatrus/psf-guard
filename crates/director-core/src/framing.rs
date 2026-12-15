@@ -110,6 +110,7 @@ pub fn layout_or_grid(layout: Option<Layout>, mosaic: Option<Mosaic>) -> Result<
         // as it names any bad layout; it is never laid out at its size.
         (None, Some(mosaic)) if mosaic.validate().is_err() => Ok(Layout {
             min_overlap_percent: mosaic.overlap_percent,
+            name_pattern: None,
             panels: vec![],
         }),
         (None, Some(mosaic)) => Ok(Layout::grid(mosaic)),
@@ -166,8 +167,18 @@ pub struct Panel {
     /// Where its frames were shot, for a locked panel measured from them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub measured: Option<MeasuredGeometry>,
+    /// The name a person gave the panel; without one its id is its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     #[serde(flatten)]
     pub footprint: Footprint,
+}
+
+impl Panel {
+    /// What the panel is called: its name, or its id without one.
+    pub fn label(&self) -> &str {
+        self.name.as_deref().unwrap_or(&self.footprint.id)
+    }
 }
 
 /// Unit vectors at a sky position: toward it, east and north.
@@ -689,6 +700,7 @@ impl FramingRequest {
                 position_angle_degrees,
                 angle_offset_degrees: placement.angle_offset_degrees,
                 measured: placement.measured.clone(),
+                name: placement.name.clone(),
                 footprint,
             });
         }
@@ -1105,6 +1117,7 @@ mod tests {
             request.position_angle_degrees = angle;
             request.layout = Layout {
                 min_overlap_percent: 20,
+                name_pattern: None,
                 panels: vec![
                     PanelPlacement::at("r1c1", 0.0, 0.0),
                     PanelPlacement::at("p2", 0.8, 0.0),
@@ -1300,6 +1313,7 @@ mod tests {
         };
         request.layout = Layout {
             min_overlap_percent: 0,
+            name_pattern: None,
             panels: vec![
                 PanelPlacement::at("r1c1", 0.0, 0.0),
                 PanelPlacement::at("p2", -1.0, 0.0),
@@ -1332,6 +1346,7 @@ mod tests {
         centered.angle_offset_degrees = -15.0;
         request.layout = Layout {
             min_overlap_percent: 10,
+            name_pattern: None,
             panels: vec![centered, turned],
         };
         let preview = request.preview().unwrap();
@@ -1402,6 +1417,7 @@ mod tests {
         let new_x = -(1.05 + 0.9 - 0.2 * 2.1) / 1.8;
         request.layout = Layout {
             min_overlap_percent: 20,
+            name_pattern: None,
             panels: vec![shot.clone(), PanelPlacement::at("p2", new_x, 0.0)],
         };
         let preview = request.preview().unwrap();
@@ -1444,6 +1460,7 @@ mod tests {
             },
             layout: Layout {
                 min_overlap_percent: 20,
+                name_pattern: None,
                 panels: places
                     .iter()
                     .enumerate()

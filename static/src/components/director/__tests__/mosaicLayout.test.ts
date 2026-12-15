@@ -6,6 +6,7 @@ import { cameraAngleAt, coverageFor, framingBoxes, framingGeometry, framingShape
 import {
   asGrid, cameraStep, cameraToPlane, describeIssue, extendFrom, extendMosaic, fillHoles, freshIssues, gridLayout, layoutIssues, layoutStructureProblem, movePanel, nextPanelId,
   planeToCamera, removePanel, ringAround, setLocked, singleLayout, snapPlacement, snapTurn, turnPanel, unitShape, wrapTurn,
+  LETTERED_PATTERN, MAX_PANEL_NAME_LEN, NUMBERED_PATTERN, keepNames, labelOf, nameByPattern, namePatternProblem, nextPanelName, panelLabel, panelLetters, panelNameProblem, patternName, renamePanel, typedNames,
 } from '../mosaicLayout';
 import { boundsOf, intersection, readShapes, rectangleShape, shapeIssues, shapeOverlap, sharedStrips, splitApart, turnedShape } from '../panelShape';
 
@@ -538,5 +539,100 @@ describe('coverage across framings', () => {
     const three = [...cover, { key: 'rig-c', label: 'C925', framing: far }];
     expect(coverageFor(three, 'rig-b', beside.layout)!.issues.map(issue => issue.panels)).toEqual([['shared r1c1', 'r1c1']]);
     expect(coverageFor(three, 'rig-c', far.layout)!.issues.map(issue => issue.panels)).toEqual([['r1c1']]);
+  });
+});
+
+/** The same names, patterns and refusals as the core's tests in
+ *  `crates/director-core/src/framing/layout.rs`. */
+describe('panel names', () => {
+  const named = (id: string, x: number, name: string) => ({ ...place(id, x, 0), name });
+
+  it('calls a panel by its name, and by its id without one', () => {
+    expect(panelLabel(place('r1c2', 0, 0))).toBe('r1c2');
+    expect(panelLabel(named('r1c2', 0, 'Core'))).toBe('Core');
+    const two = layout([named('r1c1', 0, 'Core'), place('p2', 0.8, 0)]);
+    expect([labelOf(two, 'r1c1'), labelOf(two, 'p2'), labelOf(two, 'other rig r1c1')]).toEqual(['Core', 'p2', 'other rig r1c1']);
+    expect(describeIssue({ kind: 'thin_overlap', panels: ['r1c1', 'p2'], percent: 4 }, id => labelOf(two, id))).toBe('Core and p2 overlap by only 4%');
+  });
+
+  it('numbers or letters each panel as the core does', () => {
+    expect(patternName('Panel {n}', 3)).toBe('Panel 3');
+    expect([1, 26, 27, 52, 53].map(n => patternName('{a}', n))).toEqual(['A', 'Z', 'AA', 'AZ', 'BA']);
+    expect(panelLetters(703)).toBe('AAA');
+    expect(patternName('Tile {a}-{n}', 2)).toBe('Tile B-2');
+    for (const pattern of [NUMBERED_PATTERN, LETTERED_PATTERN, 'P{n}', '{n}']) expect(namePatternProblem(pattern)).toBeNull();
+    for (const pattern of ['', 'Panel', 'Panel {x}', '{n} ', 'a/{n}', '{n}{', `${'x'.repeat(MAX_PANEL_NAME_LEN - 3)}{n}`]) expect(namePatternProblem(pattern), pattern).not.toBeNull();
+  });
+
+  it('refuses a bad name and two panels called the same', () => {
+    for (const bad of ['', ' Core', 'Core ', 'a/b', 'a:b', 'tab\there', 'x'.repeat(MAX_PANEL_NAME_LEN + 1)]) expect(panelNameProblem(bad), JSON.stringify(bad)).not.toBeNull();
+    expect(panelNameProblem('é'.repeat(MAX_PANEL_NAME_LEN))).toBeNull();
+    expect(layoutStructureProblem(layout([named('r1c1', 0, 'Core'), named('r1c2', 0.8, 'West wing')]))).toBeNull();
+    // A name may be another panel's id once that panel has its own name.
+    expect(layoutStructureProblem(layout([named('r1c1', 0, 'r1c2'), named('r1c2', 0.8, 'r1c1')]))).toBeNull();
+    expect(layoutStructureProblem(layout([named('r1c1', 0, 'Core'), named('r1c2', 0.8, 'core')]))).toBe('two panels are called core');
+    expect(layoutStructureProblem(layout([named('r1c1', 0, 'R1C2'), place('r1c2', 0.8, 0)]))).toBe('two panels are called r1c2');
+    expect(layoutStructureProblem(layout([named('r1c1', 0, 'a/b')]))).toMatch(/^the name of r1c1: /);
+    expect(layoutStructureProblem({ ...layout([place('r1c1', 0, 0)]), name_pattern: 'Panel' })).toMatch(/^the name pattern: /);
+  });
+
+  it('names every panel row by row and keeps the pattern for later panels', () => {
+    const grid = gridLayout({ rows: 2, columns: 2, overlap_percent: 20 });
+    // Stored bottom row first: the names still read from the top left.
+    const shuffled = { ...grid, panels: [...grid.panels].reverse() };
+    const numbered = nameByPattern(shuffled, NUMBERED_PATTERN);
+    expect(numbered.name_pattern).toBe(NUMBERED_PATTERN);
+    expect(Object.fromEntries(numbered.panels.map(panel => [panel.id, panel.name]))).toEqual({ r1c1: 'Panel 1', r1c2: 'Panel 2', r2c1: 'Panel 3', r2c2: 'Panel 4' });
+    expect(nameByPattern(numbered, LETTERED_PATTERN).panels.map(panel => panel.name).sort()).toEqual(['A', 'B', 'C', 'D']);
+    const byId = nameByPattern(numbered, null);
+    expect(byId.name_pattern).toBeUndefined();
+    expect(byId.panels.every(panel => !('name' in panel))).toBe(true);
+    expect(asGrid(numbered)).toEqual({ rows: 2, columns: 2, overlap_percent: 20 });
+  });
+
+  it('gives an added panel the next name, never one in use', () => {
+    const numbered = nameByPattern(gridLayout({ rows: 1, columns: 2, overlap_percent: 20 }), NUMBERED_PATTERN);
+    expect(nextPanelName(numbered)).toBe('Panel 3');
+    expect(nextPanelName(gridLayout({ rows: 1, columns: 2, overlap_percent: 20 }))).toBeUndefined();
+    const east = extendFrom(numbered, 'r1c2', [1, 0], 20);
+    expect(east.layout.panels.at(-1)).toMatchObject({ id: 'p3', name: 'Panel 3' });
+    // A panel removed from the middle does not free its number, and a name
+    // typed by hand that the pattern would make is counted too.
+    const gone = { ...east.layout, panels: east.layout.panels.filter(panel => panel.id !== 'r1c2') };
+    expect(nextPanelName(gone)).toBe('Panel 4');
+    expect(nextPanelName(renamePanel(gone, 'r1c1', 'panel 9'))).toBe('Panel 10');
+    const ring = ringAround(nameByPattern(singleLayout(20), LETTERED_PATTERN), 20);
+    expect(ring.layout.panels.map(panel => panel.name).sort()).toEqual(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I']);
+    expect(layoutStructureProblem(ring.layout)).toBeNull();
+    const holes = fillHoles({ ...ring.layout, panels: ring.layout.panels.slice(0, 7) })!;
+    expect(new Set(holes.layout.panels.map(panelLabel)).size).toBe(9);
+    // Without a pattern an added panel has no name.
+    expect('name' in extendFrom(singleLayout(20), 'r1c1', [1, 0], 20).layout.panels[1]).toBe(false);
+  });
+
+  it('renames one panel and takes its name away again', () => {
+    const two = gridLayout({ rows: 1, columns: 2, overlap_percent: 20 });
+    const renamed = renamePanel(two, 'r1c2', 'West wing');
+    expect(renamed.panels.map(panelLabel)).toEqual(['r1c1', 'West wing']);
+    expect(renamePanel(renamed, 'r1c2', null)).toEqual(two);
+    // Only a name the pattern does not make counts as typed.
+    expect(typedNames(renamed)).toEqual(['West wing']);
+    expect(typedNames(renamePanel(nameByPattern(two, NUMBERED_PATTERN), 'r1c2', 'Panel 7'))).toEqual([]);
+    expect(typedNames(two)).toEqual([]);
+    // A locked panel can be renamed: its place does not change.
+    expect(panelLabel(renamePanel(setLocked(two, 'r1c1', true), 'r1c1', 'Core').panels[0])).toBe('Core');
+  });
+
+  it('keeps names when a grid is laid out again on the same cells, and names it anew on others', () => {
+    const before = renamePanel(nameByPattern(gridLayout({ rows: 1, columns: 2, overlap_percent: 20 }), NUMBERED_PATTERN), 'r1c2', 'West wing');
+    const tighter = keepNames(gridLayout({ rows: 1, columns: 2, overlap_percent: 30 }), before);
+    expect(tighter.name_pattern).toBe(NUMBERED_PATTERN);
+    expect(tighter.panels.map(panelLabel)).toEqual(['Panel 1', 'West wing']);
+    const taller = keepNames(gridLayout({ rows: 2, columns: 2, overlap_percent: 20 }), before);
+    expect(taller.panels.map(panelLabel)).toEqual(['Panel 1', 'Panel 2', 'Panel 3', 'Panel 4']);
+    // By id: the same cells keep a typed name, other cells have none.
+    const typed = renamePanel(gridLayout({ rows: 1, columns: 2, overlap_percent: 20 }), 'r1c1', 'Core');
+    expect(keepNames(gridLayout({ rows: 1, columns: 2, overlap_percent: 10 }), typed).panels.map(panelLabel)).toEqual(['Core', 'r1c2']);
+    expect(keepNames(gridLayout({ rows: 1, columns: 3, overlap_percent: 20 }), typed).panels.map(panelLabel)).toEqual(['r1c1', 'r1c2', 'r1c3']);
   });
 });

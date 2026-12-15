@@ -133,3 +133,103 @@ test('a shot target stays put while panels are added round it, and activates as 
     await request.delete(`/api/databases/${slug}`);
   }
 });
+
+test('panels are named by a pattern and by hand, and activation gives the names to the targets', async ({ page, request }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const root = mkdtempSync(path.join(process.env.PSF_GUARD_DIRECTOR_E2E_TMP!, 'names-'));
+  const dbPath = path.join(root, 'catalog.sqlite');
+  const db = new Database(dbPath);
+  applyRealSchema(db);
+  db.prepare('INSERT INTO exposuretemplate (Id,profileId,name,filtername,gain,offset,bin,readoutmode,guid) VALUES(1,?,?,?,100,30,1,0,?)').run('p', 'L', 'L', randomUUID());
+  db.prepare("INSERT INTO project (Id,profileId,name,description,state,priority,isMosaic,flatsHandling,guid) VALUES(1,'p','Lantern Field','',1,1,0,0,?)").run(randomUUID());
+  db.prepare('INSERT INTO target (Id,name,active,ra,dec,epochcode,rotation,projectid,guid) VALUES(1,?,1,9.2,-6,2,0,1,?)').run('Lantern Field', randomUUID());
+  db.prepare('INSERT INTO exposureplan (Id,profileId,exposure,desired,acquired,accepted,targetid,exposureTemplateId,enabled,guid) VALUES(1,?,120,40,0,0,1,1,1,?)').run('p', randomUUID());
+  db.close();
+  const slug = `names-${randomUUID().slice(0, 8)}`;
+  expect((await request.post('/api/databases', { data: { name: 'Ridge data', slug, db_path: dbPath, image_dirs: [root] } })).ok()).toBeTruthy();
+  const targetNames = () => {
+    const read = new Database(dbPath, { readonly: true });
+    try {
+      return (read.prepare('SELECT name FROM target ORDER BY Id').all() as Array<{ name: string }>).map(target => target.name);
+    } finally {
+      read.close();
+    }
+  };
+  try {
+    await page.goto('/#/?db=parked');
+    // Nothing is shot yet, so the plan is listed among the plans, not the Library's projects.
+    const plans = page.getByRole('region', { name: 'Plans with nothing captured yet' });
+    await expect(plans.getByTestId('plan-row').filter({ hasText: 'Lantern Field' })).toHaveCount(1);
+    const view = (await (await request.get(`/api/director/v1/catalogs/${slug}/rig/profile`)).json()).data;
+    const optics = { sensor_width_px: 6248, sensor_height_px: 4176, pixel_size_um: 3.76, focal_length_mm: 749, aperture_mm: 107, rotation: { mode: 'manual', angle_degrees: 0 } };
+    expect((await request.put(`/api/director/v1/catalogs/${slug}/rig/profile`, { data: { expected_revision: view.profile.revision, optics: { value: optics, source: { kind: 'manual' } }, site: null, horizon: null, sky_quality: null, limits: { value: view.profile.limits.value, source: { kind: 'manual' } }, peer_id: null } })).ok()).toBeTruthy();
+    await page.reload();
+    await plans.getByRole('link', { name: 'Open Lantern Field' }).click();
+    await expect(page.getByTestId('framing-panel-source')).toContainText('Size from Ridge data');
+
+    // A second panel west of the target's own, called by their ids until a
+    // way to name them is chosen.
+    const list = page.getByRole('list', { name: 'Panels' });
+    await page.getByRole('button', { name: "Add a column on the mosaic's west side" }).click();
+    await expect(list.getByRole('button')).toHaveText([/^r1c1/, /^p2/]);
+    const names = page.getByRole('combobox', { name: 'Panel names' });
+    await expect(names).toHaveValue('id');
+    await names.selectOption('number');
+    await expect(list.getByRole('button')).toHaveText([/^Panel 1/, /^Panel 2/]);
+    await expect(page.getByTestId('framing-mosaic-notice')).toContainText('Numbered the panels.');
+    // The sky labels the panels by name too.
+    await expect(page.locator("[data-panel-id='p2']")).toContainText('Panel 2');
+
+    // One panel gets a name of its own; a name in use is refused.
+    // The panel just added is the chosen one.
+    await expect(list.getByRole('button', { name: /Panel 2/ })).toHaveAttribute('aria-pressed', 'true');
+    const name = page.getByRole('textbox', { name: 'Name of panel p2' });
+    await expect(name).toHaveValue('Panel 2');
+    await name.fill('panel 1');
+    await name.press('Enter');
+    await expect(page.getByTestId('framing-chosen').getByRole('alert')).toHaveText('Name: another panel is called Panel 1.');
+    await name.fill('West wing');
+    await name.press('Enter');
+    await expect(list.getByRole('button')).toHaveText([/^Panel 1/, /^West wing/]);
+    // A third panel takes the number after the highest in use: 2, which the renamed panel gave up.
+    await page.getByRole('button', { name: 'Beside West wing' }).click();
+    await page.getByRole('button', { name: 'Add a panel west of West wing' }).click();
+    await expect(list.getByRole('button')).toHaveText([/^Panel 1/, /^West wing/, /^Panel 2/]);
+    // Undo takes the panel away again.
+    await page.getByRole('button', { name: 'Undo panel change' }).click();
+    await expect(list.getByRole('button')).toHaveCount(2);
+
+    const saveBar = page.getByRole('region', { name: 'Unsaved changes' });
+    await saveBar.getByRole('button', { name: 'Save changes' }).click();
+    await expect(saveBar).toContainText('All changes saved');
+    await page.getByRole('region', { name: 'Needs activating' }).getByRole('button', { name: /^Activate/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Activate on the rigs' });
+    const preview = dialog.getByLabel('Ridge data activation');
+    // The target that was there is the first panel's, and takes its name.
+    await expect(preview).toContainText('Lantern Field Panel 1');
+    await expect(preview).toContainText('renamed from Lantern Field');
+    await expect(preview).toContainText('Lantern Field West wing');
+    await expect(dialog.getByRole('status')).toHaveText('Preview ready');
+    await dialog.getByRole('button', { name: 'Activate', exact: true }).click();
+    await expect(dialog.getByText(/^Activated/).first()).toBeVisible();
+    expect(targetNames()).toEqual(['Lantern Field Panel 1', 'Lantern Field West wing']);
+    await dialog.getByRole('button', { name: 'Close dialog' }).click();
+
+    // Renamed after activation: the plan needs activating again, and the target follows.
+    await list.getByRole('button', { name: /Panel 1/ }).click();
+    const first = page.getByRole('textbox', { name: 'Name of panel r1c1' });
+    await first.fill('Core');
+    await first.press('Enter');
+    await saveBar.getByRole('button', { name: 'Save changes' }).click();
+    await expect(saveBar).toContainText('All changes saved');
+    await page.getByRole('region', { name: 'Needs activating' }).getByRole('button', { name: /^Activate/ }).click();
+    await expect(preview).toContainText('renamed from Lantern Field Panel 1');
+    await expect(dialog.getByRole('status')).toHaveText('Preview ready');
+    await dialog.getByRole('button', { name: 'Activate', exact: true }).click();
+    await expect(dialog.getByText(/^Activated/).first()).toBeVisible();
+    expect(targetNames()).toEqual(['Lantern Field Core', 'Lantern Field West wing']);
+  } finally {
+    await request.delete(`/api/databases/${slug}`);
+  }
+});

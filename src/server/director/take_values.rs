@@ -551,13 +551,16 @@ fn merge(plan: &PlanDraft, framing: Option<&FramingDraft>, rig: Uuid, read: Read
 }
 
 /// Target Scheduler's layout, keeping each panel someone unlocked by hand
-/// unlocked, so the framing view does not lock it again.
+/// unlocked, so the framing view does not lock it again, and keeping the
+/// names the plan gave its panels and the pattern that names later ones.
 fn with_hand_unlocks(read: &Layout, planned: &Layout) -> Layout {
     let mut layout = read.clone();
+    layout.name_pattern = planned.name_pattern.clone();
     for panel in &mut layout.panels {
-        panel.unlocked_by_hand = planned
-            .panel(&panel.id)
-            .is_some_and(|before| before.unlocked_by_hand && !panel.locked);
+        let before = planned.panel(&panel.id);
+        panel.unlocked_by_hand =
+            before.is_some_and(|before| before.unlocked_by_hand && !panel.locked);
+        panel.name = before.and_then(|before| before.name.clone());
     }
     layout
 }
@@ -568,15 +571,19 @@ mod tests {
     use psf_guard_director_core::framing::PanelPlacement;
 
     #[test]
-    fn taking_target_schedulers_layout_keeps_a_hand_unlock() {
+    fn taking_target_schedulers_layout_keeps_a_hand_unlock_and_the_panels_names() {
         let mut freed = PanelPlacement::at("r1c1", 0.0, 0.0);
         freed.unlocked_by_hand = true;
+        let mut named = PanelPlacement::at("r1c2", 0.8, 0.0);
+        named.name = Some("East".into());
         let planned = Layout {
             min_overlap_percent: 20,
-            panels: vec![freed, PanelPlacement::at("r1c2", 0.8, 0.0)],
+            name_pattern: Some("Panel {n}".into()),
+            panels: vec![freed, named],
         };
         let read = Layout {
             min_overlap_percent: 20,
+            name_pattern: None,
             panels: vec![
                 PanelPlacement::at("r1c1", 0.1, 0.0),
                 PanelPlacement::at("r1c2", 0.9, 0.0),
@@ -584,6 +591,8 @@ mod tests {
         };
         let taken = with_hand_unlocks(&read, &planned);
         assert!(taken.panels[0].unlocked_by_hand);
+        assert_eq!(taken.panels[1].name.as_deref(), Some("East"));
+        assert_eq!(taken.name_pattern.as_deref(), Some("Panel {n}"));
         assert_eq!(taken.panels[0].x, 0.1);
         assert!(!taken.panels[1].unlocked_by_hand);
     }
