@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { addRig, rigDatabase, shot } from './nightsFixtures';
+import { pageErrors } from './pageErrors';
 
 test('Nights shows every rig across the coming nights, a night\'s schedule, and marks', async ({ page, request }, testInfo) => {
   test.setTimeout(120_000);
-  const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
+  const errors = pageErrors(page);
   const slugs = [`nights-north-${randomUUID().slice(0, 6)}`, `nights-south-${randomUUID().slice(0, 6)}`];
   try {
     await addRig(request, 'North rig', slugs[0], rigDatabase([

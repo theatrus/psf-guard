@@ -7,6 +7,7 @@ import { applyRealSchema } from '../e2e/fixtures/sync';
 import { openSettings } from '../e2e/helpers';
 import type { TransferJob } from '../src/api/transferTypes';
 import type { JobRow } from '../src/api/types';
+import { pageErrors } from './pageErrors';
 
 // The header row the server builds from a transfer (`transfer_row` in
 // src/server/jobs.rs). The server reads transfers from the Director, which
@@ -34,7 +35,7 @@ test('pending uploads offer stacks and remain visible and controllable in backgr
   const added = await request.post('/api/databases', { data: { name: 'Transfer rig', slug, db_path: dbPath, image_dirs: [root] } }); expect(added.ok()).toBeTruthy();
   const connection = randomUUID(), image = randomUUID(), visit = randomUUID();
   const operations: Record<string, unknown>[] = []; const jobs: TransferJob[] = [];
-  const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
+  const errors = pageErrors(page);
   await page.route('**/api/director/v1/transfers', r => r.fulfill({ json: { success: true, data: { jobs, policies: [] } } }));
   await page.route('**/api/jobs', async route => {
     const reply = await (await route.fetch()).json();

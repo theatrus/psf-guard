@@ -5,6 +5,7 @@ import { mkdtempSync } from 'node:fs';
 import path from 'node:path';
 import { applyRealSchema } from '../e2e/fixtures/sync';
 import { addRig } from './nightsFixtures';
+import { pageErrors } from './pageErrors';
 
 /** A rig database with one Target Scheduler project and its target, at
  *  declination +85°: enough for a plan. From 34° north with a 25° minimum
@@ -51,8 +52,7 @@ const boxOf = async (element: Locator) => {
 
 test('Framing covers the sky the rig cannot shoot, for the month, the year and a season, and says where the target stands', async ({ page, request }, testInfo) => {
   test.setTimeout(240_000);
-  const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
+  const errors = pageErrors(page);
   const placed = `framing-sky-${randomUUID().slice(0, 8)}`;
   const unplaced = `framing-sky-${randomUUID().slice(0, 8)}`;
   const [placedPlan, unplacedPlan] = [randomUUID(), randomUUID()];

@@ -5,12 +5,12 @@ import { mkdtempSync } from 'node:fs';
 import path from 'node:path';
 import { applyRealSchema } from '../e2e/fixtures/sync';
 import { openSettings } from '../e2e/helpers';
+import { pageErrors } from './pageErrors';
 
 test('every database project is a plan, shared GUIDs make one plan across rigs, and the workspace opens from the Library', async ({ page, request }, testInfo) => {
   test.setTimeout(60_000);
   const slugs: string[] = [];
-  const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
+  const errors = pageErrors(page);
   const shared = randomUUID();
   try {
     for (const [index, name] of ['C925 data', 'Redcat data'].entries()) {
