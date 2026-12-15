@@ -1854,7 +1854,7 @@ export interface ProcessingProvider {
   /** Why it cannot run, with what to do about it. */
   reason?: string;
   remedy?: 'install_rc_astro' | 'license' | 'download_noise_model' | 'download_sharpen_model'
-    | 'install_graxpert' | 'change_placement';
+    | 'install_graxpert' | 'change_placement' | 'run_in_psf_studio';
   /** The version the next run uses, for display. */
   version?: string;
   /** Present when some machine has the provider. */

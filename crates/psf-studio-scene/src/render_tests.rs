@@ -2622,6 +2622,29 @@ fn the_stars_a_removal_takes_out_after_the_stretch_screen_back_as_they_were() {
 /// A tool whose image would be without the result of a tool before it
 /// does not run and keeps nothing: its identity is the same once that tool
 /// has run, so a result made without it would be read as the step's.
+/// The Seiza star removal model reads linear images: as a step of the
+/// picture, after the stretch, it is not run, on a computer that has it
+/// too.
+#[test]
+fn the_seiza_star_removal_model_is_not_run_after_the_stretch() {
+    use crate::late_tools::{
+        found_result, late_steps, unavailable_in_order, NotRun, BEFORE_STRETCH_ONLY,
+    };
+    const MODEL: &str = psf_studio_core::tools::steps::STARLESS_MODEL;
+    let folder = tempfile::tempdir().unwrap();
+    let store = narrowband_store(folder.path());
+    let mut document = bare(document(&NARROWBAND));
+    stretch_inputs_with(&mut document, "auto-mtf");
+    document.add_picture_step(crate::studio_model::tool_step(json!({ "provider": MODEL })));
+    let host = Halving::offering(&[MODEL]);
+    let late = late_steps(&document, &store);
+    let why = unavailable_in_order(&host, &late, &|step| found_result(&store, step).is_some());
+    assert_eq!(why[0].as_deref(), Some(BEFORE_STRETCH_ONLY));
+    let refused = run_late(&host, &document, &store, &NoFiles, &late[0]).unwrap_err();
+    assert_eq!(refused, NotRun::Failed(BEFORE_STRETCH_ONLY.to_string()));
+    assert!(found_result(&store, &late[0]).is_none());
+}
+
 #[test]
 fn a_tool_does_not_run_on_an_image_without_the_tool_before_it() {
     use crate::late_tools::{

@@ -2166,6 +2166,10 @@ stack already uses also counts, so you can always turn a saved step off.
 | **Noise reduction** | NoiseXTerminator, or Seiza noise model |
 | **Star removal** | StarXTerminator |
 
+Seiza also publishes a star removal model. PSF Studio runs it on its own
+computer; a PSF Guard server and its workers do not. See
+[Remove stars with the Seiza star removal model](../studio/README.md#remove-stars-with-the-seiza-star-removal-model).
+
 A stack uses one provider in each category, so sharpening runs
 BlurXTerminator or Seiza's sharpen model, never both, and noise reduction
 runs NoiseXTerminator or Seiza's noise model, never both. A category shows
