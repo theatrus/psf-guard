@@ -22,7 +22,7 @@
   or column. After this release opens the planning store, an older PSF
   Guard cannot open it. See
   [Name mosaic panels](../DIRECTOR.md#name-mosaic-panels).
-- PSF Guard and PSF Studio use Seiza 0.72.1.
+- PSF Guard and PSF Studio use Seiza 0.72.3.
   - Star detection, and the star measurement the sharpen model starts
     with, are several times faster, with the same results.
   - A wide-field mosaic keeps its lens correction in cases where Seiza

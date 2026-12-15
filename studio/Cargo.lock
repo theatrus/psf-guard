@@ -5538,9 +5538,9 @@ dependencies = [
 
 [[package]]
 name = "seiza"
-version = "0.72.1"
+version = "0.72.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f900421c9f89ddc296771879e9e7ea3d37b2feb603f9d7631e6955dcb29bc245"
+checksum = "470c539bef749972491114d85faba0ee99fab4e726f377dd7bfe04b5860f0c50"
 dependencies = [
  "directories",
  "healpix",
@@ -5594,9 +5594,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-compose"
-version = "0.17.0"
+version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3100ad994f62aa06534d94a0324f22992a96d7f145d353c1d952333499c7cfa4"
+checksum = "6c512d2b02956ca9e31dd1755b0e29a552274255a92f0898f4250d311c2d1436"
 dependencies = [
  "bytemuck",
  "half",
@@ -5724,15 +5724,17 @@ dependencies = [
 
 [[package]]
 name = "seiza-model"
-version = "0.24.0"
+version = "0.26.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e1ab3cc229b866f32ff79b179a50ea1f771ee5a51665381ed5722afbe6883e17"
+checksum = "bf787a1d3b58c072413bd7ab7ea125e24ba1f7bc680506855b15da5b5572ddd4"
 dependencies = [
  "directories",
  "half",
  "libloading 0.9.1",
+ "nalgebra",
  "ort",
  "rayon",
+ "rustfft",
  "seiza-download",
  "seiza-stars 0.7.7",
  "serde",
@@ -5777,9 +5779,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-stacking"
-version = "0.81.0"
+version = "0.82.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7fb46c6a738e41d515595deb3a4153904c83998707f01c64d522d40d482d64b7"
+checksum = "9a53c1f74edff2bb0920d6370d0509d03ab1b0f8260eace8ab69d0309ebc2c97"
 dependencies = [
  "bytemuck",
  "fs2",
