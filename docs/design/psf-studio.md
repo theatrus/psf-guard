@@ -7888,9 +7888,13 @@ report (`PostStackReport::rejection_map` and `support_map`).
   lists them under the input, as it lists an input's stars.
 - A pane can show a map, with the view stretch.
 - For a stack Studio built itself, the maps come from the same run.
-- To check first: whether PSF Guard keeps the maps beside each stack it
-  builds, or only the counts. If it keeps only the counts, the server
-  has to store the maps before Studio can ask for them.
+- PSF Guard keeps the maps beside each stack it builds, as
+  `group-N-maps.json`: Seiza's block means on at most 128 by 128 cells,
+  turned as the stack is turned. The stack's card shows them, and
+  `GET …/stack-previews/{job}/{group}/maps` returns them. Studio's stacker
+  writes the same file beside each of its stacks. Studio does not read
+  the maps yet. A channel split from a color camera's stack has no maps of
+  its own.
 
 ### What stays different from common practice
 

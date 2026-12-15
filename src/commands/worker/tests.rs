@@ -1036,6 +1036,13 @@ async fn a_worker_stacks_a_channel_to_the_same_pixels_as_this_server() {
         assert_eq!(remote.dispositions, local.dispositions);
         assert_eq!(remote.matched_stars, local.matched_stars);
         assert_eq!(remote.pixels, local.pixels, "the same stack, bit for bit");
+        // The stack's coverage and rejection maps came back with it.
+        let maps = local.maps.as_ref().expect("a stack keeps its maps");
+        assert_eq!(maps.accepted_frames, 5);
+        let most = maps.coverage.iter().copied().fold(0.0, f32::max);
+        assert!(most > 4.0 && most <= 5.0, "{most}");
+        assert!(maps.rejected.is_some());
+        assert_eq!(remote.maps, local.maps);
         assert!(remote.checkpoint, "the checkpoint came back");
         assert!(
             remote.notes.contains(&"Stacked on test-worker".to_string()),
@@ -1050,12 +1057,12 @@ async fn a_worker_stacks_a_channel_to_the_same_pixels_as_this_server() {
             remote.images
         );
         // Every frame went over HTTP in remote mode: five frames, then the
-        // stack, the clipped map and the checkpoint's two halves.
+        // stack, its maps and the checkpoint's two halves.
         let transfers = server.transfers.load(Ordering::SeqCst);
         if shared {
             assert_eq!(transfers, 0);
         } else {
-            assert!(transfers >= 8, "{transfers}");
+            assert!(transfers >= 9, "{transfers}");
         }
         drop(stop);
         worker.await.unwrap().unwrap();
@@ -1226,6 +1233,8 @@ async fn a_worker_stacks_a_mosaic_to_the_same_pixels_as_this_server() {
         };
         assert_eq!(remote.dispositions, local.dispositions);
         assert_eq!(remote.pixels, local.pixels, "the same mosaic, bit for bit");
+        assert!(local.maps.is_some(), "a mosaic keeps its maps");
+        assert_eq!(remote.maps, local.maps);
         for name in ["resume.ctx", "resume.json"] {
             assert_eq!(
                 std::fs::read_to_string(there.path().join(name)).unwrap(),

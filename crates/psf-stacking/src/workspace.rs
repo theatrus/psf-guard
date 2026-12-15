@@ -2662,6 +2662,7 @@ impl ChannelBuild<'_> {
         let outputs = integrate::ChannelOutputs {
             fits: self.stack_path(),
             clipped: work.join(format!("{}.clipped.fits", self.name)),
+            maps: crate::stacking::maps::stack_maps_path_beside(&self.stack_path()),
             checkpoint_context: place.context_path(),
             checkpoint_manifest: place.manifest_path(),
             scratch: work.join("scratch"),

@@ -177,3 +177,9 @@
   Folders with light frames are stacked from the light frames as before,
   and the start page shows how many stacked images it left out. See
   [Stack a mosaic from stacked panels](../../studio/README.md#stack-a-mosaic-from-stacked-panels).
+- Each stack PSF Guard builds keeps a coverage map and a rejection map.
+  Open **Coverage and rejection maps** on a stack's card to see how many
+  frames reached each part of the stack, and how many samples the stack
+  left out there. A stack built before this release has no maps until you
+  rebuild it. See
+  [Coverage and rejection maps](../STACKING_PREVIEWS.md#coverage-and-rejection-maps).

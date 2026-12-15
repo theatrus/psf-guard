@@ -1273,6 +1273,28 @@ export interface StackGroupStatus {
   comet?: StackGroupComet | null;
 }
 
+/**
+ * A stack's coverage and rejection maps, on a grid of cells that covers the
+ * stack. Each value is the mean over the pixels of its cell.
+ */
+export interface StackMaps {
+  version: number;
+  /** The stack's size in pixels, which the cells cover. */
+  stack_width: number;
+  stack_height: number;
+  /** Cells across and down. */
+  width: number;
+  height: number;
+  /** One for a mono stack, three for a color camera's stack. */
+  channels: number;
+  /** The frames the stack integrated: the most that can reach a pixel. */
+  accepted_frames: number;
+  /** The frames that reached a pixel: row by row from the top, a cell's channels together. */
+  coverage: number[];
+  /** The samples the stack left out at a pixel, in the order of `coverage`. */
+  rejected?: number[];
+}
+
 /** How a stack made on a comet followed it. Pixels count from 0. */
 export interface StackGroupComet {
   name: string;

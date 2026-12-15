@@ -5,7 +5,8 @@
 //! task then sends the frames, the master files and the checkpoint to a
 //! worker, which runs the same integration ([`integrate::integrate_channel`])
 //! and reports its events. This server applies them to the build's card,
-//! puts the stack, the clipped map and the checkpoint where it keeps them,
+//! puts the stack, the clipped map, the coverage and rejection maps and the
+//! checkpoint where it keeps them,
 //! and renders the previews.
 //!
 //! The worker renders a running image of the stack as this server does for
@@ -28,6 +29,7 @@ use crate::server::workers::{NewTask, TaskNeeds, WaitError, Waiting};
 
 const STACK: &str = "stack.fits";
 const CLIPPED: &str = "clipped.fits";
+const MAPS: &str = "maps.json";
 const CHECKPOINT_CONTEXT: &str = "checkpoint.ctx";
 const CHECKPOINT_MANIFEST: &str = "checkpoint.json";
 
@@ -351,7 +353,7 @@ impl ChannelEvents for WorkerEvents<'_> {
 }
 
 /// Run a channel on this worker. `inputs` gives where each input is; the
-/// stack, the clipped map and the checkpoint are written into `output_dir`,
+/// stack, its maps and the checkpoint are written into `output_dir`,
 /// and the final pass keeps its copies of the frames in `work_dir`. The
 /// channel takes a `share` of the worker's cores and memory: one of the
 /// tasks it may run at once.
@@ -450,6 +452,7 @@ pub(crate) fn execute(
             outputs: integrate::ChannelOutputs {
                 fits: output_dir.join(STACK),
                 clipped: output_dir.join(CLIPPED),
+                maps: output_dir.join(MAPS),
                 checkpoint_context: output_dir.join(CHECKPOINT_CONTEXT),
                 checkpoint_manifest: output_dir.join(CHECKPOINT_MANIFEST),
                 scratch: scratch.clone(),
@@ -522,7 +525,7 @@ pub(super) struct RemoteChannel<'a> {
     pub calibration_fingerprint: &'a str,
     pub identity: integrate::CheckpointIdentity,
     pub orientation: &'a integrate::Orientation,
-    /// Where this server keeps the channel's stack, clipped map and
+    /// Where this server keeps the channel's stack, its maps and its
     /// checkpoint.
     pub outputs: &'a integrate::ChannelOutputs,
     pub cancel: &'a Stop,
@@ -617,10 +620,16 @@ pub(super) fn run_on_worker(
             needs: needs(),
             spec: serde_json::to_value(&spec).map_err(|error| failed(error.to_string()))?,
             inputs,
-            outputs: [STACK, CLIPPED, CHECKPOINT_CONTEXT, CHECKPOINT_MANIFEST]
-                .into_iter()
-                .map(|name| (name.to_string(), false))
-                .collect(),
+            outputs: [
+                STACK,
+                CLIPPED,
+                MAPS,
+                CHECKPOINT_CONTEXT,
+                CHECKPOINT_MANIFEST,
+            ]
+            .into_iter()
+            .map(|name| (name.to_string(), false))
+            .collect(),
         })
         .map_err(failed)?;
     // The progress and the events both reach the card.
@@ -685,11 +694,16 @@ pub(super) fn run_on_worker(
         let progressive = result
             .progressive
             .ok_or_else(|| failed(format!("{} sent back no SNR curve", finished.worker)))?;
-        // The map goes first, so a stack is never published beside an
-        // earlier build's map.
+        // The maps go first, so a stack is never published beside an
+        // earlier build's maps.
         match finished.outputs.get(CLIPPED) {
             Some(clipped) => place(clipped, &outputs.clipped).map_err(failed)?,
             None => write_clipped(&outputs.clipped, None).map_err(failed)?,
+        }
+        // A worker older than these maps sends none.
+        match finished.outputs.get(MAPS) {
+            Some(maps) => place(maps, &outputs.maps).map_err(failed)?,
+            None => write_stack_maps(&outputs.maps, None).map_err(failed)?,
         }
         place(stack, &outputs.fits).map_err(failed)?;
         let image = crate::image_io::open_linear_frame(&outputs.fits)
@@ -769,6 +783,8 @@ pub(crate) mod testing {
         pub checkpoint: bool,
         /// The running images a worker sent, by the frames each integrates.
         pub images: Vec<u32>,
+        /// The coverage and rejection maps kept beside the stack.
+        pub maps: Option<StackMaps>,
     }
 
     #[derive(Default)]
@@ -892,6 +908,7 @@ pub(crate) mod testing {
         integrate::ChannelOutputs {
             fits: directory.join("stack.fits"),
             clipped: directory.join("clipped.fits"),
+            maps: directory.join("maps.json"),
             checkpoint_context: directory.join("resume.ctx"),
             checkpoint_manifest: directory.join("resume.json"),
             scratch: directory.join("scratch"),
@@ -973,6 +990,7 @@ pub(crate) mod testing {
             )]),
             images: recorder.images,
             checkpoint: outputs.checkpoint_context.exists() && outputs.checkpoint_manifest.exists(),
+            maps: read_stack_maps(&outputs.maps).unwrap(),
         }
     }
 

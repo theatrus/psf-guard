@@ -157,6 +157,7 @@ import type { GuidFillReport, GuidReport, ImportedCopiesMerge, ImportedCopiesRep
   SatelliteAnalysis,
   SatelliteAnalysisStatus,
   StackPreviewJob,
+  StackMaps,
   CalibrationMode,
   StackFrameOrder,
   StackMethod,
@@ -3813,6 +3814,20 @@ export const apiClient = {
     );
     if (!data.data) throw new Error(data.error || 'Latest stack previews could not be loaded');
     return data.data;
+  },
+
+  /** A stack's coverage and rejection maps, or null when the stack was built before PSF Guard kept them. */
+  getStackPreviewMaps: async (
+    dbId: string,
+    jobId: string,
+    groupIndex: number
+  ): Promise<StackMaps | null> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.get<ApiResponse<{ maps: StackMaps | null }>>(
+      dbPath(dbId, `/stack-previews/${encodeURIComponent(jobId)}/${groupIndex}/maps`)
+    );
+    if (!data.data) throw new Error(data.error || 'The stack maps could not be loaded');
+    return data.data.maps;
   },
 
   getStackPreviewUrl: (
