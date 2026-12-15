@@ -280,6 +280,8 @@ impl Studio {
                     "This picture's folder does not list the stack's file: a picture opened from a server reads the server's stacks.",
                 ))
             })
+            .named("Maps")
+            .children(self.stack_maps_block(channel))
             .group()
             .children(self.short_exposures_block(channel, cx))
             .group()

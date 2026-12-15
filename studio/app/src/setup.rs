@@ -84,6 +84,9 @@ impl Studio {
             })
             .unwrap_or_default();
         self.stack_facts = Some(ReadStackFacts { store, facts });
+        // The maps are read again with the facts: a stack built again has
+        // new ones under the same name.
+        self.forget_stack_maps();
     }
 
     /// Reads the stacks' facts when a Stack row is selected and they were

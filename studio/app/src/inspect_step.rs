@@ -394,9 +394,26 @@ impl Studio {
                     let _ = this.set_star_removal_runs(step, runs);
                 }))
             });
+        // The Seiza star removal model stays before the stretch: After the
+        // stretch is refused, and this says why before a person tries.
+        let linear_only = self
+            .document
+            .step(step)
+            .and_then(|(_, record)| crate::studio_model::tool_of(record))
+            .and_then(|tool| tool["provider"].as_str())
+            .is_some_and(psf_studio_core::tools::steps::before_stretch_only);
         Some(
             column()
                 .child(Self::field("Removes stars", choices))
+                .children(
+                    linear_only
+                        .then(|| {
+                            Self::help(
+                                "The Seiza star removal model reads linear images, so it removes stars before the stretch only.",
+                            )
+                        })
+                        .flatten(),
+                )
                 .children(Self::help(STAR_REMOVAL_RUNS_HELP)),
         )
     }
@@ -415,6 +432,11 @@ impl Studio {
                 Ok(())
             }
             Err(error) => {
+                // The reason alone: the document is not at fault.
+                let error = match error {
+                    crate::studio_model::StudioError::Document(why) => why,
+                    other => other.to_string(),
+                };
                 let why = format!("Star removal stays where it is: {error}.");
                 self.say(&why);
                 Err(why)

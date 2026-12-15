@@ -2315,6 +2315,12 @@ pub struct Studio {
     /// with the store the folder belongs to, as read when a Stack row was
     /// last selected. `None` until then.
     stack_facts: Option<setup::ReadStackFacts>,
+    /// The pictures of the selected Stack row's coverage and rejection
+    /// maps, when its stack has maps.
+    stack_maps: Option<stack_maps::StackMapPictures>,
+    /// The images of map pictures no longer shown, until the window frees
+    /// them.
+    stale_stack_maps: Vec<Arc<gpui::RenderImage>>,
     /// The Settings page: the catalogs and models Studio reads, and the
     /// installs under way.
     settings: settings::Settings,
@@ -3010,6 +3016,8 @@ impl Studio {
             setup_open: false,
             osc_sources: Vec::new(),
             stack_facts: None,
+            stack_maps: None,
+            stale_stack_maps: Vec::new(),
             settings: settings::Settings::new(),
             gaia_dr4: gaia_dr4::GaiaDr4::default(),
             rename_focus: None,
@@ -4186,6 +4194,8 @@ mod sliders;
 mod snapshots;
 #[path = "stack_choices.rs"]
 mod stack_choices;
+#[path = "stack_maps.rs"]
+mod stack_maps;
 #[path = "stacking.rs"]
 mod stacking;
 #[path = "start.rs"]

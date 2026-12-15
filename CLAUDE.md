@@ -282,6 +282,10 @@ Current behavior: [quality screening](docs/SCREENING.md),
 
 - PSF Guard consumes published Seiza crates. Do not copy Seiza algorithms into
   this repository when the crate owns them.
+- Each workspace writes its Seiza versions once: under
+  `[workspace.dependencies]` in the root `Cargo.toml`, and in
+  `studio/Cargo.toml` for PSF Studio. To update Seiza, change both tables,
+  then run `cargo update -p` for the changed crates in each workspace.
 - `seiza-imgproc` replaces OpenCV. Its numeric behavior affects detector
   thresholds and star counts; validate changes on real frames as well as unit
   fixtures.

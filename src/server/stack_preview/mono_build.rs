@@ -616,6 +616,7 @@ pub(super) fn run_group(
     let outputs = integrate::ChannelOutputs {
         fits: fits_path(stack_root, job_id, group.index),
         clipped: clipped_path(stack_root, job_id, group.index),
+        maps: stack_maps_path(stack_root, job_id, group.index),
         checkpoint_context: place.context_path(),
         checkpoint_manifest: place.manifest_path(),
         scratch: crate::server::storage::stack_scratch(stack_root),
