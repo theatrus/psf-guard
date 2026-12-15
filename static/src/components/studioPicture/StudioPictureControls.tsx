@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import type {
   StudioEditCommand,
+  StudioPixelMathTemplate,
   StudioTreeRow,
 } from '../../api/types';
 import {
@@ -9,6 +10,7 @@ import {
   OPACITY_CONTROL,
   PICTURE_CONTROLS,
   PICTURE_STEPS,
+  PIXEL_MATH_HELP,
   RANGE_MASK_CONTROLS,
   controlOf,
   formatSliderValue,
@@ -18,7 +20,7 @@ import {
   sliderValueAt,
   stepControl,
 } from '../../api/stepControls';
-import type { ChoiceControl, SliderControl, StepControl } from '../../api/stepControls';
+import type { ChoiceControl, ExpressionControl, SliderControl, StepControl } from '../../api/stepControls';
 import { isLayerRow } from './rows';
 
 /** Sends an edit. `moving` is set while a slider moves, so the page waits
@@ -144,6 +146,118 @@ function Switch({
   );
 }
 
+/**
+ * One expression of a Pixel math step, as text. The page sends what was
+ * typed when the field loses focus, or on Ctrl+Enter (Command+Enter on a
+ * Mac): an expression half typed does not read, and the server refuses it.
+ * A refused expression stays in the field, so it can be corrected, and is
+ * sent again only once it has been changed. Beside the label the page
+ * shows when the text differs from the step's expression. That note is in
+ * the label's row so that leaving the field moves nothing: a click on a
+ * control under the field would miss a control that moved.
+ */
+function Expression({
+  control, value, disabled, busy, refusal, onChange,
+}: {
+  control: ExpressionControl;
+  /** The step's expression, as the server answered it. */
+  value: string;
+  disabled: boolean;
+  /** Whether an edit of the page is on its way to the server. */
+  busy: boolean;
+  /** Why the server refused the page's last edit, when it did. */
+  refusal: string;
+  onChange: (value: string) => void;
+}) {
+  const id = useId();
+  const [typed, setTyped] = useState(value);
+  const [sent, setSent] = useState<string | null>(null);
+  useEffect(() => {
+    setTyped(value);
+    setSent(null);
+  }, [value]);
+  const differs = typed.trim() !== value.trim();
+  const apply = () => {
+    if (!differs || sent === typed) return;
+    setSent(typed);
+    onChange(typed);
+  };
+  // Sent as it stands, answered, and still not the step's: refused.
+  const refused = differs && sent === typed && !busy;
+  const waiting = differs && sent !== typed;
+  const described = [
+    (refused || waiting) && `${id}-state`,
+    refused && refusal && `${id}-reason`,
+  ].filter(Boolean).join(' ');
+  return (
+    <div className="studio-picture-expression">
+      <div className="studio-picture-expression-label">
+        <label htmlFor={id}>{control.label}</label>
+        {refused && <span id={`${id}-state`} className="studio-picture-expression-refused">Not applied</span>}
+        {waiting && <span id={`${id}-state`} className="muted">Not applied yet</span>}
+      </div>
+      <textarea
+        id={id}
+        value={typed}
+        rows={Math.min(8, Math.max(2, typed.split('\n').length))}
+        spellCheck={false}
+        autoCapitalize="off"
+        autoCorrect="off"
+        disabled={disabled}
+        aria-invalid={refused || undefined}
+        aria-describedby={described || undefined}
+        onChange={(event) => setTyped(event.target.value)}
+        onBlur={apply}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
+          event.preventDefault();
+          apply();
+        }}
+      />
+      {refused && refusal && (
+        <p id={`${id}-reason`} className="studio-picture-expression-refused">{refusal}</p>
+      )}
+    </div>
+  );
+}
+
+/** The canned expressions a Pixel math step can start from. */
+function PixelMathTemplates({
+  templates, disabled, onUse,
+}: {
+  templates: StudioPixelMathTemplate[];
+  disabled: boolean;
+  onUse: (name: string) => void;
+}) {
+  const id = useId();
+  const [chosen, setChosen] = useState(templates[0]?.name ?? '');
+  // Another step's templates may lack the one chosen for the last.
+  const template = templates.find((one) => one.name === chosen) ?? templates[0];
+  if (!template) return null;
+  return (
+    <>
+      <div className="studio-picture-add">
+        <label htmlFor={id}>Template</label>
+        <select id={id} value={template.name} disabled={disabled} onChange={(event) => setChosen(event.target.value)}>
+          {templates.map((one) => (
+            <option key={one.name} value={one.name}>{one.name}</option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="stack-preview-card-action"
+          disabled={disabled}
+          onClick={() => onUse(template.name)}
+          title="Replaces the expressions shown with the template's."
+        >
+          Use template
+        </button>
+      </div>
+      <p className="muted">{template.does}</p>
+    </>
+  );
+}
+
 /** A tone curve, drawn as it is: its points are edited in PSF Studio. */
 function CurvePoints({ points }: { points: [number, number][] }) {
   const all: [number, number][] = [[0, 0], ...points, [1, 1]];
@@ -169,6 +283,8 @@ interface StudioPictureControlsProps {
   /** Whether no edit is taken for now: a save is on its way. */
   locked: boolean;
   busy: boolean;
+  /** Why the server refused the page's last edit, when it did. */
+  refusal?: string;
   send: SendEdit;
   /** **Open in PSF Studio**, for what is edited there. */
   openInStudio: ReactNode;
@@ -181,7 +297,7 @@ interface StudioPictureControlsProps {
  * the controls.
  */
 export default function StudioPictureControls({
-  row, canWrite, locked, busy, send, openInStudio,
+  row, canWrite, locked, busy, refusal, send, openInStudio,
 }: StudioPictureControlsProps) {
   const edit = row.edit;
   const disabled = !canWrite || locked;
@@ -189,6 +305,7 @@ export default function StudioPictureControls({
   const isFinal = row.row === 'final';
 
   const stepControlRows: ReactNode[] = [];
+  let hasExpression = false;
   let heading: string | undefined;
   for (const shown of edit.controls) {
     const control: StepControl | undefined = edit.operation
@@ -221,6 +338,21 @@ export default function StudioPictureControls({
           value={typeof shown.value === 'string' ? shown.value : ''}
           offered={shown.choices}
           disabled={disabled}
+          onChange={(value) => set(value)}
+        />,
+      );
+    } else if (control.kind === 'expression') {
+      hasExpression = true;
+      stepControlRows.push(
+        <Expression
+          // Each step's field is its own: what is typed in one step is
+          // not shown for another.
+          key={`${step}-${shown.id}`}
+          control={control}
+          value={typeof shown.value === 'string' ? shown.value : ''}
+          disabled={disabled}
+          busy={busy}
+          refusal={refusal ?? ''}
           onChange={(value) => set(value)}
         />,
       );
@@ -295,6 +427,26 @@ export default function StudioPictureControls({
       )}
 
       {stepControlRows}
+
+      {hasExpression && (
+        <>
+          {canWrite && edit.step && edit.pixel_math_templates && (
+            <PixelMathTemplates
+              key={edit.step}
+              templates={edit.pixel_math_templates}
+              disabled={disabled}
+              onUse={(name) => send({ command: 'use_pixel_math_template', step: edit.step!, name })}
+            />
+          )}
+          <p className="muted">
+            PSF Guard applies an expression when you leave its field, or press Ctrl+Enter (Command+Enter on a Mac).
+          </p>
+          <details className="studio-picture-expression-help">
+            <summary>What you can write in an expression</summary>
+            <p className="muted">{PIXEL_MATH_HELP}</p>
+          </details>
+        </>
+      )}
 
       {edit.curve_points && <CurvePoints points={edit.curve_points} />}
 

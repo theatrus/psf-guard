@@ -97,10 +97,14 @@ pub enum EditCommand {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         softness: Option<f64>,
     },
+    /// Writes one of the canned expressions into a Pixel math step: one
+    /// of [`Document::pixel_math_templates`], by its name. The template
+    /// replaces the expressions the step shows.
+    UsePixelMathTemplate { step: Uuid, name: String },
 }
 
 /// The names of the commands, as a request writes them.
-const COMMANDS: [&str; 14] = [
+const COMMANDS: [&str; 15] = [
     "set_step_setting",
     "set_step_enabled",
     "set_step_opacity",
@@ -115,6 +119,7 @@ const COMMANDS: [&str; 14] = [
     "choose_recipe",
     "choose_palette",
     "set_range_mask",
+    "use_pixel_math_template",
 ];
 
 fn refused(reason: impl Into<String>) -> StudioError {
@@ -350,6 +355,15 @@ impl Document {
                     value,
                     &self.control_context(*step),
                 )?;
+                if operation == super::step_operations::PIXEL_MATH {
+                    // The expressions the step would run name only what
+                    // this picture has.
+                    self.check_pixel_math(&changed)
+                        .map_err(|reason| StudioError::Step {
+                            step: operation.clone(),
+                            reason,
+                        })?;
+                }
                 self.set_step_settings(*step, changed);
             }
             EditCommand::SetStepEnabled { step, enabled } => {
@@ -545,6 +559,24 @@ impl Document {
                 to,
                 softness,
             } => self.set_range_mask(*of, *from, *to, *softness)?,
+            EditCommand::UsePixelMathTemplate { step, name } => {
+                if !self
+                    .pixel_math_templates()
+                    .iter()
+                    .any(|template| template.name == name)
+                {
+                    let names: Vec<&str> = self
+                        .pixel_math_templates()
+                        .iter()
+                        .map(|template| template.name)
+                        .collect();
+                    return Err(refused(format!(
+                        "No pixel math template `{name}` fits this picture's inputs. These do: {}.",
+                        names.join(", ")
+                    )));
+                }
+                self.use_pixel_math_template(*step, name).map_err(refused)?;
+            }
         }
         Ok(command)
     }

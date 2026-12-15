@@ -467,7 +467,8 @@ impl Studio {
                         Self::on_off(id, on, cx, move |this, _| set(this))
                     }))
                 }
-                ControlKind::Slider { .. } => block,
+                // A Pixel math step's expressions have their own editor.
+                ControlKind::Slider { .. } | ControlKind::Expression => block,
             };
         }
         block

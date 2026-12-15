@@ -1,7 +1,7 @@
 //! The controls a person sets without a canvas tool, in one place.
 //!
 //! PSF Studio's inspector and PSF Guard's web page for a picture both show
-//! a step's sliders, choices and switches. This module is the one place
+//! a step's sliders, choices, switches and expressions. This module is the one place
 //! that says which controls a step has, each control's label and range,
 //! and when a control is shown. [`step_controls`] lists the controls of an
 //! operation, [`layer_controls`], [`picture_controls`] and
@@ -25,6 +25,7 @@ use super::step_defaults::{
 };
 use super::stretch_defaults::{new_stretch, stretch_setting, FAINT_LIGHT};
 use super::BlendMode;
+use super::{pixel_math_is_split, PIXEL_MATH_CHANNELS, PIXEL_MATH_RGB};
 use crate::background_method::{self, Method};
 use crate::image_steps::Accepts;
 use seiza_compose::curve::{ToneCurve, REGION_CONTROLS, SPLIT_GAP, SPLIT_RANGE};
@@ -524,7 +525,7 @@ pub fn addable_picture_steps() -> Vec<(&'static str, Accepts)> {
 
 /// The steps PSF Guard's web page adds to a picture and removes from one:
 /// those of [`addable_picture_steps`] whose settings are controls the page
-/// draws. Pixel math is written in PSF Studio.
+/// draws.
 pub fn web_picture_steps() -> Vec<(&'static str, Accepts)> {
     addable_picture_steps()
         .into_iter()
@@ -575,6 +576,8 @@ pub enum ControlKind {
         choices: Vec<Choice>,
     },
     Switch,
+    /// Pixel math a person writes: text, which may have several lines.
+    Expression,
 }
 
 /// When a control, or a choice, is shown. Every condition of a list must
@@ -695,6 +698,17 @@ impl Control {
             label: label.to_string(),
             heading: None,
             kind: ControlKind::Switch,
+            shown_when: Vec::new(),
+        }
+    }
+
+    fn expression(path: &str, label: &str) -> Self {
+        Self {
+            id: path.to_string(),
+            path: path.to_string(),
+            label: label.to_string(),
+            heading: None,
+            kind: ControlKind::Expression,
             shown_when: Vec::new(),
         }
     }
@@ -1100,9 +1114,7 @@ pub fn step_controls(operation: &str) -> StepControls {
                 })
                 .collect(),
         ),
-        own::PIXEL_MATH => NoControls(
-            "Pixel math is three expressions, written in PSF Studio: select the step there to change them.",
-        ),
+        own::PIXEL_MATH => Controls(pixel_math_controls()),
         own::TONE_CURVE => Controls(curve_controls()),
         own::COLOR_MIXER => Controls(color_controls(false)),
         own::COLOR_GRADING => Controls(color_controls(true)),
@@ -1185,6 +1197,45 @@ pub fn step_controls(operation: &str) -> StepControls {
 /// A slider for each of a Seiza step's `controls`, shown with the
 /// decimals of its entry in `steps`, the least change a slider makes. A
 /// Radius is in pixels.
+/// The setting of a Pixel math step that chooses between one expression
+/// for red, green and blue (`rgb`) and one for each (`split`).
+pub const PIXEL_MATH_MODE: &str = "mode";
+
+/// What a person can enter in a Pixel math expression, for a page that
+/// shows the expressions. PSF Studio's inspector has its own longer text.
+pub const PIXEL_MATH_HELP: &str = "r, g and b are the red, green and blue of the picture beneath this layer, and l is its luminance. In one expression for all three channels, t is the current channel. An input name, such as Ha or OIII, is that input after its own Stretch step. ~x means 1 - x, and ^ raises a value to a power. You can use min, max, mean, iif(condition, then, otherwise), rescale(x, low, high) and mtf(midtones, x). To reuse part of an expression, name it on a line of its own, such as m = OIII ^ ~OIII, and enter the name on a later line.";
+
+/// A Pixel math step's controls: one expression for red, green and blue
+/// or one for each, the expressions, and what happens to a result outside
+/// the picture's range. The labels are the ones PSF Studio's inspector
+/// has.
+fn pixel_math_controls() -> Vec<Control> {
+    let mode_is = |mode: &str| Shown::ControlIs {
+        id: PIXEL_MATH_MODE.to_string(),
+        any_of: vec![mode.to_string()],
+    };
+    let mut controls = vec![
+        Control::choice(
+            PIXEL_MATH_MODE,
+            "Expressions",
+            &[("rgb", "One for RGB"), ("split", "Split")],
+        ),
+        Control::expression(PIXEL_MATH_RGB, "Red, green and blue").when(mode_is("rgb")),
+    ];
+    controls.extend(
+        PIXEL_MATH_CHANNELS
+            .iter()
+            .zip(["Red", "Green", "Blue"])
+            .map(|(channel, label)| Control::expression(channel, label).when(mode_is("split"))),
+    );
+    controls.push(Control::choice(
+        "result",
+        "Result",
+        &[("computed", "As computed"), ("rescale", "Rescale")],
+    ));
+    controls
+}
+
 fn seiza_sliders(
     controls: &[(&'static str, &'static str, f32, f32)],
     steps: &[f32],
@@ -1529,8 +1580,8 @@ fn curve_of(settings: &Value) -> ToneCurve {
 
 /// The value `control` shows for a step of `operation` with `settings`:
 /// the step's own, or the one the step runs with when it leaves the
-/// setting out. A number for a slider, a word for a choice, and true or
-/// false for a switch.
+/// setting out. A number for a slider, a word for a choice, true or
+/// false for a switch, and the text of an expression.
 pub fn control_value(
     operation: &str,
     settings: &Value,
@@ -1545,9 +1596,27 @@ pub fn control_value(
             let value = at_path(settings, &control.path);
             json!(value.is_some_and(|value| value.is_object() || value.as_bool() == Some(true)))
         }
+        ControlKind::Expression => at_path(settings, &control.path)
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .or_else(|| {
+                at_path(&filled(), &control.path)
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .map_or(Value::Null, Value::String),
         ControlKind::Choice { .. } => {
             if operation == op::BACKGROUND && control.id == BACKGROUND_METHOD {
                 return json!(background_method::method(settings).label());
+            }
+            if operation == own::PIXEL_MATH && control.path == PIXEL_MATH_MODE {
+                // A step written before the choice existed has an
+                // expression for each channel and no mode.
+                return json!(if pixel_math_is_split(settings) {
+                    "split"
+                } else {
+                    "rgb"
+                });
             }
             if operation == own::TONE_CURVE {
                 return json!(curve_of(settings).channels.to_string());
@@ -1748,8 +1817,11 @@ fn set_at_path(settings: &mut Value, path: &str, value: Value) {
 /// The settings of a step of `operation` after the control at `path` is set
 /// to `value`: the step's `settings` with the one change, as PSF Studio's
 /// own controls write it. The control must be one the step shows for
-/// `settings`; a number is held to the slider's range, and a word must be
-/// one of the choices offered. Anything else is refused, with the reason.
+/// `settings`; a number is held to the slider's range, a word must be
+/// one of the choices offered, and an expression must read as pixel math.
+/// Anything else is refused, with the reason. An expression's names are
+/// not checked here, where no document says which inputs there are:
+/// [`super::Document::check_pixel_math`] checks them.
 pub fn set_control(
     operation: &str,
     settings: &Value,
@@ -1783,6 +1855,17 @@ pub fn set_control(
         }
     };
     match &control.kind {
+        ControlKind::Expression => {
+            let Some(written) = value.as_str() else {
+                return Err(refused(
+                    operation,
+                    format!("`{path}` takes an expression as text, and was given {value}"),
+                ));
+            };
+            seiza_compose::pixel_math::Expression::parse(written)
+                .map_err(|error| refused(operation, error))?;
+            set_at_path(&mut changed, path, written.trim().into());
+        }
         ControlKind::Switch => {
             let Some(on) = value.as_bool() else {
                 return Err(refused(
@@ -1958,6 +2041,7 @@ pub fn control_schema() -> Value {
         "range_mask": range_mask_controls(),
         "range_brightest": RANGE_BRIGHTEST,
         "picture_steps": addable,
+        "pixel_math_help": PIXEL_MATH_HELP,
     })
 }
 
@@ -2700,7 +2784,7 @@ mod tests {
         assert_eq!(schema["picture"][1]["max"], 4.0);
         assert_eq!(schema["range_mask"][2]["max"], 0.5);
         let steps = schema["picture_steps"].as_array().unwrap();
-        assert_eq!(steps.len(), 18);
+        assert_eq!(steps.len(), 19);
         assert_eq!(steps[0], "Exposure");
         assert_eq!(steps[1], "Black point");
         assert_eq!(steps[5], "Output stretch");
@@ -2710,6 +2794,14 @@ mod tests {
         assert_eq!(steps[15], "Unsharp mask");
         assert_eq!(steps[16], "Local histogram equalization");
         assert_eq!(steps[17], "Glow");
+        assert_eq!(steps[18], "Pixel math");
+        let math = &schema["steps"]["Pixel math"]["controls"];
+        assert_eq!(math[1]["kind"], "expression");
+        assert_eq!(math[1]["label"], "Red, green and blue");
+        assert!(schema["pixel_math_help"]
+            .as_str()
+            .unwrap()
+            .contains("r, g and b"));
         let equalized = &schema["steps"]["Local histogram equalization"]["controls"];
         assert_eq!(equalized[1]["label"], "Contrast limit");
         assert_eq!(equalized[2]["unit"], "px");

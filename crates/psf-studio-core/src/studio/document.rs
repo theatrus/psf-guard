@@ -1894,7 +1894,7 @@ impl Document {
     /// Whether the expressions a Pixel math step with `settings` runs name
     /// only the picture beneath and inputs of the document, and no more
     /// inputs than a step reads.
-    fn check_pixel_math(&self, settings: &serde_json::Value) -> Result<(), String> {
+    pub(super) fn check_pixel_math(&self, settings: &serde_json::Value) -> Result<(), String> {
         use seiza_compose::pixel_math::{Expression, BENEATH, LUMINANCE, THIS_CHANNEL};
         let channels = self.channels();
         let mut named: Vec<String> = Vec::new();

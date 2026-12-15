@@ -133,8 +133,10 @@
     "HDR to SDR",
     "Unsharp mask",
     "Local histogram equalization",
-    "Glow"
+    "Glow",
+    "Pixel math"
   ],
+  "pixel_math_help": "r, g and b are the red, green and blue of the picture beneath this layer, and l is its luminance. In one expression for all three channels, t is the current channel. An input name, such as Ha or OIII, is that input after its own Stretch step. ~x means 1 - x, and ^ raises a value to a power. You can use min, max, mean, iif(condition, then, otherwise), rescale(x, low, high) and mtf(midtones, x). To reuse part of an expression, name it on a line of its own, such as m = OIII ^ ~OIII, and enter the name on a later line.",
   "range_brightest": 1000000.0,
   "range_mask": [
     {
@@ -2286,7 +2288,100 @@
       ]
     },
     "Pixel math": {
-      "no_controls": "Pixel math is three expressions, written in PSF Studio: select the step there to change them."
+      "controls": [
+        {
+          "choices": [
+            {
+              "label": "One for RGB",
+              "value": "rgb"
+            },
+            {
+              "label": "Split",
+              "value": "split"
+            }
+          ],
+          "id": "mode",
+          "kind": "choice",
+          "label": "Expressions",
+          "path": "mode"
+        },
+        {
+          "id": "rgb",
+          "kind": "expression",
+          "label": "Red, green and blue",
+          "path": "rgb",
+          "shown_when": [
+            {
+              "any_of": [
+                "rgb"
+              ],
+              "id": "mode",
+              "when": "control_is"
+            }
+          ]
+        },
+        {
+          "id": "red",
+          "kind": "expression",
+          "label": "Red",
+          "path": "red",
+          "shown_when": [
+            {
+              "any_of": [
+                "split"
+              ],
+              "id": "mode",
+              "when": "control_is"
+            }
+          ]
+        },
+        {
+          "id": "green",
+          "kind": "expression",
+          "label": "Green",
+          "path": "green",
+          "shown_when": [
+            {
+              "any_of": [
+                "split"
+              ],
+              "id": "mode",
+              "when": "control_is"
+            }
+          ]
+        },
+        {
+          "id": "blue",
+          "kind": "expression",
+          "label": "Blue",
+          "path": "blue",
+          "shown_when": [
+            {
+              "any_of": [
+                "split"
+              ],
+              "id": "mode",
+              "when": "control_is"
+            }
+          ]
+        },
+        {
+          "choices": [
+            {
+              "label": "As computed",
+              "value": "computed"
+            },
+            {
+              "label": "Rescale",
+              "value": "rescale"
+            }
+          ],
+          "id": "result",
+          "kind": "choice",
+          "label": "Result",
+          "path": "result"
+        }
+      ]
     },
     "Processing tool": {
       "no_controls": "A tool's settings come from the tool's provider on the computer that runs it. Set them in PSF Studio."

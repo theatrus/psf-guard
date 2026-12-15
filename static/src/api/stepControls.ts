@@ -60,7 +60,12 @@ export interface SwitchControl extends ControlBase {
   kind: 'switch';
 }
 
-export type StepControl = SliderControl | ChoiceControl | SwitchControl;
+/** Pixel math a person writes: text, which may have several lines. */
+export interface ExpressionControl extends ControlBase {
+  kind: 'expression';
+}
+
+export type StepControl = SliderControl | ChoiceControl | SwitchControl | ExpressionControl;
 
 type StepEntry = { controls: StepControl[] } | { no_controls: string };
 
@@ -72,6 +77,7 @@ interface StepControlsFile {
   range_mask: StepControl[];
   range_brightest: number;
   picture_steps: string[];
+  pixel_math_help: string;
   editor_only: string[];
 }
 
@@ -99,6 +105,8 @@ export const PICTURE_CONTROLS: StepControl[] = file.picture;
 export const RANGE_MASK_CONTROLS: StepControl[] = file.range_mask;
 /** The steps a person can add to a picture here, in PSF Studio's order. */
 export const PICTURE_STEPS: string[] = file.picture_steps;
+/** What a person can enter in a Pixel math expression. */
+export const PIXEL_MATH_HELP: string = file.pixel_math_help;
 /** What a person edits in PSF Studio, because it needs the canvas. */
 export const EDITOR_ONLY: string[] = file.editor_only;
 

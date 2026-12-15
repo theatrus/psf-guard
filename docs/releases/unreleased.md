@@ -45,6 +45,13 @@
   you renamed, or a comet stack, no longer puts the numbered name back on
   the layer. See
   [A target with several stacks of one filter](../../studio/README.md#a-target-with-several-stacks-of-one-filter).
+- A PSF Studio picture's page in PSF Guard adds a **Pixel math** step and
+  changes its expressions: one for red, green and blue or one for each,
+  the **Result**, and a **Template** to start from. Until now the page
+  showed the step with no controls, and its expressions could be changed
+  only in PSF Studio. An expression that cannot run is refused with what is
+  wrong, and the picture stays as it was. See
+  [Write pixel math on a picture's page](../STACKING_PREVIEWS.md#write-pixel-math-on-a-pictures-page).
 - PSF Guard and PSF Studio use Seiza 0.72.3.
   - Star detection, and the star measurement the sharpen model starts
     with, are several times faster, with the same results.

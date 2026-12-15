@@ -153,6 +153,62 @@ test('Discard changes asks first and returns to the saved revision', async ({ pa
   expect((await record(request)).revisions).toHaveLength(1);
 });
 
+test('a Pixel math step is added, written and saved, and an expression that cannot run is refused', async ({ page, request }) => {
+  await page.goto(pictureUrl('&revision=1'));
+  const tree = page.getByTestId('studio-picture-tree');
+  await tree.getByRole('button', { name: /^Final picture/ }).click();
+  await page.getByLabel('Step to add').selectOption('Pixel math');
+  await page.getByRole('button', { name: 'Add step' }).click();
+  await tree.getByRole('button', { name: /^Pixel math/ }).click();
+
+  // A new step's one expression is each channel as it is.
+  const expression = page.getByRole('textbox', { name: 'Red, green and blue' });
+  await expect(expression).toHaveValue('t');
+  await expect(page.getByLabel('Expressions')).toHaveValue('rgb');
+
+  // The picture has no SII: the server refuses the expression with what is
+  // wrong, and the field keeps it so it can be corrected.
+  await expression.fill('t * sii');
+  await expression.press('ControlOrMeta+Enter');
+  const refused = page.getByRole('alert').filter({ hasText: 'There is no input `sii`' });
+  await expect(refused).toBeVisible();
+  await expect(refused).toContainText('ha, oiii');
+  await expect(expression).toHaveValue('t * sii');
+  // The field is marked, with the reason under it.
+  await expect(expression).toHaveAttribute('aria-invalid', 'true');
+  await expect(expression).toHaveAccessibleDescription(/^Not applied .*There is no input `sii`/);
+
+  // Corrected, it is applied when the field is left.
+  await expression.fill('t * ~OIII');
+  await expression.blur();
+  await expect(refused).toHaveCount(0);
+  await expect(expression).not.toHaveAttribute('aria-invalid');
+  await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible();
+
+  // A template replaces the expression shown.
+  await page.getByLabel('Template').selectOption('Invert');
+  await page.getByRole('button', { name: 'Use template' }).click();
+  await expect(expression).toHaveValue('~t');
+
+  // Split has an expression for each channel, and keeps the one for all.
+  await page.getByLabel('Expressions').selectOption('split');
+  const blue = page.getByRole('textbox', { name: 'Blue' });
+  await expect(blue).toHaveValue('b');
+  await blue.fill('OIII');
+  await blue.blur();
+  await page.getByLabel('Result').selectOption('rescale');
+  await expect(page.getByLabel('Result')).toHaveValue('rescale');
+
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page).toHaveURL(/revision=2/);
+  expect((await record(request)).revisions).toHaveLength(2);
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: 'Blue' })).toHaveValue('OIII');
+  await expect(page.getByLabel('Result')).toHaveValue('rescale');
+  await page.getByLabel('Expressions').selectOption('rgb');
+  await expect(page.getByRole('textbox', { name: 'Red, green and blue' })).toHaveValue('~t');
+});
+
 test('a recipe is used only after it is clicked and confirmed', async ({ page }) => {
   let edits = 0;
   page.on('request', (sent) => {
