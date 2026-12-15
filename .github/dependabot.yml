@@ -4,15 +4,6 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    # The root package reads its Seiza versions from this manifest's own
-    # `[workspace.dependencies]`. Dependabot then searches for a workspace
-    # root above the repository and fetches the root manifest a second
-    # time, named `../Cargo.toml`. A grouped update keeps one file for each
-    # path, so that copy replaces `Cargo.toml` and the update stops with
-    # "No Cargo.toml!". Excluding the copy keeps the manifest under its own
-    # name. Remove this once Dependabot no longer fetches the copy.
-    exclude-paths:
-      - "../Cargo.toml"
     groups:
       cargo-dependencies:
         patterns:
