@@ -48,11 +48,10 @@ request per file. Tests move with the code they cover.
 | File | Lines | Contents |
 |---|---|---|
 | `src/server/stack_preview/color.rs` | 11,341 | Color composition for previews |
-| `src/sequence_analysis.rs` | 8,349 | Sequence scoring; half the file is tests |
 | `crates/psf-studio-core/src/prepare.rs` | 6,967 | Preparing a picture's inputs |
 
-`color.rs` is the rest of item 3. The other two follow when a change next
-touches them.
+`color.rs` is the rest of item 3. `prepare.rs` follows when a change next
+touches it.
 
 `crates/psf-stacking/src/calibration.rs` was 14,040 lines. It now holds the
 module's shared types and re-exports, and its parts are files under
@@ -61,6 +60,13 @@ module's shared types and re-exports, and its parts are files under
 `fingerprint`, `configure` and `export`. Each part's tests are in
 `<part>/tests.rs`, and the helpers that several parts' tests share are in
 `calibration/tests.rs`.
+
+`src/sequence_analysis.rs` was 8,349 lines. It now holds the types its parts
+share and the re-exports. Its parts are files under `src/sequence_analysis/`:
+`analyzer`, `astrometry`, `config`, `issues`, `limits`, `metadata`, `overlay`,
+`pointing`, `scoring`, `stars`, `target_context` and `temporal`. Each part's
+tests are in `<part>/tests.rs`, and the helpers that several parts' tests
+share are in `sequence_analysis/tests.rs`.
 
 ### Generate the browser's API types
 

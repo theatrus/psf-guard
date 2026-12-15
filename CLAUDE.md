@@ -200,7 +200,7 @@ catalog unless the task grants that access.
 | `src/cli_main.rs`, `src/commands/` | CLI commands and batch workflows |
 | `crates/psf-stacking/src/db.rs`, `src/db_registry.rs` | Target Scheduler access and multi-database registry |
 | `src/server/` | Axum API, jobs, caches, import, sync, previews, and remote intake |
-| `src/sequence_analysis.rs` | Sequence scoring and issue classification |
+| `src/sequence_analysis.rs`, `src/sequence_analysis/` | Sequence scoring and issue classification |
 | `src/spatial_analysis.rs`, `src/photometry.rs` | Cloud, obstruction, glow, and transparency evidence |
 | `src/astrometry.rs`, `src/acquisition_context.rs` | Solving, target context, and pointing evidence |
 | `src/satellites.rs` | Cached satellite prediction and trail alignment |
