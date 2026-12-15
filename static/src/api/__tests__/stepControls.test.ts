@@ -56,7 +56,8 @@ describe('stepControls', () => {
     const size = stepControl('Stretch', 'core_compression/scale') as SliderControl;
     expect(formatSliderValue(size, 12)).toBe('12 px');
     const hue = stepControl('Color grading', 'shadows_hue') as SliderControl;
-    expect(formatSliderValue(hue, 120)).toBe('120°');
+    expect(formatSliderValue(hue, 120)).toBe('120.0°');
+    expect(formatSliderValue(hue, 27.4)).toBe('27.4°');
   });
 
   it('moves a slider by ratio where the control says so', () => {

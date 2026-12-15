@@ -501,7 +501,7 @@
       "controls": [
         {
           "by_ratio": false,
-          "decimals": 0,
+          "decimals": 1,
           "heading": "Shadows",
           "id": "shadows_hue",
           "kind": "slider",
@@ -510,7 +510,7 @@
           "min": 0.0,
           "path": "shadows_hue",
           "signed": false,
-          "step": 1.0,
+          "step": 0.1,
           "unit": "°"
         },
         {
@@ -541,7 +541,7 @@
         },
         {
           "by_ratio": false,
-          "decimals": 0,
+          "decimals": 1,
           "heading": "Midtones",
           "id": "midtones_hue",
           "kind": "slider",
@@ -550,7 +550,7 @@
           "min": 0.0,
           "path": "midtones_hue",
           "signed": false,
-          "step": 1.0,
+          "step": 0.1,
           "unit": "°"
         },
         {
@@ -581,7 +581,7 @@
         },
         {
           "by_ratio": false,
-          "decimals": 0,
+          "decimals": 1,
           "heading": "Highlights",
           "id": "highlights_hue",
           "kind": "slider",
@@ -590,7 +590,7 @@
           "min": 0.0,
           "path": "highlights_hue",
           "signed": false,
-          "step": 1.0,
+          "step": 0.1,
           "unit": "°"
         },
         {
@@ -621,7 +621,7 @@
         },
         {
           "by_ratio": false,
-          "decimals": 0,
+          "decimals": 1,
           "heading": "Whole picture",
           "id": "global_hue",
           "kind": "slider",
@@ -630,7 +630,7 @@
           "min": 0.0,
           "path": "global_hue",
           "signed": false,
-          "step": 1.0,
+          "step": 0.1,
           "unit": "°"
         },
         {

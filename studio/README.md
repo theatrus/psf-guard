@@ -2302,7 +2302,8 @@ you add hydrogen, or to change only the stars of one color.
 2. Under **1 · Computed from**, click **Select a color**. The mask
    starts with blue.
 3. Choose the color: click a name beside **Hue**, such as **Red**, or
-   drag the **Hue** slider.
+   drag the **Hue** slider. To set a hue to a tenth of a degree, click
+   the number, type it and press Return.
 4. Set **Width**, which is how much of the color wheel around that hue
    the mask includes. 60° is one color. At 360° the mask includes every
    hue, and only saturation and brightness select.
@@ -2662,6 +2663,16 @@ exported from Studio is in the working space.
 2. Drag in the field: hue across, saturation up. The layer's color changes
    on the canvas as you drag.
 3. Click **Done**, click outside the picker or press Escape.
+
+The picker and the **Hue** slider under **Color** show the hue to a tenth
+of a degree, such as 27.4°. To set an exact hue, click the number on the
+**Hue** slider, type it and press Return. A drag with Shift held moves the
+slider a tenth as far as the pointer.
+
+When **Picker** is set to **Color space** and the picture's **Color
+space** is Display P3, a red at full saturation can show a hue up to one
+degree from the hue you typed. Display P3's purest reds are a little
+outside Rec. 2020, so Studio keeps the nearest color Rec. 2020 holds.
 
 Studio keeps layer colors in Rec. 2020, which holds more saturated colors
 than most screens and files. The picker's field covers the colors inside
