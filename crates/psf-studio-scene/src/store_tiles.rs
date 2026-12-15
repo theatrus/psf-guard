@@ -1449,28 +1449,45 @@ impl Bands {
     }
 
     /// The tile channels a picture draws together, for Seiza's
-    /// `Cover::EachLayer`: a list for each color the layers make, so a
+    /// `Cover::EachLayer`: lists for each color the layers make, so a
     /// color is not drawn from only some of its stacks where one of them
     /// has no sample.
     ///
     /// `shown` are the tile channels the picture's visible layers show.
     /// The channels of one color's stacks, and of what tools made from
-    /// them, make a list when the layers show at least two of the color's
-    /// stacks: red, green and blue are one color and the narrowband lines
-    /// another, each set of stacks on its own. A stack alone in its color,
-    /// such as hydrogen added to red, green and blue, is in no list, and
-    /// is drawn wherever it has samples. `lit` are the channels of layers
-    /// that give the picture beneath their luminance: each is drawn
+    /// them, are drawn together when the layers show at least two of the
+    /// color's stacks: red, green and blue are one color and the narrowband
+    /// lines another, each set of stacks on its own. A stack alone in its
+    /// color, such as hydrogen added to red, green and blue, is in no list,
+    /// and is drawn wherever it has samples. `lit` are the channels of
+    /// layers that give the picture beneath their luminance: each is drawn
     /// together with every color.
+    ///
+    /// What a star removal took out of a stack, its stars and each part
+    /// kept apart from them, has samples exactly where the stack has. So
+    /// a color's channels are listed by what they are: the stacks in one
+    /// list, their stars in another, their halos in a third. A list that
+    /// lacks one of the color's stacks takes a channel of that stack from
+    /// another list. Every layer is then drawn where every stack of its
+    /// color has a sample, as one list of them all would have it, and a
+    /// layer needs a sample of no more channels than the color has stacks
+    /// and kinds: Seiza's GPU compositor checks at most eight for a layer.
     pub fn drawn_together(&self, shown: &[usize], lit: &[usize]) -> Vec<Vec<usize>> {
+        use crate::studio_model::Made;
+        // What a channel shows of a color: the stack's role, and what a
+        // star removal took out of the stack, when it is that.
+        struct Member<'a> {
+            channel: usize,
+            role: &'a str,
+            taken_out: Option<Made>,
+        }
         // Each color in the order its first layer is found.
         struct Shown<'a> {
             color: &'a str,
             set: u32,
             /// The color's stacks the layers show, by role.
             roles: Vec<&'a str>,
-            /// The channels that show them.
-            channels: Vec<usize>,
+            members: Vec<Member<'a>>,
         }
         let mut colors: Vec<Shown> = Vec::new();
         for channel in shown {
@@ -1492,32 +1509,72 @@ impl Bands {
                             color,
                             set,
                             roles: Vec::new(),
-                            channels: Vec::new(),
+                            members: Vec::new(),
                         });
                         colors.len() - 1
                     });
                 if !colors[at].roles.contains(&role) {
                     colors[at].roles.push(role);
                 }
-                if !colors[at].channels.contains(channel) {
-                    colors[at].channels.push(*channel);
+                let taken_out = name
+                    .made()
+                    .map(|(_, made)| made)
+                    .filter(|made| made.is_taken_out());
+                let known = colors[at].members.iter().any(|member| {
+                    member.channel == *channel
+                        && member.role == role
+                        && member.taken_out == taken_out
+                });
+                if !known {
+                    colors[at].members.push(Member {
+                        channel: *channel,
+                        role,
+                        taken_out,
+                    });
                 }
             }
         }
-        colors
-            .into_iter()
-            .filter(|color| color.roles.len() > 1)
-            .map(|color| {
-                let mut channels = color.channels;
-                for channel in lit {
-                    if !channels.contains(channel) {
-                        channels.push(*channel);
-                    }
+        let mut lists: Vec<Vec<usize>> = Vec::new();
+        for color in colors.iter().filter(|color| color.roles.len() > 1) {
+            // The kinds in the order found, the stacks themselves first.
+            let mut kinds: Vec<Option<Made>> = vec![None];
+            for member in &color.members {
+                if !kinds.contains(&member.taken_out) {
+                    kinds.push(member.taken_out);
                 }
+            }
+            for kind in kinds {
+                let own = || {
+                    color
+                        .members
+                        .iter()
+                        .filter(|member| member.taken_out == kind)
+                };
+                if own().next().is_none() {
+                    continue;
+                }
+                let mut channels: Vec<usize> = own().map(|member| member.channel).collect();
+                // A stack this kind lacks is stood for by a channel of
+                // it: the stack itself when a layer shows it.
+                for role in &color.roles {
+                    if own().any(|member| member.role == *role) {
+                        continue;
+                    }
+                    let of_role = || color.members.iter().filter(|member| member.role == *role);
+                    let stand_in = of_role()
+                        .find(|member| member.taken_out.is_none())
+                        .or_else(|| of_role().next());
+                    channels.extend(stand_in.map(|member| member.channel));
+                }
+                channels.extend(lit);
                 channels.sort_unstable();
-                channels
-            })
-            .collect()
+                channels.dedup();
+                if !lists.contains(&channels) {
+                    lists.push(channels);
+                }
+            }
+        }
+        lists
     }
 
     /// The band that holds an input, by the input's name.
@@ -2121,10 +2178,11 @@ impl StoreTiles {
                 .map(largest_of)
                 .fold(f32::MIN_POSITIVE, f32::max);
             // The stars a tool took out of an input take the input's scale,
-            // so one stretch serves both.
+            // so one stretch serves both. So does each part the tool kept
+            // apart from the stars.
             let scale = name
                 .as_deref()
-                .and_then(|name| name.stars_of())
+                .and_then(|name| name.taken_out_of())
                 .and_then(|input| bands.names.iter().position(|other| other == input))
                 .map_or(scale, |input| bands.scales[input]);
             // A plane stretched for display is drawn as it is, up to the
@@ -2411,6 +2469,48 @@ mod tests {
         assert_eq!(bands.drawn_together(&[8, 2, 3], &[]), [vec![2, 3, 8]]);
         bands.names[7] = "green@stars".to_string();
         assert_eq!(bands.drawn_together(&[1, 7], &[]), [vec![1, 7]]);
+        // What a star removal took out has samples where its stack has,
+        // so each kind is a list of its own, and no layer needs every
+        // channel of the color. A list that lacks a stack takes the stack
+        // itself.
+        let mut removed = Bands::of_samples(vec![vec![0.0]; 12]);
+        for (band, name) in [
+            "sii",
+            "ha",
+            "oiii",
+            "sii@stars",
+            "ha@stars",
+            "oiii@stars",
+            "sii@halos",
+            "ha@halos",
+            "oiii@halos",
+            "ha@galaxies",
+            "luminance",
+            "ha@line",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            removed.names[band] = name.to_string();
+        }
+        assert_eq!(
+            removed.drawn_together(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9], &[10]),
+            [
+                vec![0, 1, 2, 10],
+                vec![3, 4, 5, 10],
+                vec![6, 7, 8, 10],
+                vec![0, 2, 9, 10]
+            ]
+        );
+        // The stars of every stack with no stack shown are one list, and
+        // a line with its continuum subtracted is listed with the stacks,
+        // because it can lack samples its stack has.
+        assert_eq!(removed.drawn_together(&[5, 3, 4], &[]), [vec![3, 4, 5]]);
+        assert_eq!(removed.drawn_together(&[0, 2, 11], &[]), [vec![0, 2, 11]]);
+        assert_eq!(
+            removed.drawn_together(&[0, 4, 11], &[]),
+            [vec![0, 11], vec![0, 4]]
+        );
         // A second set of stacks is a color of its own.
         bands.names[4] = "red.2".to_string();
         bands.names[5] = "blue.2".to_string();

@@ -1842,7 +1842,9 @@ fn stretch_source(
     plan: &ChannelPlan,
 ) -> (usize, ChannelPlan) {
     plan.channel
-        .stars_of()
+        // A part a star removal kept apart from the stars is drawn as the
+        // stars are.
+        .taken_out_of()
         .or_else(|| plan.channel.line_of())
         // Stars the store holds stretched for display are drawn as they
         // are, not through their input's stretch.

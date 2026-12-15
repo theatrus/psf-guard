@@ -194,3 +194,11 @@
   Studio runs the model on its own computer; a PSF Guard server and its
   workers do not run it yet. See
   [Remove stars with the Seiza star removal model](../../studio/README.md#remove-stars-with-the-seiza-star-removal-model).
+- The Seiza star removal model can give the halos of bright stars, the
+  stars' diffraction spikes and the galaxies each as an input of its own.
+  Turn on **Separate halos**, **Separate spikes** or **Separate galaxies**
+  on the **Star removal** step and run the tools. PSF Studio adds an input
+  for each, such as **Ha halos**, with a layer that adds it back, so you
+  can hide, dim or adjust one part without the others. All three are off
+  to start with. See
+  [Keep halos, spikes and galaxies as inputs of their own](../../studio/README.md#keep-halos-spikes-and-galaxies-as-inputs-of-their-own).

@@ -211,7 +211,7 @@ impl Document {
             .enumerate()
             .filter(|(_, layer)| match &layer.source {
                 LayerSource::Band { band } => {
-                    !band.is_stars()
+                    !band.is_taken_out()
                         && !band.is_sum()
                         && reached.iter().any(|input| band.stack() == input)
                 }
@@ -241,7 +241,7 @@ impl Document {
         // stacks whose inputs in the picture are all freed.
         let stacks = self.channels();
         let freed_stars = |band: &str| {
-            band.stars_of().is_some_and(|of| {
+            band.taken_out_of().is_some_and(|of| {
                 freed.iter().any(|input| input == of)
                     || input_group_members(of).is_some_and(|members| {
                         let mut present = members
@@ -259,7 +259,12 @@ impl Document {
                 |layer| matches!(&layer.source, LayerSource::Band { band } if freed_stars(band)),
             )
             .collect();
-        let stars_were_shown = star_layers.iter().any(|layer| self.layer_is_shown(layer));
+        // The parts a removal kept apart go with it too, and only the
+        // stars decide whether the stars layer starts shown.
+        let stars_were_shown = star_layers.iter().any(|layer| {
+            matches!(&layer.source, LayerSource::Band { band } if band.is_stars())
+                && self.layer_is_shown(layer)
+        });
         let star_layer_ids: Vec<Uuid> = star_layers.iter().map(|layer| layer.id).collect();
         let their_groups: Vec<Uuid> = star_layers.iter().filter_map(|layer| layer.group).collect();
         // The steps that apply to those stars alone, and the stars as
@@ -337,7 +342,7 @@ impl Document {
         let mut inputs: Vec<String> = Vec::new();
         for layer in read {
             if let LayerSource::Band { band } = &layer.source
-                && !band.is_stars()
+                && !band.is_taken_out()
                 && !band.is_sum()
             {
                 let stack = band.stack().to_string();

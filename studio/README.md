@@ -3890,6 +3890,43 @@ which the model removes along the comet's recorded path.
 starless image, from 0 to 1. The rest leaves with the star. The model's
 own default is the starting value.
 
+#### Keep halos, spikes and galaxies as inputs of their own
+
+The model separates more than stars. It can give the halos of the bright
+stars, the stars' diffraction spikes and the galaxies each as an input of
+its own, so you can change one without the others: dim the halos, hide
+the spikes, or brighten the galaxies apart from a nebula.
+
+1. Select the **Star removal** step whose tool is **Seiza star removal
+   model**.
+2. Turn on **Separate halos**, **Separate spikes** or **Separate
+   galaxies**. Each is off to start with.
+3. Run the tools.
+
+For each setting that is on, Studio adds an input, such as **Ha halos**,
+and a layer on top that shows the input in its stack's color with the
+**Screen** blend. When the step removes the stars of several inputs, the
+layers of one kind go in a group named **Halos**, **Spikes** or
+**Galaxies**. The picture looks as it did before, and each part is now a
+layer you can hide, dim or adjust.
+
+- **Separate halos** moves the halos that leave the starless image out of
+  the stars. **Halos kept** still sets the share that stays in the
+  starless image; with it at 1, no halo leaves and the halos input is
+  empty.
+- **Separate spikes** moves the diffraction spikes out of the stars.
+- **Separate galaxies** takes the galaxies out of the starless image. The
+  model finds a galaxy from the Object catalog, so install it in
+  **Settings** first. A galaxy much larger than the area the model reads
+  at once moves whole or stays whole.
+
+The starless image, the stars and the separated parts add back to the
+input. A separated part is stretched as its input is, and a **Star
+stretch** stretches the stars alone. Tools and Linear steps do not run on
+a part: add an adjustment to its layer instead. When you turn a setting
+off and run the tools again, the part goes back where it was. Its layer
+then shows nothing, and you can remove it.
+
 PSF Studio alone runs this model. A PSF Guard server and its workers do
 not, so a picture whose stars the model removed shows on the web once
 PSF Studio has run the step and saved the picture.

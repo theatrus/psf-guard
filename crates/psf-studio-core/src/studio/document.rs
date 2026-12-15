@@ -2177,12 +2177,12 @@ impl Document {
     /// An input's name as a person reads it: the name a person gave its
     /// stack ([`Self::rename_input`]), else as [`super::input_label`] names
     /// it in this picture, such as "R comet" for the comet set's red. The
-    /// stars or line a tool took out of a stack read with the stack's name:
-    /// "R comet stars".
+    /// stars, a part kept apart from them, or the line a tool took out of
+    /// a stack read with the stack's name: "R comet stars", "Ha halos".
     pub fn input_label(&self, input: &str) -> String {
         use super::InputName;
-        if let Some(stack) = input.stars_of() {
-            return format!("{} stars", self.input_label(stack));
+        if let Some((stack, made)) = input.made().filter(|(_, made)| made.is_taken_out()) {
+            return format!("{} {}", self.input_label(stack), made.word());
         }
         if let Some(stack) = input.line_of() {
             return format!("{} line", self.input_label(stack));
@@ -2198,8 +2198,8 @@ impl Document {
     /// [`Self::input_label`]: "Stars from R comet".
     pub fn input_stack_label(&self, input: &str) -> String {
         use super::InputName;
-        if let Some(stack) = input.stars_of() {
-            return format!("Stars from {}", self.input_label(stack));
+        if let Some((stack, made)) = input.made().filter(|(_, made)| made.is_taken_out()) {
+            return format!("{} from {}", made.title(), self.input_label(stack));
         }
         if let Some(stack) = input.line_of() {
             return format!("Line from {}", self.input_label(stack));

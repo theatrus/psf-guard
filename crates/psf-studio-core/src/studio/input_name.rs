@@ -6,6 +6,11 @@
 //! `ha@line` is H-alpha with its continuum subtracted. A group of inputs is
 //! named the same way, from its group of stacks: `rgb@stars`.
 //!
+//! A star removal can keep more of what it takes out as inputs of their
+//! own, beside the stars: `ha@halos` is the bright stars' halos,
+//! `ha@spikes` their diffraction spikes and `ha@galaxies` the galaxies.
+//! [`InputName::is_taken_out`] is true of the stars and of each of these.
+//!
 //! `ha@sum` is the sum of a picture's narrowband lines, its luminance from
 //! the lines ([`crate::line_sum`]). It is named for H-alpha, the line whose
 //! level it is brought to and whose set of stacks it belongs to, though
@@ -32,10 +37,29 @@ pub enum Made {
     /// The narrowband lines of the stack's set added together, brought to
     /// the stack's level: the stack is H-alpha.
     Sum,
+    /// The halos of the bright stars a star removal took out of the stack,
+    /// kept apart from the stars.
+    Halos,
+    /// The diffraction spikes of the stars a star removal took out of the
+    /// stack, kept apart from the stars.
+    Spikes,
+    /// The galaxies a star removal took out of the stack.
+    Galaxies,
 }
 
 impl Made {
-    pub const ALL: [Made; 3] = [Made::Stars, Made::Line, Made::Sum];
+    pub const ALL: [Made; 6] = [
+        Made::Stars,
+        Made::Line,
+        Made::Sum,
+        Made::Halos,
+        Made::Spikes,
+        Made::Galaxies,
+    ];
+
+    /// What a star removal can keep apart from the stars it takes out, in
+    /// the order a picture lists them.
+    pub const PARTS: [Made; 3] = [Made::Halos, Made::Spikes, Made::Galaxies];
 
     /// What follows the stack's name in the input's name.
     pub fn suffix(self) -> &'static str {
@@ -43,7 +67,34 @@ impl Made {
             Made::Stars => "@stars",
             Made::Line => "@line",
             Made::Sum => "@sum",
+            Made::Halos => "@halos",
+            Made::Spikes => "@spikes",
+            Made::Galaxies => "@galaxies",
         }
+    }
+
+    /// The input's kind as one lower-case word: `stars`, `halos`. A file
+    /// of the input is named with it, and a label ends with it.
+    pub fn word(self) -> &'static str {
+        &self.suffix()[1..]
+    }
+
+    /// The same word with a capital, to start a label: `Halos`.
+    pub fn title(self) -> &'static str {
+        match self {
+            Made::Stars => "Stars",
+            Made::Line => "Line",
+            Made::Sum => "Sum",
+            Made::Halos => "Halos",
+            Made::Spikes => "Spikes",
+            Made::Galaxies => "Galaxies",
+        }
+    }
+
+    /// Whether a star removal took this out of the stack: the stars, or
+    /// one of [`Self::PARTS`].
+    pub fn is_taken_out(self) -> bool {
+        self == Made::Stars || Self::PARTS.contains(&self)
     }
 }
 
@@ -73,6 +124,26 @@ pub trait InputName {
         self.made()
             .filter(|(_, made)| *made == Made::Stars)
             .map(|(stack, _)| stack)
+    }
+
+    /// Whether a star removal took this out of a stack: its stars, or
+    /// their halos, their spikes or the galaxies kept apart from them.
+    fn is_taken_out(&self) -> bool {
+        self.taken_out_of().is_some()
+    }
+
+    /// The stack a star removal took this out of, for the stars and for
+    /// each part kept apart from them. `None` for anything else.
+    fn taken_out_of(&self) -> Option<&str> {
+        self.made()
+            .filter(|(_, made)| made.is_taken_out())
+            .map(|(stack, _)| stack)
+    }
+
+    /// Whether this is a part a star removal kept apart from the stars:
+    /// halos, spikes or galaxies.
+    fn is_star_part(&self) -> bool {
+        matches!(self.made(), Some((_, made)) if Made::PARTS.contains(&made))
     }
 
     /// The stack this line was made from. `None` for anything else.
@@ -214,6 +285,19 @@ mod tests {
         assert_eq!(numbered("ha", 1), "ha");
         assert_eq!(numbered("ha", 2), "ha.2");
         assert_eq!(numbered("rgb", 2), "rgb.2");
+        // What a star removal keeps apart from the stars is an input too.
+        assert_eq!("ha@halos".made(), Some(("ha", Made::Halos)));
+        assert!("ha@halos".is_input() && "rgb.2@galaxies".is_input());
+        assert!("ha@spikes".is_taken_out() && "ha@stars".is_taken_out());
+        assert!("ha@spikes".is_star_part() && !"ha@stars".is_star_part());
+        assert!(!"ha@spikes".is_stars() && !"ha@line".is_taken_out());
+        assert_eq!("ha.2@galaxies".taken_out_of(), Some("ha.2"));
+        assert_eq!("ha@halos".stars_of(), None);
+        assert_eq!(made_input("ha", Made::Spikes), "ha@spikes");
+        assert_eq!(
+            (Made::Halos.word(), Made::Halos.title()),
+            ("halos", "Halos")
+        );
         // Through a String or a reference to one.
         let owned = String::from("red@stars");
         let borrowed: &String = &owned;

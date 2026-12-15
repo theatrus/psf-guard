@@ -200,7 +200,8 @@ pub fn tool_step(mut tool: Value) -> StepRecord {
 /// of every input, or a Background extraction step for every input or for
 /// this one. The stars a star removal took out are an input like any other,
 /// though no background is extracted from them; a line with its continuum
-/// subtracted is changed by none.
+/// subtracted is changed by none, and neither is a part a star removal
+/// kept apart from the stars, such as their halos.
 pub fn changes_input(step: &StepRecord, channel: &str) -> bool {
     // A line with its continuum subtracted is made after the Linear steps,
     // from its input's last state.
@@ -211,6 +212,11 @@ pub fn changes_input(step: &StepRecord, channel: &str) -> bool {
     // tool runs on it.
     if channel.is_sum() || step.kind.name() == op::LINE_SUM {
         return step.kind.name() == op::LINE_SUM && step.band.as_deref() == Some(channel);
+    }
+    // A part a star removal kept apart from the stars is made by that
+    // removal, and no Linear step runs on it.
+    if channel.is_star_part() {
+        return false;
     }
     let stars = channel.is_stars();
     let band = step.band.as_deref();

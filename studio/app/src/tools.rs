@@ -2417,6 +2417,17 @@ impl Studio {
                 SettingKind::Other => block,
             };
         }
+        // A star removal that can keep parts apart from the stars.
+        let separates = self.tool_settings(channel).iter().any(|(_, setting, _)| {
+            crate::studio_model::Made::PARTS
+                .iter()
+                .any(|made| setting.name == crate::studio_model::separate_setting(*made))
+        });
+        if separates {
+            block = block.children(Self::help(
+                "Each part you separate is an input of its own, such as Ha halos, with a layer that adds it back.",
+            ));
+        }
         // Running them.
         let running = self.tools.run.is_some();
         let changed = !self.inputs_to_run().is_empty();
@@ -3112,7 +3123,11 @@ fn changed_inputs(
 /// Gives `document` an input for each of `names` it lacks, such as the
 /// stars a star removal took out, and a layer for new stars to show them.
 /// The stars go on top with the screen blend, which puts stars back onto a
-/// starless picture, and are stretched as their input is.
+/// starless picture, and are stretched as their input is. A part the
+/// removal kept apart from the stars, such as their halos, gets a layer
+/// the same way, in the color its input is shown in. When several inputs
+/// bring a part of one kind, their layers go in a group named for the
+/// kind, such as Halos.
 ///
 /// A channel a layer already reads gets no other layer. Nor do new stars
 /// when the picture already has a stars layer: its parts, such as RGB
@@ -3131,7 +3146,21 @@ fn take_in_inputs(document: &mut crate::studio_model::Document, names: &[String]
         })
         .collect();
     let shows_stars = read.iter().any(|band| band.is_stars());
-    for name in names.iter().filter(|name| !known.contains(name)) {
+    let new: Vec<&String> = names.iter().filter(|name| !known.contains(name)).collect();
+    // The parts of one kind that several inputs bring go in a group
+    // together, so a removal of three inputs adds three groups and not
+    // nine layers.
+    let part_of = |name: &str| {
+        name.made()
+            .map(|(_, made)| made)
+            .filter(|_| name.is_star_part())
+    };
+    let brought = |made| {
+        new.iter()
+            .filter(|name| part_of(name) == Some(made) && !read.contains(name))
+            .count()
+    };
+    for name in new.iter().copied() {
         let source = operation(flow_operations::CHANNEL_STACK, Accepts::Linear).for_band(name);
         let _ = document.insert_step(StageKind::Sources, usize::MAX, source);
         let stars = name.is_stars();
@@ -3143,15 +3172,69 @@ fn take_in_inputs(document: &mut crate::studio_model::Document, names: &[String]
             LayerSource::Band { band: name.clone() },
         );
         layer.blend = BlendMode::Screen;
-        layer.color = Some([1.0; 3]);
+        // A part kept apart from the stars, such as the halos, takes the
+        // color its input is shown in, so the picture reads as it did
+        // with the part still in the input. Stars are white.
+        let shown_in = name.is_star_part().then(|| {
+            document
+                .layers()
+                .iter()
+                .find_map(|other| match &other.source {
+                    LayerSource::Band { band } if band == name.stack() => other.color,
+                    _ => None,
+                })
+        });
+        layer.color = Some(shown_in.flatten().unwrap_or([1.0; 3]));
+        // The group the part joins: one the picture has for its kind, or
+        // a new one when the run brings the kind for several inputs. Its
+        // members add up, and the group is screened over the picture.
+        let group = part_of(name).and_then(|made| {
+            part_group(document, made).or_else(|| {
+                (brought(made) > 1).then(|| document.add_group(made.title(), BlendMode::Screen))
+            })
+        });
+        if group.is_some() {
+            layer.blend = BlendMode::Add;
+        }
+        let id = layer.id;
         let _ = document.insert_layer(usize::MAX, layer);
+        // A group's members are directly beneath it, so the group's own
+        // place is the top of its members.
+        if let Some(group) = group
+            && let Some(at) = document.layers().iter().position(|layer| layer.id == group)
+        {
+            document.place_layer(id, at, Some(group));
+        }
     }
 }
 
+/// The group, in no other group, whose layers all show parts of the kind
+/// `made` that star removals kept apart from the stars: the group new
+/// parts of that kind join.
+fn part_group(
+    document: &crate::studio_model::Document,
+    made: crate::studio_model::Made,
+) -> Option<uuid::Uuid> {
+    document
+        .layers()
+        .iter()
+        .filter(|layer| layer.source == LayerSource::Group && layer.group.is_none())
+        .find(|group| {
+            let mut members = document.group_members(group.id).peekable();
+            members.peek().is_some()
+                && members.all(|member| {
+                    matches!(&member.source, LayerSource::Band { band }
+                        if band.made().is_some_and(|(_, kind)| kind == made))
+                })
+        })
+        .map(|group| group.id)
+}
+
 /// The inputs a layer that shows `band` takes its light from, which are
-/// the inputs a tool runs on: a stars layer shows the input its stars came
-/// from, a line with its continuum subtracted shows its line, and a sum
-/// shows each input it adds. Any other input is itself.
+/// the inputs a tool runs on: a layer of stars, or of a part a star removal
+/// kept apart from them, shows the input they came from, a line with its
+/// continuum subtracted shows its line, and a sum shows each input it adds.
+/// Any other input is itself.
 fn stacks_shown(band: &str, channels: &[String]) -> Vec<String> {
     if let Some(lines) = crate::studio_model::sum_inputs(band, channels) {
         return lines;
@@ -3159,7 +3242,10 @@ fn stacks_shown(band: &str, channels: &[String]) -> Vec<String> {
     if band.is_sum() {
         return Vec::new();
     }
-    let input = band.stars_of().or_else(|| band.line_of()).unwrap_or(band);
+    let input = band
+        .taken_out_of()
+        .or_else(|| band.line_of())
+        .unwrap_or(band);
     vec![input.to_string()]
 }
 
@@ -3813,6 +3899,89 @@ mod tests {
         for name in &stars {
             assert!(with_stars.channels().contains(name), "{name} is an input");
         }
+    }
+
+    /// A part a star removal kept apart from the stars gets a layer of its
+    /// own, on top, in the color its input is shown in, and puts the light
+    /// back with Screen. A picture that already shows stars still gets
+    /// one: the part is not in its stars layers.
+    #[test]
+    fn a_part_kept_apart_from_the_stars_gets_a_layer_in_its_inputs_color() {
+        let inputs = names(&["red", "green", "blue"]);
+        let mut document = super::super::panes::flow_document(&inputs);
+        let stars = LayerRecord::new(
+            "R stars",
+            LayerSource::Band {
+                band: "red@stars".to_string(),
+            },
+        );
+        let _ = document.insert_layer(usize::MAX, stars);
+        let color_of = |document: &crate::studio_model::Document, band: &str| {
+            document
+                .layers()
+                .iter()
+                .find(
+                    |layer| matches!(&layer.source, LayerSource::Band { band: own } if own == band),
+                )
+                .map(|layer| (layer.color, layer.blend))
+        };
+        let red = color_of(&document, "red").unwrap().0;
+        let before = layer_bands(&document).len();
+        take_in_inputs(
+            &mut document,
+            &names(&[
+                "red",
+                "green",
+                "blue",
+                "red@stars",
+                "red@halos",
+                "red@galaxies",
+            ]),
+        );
+        assert_eq!(layer_bands(&document).len(), before + 2);
+        for part in ["red@halos", "red@galaxies"] {
+            assert!(document.channels().contains(&part.to_string()));
+            assert_eq!(
+                color_of(&document, part),
+                Some((red, BlendMode::Screen)),
+                "{part}"
+            );
+        }
+        assert_eq!(document.layers().last().unwrap().name, "R galaxies");
+        // One input's part is a layer in no group.
+        assert!(part_group(&document, crate::studio_model::Made::Halos).is_none());
+        // The halos of two more inputs go in a group named Halos, where
+        // they add up, and the group is screened over the picture.
+        let green = color_of(&document, "green").unwrap().0;
+        take_in_inputs(&mut document, &names(&["green@halos", "blue@halos"]));
+        let group = part_group(&document, crate::studio_model::Made::Halos).unwrap();
+        let halos = document
+            .layers()
+            .iter()
+            .find(|layer| layer.id == group)
+            .unwrap();
+        assert_eq!(
+            (halos.name.as_str(), halos.blend),
+            ("Halos", BlendMode::Screen)
+        );
+        let members: Vec<&str> = document
+            .group_members(group)
+            .map(|member| member.name.as_str())
+            .collect();
+        assert_eq!(members, ["G halos", "B halos"]);
+        assert_eq!(
+            color_of(&document, "green@halos"),
+            Some((green, BlendMode::Add))
+        );
+        // A later run's halos of another input join that group.
+        take_in_inputs(&mut document, &names(&["ha@halos"]));
+        assert_eq!(document.group_members(group).count(), 3);
+        // Taken in again, nothing is added.
+        let once = layer_bands(&document);
+        take_in_inputs(&mut document, &names(&["red@halos", "red@galaxies"]));
+        assert_eq!(layer_bands(&document), once);
+        // Its light comes from the input it was taken out of.
+        assert_eq!(stacks_shown("red@halos", &document.channels()), ["red"]);
     }
 }
 
