@@ -18,7 +18,7 @@ Agreed on 2026-12-14. Each item is one pull request unless it says otherwise.
 | 2 | [Seiza's star removal in PSF Studio](#seizas-star-removal) | Not started |
 | 3 | [Split `calibration.rs` and `color.rs`](#split-the-largest-files) | Not started |
 | 4 | [Generate the browser's API types](#generate-the-browsers-api-types) | Not started |
-| 5 | [Rejection and coverage maps](#rejection-and-coverage-maps) | PSF Guard keeps and shows the maps (2026-12-15); PSF Studio's view not started |
+| 5 | [Rejection and coverage maps](#rejection-and-coverage-maps) | Done (2026-12-15) |
 | 6 | [Trim the PSF Studio design record](#trim-the-psf-studio-design-record) | Not started |
 
 The items under [Cleanup and structure](#cleanup-and-structure) and the two
@@ -117,11 +117,22 @@ Asked for on 2026-12-09. PSF Guard writes a stack's rejection and coverage
 maps with the stack and shows them on the stack's card; see
 [Coverage and rejection maps](../STACKING_PREVIEWS.md#coverage-and-rejection-maps).
 
-Still to do, as one pull request: PSF Studio downloads the maps with a
-server picture's stacks, reads the maps its own stacker wrote, and shows
-them as views of an input. A channel split from a color camera's stack
-needs its channel of the color stack's maps. See
-[Rejection maps from PSF Guard](psf-studio.md#rejection-maps-from-psf-guard).
+PSF Studio downloads the maps with a server picture's stacks, reads the
+maps its own stacker wrote, and shows both on an input's **Stack** row; see
+[See a stack's coverage and rejection maps](../../studio/README.md#see-a-stacks-coverage-and-rejection-maps).
+
+Not built:
+
+- **The maps in a pane.** The maps are block means on at most 128 by 128
+  cells, drawn in the inspector. A map on the canvas, lined up with the
+  picture, needs the maps at the stack's resolution and a place in the
+  picture's store.
+- **Maps for a channel the server split from a color camera's stack.** The
+  server builds each band as a stack of its own, without maps. PSF Studio
+  shows the color stack's maps only for a stack it split itself.
+- **Maps for a stack fused from several files.**
+
+See [Rejection maps from PSF Guard](psf-studio.md#rejection-maps-from-psf-guard).
 
 ### Other items
 

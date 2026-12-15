@@ -1412,8 +1412,9 @@ them.
 PSF Guard stores the maps as `group-N-maps.json` beside the stack's FITS,
 and serves them at `/api/db/{db}/stack-previews/{job}/{group}/maps`. A
 worker that builds a stack sends the maps back with the stack. PSF Studio
-keeps the same file beside each stack it builds; it does not show the maps
-yet.
+keeps the same file beside each stack it builds, downloads the maps with a
+server picture's stacks, and shows them on an input's **Stack** row: see
+[See a stack's coverage and rejection maps](../studio/README.md#see-a-stacks-coverage-and-rejection-maps).
 
 ## Stack orientation
 

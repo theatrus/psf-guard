@@ -183,3 +183,8 @@
   left out there. A stack built before this release has no maps until you
   rebuild it. See
   [Coverage and rejection maps](../STACKING_PREVIEWS.md#coverage-and-rejection-maps).
+- PSF Studio shows a stack's coverage and rejection maps. Select an
+  input's **Stack** row and look under **Maps**. A picture opened from a
+  server downloads the maps with its stacks, and a stack PSF Studio built
+  from light frames has its own. See
+  [See a stack's coverage and rejection maps](../../studio/README.md#see-a-stacks-coverage-and-rejection-maps).

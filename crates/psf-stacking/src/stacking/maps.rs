@@ -144,6 +144,64 @@ impl StackMaps {
         }
     }
 
+    /// The coverage map as shades of gray, white where the most frames
+    /// reached. `channel` is one channel of a color stack's maps; `None`,
+    /// or a channel the maps do not have, is the mean of the channels.
+    pub fn shaded_coverage(&self, channel: Option<usize>) -> ShadedMap {
+        self.shaded(&self.coverage, channel, 1.0)
+    }
+
+    /// The rejection map as shades of gray, when the stack kept one. A few
+    /// star cores reject far more than the sky around them, so white is
+    /// the 99th percentile cell: the rest of the map stays readable.
+    pub fn shaded_rejected(&self, channel: Option<usize>) -> Option<ShadedMap> {
+        self.rejected
+            .as_ref()
+            .map(|rejected| self.shaded(rejected, channel, 0.99))
+    }
+
+    /// `values`, one of the two maps, as one shade for each cell.
+    /// `white_share` is the share of the cells at or below white: 1 draws
+    /// only the highest cell white.
+    fn shaded(&self, values: &[f32], channel: Option<usize>, white_share: f64) -> ShadedMap {
+        let channel = channel.filter(|channel| *channel < self.channels);
+        let cells: Vec<f32> = values
+            .chunks_exact(self.channels.max(1))
+            .map(|cell| match channel {
+                Some(channel) => cell[channel],
+                None => cell.iter().sum::<f32>() / cell.len() as f32,
+            })
+            .collect();
+        let lowest = cells.iter().copied().fold(f32::INFINITY, f32::min);
+        let highest = cells.iter().copied().fold(0.0, f32::max);
+        let mut white = highest;
+        if white_share < 1.0 && !cells.is_empty() {
+            let mut sorted = cells.clone();
+            sorted.sort_by(f32::total_cmp);
+            let at = ((white_share * sorted.len() as f64) as usize).min(sorted.len() - 1);
+            if sorted[at] > 0.0 {
+                white = sorted[at];
+            }
+        }
+        ShadedMap {
+            width: self.width,
+            height: self.height,
+            gray: cells
+                .iter()
+                .map(|value| {
+                    if white > 0.0 {
+                        ((value / white).clamp(0.0, 1.0) * 255.0).round() as u8
+                    } else {
+                        0
+                    }
+                })
+                .collect(),
+            lowest: if lowest.is_finite() { lowest } else { 0.0 },
+            highest,
+            white,
+        }
+    }
+
     /// Whether the lists hold a value for every cell and channel.
     fn is_whole(&self) -> bool {
         let cells = self.width * self.height * self.channels;
@@ -153,6 +211,69 @@ impl StackMaps {
             && self.coverage.len() == cells
             && self.rejected.as_ref().is_none_or(|map| map.len() == cells)
     }
+}
+
+/// One of a stack's maps as shades of gray, for a picture of it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShadedMap {
+    /// Cells across.
+    pub width: usize,
+    /// Cells down.
+    pub height: usize,
+    /// One shade for each cell, row by row from the top. 0 is black.
+    pub gray: Vec<u8>,
+    /// The lowest cell's value.
+    pub lowest: f32,
+    /// The highest cell's value.
+    pub highest: f32,
+    /// The value drawn white. Cells at or above it are white.
+    pub white: f32,
+}
+
+impl ShadedMap {
+    /// What a coverage map's range is, in words, for a stack of `frames`
+    /// frames.
+    pub fn coverage_words(&self, frames: u32) -> String {
+        let (low, high) = (count_words(self.lowest), count_words(self.highest));
+        if self.highest <= 0.0 {
+            "No frame reached the stack.".to_string()
+        } else if low != high {
+            format!("{low} to {high} of {frames} frames reached each part. White is the most.")
+        } else if high == frames.to_string() {
+            format!("All {frames} frames reached every part.")
+        } else {
+            format!("{high} of {frames} frames reached every part.")
+        }
+    }
+
+    /// What a rejection map's range is, in words.
+    pub fn rejected_words(&self) -> String {
+        if self.highest <= 0.0 {
+            return "The stack left out no samples.".to_string();
+        }
+        format!(
+            "Up to {} samples left out per pixel. White is {} or more.",
+            count_words(self.highest),
+            count_words(self.white)
+        )
+    }
+}
+
+/// A count of frames or samples, with the digits that tell values apart.
+fn count_words(value: f32) -> String {
+    let value = f64::from(value);
+    let text = if value >= 100.0 {
+        return format!("{value:.0}");
+    } else if value >= 10.0 {
+        format!("{value:.1}")
+    } else if value >= 0.1 || value <= 0.0 {
+        format!("{value:.2}")
+    } else {
+        // Two digits that count.
+        let places = (1 - value.log10().floor() as i32).clamp(0, 12) as usize;
+        format!("{value:.places$}")
+    };
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 /// Write a stack's maps at `path`, through a temporary name. `None` removes
@@ -197,12 +318,7 @@ pub fn read_stack_maps(path: &FsPath) -> Result<Option<StackMaps>, String> {
     Ok(Some(maps))
 }
 
-/// The maps beside the stack FITS at `fits`: `group-2.fits` keeps them in
-/// `group-2-maps.json`.
-pub fn stack_maps_path_beside(fits: &FsPath) -> std::path::PathBuf {
-    let stem = fits.file_stem().unwrap_or_default().to_string_lossy();
-    fits.with_file_name(format!("{stem}-maps.json"))
-}
+pub use psf_studio_core::prepare::stack_maps_path_beside;
 
 #[cfg(test)]
 mod tests {
@@ -316,5 +432,82 @@ mod tests {
         maps.coverage.pop();
         std::fs::write(&path, serde_json::to_vec(&maps).unwrap()).unwrap();
         assert!(read_stack_maps(&path).is_err());
+    }
+    #[test]
+    fn a_map_is_shaded_from_black_to_white_at_its_highest_cell() {
+        let shaded = counted(2, 2).shaded_coverage(None);
+        assert_eq!((shaded.width, shaded.height), (2, 2));
+        assert_eq!(shaded.gray, vec![64, 128, 191, 255]);
+        assert_eq!(
+            (shaded.lowest, shaded.highest, shaded.white),
+            (1.0, 4.0, 4.0)
+        );
+    }
+
+    #[test]
+    fn a_color_stack_s_map_is_shaded_by_one_channel_or_by_their_mean() {
+        let maps = StackMaps {
+            channels: 3,
+            coverage: vec![3.0, 6.0, 9.0, 6.0, 6.0, 6.0],
+            rejected: None,
+            ..counted(2, 1)
+        };
+        // The mean of the first cell's channels equals the second's.
+        assert_eq!(maps.shaded_coverage(None).gray, vec![255, 255]);
+        assert_eq!(maps.shaded_coverage(Some(0)).gray, vec![128, 255]);
+        assert_eq!(maps.shaded_coverage(Some(2)).gray, vec![255, 170]);
+        // A channel the maps do not have is the mean.
+        assert_eq!(maps.shaded_coverage(Some(3)).gray, vec![255, 255]);
+        assert!(maps.shaded_rejected(None).is_none());
+    }
+
+    #[test]
+    fn a_rejection_map_s_white_is_below_a_few_cells_that_reject_far_more() {
+        let mut maps = counted(20, 10);
+        // 199 cells reject 2 samples and one rejects 500.
+        let mut rejected = vec![2.0; 200];
+        rejected[7] = 500.0;
+        maps.rejected = Some(rejected);
+        let shaded = maps.shaded_rejected(None).unwrap();
+        assert_eq!((shaded.highest, shaded.white), (500.0, 2.0));
+        assert!(shaded.gray.iter().all(|gray| *gray == 255));
+        assert_eq!(
+            shaded.rejected_words(),
+            "Up to 500 samples left out per pixel. White is 2 or more."
+        );
+        // A map with nothing rejected is black and says so.
+        maps.rejected = Some(vec![0.0; 200]);
+        let none = maps.shaded_rejected(None).unwrap();
+        assert!(none.gray.iter().all(|gray| *gray == 0));
+        assert_eq!(none.rejected_words(), "The stack left out no samples.");
+    }
+
+    #[test]
+    fn a_coverage_map_s_range_is_given_in_words() {
+        let words = |coverage: Vec<f32>, frames| {
+            StackMaps {
+                coverage,
+                rejected: None,
+                ..counted(2, 1)
+            }
+            .shaded_coverage(None)
+            .coverage_words(frames)
+        };
+        assert_eq!(
+            words(vec![2.938, 3.0], 3),
+            "2.94 to 3 of 3 frames reached each part. White is the most."
+        );
+        assert_eq!(words(vec![3.0, 3.0], 3), "All 3 frames reached every part.");
+        assert_eq!(
+            words(vec![2.0, 2.0], 3),
+            "2 of 3 frames reached every part."
+        );
+        assert_eq!(words(vec![0.0, 0.0], 3), "No frame reached the stack.");
+        assert_eq!(
+            words(vec![12.34, 250.4], 300),
+            "12.3 to 250 of 300 frames reached each part. White is the most."
+        );
+        assert_eq!(count_words(0.0164), "0.016");
+        assert_eq!(count_words(0.5), "0.5");
     }
 }
