@@ -16,7 +16,7 @@ Agreed on 2026-12-14. Each item is one pull request unless it says otherwise.
 |---|---|---|
 | 1 | [Write each dependency version once](#write-each-dependency-version-once) | Not started |
 | 2 | [Seiza's star removal in PSF Studio](#seizas-star-removal) | Not started |
-| 3 | [Split `calibration.rs` and `color.rs`](#split-the-largest-files) | Not started |
+| 3 | [Split `calibration.rs` and `color.rs`](#split-the-largest-files) | `calibration.rs` split on 2026-12-15; `color.rs` not started |
 | 4 | [Generate the browser's API types](#generate-the-browsers-api-types) | Not started |
 | 5 | [Rejection and coverage maps](#rejection-and-coverage-maps) | Done (2026-12-15) |
 | 6 | [Trim the PSF Studio design record](#trim-the-psf-studio-design-record) | Not started |
@@ -47,13 +47,20 @@ request per file. Tests move with the code they cover.
 
 | File | Lines | Contents |
 |---|---|---|
-| `crates/psf-stacking/src/calibration.rs` | 14,040 | The calibration catalog, matching, and master provenance |
 | `src/server/stack_preview/color.rs` | 11,341 | Color composition for previews |
 | `src/sequence_analysis.rs` | 8,349 | Sequence scoring; half the file is tests |
 | `crates/psf-studio-core/src/prepare.rs` | 6,967 | Preparing a picture's inputs |
 
-The first two are item 3. The other two follow when a change next touches
-them.
+`color.rs` is the rest of item 3. The other two follow when a change next
+touches them.
+
+`crates/psf-stacking/src/calibration.rs` was 14,040 lines. It now holds the
+module's shared types and re-exports, and its parts are files under
+`crates/psf-stacking/src/calibration/`: `schema`, `catalog`, `matching`,
+`report`, `explain`, `masters`, `master_build`, `master_records`, `rigs`,
+`fingerprint`, `configure` and `export`. Each part's tests are in
+`<part>/tests.rs`, and the helpers that several parts' tests share are in
+`calibration/tests.rs`.
 
 ### Generate the browser's API types
 

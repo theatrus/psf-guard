@@ -3,11 +3,9 @@
 
 use super::model::{Placement, Side};
 use super::FlatBasis;
+use crate::calibration::master_build::{corrected_flat_master, BuiltMaster};
 use crate::calibration::test_frames::write_frame_with;
-use crate::calibration::{
-    corrected_flat_master, import_calibration_frames, select_for_light, BuiltMaster,
-    CalibrationFrame,
-};
+use crate::calibration::{import_calibration_frames, select_for_light, CalibrationFrame};
 use crate::frame_headers::{read_frame_meta, FrameMeta};
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
@@ -845,19 +843,23 @@ fn a_twin_merged_away_has_its_session_measured_again_from_the_row_kept() {
             |row| row.get(0),
         )
         .unwrap();
-    let columns = crate::calibration::table_column_names(&conn, "psf_guard_calibration_frame")
-        .unwrap()
-        .into_iter()
-        .filter(|name| !["id", "frame_uuid", "source_path"].contains(&name.as_str()))
-        .collect::<Vec<_>>()
-        .join(", ");
+    let columns =
+        crate::calibration::catalog::table_column_names(&conn, "psf_guard_calibration_frame")
+            .unwrap()
+            .into_iter()
+            .filter(|name| !["id", "frame_uuid", "source_path"].contains(&name.as_str()))
+            .collect::<Vec<_>>()
+            .join(", ");
     conn.execute(
         &format!(
             "INSERT INTO psf_guard_calibration_frame (frame_uuid, source_path, {columns})
              SELECT 'second-row', ?1, {columns} FROM psf_guard_calibration_frame
              WHERE frame_uuid = ?2"
         ),
-        rusqlite::params![crate::calibration::canonical_text(&copy), original],
+        rusqlite::params![
+            crate::calibration::fingerprint::canonical_text(&copy),
+            original
+        ],
     )
     .unwrap();
     let (outcome, _) = pass_counting_yields(&conn, &dir);
