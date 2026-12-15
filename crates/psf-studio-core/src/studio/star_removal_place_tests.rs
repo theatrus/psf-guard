@@ -174,6 +174,37 @@ fn the_stars_inputs_of_a_removal_go_when_it_runs_after_the_stretch() {
     assert!(linear_star_removals(&document).is_empty());
 }
 
+/// The Seiza star removal model reads linear images, so its step stays
+/// before the stretch; with another tool the same step moves.
+#[test]
+fn a_removal_with_the_seiza_model_stays_before_the_stretch() {
+    let mut document = document(&["luminance", "red", "green", "blue"], "LRGB");
+    let step = remove_stars(&mut document, StepTarget::Input("luminance".to_string()));
+    document.set_step_settings(step, json!({ "provider": "starless-model" }));
+    let before = document.clone();
+    let refused = document
+        .set_star_removal_runs(step, StarRemovalRuns::AfterStretch)
+        .unwrap_err();
+    assert!(
+        refused.to_string().contains(MODEL_RUNS_BEFORE_STRETCH),
+        "{refused}"
+    );
+    assert_eq!(document, before);
+    assert_eq!(
+        document.star_removal_runs(step),
+        Some(StarRemovalRuns::BeforeStretch)
+    );
+
+    document.set_step_settings(step, json!({ "provider": "sxt" }));
+    document
+        .set_star_removal_runs(step, StarRemovalRuns::AfterStretch)
+        .unwrap();
+    assert_eq!(
+        document.star_removal_runs(step),
+        Some(StarRemovalRuns::AfterStretch)
+    );
+}
+
 /// A removal for one input that one layer shows becomes that layer's own
 /// step, and adds its stars back over the layer when a layer showed them.
 /// A second removal that still takes those stars out keeps their layer.

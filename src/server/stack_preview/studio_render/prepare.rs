@@ -874,6 +874,9 @@ fn write_store(
                     psf_studio_scene::canvas::DOCUMENT_COLORS,
                 )
             },
+            // None of the tools the server and its workers run reads the
+            // sky.
+            sky: None,
             report: &|line| tell(line.trim(), None),
             progress: &|channel, tool, share| {
                 tell(&format!("{channel}: {tool}"), Some(percent_of(share)))

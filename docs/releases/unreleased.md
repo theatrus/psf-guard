@@ -184,3 +184,13 @@
   whole degree was coarser than the color it set. To set an exact hue,
   click the number on the slider, type it and press Return. See
   [Pick a layer's color](../../studio/README.md#pick-a-layers-color).
+- PSF Studio removes stars with the Seiza star removal model, which needs
+  no license. Install **Seiza star removal model**, about 60 MB, in
+  Settings, then choose it as the tool of a **Star removal** step that
+  runs before the stretch. The model removes the stars the star catalog
+  lists over the picture, so it needs the star catalog and a plate
+  solution, which Studio makes when the picture has none. **Halos kept**
+  sets how much of a bright star's halo stays in the starless image. PSF
+  Studio runs the model on its own computer; a PSF Guard server and its
+  workers do not run it yet. See
+  [Remove stars with the Seiza star removal model](../../studio/README.md#remove-stars-with-the-seiza-star-removal-model).

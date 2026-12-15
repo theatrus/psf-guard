@@ -219,6 +219,13 @@ pub struct Prepare<'a, R: LinearTools> {
     /// them against Gaia. A caller that cannot returns
     /// [`Calibration::NotAsked`] or [`Calibration::Skipped`].
     pub calibrate: &'a dyn Fn(&mut RegisteredChannels) -> Calibration,
+    /// The plate solution of the picture's grid, the first stack's pixels,
+    /// when the picture has one
+    /// ([`crate::calibration::grid_solution`]). A tool that reads the sky
+    /// is given it: Seiza's star removal model lists the stars to take out
+    /// from the star catalog with it. Without one, such a tool works from
+    /// the pixels alone.
+    pub sky: Option<seiza::Wcs>,
     /// Called with each line about what was done, for a person to read.
     pub report: &'a dyn Fn(&str),
     /// Called with the channel, the tool running on it, and how far the
@@ -246,6 +253,7 @@ where
         folder,
         output,
         calibrate,
+        sky,
         report,
         progress,
         stopped,
@@ -279,6 +287,7 @@ where
         tools,
         folder,
         calibrate,
+        sky.as_ref(),
         report,
         progress,
         stopped,
@@ -337,6 +346,8 @@ where
             tools,
             folder,
             if comet { &first_gains } else { calibrate },
+            // Every set is placed on the first set's grid.
+            sky.as_ref(),
             report,
             progress,
             stopped,
@@ -693,6 +704,7 @@ fn prepare_set<R: LinearTools>(
     tools: Option<&R>,
     folder: &Path,
     calibrate: &dyn Fn(&mut RegisteredChannels) -> Calibration,
+    sky: Option<&seiza::Wcs>,
     report: &dyn Fn(&str),
     progress: &dyn Fn(&str, &str, f32),
     stopped: &dyn Fn() -> bool,
@@ -791,6 +803,7 @@ where
         progress,
         stopped,
         masks: step_masks(document),
+        sky: sky.cloned(),
     };
     let stars: Vec<crate::channels::StarsFile> = stars
         .iter()
@@ -3544,6 +3557,7 @@ mod tests {
             folder: &output.with_extension("sources"),
             output: &output,
             calibrate: &|_| Calibration::NotAsked,
+            sky: None,
             report: &|line| lines.lock().unwrap().push(line.to_string()),
             progress: &|_, _, _| {},
             stopped: &|| false,
@@ -3648,6 +3662,7 @@ mod tests {
                 folder: &output.with_extension("sources"),
                 output,
                 calibrate: &|_| Calibration::NotAsked,
+                sky: None,
                 report: &|_| {},
                 progress: &|_, _, _| {},
                 stopped: &|| false,
@@ -3782,6 +3797,7 @@ mod tests {
                 folder: &output.with_extension("sources"),
                 output: &output,
                 calibrate: &|_| Calibration::NotAsked,
+                sky: None,
                 report: &|_| {},
                 progress: &|_, _, _| {},
                 stopped: &|| false,
@@ -3807,6 +3823,7 @@ mod tests {
             folder: &output.with_extension("sources"),
             output: &output,
             calibrate: &|_| Calibration::NotAsked,
+            sky: None,
             report: &|_| {},
             progress: &|_, _, _| {},
             stopped: &|| false,
@@ -4218,6 +4235,7 @@ mod tests {
                 folder: &output.with_extension("sources"),
                 output,
                 calibrate: &|_| Calibration::NotAsked,
+                sky: None,
                 report: &|line| lines.lock().unwrap().push(line.to_string()),
                 progress: &|_, _, _| {},
                 stopped: &|| false,
@@ -4390,6 +4408,7 @@ mod tests {
                 folder: &output.with_extension("sources"),
                 output,
                 calibrate: &|_| Calibration::NotAsked,
+                sky: None,
                 report: &|line| lines.lock().unwrap().push(line.to_string()),
                 progress: &|_, _, _| {},
                 stopped: &|| false,
@@ -4512,6 +4531,7 @@ mod tests {
                 folder: &output.with_extension("sources"),
                 output,
                 calibrate: &|_| Calibration::NotAsked,
+                sky: None,
                 report: &|line| lines.lock().unwrap().push(line.to_string()),
                 progress: &|_, _, _| {},
                 stopped: &|| false,
@@ -4665,6 +4685,7 @@ mod tests {
                 folder: &output.with_extension("sources"),
                 output,
                 calibrate: &|_| Calibration::NotAsked,
+                sky: None,
                 report: &|line| lines.lock().unwrap().push(line.to_string()),
                 progress: &|_, _, _| {},
                 stopped: &|| false,
@@ -4793,6 +4814,7 @@ mod tests {
             folder: &output.with_extension("sources"),
             output: &output,
             calibrate: &|_| Calibration::NotAsked,
+            sky: None,
             report: &|line| lines.lock().unwrap().push(line.to_string()),
             progress: &|_, _, _| {},
             stopped: &|| false,
@@ -4863,6 +4885,7 @@ mod tests {
             folder: &output.with_extension("sources"),
             output: &output,
             calibrate: &|_| Calibration::NotAsked,
+            sky: None,
             report: &|line| lines.lock().unwrap().push(line.to_string()),
             progress: &|_, _, _| {},
             stopped: &|| false,
@@ -5080,6 +5103,7 @@ mod tests {
             progress: &|_, _, _| {},
             stopped: &|| false,
             masks: Default::default(),
+            sky: None,
         }
     }
 
@@ -5863,6 +5887,7 @@ mod tests {
                 folder: &sources,
                 output: &output,
                 calibrate: &|_| Calibration::NotAsked,
+                sky: None,
                 report: &|_| {},
                 progress: &|_, _, _| {},
                 stopped: &|| false,
@@ -6000,6 +6025,7 @@ mod tests {
             folder: &output.with_extension("sources"),
             output,
             calibrate,
+            sky: None,
             report: &|_| {},
             progress: &|_, _, _| {},
             stopped: &|| false,
@@ -6203,6 +6229,7 @@ mod tests {
             folder: &output.with_extension("sources"),
             output: &output,
             calibrate: &|_| Calibration::NotAsked,
+            sky: None,
             report: &|_| {},
             progress: &|_, _, _| {},
             stopped: &|| false,
@@ -6743,6 +6770,7 @@ mod tests {
                     Calibration::NotAsked
                 }
             },
+            sky: None,
             report: &|_| {},
             progress: &|_, _, _| {},
             stopped: &|| false,

@@ -200,7 +200,8 @@ impl Workers {
             .runs_here(TaskKind::ProcessingStep, &TaskNeeds::step(schema))
     }
 
-    /// Every provider's state, in the order a chain runs their categories.
+    /// The state of every provider PSF Guard runs, in the order a chain
+    /// runs their categories.
     /// Probes this server's own when the last probe is a minute old: that
     /// spawns short-lived rc-astro processes, and opens ONNX Runtime when
     /// its library is installed.
@@ -208,8 +209,7 @@ impl Workers {
         self.refresh_local();
         let offers = self.board.step_offers();
         let excluded = self.board.excluded_step_offers();
-        steps::PROVIDERS
-            .iter()
+        steps::providers_here()
             .map(|provider| provider_state(provider, &offers, &excluded))
             .collect()
     }
