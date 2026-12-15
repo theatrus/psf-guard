@@ -208,6 +208,21 @@ send them to NINA. Local priorities, scheduling limits and grading retries
 remain in effect. Remote quality requirements govern contribution credit, not
 permission for TS to run an exposure.
 
+PSF Guard names each target for its panel. A mosaic's targets take the
+target's name and the panel's number, as in `M31 Panel 3`. The collaboration
+counts a project's panels from 1, and its own N.I.N.A. plugin shows the same
+numbers, so Panel 3 is the same sky for every member. A project of a single
+field takes the target's name alone. The **Collaboration** pages show the
+same panel numbers.
+
+Earlier versions named these targets with the panel's number counted from 0,
+as in `M31 panel 2` for Panel 3. The next activation renames them, including
+the project's targets that are not in that night's assignment, and the
+preview lists each rename. With **Activate on the rig** on, the next
+automatic activation renames them without a preview. Frames already shot
+keep their file names, and N.I.N.A. saves later frames under the new name.
+A target you renamed yourself keeps its name.
+
 An assignment is not a deadline. Target Scheduler may finish it on later nights;
 there is no extra nightly guard or forced stop. Reapplying it does not replenish
 its quota. Activating reviewed newer work supersedes the old assignment, reuses

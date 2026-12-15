@@ -194,9 +194,8 @@ See [Rejection maps from PSF Guard](psf-studio.md#rejection-maps-from-psf-guard)
 
 ## Features missing in PSF Guard
 
-- **Panel names for collaboration targets.** They are still named
-  `{target} panel {index}`. A plan that follows Target Scheduler also keeps
-  its stored pattern after a target is renamed there.
+- **Panel names after a rename in Target Scheduler.** A plan that follows
+  Target Scheduler keeps its stored pattern after a target is renamed there.
 - **Marking a defect on frames.** A dust shadow that moves between frames is
   marked on the affected frames, and the stack rejects it there.
 - **MCP tools for night plans and Live.**
