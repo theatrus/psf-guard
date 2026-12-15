@@ -22,6 +22,11 @@
   or column. After this release opens the planning store, an older PSF
   Guard cannot open it. See
   [Name mosaic panels](../DIRECTOR.md#name-mosaic-panels).
+- A plan that follows its Target Scheduler project names later panels as
+  the targets are named now. After you rename a mosaic's targets in Target
+  Scheduler from `M31 Panel 1` and `M31 Panel 2` to `M31 A` and `M31 B`,
+  the next panel you add in the planner is `C`, where it was `Panel 3`.
+  See [Names from Target Scheduler](../DIRECTOR.md#names-from-target-scheduler).
 - A collaboration's targets are named for their panels. A mosaic's target
   takes the target's name and the panel's number, as in `M31 Panel 3`, with
   panels counted from 1 as the collaboration and its N.I.N.A. plugin count

@@ -1671,6 +1671,11 @@ assistant names a mosaic, become the panels `Panel 1` to `Panel 4` of
 the targets already have, so it renames nothing. A plan that still follows
 its Target Scheduler project reads the names again whenever the project
 changes, so a target renamed in Target Scheduler renames its panel.
+**Panel names** follows the renamed targets too: after `M31 Panel 1` and
+`M31 Panel 2` become `M31 A` and `M31 B`, it shows **Lettered**, and the
+next panel you add is `C`. When the new names share no pattern, such as
+`M31 Core` and `M31 West wing`, a panel you add has no name until you type
+one.
 
 The names are read only when the targets form a grid and each name is the
 shared words, one space, and a name a panel can have. Otherwise the panels

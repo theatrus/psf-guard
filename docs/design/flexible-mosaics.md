@@ -706,8 +706,13 @@ the name is a label on top of it.
   space and the panel's name give back the target's name exactly, so the
   first activation renames nothing; another separator, a doubled space or
   two targets of one name give no names. A plan that follows its project
-  reads the names again on each refresh. Naming a panel in the planner
-  changes what activation writes, so that plan stops following.
+  reads the names again on each refresh, and the pattern with them
+  (`pattern_after_refresh`): targets renamed from `Panel 1` and `Panel 2`
+  to `A` and `B` give `{a}`, and targets renamed to names no one pattern
+  makes give none. A stored pattern that the stored names did not make was
+  chosen by a person, through the API, for later panels; it stays through
+  a refresh. Naming a panel in the planner changes what activation writes,
+  so that plan stops following.
 - **Taking Target Scheduler's values** on an activated plan takes the
   places and keeps each panel's name by id, and the pattern: the plan
   keeps its own target name there, which the names are read against.

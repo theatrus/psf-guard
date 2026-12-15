@@ -1707,7 +1707,38 @@ async fn an_imported_plan_follows_target_scheduler_until_it_is_saved_here() {
     );
     assert!(named.layout.panels[1].locked, "{named:?}");
     assert!(named.layout_revision > kept.layout_revision);
-    let kept = named;
+    // The targets' names now follow the pattern chosen here. Renamed again
+    // in Target Scheduler, they name later panels by the pattern they
+    // follow there, and by none once no one pattern makes them.
+    assert_eq!(named.layout.name_pattern.as_deref(), Some("Panel {n}"));
+    let renamed = |first: &'static str, second: &'static str| {
+        db.execute("UPDATE target SET name=?1 WHERE Id=1", [first])
+            .unwrap();
+        db.execute("UPDATE target SET name=?1 WHERE Id=2", [second])
+            .unwrap();
+    };
+    let labels = |framing: &psf_guard_director_meta::framing::FramingDraft| {
+        framing
+            .layout
+            .panels
+            .iter()
+            .map(|panel| panel.label().to_owned())
+            .collect::<Vec<_>>()
+    };
+    renamed("Lantern A", "Lantern B");
+    list().await;
+    let (lettered, _, import_lettered) = saved();
+    assert!(import_lettered.is_some(), "still following");
+    assert_eq!(labels(&lettered), ["A", "B"]);
+    assert_eq!(lettered.layout.name_pattern.as_deref(), Some("{a}"));
+    renamed("Lantern Core", "Lantern West wing");
+    list().await;
+    let (typed, _, import_typed) = saved();
+    assert!(import_typed.is_some(), "still following");
+    assert_eq!(labels(&typed), ["Core", "West wing"]);
+    assert_eq!(typed.layout.name_pattern, None);
+    assert!(typed.layout.panels[1].locked, "{typed:?}");
+    let kept = typed;
     // Target Scheduler moving the locked panel's target: the plan keeps its
     // own framing and stops following.
     db.execute("UPDATE target SET dec=2.0 WHERE Id=2", [])
