@@ -22,8 +22,8 @@ use crate::studio_model::InputName;
 use crate::image_steps::Accepts;
 use crate::store_tiles::{BandState, BandStretch};
 use crate::studio_model::{
-    flow_operations, layer_name, panes, ColorRange, LayerRecord, LayerSource, MaskRecord, Place,
-    Row, SharedMask, Split, StageKind, StepKind, StepRecord, Stroke, StrokeMode,
+    flow_operations, panes, ColorRange, LayerRecord, LayerSource, MaskRecord, Place, Row,
+    SharedMask, Split, StageKind, StepKind, StepRecord, Stroke, StrokeMode,
 };
 use crate::{color_steps, detail_steps, multiscale_step, tone_curve_step, tone_step};
 use gpui::{
@@ -1583,12 +1583,30 @@ impl Studio {
         } else {
             self.gray_hues.insert(id, hue);
         }
+        self.color_layer(id, color);
+    }
+
+    /// Gives layer `id` the color `color`. A layer that shows an input is
+    /// named for the input and the color, as the picture names the input
+    /// ([`Document::input_layer_name`]).
+    ///
+    /// [`Document::input_layer_name`]: crate::studio_model::Document::input_layer_name
+    pub(super) fn color_layer(&mut self, id: Uuid, color: [f32; 3]) {
+        let Some(layer) = self.layer(id) else {
+            return;
+        };
+        let name = match &layer.source {
+            LayerSource::Band { band } => {
+                Some(self.document.input_layer_name(band, color, layer.blend))
+            }
+            _ => None,
+        };
         let Some(layer) = self.document.layer_mut(id) else {
             return;
         };
         layer.color = Some(color);
-        if let LayerSource::Band { band } = &layer.source {
-            layer.name = layer_name(band, color, layer.blend);
+        if let Some(name) = name {
+            layer.name = name;
         }
     }
 
