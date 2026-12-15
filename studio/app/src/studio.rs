@@ -4075,158 +4075,180 @@ fn adopt(document: &mut Document) {
     document.list_palette_layers_top_down();
 }
 
-#[path = "activity.rs"]
+// The app's modules. Each is a child of this module, whatever folder its
+// file is in, so one module reaches another as `super::name`. The folders
+// group the files by what they are for:
+//
+// - `canvas`: the canvas, its second window, and what is drawn over the
+//   picture, such as the loupe and the sky objects.
+// - `canvas_tools`: the tools a person uses on the canvas, such as the
+//   brush, the heal brush and the Crop tool.
+// - `controls`: controls the panels share, such as sliders, the color
+//   picker and the pixel math editor.
+// - `panels`: the panes and pages of the window, such as the tree, the
+//   inspector, Settings and the start page.
+// - `pictures`: opening, exporting and saving a picture, and its file
+//   layers.
+// - `processing`: the processing tools, color calibration and the catalogs
+//   and models they read.
+// - `server`: PSF Guard servers, their panel and the pictures stored on
+//   them.
+// - `stacking`: a picture from light frames or from stack files.
+// - `video`: the video mode.
+//
+// `control.rs`, the control socket, is beside this file.
+#[path = "panels/activity.rs"]
 mod activity;
-#[path = "auto_run.rs"]
+#[path = "processing/auto_run.rs"]
 mod auto_run;
-#[path = "background.rs"]
+#[path = "processing/background.rs"]
 mod background;
-#[path = "brush.rs"]
+#[path = "canvas_tools/brush.rs"]
 mod brush;
-#[path = "calibrate.rs"]
+#[path = "processing/calibrate.rs"]
 mod calibrate;
-#[path = "canvas_settings.rs"]
+#[path = "canvas/canvas_settings.rs"]
 mod canvas_settings;
-#[path = "color_picker.rs"]
+#[path = "controls/color_picker.rs"]
 mod color_picker;
 #[cfg(not(target_os = "macos"))]
-#[path = "composed_canvas.rs"]
+#[path = "canvas/composed_canvas.rs"]
 mod composed_canvas;
 #[path = "control.rs"]
 mod control;
-#[path = "crop_tool.rs"]
+#[path = "canvas_tools/crop_tool.rs"]
 mod crop_tool;
-#[path = "curve_editor.rs"]
+#[path = "controls/curve_editor.rs"]
 mod curve_editor;
-#[path = "depth.rs"]
+#[path = "canvas/depth.rs"]
 mod depth;
-#[path = "edge_match.rs"]
+#[path = "processing/edge_match.rs"]
 mod edge_match;
-#[path = "editor.rs"]
+#[path = "pictures/editor.rs"]
 mod editor;
-#[path = "exact_resolve.rs"]
+#[path = "canvas/exact_resolve.rs"]
 mod exact_resolve;
-#[path = "export.rs"]
+#[path = "pictures/export.rs"]
 mod export;
-#[path = "export_folder.rs"]
+#[path = "pictures/export_folder.rs"]
 mod export_folder;
-#[path = "eyedropper.rs"]
+#[path = "canvas_tools/eyedropper.rs"]
 mod eyedropper;
-#[path = "file_layers.rs"]
+#[path = "pictures/file_layers.rs"]
 mod file_layers;
-#[path = "fuse_files.rs"]
+#[path = "stacking/fuse_files.rs"]
 mod fuse_files;
-#[path = "gaia_dr4.rs"]
+#[path = "processing/gaia_dr4.rs"]
 mod gaia_dr4;
-#[path = "gradient.rs"]
+#[path = "canvas_tools/gradient.rs"]
 mod gradient;
-#[path = "heal.rs"]
+#[path = "canvas_tools/heal.rs"]
 mod heal;
-#[path = "highlight.rs"]
+#[path = "canvas_tools/highlight.rs"]
 mod highlight;
-#[path = "history.rs"]
+#[path = "panels/history.rs"]
 mod history;
-#[path = "icons.rs"]
+#[path = "controls/icons.rs"]
 mod icons;
-#[path = "inspector.rs"]
+#[path = "panels/inspector.rs"]
 mod inspector;
-#[path = "late_tools.rs"]
+#[path = "processing/late_tools.rs"]
 mod late_tools;
-#[path = "local_tools.rs"]
+#[path = "processing/local_tools.rs"]
 mod local_tools;
-#[path = "loupe.rs"]
+#[path = "canvas/loupe.rs"]
 mod loupe;
-#[path = "loupe_panel.rs"]
+#[path = "canvas/loupe_panel.rs"]
 mod loupe_panel;
-#[path = "mask_view.rs"]
+#[path = "panels/mask_view.rs"]
 mod mask_view;
-#[path = "math_editor.rs"]
+#[path = "controls/math_editor.rs"]
 mod math_editor;
-#[path = "mcp_feed.rs"]
+#[path = "panels/mcp_feed.rs"]
 mod mcp_feed;
-#[path = "model_settings.rs"]
+#[path = "processing/model_settings.rs"]
 mod model_settings;
-#[path = "new_picture.rs"]
+#[path = "stacking/new_picture.rs"]
 mod new_picture;
-#[path = "open.rs"]
+#[path = "pictures/open.rs"]
 mod open;
-#[path = "page.rs"]
+#[path = "panels/page.rs"]
 mod page;
-#[path = "panes.rs"]
+#[path = "panels/panes.rs"]
 mod panes;
-#[path = "parts.rs"]
+#[path = "panels/parts.rs"]
 mod parts;
-#[path = "problems.rs"]
+#[path = "panels/problems.rs"]
 mod problems;
-#[path = "protect.rs"]
+#[path = "canvas_tools/protect.rs"]
 mod protect;
-#[path = "row_bar.rs"]
+#[path = "panels/row_bar.rs"]
 mod row_bar;
-#[path = "scene_worker.rs"]
+#[path = "canvas/scene_worker.rs"]
 mod scene_worker;
-#[path = "scope.rs"]
+#[path = "controls/scope.rs"]
 mod scope;
-#[path = "screen_colors.rs"]
+#[path = "canvas/screen_colors.rs"]
 mod screen_colors;
-#[path = "second_window.rs"]
+#[path = "canvas/second_window.rs"]
 mod second_window;
-#[path = "server_documents.rs"]
+#[path = "server/server_documents.rs"]
 mod server_documents;
-#[path = "server_panel.rs"]
+#[path = "server/server_panel.rs"]
 mod server_panel;
-#[path = "server_stacks.rs"]
+#[path = "server/server_stacks.rs"]
 mod server_stacks;
-#[path = "servers.rs"]
+#[path = "server/servers.rs"]
 pub(crate) mod servers;
-#[path = "settings.rs"]
+#[path = "panels/settings.rs"]
 mod settings;
-#[path = "setup.rs"]
+#[path = "panels/setup.rs"]
 mod setup;
-#[path = "shortcuts.rs"]
+#[path = "controls/shortcuts.rs"]
 mod shortcuts;
-#[path = "signal_noise.rs"]
+#[path = "canvas/signal_noise.rs"]
 mod signal_noise;
-#[path = "sky_objects.rs"]
+#[path = "canvas/sky_objects.rs"]
 mod sky_objects;
-#[path = "sliders.rs"]
+#[path = "controls/sliders.rs"]
 mod sliders;
-#[path = "snapshots.rs"]
+#[path = "panels/snapshots.rs"]
 mod snapshots;
-#[path = "stack_choices.rs"]
+#[path = "stacking/stack_choices.rs"]
 mod stack_choices;
-#[path = "stack_maps.rs"]
+#[path = "stacking/stack_maps.rs"]
 mod stack_maps;
-#[path = "stacking.rs"]
+#[path = "stacking/stacking.rs"]
 mod stacking;
-#[path = "start.rs"]
+#[path = "panels/start.rs"]
 mod start;
-#[path = "target_open.rs"]
+#[path = "server/target_open.rs"]
 mod target_open;
-#[path = "tool_options.rs"]
+#[path = "canvas_tools/tool_options.rs"]
 mod tool_options;
-#[path = "tools.rs"]
+#[path = "processing/tools.rs"]
 mod tools;
-#[path = "top_bar.rs"]
+#[path = "panels/top_bar.rs"]
 mod top_bar;
-#[path = "tree.rs"]
+#[path = "panels/tree.rs"]
 mod tree;
-#[path = "update_notice.rs"]
+#[path = "panels/update_notice.rs"]
 mod update_notice;
-#[path = "video.rs"]
+#[path = "video/video.rs"]
 mod video;
-#[path = "video_view.rs"]
+#[path = "video/video_view.rs"]
 mod video_view;
-#[path = "widgets.rs"]
+#[path = "controls/widgets.rs"]
 mod widgets;
 #[cfg(not(target_os = "macos"))]
-#[path = "windows_canvas.rs"]
+#[path = "canvas/windows_canvas.rs"]
 mod windows_canvas;
 #[cfg(windows)]
-#[path = "windows_display.rs"]
+#[path = "canvas/windows_display.rs"]
 mod windows_display;
-#[path = "workspace.rs"]
+#[path = "pictures/workspace.rs"]
 mod workspace;
-#[path = "zoom.rs"]
+#[path = "canvas/zoom.rs"]
 mod zoom;
 
 #[cfg(all(test, windows, target_arch = "x86_64", target_env = "msvc"))]

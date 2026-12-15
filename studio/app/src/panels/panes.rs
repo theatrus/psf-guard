@@ -79,7 +79,7 @@ pub(super) fn brand_mark() -> Arc<gpui::Image> {
     MARK.get_or_init(|| {
         Arc::new(gpui::Image::from_bytes(
             gpui::ImageFormat::Png,
-            include_bytes!("../../icons/128x128.png").to_vec(),
+            include_bytes!("../../../icons/128x128.png").to_vec(),
         ))
     })
     .clone()

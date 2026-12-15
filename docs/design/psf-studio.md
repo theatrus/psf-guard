@@ -330,7 +330,7 @@ written by `crates/psf-studio-scene/src/tone_curve_step.rs`.
 - **Above SDR white** the curve continues along its slope at white, at
   least 1, so an HDR picture's highlights keep their order.
 
-The editor (`studio/app/src/curve_editor.rs`) is a 256-pixel square: the
+The editor (`studio/app/src/controls/curve_editor.rs`) is a 256-pixel square: the
 curve over a faint histogram, a vertical line at each split, and the
 control points. A press takes the point under it or adds one on the curve
 at that brightness; a drag moves it between the points beside it; a drag
@@ -832,7 +832,7 @@ automatic crop (`math_range::measured_region`). PSF Studio measures on the
 GPU, from half floats, so its range is right to about one part in a
 thousand; an export and the server measure on the CPU, exactly.
 
-**The editor** (`studio/app/src/math_editor.rs`, `MathEdit`) holds the
+**The editor** (`studio/app/src/controls/math_editor.rs`, `MathEdit`) holds the
 text, the cursor, a selection and its own undo history for a mask's
 expression and for each expression of a Pixel math step. Seiza reads any
 text, finished or not, into spans (`pixel_math::spans`); the editor
@@ -1107,7 +1107,7 @@ the mask brush is selected: on a row with no painted mask yet, Studio keeps
 the value and the row's first stroke makes the mask with it.
 
 **Brush size and feather.** The mask brush and the Heal tool share one
-brush (`studio/app/src/brush.rs`). **Size** is its radius in points on
+brush (`studio/app/src/canvas_tools/brush.rs`). **Size** is its radius in points on
 screen, from 2 to 200, so the same brush covers more of the picture when
 the view is zoomed out; a stroke stores the radius in document pixels at
 the zoom it was drawn at. **Feather** is the share of the radius over
@@ -1357,7 +1357,7 @@ id, settings, mask and opacity; `Document::set_step_scope` makes each move
 from `detach_adjustment` and `attach_adjustment`.
 
 A step of the inputs shows **Applies to** as well, and the step menu lists
-every choice but the one in use for any step (`studio/app/src/scope.rs`).
+every choice but the one in use for any step (`studio/app/src/controls/scope.rs`).
 A step's band holds the
 choice (`InputScope`, `input_scope.rs`):
 
@@ -1950,7 +1950,7 @@ newer scene is built.
 **The canvas corrects itself from the whole picture.** The canvas keeps
 its fast samples while a person edits. Once the picture and its steps
 have stayed as they are for 0.7 s, Studio measures the whole picture in
-the background (`studio/app/src/exact_resolve.rs`): the shared crate
+the background (`studio/app/src/canvas/exact_resolve.rs`): the shared crate
 renders the picture beneath the steps on the CPU and resolves the same
 Output stretches and Texture's noise from every pixel. It then compares
 the two:
@@ -3192,7 +3192,7 @@ saves the document and prepares the store again on a thread of Studio's
 on this computer, then the backgrounds and stretches. **Stop** ends the
 tool in hand through the run's cancel signal. A picture opened from files
 or a server whose tools this computer cannot run opens with those tools
-still to run. Color calibration goes through `studio/app/src/calibrate.rs`
+still to run. Color calibration goes through `studio/app/src/processing/calibrate.rs`
 when the store is prepared, with the Color calibration step's settings.
 Those settings are part of what a store was prepared with
 (`calibration_settings`: nothing for the default, so older stores stay
@@ -3555,7 +3555,7 @@ and `studio_stop_install`.
 
 ### When the tools run
 
-**The tools run on their own** (`studio/app/src/auto_run.rs`, 2026-11-28).
+**The tools run on their own** (`studio/app/src/processing/auto_run.rs`, 2026-11-28).
 When the inputs to prepare, their tools or the tool steps on layers differ
 from what the store holds, Studio starts the run 1.2 s after the last
 change, and not while a slider is held, a run is under way or a store is
@@ -4718,7 +4718,7 @@ recomputation after the janitor has removed them.
 
 **As built (2026-11-28).** The history is the document's text before each
 edit, up to 200 edits, with each edit in a few words (`studio/app/src/
-history.rs`). Until 2026-11-28 it lived only in memory, so a picture
+panels/history.rs`). Until 2026-11-28 it lived only in memory, so a picture
 opened again had nothing to undo. It is now kept in a file beside the
 document, `NAME.history.gz`: the edits to undo, the edits to redo and the
 document they lead to, compressed (a dozen edits of a 12 kB document are
@@ -4750,7 +4750,7 @@ file layer still being read, is recorded as a person's. The History panel
 marks an MCP edit **MCP**. A list over the canvas shows the MCP server's
 edits as they arrive, with the actions that are not edits (Undo, Redo,
 snapshots, tool runs, export); a person hides it, and the next edit shows
-it again (`studio/app/src/mcp_feed.rs`). The control socket's `mcp_edits`
+it again (`studio/app/src/panels/mcp_feed.rs`). The control socket's `mcp_edits`
 returns the list and History with each edit's maker, and `scroll_tree`
 scrolls the tree to History.
 
@@ -5032,7 +5032,7 @@ advanced option, for a server whose page the Studio computer cannot reach.
   `GET /api/db/{db}/projects`, `GET /api/db/{db}/projects/{id}/targets`,
   and the color stack list that `psf-guard studio` already reads. A target
   without built stacks explains that and opens its stack page in PSF Guard.
-- **Opening a target** (`studio/app/src/target_open.rs`):
+- **Opening a target** (`studio/app/src/server/target_open.rs`):
   - It asks the server for the target's current stacks and compares each
     one's job, group and revision with the picture's `sources.json`.
   - When none changed and the store, its record and the document are
@@ -5757,7 +5757,7 @@ anyway and Cancel.
 ### The top bar and the tool strip
 
 The top bar is in groups, left to right, with a line between them
-(`studio/app/src/top_bar.rs`):
+(`studio/app/src/panels/top_bar.rs`):
 
 | Group | Controls |
 |---|---|
@@ -5782,7 +5782,7 @@ A control's look says what kind it is:
 Controls a person learns once are icons, each with a tooltip of its name
 and a few words on what it does, an accessible name and the button role.
 Words stay where an icon would not be understood. The icons are line
-drawings on a 20 by 20 grid (`studio/app/src/icons.rs`), built into the
+drawings on a 20 by 20 grid (`studio/app/src/controls/icons.rs`), built into the
 program and drawn by GPUI's `svg()` from their text, so the application
 needs no asset files.
 
