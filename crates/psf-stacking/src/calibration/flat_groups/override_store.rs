@@ -126,7 +126,7 @@ fn add_night_columns(conn: &Connection) -> Result<()> {
         ("rotation", "REAL"),
         ("before_rotation", "REAL"),
     ] {
-        crate::calibration::add_column_if_missing(conn, GROUP_TABLE, column, kind)
+        crate::calibration::schema::add_column_if_missing(conn, GROUP_TABLE, column, kind)
             .context("adding the night to the flat group choice table")?;
     }
     Ok(())

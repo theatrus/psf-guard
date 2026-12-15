@@ -24,12 +24,12 @@
 //! ([`KeptHeader`]), so a project judged again reads only the lights whose
 //! file changed.
 
+use super::matching::coherent_master_subset;
 use super::quality::{self, StoredMeasurement};
 use super::rules::{GradeCheck, SetBy, SettingKey};
 use super::{
-    calibration_gaps, coherent_master_subset, nearest_master_flat_at, rule_book, CalibrationFrame,
-    CalibrationKind, Check, CheckMode, ExternalMasterPolicy, LibrarySnapshot, Rules,
-    MIN_MASTER_FRAMES, THIN_MASTER_FRAMES,
+    calibration_gaps, nearest_master_flat_at, rule_book, CalibrationFrame, CalibrationKind, Check,
+    CheckMode, ExternalMasterPolicy, LibrarySnapshot, Rules, MIN_MASTER_FRAMES, THIN_MASTER_FRAMES,
 };
 use crate::frame_headers::FrameMeta;
 use anyhow::{Context, Result};

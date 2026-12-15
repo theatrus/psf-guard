@@ -23,9 +23,10 @@
 //!   shot with a second camera, or at another binning, spans two.
 
 use super::browse::{self, LibraryFrames};
+use super::matching::coherent_master_subset;
 use super::{
-    coherent_master_subset, CalibrationFrame, CalibrationKind, CalibrationSelection,
-    ExternalMasterPolicy, LibrarySnapshot, MIN_MASTER_FRAMES,
+    CalibrationFrame, CalibrationKind, CalibrationSelection, ExternalMasterPolicy, LibrarySnapshot,
+    MIN_MASTER_FRAMES,
 };
 use crate::frame_headers::FrameMeta;
 use anyhow::Result;

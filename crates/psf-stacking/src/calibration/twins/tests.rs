@@ -3,7 +3,13 @@
 
 use super::super::*;
 use super::{duplicate_snapshot, plan_repair, DuplicateReport, FileAccess, RepairError};
+use crate::calibration::catalog::{query_kind, table_column_names};
+use crate::calibration::fingerprint::{canonical_text, file_fingerprint};
+use crate::calibration::master_build::MasterInputs;
+use crate::calibration::master_records::{record_master, RecordedMaster};
 use crate::frame_headers::FrameMeta;
+use rusqlite::{params, Connection};
+use std::path::{Path, PathBuf};
 
 fn dark_at(path: &Path, at: i64) -> FrameMeta {
     FrameMeta {
