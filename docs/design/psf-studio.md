@@ -3356,6 +3356,22 @@ at two exposure lengths. A picture opens them all:
 - A picture's sources folder lists the stacks in order: the first of each
   channel, then the further ones. A picture opened again keeps that
   order, so an input keeps its name when the target gains a stack.
+- A person reads a channel's stacks by what tells them apart
+  (2026-12-15). The document keeps a note for each stack
+  (`Document::set_stack_notes`), and a stack with a note reads as its
+  channel and the note, “Ha 60 s”, where it read “Ha 2”. The note is the
+  exposure length of the stack's frames, which the sources folder records
+  for a stack PSF Guard made in a project that separates exposure groups
+  (`prepare::stack_notes`). A channel's stacks get notes only when each
+  has a length and no two lengths are the same. The app reads the notes
+  each time it shows a picture's store, so a picture saved before takes
+  them the next time it opens. The stored input names (`ha.2`) do not
+  change. A name a person gave a stack comes first, and the comet set's
+  stacks stay “R comet”. Not done: a note for masters made outside PSF
+  Guard, which record no length; a note for two filters that are one
+  channel, whose stacks can have the same length; a name for a set's
+  groups and sums, which still read by number; and the saturated stars
+  mask of a stack, which keeps the name it was made with.
 
 The store is prepared a set at a time (`prepare.rs`, `stack_sets`). The
 preparation is keyed by channel role and takes one stack per role, so

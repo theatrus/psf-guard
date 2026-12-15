@@ -2198,6 +2198,7 @@ impl Studio {
         // The inputs the store brings, such as the stars a run took out,
         // are Studio's change, not an edit for Undo to take back.
         self.studio_change(Self::take_in_new_inputs);
+        self.studio_change(Self::take_in_stack_notes);
         self.studio_change(Self::take_in_saturated_stars);
         self.tools_are_prepared(ran);
         self.refresh_canvas();
@@ -2212,6 +2213,22 @@ impl Studio {
         };
         let measured = psf_studio_core::prepare::read_saturated_stars(&store);
         self.document.show_saturated_stars(&measured);
+    }
+
+    /// Names each of a channel's several stacks for the exposure length of
+    /// its frames, as the picture's sources folder records them:
+    /// "Ha 300 s" where the stack read "Ha 2". A picture whose folder has
+    /// no list of stacks keeps the names it has. See
+    /// [`psf_studio_core::prepare::stack_notes`].
+    pub(super) fn take_in_stack_notes(&mut self) {
+        let Some(store) = self.tools.store.clone() else {
+            return;
+        };
+        let folder = psf_studio_core::tools::host::sources_folder(&store);
+        if let Some(notes) = psf_studio_core::prepare::stack_notes(&folder, self.document.comet_set)
+        {
+            self.document.set_stack_notes(notes);
+        }
     }
 
     /// Gives the document the inputs the store has that it lacks; see

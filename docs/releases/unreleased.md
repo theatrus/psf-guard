@@ -22,6 +22,17 @@
   or column. After this release opens the planning store, an older PSF
   Guard cannot open it. See
   [Name mosaic panels](../DIRECTOR.md#name-mosaic-panels).
+- PSF Studio names a filter's several stacks for the exposure length of
+  their frames. A target with H-alpha stacked from 300 s frames and from
+  60 s frames opens as **Ha 300 s** and **Ha 60 s**, where the second
+  stack read **Ha 2**. The layers that show a stack take its name, and a
+  layer you named keeps yours. Stacks with no recorded length, such as
+  master lights made in another program, are still numbered. A further stack's
+  **Stack** row now lists that stack's own frames, exposure and file,
+  where it showed none. Changing the color of a layer that shows a stack
+  you renamed, or a comet stack, no longer puts the numbered name back on
+  the layer. See
+  [A target with several stacks of one filter](../../studio/README.md#a-target-with-several-stacks-of-one-filter).
 - PSF Guard and PSF Studio use Seiza 0.72.3.
   - Star detection, and the star measurement the sharpen model starts
     with, are several times faster, with the same results.

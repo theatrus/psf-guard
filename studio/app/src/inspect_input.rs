@@ -134,7 +134,7 @@ impl Studio {
             .input_rename_focus
             .clone()
             .unwrap_or_else(|| cx.focus_handle());
-        let default = crate::studio_model::input_label(channel, self.document.comet_set);
+        let default = self.document.automatic_input_label(channel);
         let caret = "▏";
         let shown = if typed.is_empty() {
             div()

@@ -216,6 +216,32 @@ A picture opened without them shows the reason under its problems, and is
 solved and calibrated the next time its tools run after the catalogs are
 installed.
 
+### A target with several stacks of one filter
+
+A target in PSF Guard can have more than one stack of a filter, such as
+H-alpha stacked from 300 s frames and again from 60 s frames. PSF Studio
+opens them all. The stack with the most integrated exposure is the
+filter's first input, and a new picture's layers show it. Each further
+stack is an input of its own under **Inputs**, with no layer until you
+add one.
+
+PSF Studio names the stacks for the exposure length of their frames:
+**Ha 300 s** and **Ha 60 s**. The layers that show a stack take its name,
+as in **Ha 60 s as red**. PSF Guard records the length when **Separate
+exposure groups** is on for the project; see
+[Separate exposure lengths](../docs/STACKING_PREVIEWS.md#separate-exposure-lengths).
+
+When PSF Studio has no length for every stack of a filter, or two of the
+stacks have the same length, it numbers the further stacks instead:
+**Ha** and **Ha 2**. Master lights made in another program are numbered,
+because their lengths are not recorded. Stack files you add yourself are
+not numbered: PSF Studio fuses the stacks of one filter into one input;
+see [Fuse several stacks of one channel](#fuse-several-stacks-of-one-channel).
+
+A picture saved by an earlier version shows the new names the next time
+you open it. A layer you named yourself keeps its name. To give a stack a
+name of your own, see [Rename a stack](#rename-a-stack).
+
 PSF Studio prepares pictures and runs the processing tools itself; it
 needs no PSF Guard program on the computer. RC-Astro's BlurXTerminator,
 NoiseXTerminator and StarXTerminator run through RC-Astro's `rc-astro`
@@ -1051,7 +1077,8 @@ To give a stack your own name, select its row in the tree, such as
 name and press Return. The
 tree, the layers that show the stack, and the steps that use it show the
 new name. To go back to the default name, click **Use the default name**,
-or clear the field and press Return. Tools, recipes and the MCP server
+or clear the field and press Return. The default name is the one PSF
+Studio gives the stack, such as **Ha 60 s** or **R comet**. Tools, recipes and the MCP server
 still refer to the stack by its input name, such as `red.2`.
 
 ## Read the tree
@@ -1092,7 +1119,8 @@ rows:
   controls list what PSF Studio knows about the file: the filter, the size
   in pixels, the frames and exposure when the stack records them, the
   file's path, and for a channel of a one-shot-color stack, the stack file
-  and its split mode. Under **Empty edges** they show how much of the
+  and its split mode. A filter's further stack, such as **Ha 60 s**, lists
+  its own file's facts. Under **Empty edges** they show how much of the
   stack has no picture in it, and whether PSF Studio leaves those pixels
   out: see [Leave out a stack's empty edges](#leave-out-a-stacks-empty-edges).
   You cannot turn off, move or remove **Stack**.
@@ -2091,7 +2119,9 @@ still shows the core. PSF Studio can join the two.
 
 1. Open the picture with both stacks, such as a long and a short stack
    of luminance. Both must be of the same filter. Studio opens the
-   second as an input of its own.
+   second as an input of its own, named for its exposure length or
+   numbered: see
+   [A target with several stacks of one filter](#a-target-with-several-stacks-of-one-filter).
 2. In the tree, select the **Channel stack** row of the long stack.
 3. Under **Saturated parts**, set **Fill from** to the short stack.
 4. Click **Run tools**.

@@ -15,9 +15,9 @@ use crate::image_steps::Accepts;
 use crate::studio::MathField;
 use crate::studio_model::InputName;
 use crate::studio_model::{
-    flow_operations, input_steps, layer_name, level_for_zoom, own_step_for_channel, BlendMode,
-    ColorRange, CropRecord, LayerRecord, LayerSource, MaskRecord, MaskShape, Row, SharedMask,
-    StageKind, StepKind, StepRecord,
+    flow_operations, input_steps, level_for_zoom, own_step_for_channel, BlendMode, ColorRange,
+    CropRecord, LayerRecord, LayerSource, MaskRecord, MaskShape, Row, SharedMask, StageKind,
+    StepKind, StepRecord,
 };
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, SharedString};
 use uuid::Uuid;
@@ -194,9 +194,16 @@ impl Studio {
                     on,
                     cx,
                     move |this| {
+                        let Some(layer) = this.layer(id) else {
+                            return;
+                        };
+                        let name = this.document.input_layer_name(
+                            &channel,
+                            layer.color.unwrap_or([1.0; 3]),
+                            layer.blend,
+                        );
                         if let Some(layer) = this.document.layer_mut(id) {
-                            layer.name =
-                                layer_name(&channel, layer.color.unwrap_or([1.0; 3]), layer.blend);
+                            layer.name = name;
                             layer.source = LayerSource::Band {
                                 band: channel.clone(),
                             };

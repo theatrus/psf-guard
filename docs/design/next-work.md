@@ -132,8 +132,10 @@ shows them as views of an input. See
 - **Updates for PSF Studio on its own.** Studio shows that a release is out
   and opens the release page. It does not install the update.
 - **PSD/PSB export.** Not started.
-- **Names for stack sets.** A second set of stacks is numbered, as in “R 2”.
-  The label should say what the set is.
+- **Names for stacks with no recorded exposure length.** A filter's
+  several stacks are named for their exposure length when PSF Guard
+  recorded one. Master lights made in another program are still numbered,
+  as in “R 2”, and so are a set's groups and sums.
 - **Hue to 0.1°** in the hue controls and the picker.
 - **Masks for background extraction.**
 - **Pixel math controls in PSF Guard's web editor.**
