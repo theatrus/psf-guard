@@ -31,11 +31,11 @@ tempfile = "3.27"
 dunce = "1"
 # `Stop::stopped`, which async work races against.
 tokio = { version = "1", features = ["time"] }
-seiza = "0.72.3"
-seiza-fits = "=0.15.0"
-seiza-image-io = "0.20.0"
-seiza-stacking = "0.82.0"
-seiza-calibration = "0.13.0"
+seiza.workspace = true
+seiza-fits.workspace = true
+seiza-image-io.workspace = true
+seiza-stacking.workspace = true
+seiza-calibration.workspace = true
 # `calibration` is the plate solve of a stack file, which fusing the stacks of
 # different telescopes needs. Both programs turn it on already.
 psf-studio-core = { path = "../psf-studio-core", features = ["calibration"] }
