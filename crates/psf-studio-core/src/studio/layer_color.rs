@@ -142,6 +142,28 @@ pub fn color_in_space(color: [f32; 3], space: OutputSpace) -> [f32; 3] {
     light_in(inside, space).map(|value| OutputSpace::Srgb.encode(value.max(0.0)))
 }
 
+/// `hue`, in degrees, at the nearest tenth of a degree: the finest a hue
+/// control sets. A layer's color is kept above 8 bits, so a whole degree is
+/// coarser than the color it sets.
+pub fn hue_to_a_tenth(hue: f32) -> f32 {
+    (f64::from(hue) * 10.0).round() as f32 / 10.0
+}
+
+/// A hue as a label shows it, to a tenth of a degree: "27.4", "240.0". A
+/// hue that rounds up to 360 is shown as 0, the same place on the color
+/// wheel.
+pub fn hue_shown(hue: f32) -> String {
+    format!("{:.1}", hue_to_a_tenth(hue).rem_euclid(360.0))
+}
+
+/// A hue as a mask's pixel math writes it: to a tenth of a degree, and
+/// whole when it is whole, so 240 is "240" and 27.4 is "27.4". A mask
+/// saved with a whole hue keeps the math it had.
+pub fn hue_in_math(hue: f32) -> String {
+    let shown = hue_shown(hue);
+    shown.strip_suffix(".0").unwrap_or(&shown).to_string()
+}
+
 /// A layer's color as hue in degrees, saturation and brightest component,
 /// read in `space` ([`color_in_space`]).
 pub fn tone_in(color: [f32; 3], space: OutputSpace) -> (f32, f32, f32) {
@@ -235,5 +257,82 @@ mod tests {
             super::super::hue_of([0.2, 0.5, 0.9]).0.round()
         );
         assert_eq!(ColorRange::from_word("working"), Some(ColorRange::Working));
+    }
+
+    #[test]
+    fn a_hue_is_shown_to_a_tenth_and_whole_in_a_mask_s_math() {
+        assert_eq!(hue_shown(240.0), "240.0");
+        assert_eq!(hue_shown(27.4), "27.4");
+        assert_eq!(hue_shown(27.44), "27.4");
+        assert_eq!(hue_shown(27.96), "28.0");
+        assert_eq!(hue_shown(0.0), "0.0");
+        assert_eq!(hue_shown(359.96), "0.0");
+        assert_eq!(hue_shown(359.9), "359.9");
+        assert_eq!(hue_in_math(240.0), "240");
+        assert_eq!(hue_in_math(27.4), "27.4");
+        assert_eq!(hue_in_math(359.96), "0");
+        assert_eq!(hue_to_a_tenth(123.456), 123.5);
+        assert_eq!(hue_to_a_tenth(359.9), 359.9);
+    }
+
+    /// Display P3's red primary is a little outside Rec. 2020, so a layer's
+    /// color cannot hold P3's reds at full saturation: the nearest color it
+    /// holds reads back up to a degree away. The hues from 18° to 359° read
+    /// back.
+    #[test]
+    fn a_display_p3_red_at_full_saturation_reads_back_within_a_degree() {
+        let space = OutputSpace::DisplayP3;
+        let mut moved = 0;
+        for tenths in 0..3600 {
+            let hue = tenths as f32 / 10.0;
+            let back = tone_in(color_from_tone_in(hue, 1.0, 1.0, space), space).0;
+            let apart = ((back - hue + 180.0).rem_euclid(360.0) - 180.0).abs();
+            assert!(apart < 1.0, "{hue} read back as {back}");
+            if hue_shown(back) != hue_shown(hue) {
+                assert!(!(18.0..=359.0).contains(&hue), "{hue} read back as {back}");
+                moved += 1;
+            }
+        }
+        assert!(
+            moved > 0,
+            "Rec. 2020 now holds Display P3's reds: drop this test"
+        );
+    }
+
+    /// A hue set to a tenth of a degree is the hue the color reads back
+    /// as, so a hue slider shows the number that was typed into it.
+    #[test]
+    fn a_hue_of_one_decimal_reads_back_from_the_color_it_set() {
+        for space in [
+            OutputSpace::Srgb,
+            OutputSpace::DisplayP3,
+            OutputSpace::AdobeRgb,
+            OutputSpace::Rec2020,
+        ] {
+            for (saturation, value) in [
+                (1.0, 1.0),
+                (0.98, 1.0),
+                (0.7, 0.9),
+                (0.25, 0.5),
+                (0.05, 0.2),
+            ] {
+                // Display P3's most saturated reds are a little outside
+                // Rec. 2020, which a layer's color is kept in: see
+                // `a_display_p3_red_at_full_saturation_reads_back_within_a_degree`.
+                if space == OutputSpace::DisplayP3 && saturation == 1.0 {
+                    continue;
+                }
+                for tenths in 0..3600 {
+                    let hue = tenths as f32 / 10.0;
+                    let color = color_from_tone_in(hue, saturation, value, space);
+                    let back = tone_in(color, space).0;
+                    assert_eq!(
+                        hue_shown(back),
+                        hue_shown(hue),
+                        "{space:?}, saturation {saturation}, value {value}: {hue} read back as {back}"
+                    );
+                }
+            }
+        }
     }
 }

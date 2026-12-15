@@ -177,3 +177,10 @@
   Folders with light frames are stacked from the light frames as before,
   and the start page shows how many stacked images it left out. See
   [Stack a mosaic from stacked panels](../../studio/README.md#stack-a-mosaic-from-stacked-panels).
+- PSF Studio shows and sets a hue to a tenth of a degree, such as 27.4°:
+  a layer's **Hue**, the hue of a mask made with **Select a color**, the
+  **Hue** of each part of a Color grading step, and the hue the color
+  picker and the loupe show. A layer's color holds more than 8 bits, so a
+  whole degree was coarser than the color it set. To set an exact hue,
+  click the number on the slider, type it and press Return. See
+  [Pick a layer's color](../../studio/README.md#pick-a-layers-color).

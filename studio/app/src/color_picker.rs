@@ -28,7 +28,7 @@
 
 use super::panes::{swatch, CONTROL, PANE, QUIET, SELECTED, TEXT, WARNING};
 use super::{Drag, Studio};
-use crate::studio_model::layer_color::{color_from_tone_in, tone_in};
+use crate::studio_model::layer_color::{color_from_tone_in, hue_shown, hue_to_a_tenth, tone_in};
 use crate::studio_model::{layer_name, outside_gamut, within_gamut, LayerSource};
 use gpui::{canvas, div, prelude::*, px, rgb, AnyElement, Context, Pixels, Point, Window};
 pub(super) use psf_studio_core::color::space_name;
@@ -189,7 +189,7 @@ impl Studio {
         (width > 0.0 && height > 0.0).then(|| {
             let across = (f32::from(position.x - bounds.origin.x) / width).clamp(0.0, 1.0);
             let up = 1.0 - (f32::from(position.y - bounds.origin.y) / height).clamp(0.0, 1.0);
-            (across * 359.9, up)
+            (hue_to_a_tenth(across * 359.9), up)
         })
     }
 
@@ -391,7 +391,8 @@ impl Studio {
                             .bg(swatch(color, 1.0)),
                     )
                     .child(format!(
-                        "Hue {hue:.0}°, saturation {:.0}%",
+                        "Hue {}°, saturation {:.0}%",
+                        hue_shown(hue),
                         saturation * 100.0
                     )),
             )
