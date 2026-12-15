@@ -684,7 +684,8 @@ mod tests {
         assert!(sources.join(PATHS_FILE).is_file());
     }
 
-    use crate::server::stack_preview::color::{classify_filter, StackColorRole};
+    use crate::server::stack_preview::color::StackColorRole;
+    use psf_studio_core::color::classify_filter;
 
     #[test]
     fn every_provider_has_the_tool_step_studio_gives_it() {
