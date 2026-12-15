@@ -13,11 +13,12 @@ use super::widgets::{column, group, Panel};
 use super::{SliderId, Studio, Tool};
 use crate::image_steps::Accepts;
 use crate::studio::MathField;
+use crate::studio_model::layer_color::hue_shown;
 use crate::studio_model::InputName;
 use crate::studio_model::{
-    flow_operations, input_steps, layer_name, level_for_zoom, own_step_for_channel, BlendMode,
-    ColorRange, CropRecord, LayerRecord, LayerSource, MaskRecord, MaskShape, Row, SharedMask,
-    StageKind, StepKind, StepRecord,
+    flow_operations, input_steps, level_for_zoom, own_step_for_channel, BlendMode, ColorRange,
+    CropRecord, LayerRecord, LayerSource, MaskRecord, MaskShape, Row, SharedMask, StageKind,
+    StepKind, StepRecord,
 };
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, SharedString};
 use uuid::Uuid;
@@ -194,9 +195,16 @@ impl Studio {
                     on,
                     cx,
                     move |this| {
+                        let Some(layer) = this.layer(id) else {
+                            return;
+                        };
+                        let name = this.document.input_layer_name(
+                            &channel,
+                            layer.color.unwrap_or([1.0; 3]),
+                            layer.blend,
+                        );
                         if let Some(layer) = this.document.layer_mut(id) {
-                            layer.name =
-                                layer_name(&channel, layer.color.unwrap_or([1.0; 3]), layer.blend);
+                            layer.name = name;
                             layer.source = LayerSource::Band {
                                 band: channel.clone(),
                             };
@@ -232,7 +240,7 @@ impl Studio {
                 pane.named("Color")
                     .child(self.color_swatch_button(id, layer.color.unwrap_or([1.0; 3]), cx))
                     .child(self.labelled_slider(
-                        format!("Hue {hue:.0}°"),
+                        format!("Hue {}°", hue_shown(hue)),
                         SliderId::Hue,
                         hue / 360.0,
                         cx,
@@ -1199,8 +1207,8 @@ impl Studio {
             by_color.push(
                 self.labelled_slider(
                     format!(
-                        "Hue {:.0}° ({})",
-                        range.hue,
+                        "Hue {}° ({})",
+                        hue_shown(range.hue),
                         ColorRange::hue_name(range.hue).to_lowercase()
                     ),
                     SliderId::ColorHue,

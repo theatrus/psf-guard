@@ -1270,6 +1270,52 @@ async fn a_saved_mosaic_snr_download_is_corrected_after_a_restart() {
     assert!(sent.points[0].coverage.is_none());
 }
 
+#[tokio::test]
+async fn a_stack_s_maps_are_served_and_a_stack_without_them_has_none() {
+    let cache = tempfile::tempdir().unwrap();
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    let mut ctx = crate::server::database_context::DatabaseContext::new_for_test(conn);
+    ctx.use_storage_for_test(cache.path());
+    let ctx = Arc::new(ctx);
+    let job_id = "b".repeat(64);
+    let maps_of = |group: usize| {
+        let (ctx, job_id) = (ctx.clone(), job_id.clone());
+        async move {
+            get_stack_preview_maps(
+                crate::server::extract::DbContext(ctx.clone()),
+                Path((ctx.id.clone(), job_id, group)),
+            )
+            .await
+        }
+    };
+    // No stack, no maps to speak of.
+    assert!(matches!(maps_of(0).await, Err(AppError::NotFound)));
+
+    let fits = fits_path(&ctx.stack_root, &job_id, 0);
+    std::fs::create_dir_all(fits.parent().unwrap()).unwrap();
+    std::fs::write(&fits, b"stack").unwrap();
+    // A stack built before PSF Guard kept its maps.
+    assert_eq!(maps_of(0).await.unwrap().0.data.unwrap().maps, None);
+
+    let maps = StackMaps {
+        version: psf_stacking::stacking::maps::STACK_MAPS_VERSION,
+        stack_width: 6000,
+        stack_height: 4000,
+        width: 2,
+        height: 1,
+        channels: 1,
+        accepted_frames: 12,
+        coverage: vec![12.0, 9.5],
+        rejected: Some(vec![0.0, 0.25]),
+    };
+    write_stack_maps(&stack_maps_path(&ctx.stack_root, &job_id, 0), Some(&maps)).unwrap();
+    assert_eq!(maps_of(0).await.unwrap().0.data.unwrap().maps, Some(maps));
+
+    // A file this version cannot read is an error, not an empty answer.
+    std::fs::write(stack_maps_path(&ctx.stack_root, &job_id, 0), b"{}").unwrap();
+    assert!(matches!(maps_of(0).await, Err(AppError::InternalError(_))));
+}
+
 #[test]
 fn a_channel_whose_frames_are_now_rejected_loses_its_card() {
     let cache = tempfile::tempdir().unwrap();
@@ -2079,9 +2125,12 @@ fn the_activity_endpoint_lists_a_processing_run_beside_builds() {
     state.stack_previews.finish_processing(&run_id);
 }
 
-/// Poll until `check` holds, or fail after ten seconds.
+/// Poll until `check` holds, or fail after a minute. The wait ends as soon
+/// as `check` holds, so the limit costs a passing test nothing. Ten seconds
+/// was too short on a loaded CI runner, where a run waits for a thread
+/// while the other tests hold them.
 async fn eventually(what: &str, mut check: impl FnMut() -> bool) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while !check() {
         assert!(std::time::Instant::now() < deadline, "timed out: {what}");
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;

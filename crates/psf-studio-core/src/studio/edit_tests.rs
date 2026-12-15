@@ -419,7 +419,7 @@ fn a_mask_selects_a_range_of_color_and_is_grown() {
         .set_mask_color(
             id,
             ColorRange {
-                hue: 28.0,
+                hue: 27.4,
                 inputs: ["ha", "green", "blue"].map(str::to_string),
                 ..range.clone()
             },
@@ -428,6 +428,13 @@ fn a_mask_selects_a_range_of_color_and_is_grown() {
     let mask = document.mask(id).unwrap();
     assert_eq!(mask.name, "Background");
     assert_eq!(mask.inputs, names(&["ha", "green", "blue"]));
+    // A hue set to a tenth of a degree reaches the mask's math.
+    assert!(
+        mask.pixel_math()
+            .starts_with("near_hue(hue(ha, green, blue), 27.4, 60, 15.0)"),
+        "{}",
+        mask.pixel_math()
+    );
     assert_eq!(ColorRange::hue_name(28.0), "Orange");
     assert_eq!(ColorRange::hue_name(340.0), "Red");
     assert_eq!(ColorRange::hue_name(200.0), "Cyan");

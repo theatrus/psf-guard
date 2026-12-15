@@ -384,8 +384,8 @@ impl ColorRange {
             return rest;
         }
         format!(
-            "near_hue(hue({color}), {:.0}, {:.0}, {:.1}) * {rest}",
-            range.hue,
+            "near_hue(hue({color}), {}, {:.0}, {:.1}) * {rest}",
+            super::layer_color::hue_in_math(range.hue),
             range.width,
             range.softness * Self::SOFTEST_HUE,
         )
@@ -1411,6 +1411,14 @@ pub struct Document {
     /// [`super::input_label`] names it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     input_names: BTreeMap<String, String>,
+    /// What tells each of a channel's several stacks from the others, by
+    /// input: "300 s" for `ha.2` and "60 s" for `ha`, when the two were
+    /// stacked from frames of those exposure lengths
+    /// ([`Self::set_stack_notes`]). A stack with a note reads as its
+    /// channel and the note, "Ha 300 s", where it would read by its
+    /// number, "Ha 2".
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    stack_notes: BTreeMap<String, String>,
     /// What part of the image the picture keeps.
     #[serde(default, skip_serializing_if = "CropRecord::is_automatic")]
     pub crop: CropRecord,
@@ -1587,6 +1595,7 @@ impl Document {
             recipe: None,
             comet_set: None,
             input_names: BTreeMap::new(),
+            stack_notes: BTreeMap::new(),
             crop: CropRecord::Automatic,
             headroom: None,
             hdr_knee: None,
@@ -1640,8 +1649,9 @@ impl Document {
                 }
                 None if stars.is_empty() => {}
                 None => {
-                    self.masks
-                        .push(SharedMask::of_saturated_stars(input, stars.clone()));
+                    let mut mask = SharedMask::of_saturated_stars(input, stars.clone());
+                    mask.name = format!("Saturated stars of {}", self.input_label(input));
+                    self.masks.push(mask);
                     changed = true;
                 }
             }
@@ -2175,10 +2185,11 @@ impl Document {
     }
 
     /// An input's name as a person reads it: the name a person gave its
-    /// stack ([`Self::rename_input`]), else as [`super::input_label`] names
-    /// it in this picture, such as "R comet" for the comet set's red. The
-    /// stars or line a tool took out of a stack read with the stack's name:
-    /// "R comet stars".
+    /// stack ([`Self::rename_input`]), else the name the picture gives it
+    /// ([`Self::automatic_input_label`]), such as "R comet" for the comet
+    /// set's red or "Ha 300 s" for a second H-alpha stack of 300 s frames.
+    /// The stars or line a tool took out of a stack read with the stack's
+    /// name: "R comet stars".
     pub fn input_label(&self, input: &str) -> String {
         use super::InputName;
         if let Some(stack) = input.stars_of() {
@@ -2190,7 +2201,99 @@ impl Document {
         self.input_names
             .get(input)
             .cloned()
-            .unwrap_or_else(|| super::input_label(input, self.comet_set))
+            .unwrap_or_else(|| self.automatic_input_label(input))
+    }
+
+    /// The name the picture gives an input no person has named. A stack
+    /// with a note ([`Self::set_stack_notes`]) reads as its channel and
+    /// the note: "Ha 300 s". The comet set's stacks are named for the
+    /// comet, and any other input reads as [`super::input_label`] names
+    /// it: "Ha", "Ha 2".
+    pub fn automatic_input_label(&self, input: &str) -> String {
+        use super::InputName;
+        let (role, number) = input.role_and_number();
+        match self.stack_notes.get(input) {
+            Some(note) if input.is_stack() && self.comet_set != Some(number) => {
+                format!("{} {note}", super::input_label(role, None))
+            }
+            _ => super::input_label(input, self.comet_set),
+        }
+    }
+
+    /// What tells the stack `input` from the other stacks of its channel,
+    /// such as "300 s", when the picture has a note for it.
+    pub fn stack_note(&self, input: &str) -> Option<&str> {
+        self.stack_notes.get(input).map(String::as_str)
+    }
+
+    /// Sets what tells each of a channel's several stacks from the others,
+    /// by input, such as "300 s" for `ha.2`. A note for an input the
+    /// picture does not have is left out, and so is the note of a stack
+    /// that is the only one of its channel left with a note: it has no
+    /// other stack to be told from. The layers that show a stack, or
+    /// what was taken out of it, under the name they were given from it
+    /// take the name it has now, as in [`Self::rename_input`]; a layer a
+    /// person named keeps its name. Returns whether anything changed.
+    pub fn set_stack_notes(&mut self, notes: BTreeMap<String, String>) -> bool {
+        use super::InputName;
+        let inputs = self.channels();
+        let mut notes: BTreeMap<String, String> = notes
+            .into_iter()
+            .map(|(input, note)| (input, note.trim().to_string()))
+            .filter(|(input, note)| {
+                !note.is_empty() && input.is_stack() && inputs.iter().any(|have| have == input)
+            })
+            .collect();
+        let noted_of = |notes: &BTreeMap<String, String>, role: &str| {
+            let of_role = |input: &&String| input.role_and_number().0 == role;
+            notes.keys().filter(of_role).count()
+        };
+        let alone: Vec<String> = notes
+            .keys()
+            .filter(|input| noted_of(&notes, input.role_and_number().0) < 2)
+            .cloned()
+            .collect();
+        for input in alone {
+            notes.remove(&input);
+        }
+        if notes == self.stack_notes {
+            return false;
+        }
+        let named = self.layers_named_for_their_input(|_| true);
+        self.stack_notes = notes;
+        self.name_layers_for_their_input(named);
+        true
+    }
+
+    /// The layers that have the name they were given from the input they
+    /// show, with that input, among the layers whose input's stack
+    /// `of_stack` accepts.
+    fn layers_named_for_their_input(&self, of_stack: impl Fn(&str) -> bool) -> Vec<(Uuid, String)> {
+        use super::InputName;
+        self.layers()
+            .iter()
+            .filter_map(|layer| {
+                let LayerSource::Band { band } = &layer.source else {
+                    return None;
+                };
+                let color = layer.color?;
+                let given = self.input_layer_name(band, color, layer.blend);
+                (of_stack(band.stack()) && layer.name == given).then(|| (layer.id, band.clone()))
+            })
+            .collect()
+    }
+
+    /// Gives each of `named`, a layer with the input it shows, the name
+    /// its input gives it now.
+    fn name_layers_for_their_input(&mut self, named: Vec<(Uuid, String)>) {
+        for (id, band) in named {
+            let label = self.input_label(&band);
+            if let Some(layer) = self.layer_mut(id)
+                && let Some(color) = layer.color
+            {
+                layer.name = super::layer_name_of(&label, color, layer.blend);
+            }
+        }
     }
 
     /// The name of the bottom row of an input's group in the tree, as
@@ -2229,7 +2332,8 @@ impl Document {
     /// Names the picture's stack `input`, such as "R comet" for `red.2`:
     /// every place that shows the input shows the name, and the stars or
     /// line taken out of it read with it. An empty name gives the input
-    /// back the name [`super::input_label`] gives it. The layers that show
+    /// back the name the picture gives it
+    /// ([`Self::automatic_input_label`]). The layers that show
     /// the input or what was taken out of it, under the name they were
     /// given from the input, take the new one. The input's own name in the
     /// document, such as `red.2`, stays. Returns whether `input` is one of
@@ -2242,31 +2346,13 @@ impl Document {
         let name: String = name.chars().filter(|letter| !letter.is_control()).collect();
         let name = name.trim();
         // The layers named for the input before, with what each shows.
-        let named: Vec<(Uuid, String)> = self
-            .layers()
-            .iter()
-            .filter_map(|layer| {
-                let LayerSource::Band { band } = &layer.source else {
-                    return None;
-                };
-                let color = layer.color?;
-                let given = self.input_layer_name(band, color, layer.blend);
-                (band.stack() == input && layer.name == given).then(|| (layer.id, band.clone()))
-            })
-            .collect();
-        if name.is_empty() || name == super::input_label(input, self.comet_set) {
+        let named = self.layers_named_for_their_input(|stack| stack == input);
+        if name.is_empty() || name == self.automatic_input_label(input) {
             self.input_names.remove(input);
         } else {
             self.input_names.insert(input.to_string(), name.to_string());
         }
-        for (id, band) in named {
-            let label = self.input_label(&band);
-            if let Some(layer) = self.layer_mut(id)
-                && let Some(color) = layer.color
-            {
-                layer.name = super::layer_name_of(&label, color, layer.blend);
-            }
-        }
+        self.name_layers_for_their_input(named);
         true
     }
 

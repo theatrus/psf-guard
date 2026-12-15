@@ -4,6 +4,7 @@ import { RefreshCw, Save, Undo2 } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import type { CollaborationBackgroundInput, CollaborationBackgroundPolicy, CollaborationConnection, RemoteProject } from '../../api/collaborationTypes';
 import { connectionStates } from './collaborationUi';
+import { collaborationPanelNumber } from './collaborationPanels';
 
 /** The automation form, and the saved policy it started from for the
  *  server's compare-and-set check. */
@@ -82,7 +83,7 @@ export default function CollaborationBackground({ connection, canWrite, refresh,
     {status?.last_error && <p role="alert">{status.last_error}</p>}
     {status?.report_error && <p role="alert">{status.report_error}. Your reports are still queued to send.</p>}
     {!!status?.rejected_reports?.length && <section aria-label="Rejected contributions"><h4>Rejected contributions</h4><ul>
-      {status.rejected_reports.map(report => <li key={report.id} role="alert">{report.night}, panel {report.panel}, {report.filter}: {report.reasons.length ? report.reasons.join('; ') : report.summary ?? 'Rejected by collaboration server; review contribution evidence'}</li>)}
+      {status.rejected_reports.map(report => <li key={report.id} role="alert">{report.night}, panel {collaborationPanelNumber(report.panel)}, {report.filter}: {report.reasons.length ? report.reasons.join('; ') : report.summary ?? 'Rejected by collaboration server; review contribution evidence'}</li>)}
     </ul></section>}
     {!!status?.result?.held.length && <ul>{status.result.held.map((reason, index) => <li key={index}>{reason}</li>)}</ul>}
     </>;

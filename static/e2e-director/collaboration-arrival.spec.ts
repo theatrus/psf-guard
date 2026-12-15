@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, statSyn
 import path from 'node:path';
 import { applyRealSchema, fitsLight } from '../e2e/fixtures/sync';
 import { openSettings } from '../e2e/helpers';
+import { pageErrors } from './pageErrors';
 
 const LONGITUDE = -120;
 
@@ -64,8 +65,7 @@ test(`${executor}: arriving M31 files review measured data and replay a queued s
   const address = remote.address();
   if (!address || typeof address === 'string') throw new Error('Local receiver did not listen');
   const remoteUrl = `http://127.0.0.1:${address.port}/`;
-  const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
+  const errors = pageErrors(page);
   let connectionRoute: string | undefined;
   try {
     await api(request, 'POST', '/api/databases', { name: 'Arrival rig', slug, db_path: path.join(root, 'catalog.sqlite'), image_dirs: [empty, incoming] });

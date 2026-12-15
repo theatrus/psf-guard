@@ -1424,6 +1424,43 @@ grade, so it need not agree with the server's order frame for frame. Unlike the
 server, a capture-order folder run has no separately chosen registration
 reference, so its first frame and every point after it are chronological.
 
+## Coverage and rejection maps
+
+Each stack PSF Guard builds keeps two maps of itself:
+
+- **Coverage** shows how many frames reached each part of the stack.
+  Dithering leaves the edges with fewer frames than the middle, and a
+  mosaic has more frames where its panels overlap. A part that fewer
+  frames reached is noisier.
+- **Rejected samples** shows how many samples the stack left out at each
+  part. The stack leaves out a sample that differs from what the other
+  frames recorded at the same place, such as a satellite trail or a cosmic
+  ray hit.
+
+To see the maps, open **Coverage and rejection maps** on the stack's card.
+PSF Guard reads the maps when you open the section. White is the highest
+value on the coverage map. On the rejection map, white is the value that
+99 of 100 cells stay at or below, so a few cells with many rejected samples
+do not leave the rest of the map black. The text under each map gives its
+range.
+
+Each map is a grid of at most 128 by 128 cells over the stack, and a cell
+holds the mean over its pixels. The maps show which part of a stack is
+thin or lost many samples; they do not show single pixels. Seiza measures
+both maps in its stack report, and PSF Guard turns them the way it turns
+the stack, so the maps match the preview.
+
+A stack built before PSF Guard kept the maps has none. The section then
+shows **PSF Guard has no maps for this stack.** Rebuild the stack to get
+them.
+
+PSF Guard stores the maps as `group-N-maps.json` beside the stack's FITS,
+and serves them at `/api/db/{db}/stack-previews/{job}/{group}/maps`. A
+worker that builds a stack sends the maps back with the stack. PSF Studio
+keeps the same file beside each stack it builds, downloads the maps with a
+server picture's stacks, and shows them on an input's **Stack** row: see
+[See a stack's coverage and rejection maps](../studio/README.md#see-a-stacks-coverage-and-rejection-maps).
+
 ## Stack orientation
 
 A stack keeps the rotation of its reference frame. Registration matches star
@@ -2173,6 +2210,10 @@ stack already uses also counts, so you can always turn a saved step off.
 | **Sharpening** | BlurXTerminator, or Seiza sharpen model |
 | **Noise reduction** | NoiseXTerminator, or Seiza noise model |
 | **Star removal** | StarXTerminator |
+
+Seiza also publishes a star removal model. PSF Studio runs it on its own
+computer; a PSF Guard server and its workers do not. See
+[Remove stars with the Seiza star removal model](../studio/README.md#remove-stars-with-the-seiza-star-removal-model).
 
 A stack uses one provider in each category, so sharpening runs
 BlurXTerminator or Seiza's sharpen model, never both, and noise reduction

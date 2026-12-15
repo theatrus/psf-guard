@@ -722,8 +722,17 @@ the name is a label on top of it.
   fields) from opening a store that may hold them. A test opens a schema
   38 store with its drafts unchanged and checks that names are written
   only when set.
-- **Not built.** A collaboration's targets are still
-  `{target} panel {index}`.
+- **A collaboration's panels** take their names from the collaboration,
+  not from the planner, which does not draw them. The cell at index `i` of
+  a mosaic is `Panel {i + 1}`: the coordinator sends indices counted from
+  zero, and its own programs show panels counted from one. A single field
+  has no panel name, so its target takes the target's name alone. Builds
+  before this named these targets `{target} panel {index}`, counted from
+  zero. Activation renames a target from that name only, so a name typed
+  in Target Scheduler stays. It renames the rig's other targets of the
+  project in the same activation, whether or not tonight's assignment
+  includes them: a target left as `panel 2` would otherwise read as the
+  panel now named `Panel 2`.
 
 ## Open questions
 

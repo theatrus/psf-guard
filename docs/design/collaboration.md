@@ -458,6 +458,9 @@ screen or plugin mode. `GET /projects/{id}/activation/collaboration` lists impor
 assignments. Preview and Apply accept `collaboration: [{import_id, source_digest}]`.
 The activation digest binds that choice and refuses changed source content.
 Exact remote panel centers, rotations and frame demands become ordinary TS rows.
+A mosaic's target is named `{target} Panel {n}` for the cell at index `n - 1`,
+the number the coordinator's own programs show, and a single field takes the
+target's name alone; see [Names](flexible-mosaics.md#names).
 Local observing preferences and native TS safety/scheduling stay in control.
 Remote quality/Moon requirements remain credit criteria, not fabricated evidence
 or a second scheduler.

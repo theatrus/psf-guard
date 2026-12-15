@@ -942,9 +942,9 @@ fn color_controls(grading: bool) -> Vec<Control> {
             let control =
                 Control::slider(&format!("{group}_{key}"), label, plain(low), plain(high))
                     .under(heading);
-            // A hue in degrees around the color wheel.
+            // A hue in degrees around the color wheel, to a tenth.
             controls.push(if high > 2.0 {
-                control.shown_as(0, "°")
+                control.shown_as(1, "°")
             } else {
                 control
             });

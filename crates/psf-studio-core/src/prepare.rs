@@ -219,6 +219,13 @@ pub struct Prepare<'a, R: LinearTools> {
     /// them against Gaia. A caller that cannot returns
     /// [`Calibration::NotAsked`] or [`Calibration::Skipped`].
     pub calibrate: &'a dyn Fn(&mut RegisteredChannels) -> Calibration,
+    /// The plate solution of the picture's grid, the first stack's pixels,
+    /// when the picture has one
+    /// ([`crate::calibration::grid_solution`]). A tool that reads the sky
+    /// is given it: Seiza's star removal model lists the stars to take out
+    /// from the star catalog with it. Without one, such a tool works from
+    /// the pixels alone.
+    pub sky: Option<seiza::Wcs>,
     /// Called with each line about what was done, for a person to read.
     pub report: &'a dyn Fn(&str),
     /// Called with the channel, the tool running on it, and how far the
@@ -246,6 +253,7 @@ where
         folder,
         output,
         calibrate,
+        sky,
         report,
         progress,
         stopped,
@@ -279,6 +287,7 @@ where
         tools,
         folder,
         calibrate,
+        sky.as_ref(),
         report,
         progress,
         stopped,
@@ -337,6 +346,8 @@ where
             tools,
             folder,
             if comet { &first_gains } else { calibrate },
+            // Every set is placed on the first set's grid.
+            sky.as_ref(),
             report,
             progress,
             stopped,
@@ -665,6 +676,95 @@ pub fn stack_input_names(stacks: &[PrepareStack]) -> Vec<String> {
         })
         .collect()
 }
+
+/// What tells each of a channel's several stacks from the others, by the
+/// stack's input, as a picture's sources folder records it, such as
+/// "300 s" for `ha.2` and "60 s" for `ha` ([`Document::set_stack_notes`]).
+/// `None` when the folder has no list of stacks, so a picture opened
+/// without its folder keeps the notes it has.
+///
+/// A stack's note is the exposure length of its frames, where PSF Guard
+/// recorded one: it does for a project that stacks each exposure length
+/// apart. A channel's stacks get their notes only when the notes tell them
+/// apart: the folder records a length for each of the stacks, and no two
+/// lengths are the same. Stack files opened from this computer, stacks PSF
+/// Studio made from light frames, and master lights made outside PSF Guard
+/// record no length, and are told apart by their numbers as before.
+///
+/// The stacks of the set made on a comet, `comet_set`, are named for the
+/// comet. They get no note and do not count among their channel's stacks
+/// here, so a picture with one stack of red and one more on the comet
+/// keeps "R" and "R comet".
+pub fn stack_notes(folder: &Path, comet_set: Option<u32>) -> Option<BTreeMap<String, String>> {
+    let text = std::fs::read_to_string(folder.join(SOURCES_FILE)).ok()?;
+    let records: Vec<serde_json::Value> = serde_json::from_str(&text).ok()?;
+    Some(stack_notes_of(&records, comet_set))
+}
+
+/// The input each stack of a sources folder's list is in its picture, in
+/// the list's order, as [`stack_input_names`] names the picture's stacks.
+/// `None` for a record that is no channel's stack: the stars of a stack in
+/// a file of their own, and a record with no role.
+fn listed_input_names(records: &[serde_json::Value]) -> Vec<Option<String>> {
+    let mut counted: BTreeMap<StackColorRole, u32> = BTreeMap::new();
+    records
+        .iter()
+        .map(|record| {
+            let role = serde_json::from_value::<StackColorRole>(record["role"].clone()).ok()?;
+            if record["stars"] == true {
+                return None;
+            }
+            let number = counted.entry(role).or_insert(0);
+            *number += 1;
+            Some(numbered(role.input_name(), *number))
+        })
+        .collect()
+}
+
+/// [`stack_notes`] of a sources folder's list of stacks.
+fn stack_notes_of(
+    records: &[serde_json::Value],
+    comet_set: Option<u32>,
+) -> BTreeMap<String, String> {
+    // Each channel's stacks in the list's order, which is the picture's:
+    // the input each is, and its note.
+    let mut channels: BTreeMap<String, Vec<(String, Option<String>)>> = BTreeMap::new();
+    for (record, input) in records.iter().zip(listed_input_names(records)) {
+        let Some(input) = input else {
+            continue;
+        };
+        let (role, number) = input.role_and_number();
+        if comet_set == Some(number) {
+            continue;
+        }
+        let length = record["exposure_group"]["label"]
+            .as_str()
+            .map(str::trim)
+            .filter(|label| !label.is_empty())
+            .map(str::to_string);
+        channels
+            .entry(role.to_string())
+            .or_default()
+            .push((input, length));
+    }
+    let mut notes = BTreeMap::new();
+    for stacks in channels.into_values() {
+        let lengths: BTreeSet<&str> = stacks
+            .iter()
+            .filter_map(|(_, length)| length.as_deref())
+            .collect();
+        if stacks.len() < 2 || lengths.len() != stacks.len() {
+            continue;
+        }
+        notes.extend(
+            stacks
+                .iter()
+                .filter_map(|(input, note)| Some((input.clone(), note.clone()?))),
+        );
+    }
+    notes
+}
+
 /// One set of a picture's stacks, prepared: its channels on the picture's
 /// grid, with what the store's key and record take from the set.
 struct SetPrepared {
@@ -693,6 +793,7 @@ fn prepare_set<R: LinearTools>(
     tools: Option<&R>,
     folder: &Path,
     calibrate: &dyn Fn(&mut RegisteredChannels) -> Calibration,
+    sky: Option<&seiza::Wcs>,
     report: &dyn Fn(&str),
     progress: &dyn Fn(&str, &str, f32),
     stopped: &dyn Fn() -> bool,
@@ -791,6 +892,7 @@ where
         progress,
         stopped,
         masks: step_masks(document),
+        sky: sky.cloned(),
     };
     let stars: Vec<crate::channels::StarsFile> = stars
         .iter()
@@ -1821,6 +1923,16 @@ pub fn clipped_file_name(job_id: &str, group_index: u64) -> String {
     format!("{job_id}-{group_index}-clipped.fits")
 }
 
+/// Where a stack's coverage and rejection maps are kept: beside the stack
+/// file at `stack`, under its name. `group-2.fits` keeps them in
+/// `group-2-maps.json`. PSF Guard and PSF Studio's stacker write them with
+/// the stack, and a picture's sources folder holds a downloaded stack's the
+/// same way.
+pub fn stack_maps_path_beside(stack: &Path) -> PathBuf {
+    let stem = stack.file_stem().unwrap_or_default().to_string_lossy();
+    stack.with_file_name(format!("{stem}-maps.json"))
+}
+
 /// One stack a sources folder lists, as [`prepare_store`] takes it: where
 /// its file is, and what its tools' results and the store are keyed by.
 /// The file is the one [`PATHS_FILE`] gives for the stack, for a stack
@@ -2419,7 +2531,8 @@ pub fn picture_grid_files(folder: &Path) -> BTreeMap<StackColorRole, PathBuf> {
 /// What a picture's sources folder records about one input's stack.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct StackFacts {
-    /// The input the stack is, such as `ha` or `red`.
+    /// The input the stack is, such as `ha` or `red`, or `ha.2` for a
+    /// further stack of a channel.
     pub channel: String,
     /// The stack's name, for a person to read, when the folder has one.
     pub label: Option<String>,
@@ -2439,6 +2552,10 @@ pub struct StackFacts {
     /// Where the stack saturates as its file says, with what that came
     /// from ([`stack_saturation_level`]), when it does.
     pub saturation: Option<(f64, &'static str)>,
+    /// The stack's coverage and rejection maps, when they were kept with
+    /// it ([`stack_maps_path_beside`]). For a channel split from a
+    /// one-shot-color stack, that stack's maps.
+    pub maps: Option<PathBuf>,
 }
 
 /// What a picture's sources folder records about each input's stack, in
@@ -2454,7 +2571,8 @@ pub fn stack_facts(folder: &Path) -> Vec<StackFacts> {
         .unwrap_or_default();
     records
         .iter()
-        .filter_map(|record| {
+        .zip(listed_input_names(&records))
+        .filter_map(|(record, input)| {
             let text = |key: &str| record[key].as_str().map(str::to_string);
             // The stack's own file and its clipping map, read in place or
             // downloaded.
@@ -2476,12 +2594,22 @@ pub fn stack_facts(folder: &Path) -> Vec<StackFacts> {
                     .as_deref()
                     .is_some_and(|path| clipping_map_usable(path) == Ok(true))
             });
+            let osc: Option<OscOrigin> = serde_json::from_value(record["osc"].clone()).ok();
+            // A split channel's file is made from the one-shot-color
+            // stack, which is the one the maps were kept with.
+            let maps = osc
+                .as_ref()
+                .map(|origin| origin.file.as_path())
+                .or(listed.as_ref().map(|stack| stack.path.as_path()))
+                .map(stack_maps_path_beside)
+                .filter(|path| path.is_file());
             Some(StackFacts {
                 clipping_map,
+                maps,
                 saturation: listed
                     .as_ref()
                     .and_then(|stack| stack_saturation_level(&stack.path)),
-                channel: text("role")?,
+                channel: input?,
                 label: text("label"),
                 filter: text("filter_name"),
                 // A list written for stack files records no frames as 0.
@@ -2494,7 +2622,7 @@ pub fn stack_facts(folder: &Path) -> Vec<StackFacts> {
                 file: record["job_id"]
                     .as_str()
                     .and_then(|job| paths.get(job).cloned()),
-                osc: serde_json::from_value(record["osc"].clone()).ok(),
+                osc,
             })
         })
         .collect()
@@ -3420,6 +3548,175 @@ mod tests {
     use seiza_fits::{HeaderValue, WriteHeaderCard};
 
     #[test]
+    fn a_channel_s_stacks_of_different_exposure_lengths_are_noted_by_length() {
+        let stack = |role: &str, length: Option<&str>| {
+            serde_json::json!({
+                "role": role,
+                "exposure_group": length.map(|label| serde_json::json!({
+                    "key": label, "label": label,
+                })),
+            })
+        };
+        // H-alpha and OIII each have a stack of 300 s and one of 60 s
+        // frames, in a different order; SII has one stack.
+        let listed = [
+            stack("ha", Some("300 s")),
+            stack("oiii", Some("60 s")),
+            stack("sii", Some("300 s")),
+            stack("ha", Some("60 s")),
+            stack("oiii", Some("300 s")),
+        ];
+        let notes = stack_notes_of(&listed, None);
+        let noted: Vec<(&str, &str)> = notes
+            .iter()
+            .map(|(input, note)| (input.as_str(), note.as_str()))
+            .collect();
+        assert_eq!(
+            noted,
+            [
+                ("ha", "300 s"),
+                ("ha.2", "60 s"),
+                ("oiii", "60 s"),
+                ("oiii.2", "300 s"),
+            ]
+        );
+
+        // Two stacks of one length, or a stack with no length recorded,
+        // leave the channel's stacks to their numbers.
+        let same = [stack("ha", Some("300 s")), stack("ha", Some("300 s"))];
+        assert!(stack_notes_of(&same, None).is_empty());
+        let unknown = [stack("ha", Some("300 s")), stack("ha", None)];
+        assert!(stack_notes_of(&unknown, None).is_empty());
+
+        // The stars of a stack, in a file of their own, are no further
+        // stack of their channel.
+        let mut stars = stack("ha", None);
+        stars["stars"] = true.into();
+        let with_stars = [stack("ha", Some("300 s")), stars, stack("ha", Some("60 s"))];
+        assert_eq!(
+            stack_notes_of(&with_stars, None).keys().collect::<Vec<_>>(),
+            ["ha", "ha.2"]
+        );
+
+        // The comet set's stacks are named for the comet. Red has one
+        // other stack, which keeps its plain name.
+        let comet = [
+            stack("red", Some("30 s")),
+            stack("red", Some("30 s · on the comet")),
+        ];
+        assert!(stack_notes_of(&comet, Some(2)).is_empty());
+        // H-alpha's two other stacks are noted, and its comet stack is not.
+        let comet = [
+            stack("ha", Some("300 s")),
+            stack("ha", Some("60 s")),
+            stack("ha", Some("300 s · on the comet")),
+        ];
+        let notes = stack_notes_of(&comet, Some(3));
+        assert_eq!(
+            notes.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["ha", "ha.2"]
+        );
+
+        // A folder with no list gives no answer, and one with a list does.
+        let folder = tempfile::tempdir().unwrap();
+        assert_eq!(stack_notes(folder.path(), None), None);
+        std::fs::write(
+            folder.path().join(SOURCES_FILE),
+            serde_json::Value::from(listed.to_vec()).to_string(),
+        )
+        .unwrap();
+        assert_eq!(
+            stack_notes(folder.path(), None).map(|notes| notes.len()),
+            Some(4)
+        );
+    }
+
+    #[test]
+    fn a_further_stack_s_facts_are_listed_under_its_own_input() {
+        let folder = tempfile::tempdir().unwrap();
+        let record = |role: &str, job: &str, frames: u64| {
+            serde_json::json!({
+                "role": role, "job_id": job.repeat(64), "group_index": 0,
+                "artifact_revision": "r", "accepted_frames": frames,
+            })
+        };
+        // The stars of H-alpha, in a file of their own, are no stack.
+        let mut stars = record("ha", "c", 0);
+        stars["stars"] = true.into();
+        let listed = serde_json::Value::from(vec![
+            record("ha", "a", 40),
+            record("oiii", "b", 30),
+            stars,
+            record("ha", "d", 200),
+        ]);
+        std::fs::write(folder.path().join(SOURCES_FILE), listed.to_string()).unwrap();
+        let facts: Vec<(String, Option<u64>)> = stack_facts(folder.path())
+            .into_iter()
+            .map(|facts| (facts.channel, facts.frames))
+            .collect();
+        assert_eq!(
+            facts,
+            [
+                ("ha".to_string(), Some(40)),
+                ("oiii".to_string(), Some(30)),
+                ("ha.2".to_string(), Some(200)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_stack_s_facts_give_the_maps_kept_beside_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let sources = folder.path().join("sources");
+        let elsewhere = folder.path().join("elsewhere");
+        std::fs::create_dir_all(&sources).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let (downloaded, placed, bare) = ("a".repeat(64), "b".repeat(64), "c".repeat(64));
+        let color = elsewhere.join("color.fits");
+        let split = serde_json::to_value(OscOrigin {
+            file: color.clone(),
+            filter: None,
+            split: crate::osc::OscSplit::of(crate::osc::OscMode::Rgb),
+        })
+        .unwrap();
+        let listed = serde_json::json!([
+            { "role": "red", "job_id": downloaded, "group_index": 2, "artifact_revision": "r" },
+            { "role": "ha", "job_id": placed, "group_index": 0, "artifact_revision": "r" },
+            { "role": "green", "job_id": "split", "group_index": 0, "artifact_revision": "r",
+              "osc": split },
+            { "role": "blue", "job_id": bare, "group_index": 0, "artifact_revision": "r" },
+        ]);
+        std::fs::write(sources.join(SOURCES_FILE), listed.to_string()).unwrap();
+        std::fs::write(
+            sources.join(PATHS_FILE),
+            serde_json::json!({ &placed: elsewhere.join("M42_Ha.fits") }).to_string(),
+        )
+        .unwrap();
+        // A downloaded stack's maps are in the folder, a stack read in
+        // place has them beside it, and a split channel's are its
+        // one-shot-color stack's.
+        let kept = [
+            sources.join(format!("{downloaded}-2-maps.json")),
+            elsewhere.join("M42_Ha-maps.json"),
+            elsewhere.join("color-maps.json"),
+        ];
+        for maps in &kept {
+            std::fs::write(maps, b"{}").unwrap();
+        }
+        let facts = stack_facts(&sources);
+        let found: Vec<Option<PathBuf>> = facts.iter().map(|facts| facts.maps.clone()).collect();
+        assert_eq!(
+            found,
+            [
+                Some(kept[0].clone()),
+                Some(kept[1].clone()),
+                Some(kept[2].clone()),
+                None
+            ]
+        );
+    }
+
+    #[test]
     fn a_sources_folder_lists_its_stacks_with_where_each_file_is() {
         let folder = tempfile::tempdir().unwrap();
         let job = "a".repeat(64);
@@ -3544,6 +3841,7 @@ mod tests {
             folder: &output.with_extension("sources"),
             output: &output,
             calibrate: &|_| Calibration::NotAsked,
+            sky: None,
             report: &|line| lines.lock().unwrap().push(line.to_string()),
             progress: &|_, _, _| {},
             stopped: &|| false,
@@ -3648,6 +3946,7 @@ mod tests {
                 folder: &output.with_extension("sources"),
                 output,
                 calibrate: &|_| Calibration::NotAsked,
+                sky: None,
                 report: &|_| {},
                 progress: &|_, _, _| {},
                 stopped: &|| false,
@@ -3782,6 +4081,7 @@ mod tests {
                 folder: &output.with_extension("sources"),
                 output: &output,
                 calibrate: &|_| Calibration::NotAsked,
+                sky: None,
                 report: &|_| {},
                 progress: &|_, _, _| {},
                 stopped: &|| false,
@@ -3807,6 +4107,7 @@ mod tests {
             folder: &output.with_extension("sources"),
             output: &output,
             calibrate: &|_| Calibration::NotAsked,
+            sky: None,
             report: &|_| {},
             progress: &|_, _, _| {},
             stopped: &|| false,
@@ -4218,6 +4519,7 @@ mod tests {
                 folder: &output.with_extension("sources"),
                 output,
                 calibrate: &|_| Calibration::NotAsked,
+                sky: None,
                 report: &|line| lines.lock().unwrap().push(line.to_string()),
                 progress: &|_, _, _| {},
                 stopped: &|| false,
@@ -4390,6 +4692,7 @@ mod tests {
                 folder: &output.with_extension("sources"),
                 output,
                 calibrate: &|_| Calibration::NotAsked,
+                sky: None,
                 report: &|line| lines.lock().unwrap().push(line.to_string()),
                 progress: &|_, _, _| {},
                 stopped: &|| false,
@@ -4512,6 +4815,7 @@ mod tests {
                 folder: &output.with_extension("sources"),
                 output,
                 calibrate: &|_| Calibration::NotAsked,
+                sky: None,
                 report: &|line| lines.lock().unwrap().push(line.to_string()),
                 progress: &|_, _, _| {},
                 stopped: &|| false,
@@ -4665,6 +4969,7 @@ mod tests {
                 folder: &output.with_extension("sources"),
                 output,
                 calibrate: &|_| Calibration::NotAsked,
+                sky: None,
                 report: &|line| lines.lock().unwrap().push(line.to_string()),
                 progress: &|_, _, _| {},
                 stopped: &|| false,
@@ -4793,6 +5098,7 @@ mod tests {
             folder: &output.with_extension("sources"),
             output: &output,
             calibrate: &|_| Calibration::NotAsked,
+            sky: None,
             report: &|line| lines.lock().unwrap().push(line.to_string()),
             progress: &|_, _, _| {},
             stopped: &|| false,
@@ -4863,6 +5169,7 @@ mod tests {
             folder: &output.with_extension("sources"),
             output: &output,
             calibrate: &|_| Calibration::NotAsked,
+            sky: None,
             report: &|line| lines.lock().unwrap().push(line.to_string()),
             progress: &|_, _, _| {},
             stopped: &|| false,
@@ -5080,6 +5387,7 @@ mod tests {
             progress: &|_, _, _| {},
             stopped: &|| false,
             masks: Default::default(),
+            sky: None,
         }
     }
 
@@ -5863,6 +6171,7 @@ mod tests {
                 folder: &sources,
                 output: &output,
                 calibrate: &|_| Calibration::NotAsked,
+                sky: None,
                 report: &|_| {},
                 progress: &|_, _, _| {},
                 stopped: &|| false,
@@ -6000,6 +6309,7 @@ mod tests {
             folder: &output.with_extension("sources"),
             output,
             calibrate,
+            sky: None,
             report: &|_| {},
             progress: &|_, _, _| {},
             stopped: &|| false,
@@ -6203,6 +6513,7 @@ mod tests {
             folder: &output.with_extension("sources"),
             output: &output,
             calibrate: &|_| Calibration::NotAsked,
+            sky: None,
             report: &|_| {},
             progress: &|_, _, _| {},
             stopped: &|| false,
@@ -6743,6 +7054,7 @@ mod tests {
                     Calibration::NotAsked
                 }
             },
+            sky: None,
             report: &|_| {},
             progress: &|_, _, _| {},
             stopped: &|| false,

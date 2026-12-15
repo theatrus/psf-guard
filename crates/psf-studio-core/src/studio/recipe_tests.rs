@@ -831,6 +831,97 @@ fn a_stack_can_be_named() {
     assert!(picture.to_json().contains("\"input_names\""));
 }
 
+/// A channel's several stacks read by the exposure length of their frames
+/// where the picture has a note for each, and by their numbers where it
+/// has none.
+#[test]
+fn a_channel_s_stacks_are_named_for_what_tells_them_apart() {
+    let mut picture = document(&["ha", "oiii"]);
+    for name in ["ha.2", "oiii.2"] {
+        assert!(picture.add_numbered_input(name), "{name}");
+    }
+    let shown = picture.add_layer_showing("ha.2", None, 0.0, 1.0, BlendMode::Screen);
+    let stars = picture.add_layer_showing("ha.2@stars", None, 0.0, 0.0, BlendMode::Screen);
+    let mine = picture.add_layer_showing("ha.2", None, 120.0, 1.0, BlendMode::Screen);
+    picture.layer_mut(mine).unwrap().name = "Short exposures".to_string();
+    let name_of = |document: &Document, id: Uuid| {
+        let layer = document.layers().iter().find(|layer| layer.id == id);
+        layer.unwrap().name.clone()
+    };
+    assert_eq!(picture.input_label("ha.2"), "Ha 2");
+    assert_eq!(name_of(&picture, shown), "Ha 2 as red");
+
+    let notes = |notes: &[(&str, &str)]| -> std::collections::BTreeMap<String, String> {
+        notes
+            .iter()
+            .map(|(input, note)| (input.to_string(), note.to_string()))
+            .collect()
+    };
+    // A note for a stack the picture does not have, and one for what is
+    // no stack, are left out.
+    assert!(picture.set_stack_notes(notes(&[
+        ("ha", "300 s"),
+        ("ha.2", " 60 s "),
+        ("sii.2", "60 s"),
+        ("ha.2@stars", "60 s"),
+    ])));
+    assert_eq!(picture.input_label("ha"), "Ha 300 s");
+    assert_eq!(picture.input_label("ha.2"), "Ha 60 s");
+    assert_eq!(picture.input_label("ha.2@stars"), "Ha 60 s stars");
+    assert_eq!(
+        picture.input_stack_label("ha.2@stars"),
+        "Stars from Ha 60 s"
+    );
+    assert_eq!(picture.stack_note("ha.2"), Some("60 s"));
+    assert_eq!(picture.stack_note("sii.2"), None);
+    assert_eq!(picture.stack_note("ha.2@stars"), None);
+    // OIII's stacks have no note, and keep their numbers.
+    assert_eq!(picture.input_label("oiii"), "OIII");
+    assert_eq!(picture.input_label("oiii.2"), "OIII 2");
+    // The layers named for the stack take its name; a layer a person
+    // named keeps its name.
+    assert_eq!(name_of(&picture, shown), "Ha 60 s as red");
+    assert!(name_of(&picture, stars).starts_with("Ha 60 s stars"));
+    assert_eq!(name_of(&picture, mine), "Short exposures");
+    // The stored input names do not change.
+    assert!(picture.channels().contains(&"ha.2".to_string()));
+    // The same notes again change nothing.
+    assert!(!picture.set_stack_notes(notes(&[("ha", "300 s"), ("ha.2", "60 s")])));
+    // A stack that is the only one of its channel with a note has no
+    // other stack to be told from, and gets none.
+    let mut one = document(&["ha", "oiii"]);
+    assert!(!one.set_stack_notes(notes(&[("ha", "300 s"), ("ha.2", "60 s")])));
+    assert_eq!(one.input_label("ha"), "Ha");
+
+    // The picture saves the notes.
+    let reopened = Document::from_json(&picture.to_json()).unwrap();
+    assert_eq!(reopened.input_label("ha.2"), "Ha 60 s");
+
+    // A name a person gives comes first, and taking it back gives the
+    // stack the picture's name for it. That name, typed, is no name of
+    // the person's.
+    assert!(picture.rename_input("ha.2", "Core"));
+    assert_eq!(picture.input_label("ha.2"), "Core");
+    assert_eq!(name_of(&picture, shown), "Core as red");
+    assert_eq!(picture.automatic_input_label("ha.2"), "Ha 60 s");
+    assert!(picture.rename_input("ha.2", ""));
+    assert_eq!(name_of(&picture, shown), "Ha 60 s as red");
+    assert!(picture.rename_input("ha.2", "Ha 60 s"));
+    assert_eq!(picture.input_name("ha.2"), None);
+
+    // Without the notes, the stacks read by their numbers again.
+    assert!(picture.set_stack_notes(notes(&[])));
+    assert_eq!(picture.input_label("ha"), "Ha");
+    assert_eq!(name_of(&picture, shown), "Ha 2 as red");
+    assert!(!picture.to_json().contains("stack_notes"));
+
+    // The comet set's stacks are named for the comet whatever is noted.
+    let mut comet = comet_document();
+    comet.set_stack_notes(notes(&[("red", "30 s"), ("red.2", "30 s · on the comet")]));
+    assert_eq!(comet.input_label("red.2"), "R comet");
+    assert_eq!(comet.input_label("red"), "R 30 s");
+}
+
 /// Each input's Stretch steps, first to last: the input and the kind of
 /// stretch.
 fn stretches(document: &Document) -> Vec<(String, String)> {

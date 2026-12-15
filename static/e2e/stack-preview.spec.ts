@@ -929,7 +929,7 @@ test('inspects exact calibration masters across mono sessions and color channels
 
 test('builds a real three-frame Seiza stack and exposes its frame decisions', async ({
   page,
-}) => {
+}, testInfo) => {
   // Two real builds (each bounded at 210 s below), three artifact searches
   // and several reloads: 240 s left a slow runner timing out in the last
   // steps although every one of them passed.
@@ -1472,6 +1472,16 @@ test('builds a real three-frame Seiza stack and exposes its frame decisions', as
     .getByText('Signal-to-noise vs depth')
     .click();
   await expect(page.locator('.stack-preview-panel .stack-snr')).toHaveAttribute('open', '');
+
+  // The stack's coverage and rejection maps are read when their section
+  // is opened.
+  const mapsSection = page.locator('.stack-preview-panel .stack-maps');
+  await expect(mapsSection.getByRole('img')).toHaveCount(0);
+  await mapsSection.getByText('Coverage and rejection maps').click();
+  await expect(mapsSection.getByRole('img', { name: /coverage map/ })).toBeVisible();
+  await expect(mapsSection.getByRole('img', { name: /rejected samples map/ })).toBeVisible();
+  await expect(mapsSection).toContainText(/3 frames reached (each|every) part/);
+  await mapsSection.screenshot({ path: testInfo.outputPath('stack-maps.png') });
 });
 
 test('keeps a running stack visible in the header and re-attaches the panel', async ({

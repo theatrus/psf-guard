@@ -134,7 +134,7 @@ impl Studio {
             .input_rename_focus
             .clone()
             .unwrap_or_else(|| cx.focus_handle());
-        let default = crate::studio_model::input_label(channel, self.document.comet_set);
+        let default = self.document.automatic_input_label(channel);
         let caret = "▏";
         let shown = if typed.is_empty() {
             div()
@@ -280,6 +280,8 @@ impl Studio {
                     "This picture's folder does not list the stack's file: a picture opened from a server reads the server's stacks.",
                 ))
             })
+            .named("Maps")
+            .children(self.stack_maps_block(channel))
             .group()
             .children(self.short_exposures_block(channel, cx))
             .group()

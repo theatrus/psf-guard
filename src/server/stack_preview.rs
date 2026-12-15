@@ -98,6 +98,9 @@ use crate::server::handlers::AppError;
 use crate::server::state::AppState;
 // A channel's integration, its checkpoint and the types they share live in
 // `psf-stacking`, which PSF Studio builds too.
+use psf_stacking::stacking::maps::{
+    read_stack_maps, stack_maps_path_beside, write_stack_maps, StackMaps,
+};
 pub(crate) use psf_stacking::stacking::source_fingerprint;
 use psf_stacking::stacking::{
     channel, execution, integrate, mosaic, orientation_source, reference, resume, temporary_tag,
@@ -2236,6 +2239,31 @@ pub async fn download_stack_preview_clipped(
         })
 }
 
+/// A stack's coverage and rejection maps, or none when the stack was built
+/// before PSF Guard kept them.
+#[derive(Debug, Serialize)]
+pub struct StackMapsResponse {
+    pub maps: Option<StackMaps>,
+}
+
+/// GET …/stack-previews/{job}/{group}/maps: how many frames reached each
+/// part of the stack, and how many samples the stack left out there.
+pub async fn get_stack_preview_maps(
+    ctx: DbContext,
+    Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
+) -> Result<Json<ApiResponse<StackMapsResponse>>, AppError> {
+    validate_job_id(&job_id)?;
+    if !fits_path(&ctx.stack_root, &job_id, group_index).is_file() {
+        return Err(AppError::NotFound);
+    }
+    let path = stack_maps_path(&ctx.stack_root, &job_id, group_index);
+    let maps = tokio::task::spawn_blocking(move || read_stack_maps(&path))
+        .await
+        .map_err(|error| AppError::InternalError(error.to_string()))?
+        .map_err(AppError::InternalError)?;
+    Ok(Json(ApiResponse::success(StackMapsResponse { maps })))
+}
+
 /// GET …/stack-previews/{job}/{group}/fits/window: a rectangle of the stack
 /// FITS, for the inspector's pointer readout.
 pub async fn read_stack_preview_window(
@@ -3188,6 +3216,15 @@ fn clipped_path(stack_root: &FsPath, job_id: &str, group_index: usize) -> PathBu
 fn clipped_path_beside(fits: &FsPath) -> PathBuf {
     let stem = fits.file_stem().unwrap_or_default().to_string_lossy();
     fits.with_file_name(format!("{stem}-clipped.fits"))
+}
+
+/// A group's coverage and rejection maps, beside its stack: how many frames
+/// reached each part of the stack and how many samples the stack left out
+/// there. Absent when the stack was built before PSF Guard kept them. The
+/// file lives inside the job directory, so the cache janitor sweeps it with
+/// the rest of the job.
+fn stack_maps_path(stack_root: &FsPath, job_id: &str, group_index: usize) -> PathBuf {
+    stack_maps_path_beside(&fits_path(stack_root, job_id, group_index))
 }
 
 /// The clipped map [`write_clipped`] wrote at `path`, or `None` when there

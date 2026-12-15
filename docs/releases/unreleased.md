@@ -22,6 +22,29 @@
   or column. After this release opens the planning store, an older PSF
   Guard cannot open it. See
   [Name mosaic panels](../DIRECTOR.md#name-mosaic-panels).
+- A collaboration's targets are named for their panels. A mosaic's target
+  takes the target's name and the panel's number, as in `M31 Panel 3`, with
+  panels counted from 1 as the collaboration and its N.I.N.A. plugin count
+  them. A project of a single field takes the target's name alone. The
+  **Collaboration** pages show the same numbers, which were counted from 0
+  before. At the next activation, targets that an earlier version named
+  `M31 panel 2` are renamed, and the preview lists each rename. With
+  **Activate on the rig** on, the next automatic activation renames them
+  without a preview. Frames already shot keep their file names, and
+  N.I.N.A. saves later frames under the new name. A target you renamed
+  yourself keeps its name. See
+  [Collaboration Sign-In](../DIRECTOR.md#collaboration-sign-in).
+- PSF Studio names a filter's several stacks for the exposure length of
+  their frames. A target with H-alpha stacked from 300 s frames and from
+  60 s frames opens as **Ha 300 s** and **Ha 60 s**, where the second
+  stack read **Ha 2**. The layers that show a stack take its name, and a
+  layer you named keeps yours. Stacks with no recorded length, such as
+  master lights made in another program, are still numbered. A further stack's
+  **Stack** row now lists that stack's own frames, exposure and file,
+  where it showed none. Changing the color of a layer that shows a stack
+  you renamed, or a comet stack, no longer puts the numbered name back on
+  the layer. See
+  [A target with several stacks of one filter](../../studio/README.md#a-target-with-several-stacks-of-one-filter).
 - A PSF Studio picture's page in PSF Guard adds a **Pixel math** step and
   changes its expressions: one for red, green and blue or one for each,
   the **Result**, and a **Template** to start from. Until now the page
@@ -184,3 +207,34 @@
   Folders with light frames are stacked from the light frames as before,
   and the start page shows how many stacked images it left out. See
   [Stack a mosaic from stacked panels](../../studio/README.md#stack-a-mosaic-from-stacked-panels).
+- Each stack PSF Guard builds keeps a coverage map and a rejection map.
+  Open **Coverage and rejection maps** on a stack's card to see how many
+  frames reached each part of the stack, and how many samples the stack
+  left out there. A stack built before this release has no maps until you
+  rebuild it. See
+  [Coverage and rejection maps](../STACKING_PREVIEWS.md#coverage-and-rejection-maps).
+- PSF Studio shows a stack's coverage and rejection maps. Select an
+  input's **Stack** row and look under **Maps**. A picture opened from a
+  server downloads the maps with its stacks, and a stack PSF Studio built
+  from light frames has its own. See
+  [See a stack's coverage and rejection maps](../../studio/README.md#see-a-stacks-coverage-and-rejection-maps).
+- In Images, Enter opens the frame the cursor is on when you press it right
+  after an arrow key, and C compares that frame with the next. Either key
+  could act on the frame the cursor had just left.
+- PSF Studio shows and sets a hue to a tenth of a degree, such as 27.4°:
+  a layer's **Hue**, the hue of a mask made with **Select a color**, the
+  **Hue** of each part of a Color grading step, and the hue the color
+  picker and the loupe show. A layer's color holds more than 8 bits, so a
+  whole degree was coarser than the color it set. To set an exact hue,
+  click the number on the slider, type it and press Return. See
+  [Pick a layer's color](../../studio/README.md#pick-a-layers-color).
+- PSF Studio removes stars with the Seiza star removal model, which needs
+  no license. Install **Seiza star removal model**, about 60 MB, in
+  Settings, then choose it as the tool of a **Star removal** step that
+  runs before the stretch. The model removes the stars the star catalog
+  lists over the picture, so it needs the star catalog and a plate
+  solution, which Studio makes when the picture has none. **Halos kept**
+  sets how much of a bright star's halo stays in the starless image. PSF
+  Studio runs the model on its own computer; a PSF Guard server and its
+  workers do not run it yet. See
+  [Remove stars with the Seiza star removal model](../../studio/README.md#remove-stars-with-the-seiza-star-removal-model).

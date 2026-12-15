@@ -1,5 +1,7 @@
 //! Seiza's learned models on this computer: the noise model, which
-//! reduces noise, and the sharpen model, which sharpens.
+//! reduces noise, the sharpen model, which sharpens, and the star removal
+//! model, which takes an image's stars out and returns them as an image of
+//! their own.
 //!
 //! `seiza-model` links nothing native. It runs a model through ONNX
 //! Runtime, which is opened at run time from a library on disk. Neither PSF
@@ -11,9 +13,11 @@
 //! PSF Guard runs a model as a step of its processing chains, on its
 //! server and its workers; PSF Studio runs it in its own process. Both use
 //! this module, so both find the same downloads, plan a run with the same
-//! [`Identity`] and write the same pixels.
+//! [`Identity`] and write the same pixels. PSF Guard runs the noise model
+//! and the sharpen model ([`Model::IN_PSF_GUARD`]); the star removal model
+//! runs in PSF Studio only.
 //!
-//! - [`Model`] is which of the two a step runs.
+//! - [`Model`] is which of the three a step runs.
 //! - [`Config`] says where the downloads are and what a model may use.
 //! - [`SeizaEngine`] is the models through `seiza-model`; [`Engine`] is
 //!   what a caller runs, so tests can stand in for it.
@@ -41,6 +45,10 @@ pub const NAME: &str = "Seiza noise model";
 pub const SHARPEN_TOOL: &str = "sharpen-model";
 /// The sharpen model's name, as the processing controls show it.
 pub const SHARPEN_NAME: &str = "Seiza sharpen model";
+/// The star removal model's key in a processing chain.
+pub const STARLESS_TOOL: &str = "starless-model";
+/// The star removal model's name, as the processing controls show it.
+pub const STARLESS_NAME: &str = "Seiza star removal model";
 
 /// Which of Seiza's models a step runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -50,10 +58,19 @@ pub enum Model {
     Noise,
     /// Sharpens stars and detail: a provider of the sharpen category.
     Sharpen,
+    /// Takes the stars out and returns them as an image of their own: a
+    /// provider of the star removal category.
+    Starless,
 }
 
 impl Model {
-    pub const ALL: [Model; 2] = [Model::Noise, Model::Sharpen];
+    pub const ALL: [Model; 3] = [Model::Noise, Model::Sharpen, Model::Starless];
+
+    /// The models PSF Guard's server and workers install, offer and run.
+    /// The star removal model reads the image's plate solution and returns
+    /// two images, which a worker's task does not carry yet, so it runs in
+    /// PSF Studio only.
+    pub const IN_PSF_GUARD: [Model; 2] = [Model::Noise, Model::Sharpen];
 
     /// The model whose step has this key.
     pub fn from_tool(key: &str) -> Option<Self> {
@@ -65,6 +82,7 @@ impl Model {
         match self {
             Self::Noise => TOOL,
             Self::Sharpen => SHARPEN_TOOL,
+            Self::Starless => STARLESS_TOOL,
         }
     }
 
@@ -73,6 +91,7 @@ impl Model {
         match self {
             Self::Noise => NAME,
             Self::Sharpen => SHARPEN_NAME,
+            Self::Starless => STARLESS_NAME,
         }
     }
 
@@ -81,6 +100,7 @@ impl Model {
         match self {
             Self::Noise => "noise model",
             Self::Sharpen => "sharpen model",
+            Self::Starless => "star removal model",
         }
     }
 
@@ -89,6 +109,7 @@ impl Model {
         match self {
             Self::Noise => MODEL_MISSING,
             Self::Sharpen => SHARPEN_MODEL_MISSING,
+            Self::Starless => STARLESS_MODEL_MISSING,
         }
     }
 
@@ -98,6 +119,7 @@ impl Model {
         match self {
             Self::Noise => "denoise",
             Self::Sharpen => "sharpen",
+            Self::Starless => "star_removal",
         }
     }
 
@@ -106,6 +128,7 @@ impl Model {
         match self {
             Self::Noise => seiza_model::Task::Denoise,
             Self::Sharpen => seiza_model::Task::Sharpen,
+            Self::Starless => seiza_model::Task::Starless,
         }
     }
 }
@@ -134,12 +157,22 @@ pub const HOLD_NOISE: &str = "hold_noise";
 /// control needs an end.
 const MOST_HOLD: f64 = 4.0;
 
+/// Whether a star removal step saves the stars it takes out. A chain turns
+/// it on for every star removal ([`crate::tools::chain::keep_linear_stars`]),
+/// and the model returns the stars whether or not a step asks.
+pub const KEEP_STARS: &str = "stars";
+/// The share of the bright stars' halos the star removal model leaves in
+/// the starless image.
+pub const HALOS: &str = "halos";
+
 /// What a machine with no ONNX Runtime reports.
 pub const RUNTIME_MISSING: &str = "ONNX Runtime is not installed";
 /// What a machine with no noise model reports.
 pub const MODEL_MISSING: &str = "The noise model is not installed";
 /// What a machine with no sharpen model reports.
 pub const SHARPEN_MODEL_MISSING: &str = "The sharpen model is not installed";
+/// What a machine with no star removal model reports.
+pub const STARLESS_MODEL_MISSING: &str = "The star removal model is not installed";
 
 /// Marks the model's card hash in [`Identity::version`].
 const CARD_MARK: &str = ", card ";
@@ -170,6 +203,15 @@ pub struct SharpenCard {
     pub sharpest: f64,
 }
 
+/// What a star removal model's card gives a run: the share of the halos it
+/// keeps in the starless image when a step leaves the setting out.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct StarlessCard {
+    /// The share of the bright stars' halos left in the starless image,
+    /// from 0 to 1. The rest leaves with the stars.
+    pub halos: f64,
+}
+
 /// Everything that decides a run's pixels besides the image and the
 /// step's settings: the model, by its card's hash, Seiza's output version,
 /// the backend and the graph's precision. A worker offers it, a task
@@ -190,18 +232,29 @@ pub struct Identity {
     /// Another release can round differently, so its results are not this
     /// one's.
     pub runtime: String,
-    /// What the card of a sharpen model gives a run. Absent for the noise
-    /// model, which is how the two are told apart.
+    /// What the card of a sharpen model gives a run. Absent for the other
+    /// models.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sharpen: Option<SharpenCard>,
+    /// What the card of a star removal model gives a run. Absent for the
+    /// other models. An identity with neither card is the noise model's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starless: Option<StarlessCard>,
+    /// The star catalog and the object catalog a star removal reads, each
+    /// by its file's name, size and the time it was written, or `none`.
+    /// A run lists the image's stars and galaxies from them, so another
+    /// catalog, or none, gives other pixels. Absent for the other models.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalogs: Option<String>,
 }
 
 impl Identity {
     /// Which model the identity is of.
     pub fn kind(&self) -> Model {
-        match self.sharpen {
-            Some(_) => Model::Sharpen,
-            None => Model::Noise,
+        match (self.sharpen, self.starless) {
+            (Some(_), _) => Model::Sharpen,
+            (None, Some(_)) => Model::Starless,
+            (None, None) => Model::Noise,
         }
     }
 
@@ -209,13 +262,20 @@ impl Identity {
     /// chain's cache identity and the task's demand both include every part.
     pub fn version(&self) -> String {
         // The noise model's line has the scale its two amounts divide at,
-        // which the sharpen model does not use.
+        // which the other models do not use.
         let bands = match self.kind() {
             Model::Noise => format!(", band scale {BAND_SCALE_PX}"),
-            Model::Sharpen => String::new(),
+            Model::Sharpen | Model::Starless => String::new(),
         };
+        // The catalogs come after the card's hash, which a person is not
+        // shown ([`display_version`]).
+        let catalogs = self
+            .catalogs
+            .as_ref()
+            .map(|catalogs| format!(", catalogs {catalogs}"))
+            .unwrap_or_default();
         format!(
-            "{} {} {}, seiza-model {}{bands}, ONNX Runtime {}{CARD_MARK}{}",
+            "{} {} {}, seiza-model {}{bands}, ONNX Runtime {}{CARD_MARK}{}{catalogs}",
             self.model,
             self.backend,
             self.precision,
@@ -257,6 +317,26 @@ impl Identity {
                     },
                 }
             };
+        if let Some(card) = self.starless {
+            return vec![
+                ExternalToolParameter {
+                    name: KEEP_STARS.into(),
+                    flag: Some(format!("--{KEEP_STARS}")),
+                    label: "Keep the stars".into(),
+                    description: "Save the stars the model takes out as an image of their own"
+                        .into(),
+                    kind: ExternalParameterKind::Bool { default: true },
+                },
+                number(
+                    HALOS,
+                    "Halos kept",
+                    "The share of each bright star's halo left in the starless image, from 0 \
+                     to 1. The rest leaves with the star",
+                    card.halos,
+                    (0.0, 1.0),
+                ),
+            ];
+        }
         let Some(card) = self.sharpen else {
             return vec![
                 number(
@@ -431,7 +511,70 @@ impl Sharpening {
     }
 }
 
-/// What a step asks of its model. On the wire each is an object under its
+/// What a star removal step asks of the model.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct StarRemoval {
+    /// The share of the bright stars' halos left in the starless image.
+    pub halos: f32,
+}
+
+impl StarRemoval {
+    /// The settings a request asks for; `card` gives the share a request
+    /// leaves out. Whether the stars are kept is not read: the model
+    /// returns them on every run.
+    pub fn from_request(request: &ExternalToolRequest, card: StarlessCard) -> Result<Self, String> {
+        Ok(Self {
+            halos: number_of(request, Model::Starless, HALOS, card.halos, (0.0, 1.0))?,
+        })
+    }
+
+    /// The settings a request asks for, with the card read back from the
+    /// step's schema.
+    pub fn from_schema(
+        schema: &ExternalToolSchema,
+        request: &ExternalToolRequest,
+    ) -> Result<Self, String> {
+        let card = StarlessCard::of_schema(schema).ok_or_else(|| {
+            format!("{STARLESS_NAME}: its schema does not give the share of the halos it keeps")
+        })?;
+        Self::from_request(request, card)
+    }
+}
+
+impl StarlessCard {
+    /// The card a star removal model's schema was made from, read back
+    /// from the default of its halos setting.
+    fn of_schema(schema: &ExternalToolSchema) -> Option<Self> {
+        let parameter = schema.parameters.iter().find(|found| found.name == HALOS)?;
+        match parameter.kind {
+            ExternalParameterKind::Float { default, .. } => Some(Self { halos: default }),
+            _ => None,
+        }
+    }
+}
+
+/// A star removal's two images, which add back to the image given.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StarsRemoved {
+    /// The image without its stars.
+    pub starless: LinearImage,
+    /// The stars taken out, with their diffraction spikes and the share of
+    /// their halos that left with them. Linear.
+    pub stars: LinearImage,
+    /// Where the run had less to go on than the model expects, such as an
+    /// object catalog that could not be read, in words for a person.
+    pub notes: Vec<String>,
+}
+
+/// Why [`Settings`] has no star removal: [`Engine::remove_stars`] runs it,
+/// with [`StarRemoval`], because it reads the image's headers and returns
+/// two images.
+const STAR_REMOVAL_RUNS_APART: &str =
+    "The Seiza star removal model returns the stars as a second image, so it runs as a star \
+     removal and not as a step with one result";
+
+/// What a noise or sharpen step asks of its model. A star removal step asks
+/// with [`StarRemoval`]. On the wire each is an object under its
 /// own name, and the noise model's is `amounts`, as a noise model task has
 /// always had it.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -449,9 +592,10 @@ impl Settings {
         identity: &Identity,
         request: &ExternalToolRequest,
     ) -> Result<Self, String> {
-        match identity.sharpen {
-            None => Amounts::from_request(request).map(Self::Noise),
-            Some(card) => Sharpening::from_request(request, card).map(Self::Sharpen),
+        match (identity.sharpen, identity.starless) {
+            (Some(card), _) => Sharpening::from_request(request, card).map(Self::Sharpen),
+            (None, Some(_)) => Err(STAR_REMOVAL_RUNS_APART.to_string()),
+            (None, None) => Amounts::from_request(request).map(Self::Noise),
         }
     }
 
@@ -471,6 +615,7 @@ impl Settings {
                 })?;
                 Sharpening::from_request(request, card).map(Self::Sharpen)
             }
+            Some(Model::Starless) => Err(STAR_REMOVAL_RUNS_APART.to_string()),
             None => Err(format!("{} is not one of Seiza's models", schema.name)),
         }
     }
@@ -504,6 +649,23 @@ pub trait Engine: Send + Sync {
         stop: &(dyn Fn() -> bool + Sync),
         progress: &(dyn Fn(f32) + Sync),
     ) -> Result<LinearImage, String>;
+
+    /// Take the stars out of `image` with the star removal model `wanted`.
+    /// `headers` are the image's FITS cards. Their plate solution places
+    /// the star catalog's stars and the object catalog's galaxies on the
+    /// image, and a comet stack's cards give the line its stars drew. An
+    /// image whose cards have no plate solution is refused
+    /// ([`NO_PLATE_SOLUTION`]). `stop` is read between tiles; `progress`
+    /// hears how much is done, from 0 to 1.
+    fn remove_stars(
+        &self,
+        wanted: &Identity,
+        image: &LinearImage,
+        headers: &[(String, seiza_fits::HeaderValue)],
+        settings: StarRemoval,
+        stop: &(dyn Fn() -> bool + Sync),
+        progress: &(dyn Fn(f32) + Sync),
+    ) -> Result<StarsRemoved, String>;
 }
 
 /// Where this machine's ONNX Runtime and models are, and what they may
@@ -530,6 +692,13 @@ pub struct Config {
     /// The program that runs the model, as its messages name it: a process
     /// opens ONNX Runtime once, so some problems end with "Restart …".
     pub program: String,
+    /// The star catalog a star removal lists an image's stars from: a
+    /// file, or the folder that holds it. `None` reads Seiza's standard
+    /// places.
+    pub star_catalog: Option<PathBuf>,
+    /// The folder of the object catalog, whose galaxies a star removal
+    /// keeps whole. `None` reads Seiza's standard places.
+    pub object_catalog: Option<PathBuf>,
 }
 
 /// ONNX Runtime inside the macOS app `program` runs from: the app's own
@@ -561,6 +730,8 @@ impl Config {
             onnxruntime: onnxruntime.filter(|path| !path.as_os_str().is_empty()),
             folder: default_folder(),
             more_models: None,
+            star_catalog: None,
+            object_catalog: None,
             use_gpu,
             both_engines: false,
             program: PSF_GUARD.to_string(),
@@ -739,6 +910,9 @@ pub struct Installed {
     /// The sharpen model on this machine.
     #[serde(default)]
     pub sharpen: ModelState,
+    /// The star removal model's state.
+    #[serde(default)]
+    pub starless: ModelState,
     /// Each backend Seiza knows, and why it cannot run here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub backends: Vec<BackendLine>,
@@ -761,6 +935,7 @@ impl Installed {
                 identity: self.identity.clone(),
             },
             Model::Sharpen => self.sharpen.clone(),
+            Model::Starless => self.starless.clone(),
         }
     }
 
@@ -772,6 +947,7 @@ impl Installed {
                 self.identity = state.identity;
             }
             Model::Sharpen => self.sharpen = state,
+            Model::Starless => self.starless = state,
         }
     }
 }
@@ -882,11 +1058,14 @@ impl SeizaEngine {
     }
 
     fn identity_of(
+        &self,
         bundle: &seiza_model::ModelBundle,
         backend: seiza_model::Backend,
         runtime: &seiza_model::RuntimeInfo,
     ) -> Identity {
+        let removes_stars = bundle.card().task == seiza_model::Task::Starless;
         Identity {
+            catalogs: removes_stars.then(|| catalog_marks(&self.config)),
             runtime: runtime.version.clone(),
             model: bundle.card().name.clone(),
             card_sha256: bundle.card_sha256().to_string(),
@@ -903,7 +1082,47 @@ impl SeizaEngine {
                     rest: card.strengths.rest,
                     sharpest: card.sharpest,
                 }),
+            starless: bundle
+                .card()
+                .starless
+                .as_ref()
+                .filter(|_| removes_stars)
+                .map(|card| StarlessCard {
+                    // The card's share is an f32. Rounded, it reads in a
+                    // control as it was written, such as 0.3.
+                    halos: (f64::from(card.kept.halos) * 1e6).round() / 1e6,
+                }),
         }
+    }
+
+    /// The `model` on disk with the options and the backend it runs on
+    /// here, once it is the one a step was planned with.
+    fn planned(
+        &self,
+        model: Model,
+        wanted: &Identity,
+    ) -> Result<
+        (
+            seiza_model::ModelBundle,
+            seiza_model::BackendOptions,
+            seiza_model::Backend,
+        ),
+        String,
+    > {
+        let bundle = self.config.bundle(model)?;
+        let library = self.config.library()?;
+        let runtime = self.open_runtime(&library)?;
+        let options = Self::options(library);
+        let backend = self.backend(&bundle, &options)?;
+        let here = self.identity_of(&bundle, backend, &runtime);
+        if &here != wanted {
+            return Err(format!(
+                "This machine runs {}, not the {} the step was planned with. Apply the processing again",
+                display_version(&here.version()),
+                display_version(&wanted.version()),
+            ));
+        }
+        Ok((bundle, options, backend))
     }
 
     /// A model's state from what is on disk: its name, or why there is
@@ -989,13 +1208,87 @@ impl SeizaEngine {
             let Some(bundle) = bundle else { continue };
             let mut state = installed.state(model);
             match self.backend(&bundle, &options) {
-                Ok(backend) => state.identity = Some(Self::identity_of(&bundle, backend, &runtime)),
+                Ok(backend) => state.identity = Some(self.identity_of(&bundle, backend, &runtime)),
                 Err(problem) => state.problem = Some(problem),
             }
             installed.set_state(model, state);
         }
         installed
     }
+}
+
+/// The catalogs a star removal with `config` reads, for its identity: the
+/// star catalog, then the object catalog, each by its file's name, size and
+/// the time it was written, or `none` where Seiza finds none.
+fn catalog_marks(config: &Config) -> String {
+    let mark = |found: Option<PathBuf>| {
+        found
+            .and_then(|path| {
+                let file = std::fs::metadata(&path).ok()?;
+                let written = file
+                    .modified()
+                    .ok()?
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .ok()?
+                    .as_secs();
+                Some(format!(
+                    "{} {} {written}",
+                    path.file_name()?.to_string_lossy(),
+                    file.len()
+                ))
+            })
+            .unwrap_or_else(|| "none".into())
+    };
+    format!(
+        "stars {}; objects {}",
+        mark(seiza::data_paths::star_data(config.star_catalog.as_deref()).ok()),
+        mark(seiza::data_paths::objects(config.object_catalog.as_deref()).ok())
+    )
+}
+
+/// Why the star removal model does not run on an image whose headers have
+/// no plate solution.
+pub const NO_PLATE_SOLUTION: &str = "The Seiza star removal model takes out the stars the star \
+    catalog lists, which needs a plate solution of the picture, and this picture has none. PSF \
+    Studio plate solves the picture's first stack before the tools run, with the star catalog \
+    from Settings, under Catalogs and models. Check that the star catalog is installed, then \
+    run the tools again";
+
+/// What a star removal takes out of an image with these FITS cards: the
+/// star catalog's stars and the object catalog's galaxies over the cards'
+/// plate solution, and a comet stack's track. The notes say, for a person,
+/// where the run has less to go on than the model expects.
+///
+/// An image with no plate solution, or one on a computer where the star
+/// catalog cannot be read, is refused. Seiza can take out the stars its
+/// detector finds instead, but the detector lists a small share of the
+/// stars the catalog does, so most of an image's stars would stay.
+fn star_removal_inputs(
+    headers: &[(String, seiza_fits::HeaderValue)],
+    width: usize,
+    height: usize,
+    catalogs: &seiza_model::StarlessSources<'_>,
+) -> Result<(seiza_model::StarlessInputs, Vec<String>), String> {
+    let unlisted = |error| match error {
+        seiza_model::FileError::UnsolvedComet => NO_PLATE_SOLUTION.to_string(),
+        error => format!(
+            "The Seiza star removal model could not list the picture's stars from the star \
+             catalog: {error}"
+        ),
+    };
+    let inputs =
+        seiza_model::StarlessInputs::find(headers, width, height, catalogs).map_err(unlisted)?;
+    let mut notes = Vec::new();
+    for note in &inputs.notes {
+        match note {
+            seiza_model::StarlessNote::Unsolved => return Err(NO_PLATE_SOLUTION.to_string()),
+            seiza_model::StarlessNote::NoObjectCatalog(error) => notes.push(format!(
+                "The object catalog could not be read, so bright knots of a galaxy may be taken \
+                 out as stars: {error}"
+            )),
+        }
+    }
+    Ok((inputs, notes))
 }
 
 /// Whether two paths are one file, where the system can tell.
@@ -1013,7 +1306,7 @@ impl Engine for SeizaEngine {
         let library = self.config.library()?;
         let runtime = self.open_runtime(&library)?;
         let backend = self.backend(&bundle, &Self::options(library))?;
-        Ok(Self::identity_of(&bundle, backend, &runtime))
+        Ok(self.identity_of(&bundle, backend, &runtime))
     }
 
     fn run(
@@ -1025,19 +1318,7 @@ impl Engine for SeizaEngine {
         progress: &(dyn Fn(f32) + Sync),
     ) -> Result<LinearImage, String> {
         let noun = settings.kind().noun();
-        let bundle = self.config.bundle(settings.kind())?;
-        let library = self.config.library()?;
-        let runtime = self.open_runtime(&library)?;
-        let options = Self::options(library);
-        let backend = self.backend(&bundle, &options)?;
-        let here = Self::identity_of(&bundle, backend, &runtime);
-        if &here != wanted {
-            return Err(format!(
-                "This machine runs {}, not the {} the step was planned with. Apply the processing again",
-                display_version(&here.version()),
-                display_version(&wanted.version()),
-            ));
-        }
+        let (bundle, options, backend) = self.planned(settings.kind(), wanted)?;
         let could_not_open = |error: seiza_model::ModelError| {
             format!("The {noun} could not open on {backend}: {error}")
         };
@@ -1089,6 +1370,78 @@ impl Engine for SeizaEngine {
         };
         LinearImage::new(image.width, image.height, image.channels, data)
             .map_err(|error| error.to_string())
+    }
+
+    fn remove_stars(
+        &self,
+        wanted: &Identity,
+        image: &LinearImage,
+        headers: &[(String, seiza_fits::HeaderValue)],
+        settings: StarRemoval,
+        stop: &(dyn Fn() -> bool + Sync),
+        progress: &(dyn Fn(f32) + Sync),
+    ) -> Result<StarsRemoved, String> {
+        let noun = Model::Starless.noun();
+        let (bundle, options, backend) = self.planned(Model::Starless, wanted)?;
+        let (inputs, notes) = star_removal_inputs(
+            headers,
+            image.width,
+            image.height,
+            &seiza_model::StarlessSources {
+                star_data: self.config.star_catalog.as_deref(),
+                objects: self.config.object_catalog.as_deref(),
+                ..Default::default()
+            },
+        )?;
+        let view =
+            seiza_model::ImageView::new(&image.data, image.width, image.height, image.channels)
+                .map_err(|error| error.to_string())?;
+        let report = |step: seiza_model::Progress| {
+            let done = step.channel * step.tiles + step.tile;
+            let all = (step.channels * step.tiles).max(1);
+            progress(done as f32 / all as f32);
+        };
+        let mut model = seiza_model::StarlessModel::open(&bundle, backend, &options)
+            .map_err(|error| format!("The {noun} could not open on {backend}: {error}"))?;
+        let watched = seiza_model::StarlessOptions {
+            galaxies: &inputs.galaxies,
+            fit: None,
+            track: inputs.track,
+            progress: Some(&report),
+            cancel: Some(stop),
+        };
+        let found =
+            model
+                .remove_stars(view, &inputs.stars, &watched)
+                .map_err(|error| match error {
+                    seiza_model::ModelError::Cancelled => format!("The {noun} was stopped"),
+                    seiza_model::ModelError::PsfField(error) => format!(
+                        "The {noun} could not measure the image's stars, so it cannot take them \
+                     out: {error}"
+                    ),
+                    error => format!("The {noun} failed: {error}"),
+                })?;
+        // Every galaxy stays in the starless image, and the spikes leave
+        // with their stars, so the two images add back to the image given.
+        let layers = found
+            .kept(&seiza_model::KeptShares {
+                halos: settings.halos,
+                galaxies: 1.0,
+            })
+            .map_err(|error| error.to_string())?;
+        let mut stars = layers.stars;
+        for (star, spike) in stars.iter_mut().zip(&layers.spikes) {
+            *star += *spike;
+        }
+        let plane = |data| {
+            LinearImage::new(image.width, image.height, image.channels, data)
+                .map_err(|error| error.to_string())
+        };
+        Ok(StarsRemoved {
+            starless: plane(layers.starless)?,
+            stars: plane(stars)?,
+            notes,
+        })
     }
 }
 
@@ -1235,6 +1588,7 @@ impl ModelTool {
         let known: &[&str] = match self.model {
             Model::Noise => &[GRAIN, MOTTLE],
             Model::Sharpen => &[STARS, REST, ROLLOFF, HOLD_NOISE],
+            Model::Starless => &[KEEP_STARS, HALOS],
         };
         let mut request = ExternalToolRequest {
             tool: self.model.tool().into(),
@@ -1250,12 +1604,15 @@ impl ModelTool {
             if !known.contains(&setting.as_str()) {
                 return Err(format!("{name} has no setting named {setting}"));
             }
-            let value = value
-                .as_f64()
-                .ok_or_else(|| format!("{name}: {setting} must be a number"))?;
-            request
-                .parameters
-                .push((setting.clone(), ExternalParameterValue::Float(value)));
+            let value = match value {
+                serde_json::Value::Bool(on) => ExternalParameterValue::Bool(*on),
+                value => ExternalParameterValue::Float(
+                    value
+                        .as_f64()
+                        .ok_or_else(|| format!("{name}: {setting} must be a number"))?,
+                ),
+            };
+            request.parameters.push((setting.clone(), value));
         }
         Ok(request)
     }
@@ -1292,16 +1649,56 @@ impl ModelTool {
             .identity()
             .map_err(|problem| self.unavailable(&problem))?;
         let settings = Settings::from_request(&here, request)?;
-        if let Some(planned) = planned.filter(|planned| *planned != here.version()) {
-            return Err(format!(
+        Self::as_planned(&here, planned)?;
+        self.pool()?
+            .install(|| self.engine.run(&here, image, settings, stopped, progress))
+    }
+
+    /// Takes the stars out of `image` with the request's settings, on a
+    /// pool of this tool's threads: the star removal model's
+    /// [`Self::run_request`]. `headers` are the image's FITS cards; see
+    /// [`Engine::remove_stars`].
+    pub fn remove_stars(
+        &self,
+        request: &ExternalToolRequest,
+        planned: Option<&str>,
+        image: &LinearImage,
+        headers: &[(String, seiza_fits::HeaderValue)],
+        progress: &(dyn Fn(f32) + Sync),
+        stopped: &(dyn Fn() -> bool + Sync),
+    ) -> Result<StarsRemoved, String> {
+        let here = self
+            .identity()
+            .map_err(|problem| self.unavailable(&problem))?;
+        let card = here
+            .starless
+            .ok_or_else(|| format!("{} is not the {STARLESS_NAME}", self.model.name()))?;
+        let settings = StarRemoval::from_request(request, card)?;
+        Self::as_planned(&here, planned)?;
+        self.pool()?.install(|| {
+            self.engine
+                .remove_stars(&here, image, headers, settings, stopped, progress)
+        })
+    }
+
+    /// Refuses a run on a model that is not the one the step was planned
+    /// with.
+    fn as_planned(here: &Identity, planned: Option<&str>) -> Result<(), String> {
+        match planned.filter(|planned| *planned != here.version()) {
+            Some(planned) => Err(format!(
                 "This computer runs {}, not the {} the step was planned with. Run the tools again",
                 display_version(&here.version()),
                 display_version(planned),
-            ));
+            )),
+            None => Ok(()),
         }
-        // Seiza does its own parallel work in the calling thread's pool.
+    }
+
+    /// A pool of this tool's threads. Seiza does its own parallel work in
+    /// the calling thread's pool.
+    fn pool(&self) -> Result<rayon::ThreadPool, String> {
         let tool = self.model.tool();
-        let pool = rayon::ThreadPoolBuilder::new()
+        rayon::ThreadPoolBuilder::new()
             .num_threads(self.threads)
             .thread_name(move |index| format!("{tool}-{index}"))
             .build()
@@ -1310,8 +1707,7 @@ impl ModelTool {
                     "The {} could not start its threads: {error}",
                     self.model.noun()
                 )
-            })?;
-        pool.install(|| self.engine.run(&here, image, settings, stopped, progress))
+            })
     }
 }
 
@@ -1335,6 +1731,12 @@ pub(crate) mod testing {
                 rest: 0.75,
                 sharpest: 0.25,
             }),
+            starless: model
+                .starts_with("starless")
+                .then_some(StarlessCard { halos: 0.25 }),
+            catalogs: model
+                .starts_with("starless")
+                .then(|| "stars s.bin 10 20; objects none".to_string()),
         }
     }
 }
@@ -1400,6 +1802,159 @@ mod tests {
             }
             Ok(output)
         }
+
+        /// The stand-in keeps the halos' share of each pixel in the
+        /// starless image and returns the rest as the stars. It notes an
+        /// image with no cards.
+        fn remove_stars(
+            &self,
+            wanted: &Identity,
+            image: &LinearImage,
+            headers: &[(String, seiza_fits::HeaderValue)],
+            settings: StarRemoval,
+            stop: &(dyn Fn() -> bool + Sync),
+            progress: &(dyn Fn(f32) + Sync),
+        ) -> Result<StarsRemoved, String> {
+            if self.identity.as_ref() != Ok(wanted) {
+                return Err("This machine runs another model".into());
+            }
+            if stop() {
+                return Err("The model was stopped".into());
+            }
+            progress(1.0);
+            let mut starless = image.clone();
+            let mut stars = image.clone();
+            for (kept, star) in starless.data.iter_mut().zip(&mut stars.data) {
+                *kept *= settings.halos;
+                *star -= *kept;
+            }
+            Ok(StarsRemoved {
+                starless,
+                stars,
+                notes: headers
+                    .is_empty()
+                    .then(|| "The image has no plate solution".to_string())
+                    .into_iter()
+                    .collect(),
+            })
+        }
+    }
+
+    #[test]
+    fn the_star_removal_model_returns_the_starless_image_and_the_stars() {
+        let installed = identity("starless-v1");
+        assert_eq!(installed.kind(), Model::Starless);
+        let tool = ModelTool::with_engine(Fixed::new(Ok(installed.clone())), Model::Starless, 1);
+        assert_eq!(
+            serde_json::to_value(tool.tool()).unwrap(),
+            serde_json::json!({
+                "key": "starless-model",
+                "category": "star_removal",
+                "name": "Seiza star removal model",
+            })
+        );
+        // The schema has the switch a chain turns on to keep the stars, and
+        // the share of the halos, whose default is the card's.
+        let schema = tool.tool_schema(STARLESS_TOOL).unwrap();
+        let names: Vec<&str> = schema
+            .parameters
+            .iter()
+            .map(|found| found.name.as_str())
+            .collect();
+        assert_eq!(names, [KEEP_STARS, HALOS]);
+        assert_eq!(schema.parameters[0].flag.as_deref(), Some("--stars"));
+        assert!(matches!(
+            schema.parameters[1].kind,
+            ExternalParameterKind::Float {
+                default: 0.25,
+                min: 0.0,
+                max: 1.0
+            }
+        ));
+        assert_eq!(
+            StarRemoval::from_schema(&schema, &tool.request(&serde_json::Value::Null).unwrap()),
+            Ok(StarRemoval { halos: 0.25 })
+        );
+
+        let image = LinearImage::new(2, 1, 1, vec![8.0, 4.0]).unwrap();
+        let request = tool
+            .request(&serde_json::json!({ "stars": true, "halos": 0.5 }))
+            .unwrap();
+        let removed = tool
+            .remove_stars(
+                &request,
+                Some(&installed.version()),
+                &image,
+                &[],
+                &|_| {},
+                &|| false,
+            )
+            .unwrap();
+        assert_eq!(removed.starless.data, [4.0, 2.0]);
+        assert_eq!(removed.stars.data, [4.0, 2.0]);
+        assert_eq!(removed.notes, ["The image has no plate solution"]);
+
+        // A share outside 0 to 1 is refused, and so is a run planned with
+        // another model.
+        let too_much = tool.request(&serde_json::json!({ "halos": 1.5 })).unwrap();
+        let why = tool
+            .remove_stars(&too_much, None, &image, &[], &|_| {}, &|| false)
+            .unwrap_err();
+        assert!(why.contains("halos = 1.5 is outside [0, 1]"), "{why}");
+        let why = tool
+            .remove_stars(&request, Some("starless-v0"), &image, &[], &|_| {}, &|| {
+                false
+            })
+            .unwrap_err();
+        assert!(
+            why.contains("not the starless-v0 the step was planned with"),
+            "{why}"
+        );
+
+        // The model has two results, so a step with one result refuses it.
+        let why = tool
+            .run_request(&request, None, &image, &|_| {}, &|| false)
+            .unwrap_err();
+        assert!(why.contains("returns the stars as a second image"), "{why}");
+        // PSF Guard's server and workers do not run it.
+        assert!(!Model::IN_PSF_GUARD.contains(&Model::Starless));
+        // The catalogs are part of what a result is kept under, and a
+        // person is not shown them.
+        assert!(installed
+            .version()
+            .ends_with(", catalogs stars s.bin 10 20; objects none"));
+        assert!(!display_version(&installed.version()).contains("catalogs"));
+        assert_eq!(identity("noise-v1").catalogs, None);
+    }
+
+    #[test]
+    fn a_star_removal_is_identified_by_the_catalogs_it_reads() {
+        let folder = tempfile::tempdir().unwrap();
+        let empty = tempfile::tempdir().unwrap();
+        let mut config = Config::new(None, true);
+        config.star_catalog = Some(empty.path().to_path_buf());
+        config.object_catalog = Some(empty.path().to_path_buf());
+        assert_eq!(catalog_marks(&config), "stars none; objects none");
+
+        // A catalog is marked by its file's name, size and time, so an
+        // install or an update makes a star removal run again.
+        std::fs::write(folder.path().join("stars-gaia.bin"), b"abc").unwrap();
+        std::fs::write(folder.path().join("objects.bin"), b"objects").unwrap();
+        config.star_catalog = Some(folder.path().to_path_buf());
+        let with_stars = catalog_marks(&config);
+        assert!(
+            with_stars.starts_with("stars stars-gaia.bin 3 ")
+                && with_stars.ends_with("; objects none"),
+            "{with_stars}"
+        );
+        config.object_catalog = Some(folder.path().to_path_buf());
+        let with_both = catalog_marks(&config);
+        assert!(
+            with_both.contains("; objects objects.bin 7 "),
+            "{with_both}"
+        );
+        assert_ne!(with_both, with_stars);
+        assert_eq!(Model::from_tool("starless-model"), Some(Model::Starless));
     }
 
     #[test]
@@ -1409,6 +1964,11 @@ mod tests {
             serde_json::json!([
                 { "key": "noise-model", "category": "denoise", "name": "Seiza noise model" },
                 { "key": "sharpen-model", "category": "sharpen", "name": "Seiza sharpen model" },
+                {
+                    "key": "starless-model",
+                    "category": "star_removal",
+                    "name": "Seiza star removal model",
+                },
             ])
         );
         for (model, installed, first) in [
@@ -1623,12 +2183,31 @@ mod tests {
                 ran += 1;
                 let version = display_version(&schema.cli_version);
                 println!("runs {version}");
+                // A model with one graph, as the star removal model has,
+                // runs on the GPU alone whatever the setting.
+                let on_both = *both
+                    && Config::new(None, true)
+                        .bundle(model)
+                        .is_ok_and(|bundle| model_runs_on_both_engines(&bundle));
                 assert_eq!(
                     version.contains(&format!(" {BOTH_ENGINES} ")),
-                    *both,
+                    on_both,
                     "{version}"
                 );
                 let started = std::time::Instant::now();
+                if model == Model::Starless {
+                    // The model is found, and the field is refused: it
+                    // has no plate solution to list the catalog's stars
+                    // with. A run on a solved stack is checked in PSF
+                    // Studio.
+                    let request = tool.request(&serde_json::Value::Null).unwrap();
+                    let refused = tool
+                        .remove_stars(&request, None, image, &[], &|_| {}, &|| false)
+                        .unwrap_err();
+                    println!("{}: {refused}", model.name());
+                    assert_eq!(refused, NO_PLATE_SOLUTION);
+                    continue;
+                }
                 let after = tool
                     .run(
                         model.tool(),
@@ -1654,10 +2233,11 @@ mod tests {
                 match model {
                     Model::Noise => assert!(spread(&after) < spread(image)),
                     Model::Sharpen => assert!(star(&after) > star(image)),
+                    Model::Starless => unreachable!("the star removal model ran above"),
                 }
             }
         }
-        assert!(ran > 0, "neither model is installed");
+        assert!(ran > 0, "no model is installed");
     }
 
     fn request(tool: &str, parameters: &[(&str, ExternalParameterValue)]) -> ExternalToolRequest {
@@ -1943,6 +2523,8 @@ mod tests {
             onnxruntime: None,
             folder: folder.to_path_buf(),
             more_models: None,
+            star_catalog: None,
+            object_catalog: None,
             use_gpu: true,
             both_engines: false,
             program: PSF_GUARD.into(),
@@ -2146,6 +2728,8 @@ mod tests {
         let (own, server) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let config = Config {
             more_models: Some(server.path().join("models")),
+            star_catalog: None,
+            object_catalog: None,
             ..config_at(own.path())
         };
         assert_eq!(

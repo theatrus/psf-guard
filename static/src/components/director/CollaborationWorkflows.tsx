@@ -9,6 +9,7 @@ import CollaborationBackground from './CollaborationBackground';
 import CollaborationCaptureSettings from './CollaborationCaptureSettings';
 import WorkspaceTabs from './WorkspaceTabs';
 import { workspacePanel } from './workspacePanel';
+import { collaborationPanelNumber } from './collaborationPanels';
 
 const TABS = [
   { id: 'tonight', label: 'Tonight' }, { id: 'automation', label: 'Automation' },
@@ -68,7 +69,7 @@ export default function CollaborationWorkflows({ connection, canWrite, refresh, 
     {preview?.result.preview && <section aria-label="Review collaboration import"><h4>Review import</h4>
       <p>{preview.result.plan?.share.name ?? preview.input.task}: {preview.result.plan?.share.demands.length} visits for {preview.input.night.night}</p>
       {preview.result.preview.rejoins && <p role="note">This import rejoins your plan {preview.result.preview.rejoins} and keeps its framing, exposures and recipes.</p>}
-      <table><thead><tr><th>Panel</th><th>Filter</th><th>Exposure (s)</th><th>Frames</th></tr></thead><tbody>{preview.result.plan?.share.demands.map(d => <tr key={`${d.panel_index}-${d.filter}`}><td>{d.panel_index}</td><td>{d.filter}</td><td>{d.exposure_ms / 1000}</td><td>{d.requested_frames}</td></tr>)}</tbody></table>
+      <table><thead><tr><th>Panel</th><th>Filter</th><th>Exposure (s)</th><th>Frames</th></tr></thead><tbody>{preview.result.plan?.share.demands.map(d => <tr key={`${d.panel_index}-${d.filter}`}><td>{collaborationPanelNumber(d.panel_index)}</td><td>{d.filter}</td><td>{d.exposure_ms / 1000}</td><td>{d.requested_frames}</td></tr>)}</tbody></table>
       <button type="button" disabled={busy} onClick={() => mutation.mutate({ ...preview.input, operation: 'apply', review_digest: preview.result.preview!.review_digest })}><Save size={16} />Import draft</button>
       {preview.result.plan && <Link to={`/plan?plan=${encodeURIComponent(preview.result.plan.project_id)}`}>Project plan</Link>}
     </section>}

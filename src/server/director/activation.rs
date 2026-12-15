@@ -2187,17 +2187,30 @@ fn write_rig_inner(tx: &Connection, inputs: &Inputs<'_>) -> Result<Outcome, RigE
         .iter()
         .filter(|p| owned_panels.contains(p.footprint.id.as_str()))
     {
-        let name = if let Some(a) = inputs.collaboration {
-            let index = a.panel_index(&panel.footprint.id).ok_or(Error::Invalid)?;
-            format!("{target_base} panel {index}")
-        } else if mosaic {
+        // A collaboration's panel has a name when its project is a mosaic,
+        // whether this rig shoots one of its panels tonight or several.
+        let named = match inputs.collaboration {
+            Some(_) => panel.name.is_some(),
+            None => mosaic,
+        };
+        let name = if named {
             format!("{target_base} {}", panel.label())
         } else {
             target_base.clone()
         };
+        // The name an earlier PSF Guard gave this panel's target.
+        let earlier_name = inputs
+            .collaboration
+            .map(|a| {
+                a.panel_index(&panel.footprint.id)
+                    .map(|index| numbered_from_zero(&target_base, index))
+                    .ok_or(Error::Invalid)
+            })
+            .transpose()?;
         // A panel someone named gives its name to a target that already
         // exists. Without a name the target keeps the name it has, which
-        // may have been typed in Target Scheduler.
+        // may have been typed in Target Scheduler. A collaboration's target
+        // is renamed only from the name PSF Guard gave it itself.
         let renames = inputs.collaboration.is_none() && mosaic && panel.name.is_some();
         let ra_hours = panel.footprint.center.ra_degrees / 15.0;
         let dec = panel.footprint.center.dec_degrees;
@@ -2339,7 +2352,9 @@ fn write_rig_inner(tx: &Connection, inputs: &Inputs<'_>) -> Result<Outcome, RigE
                                     params![guid, ra_hours, dec, in_place, project_row_id],
                                 )?;
                             }
-                            let renamed = renames && name0 != name;
+                            let renamed = (renames
+                                || earlier_name.as_deref() == Some(name0.as_str()))
+                                && name0 != name;
                             if renamed {
                                 tx.execute(
                                     "UPDATE target SET name=?2 WHERE guid=?1",
@@ -2551,6 +2566,52 @@ fn write_rig_inner(tx: &Connection, inputs: &Inputs<'_>) -> Result<Outcome, RigE
             ],
         )?;
         targets.push((panel.footprint.id.clone(), target_guid, shown));
+    }
+    // The collaboration's other panels, which this rig shot on another
+    // night, are renamed with tonight's: a target left as `M31 panel 1`,
+    // counted from zero, would read as the panel now named `M31 Panel 1`.
+    if inputs
+        .collaboration
+        .is_some_and(|a| a.panels.iter().any(|panel| panel.name.is_some()))
+    {
+        let shot_tonight: std::collections::BTreeSet<&str> =
+            targets.iter().map(|(_, guid, _)| guid.as_str()).collect();
+        let others: Vec<(String, String, i64)> = tx
+            .prepare(
+                "SELECT t.guid, IFNULL(t.name, ''),
+                        (SELECT IFNULL(SUM(acquired), 0) FROM exposureplan WHERE targetid = t.Id)
+                 FROM psf_guard_director_target d JOIN target t ON t.guid = d.target_guid
+                 WHERE d.project_guid = ?1 ORDER BY t.Id",
+            )?
+            .query_map([&project_guid], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        for (guid, old, frames) in others {
+            if shot_tonight.contains(guid.as_str()) {
+                continue;
+            }
+            let Some(index) = index_numbered_from_zero(&target_base, &old) else {
+                continue;
+            };
+            let name = format!(
+                "{target_base} {}",
+                psf_guard_director_interop::astrocollab::panel_name(index)
+            );
+            tx.execute(
+                "UPDATE target SET name=?2 WHERE guid=?1",
+                params![guid, name],
+            )?;
+            changes.push(Change {
+                kind: "target",
+                action: "update",
+                name,
+                detail: format!(
+                    "not in tonight's assignment; {}",
+                    describe_rename(&old, frames)
+                ),
+            });
+        }
     }
 
     // Exposure plans: one per target, template settings and exposure length.
@@ -3477,6 +3538,24 @@ struct Adoptable {
     frames: i64,
 }
 
+/// The name PSF Guard gave a collaboration's target before its panels had
+/// names: the target's name and the panel's index, counted from zero, where
+/// the collaboration counts its panels from one.
+fn numbered_from_zero(target_base: &str, index: u32) -> String {
+    format!("{target_base} panel {index}")
+}
+
+/// The panel index in a name `numbered_from_zero` made, or `None` for any
+/// other name, which someone typed and which stays.
+fn index_numbered_from_zero(target_base: &str, name: &str) -> Option<u32> {
+    let index: u32 = name
+        .strip_prefix(target_base)?
+        .strip_prefix(" panel ")?
+        .parse()
+        .ok()?;
+    (numbered_from_zero(target_base, index) == name).then_some(index)
+}
+
 /// What activation says of a target it renames after its panel. Frames
 /// already shot keep their files; N.I.N.A. writes the target's name into
 /// the files it saves from then on.
@@ -4089,6 +4168,32 @@ mod copy_tests {
             )
             .unwrap_err();
         assert!(error.to_string().contains("FOREIGN KEY"), "{error}");
+    }
+}
+
+#[cfg(test)]
+mod earlier_name_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_name_an_earlier_build_made_gives_a_panel_index() {
+        assert_eq!(numbered_from_zero("M31", 2), "M31 panel 2");
+        assert_eq!(index_numbered_from_zero("M31", "M31 panel 2"), Some(2));
+        assert_eq!(index_numbered_from_zero("M31", "M31 panel 10"), Some(10));
+        // The new name, another target's, a typed name and near misses.
+        for name in [
+            "M31 Panel 3",
+            "M33 panel 2",
+            "West wing",
+            "M31 panel 02",
+            "M31 panel +2",
+            "M31 panel 2 ",
+            "M31  panel 2",
+            "M31 panel",
+            "M31",
+        ] {
+            assert_eq!(index_numbered_from_zero("M31", name), None, "{name}");
+        }
     }
 }
 

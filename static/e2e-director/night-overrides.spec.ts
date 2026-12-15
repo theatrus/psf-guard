@@ -6,6 +6,7 @@ import path from 'node:path';
 import { applyRealSchema } from '../e2e/fixtures/sync';
 import { openSettings } from '../e2e/helpers';
 import { shot } from './nightsFixtures';
+import { pageErrors } from './pageErrors';
 
 const json = async (response: Awaited<ReturnType<APIRequestContext['post']>>) => {
   expect(response.ok(), await response.text()).toBeTruthy();
@@ -14,8 +15,7 @@ const json = async (response: Awaited<ReturnType<APIRequestContext['post']>>) =>
 
 test('a Director rig\'s night takes overrides, planned before they are saved', async ({ page, request }, testInfo) => {
   test.setTimeout(150_000);
-  const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
+  const errors = pageErrors(page);
   await page.setViewportSize({ width: 1440, height: 1100 });
   const root = mkdtempSync(path.join(process.env.PSF_GUARD_DIRECTOR_E2E_TMP!, 'overrides-'));
   const dbPath = path.join(root, 'catalog.sqlite');

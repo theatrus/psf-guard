@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test';
 import { openSettings } from '../e2e/helpers';
+import { pageErrors } from './pageErrors';
 
 test('plans without a database survive reload, conflicts, and narrow viewports in the Library', async ({ page, request }, testInfo) => {
-  const browserErrors: string[] = [];
+  const browserErrors = pageErrors(page);
   const scopedRequests: string[] = [];
-  page.on('pageerror', error => browserErrors.push(error.message));
   page.on('request', req => { if (req.url().includes('/api/db/parked-catalog')) scopedRequests.push(req.url()); });
   // An old Planning link lands in the Library, keeping its catalog scope.
   await page.goto('/#/director?db=parked-catalog&project=123');
