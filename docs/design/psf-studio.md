@@ -56,9 +56,10 @@ change. Raise a conflict; do not work around one.
   version. Source stacks are never rewritten. See
   [Output, caching, and invalidation](../STACKING_PREVIEWS.md#output-caching-and-invalidation).
 - **A fixed pipeline.** The order of steps is written in code.
-  `src/server/stack_preview/color.rs` is about 10,500 lines of one color
-  pipeline; `stretch.rs`, `rc_astro.rs`, `narrowband.rs`, `emission.rs` and
-  `color_calibration.rs` hold the rest.
+  `src/server/stack_preview/color.rs` and the files under
+  `stack_preview/color/` hold one color pipeline; `stretch.rs`,
+  `rc_astro.rs`, `narrowband.rs`, `emission.rs` and `color_calibration.rs`
+  hold the rest.
 - **Fixed bands.** `StackColorRole` has seven values: Luminance, Red, Green,
   Blue, Ha, Oiii, Sii. `StackNarrowbandPalette` lists the palettes, including
   `ForaxxSho` and `ForaxxHoo`.

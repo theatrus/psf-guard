@@ -1,5 +1,10 @@
 //! Optional automatic narrowband policy and color-star processing. Existing
 //! requests carry no policy and retain their original channel-card behavior.
+use super::calibrate::{calibrate_registered_channels, composed_roles, OpenCatalog, RGB_ROLES};
+use super::identity::color_channel_roles;
+use super::prepare::select_sources;
+use super::progress::ColorProgressTracker;
+use super::queue::ColorStop;
 use super::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -948,7 +953,11 @@ pub(super) fn balance(
 
 #[cfg(test)]
 mod tests {
+    use super::super::identity::{color_job_id, ColorJobIdentity};
+    use super::super::storage::{persist_color_manifest, persist_latest_color};
     use super::*;
+    use crate::concurrency::Stop;
+    use crate::server::stack_preview::color_calibration;
     use crate::server::workers::Workers;
 
     fn source(role: StackColorRole) -> StackColorSource {

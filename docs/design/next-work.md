@@ -16,7 +16,7 @@ Agreed on 2026-12-14. Each item is one pull request unless it says otherwise.
 |---|---|---|
 | 1 | [Write each dependency version once](#write-each-dependency-version-once) | Not started |
 | 2 | [Seiza's star removal in PSF Studio](#seizas-star-removal) | Not started |
-| 3 | [Split `calibration.rs` and `color.rs`](#split-the-largest-files) | `calibration.rs` split on 2026-12-15; `color.rs` not started |
+| 3 | [Split `calibration.rs` and `color.rs`](#split-the-largest-files) | Done (2026-12-15) |
 | 4 | [Generate the browser's API types](#generate-the-browsers-api-types) | Not started |
 | 5 | [Rejection and coverage maps](#rejection-and-coverage-maps) | Not started |
 | 6 | [Trim the PSF Studio design record](#trim-the-psf-studio-design-record) | Not started |
@@ -47,12 +47,10 @@ request per file. Tests move with the code they cover.
 
 | File | Lines | Contents |
 |---|---|---|
-| `src/server/stack_preview/color.rs` | 11,341 | Color composition for previews |
 | `src/sequence_analysis.rs` | 8,349 | Sequence scoring; half the file is tests |
 | `crates/psf-studio-core/src/prepare.rs` | 6,967 | Preparing a picture's inputs |
 
-`color.rs` is the rest of item 3. The other two follow when a change next
-touches them.
+These two follow when a change next touches them.
 
 `crates/psf-stacking/src/calibration.rs` was 14,040 lines. It now holds the
 module's shared types and re-exports, and its parts are files under
@@ -61,6 +59,13 @@ module's shared types and re-exports, and its parts are files under
 `fingerprint`, `configure` and `export`. Each part's tests are in
 `<part>/tests.rs`, and the helpers that several parts' tests share are in
 `calibration/tests.rs`.
+
+`src/server/stack_preview/color.rs` was 11,341 lines. It now holds the
+request, job and progress types its parts share, and the re-exports. Its
+parts are files under `src/server/stack_preview/color/`: `routes`,
+`prepare`, `identity`, `queue`, `run`, `tools`, `compose`, `calibrate`,
+`inputs`, `sources`, `after_build`, `progress` and `storage`, with their
+tests laid out the same way.
 
 ### Generate the browser's API types
 
