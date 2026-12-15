@@ -20,7 +20,7 @@ import { SkyInViewLayer, SkyInViewPanel } from './SkyInView';
 import { useSkyInView } from './useSkyInView';
 import type { ShownRig } from './visibilityRig';
 import MosaicPanels, { type ExtendScope } from './MosaicPanels';
-import { asGrid, cameraStep, keepHandUnlocks, cameraToPlane, describeIssue, extendFrom, extendMosaic, fillHoles, findPanel, flaggedPanels, freshIssues, labelOf, movePanel, panelLabel, planeToCamera, ringAround, setLocked, snapPlacement, snapTurn, turnOf, turnPanel, wrapTurn, type Direction } from './mosaicLayout';
+import { asGrid, cameraStep, keepHandUnlocks, cameraToPlane, describeIssue, extendFrom, extendMosaic, fillHoles, findPanel, flaggedPanels, freshIssues, labelOf, movePanel, panelLabel, planeToCamera, ringAround, setLocked, snapPlacement, snapTurn, turnOf, turnPanel, wrapTurn, type Direction, fitPanelLabel } from './mosaicLayout';
 import { shapeCenter, shapeOverlap, sharedStrips, splitApart, type PanelShape, type Point, type ShapeReading } from './panelShape';
 import CometFraming from './CometFraming';
 import TargetSearch, { type TargetPick } from './TargetSearch';
@@ -1538,13 +1538,18 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
             const lift = 0.15 * (active?.panel?.height_degrees ?? 0);
             const [lx, ly] = (shape && degreesOnStage([shapeCenter(shape)[0], shapeCenter(shape)[1] + lift], view)) ?? toStage(corners[0], state.viewFov, stageSize);
             const label = panelPolygons.length > 1;
-            const half = label ? ((panel.name ?? panel.id).length * 7.5) / 2 + 10 : 0;
+            // A name wider than its panel is cut short, so it stays clear
+            // of the neighbours; hovering shows all of it.
+            const across = corners.map(corner => toStage(corner, state.viewFov, stageSize)[0]);
+            const called = panel.name ?? panel.id;
+            const shown = fitPanelLabel(called, Math.max(...across) - Math.min(...across));
+            const half = label ? (shown.length * 7.5) / 2 + 10 : 0;
             return <g key={panel.id} className="framing-panel" data-testid="framing-panel" data-panel-id={panel.id}
               data-panel-state={held ? 'locked' : flagged.has(panel.id) ? 'invalid' : undefined} data-selected={panel.id === selectedPanel ? 'true' : undefined}
               data-shot={panel.measured ? panel.measured.source : undefined}>
               <polygon points={polygonPoints(corners, state.viewFov, stageSize)} />
               {held && <g className="framing-panel-lock" transform={`translate(${(lx - half).toFixed(1)} ${(ly - (label ? 9 : 4)).toFixed(1)})`}><rect x={-6} y={-1} width={12} height={10} rx={2} /><path d="M-3.5 -1 v-3 a3.5 3.5 0 0 1 7 0 v3" /></g>}
-              {label && <text x={lx} y={ly} textAnchor="middle">{panel.name ?? panel.id}</text>}
+              {label && <text x={lx} y={ly} textAnchor="middle">{shown}{shown !== called && <title>{called}</title>}</text>}
             </g>;
           })}
           </g>

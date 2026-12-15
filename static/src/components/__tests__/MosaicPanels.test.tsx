@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { DirectorLayout } from '../../api/directorTypes';
 import MosaicPanels, { type MosaicPanelsProps } from '../director/MosaicPanels';
@@ -58,6 +58,8 @@ describe('panel names in the panel list', () => {
     expect(pattern).toHaveAttribute('aria-invalid', 'true');
     expect(onEdit).toHaveBeenCalledTimes(1);
     fireEvent.change(pattern, { target: { value: 'Tile {a}' } });
+    // What the pattern makes is shown before it is applied.
+    expect(screen.getByTestId('framing-panel-names-makes')).toHaveTextContent('Makes Tile A, Tile B, Tile C. Press Enter to rename the panels.');
     fireEvent.keyDown(pattern, { key: 'Enter' });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     const [next] = onEdit.mock.calls[1];
@@ -94,6 +96,18 @@ describe('panel names in the panel list', () => {
     const [next, what] = onEdit.mock.calls[0];
     expect(next.panels.map(panelLabel)).toEqual(['r1c1', 'r1c2']);
     expect(what).toBe('Core is called r1c1 again.');
+  });
+
+  it('offers to rename the panels in order when their numbers no longer run from the top left', () => {
+    const numbered = nameByPattern(grid(), NUMBERED_PATTERN);
+    show(numbered);
+    expect(screen.queryByRole('button', { name: 'Rename in order' })).not.toBeInTheDocument();
+    cleanup();
+    const swapped = renamePanel(renamePanel(renamePanel(numbered, 'r1c1', 'Spare'), 'r1c2', 'Panel 1'), 'r1c1', 'Panel 2');
+    const onEdit = show(swapped);
+    fireEvent.click(screen.getByRole('button', { name: 'Rename in order' }));
+    expect(onEdit.mock.calls[0][0].panels.map(panelLabel)).toEqual(['Panel 1', 'Panel 2']);
+    expect(onEdit.mock.calls[0][1]).toBe('Renamed the panels in order.');
   });
 
   it('asks before a new way of naming replaces names someone typed', () => {

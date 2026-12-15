@@ -123,6 +123,15 @@ export function namePatternProblem(pattern: string): string | null {
   return panelNameProblem(made);
 }
 
+/** A panel's name as it fits across `widthPx` on the sky, at about 7.5 px
+ *  a character with a margin either side: all of it, or its start and an
+ *  ellipsis. At least three characters are kept. */
+export function fitPanelLabel(label: string, widthPx: number): string {
+  const room = Math.max(Math.floor((widthPx - 16) / 7.5), 4);
+  if (!Number.isFinite(room) || label.length <= room) return label;
+  return `${label.slice(0, room - 1).trimEnd()}…`;
+}
+
 /** The name the layout's pattern gives its next panel: numbered on from the
  *  highest name of the pattern in use, so a name is not given twice. None
  *  without a pattern. */
@@ -174,6 +183,43 @@ export function nameByPattern(layout: DirectorLayout, pattern: string | null): D
   const order = layout.panels.map((_, index) => index).sort((a, b) => cells[a][0] - cells[b][0] || cells[a][1] - cells[b][1]);
   const names = new Map(order.map((index, place) => [index, patternName(pattern, place + 1)]));
   return { ...rest, name_pattern: pattern, panels: layout.panels.map((panel, index) => ({ ...panel, name: names.get(index)! })) };
+}
+
+/** Whether the names the layout's pattern made are out of order: read row
+ *  by row from the top left, a later panel has a lower number. A row added
+ *  on the north side does that. Names someone typed are passed over. */
+export function namesOutOfOrder(layout: DirectorLayout): boolean {
+  const pattern = layout.name_pattern;
+  if (!pattern) return false;
+  const numberOf = new Map<string, number>();
+  for (let n = MAX_PANELS * 4; n >= 1; n -= 1) numberOf.set(patternName(pattern, n), n);
+  const cells = layoutCells(layout);
+  const numbers = layout.panels
+    .map((panel, index) => ({ cell: cells[index], number: panel.name === undefined ? undefined : numberOf.get(panel.name) }))
+    .sort((a, b) => a.cell[0] - b.cell[0] || a.cell[1] - b.cell[1])
+    .flatMap(entry => entry.number === undefined ? [] : [entry.number]);
+  return numbers.some((number, index) => index > 0 && number < numbers[index - 1]);
+}
+
+/** The layout with the names its pattern made given again in order, row by
+ *  row from the top left. A name someone typed stays, and its panel is
+ *  passed over; a number whose name someone typed is left out. */
+export function renameInOrder(layout: DirectorLayout): DirectorLayout {
+  const pattern = layout.name_pattern;
+  if (!pattern) return layout;
+  const typed = new Set(typedNames(layout));
+  const kept = new Set(layout.panels.flatMap(panel => panel.name !== undefined && typed.has(panel.name) ? [panel.name.toLowerCase()] : []));
+  const cells = layoutCells(layout);
+  const order = layout.panels.map((_, index) => index)
+    .filter(index => { const name = layout.panels[index].name; return name !== undefined && !typed.has(name); })
+    .sort((a, b) => cells[a][0] - cells[b][0] || cells[a][1] - cells[b][1]);
+  const names = new Map<number, string>();
+  let number = 0;
+  for (const index of order) {
+    do number += 1; while (kept.has(patternName(pattern, number).toLowerCase()));
+    names.set(index, patternName(pattern, number));
+  }
+  return { ...layout, panels: layout.panels.map((panel, index) => names.has(index) ? { ...panel, name: names.get(index)! } : panel) };
 }
 
 /** `next`, a grid laid out again from `before`, with the names `before`

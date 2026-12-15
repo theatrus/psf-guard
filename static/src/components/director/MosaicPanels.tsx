@@ -3,7 +3,7 @@ import { Lock, LockOpen, Redo2, RotateCcw, Trash2, Undo2 } from 'lucide-react';
 import type { DirectorFramingPreview, DirectorLayout, DirectorLayoutIssue } from '../../api/directorTypes';
 import NumberInput from '../NumberInput';
 import { formatDegrees } from './framingModel';
-import { DIRECTIONS, DIRECTION_NAMES, LETTERED_PATTERN, MAX_PANEL_NAME_LEN, NUMBERED_PATTERN, asGrid, describeIssue, findPanel, gridLayout, keepHandUnlocks, keepNames, labelOf, layoutCells, nameByPattern, namePatternProblem, panelLabel, panelNameProblem, renamePanel, setLocked, turnOf, typedNames, type Direction } from './mosaicLayout';
+import { DIRECTIONS, DIRECTION_NAMES, LETTERED_PATTERN, MAX_PANEL_NAME_LEN, NUMBERED_PATTERN, asGrid, describeIssue, findPanel, gridLayout, keepHandUnlocks, keepNames, labelOf, layoutCells, nameByPattern, namePatternProblem, namesOutOfOrder, panelLabel, panelNameProblem, patternName, renameInOrder, renamePanel, setLocked, turnOf, typedNames, type Direction } from './mosaicLayout';
 
 /** A turn, signed, to a tenth of a degree. */
 const signed = (degrees: number) => `${degrees < 0 ? '−' : '+'}${Math.abs(degrees).toFixed(1)}°`;
@@ -111,26 +111,43 @@ function PanelNames({ layout, prefix, onEdit }: { layout: DirectorLayout; prefix
   };
   const keep = () => { setPending(null); setTyping(saved === 'custom'); setDraft(layout.name_pattern ?? OWN_PATTERN_START); };
   const problemId = `${prefix}-name-pattern-problem`;
+  // The first names the pattern in the field makes, shown while it is typed.
+  const typedPattern = draft.trim();
+  const makes = scheme === 'custom' && namePatternProblem(typedPattern) === null
+    ? [1, 2, 3].map(number => patternName(typedPattern, number)).join(', ')
+    : null;
   return <div className="framing-panel-names">
-    <label>Panel names
-      <select aria-label="Panel names" value={scheme} onChange={event => choose(event.target.value as NameScheme)}>
-        <option value="id">Panel id (r1c2)</option>
-        <option value="number">Numbered (Panel 1)</option>
-        <option value="letter">Lettered (A)</option>
-        <option value="custom">Your own pattern</option>
-      </select>
-    </label>
+    <div className="framing-panel-names-scheme">
+      <label>Panel names
+        <select aria-label="Panel names" value={scheme} onChange={event => choose(event.target.value as NameScheme)}>
+          <option value="id">Panel id (r1c2)</option>
+          <option value="number">Numbered (Panel 1)</option>
+          <option value="letter">Lettered (A)</option>
+          <option value="custom">Your own pattern</option>
+        </select>
+      </label>
+      {/* Panels added on the north or east side are numbered after the
+          others, so the numbers no longer run from the top left. Names
+          someone typed stay as they are. */}
+      {!pending && layout.name_pattern !== undefined && namesOutOfOrder(layout) &&
+        <button type="button" title="Row by row from the top left" onClick={() => { setProblem(null); onEdit(renameInOrder(layout), 'Renamed the panels in order.'); }}>Rename in order</button>}
+    </div>
     {scheme === 'custom' && <label>Pattern
       <input type="text" aria-label="Panel name pattern" value={draft} maxLength={MAX_PANEL_NAME_LEN} aria-invalid={problem ? true : undefined} aria-describedby={problem ? problemId : undefined}
         onChange={event => { setDraft(event.target.value); setProblem(null); }} onBlur={enter}
         onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); enter(); } }} />
     </label>}
     {scheme === 'custom' && problem && <p id={problemId} className="director-error" role="alert">Pattern: {problem}.</p>}
-    {pending && <p className="director-muted framing-panel-names-replace" data-testid="framing-panel-names-replace">
-      This replaces {typed.length === 1 ? 'the name you typed' : 'the names you typed'} ({typed.join(', ')}).{' '}
-      <button type="button" className="link-button" onClick={() => apply(pending.pattern, pending.what)}>Rename every panel</button>{' '}
-      <button type="button" className="link-button" onClick={keep}>Keep the names</button>
+    {makes && !problem && <p className="director-muted" data-testid="framing-panel-names-makes">
+      Makes {makes}.{typedPattern !== (layout.name_pattern ?? '') && !pending ? ' Press Enter to rename the panels.' : ''}
     </p>}
+    {pending && <div className="framing-panel-names-replace" role="group" aria-label="Replace the names you typed" data-testid="framing-panel-names-replace">
+      <p>This replaces {typed.length === 1 ? 'the name you typed' : 'the names you typed'} ({typed.join(', ')}).</p>
+      <div className="director-actions">
+        <button type="button" onClick={() => apply(pending.pattern, pending.what)}>Rename every panel</button>
+        <button type="button" onClick={keep}>Keep the names</button>
+      </div>
+    </div>}
     <p className="director-muted framing-mosaic-note">
       {scheme === 'custom' ? '{n} becomes the panel\'s number and {a} its letter. ' : ''}
       {layout.panels.length < 2
@@ -270,7 +287,7 @@ export default function MosaicPanels(props: MosaicPanelsProps) {
     {chosen && <div className="framing-chosen" data-testid="framing-chosen">
       <p>
         <strong>{chosenLabel}</strong>{' '}
-        {chosen.name !== undefined && <span className="director-muted">{chosen.id}. </span>}
+        {chosen.name !== undefined && <span className="director-muted">· id {chosen.id}. </span>}
         {isLocked(chosen.id)
           ? <span className="director-muted">Locked.</span>
           : frames(chosen.id) > 0 ? <span className="director-muted">Has frames: a far move or a turn starts a new target.</span>

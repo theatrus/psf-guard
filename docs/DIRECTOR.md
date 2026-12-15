@@ -1605,7 +1605,7 @@ panel list:
 | **Panel id (r1c2)** | Its id: `r1c2` for a panel a grid made, `p5` for one added since. |
 | **Numbered (Panel 1)** | `Panel 1`, `Panel 2` and so on, as N.I.N.A.'s framing assistant names them. |
 | **Lettered (A)** | `A`, `B`, `C` and so on; `AA` follows `Z`. |
-| **Your own pattern** | What you type in **Pattern**. `{n}` becomes the panel's number and `{a}` its letter: `P{n}` gives `P1`, `P2`, and `Tile {a}` gives `Tile A`, `Tile B`. |
+| **Your own pattern** | What you type in **Pattern**. `{n}` becomes the panel's number and `{a}` its letter: `P{n}` gives `P1`, `P2`, and `Tile {a}` gives `Tile A`, `Tile B`. The first three names the pattern makes are shown below the field while you type. Press Enter to rename the panels. |
 
 Panels are counted row by row from the top left, as the panel list shows
 them. A panel you add later takes the next number or letter after the
@@ -1615,10 +1615,18 @@ shows them and asks before replacing them: **Rename every panel** goes
 ahead and **Keep the names** leaves them. Undo puts the names back. A grid laid out again with other rows or columns is named
 from the top left again.
 
+A row added on the north side, or a column on the east side, is numbered
+after the panels that were there, so the numbers no longer start at the top
+left. **Rename in order** then appears beside **Panel names**. Click it to
+number the panels row by row from the top left again. Names you typed
+yourself stay as they are.
+
 To name one panel, choose it and type a **Name**, then press Enter. Empty
 the field to call the panel by its id again. A name has up to 40
 characters, none of `\ / : * ? " < >` or `|` (a file name cannot hold
-them), and no two panels of one framing may be called the same.
+them), and no two panels of one framing may be called the same. The
+chosen panel's id is shown beside its name. On the sky, a name too long for
+its panel is cut short; hover over it to read all of it.
 
 Names take effect in Target Scheduler at the next activation:
 

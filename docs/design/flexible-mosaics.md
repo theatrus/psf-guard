@@ -692,6 +692,10 @@ the name is a label on top of it.
 - **A grid laid out again.** The same cells keep their names, so a new
   overlap renames nothing. Other rows or columns put the cells on other
   sky, and the grid is named again by the pattern, or by its ids.
+- **Renaming in order** (`renameInOrder`, browser only) gives the names
+  the pattern made again row by row, and leaves typed names and the
+  numbers they use alone. It is offered only when the pattern's numbers
+  go down somewhere in row order.
 - **Names read from Target Scheduler.** A framing made from a project's
   targets takes its names from theirs (`panel_names_in`): the longest
   start every name shares, up to a space, is the target's name, and what

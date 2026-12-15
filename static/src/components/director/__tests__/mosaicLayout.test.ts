@@ -6,8 +6,7 @@ import { cameraAngleAt, coverageFor, framingBoxes, framingGeometry, framingShape
 import {
   asGrid, cameraStep, cameraToPlane, describeIssue, extendFrom, extendMosaic, fillHoles, freshIssues, gridLayout, layoutIssues, layoutStructureProblem, movePanel, nextPanelId,
   planeToCamera, removePanel, ringAround, setLocked, singleLayout, snapPlacement, snapTurn, turnPanel, unitShape, wrapTurn,
-  LETTERED_PATTERN, MAX_PANEL_NAME_LEN, NUMBERED_PATTERN, keepNames, labelOf, nameByPattern, namePatternProblem, nextPanelName, panelLabel, panelLetters, panelNameProblem, patternName, renamePanel, typedNames,
-} from '../mosaicLayout';
+  LETTERED_PATTERN, MAX_PANEL_NAME_LEN, NUMBERED_PATTERN, keepNames, labelOf, nameByPattern, namePatternProblem, nextPanelName, panelLabel, panelLetters, panelNameProblem, patternName, renamePanel, typedNames, fitPanelLabel, namesOutOfOrder, renameInOrder } from '../mosaicLayout';
 import { boundsOf, intersection, readShapes, rectangleShape, shapeIssues, shapeOverlap, sharedStrips, splitApart, turnedShape } from '../panelShape';
 
 /** Written by `crates/director-core/tests/framing_fixture.rs`: a locked framed
@@ -634,5 +633,44 @@ describe('panel names', () => {
     const typed = renamePanel(gridLayout({ rows: 1, columns: 2, overlap_percent: 20 }), 'r1c1', 'Core');
     expect(keepNames(gridLayout({ rows: 1, columns: 2, overlap_percent: 10 }), typed).panels.map(panelLabel)).toEqual(['Core', 'r1c2']);
     expect(keepNames(gridLayout({ rows: 1, columns: 3, overlap_percent: 20 }), typed).panels.map(panelLabel)).toEqual(['r1c1', 'r1c2', 'r1c3']);
+  });
+});
+
+describe('names out of order', () => {
+  it('are numbers that go down, read row by row from the top left', () => {
+    const numbered = nameByPattern(gridLayout({ rows: 1, columns: 3, overlap_percent: 20 }), NUMBERED_PATTERN);
+    expect(namesOutOfOrder(numbered)).toBe(false);
+    // The first two panels with each other's names, as a column added on
+    // the east side leaves them.
+    const swapped = renamePanel(renamePanel(renamePanel(numbered, 'r1c1', 'Spare'), 'r1c2', 'Panel 1'), 'r1c1', 'Panel 2');
+    expect(namesOutOfOrder(swapped)).toBe(true);
+    expect(nameByPattern(swapped, NUMBERED_PATTERN).panels.map(panelLabel)).toEqual(['Panel 1', 'Panel 2', 'Panel 3']);
+    // A name someone typed is passed over, and so is a number left out.
+    expect(namesOutOfOrder(renamePanel(numbered, 'r1c2', 'Core'))).toBe(false);
+    expect(namesOutOfOrder(renamePanel(numbered, 'r1c2', 'Panel 7'))).toBe(true);
+    expect(namesOutOfOrder(renamePanel(numbered, 'r1c3', 'Panel 7'))).toBe(false);
+    // Renaming in order leaves a typed name alone, and does not give its
+    // panel's number or a name someone typed to another panel.
+    expect(renameInOrder(swapped).panels.map(panelLabel)).toEqual(['Panel 1', 'Panel 2', 'Panel 3']);
+    const typed = renamePanel(renamePanel(renamePanel(numbered, 'r1c1', 'Panel 3'), 'r1c2', 'Core'), 'r1c3', 'Panel 2');
+    expect(renameInOrder(typed).panels.map(panelLabel)).toEqual(['Panel 1', 'Core', 'Panel 2']);
+    const taken = renamePanel(renamePanel(renamePanel(numbered, 'r1c1', 'Panel 3'), 'r1c2', 'panel 1'), 'r1c3', 'Panel 2');
+    expect(renameInOrder(taken).panels.map(panelLabel)).toEqual(['Panel 2', 'panel 1', 'Panel 3']);
+    expect(renameInOrder(taken).name_pattern).toBe(NUMBERED_PATTERN);
+    // Panels called by their ids have no order to keep.
+    expect(namesOutOfOrder(nameByPattern(swapped, null))).toBe(false);
+  });
+});
+
+describe('a panel name on the sky', () => {
+  it('is shown whole when it fits across its panel, and cut short with an ellipsis when it does not', () => {
+    expect(fitPanelLabel('West wing', 340)).toBe('West wing');
+    expect(fitPanelLabel('Northwestern filament and dust lane edge', 340)).toBe('Northwestern filament and dust lane edge');
+    // 190 px holds 23 characters with the margin.
+    expect(fitPanelLabel('Northwestern filament and dust lane edge', 190)).toBe('Northwestern filament…');
+    expect(fitPanelLabel('r1c2', 20)).toBe('r1c2');
+    expect(fitPanelLabel('Panel 12', 20)).toBe('Pan…');
+    // A panel not on the stage yet has no width: its name is left as it is.
+    expect(fitPanelLabel('West wing', Number.NaN)).toBe('West wing');
   });
 });
