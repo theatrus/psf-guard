@@ -103,10 +103,16 @@ change in each module before starting. Do this after the file splits.
 
 ### Group the PSF Studio app's modules
 
-`studio/app/src` has about 80 modules in one folder. Group them into folders
-by what they are for: tools, panels, the server connection, video and
-stacking. `studio.rs` (4,342 lines) is a candidate for a split at the same
-time.
+Done on 2026-12-15. `studio/app/src` had 84 files in one folder. 77 of them
+are now in nine folders by what they are for: `canvas`, `canvas_tools`,
+`controls`, `panels`, `pictures`, `processing`, `server`, `stacking` and
+`video`. A comment above the module list in `studio.rs` describes each
+folder. The modules are still children of `studio`, declared there by path,
+so no module's name changed. Beyond the declarations, three paths to
+included files changed.
+
+Still open: `studio.rs` (4,350 lines) is not split, and `panels` has 20
+files.
 
 ### Trim the PSF Studio design record
 

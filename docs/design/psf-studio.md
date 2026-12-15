@@ -199,7 +199,7 @@ recomputation after the janitor has removed them.
 
 **As built (2026-11-28).** The history is the document's text before each
 edit, up to 200 edits, with each edit in a few words (`studio/app/src/
-history.rs`). Until 2026-11-28 it lived only in memory, so a picture
+panels/history.rs`). Until 2026-11-28 it lived only in memory, so a picture
 opened again had nothing to undo. It is now kept in a file beside the
 document, `NAME.history.gz`: the edits to undo, the edits to redo and the
 document they lead to, compressed (a dozen edits of a 12 kB document are
@@ -231,7 +231,7 @@ file layer still being read, is recorded as a person's. The History panel
 marks an MCP edit **MCP**. A list over the canvas shows the MCP server's
 edits as they arrive, with the actions that are not edits (Undo, Redo,
 snapshots, tool runs, export); a person hides it, and the next edit shows
-it again (`studio/app/src/mcp_feed.rs`). The control socket's `mcp_edits`
+it again (`studio/app/src/panels/mcp_feed.rs`). The control socket's `mcp_edits`
 returns the list and History with each edit's maker, and `scroll_tree`
 scrolls the tree to History.
 
@@ -405,7 +405,7 @@ that person's role.
   --folder --name --no-open` until 2026-11-28, with the token in
   `PSF_GUARD_TOKEN`. That downloaded every channel stack, about 200 MB a
   channel with its clipping map, on every open. Studio now fetches the
-  stacks itself (`studio/app/src/target_open.rs`):
+  stacks itself (`studio/app/src/server/target_open.rs`):
   - It asks the server for the target's current stacks and compares each
     one's job, group and revision with the picture's `sources.json`.
   - When none changed and the store, its record and the document are
@@ -2782,7 +2782,7 @@ written by `crates/psf-studio-scene/src/tone_curve_step.rs`.
 - **Above SDR white** the curve continues along its slope at white, at
   least 1, so an HDR picture's highlights keep their order.
 
-The editor (`studio/app/src/curve_editor.rs`) is a 256-pixel square: the
+The editor (`studio/app/src/controls/curve_editor.rs`) is a 256-pixel square: the
 curve over a faint histogram, a vertical line at each split, and the
 control points. A press takes the point under it or adds one on the curve
 at that brightness; a drag moves it between the points beside it; a drag
@@ -3838,7 +3838,7 @@ opens or closes it and sets what it shows; `capture` with `window`
 The top bar had grown into a row of words with no sign of which were
 modes, which were switches and which did something once. It is now in
 groups, left to right, with a line between them
-(`studio/app/src/top_bar.rs`):
+(`studio/app/src/panels/top_bar.rs`):
 
 | Group | Controls |
 |---|---|
@@ -3866,7 +3866,7 @@ tooltip with its name and what it does; a pane layout's says what each pane
 shows. Words
 stay where an icon would not be understood: the picture's name, Open, PSF
 Guard, View stretch, Stop and Run tools. The icons are line drawings made
-for Studio on a 20 by 20 grid (`studio/app/src/icons.rs`), built into the
+for Studio on a 20 by 20 grid (`studio/app/src/controls/icons.rs`), built into the
 program and drawn by GPUI's `svg()` from their text, so the application
 needs no asset files. Each icon button has an accessible name and the
 button role. In a window narrower than 1300 points the bar leaves out the
@@ -3903,7 +3903,7 @@ says it is not saved or exported, and closes with its button, its close
 button or Escape.
 
 **Proof's panel floats under the button beside it**, in the same form
-(`studio/app/src/screen_colors.rs`), and opening either closes the other.
+(`studio/app/src/canvas/screen_colors.rs`), and opening either closes the other.
 The proof is Seiza's `DisplayMapping::for_screen`: the present pass brings
 each color inside the picture's output space with the picture's intent, as
 the export does, then inside the screen's gamut with the screen's intent.
@@ -4242,7 +4242,7 @@ Asked for on 2026-12-01: "Let's fix how we configure adjustments and tools
 to be universal… We never had it on inputs and stars". A step of the
 inputs shows **Applies to** as well, with the same look and the same
 place in the inspector, and the step menu lists every choice but the one
-in use for any step (`studio/app/src/scope.rs`). A step's band holds the
+in use for any step (`studio/app/src/controls/scope.rs`). A step's band holds the
 choice (`InputScope`, `input_scope.rs`):
 
 | Step | One input | Its group | Every input |
@@ -5084,7 +5084,7 @@ noise are now measured from the whole picture.
 **The canvas corrects itself from the whole picture.** The canvas keeps
 its fast samples while a person edits. Once the picture and its steps
 have stayed as they are for 0.7 s, Studio measures the whole picture in
-the background (`studio/app/src/exact_resolve.rs`): the shared crate
+the background (`studio/app/src/canvas/exact_resolve.rs`): the shared crate
 renders the picture beneath the steps on the CPU and resolves the same
 Output stretches and Texture's noise from every pixel. It then compares
 the two:
@@ -5354,7 +5354,7 @@ saves the document and prepares the store again on a thread of Studio's
 on this computer, then the backgrounds and stretches. **Stop** ends the
 tool in hand through the run's cancel signal. A picture opened from files
 or a server whose tools this computer cannot run opens with those tools
-still to run. Color calibration goes through `studio/app/src/calibrate.rs`
+still to run. Color calibration goes through `studio/app/src/processing/calibrate.rs`
 when the store is prepared, with the Color calibration step's settings.
 Those settings are part of what a store was prepared with
 (`calibration_settings`: nothing for the default, so older stores stay
@@ -6173,7 +6173,7 @@ meant finding that step under Stars and lines and turning it off. The
 store keeps the stars one way for the Star stretch and another without it,
 so a change to or from it needs the tools to run.
 
-**The tools run on their own** (`studio/app/src/auto_run.rs`, 2026-11-28).
+**The tools run on their own** (`studio/app/src/processing/auto_run.rs`, 2026-11-28).
 When the inputs to prepare, their tools or the tool steps on layers differ
 from what the store holds, Studio starts the run 1.2 s after the last
 change, and not while a slider is held, a run is under way or a store is
@@ -6271,7 +6271,7 @@ opening.
 `studio/`, a workspace of its own, and its program is `psf-studio`.
 
 - **What Studio opens when it starts** (built 2026-11-28,
-  `studio/app/src/start.rs`). A store given with `--open` comes first.
+  `studio/app/src/panels/start.rs`). A store given with `--open` comes first.
   Otherwise Studio opens the picture it had open when it last ran, with
   the row that was selected: it keeps that picture's store and document
   paths in `last-picture.json` in its settings folder, written whenever
@@ -6504,7 +6504,7 @@ the mask brush is selected: on a row with no painted mask yet, Studio keeps
 the value and the row's first stroke makes the mask with it.
 
 **Brush size and feather.** The mask brush and the Heal tool share one
-brush (`studio/app/src/brush.rs`). **Size** is its radius in points on
+brush (`studio/app/src/canvas_tools/brush.rs`). **Size** is its radius in points on
 screen, from 2 to 200, so the same brush covers more of the picture when
 the view is zoomed out; a stroke stores the radius in document pixels at
 the zoom it was drawn at. **Feather** is the share of the radius over
@@ -7223,7 +7223,7 @@ Gaps to fix, roughly in the order they got in the way:
   and the inspector's bottom bar to move or remove it, then **Add part**. It
   stores nothing: every line is read from the layers and every control
   edits them, so Undo covers it. Any other row of the tree shows the canvas
-  again (`studio/app/src/setup.rs`).
+  again (`studio/app/src/panels/setup.rs`).
 - [x] **Heals.** Done 2026-11-27: a heal is matched to its surroundings,
   its shift measured when it is made from the ring around the stroke and
   the ring around its source, on the picture the heal reads (rendered on
