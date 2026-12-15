@@ -1,5 +1,5 @@
-//! How Studio runs Seiza's noise model and sharpen model, in `models.json`
-//! in its settings folder.
+//! How Studio runs Seiza's models, in `models.json` in its settings
+//! folder.
 //!
 //! On a Mac with Apple silicon a model runs on the GPU. Seiza can also run
 //! it on the GPU and the Neural Engine at once, each over a share of the
@@ -7,8 +7,8 @@
 //! floats, so bright star cores differ from a run on the GPU alone by about
 //! 1%, and Seiza shares the tiles out each time a model opens, so two runs
 //! can differ in the same small way. The choice is therefore part of what
-//! a model's step was run with: after it changes, a picture's noise and
-//! sharpen steps run again.
+//! a model's step was run with: after it changes, a picture's steps that
+//! run a Seiza model run again.
 
 use super::page::SettingRow;
 use super::widgets::Panel;
@@ -111,8 +111,8 @@ impl Studio {
                             |this| this.choose_both_engines(true),
                         )),
                 )
-                .note("What the Seiza noise model and sharpen model run on. GPU and Neural Engine runs a model on both at once, which is faster. Bright star cores can differ by about 1% from a run on the GPU alone, and two runs can differ slightly from each other.")
-                .note("After you change this, a picture's noise and sharpen steps run again the next time its tools run."),
+                .note("What the Seiza models run on. GPU and Neural Engine runs a model on both at once, which is faster. Bright star cores can differ by about 1% from a run on the GPU alone, and two runs can differ slightly from each other.")
+                .note("After you change this, a picture's steps that run a Seiza model run again the next time its tools run."),
             ),
         )
     }

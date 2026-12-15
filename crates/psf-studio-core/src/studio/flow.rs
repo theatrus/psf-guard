@@ -97,13 +97,14 @@ pub fn step_channel(channel: &str, step: uuid::Uuid) -> String {
 /// key. PSF Guard's providers (`remote_work::steps::PROVIDERS`) list the
 /// same, and a test there holds the two together. The order is the order
 /// one chain runs its tools in.
-pub const TOOL_PROVIDERS: [(&str, &str); 6] = [
+pub const TOOL_PROVIDERS: [(&str, &str); 7] = [
     ("graxpert", op::BACKGROUND),
     ("bxt", op::SHARPENING),
     ("sharpen-model", op::SHARPENING),
     ("nxt", op::NOISE_REDUCTION),
     ("noise-model", op::NOISE_REDUCTION),
     ("sxt", op::STAR_REMOVAL),
+    ("starless-model", op::STAR_REMOVAL),
 ];
 
 /// The name of the step that runs a provider's tool.

@@ -16,7 +16,9 @@ description = "What PSF Guard and PSF Studio share: the Studio document model, i
 # through ONNX Runtime, which is opened from a library on disk at run time,
 # so the feature links nothing native. PSF Guard turns it on; PSF Studio
 # does once it runs the model itself.
-noise-model = ["dep:seiza-model", "dep:dirs", "dep:rayon"]
+# `seiza-model/files` finds a star removal's stars and galaxies from an
+# image's plate solution.
+noise-model = ["dep:seiza-model", "seiza-model/files", "dep:dirs", "dep:rayon"]
 # Color calibration against Gaia and the plate solve of a stack file
 # (`calibration`): they read Seiza's catalogs through the `seiza` crate,
 # which seiza-compose already builds.

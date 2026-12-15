@@ -51,6 +51,8 @@ pub enum Engine {
     SeizaNoiseModel,
     /// Seiza's sharpen model, through ONNX Runtime.
     SeizaSharpenModel,
+    /// Seiza's star removal model, through ONNX Runtime.
+    SeizaStarlessModel,
     /// GraXpert's command line: see [`super::graxpert`].
     GraXpert,
 }
@@ -76,10 +78,22 @@ pub const NOISE_MODEL_NAME: &str = "Seiza noise model";
 pub const SHARPEN_MODEL: &str = "sharpen-model";
 /// The sharpen model's name, as the processing controls show it.
 pub const SHARPEN_MODEL_NAME: &str = "Seiza sharpen model";
+/// The key of Seiza's star removal model as a provider.
+pub const STARLESS_MODEL: &str = "starless-model";
+/// The star removal model's name, as the processing controls show it.
+/// Whether a tool runs before the stretch only, on a picture's linear
+/// inputs. The Seiza star removal model reads linear images and lists an
+/// image's stars from its plate solution; on stretched layers it takes out
+/// next to nothing.
+pub fn before_stretch_only(provider: &str) -> bool {
+    provider == STARLESS_MODEL
+}
+
+pub const STARLESS_MODEL_NAME: &str = "Seiza star removal model";
 
 /// Every provider, in the order a chain runs their categories and a picker
 /// lists them.
-pub const PROVIDERS: [Provider; 6] = [
+pub const PROVIDERS: [Provider; 7] = [
     Provider {
         key: super::graxpert::KEY,
         category: Category::Background,
@@ -115,6 +129,12 @@ pub const PROVIDERS: [Provider; 6] = [
         category: Category::StarRemoval,
         name: "RC-Astro StarXTerminator",
         engine: Engine::RcAstro,
+    },
+    Provider {
+        key: STARLESS_MODEL,
+        category: Category::StarRemoval,
+        name: STARLESS_MODEL_NAME,
+        engine: Engine::SeizaStarlessModel,
     },
 ];
 
@@ -179,6 +199,14 @@ mod tests {
             .collect();
         assert_eq!(sharpeners, ["bxt", "sharpen-model"]);
         assert!(!is_rc_astro("sharpen-model"));
+        // The star removal model is listed beside StarXTerminator.
+        let star_removers: Vec<&str> = PROVIDERS
+            .iter()
+            .filter(|found| found.category == Category::StarRemoval)
+            .map(|found| found.key)
+            .collect();
+        assert_eq!(star_removers, ["sxt", "starless-model"]);
+        assert!(!is_rc_astro("starless-model"));
         assert_eq!(category_of("gxt"), None);
         // GraXpert extracts the background, which a chain does first.
         assert_eq!(PROVIDERS[0].key, "graxpert");

@@ -1,5 +1,6 @@
 //! One of Seiza's learned models over one image, as a worker task: the
-//! noise model or the sharpen model.
+//! noise model or the sharpen model. Seiza's star removal model is not a
+//! worker task: PSF Studio runs it in its own process.
 //!
 //! A model is a step of the processing chain beside the RC-Astro tools, and
 //! needs no RC-Astro license: the sharpen model is a sharpening step, which
@@ -187,6 +188,10 @@ impl super::steps::StepRunner for SeizaModelEngine {
                 SHARPEN_NOT_INSTALLED,
                 super::steps::Remedy::DownloadSharpenModel,
             ),
+            Model::Starless => (
+                super::steps::STUDIO_ONLY,
+                super::steps::Remedy::RunInPsfStudio,
+            ),
         }
     }
 }
@@ -281,6 +286,8 @@ pub(crate) mod testing {
                     sharpest: 0.25,
                 },
             ),
+            starless: None,
+            catalogs: None,
         }
     }
 
@@ -320,6 +327,19 @@ pub(crate) mod testing {
                 *sample *= factor;
             }
             Ok(output)
+        }
+
+        /// A worker does not run the star removal model.
+        fn remove_stars(
+            &self,
+            _wanted: &Identity,
+            _image: &LinearImage,
+            _headers: &[(String, seiza_fits::HeaderValue)],
+            _settings: psf_studio_core::noise_model::StarRemoval,
+            _stop: &(dyn Fn() -> bool + Sync),
+            _progress: &(dyn Fn(f32) + Sync),
+        ) -> Result<psf_studio_core::noise_model::StarsRemoved, String> {
+            Err(crate::remote_work::steps::STUDIO_ONLY.into())
         }
     }
 }
@@ -523,7 +543,7 @@ mod tests {
             fn event(&mut self, _: serde_json::Value) {}
         }
         let mut ran = 0;
-        for model in Model::ALL {
+        for model in Model::IN_PSF_GUARD {
             let identity = match engine.identity(model) {
                 Ok(identity) => identity,
                 Err(why) => {
@@ -588,6 +608,7 @@ mod tests {
                 Model::Noise => assert!(spread(&after) < spread(&before)),
                 // A star made narrower is brighter at its middle.
                 Model::Sharpen => assert!(brightest(&after) > brightest(&before)),
+                Model::Starless => unreachable!("a worker does not run the star removal model"),
             }
             if let Some(keep) = std::env::var_os("PSF_GUARD_NOISE_MODEL_REAL_OUTPUT") {
                 let kept = PathBuf::from(keep).join(format!("{}.fits", model.tool()));

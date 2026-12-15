@@ -525,8 +525,8 @@ fn write_entry(entry: &mut dyn Read, to: &Path, executable: bool) -> Result<(), 
 
 /// Download the latest `model` Seiza publishes into `config`'s folder and
 /// return its name. Seiza verifies every file. An older model of the same
-/// kind that was downloaded before is removed, so one noise model and one
-/// sharpen model are installed at a time.
+/// kind that was downloaded before is removed, so one model of each kind
+/// is installed at a time.
 pub async fn download_model(
     config: &Config,
     model: Model,
@@ -909,6 +909,8 @@ mod tests {
             onnxruntime: None,
             folder: folder.path().to_path_buf(),
             more_models: None,
+            star_catalog: None,
+            object_catalog: None,
             use_gpu: true,
             both_engines: false,
             program: "PSF Guard".into(),
