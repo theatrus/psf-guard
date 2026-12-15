@@ -2176,6 +2176,12 @@ impl Render for Studio {
         for frame in self.video.take_stale() {
             let _ = window.drop_image(frame);
         }
+        // The selected Stack row's maps are read here, so they follow the
+        // row however it was selected.
+        self.follow_stack_maps();
+        for picture in self.take_stale_stack_maps() {
+            let _ = window.drop_image(picture);
+        }
         let scale_factor = self.scale_factor;
         let handle = self.canvas.clone();
         let canvas_bounds = self.canvas_bounds.clone();

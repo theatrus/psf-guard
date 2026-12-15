@@ -1834,6 +1834,16 @@ pub fn clipped_file_name(job_id: &str, group_index: u64) -> String {
     format!("{job_id}-{group_index}-clipped.fits")
 }
 
+/// Where a stack's coverage and rejection maps are kept: beside the stack
+/// file at `stack`, under its name. `group-2.fits` keeps them in
+/// `group-2-maps.json`. PSF Guard and PSF Studio's stacker write them with
+/// the stack, and a picture's sources folder holds a downloaded stack's the
+/// same way.
+pub fn stack_maps_path_beside(stack: &Path) -> PathBuf {
+    let stem = stack.file_stem().unwrap_or_default().to_string_lossy();
+    stack.with_file_name(format!("{stem}-maps.json"))
+}
+
 /// One stack a sources folder lists, as [`prepare_store`] takes it: where
 /// its file is, and what its tools' results and the store are keyed by.
 /// The file is the one [`PATHS_FILE`] gives for the stack, for a stack
@@ -2452,6 +2462,10 @@ pub struct StackFacts {
     /// Where the stack saturates as its file says, with what that came
     /// from ([`stack_saturation_level`]), when it does.
     pub saturation: Option<(f64, &'static str)>,
+    /// The stack's coverage and rejection maps, when they were kept with
+    /// it ([`stack_maps_path_beside`]). For a channel split from a
+    /// one-shot-color stack, that stack's maps.
+    pub maps: Option<PathBuf>,
 }
 
 /// What a picture's sources folder records about each input's stack, in
@@ -2489,8 +2503,18 @@ pub fn stack_facts(folder: &Path) -> Vec<StackFacts> {
                     .as_deref()
                     .is_some_and(|path| clipping_map_usable(path) == Ok(true))
             });
+            let osc: Option<OscOrigin> = serde_json::from_value(record["osc"].clone()).ok();
+            // A split channel's file is made from the one-shot-color
+            // stack, which is the one the maps were kept with.
+            let maps = osc
+                .as_ref()
+                .map(|origin| origin.file.as_path())
+                .or(listed.as_ref().map(|stack| stack.path.as_path()))
+                .map(stack_maps_path_beside)
+                .filter(|path| path.is_file());
             Some(StackFacts {
                 clipping_map,
+                maps,
                 saturation: listed
                     .as_ref()
                     .and_then(|stack| stack_saturation_level(&stack.path)),
@@ -2507,7 +2531,7 @@ pub fn stack_facts(folder: &Path) -> Vec<StackFacts> {
                 file: record["job_id"]
                     .as_str()
                     .and_then(|job| paths.get(job).cloned()),
-                osc: serde_json::from_value(record["osc"].clone()).ok(),
+                osc,
             })
         })
         .collect()
@@ -3431,6 +3455,58 @@ fn remove_abandoned_writes(path: &Path) {
 mod tests {
     use super::*;
     use seiza_fits::{HeaderValue, WriteHeaderCard};
+
+    #[test]
+    fn a_stack_s_facts_give_the_maps_kept_beside_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let sources = folder.path().join("sources");
+        let elsewhere = folder.path().join("elsewhere");
+        std::fs::create_dir_all(&sources).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let (downloaded, placed, bare) = ("a".repeat(64), "b".repeat(64), "c".repeat(64));
+        let color = elsewhere.join("color.fits");
+        let split = serde_json::to_value(OscOrigin {
+            file: color.clone(),
+            filter: None,
+            split: crate::osc::OscSplit::of(crate::osc::OscMode::Rgb),
+        })
+        .unwrap();
+        let listed = serde_json::json!([
+            { "role": "red", "job_id": downloaded, "group_index": 2, "artifact_revision": "r" },
+            { "role": "ha", "job_id": placed, "group_index": 0, "artifact_revision": "r" },
+            { "role": "green", "job_id": "split", "group_index": 0, "artifact_revision": "r",
+              "osc": split },
+            { "role": "blue", "job_id": bare, "group_index": 0, "artifact_revision": "r" },
+        ]);
+        std::fs::write(sources.join(SOURCES_FILE), listed.to_string()).unwrap();
+        std::fs::write(
+            sources.join(PATHS_FILE),
+            serde_json::json!({ &placed: elsewhere.join("M42_Ha.fits") }).to_string(),
+        )
+        .unwrap();
+        // A downloaded stack's maps are in the folder, a stack read in
+        // place has them beside it, and a split channel's are its
+        // one-shot-color stack's.
+        let kept = [
+            sources.join(format!("{downloaded}-2-maps.json")),
+            elsewhere.join("M42_Ha-maps.json"),
+            elsewhere.join("color-maps.json"),
+        ];
+        for maps in &kept {
+            std::fs::write(maps, b"{}").unwrap();
+        }
+        let facts = stack_facts(&sources);
+        let found: Vec<Option<PathBuf>> = facts.iter().map(|facts| facts.maps.clone()).collect();
+        assert_eq!(
+            found,
+            [
+                Some(kept[0].clone()),
+                Some(kept[1].clone()),
+                Some(kept[2].clone()),
+                None
+            ]
+        );
+    }
 
     #[test]
     fn a_sources_folder_lists_its_stacks_with_where_each_file_is() {
