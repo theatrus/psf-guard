@@ -33,6 +33,27 @@ const globalTimeout = process.env.CI
   ? 0
   : Number(process.env.PSF_GUARD_E2E_GLOBAL_TIMEOUT_MS ?? 30 * 60_000);
 
+// One browser engine for each run. The specs build on the plans and rigs
+// the specs before them left on the server, and several need a server with
+// none, so a second engine cannot follow the first on the same server.
+// PSF_GUARD_DIRECTOR_E2E_BROWSER=webkit runs Safari's engine, which the
+// macOS app's WebView shares; see playwright.config.ts for what differs
+// there and why it asks for reduced motion. In WebKit the specs that check
+// layout at several widths, native form fields and the sky drawings run.
+// The specs that follow a server-side flow, such as a collaboration import,
+// a plugin's reports and a transfer, stay Chromium-only.
+const engine = process.env.PSF_GUARD_DIRECTOR_E2E_BROWSER ?? 'chromium';
+if (engine !== 'chromium' && engine !== 'webkit') {
+  throw new Error(`PSF_GUARD_DIRECTOR_E2E_BROWSER is "${engine}": set it to chromium or webkit, or leave it unset for chromium.`);
+}
+const project = engine === 'webkit'
+  ? {
+    name: 'webkit',
+    use: { ...devices['Desktop Safari'], contextOptions: { reducedMotion: 'reduce' as const } },
+    testMatch: ['catalogs.spec.ts', 'forecasts.spec.ts', 'framing-sky.spec.ts', 'layout.spec.ts', 'live.spec.ts', 'management.spec.ts', 'moon.spec.ts', 'mosaic-panels.spec.ts', 'night-overrides.spec.ts', 'nights.spec.ts', 'rig-limits.spec.ts', 'rig-templates.spec.ts', 'ts-settings.spec.ts', 'weather.spec.ts'],
+  }
+  : { name: 'chromium', use: devices['Desktop Chrome'] };
+
 export default defineConfig({
   testDir: './e2e-director',
   workers: 1,
@@ -52,7 +73,7 @@ export default defineConfig({
       ] }],
     },
   },
-  projects: [{ name: 'chromium', use: devices['Desktop Chrome'] }],
+  projects: [project],
   webServer: [{
     command: `node e2e-director/forecast-provider.mjs ${forecastPort}`,
     url: `http://127.0.0.1:${forecastPort}/health`,

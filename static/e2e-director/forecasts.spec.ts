@@ -2,6 +2,7 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { openSettings, selectSettingsSection } from '../e2e/helpers';
 import { addRig, rigDatabase, shot } from './nightsFixtures';
+import { pageErrors } from './pageErrors';
 
 /** A patio's horizon, as N.I.N.A. writes it: a 70° wall all round but for
  *  an opening to the south-east. */
@@ -16,8 +17,7 @@ async function json(response: Awaited<ReturnType<APIRequestContext['get']>>) {
 // whose nights cycle clear, overcast, then clear from 21:00 to 01:00.
 test('a site with a forecast and a horizon file shapes its rigs\' nights', async ({ page, request }, testInfo) => {
   test.setTimeout(120_000);
-  const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
+  const errors = pageErrors(page);
   const slug = `forecast-${randomUUID().slice(0, 6)}`;
   const siteName = `Patio ${randomUUID().slice(0, 4)}`;
   try {

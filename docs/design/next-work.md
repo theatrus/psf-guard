@@ -209,4 +209,3 @@ See [Rejection maps from PSF Guard](psf-studio.md#rejection-maps-from-psf-guard)
   language.
 - **Stacking each night apart.** Draft pull request
   [#1040](https://github.com/theatrus/psf-guard/pull/1040).
-- **Safari coverage for the planner's end-to-end tests.**

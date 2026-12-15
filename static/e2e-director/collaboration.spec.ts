@@ -5,6 +5,7 @@ import { mkdtempSync } from 'node:fs';
 import path from 'node:path';
 import { applyRealSchema } from '../e2e/fixtures/sync';
 import { openSettings } from '../e2e/helpers';
+import { pageErrors } from './pageErrors';
 
 test('rig setup reviews remote work and saved contributions before importing or replaying', async ({ page, request }, testInfo) => {
   const root = mkdtempSync(path.join(process.env.PSF_GUARD_DIRECTOR_E2E_TMP!, 'collaboration-'));
@@ -16,8 +17,7 @@ test('rig setup reviews remote work and saved contributions before importing or 
   const slug = `collaboration-${randomUUID().slice(0, 8)}`;
   const added = await request.post('/api/databases', { data: { name: 'Collaboration rig', slug, db_path: dbPath, image_dirs: [root] } });
   expect(added.ok(), await added.text()).toBeTruthy();
-  const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
+  const errors = pageErrors(page);
   const connection = randomUUID();
   const operations: Record<string, unknown>[] = [];
   let deliveries = 0;
