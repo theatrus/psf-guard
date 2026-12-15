@@ -68,6 +68,7 @@ pub mod short_exposures;
 pub mod signal_noise;
 pub mod sky_objects;
 pub mod stacked_comet;
+pub mod star_parts;
 pub mod studio;
 pub mod studio_frames;
 pub mod tools;

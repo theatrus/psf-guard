@@ -10,7 +10,7 @@
 //! Places are in the document's pixels, as a mask's and a depth plane's
 //! are, whatever the crop.
 
-use super::input_name::InputName;
+use super::input_name::{InputName, Made};
 use super::{Document, LayerSource};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -414,12 +414,16 @@ impl Document {
         true
     }
 
-    /// The layers that show the stars a star removal took out of a stack.
+    /// The layers that show the stars a star removal took out of a stack,
+    /// or their halos or spikes kept apart, which belong to the stars.
     pub fn star_layers(&self) -> Vec<Uuid> {
         self.layers()
             .iter()
             .filter(|layer| match &layer.source {
-                LayerSource::Band { band } => band.as_str().is_stars(),
+                LayerSource::Band { band } => matches!(
+                    band.as_str().made(),
+                    Some((_, Made::Stars | Made::Halos | Made::Spikes))
+                ),
                 _ => false,
             })
             .map(|layer| layer.id)

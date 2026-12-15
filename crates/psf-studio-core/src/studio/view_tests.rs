@@ -453,6 +453,18 @@ fn a_line_without_its_continuum_is_stretched_as_its_channel() {
         plan(&document, &view).channels[0].stretch.clone()
     };
     assert_eq!(stretch("ha@line"), stretch("ha"));
+    // So are the stars a star removal took out of it, and each part the
+    // removal kept apart from them, and no Linear step runs on a part.
+    for taken in ["ha@stars", "ha@halos", "ha@spikes", "ha@galaxies"] {
+        assert_eq!(stretch(taken), stretch("ha"), "{taken}");
+    }
+    let view = View {
+        subject: Subject::Channel("ha@halos".to_string()),
+        up_to: UpTo::Final,
+        stretch: DisplayStretch::Document,
+        own_until: None,
+    };
+    assert!(plan(&document, &view).channels[0].linear.is_empty());
 }
 
 /// An Output stretch step for a layer or the picture.

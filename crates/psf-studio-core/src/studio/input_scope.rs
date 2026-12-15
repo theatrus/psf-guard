@@ -339,11 +339,13 @@ impl Document {
             return scopes;
         }
         // A line with its continuum subtracted, and a sum of lines, are
-        // made after the tools run.
+        // made after the tools run. A part a star removal kept apart from
+        // the stars is made by that removal, and no tool runs on it.
         let runs = stage == StageKind::Linear
             && (is_tool_step(record) || record.kind.name() == op::DECONVOLUTION)
             && !channel.is_line()
-            && !channel.is_sum();
+            && !channel.is_sum()
+            && !channel.is_star_part();
         if runs {
             let mut scopes = vec![alone];
             scopes.extend(group);

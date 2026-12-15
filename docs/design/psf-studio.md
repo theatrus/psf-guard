@@ -4259,6 +4259,32 @@ stars. An adjustment for every input adds to each input's own adjustments,
 the stars' among them; it does not give way to an input's own one, as a
 shared stretch does.
 
+A star removal can keep parts of what it separates apart from the stars
+(2026-12-15): the Seiza star removal model's halos, spikes and galaxies
+are the inputs `<input>@halos`, `<input>@spikes` and `<input>@galaxies`
+when the step's **Separate halos**, **Separate spikes** or **Separate
+galaxies** setting is on. The model's own shares decide the split: the
+starless image, the stars and the parts kept apart add back to the input.
+A part differs from the stars in two ways. No Linear step runs on it
+(`changes_input` is false for `InputName::is_star_part`): a tool or a
+deconvolution is made for an image of stars or of sky, and a part is neither.
+A Star stretch stretches the stars alone. A part is stretched and scaled as the input it was taken out of
+(`InputName::taken_out_of`), and its plane stretched for display is made
+as the stars' is. The parts travel beside the stars as `StarParts`
+(`star_parts.rs`) through the tool chain and its cache, where each is a
+file beside `stars.fits`. A tool that separates nothing returns none, so
+only the Seiza model fills them.
+
+What a star removal took out has samples exactly where its stack has, so
+`Bands::drawn_together` lists a color's channels by kind: the stacks in
+one list, their stars in another, each part in its own. With one list of
+them all, every layer of a three-stack color would need a sample of up to
+fifteen channels to be drawn, and Seiza's GPU compositor checks at most
+eight for a layer. A
+list that lacks one of the color's stacks takes a channel of that stack,
+so each layer is still drawn only where every stack of its color has a
+sample.
+
 **Where things are (2026-12-01 refactor).** A new operation is one entry
 in `STEP_OPERATIONS` (`studio/step_defaults.rs`): its name, where a new
 step's settings come from, and what a render does for it; its controls and

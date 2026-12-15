@@ -341,9 +341,10 @@ pub fn channel_label(channel: &str) -> String {
 /// red, "R comet stars" for the stars a star removal took out of it.
 /// Another further stack of a channel has its number: "Ha 2".
 pub fn input_label(channel: &str, comet_set: Option<u32>) -> String {
-    // The stars a star removal took out of an input.
-    if let Some(input) = channel.stars_of() {
-        return format!("{} stars", input_label(input, comet_set));
+    // The stars a star removal took out of an input, or a part it kept
+    // apart from them: "Ha stars", "Ha halos".
+    if let Some((input, made)) = channel.made().filter(|(_, made)| made.is_taken_out()) {
+        return format!("{} {}", input_label(input, comet_set), made.word());
     }
     // An emission line with the continuum under it subtracted.
     if let Some(input) = channel.line_of() {
@@ -397,8 +398,8 @@ pub fn stack_label(channel: &str) -> String {
 /// [`stack_label`] in a picture whose set made on a comet is `comet_set`:
 /// "Stars from R comet".
 pub fn input_stack_label(channel: &str, comet_set: Option<u32>) -> String {
-    if let Some(input) = channel.stars_of() {
-        return format!("Stars from {}", input_label(input, comet_set));
+    if let Some((input, made)) = channel.made().filter(|(_, made)| made.is_taken_out()) {
+        return format!("{} from {}", made.title(), input_label(input, comet_set));
     }
     if let Some(input) = channel.line_of() {
         return format!("Line from {}", input_label(input, comet_set));

@@ -57,7 +57,7 @@ pub fn mask_words(document: &Document, mask: &Option<MaskRecord>) -> Option<Stri
 
 /// What the bottom row of an input's group says under its name.
 pub fn stack_words(document: &Document, channel: &str) -> String {
-    if let Some(input) = channel.stars_of() {
+    if let Some(input) = channel.taken_out_of() {
         format!(
             "as the star removal took them out of {}",
             document.input_label(input)

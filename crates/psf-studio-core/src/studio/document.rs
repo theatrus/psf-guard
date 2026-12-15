@@ -2188,12 +2188,12 @@ impl Document {
     /// stack ([`Self::rename_input`]), else the name the picture gives it
     /// ([`Self::automatic_input_label`]), such as "R comet" for the comet
     /// set's red or "Ha 300 s" for a second H-alpha stack of 300 s frames.
-    /// The stars or line a tool took out of a stack read with the stack's
-    /// name: "R comet stars".
+    /// The stars, a part kept apart from them, or the line a tool took out
+    /// of a stack read with the stack's name: "R comet stars", "Ha halos".
     pub fn input_label(&self, input: &str) -> String {
         use super::InputName;
-        if let Some(stack) = input.stars_of() {
-            return format!("{} stars", self.input_label(stack));
+        if let Some((stack, made)) = input.made().filter(|(_, made)| made.is_taken_out()) {
+            return format!("{} {}", self.input_label(stack), made.word());
         }
         if let Some(stack) = input.line_of() {
             return format!("{} line", self.input_label(stack));
@@ -2301,8 +2301,8 @@ impl Document {
     /// [`Self::input_label`]: "Stars from R comet".
     pub fn input_stack_label(&self, input: &str) -> String {
         use super::InputName;
-        if let Some(stack) = input.stars_of() {
-            return format!("Stars from {}", self.input_label(stack));
+        if let Some((stack, made)) = input.made().filter(|(_, made)| made.is_taken_out()) {
+            return format!("{} from {}", made.title(), self.input_label(stack));
         }
         if let Some(stack) = input.line_of() {
             return format!("Line from {}", self.input_label(stack));

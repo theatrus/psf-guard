@@ -381,13 +381,19 @@ async fn a_busy_worker_answers_a_license_check_only_when_asked() {
     eventually("the step starts on the worker", || tool.invocations() == 1).await;
 
     // The request returns at once with a running check, and a second click
-    // joins it rather than asking RC-Astro again.
+    // joins it rather than asking RC-Astro again. The check is held until
+    // both clicks are in: a worker that answered between them would end
+    // the first check, and the second click would rightly start another.
+    tool.hold_license();
     let (status, started) = start(Some(&row.session)).await;
     assert_eq!(status, axum::http::StatusCode::OK, "{started}");
     assert_eq!(started["data"]["computer"], "test-worker");
+    assert_eq!(started["data"]["running"], true);
     let key = started["data"]["key"].as_str().unwrap().to_string();
     let (_, again) = start(Some(&row.session)).await;
     assert_eq!(again["data"]["key"], key.as_str());
+    assert_eq!(again["data"]["running"], true);
+    tool.release_license();
     // The job line has its row, with no result in it.
     if started["data"]["running"] == true {
         let rows = server.state.workers.license_checks.running();
