@@ -1,5 +1,5 @@
 //! What image steps share, so that the editor can run a step on part of an
-//! image and combine results. See "Building blocks" in
+//! image and combine results. See "Memory and very large images" in
 //! `docs/design/psf-studio.md`.
 //!
 //! - [`ImageShape`]: the width, height and channel count of a caller's

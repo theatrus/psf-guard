@@ -339,7 +339,7 @@ listed in `PausableJob` (`src/server/catalog_jobs.rs`).
     person's drafts. A request never takes the turn of a more urgent one,
     so a channel build's `Background` render and a page's `Viewed` render
     leave a person's draft render alone. See
-    [Rendering a picture on the server](psf-studio.md#rendering-a-picture-on-the-server-built-2026-11-29)
+    [Rendering a picture on the server](psf-studio.md#rendering-a-picture-on-the-server)
     for the rules and
     [Previews](job-line.md#previews-the-newest-request-wins). A request's
     status route queues nothing, so two pages that show different

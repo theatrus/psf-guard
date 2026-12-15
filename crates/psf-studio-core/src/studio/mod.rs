@@ -1,6 +1,6 @@
 //! The scaffolding of PSF-Studio: a staged document, evaluated by region.
 //!
-//! See "Staged workflow and the scaffolding" in `docs/design/psf-studio.md`.
+//! See "The document" in `docs/design/psf-studio.md`.
 //! This module has no window and no GPU code; the canvas and the panes call
 //! it. It builds on [`crate::image_steps`].
 //!
