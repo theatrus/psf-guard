@@ -157,7 +157,7 @@ fn stored_grids_from_every_older_shape_become_their_panels_in_place() {
     assert_eq!(
         conn.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))
             .unwrap(),
-        38
+        39
     );
     for (index, project) in projects[..4].iter().enumerate() {
         let stored = raw(&conn, *project);
@@ -252,6 +252,7 @@ fn place(id: &str, x: f64, y: f64, locked: bool) -> PanelPlacement {
         unlocked_by_hand: false,
         measured: None,
         angle_offset_degrees: 0.0,
+        name: None,
     }
 }
 
@@ -467,7 +468,7 @@ fn a_schema_29_store_opens_unchanged_and_keeps_measured_panels() {
     assert_eq!(
         conn.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))
             .unwrap(),
-        38
+        39
     );
     assert_eq!([raw(&conn, project), raw(&conn, plain)], before);
     assert_eq!(store.framing_draft(project).unwrap().unwrap(), saved);
@@ -625,6 +626,90 @@ fn moving_then_locking_a_panel_in_one_save_is_taken() {
     assert_eq!(locked.locked_moves(&moved), vec!["p2".to_string()]);
 }
 
+/// Activation writes a panel's name into its target's, so a rename asks
+/// for activation; the pattern that names later panels writes nothing.
+/// Schema 39 adds panel names and the name pattern. A store at 38 opens at
+/// 39 with its drafts as they were, and a draft without names writes
+/// neither field, so only a store that may hold names is closed to older
+/// builds.
+#[test]
+fn a_schema_38_store_opens_unchanged_and_panel_names_are_written_only_when_set() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("meta.sqlite");
+    let mut store = MetaStore::create(&path).unwrap();
+    let project = store.create_project(Uuid::new_v4(), "Lantern").unwrap().id;
+    let mut draft = single(project);
+    draft.layout.panels.push(place("p2", -0.8, 0.0, false));
+    let saved = store.save_framing_draft(&draft, 0).unwrap();
+    drop(store);
+    let conn = Connection::open(&path).unwrap();
+    let before = raw(&conn, project);
+    assert!(
+        !before.contains(r#""name":"#) && !before.contains("name_pattern"),
+        "{before}"
+    );
+    conn.pragma_update(None, "user_version", 38).unwrap();
+
+    let mut store = MetaStore::open(&path).unwrap();
+    assert_eq!(
+        conn.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))
+            .unwrap(),
+        39
+    );
+    assert_eq!(raw(&conn, project), before);
+    assert_eq!(store.framing_draft(project).unwrap().unwrap(), saved);
+
+    let mut named = saved.clone();
+    named.layout.panels[1].name = Some("West wing".into());
+    named.layout.name_pattern = Some("Panel {n}".into());
+    store.save_framing_draft(&named, 1).unwrap();
+    let after = raw(&conn, project);
+    assert!(
+        after.contains(r#""name":"West wing""#) && after.contains(r#""name_pattern":"Panel {n}""#),
+        "{after}"
+    );
+}
+
+#[test]
+fn renaming_a_panel_is_a_layout_change_and_the_name_pattern_is_not() {
+    let dir = TempDir::new().unwrap();
+    let mut store = MetaStore::create(&dir.path().join("meta.sqlite")).unwrap();
+    let project = store.create_project(Uuid::new_v4(), "Lantern").unwrap().id;
+    let mut draft = single(project);
+    draft.layout.panels.push(place("p2", -0.8, 0.0, false));
+    let saved = store.save_framing_draft(&draft, 0).unwrap();
+    assert_eq!((saved.revision, saved.layout_revision), (1, 1));
+
+    let mut patterned = saved.clone();
+    patterned.layout.name_pattern = Some("Panel {n}".into());
+    let patterned = store.save_framing_draft(&patterned, 1).unwrap();
+    assert_eq!((patterned.revision, patterned.layout_revision), (2, 1));
+
+    // A locked panel can be renamed: its place does not change.
+    let mut renamed = patterned.clone();
+    renamed.layout.panels[1].locked = true;
+    renamed.layout.panels[1].name = Some("East wing".into());
+    assert!(patterned.locked_moves(&renamed).is_empty());
+    let renamed = store.save_framing_draft(&renamed, 2).unwrap();
+    assert_eq!((renamed.revision, renamed.layout_revision), (3, 3));
+    let read = store.framing_draft(project).unwrap().unwrap();
+    assert_eq!(read.layout.panels[1].name.as_deref(), Some("East wing"));
+    assert_eq!(read.layout.name_pattern.as_deref(), Some("Panel {n}"));
+
+    let mut cleared = renamed.clone();
+    cleared.layout.panels[1].name = None;
+    let cleared = store.save_framing_draft(&cleared, 3).unwrap();
+    assert_eq!(cleared.layout_revision, 4);
+
+    // Two panels called the same are refused.
+    let mut twice = cleared.clone();
+    twice.layout.panels[0].name = Some("p2".into());
+    assert!(matches!(
+        store.save_framing_draft(&twice, 4),
+        Err(Error::InvalidInput)
+    ));
+}
+
 /// A panel size given or taken away moves a locked planned panel off the
 /// center: the shared size, or a rig framing's typed size dropped back to
 /// its rig's field.
@@ -642,6 +727,7 @@ fn a_size_given_or_taken_away_under_a_locked_panel_off_the_center_is_refused() {
         position_angle_degrees: None,
         layout: Layout {
             min_overlap_percent: 20,
+            name_pattern: None,
             panels: vec![place("r1c1", 0.0, 0.0, false), place("p2", -0.8, 0.0, true)],
         },
         panel: Some(PanelSize {

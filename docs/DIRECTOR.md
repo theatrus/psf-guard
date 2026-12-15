@@ -741,7 +741,8 @@ one plan with several rigs; projects that merely share a name stay separate
 plans. The first time a project is listed, what Target Scheduler already
 holds for it becomes Director's own drafts: its targets become the framing
 (center and rotation from the rows, a grid of panels when the targets form
-one, the rig's field as the panel size when its optics are known) and its
+one, each panel named as its target is when the targets' names say so, the
+rig's field as the panel size when its optics are known) and its
 exposure plans become the plan (one objective per bandpass with the frames
 a panel wants, bound to the template each plan uses at its exposure). A
 second exposure length on the same filter does not add an objective, on
@@ -1529,6 +1530,8 @@ instead** offers to start again.
   whatever the browser sent. The view reads the panels again after each
   save, after a refused one, and on Reload, so a reading that moved on with
   a new frame never blocks a save.
+- **Name the panels.** A panel is called by its id until you give it a
+  name. See [Name mosaic panels](#name-mosaic-panels).
 - **Add panels** beside the chosen panel or round the whole mosaic. The pad's
   N, E, S and W (and the diagonals) are sky directions: each adds on the
   panel side that faces nearest that way at this camera angle. Whole mosaic
@@ -1585,6 +1588,85 @@ list gives another framing's panel with its rig's name, or `shared`, before
 its id. The rules, the stored shape and the migrations are in the
 [design record](design/flexible-mosaics.md).
 
+#### Name mosaic panels
+
+Target Scheduler shows a panel's name after the target's name: the panel
+`Core` of the target `M31` is the target `M31 Core`. N.I.N.A. writes the
+target's name into the names of the frames it saves. A panel without a name
+is called by its id, so its target is `M31 r1c2`. The id itself never
+changes, and the plan, the frames and the stacks stay with the panel
+whatever it is called.
+
+To name every panel at once, choose a way under **Panel names** in the
+panel list:
+
+| Panel names | What each panel is called |
+|---|---|
+| **Panel id (r1c2)** | Its id: `r1c2` for a panel a grid made, `p5` for one added since. |
+| **Numbered (Panel 1)** | `Panel 1`, `Panel 2` and so on, as N.I.N.A.'s framing assistant names them. |
+| **Lettered (A)** | `A`, `B`, `C` and so on; `AA` follows `Z`. |
+| **Your own pattern** | What you type in **Pattern**. `{n}` becomes the panel's number and `{a}` its letter: `P{n}` gives `P1`, `P2`, and `Tile {a}` gives `Tile A`, `Tile B`. The first three names the pattern makes are shown below the field while you type. Press Enter to rename the panels. |
+
+Panels are counted row by row from the top left, as the panel list shows
+them. A panel you add later takes the next number or letter after the
+highest one in use, so the other panels keep their names. Choosing another
+way renames every panel. If you typed any of the names yourself, the list
+shows them and asks before replacing them: **Rename every panel** goes
+ahead and **Keep the names** leaves them. Undo puts the names back. A grid laid out again with other rows or columns is named
+from the top left again.
+
+A row added on the north side, or a column on the east side, is numbered
+after the panels that were there, so the numbers no longer start at the top
+left. **Rename in order** then appears beside **Panel names**. Click it to
+number the panels row by row from the top left again. Names you typed
+yourself stay as they are.
+
+To name one panel, choose it and type a **Name**, then press Enter. Empty
+the field to call the panel by its id again. A name has up to 40
+characters, none of `\ / : * ? " < >` or `|` (a file name cannot hold
+them), and no two panels of one framing may be called the same. The
+chosen panel's id is shown beside its name. On the sky, a name too long for
+its panel is cut short; hover over it to read all of it.
+
+Panel names are stored with the plan (meta schema 39). After this release
+opens the planning store, a PSF Guard older than it cannot open the store.
+
+Names take effect in Target Scheduler at the next activation:
+
+- A new target takes its panel's name.
+- A target that already exists is renamed when its panel has a name. The
+  activation preview lists it as `update` with "renamed from" and the old
+  name. Frames already shot keep their file names, and N.I.N.A. saves
+  later frames under the new name.
+- A target whose panel has no name keeps the name it has, so a name typed
+  in Target Scheduler stays. Choosing **Panel id** therefore does not
+  rename targets back.
+
+A framing with one panel gives its target the target's name alone.
+
+##### Names from Target Scheduler
+
+A plan made from a Target Scheduler project starts with the names its
+targets have. When every target's name starts with the same words and
+then adds its own, the shared words are the plan's target and the rest is
+the panel's name: `M31 Panel 1` to `M31 Panel 4`, as N.I.N.A.'s framing
+assistant names a mosaic, become the panels `Panel 1` to `Panel 4` of
+`M31`, and **Panel names** shows **Numbered**. `M31 Core` and
+`M31 West wing` become `Core` and `West wing`. Activation writes the names
+the targets already have, so it renames nothing. A plan that still follows
+its Target Scheduler project reads the names again whenever the project
+changes, so a target renamed in Target Scheduler renames its panel.
+
+The names are read only when the targets form a grid and each name is the
+shared words, one space, and a name a panel can have. Otherwise the panels
+are called by their ids and the targets keep their names. A plan you have
+already activated or changed keeps the panel names it has.
+
+The Library calls a mosaic's panels the same way, from the targets' names
+in the database: the panel choices, the Sequence cards and the Stacks grid
+show `Core`, not `r1c1`. A panel whose target's name adds nothing of its
+own, or only the panel's id, is shown by its id.
+
 ### Finished stacks on the sky
 
 The framing view also draws the panels that have been shot. A panel is a
@@ -1623,12 +1705,15 @@ and the single panels. The choice sets `mosaic=1` next to `db` and
 `project`, so a reload or a shared link opens the same view.
 
 - **Images** groups the frames under their panels, row by row from the top.
-  Each panel's first group carries its heading (`r1c2 · M31 Panel 2`), and
-  the grouping mode still splits frames within each panel. Arrow keys,
+  Each panel's first group carries its heading: the target's name
+  (`M31 Panel 2`) when it says what the panel is called, else the panel's
+  id and the target's name (`r1c2 · North field`). The grouping mode still
+  splits frames within each panel. Arrow keys,
   Space and Shift selection run across panels as across any groups.
 - **Sequence** lists every panel's frames in capture order, each card labeled
-  with its panel, with a filter choice and a button that opens each panel's
-  own sequence. Quality scores stay per panel.
+  with its panel's name (`Panel 2`, or its id such as `r1c2` when the
+  target's name gives none), with a filter choice and a button that opens
+  each panel's own sequence. Quality scores stay per panel.
 - **Stacks** shows each panel's latest stack in the mosaic's grid, and a sky
   overview that places every solved stack by its plate solve with the
   framing view's projection. Nothing is stitched.
@@ -1647,7 +1732,7 @@ grid and have no record has no mosaic choice.
 
 | Method | Route | Body or query |
 | --- | --- | --- |
-| GET | `/api/db/{db}/projects/{id}/mosaic` | `mosaic`: `null` when the project is not a mosaic, else its `name`, `source` (`director` or `inferred`), `rows`, `columns` and `panels` row by row, each with `target_id`, `target_name`, `panel_id`, `row`, `column` and the latest stack `preview` with its `wcs` when solved. |
+| GET | `/api/db/{db}/projects/{id}/mosaic` | `mosaic`: `null` when the project is not a mosaic, else its `name`, `source` (`director` or `inferred`), `rows`, `columns` and `panels` row by row, each with `target_id`, `target_name`, `panel_id`, `panel_name` (what the target's name calls the panel, when the targets share a name and each adds its own; left out when that is only the panel's id), `row`, `column` and the latest stack `preview` with its `wcs` when solved. |
 
 The imagery comes from the same HiPS surveys N.I.N.A.'s framing assistant
 downloads, including the narrowband layers, fetched by the PSF Guard server
@@ -2103,8 +2188,10 @@ rig's database, the same rows Target Scheduler and the Director plugin read:
   the Active state, marked as a mosaic when there is more than one panel, with
   the plan's [scheduling limits](#scheduling-limits). See
   [Which N.I.N.A. profile a project uses](#which-nina-profile-a-project-uses);
-- one target per panel the rig owns, named after the target with the panel
-  id appended for mosaics, at the panel center with its own camera angle:
+- one target per panel the rig owns, named after the target with the panel's
+  name appended for mosaics (its id when it has no name; see
+  [Name mosaic panels](#name-mosaic-panels)), at the panel center with its
+  own camera angle:
   the framing's (the rig's own when it is framed on its own), plus the
   panel's turn, plus north's lean at its center. A locked panel with frames
   keeps its target's place and rotation (`unchanged`, "kept where its frames
@@ -2116,7 +2203,9 @@ rig's database, the same rows Target Scheduler and the Director plugin read:
   else the one at the panel's place, else, for a single-panel framing, the
   project's only target not yet owned by a panel. The preview lists these as
   `adopt` with where they move, or `unchanged` when one already sits at the
-  panel;
+  panel. A target whose panel was given a name is renamed to it, an owned
+  target as `update` and one taken over as `adopt`, each with "renamed
+  from" and the old name; a target whose panel has no name keeps its name;
 - one exposure plan per panel for each of the rig's objectives, or for
   several objectives that come to the same plan (rule 2), bound to the chosen template
   (or one matching its settings, created if needed; a library template is created under the library's own GUID, so every rig database carries the same one), with `desired` set to the
@@ -3047,9 +3136,9 @@ core computes every footprint, so the browser only draws.
 
 | Method | Route | Body or query |
 | --- | --- | --- |
-| POST | `/framing/preview` | Stateless. `center`, `position_angle_degrees`, `panel` (`width_degrees`, `height_degrees`), `layout` (`min_overlap_percent` and `panels`, each `id`, `x`, `y` and `locked`) or, as older clients send it, `mosaic` (`rows`, `columns`, `overlap_percent`), optional `overlays` (other fields to place on the center) and `view` (`center`, `rotation_degrees`). Returns each panel's sky corners, its `row` and `column` and whether it is `locked`, with a view its corners as offsets from the view center with the view's up as `+eta`, and `issues`: each thin overlap, gap, lone panel or set of disconnected groups with the panels and the `percent`. `400` for no panels or more than 256, two panels with one id or on one spot, an extent past 30 degrees, a grid above 16 by 16, or a view that cannot see the center. |
+| POST | `/framing/preview` | Stateless. `center`, `position_angle_degrees`, `panel` (`width_degrees`, `height_degrees`), `layout` (`min_overlap_percent` and `panels`, each `id`, `x`, `y` and `locked`) or, as older clients send it, `mosaic` (`rows`, `columns`, `overlap_percent`), optional `overlays` (other fields to place on the center) and `view` (`center`, `rotation_degrees`). Returns each panel's sky corners, its `row` and `column` and whether it is `locked`, with a view its corners as offsets from the view center with the view's up as `+eta`, and `issues`: each thin overlap, gap, lone panel or set of disconnected groups with the panels and the `percent`. `400` for no panels or more than 256, two panels with one id or on one spot, a panel `name` or a `name_pattern` that is not valid, two panels called the same, an extent past 30 degrees, a grid above 16 by 16, or a view that cannot see the center. |
 | GET | `/projects/{id}/framing` | The project and its draft, or `draft: null`. |
-| PUT | `/projects/{id}/framing` | The whole draft with `revision` set to the one read (0 when none existed); a body with `mosaic` in place of `layout` (and in a rig framing) is read as that grid. A panel may carry `angle_offset_degrees` (its turn from the framing's angle, −180 to 180; absent is 0) and, when locked, `measured` (its shot geometry, as `GET /projects/{id}/mosaic` reads it). `409` when it moved; `400` when `project_id` disagrees with the URL, the geometry fails the core's checks, or `view_fov_degrees` is outside 0.02 to 180; `404` for an unknown project or `panel_rig_id`; `422` with the panels' names when it moves or turns a panel locked in both the stored draft and the body, or moves the center, angle or panel size under a planned one: a shared center or angle a rig's own framing follows counts, and so does a panel size given or taken away. A locked panel's `measured` in the body is not taken: the server writes its own reading of the panel's frames (the stored geometry when they cannot be read now), and an unlocked panel carries none. `layout_revision` moves only when what activation writes changes; centers and angles within 1e-7° of the saved ones count as unchanged, and locks and the minimum overlap are not part of it; turns are, and so is shot geometry that moves a panel by more than half an arcminute, 0.05° of angle or a thousandth of a side, or that appears or goes more than a quarter of the panel's shorter side from where the panel is planned. A new frame count, a night's new solves, or the reading written when a panel is locked where it was shot are not. |
+| PUT | `/projects/{id}/framing` | The whole draft with `revision` set to the one read (0 when none existed); a body with `mosaic` in place of `layout` (and in a rig framing) is read as that grid. A panel may carry `angle_offset_degrees` (its turn from the framing's angle, −180 to 180; absent is 0), a `name` (see [Name mosaic panels](#name-mosaic-panels); absent, its id is its name) and, when locked, `measured` (its shot geometry, as `GET /projects/{id}/mosaic` reads it). `409` when it moved; `400` when `project_id` disagrees with the URL, the geometry fails the core's checks, or `view_fov_degrees` is outside 0.02 to 180; `404` for an unknown project or `panel_rig_id`; `422` with the panels' names when it moves or turns a panel locked in both the stored draft and the body, or moves the center, angle or panel size under a planned one: a shared center or angle a rig's own framing follows counts, and so does a panel size given or taken away. A locked panel's `measured` in the body is not taken: the server writes its own reading of the panel's frames (the stored geometry when they cannot be read now), and an unlocked panel carries none. `layout_revision` moves only when what activation writes changes; centers and angles within 1e-7° of the saved ones count as unchanged, and locks, the minimum overlap and a layout's `name_pattern` (how the planner names panels added later) are not part of it; turns and panel names are, and so is shot geometry that moves a panel by more than half an arcminute, 0.05° of angle or a thousandth of a side, or that appears or goes more than a quarter of the panel's shorter side from where the panel is planned. A new frame count, a night's new solves, or the reading written when a panel is locked where it was shot are not. |
 | GET | `/rigs/profiles` | Every registered database bound to a rig: `rig`, `catalog_slug`, `catalog_name`, the rig `profile` (or `null`) and its `field_of_view`. Unbound or unreadable databases are left out. |
 
 Offsets are gnomonic (tangent-plane) degrees with east positive, exact for any

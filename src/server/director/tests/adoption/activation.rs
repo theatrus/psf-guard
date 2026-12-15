@@ -1646,6 +1646,7 @@ async fn a_separate_framings_gap_is_judged_against_every_framing_on_the_sky() {
         position_angle_degrees: None,
         layout: Layout {
             min_overlap_percent: 20,
+            name_pattern: None,
             panels: vec![
                 PanelPlacement::at("r1c1", -0.75, 0.0),
                 PanelPlacement::at("p2", 0.75, 0.0),
@@ -4112,6 +4113,7 @@ async fn activate_own_turned_panels(
         position_angle_degrees: Some(30.0),
         layout: Layout {
             min_overlap_percent: 10,
+            name_pattern: None,
             panels: vec![PanelPlacement::at("r1c1", 0.0, 0.0), turned],
         },
         panel: Some(PanelSize {
@@ -4356,6 +4358,7 @@ async fn a_shot_panel_takes_over_the_target_it_stands_for() {
         });
         framing.layout = Layout {
             min_overlap_percent: 20,
+            name_pattern: None,
             panels: vec![shot, PanelPlacement::at("p2", -0.85, 0.4)],
         };
     });
@@ -4439,4 +4442,124 @@ async fn a_comet_plan_is_refused_on_a_target_scheduler_rig() {
         a.db.query_row("SELECT COUNT(*) FROM target", [], |row| row.get(0))
             .unwrap();
     assert_eq!(targets, 0);
+}
+
+/// A panel someone named gives the name to its target. A new target takes
+/// it; a target that exists is renamed, and the preview says what becomes
+/// of its frames. A panel without a name leaves its target's name as it is,
+/// so a name typed in Target Scheduler stays.
+#[tokio::test]
+async fn a_named_panel_renames_its_target_and_an_unnamed_panel_leaves_it() {
+    use psf_guard_director_core::framing::PanelPlacement;
+    let a = activated().await;
+    activate_now(&a.f, a.project, "by id").await;
+    let names = || -> Vec<String> {
+        let mut statement = a.db.prepare("SELECT name FROM target ORDER BY Id").unwrap();
+        statement
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    let base = names()[0].strip_suffix(" r1c1").unwrap().to_string();
+    assert_eq!(names(), [format!("{base} r1c1"), format!("{base} r2c1")]);
+    a.db.execute(
+        "UPDATE target SET name='Typed by hand' WHERE name LIKE '% r2c1'",
+        [],
+    )
+    .unwrap();
+    a.db.execute(
+        "UPDATE exposureplan SET acquired=5 WHERE targetid=(SELECT Id FROM target WHERE name LIKE '% r1c1')",
+        [],
+    )
+    .unwrap();
+    let details = |data: &Value| -> Vec<String> {
+        data["rigs"][0]["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["kind"] == "target")
+            .map(|c| {
+                format!(
+                    "{} {}: {}",
+                    c["action"].as_str().unwrap(),
+                    c["name"].as_str().unwrap(),
+                    c["detail"].as_str().unwrap()
+                )
+            })
+            .collect()
+    };
+
+    edit_framing(&a.f, a.project, |framing| {
+        framing.layout.panels[0].name = Some("North".into())
+    });
+    let named = details(&activate_now(&a.f, a.project, "named").await);
+    assert!(
+        named
+            .iter()
+            .any(|d| d.starts_with(&format!("update {base} North:"))
+                && d.contains(&format!(
+                    "renamed from {base} r1c1; its 5 frames keep their file names"
+                ))),
+        "{named:?}"
+    );
+    assert!(
+        named
+            .iter()
+            .any(|d| d.starts_with("unchanged Typed by hand:")),
+        "{named:?}"
+    );
+    assert_eq!(names(), [format!("{base} North"), "Typed by hand".into()]);
+
+    // Nothing is left to change, and a name taken away again renames nothing.
+    let again = details(&activate_now(&a.f, a.project, "again").await);
+    assert!(
+        again.iter().all(|d| d.starts_with("unchanged ")),
+        "{again:?}"
+    );
+    edit_framing(&a.f, a.project, |framing| {
+        framing.layout.panels[0].name = None
+    });
+    let cleared = details(&activate_now(&a.f, a.project, "cleared").await);
+    assert!(
+        cleared.iter().all(|d| d.starts_with("unchanged ")),
+        "{cleared:?}"
+    );
+    assert_eq!(names(), [format!("{base} North"), "Typed by hand".into()]);
+
+    // A target taken over for a named panel is renamed too, and a panel
+    // named before its target exists gives the new target its name.
+    a.db.execute(
+        "DELETE FROM psf_guard_director_target WHERE panel_id='r2c1'",
+        [],
+    )
+    .unwrap();
+    edit_framing(&a.f, a.project, |framing| {
+        framing.layout.panels[1].name = Some("South".into());
+        let mut added = PanelPlacement::at("p3", 0.0, framing.layout.panels[1].y - 0.8);
+        added.name = Some("Tail".into());
+        framing.layout.panels.push(added);
+    });
+    let taken = details(&activate_now(&a.f, a.project, "taken over").await);
+    assert!(
+        taken
+            .iter()
+            .any(|d| d.starts_with(&format!("adopt {base} South:"))
+                && d.contains("renamed from Typed by hand")),
+        "{taken:?}"
+    );
+    assert!(
+        taken
+            .iter()
+            .any(|d| d.starts_with(&format!("create {base} Tail:"))),
+        "{taken:?}"
+    );
+    assert_eq!(
+        names(),
+        [
+            format!("{base} North"),
+            format!("{base} South"),
+            format!("{base} Tail")
+        ]
+    );
 }

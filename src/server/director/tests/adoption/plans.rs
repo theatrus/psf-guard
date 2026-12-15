@@ -1660,13 +1660,15 @@ async fn an_imported_plan_follows_target_scheduler_until_it_is_saved_here() {
     assert!((moved.center.dec_degrees - 1.0).abs() < 1e-3, "{moved:?}");
     assert_eq!(moved.survey_id, "nina:FramingAssistantCache");
 
-    // A lock and a new minimum overlap change nothing activation writes, so
-    // the plan still follows; a refresh keeps them.
+    // A lock, a new minimum overlap and a pattern for naming later panels
+    // change nothing activation writes, so the plan still follows; a
+    // refresh keeps them.
     {
         let mut store = f.state.director.as_ref().unwrap().writer.lock().unwrap();
         let mut locked = moved.clone();
         locked.layout.panels[1].locked = true;
         locked.layout.min_overlap_percent = 30;
+        locked.layout.name_pattern = Some("Panel {n}".into());
         let locked = store.save_framing_draft(&locked, moved.revision).unwrap();
         assert_eq!(locked.layout_revision, moved.layout_revision);
     }
@@ -1678,7 +1680,34 @@ async fn an_imported_plan_follows_target_scheduler_until_it_is_saved_here() {
     assert!(kept.layout.panels[1].locked, "{kept:?}");
     assert!(!kept.layout.panels[0].locked);
     assert_eq!(kept.layout.min_overlap_percent, 30);
+    assert_eq!(kept.layout.name_pattern.as_deref(), Some("Panel {n}"));
     assert!(import_kept.is_some(), "still following");
+    // Targets named as N.I.N.A.'s framing assistant names them: the plan
+    // calls each panel what Target Scheduler calls its target, and the
+    // target's name with a panel's name is that target's name, so an
+    // activation would rename nothing.
+    assert!(kept.layout.panels.iter().all(|panel| panel.name.is_none()));
+    db.execute_batch(
+        "UPDATE target SET name='Lantern Panel 1' WHERE Id=1;
+         UPDATE target SET name='Lantern Panel 2' WHERE Id=2;",
+    )
+    .unwrap();
+    list().await;
+    let (named, _, import_named) = saved();
+    assert!(import_named.is_some(), "still following");
+    assert_eq!(named.target_name, "Lantern");
+    assert_eq!(
+        named
+            .layout
+            .panels
+            .iter()
+            .map(|panel| format!("{} {}", named.target_name, panel.label()))
+            .collect::<Vec<_>>(),
+        ["Lantern Panel 1", "Lantern Panel 2"]
+    );
+    assert!(named.layout.panels[1].locked, "{named:?}");
+    assert!(named.layout_revision > kept.layout_revision);
+    let kept = named;
     // Target Scheduler moving the locked panel's target: the plan keeps its
     // own framing and stops following.
     db.execute("UPDATE target SET dec=2.0 WHERE Id=2", [])

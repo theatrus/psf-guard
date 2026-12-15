@@ -195,6 +195,7 @@ fn a_framing_shows_a_turned_gap_at_zero_minimum() {
         },
         layout: Layout {
             min_overlap_percent: 0,
+            name_pattern: None,
             panels: vec![a, b],
         },
         overlays: vec![],

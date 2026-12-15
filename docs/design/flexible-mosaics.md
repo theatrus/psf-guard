@@ -106,6 +106,19 @@ A framing's panels are a **layout**: a minimum overlap and a list of panels.
   Ids are letters, digits, `-` and `_`, at most 32, so they fit the
   activation record and the target name, and never contain the `~` that
   marks a retired panel.
+- **Name.** Optional (`name`), up to 40 characters, with no space at either
+  end, no control character and none of `\ / : * ? " < > |`, since N.I.N.A.
+  writes the target's name into file names. The planner shows it in place
+  of the id, and activation writes it after the target's name. No two
+  panels of a layout may be called the same, whatever the case, counting
+  an unnamed panel's id as what it is called. A panel is found by its id
+  everywhere: contributions, activation records, locks and stacks never
+  read the name. The layout's `name_pattern` (`{n}` the panel's number,
+  `{a}` its letter) names the panels added later; the planner numbers them
+  on from the highest name of the pattern in use. The pattern is the
+  planner's alone: the core only checks that it can make valid names. A
+  rename changes what activation writes, so it advances `layout_revision`;
+  a new pattern does not. See [Names](#names).
 - **Center.** The framing's center is the plane's anchor, not the mosaic's
   middle. Adding panels on one side does not move it, so nothing already
   placed moves either.
@@ -531,7 +544,8 @@ What Target Scheduler sees does not change shape:
   favours the panels that are furthest behind, which suits new panels beside
   a long-shot one;
 - one target per panel the rig shoots, at the panel's center, J2000, named
-  `{target} {panel id}` (`M31 p2`), with its own rotation: the framing's
+  `{target} {panel name}`, or `{target} {panel id}` (`M31 p2`) for a panel
+  without a name, with its own rotation: the framing's
   angle plus the panel's turn and north's lean at its center. A framed target
   that becomes a mosaic keeps its name and its row: activation reads it
   `unchanged`, and a locked panel with frames keeps its target's place and
@@ -654,6 +668,63 @@ Proposed, not built:
 - importing a free layout from a Target Scheduler project without
   Director's record (it still reads only grids).
 
+## Names
+
+A panel's id says where a grid put it or when it was added, and people
+asked for names of their own: numbered as N.I.N.A.'s framing assistant
+numbers them, lettered, or typed. The id stays the panel's identity, and
+the name is a label on top of it.
+
+- **Stored names, not computed ones.** Each panel stores the name it was
+  given. A scheme that counted panels where they sit would rename every
+  panel below a new top row, and Target Scheduler would then save two
+  skies' frames under one name. So a pattern numbers the panels once, row
+  by row from the top left, and later panels count on from the highest
+  name in use. A number freed in the middle is not given again.
+- **Activation renames only named panels.** A panel with a name gives it
+  to its target, new, owned or taken over, and the preview says "renamed
+  from" with the old name and what happens to the frames. A panel without
+  a name writes `{target} {panel id}` for a new target and leaves the name
+  of one that exists, as before names: a target named by hand in Target
+  Scheduler, or taken over from an imported project, is not renamed
+  behind anyone's back. Taking a panel's name away therefore renames
+  nothing.
+- **A grid laid out again.** The same cells keep their names, so a new
+  overlap renames nothing. Other rows or columns put the cells on other
+  sky, and the grid is named again by the pattern, or by its ids.
+- **Renaming in order** (`renameInOrder`, browser only) gives the names
+  the pattern made again row by row, and leaves typed names and the
+  numbers they use alone. It is offered only when the pattern's numbers
+  go down somewhere in row order.
+- **Names read from Target Scheduler.** A framing made from a project's
+  targets takes its names from theirs (`panel_names_in`): the longest
+  start every name shares, up to a space, is the target's name, and what
+  each adds is its panel's name. The words `Panel`, `Pane` and `Tile`
+  before a number go with the panel, so N.I.N.A.'s `M31 Panel 2` is
+  `Panel 2` of `M31`, and the pattern that makes every name (`Panel {n}`)
+  is kept for later panels. Names are taken only when the target's name, a
+  space and the panel's name give back the target's name exactly, so the
+  first activation renames nothing; another separator, a doubled space or
+  two targets of one name give no names. A plan that follows its project
+  reads the names again on each refresh. Naming a panel in the planner
+  changes what activation writes, so that plan stops following.
+- **Taking Target Scheduler's values** on an activated plan takes the
+  places and keeps each panel's name by id, and the pattern: the plan
+  keeps its own target name there, which the names are read against.
+- **The Library** has only the rig's database, which stores no panel
+  names. It reads them from the targets' names the same way
+  (`panel_name` on a mosaic's panel), so it shows what Target Scheduler
+  shows whether the planner, N.I.N.A. or a person named the targets.
+- **Schema 39.** A panel's name and the layout's pattern are optional
+  fields that a layout without them never writes, so nothing is
+  rewritten: a schema 38 store opens byte for byte the same. The bump
+  keeps a build that cannot read the fields (layouts refuse unknown
+  fields) from opening a store that may hold them. A test opens a schema
+  38 store with its drafts unchanged and checks that names are written
+  only when set.
+- **Not built.** A collaboration's targets are still
+  `{target} panel {index}`.
+
 ## Open questions
 
 1. ~~**Per-panel camera angle.** A rotator rig could shoot each panel at the
@@ -665,8 +736,8 @@ Proposed, not built:
    Answered: locked panels follow their original shots, not a new camera;
    new panels use the rig's current field.
 3. ~~**Names.** Panels added since a grid are `p{n}` and their targets
-   `{target} {panel id}`; should they read otherwise?~~ Answered: naming is
-   fine.
+   `{target} {panel id}`; should they read otherwise?~~ Answered: ids stay
+   as they are, and a panel can be given a name; see [Names](#names).
 4. ~~**Unlocking a shot panel.** Panels with frames cannot be unlocked or
    removed in the editor. Should there be a deliberate "retire this panel"
    that keeps its target and frames and frees the place?~~ Answered: a shot

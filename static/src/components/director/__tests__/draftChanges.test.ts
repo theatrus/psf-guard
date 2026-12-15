@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { DirectorPlanDraft } from '../../../api/directorTypes';
 import { describeFramingChanges, describePlanChanges } from '../draftChanges';
 import type { FramingState } from '../framingModel';
-import { gridLayout, setLocked } from '../mosaicLayout';
+import { NUMBERED_PATTERN, gridLayout, nameByPattern, renamePanel, setLocked } from '../mosaicLayout';
+import { describeLayoutChanges } from '../draftChanges';
 
 const framing: FramingState = {
   targetName: 'M33', center: { ra_degrees: 23.4621, dec_degrees: 30.66 }, positionAngle: 0,
@@ -66,5 +67,18 @@ describe('what the save bar says changed', () => {
     const two = { ...before, contributions: [...before.contributions, { ...before.contributions[0], id: 'c3', objective_id: 'o2' }], objectives: after.objectives };
     const oneOff = { ...two, contributions: [two.contributions[0], { ...two.contributions[1], enabled: false }] };
     expect(describePlanChanges(two, oneOff, rigName)).toEqual(['RedCat O III off']);
+  });
+});
+
+describe('panel names in the change list', () => {
+  it('says which panels were renamed and how later panels are named', () => {
+    const grid = gridLayout({ rows: 1, columns: 2, overlap_percent: 20 });
+    expect(describeLayoutChanges(grid, renamePanel(grid, 'r1c2', 'West wing'))).toEqual(['panel renamed to West wing']);
+    expect(describeLayoutChanges(grid, nameByPattern(grid, NUMBERED_PATTERN))).toEqual(['panels renamed to Panel 1, Panel 2', 'later panels named by Panel {n}']);
+    expect(describeLayoutChanges(nameByPattern(grid, NUMBERED_PATTERN), grid)).toEqual(['panels renamed to r1c1, r1c2', 'later panels named by their ids']);
+    // A named panel is listed by its name when it is locked or moved.
+    const named = renamePanel(grid, 'r1c1', 'Core');
+    expect(describeLayoutChanges(named, setLocked(named, 'r1c1', true))).toEqual(['Core locked']);
+    expect(describeLayoutChanges(named, { ...named, panels: named.panels.map(panel => panel.id === 'r1c1' ? { ...panel, x: panel.x - 0.1 } : panel) })).toEqual(['panel Core moved']);
   });
 });

@@ -3,7 +3,7 @@ use rusqlite::backup::{Backup, StepResult};
 use tempfile::NamedTempFile;
 
 const APPLICATION_ID: i32 = 0x50474d44;
-const SCHEMA_VERSION: i32 = 38;
+const SCHEMA_VERSION: i32 = 39;
 
 impl MetaStore {
     /// Publish a complete database at a new path. Never adopt an existing empty
@@ -194,6 +194,10 @@ impl MetaStore {
             // planning rows to activation payloads. Existing payloads need no
             // rewrite; the version keeps older builds, whose payloads deny
             // unknown fields, from opening newer records.
+            // Schema 39 adds an optional name to a framing's panels and an
+            // optional name pattern to its layout. Existing payloads need
+            // no rewrite; the version keeps older builds, whose layouts
+            // deny unknown fields, from opening a store that may hold them.
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
         tx.commit()?;

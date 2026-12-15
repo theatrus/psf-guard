@@ -126,9 +126,21 @@ fn same_position(a: &IcrsPosition, b: &IcrsPosition) -> bool {
 /// Whether two layouts put the same panels in the same places: the same
 /// ids, each where it was. Order, locks and the minimum overlap do not
 /// change what activation writes, nor does a shot panel's frame count or
-/// how sure its reading is, only where it puts the panel.
+/// how sure its reading is, only where it puts the panel. What the panels
+/// are called is [`same_names`].
 pub fn same_places(a: &Layout, b: &Layout) -> bool {
     same_places_in(a, b, None)
+}
+
+/// Whether two layouts call their panels the same. Activation writes a
+/// panel's name into its target's, so a renamed panel is a layout change;
+/// the pattern that names later panels is not.
+fn same_names(a: &Layout, b: &Layout) -> bool {
+    a.panels.len() == b.panels.len()
+        && a.panels.iter().all(|panel| {
+            b.panel(&panel.id)
+                .is_some_and(|other| panel.name == other.name)
+        })
 }
 
 /// The shared framing's center and angle, which a rig framing follows
@@ -207,6 +219,7 @@ fn same_rig_framing(a: &RigFraming, b: &RigFraming, shared: SharedFrame) -> bool
             (None, None) => true,
             _ => false,
         }
+        && same_names(&a.layout, &b.layout)
         && same_places_in(
             &a.layout,
             &b.layout,
@@ -226,6 +239,7 @@ impl FramingDraft {
     /// activation.
     pub fn same_layout(&self, other: &Self) -> bool {
         self.target_name == other.target_name
+            && same_names(&self.layout, &other.layout)
             && same_position(&self.center, &other.center)
             && same_angle(self.position_angle_degrees, other.position_angle_degrees)
             && same_places_in(
