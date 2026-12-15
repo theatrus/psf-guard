@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Check, RefreshCw, Upload } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import CollaborationTransfers from './CollaborationTransfers';
+import { collaborationPanelNumber } from './collaborationPanels';
 import type { CollaborationWork, CollaborationWorkInput, ContributionSelection } from '../../api/collaborationTypes';
 
 export default function CollaborationReports({ connection, canWrite, embedded = false, active = true }: { connection: string; canWrite: boolean; embedded?: boolean; active?: boolean }) {
@@ -46,7 +47,7 @@ export default function CollaborationReports({ connection, canWrite, embedded = 
         <label className="rig-profile-field"><span>Imported visit</span><select value={importId} onChange={e => { setImport(e.target.value); setPanel(''); setRevision(''); setObservingNight(inputs.data?.imports?.find(i => i.id === e.target.value)?.night ?? ''); reset(); }}><option value="">Select visit</option>{inputs.data?.imports?.map(i => <option key={i.id} value={i.id}>{i.name ?? i.id} ({i.night})</option>)}</select></label>
         <label className="rig-profile-field"><span>Observing night</span><input type="date" required value={observingNight} onChange={e => { setObservingNight(e.target.value); setRevision(''); reset(); }} /></label>
         <p>Rig database: {inputs.data?.catalogs?.find(c => c.id === catalog)?.name ?? 'Unavailable or ambiguous'}</p>
-        <label className="rig-profile-field"><span>Remote panel</span><select value={panel} onChange={e => { setPanel(e.target.value); reset(); }}><option value="">Select panel</option>{panels.map(p => <option key={p} value={p}>{p}</option>)}</select></label>
+        <label className="rig-profile-field"><span>Remote panel</span><select value={panel} onChange={e => { setPanel(e.target.value); reset(); }}><option value="">Select panel</option>{panels.map(p => <option key={p} value={p}>Panel {collaborationPanelNumber(p)}</option>)}</select></label>
         <label className="rig-profile-field"><span>Target</span><select value={target} onChange={e => { setTarget(e.target.value); reset(); }}><option value="">All targets</option>{[...new Set(candidates.data?.images?.map(i => i.target) ?? [])].map(t => <option key={t}>{t}</option>)}</select></label>
         <label className="rig-profile-field"><span>Filter</span><select value={filter} onChange={e => { setFilter(e.target.value); reset(); }}><option value="">All filters</option>{[...new Set(candidates.data?.images?.map(i => i.filter) ?? [])].map(f => <option key={f}>{f}</option>)}</select></label>
       </div><div className="director-actions">

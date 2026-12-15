@@ -372,6 +372,251 @@ async fn collaboration_activation_uses_exact_panels_and_returns_guid_association
     );
 }
 
+/// Imports the fixture's assignment for `night` after `edit` changed it, and
+/// gives the plan the import made the rig's recipe for the assigned filter.
+/// Returns the plan and the visit to activate.
+fn import_assignment(
+    a: &Activated,
+    night: &str,
+    at_ms: u64,
+    edit: impl FnOnce(&mut Value),
+) -> (Uuid, Value) {
+    use psf_guard_director_interop::{astrocollab::Source, collaboration::prepare_import};
+    let mut store = a.f.state.director.as_ref().unwrap().writer.lock().unwrap();
+    let source = Source::new("https://collab.example", "000000000001", false).unwrap();
+    let mut wire: Value = serde_json::from_slice(include_bytes!(
+        "../../../../../crates/director-interop/tests/fixtures/starfront-tonight.json"
+    ))
+    .unwrap();
+    wire["night"] = json!(night);
+    wire.as_object_mut().unwrap().remove("task");
+    wire["tasks"][0]["assignedNight"] = json!(night);
+    edit(&mut wire["tasks"][0]);
+    let p = prepare_import(
+        &serde_json::to_vec(&wire).unwrap(),
+        &source,
+        night,
+        "000000000004",
+    )
+    .unwrap();
+    let review = store.preview_collaboration_import(&p, a.rig).unwrap();
+    store
+        .apply_collaboration_import(&p, a.rig, &review.review_digest, at_ms)
+        .unwrap();
+    let mut plan = store.plan_draft(p.project_id()).unwrap().unwrap();
+    if plan.contributions.is_empty() {
+        plan.contributions.push(Contribution {
+            id: Uuid::new_v4(),
+            objective_id: plan.objectives[0].id,
+            rig_id: a.rig,
+            template: TemplateChoice {
+                template_guid: None,
+                template_id: None,
+                name: "O 300".into(),
+                filter_name: "OIII".into(),
+                gain: Some(100),
+                offset: Some(30),
+                bin: Some(1),
+                readout_mode: None,
+                moon: None,
+            },
+            exposure_seconds: 300.0,
+            panel_ids: vec![],
+            enabled: true,
+            goal: None,
+        });
+        store.save_plan_draft(&plan, plan.revision).unwrap();
+    }
+    (
+        p.project_id(),
+        json!({"import_id":p.import_id(),"source_digest":p.digest()}),
+    )
+}
+
+/// Previews and applies `visit`, and returns the preview's and the applied
+/// report's changes to the rig's targets as `(action, name, detail)`.
+async fn activate_assignment(
+    a: &Activated,
+    project: Uuid,
+    visit: &Value,
+) -> [Vec<(String, String, String)>; 2] {
+    let target_changes = |report: &Value| -> Vec<(String, String, String)> {
+        report["data"]["rigs"][0]["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["kind"] == "target")
+            .map(|c| {
+                let text = |key: &str| c[key].as_str().unwrap().to_owned();
+                (text("action"), text("name"), text("detail"))
+            })
+            .collect()
+    };
+    let (status, preview) = call(
+        &a.f.app,
+        "POST",
+        &format!("/projects/{project}/activation/preview"),
+        json!({"collaboration":[visit.clone()]}),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    let previewed = target_changes(&preview);
+    let (status, applied) = call(
+        &a.f.app,
+        "POST",
+        &format!("/projects/{project}/activation/apply"),
+        json!({"preview_digest":preview["data"]["preview_digest"],"collaboration":[visit.clone()]}),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{applied}");
+    assert!(
+        applied["data"]["rigs"][0]["applied"].as_bool().unwrap(),
+        "{applied}"
+    );
+    [previewed, target_changes(&applied)]
+}
+
+fn target_names(a: &Activated) -> Vec<String> {
+    a.db.prepare("SELECT name FROM target ORDER BY Id")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_collaborations_targets_take_the_names_of_their_panels() {
+    const BASE: &str = "M31 halo in narrowband";
+    let a = activated().await;
+    // The fixture's share is the mosaic's cells 0 to 5. The collaboration
+    // counts its panels from one, so they are Panel 1 to Panel 6.
+    let (project, visit) = import_assignment(&a, "2026-10-05", 1000, |_| {});
+    let [previewed, _] = activate_assignment(&a, project, &visit).await;
+    let named: Vec<String> = (1..=6).map(|n| format!("{BASE} Panel {n}")).collect();
+    assert_eq!(target_names(&a), named);
+    assert!(
+        previewed
+            .iter()
+            .all(|(action, _, detail)| action == "create" && !detail.contains("renamed")),
+        "{previewed:?}"
+    );
+
+    // An earlier PSF Guard named the targets `panel` and the cell's index,
+    // counted from zero. One was then renamed by hand, and one has frames.
+    for (index, name) in named.iter().enumerate() {
+        a.db.execute(
+            "UPDATE target SET name=?1 WHERE name=?2",
+            rusqlite::params![format!("{BASE} panel {index}"), name],
+        )
+        .unwrap();
+    }
+    a.db.execute(
+        "UPDATE target SET name='West wing' WHERE name=?1",
+        [format!("{BASE} panel 1")],
+    )
+    .unwrap();
+    a.db.execute(
+        "UPDATE exposureplan SET acquired=4, accepted=3
+         WHERE targetid=(SELECT Id FROM target WHERE name=?1)",
+        [format!("{BASE} panel 4")],
+    )
+    .unwrap();
+
+    // A later night assigns cells 0 to 2 only. Those targets are renamed,
+    // and so are the targets of the cells that are not assigned tonight:
+    // a target left as `panel 2`, counted from zero, would read as the
+    // panel now named `Panel 2`.
+    let (_, later) = import_assignment(&a, "2026-10-08", 2000, |task| {
+        task["share"] = json!([0, 1, 2]);
+    });
+    let [previewed, applied] = activate_assignment(&a, project, &later).await;
+    assert_eq!(previewed, applied);
+    let renamed: Vec<(&str, &str)> = previewed
+        .iter()
+        .filter(|(_, _, detail)| detail.contains("renamed from"))
+        .map(|(_, name, detail)| (name.as_str(), detail.as_str()))
+        .collect();
+    assert_eq!(
+        renamed.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
+        [
+            format!("{BASE} Panel 1"),
+            format!("{BASE} Panel 3"),
+            format!("{BASE} Panel 4"),
+            format!("{BASE} Panel 5"),
+            format!("{BASE} Panel 6"),
+        ]
+    );
+    assert!(
+        renamed[0]
+            .1
+            .ends_with(&format!("renamed from {BASE} panel 0")),
+        "{renamed:?}"
+    );
+    assert_eq!(
+        renamed[3].1,
+        format!(
+            "not in tonight's assignment; renamed from {BASE} panel 4; its 4 frames keep their file names, and later frames are saved under the new name"
+        )
+    );
+    // The name typed by hand stays, and its row in the preview shows it.
+    assert!(
+        previewed
+            .iter()
+            .any(|(_, name, detail)| name == "West wing" && !detail.contains("renamed")),
+        "{previewed:?}"
+    );
+    assert_eq!(
+        target_names(&a),
+        [
+            format!("{BASE} Panel 1"),
+            "West wing".to_owned(),
+            format!("{BASE} Panel 3"),
+            format!("{BASE} Panel 4"),
+            format!("{BASE} Panel 5"),
+            format!("{BASE} Panel 6"),
+        ]
+    );
+
+    // The same assignment again renames nothing.
+    let [again, _] = activate_assignment(&a, project, &later).await;
+    assert!(
+        again
+            .iter()
+            .all(|(_, _, detail)| !detail.contains("renamed")),
+        "{again:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_single_field_collaborations_target_takes_the_targets_name_alone() {
+    const BASE: &str = "M31 halo in narrowband";
+    let a = activated().await;
+    let single = |task: &mut Value| {
+        task["kind"] = json!("single");
+        let cell = task["cells"][0].clone();
+        task["cells"] = json!([cell]);
+        task["share"] = json!([0]);
+    };
+    let (project, visit) = import_assignment(&a, "2026-10-05", 1000, single);
+    activate_assignment(&a, project, &visit).await;
+    assert_eq!(target_names(&a), [BASE]);
+
+    // The name an earlier PSF Guard gave the lone field loses its number.
+    a.db.execute("UPDATE target SET name=?1", [format!("{BASE} panel 0")])
+        .unwrap();
+    let [previewed, _] = activate_assignment(&a, project, &visit).await;
+    assert!(
+        previewed[0]
+            .2
+            .ends_with(&format!("renamed from {BASE} panel 0")),
+        "{previewed:?}"
+    );
+    assert_eq!(target_names(&a), [BASE]);
+}
+
 /// A real Target Scheduler schema with one profile's H-alpha template, bound
 /// to a rig, plus a global project with a two-panel framing and an H-alpha plan.
 pub(super) struct Activated {

@@ -652,3 +652,13 @@ fn single_targets_and_future_kinds_are_never_implicitly_retiled() {
         .review_reasons
         .contains(&ReviewReason::UnknownKind));
 }
+
+#[test]
+fn a_panel_takes_the_number_the_collaboration_counts_it_by() {
+    use psf_guard_director_interop::astrocollab::{panel_name, panel_number};
+    // The coordinator sends indices from zero and shows panels from one.
+    assert_eq!(panel_number(0), 1);
+    assert_eq!(panel_name(0), "Panel 1");
+    assert_eq!(panel_name(8), "Panel 9");
+    assert_eq!(panel_number(u32::MAX), u32::MAX);
+}
