@@ -106,7 +106,7 @@ fn add_change_key(conn: &Connection) -> Result<()> {
     // The library's own upgrade step: it tells a busy catalog from a
     // missing column, and takes the column another opener just added as
     // added.
-    crate::calibration::add_column_if_missing(
+    crate::calibration::schema::add_column_if_missing(
         conn,
         "psf_guard_flat_light_evidence",
         "change_key",
@@ -120,15 +120,20 @@ fn add_change_key(conn: &Connection) -> Result<()> {
 /// after the table, NULL on older rows. An older row that combines fewer
 /// flats than its session holds is read once more to fill it in.
 fn add_unread(conn: &Connection) -> Result<()> {
-    crate::calibration::add_column_if_missing(conn, "psf_guard_flat_response", "unread", "TEXT")
-        .context("adding unread to the flat response table")?;
+    crate::calibration::schema::add_column_if_missing(
+        conn,
+        "psf_guard_flat_response",
+        "unread",
+        "TEXT",
+    )
+    .context("adding unread to the flat response table")?;
     Ok(())
 }
 
 /// Whether the response table has the `unread` column yet: an older
 /// build's catalog opened read-only may not.
 fn has_unread(conn: &Connection) -> bool {
-    crate::calibration::table_column_names(conn, "psf_guard_flat_response")
+    crate::calibration::catalog::table_column_names(conn, "psf_guard_flat_response")
         .map(|columns| {
             columns
                 .iter()
