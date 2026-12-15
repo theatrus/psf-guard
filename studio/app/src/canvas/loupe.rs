@@ -433,7 +433,7 @@ mod tests {
         read.crop = Some([10.0, 20.0, 12.0, 40.0]);
         assert_eq!(read.out_of_gamut(OutputSpace::DisplayP3), 0);
         // The loupe's limits are the view's.
-        let view = include_str!("../../render/src/present.wgsl");
+        let view = include_str!("../../../render/src/present.wgsl");
         assert!(view.contains("const OUT_OF_GAMUT: f32 = 1.0 / 512.0;"));
         assert!(view.contains("const GAMUT_FLOOR: f32 = 1.0 / 2048.0;"));
         assert_eq!(psf_studio_scene::pixel_color::OUT_OF_GAMUT, 1.0 / 512.0);

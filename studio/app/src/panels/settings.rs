@@ -1913,7 +1913,7 @@ impl Studio {
         let badge = BADGE.get_or_init(|| {
             Arc::new(gpui::Image::from_bytes(
                 gpui::ImageFormat::Png,
-                include_bytes!("../../../static/src/assets/powered-by-seiza.png").to_vec(),
+                include_bytes!("../../../../static/src/assets/powered-by-seiza.png").to_vec(),
             ))
         });
         div()

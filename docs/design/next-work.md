@@ -28,7 +28,7 @@ with them.
 | # | Item | Status |
 |---|---|---|
 | 7 | Names for stack sets | Done (2026-12-15) for stacks with a recorded exposure length; the rest is under [Other items](#other-items) |
-| 8 | [Group the PSF Studio app's modules](#group-the-psf-studio-apps-modules) | Not started |
+| 8 | [Group the PSF Studio app's modules](#group-the-psf-studio-apps-modules) | Done (2026-12-15); `studio.rs` is not split |
 | 9 | Panel names for collaboration targets | Done (2026-12-15) |
 | 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Build measured; not started |
 | 11 | [Starting values measured from the picture](#other-items) | Not started |
@@ -151,10 +151,16 @@ tests and the browser tests' server run that way is not measured.
 
 ### Group the PSF Studio app's modules
 
-`studio/app/src` has about 80 modules in one folder. Group them into folders
-by what they are for: tools, panels, the server connection, video and
-stacking. `studio.rs` (4,342 lines) is a candidate for a split at the same
-time.
+Done on 2026-12-15. `studio/app/src` had 84 files in one folder. 77 of them
+are now in nine folders by what they are for: `canvas`, `canvas_tools`,
+`controls`, `panels`, `pictures`, `processing`, `server`, `stacking` and
+`video`. A comment above the module list in `studio.rs` describes each
+folder. The modules are still children of `studio`, declared there by path,
+so no module's name changed. Beyond the declarations, three paths to
+included files changed.
+
+Still open: `studio.rs` (4,350 lines) is not split, and `panels` has 20
+files.
 
 ### Trim the PSF Studio design record
 
