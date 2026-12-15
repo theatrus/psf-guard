@@ -229,8 +229,9 @@ fn a_push_lands_on_its_own_activation_and_never_on_a_newer_one() {
     assert!(serde_json::to_value(&none).unwrap().get("pushes").is_none());
 }
 
-/// Schema 38 adds `rows_digest` to activated rigs. A store at 37 opens at 38
-/// with its records intact, and a record keeps a digest only in SHA-256 hex.
+/// Schema 38 adds `rows_digest` to activated rigs. A store at 37 opens at
+/// the current schema with its records intact, and a record keeps a digest
+/// only in SHA-256 hex.
 #[test]
 fn schema_38_keeps_older_activations_and_adds_the_rows_digest() {
     let dir = TempDir::new().unwrap();
@@ -262,10 +263,10 @@ fn schema_38_keeps_older_activations_and_adds_the_rows_digest() {
     let conn = rusqlite::Connection::open(&path).unwrap();
     conn.pragma_update(None, "user_version", 37).unwrap();
     let mut store = MetaStore::open(&path).unwrap();
-    assert_eq!(
+    assert!(
         conn.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))
-            .unwrap(),
-        38
+            .unwrap()
+            >= 38
     );
     assert_eq!(store.activation(project.id).unwrap(), Some(older));
 

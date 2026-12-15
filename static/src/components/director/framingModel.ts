@@ -636,6 +636,7 @@ export function framingGeometry(request: DirectorFramingRequest): DirectorFramin
       position_angle_degrees: placement.measured ? placement.measured.position_angle_degrees : cameraAngleAt(center, shown.center, angle + turn),
       angle_offset_degrees: turn,
       ...(placement.measured ? { measured: placement.measured } : {}),
+      ...(placement.name ? { name: placement.name } : {}),
       ...shown,
     };
   });

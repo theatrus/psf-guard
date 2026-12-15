@@ -5171,6 +5171,10 @@ export interface MosaicPanel {
   target_name: string;
   /** `r{row}c{column}`. */
   panel_id: string;
+  /** What the target's name calls the panel (`Core` for `M31 Core`), when
+   *  the mosaic's targets share a name and each adds its own. Absent when
+   *  the names say nothing, or only the panel's id. */
+  panel_name?: string;
   /** One-based; row 1 at the top, column 1 at the left. */
   row: number;
   column: number;

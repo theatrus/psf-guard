@@ -4,7 +4,8 @@
 //!
 //! The panels come from Director's records when it activated the project,
 //! else from the grid the targets' coordinates form. Target names such as
-//! "r1c2" are never read for this. Director's panels need not form a grid:
+//! "r1c2" are never read for this; they only say what a panel is called
+//! (`panel_name`). Director's panels need not form a grid:
 //! panels placed one by one, or a panel moved off its old target, are
 //! listed in the rows and columns their targets fall on.
 
@@ -34,6 +35,12 @@ pub struct MosaicPanel {
     /// Director's panel id (`r{row}c{column}` for a grid's panel, `p{n}`
     /// for one placed since), or `r{row}c{column}` for an inferred grid.
     pub panel_id: String,
+    /// What the target's name calls the panel, when the mosaic's targets
+    /// share a name and each adds its own (`Core` for `M31 Core`): the name
+    /// the planner gave the panel, or the one typed in Target Scheduler.
+    /// Left out when the names say nothing, or only the panel's id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub panel_name: Option<String>,
     /// One-based, row 1 at the top and column 1 at the left. For panels
     /// that form no full grid, the sparse grid their targets fall on.
     pub row: u32,
@@ -138,11 +145,23 @@ pub(crate) fn project_mosaic(
     cells.sort_by(|a, b| (a.row, a.column, &a.panel_id).cmp(&(b.row, b.column, &b.panel_id)));
     let rows = cells.iter().map(|cell| cell.row).max().unwrap_or(1);
     let columns = cells.iter().map(|cell| cell.column).max().unwrap_or(1);
+    let target_names: Vec<&str> = cells
+        .iter()
+        .map(|cell| names.get(&cell.target_id).map_or("", |name| name.trim()))
+        .collect();
+    let panel_names = psf_guard_director_core::framing::panel_names_in(&target_names)
+        .map(|(_, panels)| panels)
+        .unwrap_or_default();
     let panels = cells
         .into_iter()
-        .map(|cell| MosaicPanel {
+        .enumerate()
+        .map(|(index, cell)| MosaicPanel {
             target_id: cell.target_id,
             target_name: names.get(&cell.target_id).cloned().unwrap_or_default(),
+            panel_name: panel_names
+                .get(index)
+                .filter(|name| **name != cell.panel_id)
+                .cloned(),
             panel_id: cell.panel_id,
             row: cell.row,
             column: cell.column,
@@ -437,6 +456,8 @@ mod tests {
             vec![(11, "r1c1"), (13, "r1c2"), (12, "r2c1"), (10, "r2c2")]
         );
         assert_eq!(mosaic.panels[0].target_name, "Heart a");
+        // What each target's name adds is what the Library calls its panel.
+        assert_eq!(mosaic.panels[0].panel_name.as_deref(), Some("a"));
     }
 
     #[test]
@@ -528,6 +549,54 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![("r1c1", 1, 1), ("r1c2~2", 1, 2), ("r1c2", 1, 3)]
         );
+    }
+
+    #[test]
+    fn a_panel_is_called_what_its_targets_name_adds() {
+        // Two panels named in the planner and one left with its id, as
+        // activation wrote their targets.
+        let conn = catalog();
+        add_target(&conn, 60, 4, "Lantern Core", 9.9, 69.0);
+        add_target(
+            &conn,
+            61,
+            4,
+            "Lantern p2",
+            9.9 + 1.6 / 15.0 / 69f64.to_radians().cos(),
+            69.0,
+        );
+        add_target(&conn, 62, 4, "Lantern North field", 9.9, 70.2);
+        crate::server::director::create_rig_tables_for_tests(&conn);
+        conn.execute_batch(
+            "INSERT INTO psf_guard_director_target (target_guid, project_guid, panel_id, framing_revision) VALUES
+                ('target-60', 'director-lantern', 'r1c1', 1),
+                ('target-61', 'director-lantern', 'p2', 2),
+                ('target-62', 'director-lantern', 'p3', 2);",
+        )
+        .unwrap();
+        let called = |conn: &Connection| {
+            let mosaic = project_mosaic(conn, 4).unwrap().expect("one mosaic");
+            let mut called: Vec<(String, Option<String>)> = mosaic
+                .panels
+                .into_iter()
+                .map(|panel| (panel.panel_id, panel.panel_name))
+                .collect();
+            called.sort();
+            called
+        };
+        assert_eq!(
+            called(&conn),
+            [
+                ("p2".to_owned(), None),
+                ("p3".to_owned(), Some("North field".to_owned())),
+                ("r1c1".to_owned(), Some("Core".to_owned())),
+            ]
+        );
+        // A target whose name shares nothing with the others: the names
+        // say nothing, and every panel goes by its id.
+        conn.execute("UPDATE target SET name='Halo' WHERE Id=62", [])
+            .unwrap();
+        assert!(called(&conn).iter().all(|(_, name)| name.is_none()));
     }
 
     #[test]

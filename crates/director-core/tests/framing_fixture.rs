@@ -59,10 +59,12 @@ fn free_request() -> FramingRequest {
         unlocked_by_hand: false,
         measured: None,
         angle_offset_degrees: 0.0,
+        name: None,
     };
     FramingRequest {
         layout: Layout {
             min_overlap_percent: 15,
+            name_pattern: None,
             panels: vec![
                 place("r1c1", 0.0, 0.0, true),
                 place("p2", -0.85, 0.0, false),
@@ -198,6 +200,7 @@ fn polar_request() -> FramingRequest {
         },
         layout: Layout {
             min_overlap_percent: 20,
+            name_pattern: None,
             panels: vec![
                 PanelPlacement::at("r1c1", 0.0, 0.0),
                 PanelPlacement::at("p2", -0.8, 0.0),
@@ -331,6 +334,7 @@ fn coverage_requests() -> Vec<FramingRequest> {
         },
         layout: Layout {
             min_overlap_percent: 20,
+            name_pattern: None,
             panels: vec![
                 PanelPlacement::at("r1c1", -1.2, 0.0),
                 PanelPlacement::at("p2", 0.3, 0.0),
@@ -350,6 +354,7 @@ fn coverage_requests() -> Vec<FramingRequest> {
         },
         layout: Layout {
             min_overlap_percent: 25,
+            name_pattern: None,
             panels: vec![
                 PanelPlacement::at("r1c1", 0.0, 0.0),
                 PanelPlacement::at("p2", 0.85, 0.0),
@@ -387,6 +392,7 @@ fn coverage_requests() -> Vec<FramingRequest> {
         },
         layout: Layout {
             min_overlap_percent: 20,
+            name_pattern: None,
             panels: vec![
                 PanelPlacement::at("r1c1", 0.0, 0.0),
                 PanelPlacement::at("p2", 0.8, 0.0),
@@ -404,6 +410,7 @@ fn coverage_requests() -> Vec<FramingRequest> {
         },
         layout: Layout {
             min_overlap_percent: 20,
+            name_pattern: None,
             // Shared r1c1's edge is 1° east of the center; this panel's
             // starts 0.9° out.
             panels: vec![PanelPlacement::at("r1c1", 1.4, 0.0)],

@@ -75,7 +75,11 @@ test("a mosaic's panels open as one view in Images, Sequence and Stacks, and a l
 
   const headings = page.locator('.mosaic-panel-heading');
   await expect(headings).toHaveCount(4, { timeout: 30_000 });
-  await expect(headings).toHaveText(['r1c1 · Heart a', 'r1c2 · Heart b', 'r2c1 · Heart c', 'r2c2 · Heart d']);
+  // Row by row from the top. Each target's name adds a word of its own to
+  // the name they share, so that word is what the panel is called and the
+  // heading is the target's name.
+  const inOrder = [...PANELS].sort((a, b) => a.cell.localeCompare(b.cell));
+  await expect(headings).toHaveText(inOrder.map(panel => panel.name));
 
   // A reload, as a shared link would, opens the same view.
   await page.reload();
@@ -94,7 +98,7 @@ test("a mosaic's panels open as one view in Images, Sequence and Stacks, and a l
   });
   await page.goto(`/#/stacks?db=${encodeURIComponent(dbId)}&project=1&mosaic=1`);
   await expect(page.locator('.mosaic-stacks-cell')).toHaveCount(4, { timeout: 30_000 });
-  await expect(page.locator('.mosaic-stacks-cell figcaption strong')).toHaveText(['r1c1', 'r1c2', 'r2c1', 'r2c2']);
+  await expect(page.locator('.mosaic-stacks-cell figcaption strong')).toHaveText(inOrder.map(panel => panel.name.split(' ')[1]));
   await expect(page.getByRole('heading', { name: 'Panel coverage' })).toBeVisible();
   await page.getByRole('button', { name: 'Build stacks', exact: true }).click();
   await expect.poll(() => submitted).toMatchObject({ mosaic: true });

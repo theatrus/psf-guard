@@ -102,4 +102,28 @@ describe("a mosaic's sequence", () => {
       expect(requests.idle()).toBe(true);
     });
   });
+
+  it('calls each panel by the name its target gives it', async () => {
+    server.use(
+      http.get('/api/db/:dbId/images', () => ok([image(1, 20, 400), image(2, 21, 100)])),
+      http.get('/api/db/test/projects/1/mosaic', () => ok({ mosaic: {
+        project_id: 1, name: 'Lantern', source: 'director', rows: 1, columns: 2,
+        panels: [
+          { target_id: 20, target_name: 'Lantern Core', panel_id: 'r1c1', panel_name: 'Core', row: 1, column: 1 },
+          { target_id: 21, target_name: 'Lantern p2', panel_id: 'p2', row: 1, column: 2 },
+        ],
+      } })),
+    );
+    const requests = recordRequests();
+    mount('/sequence?db=test&project=1&mosaic=1');
+    const frames = await screen.findByRole('list', { name: 'Frames in capture order' });
+    expect(within(frames).getAllByRole('listitem').map(item => item.querySelector('.mosaic-sequence-panel')?.textContent)).toEqual(['p2', 'Core']);
+    const open = within(screen.getByRole('group', { name: "Open a panel's sequence" })).getAllByRole('button');
+    expect(open.map(button => button.querySelector('.target-card-name')?.textContent)).toEqual(['Core', 'p2']);
+    await waitFor(async () => {
+      expect(requests.idle()).toBe(true);
+      await act(async () => {});
+      expect(requests.idle()).toBe(true);
+    });
+  });
 });
