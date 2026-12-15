@@ -329,22 +329,42 @@ fn name_panels(
         let placed = named.panels.iter_mut().find(|p| p.id == id)?;
         placed.name = (name != id).then_some(name);
     }
-    let given: Vec<&str> = named
-        .panels
-        .iter()
-        .filter_map(|p| p.name.as_deref())
-        .collect();
-    if given.is_empty() {
+    if named.panels.iter().all(|panel| panel.name.is_none()) {
         return None;
     }
     // Panels added later go on from these names, when one pattern made
     // them all.
-    named.name_pattern = (given.len() == named.panels.len())
-        .then(|| name_pattern_of(&given))
-        .flatten();
+    named.name_pattern = pattern_of_names(&named);
     named.validate().ok()?;
     *layout = named;
     Some(target_name)
+}
+
+/// The pattern that makes every panel's name in `layout`, when each panel
+/// has a name and one pattern makes them all.
+fn pattern_of_names(layout: &Layout) -> Option<String> {
+    let given: Vec<&str> = layout
+        .panels
+        .iter()
+        .filter_map(|panel| panel.name.as_deref())
+        .collect();
+    (given.len() == layout.panels.len())
+        .then(|| name_pattern_of(&given))
+        .flatten()
+}
+
+/// The pattern a followed plan names later panels by, once Target
+/// Scheduler's targets are read again. A pattern a person chose, which is
+/// one the stored names did not make, stays. Any other pattern was read
+/// from the targets' names, so it is read from them again: targets renamed
+/// from `Panel 1` and `Panel 2` to `A` and `B` name the next panel `C`, and
+/// targets renamed to names no one pattern makes leave the plan without a
+/// pattern.
+fn pattern_after_refresh(stored: &Layout, read: &Layout) -> Option<String> {
+    match &stored.name_pattern {
+        Some(chosen) if pattern_of_names(stored).as_ref() != Some(chosen) => Some(chosen.clone()),
+        _ => read.name_pattern.clone(),
+    }
 }
 
 /// One panel of a mosaic a project's targets form.
@@ -876,19 +896,18 @@ pub(super) fn refresh_drafts(
         framing.project_id = project_id;
         // How the person looks at it stays theirs, and so do the edits that
         // change nothing activation writes: locks (with a locked panel's
-        // shot geometry), the minimum overlap and the pattern that names
-        // later panels. They leave the plan following, so a refresh must
-        // not drop them. What the panels are called is read from Target
-        // Scheduler's targets each time: a panel named here stops the plan
+        // shot geometry), the minimum overlap and a pattern chosen here for
+        // naming later panels. They leave the plan following, so a refresh
+        // must not drop them. What the panels are called is read from
+        // Target Scheduler's targets each time, and so is a pattern that
+        // was read from their names: a panel named here stops the plan
         // following.
         if let Some(stored) = &stored_framing {
             framing.survey_id = stored.survey_id.clone();
             framing.view_fov_degrees = stored.view_fov_degrees;
             framing.shown_rig_ids = stored.shown_rig_ids.clone();
             framing.layout.min_overlap_percent = stored.layout.min_overlap_percent;
-            if stored.layout.name_pattern.is_some() {
-                framing.layout.name_pattern = stored.layout.name_pattern.clone();
-            }
+            framing.layout.name_pattern = pattern_after_refresh(&stored.layout, &framing.layout);
             // A locked panel Target Scheduler no longer has is the plan's
             // own to keep: it stops following rather than lose it.
             if stored
@@ -1108,6 +1127,63 @@ mod tests {
                 ("r1c2".to_owned(), "r1c1".to_owned())
             ]
         );
+    }
+
+    #[test]
+    fn a_followed_plan_reads_its_pattern_again_unless_a_person_chose_it() {
+        let layout = |names: [Option<&str>; 2], pattern: Option<&str>| {
+            let mut layout = Layout::grid(Mosaic {
+                rows: 1,
+                columns: 2,
+                overlap_percent: 20,
+            });
+            for (panel, name) in layout.panels.iter_mut().zip(names) {
+                panel.name = name.map(str::to_owned);
+            }
+            layout.name_pattern = pattern.map(str::to_owned);
+            layout
+        };
+        let numbered = layout([Some("Panel 1"), Some("Panel 2")], Some("Panel {n}"));
+        let lettered = layout([Some("A"), Some("B")], Some("{a}"));
+        let typed = layout([Some("Core"), Some("West wing")], None);
+        let by_id = layout([None, None], None);
+
+        // Read from the targets' names: read again after a rename there.
+        assert_eq!(
+            pattern_after_refresh(&numbered, &lettered).as_deref(),
+            Some("{a}")
+        );
+        assert_eq!(pattern_after_refresh(&numbered, &typed), None);
+        assert_eq!(pattern_after_refresh(&numbered, &by_id), None);
+        assert_eq!(
+            pattern_after_refresh(&typed, &numbered).as_deref(),
+            Some("Panel {n}")
+        );
+        // Nothing renamed: the pattern stays.
+        assert_eq!(
+            pattern_after_refresh(&numbered, &numbered).as_deref(),
+            Some("Panel {n}")
+        );
+
+        // Chosen here for later panels, while the names follow another
+        // pattern or none: it stays, whatever the targets are called.
+        let chosen_over_ids = layout([None, None], Some("Panel {n}"));
+        let chosen_over_typed = layout([Some("Core"), Some("West wing")], Some("Field {n}"));
+        let chosen_over_numbered = layout([Some("Panel 1"), Some("Panel 2")], Some("{a}"));
+        for read in [&numbered, &lettered, &typed, &by_id] {
+            assert_eq!(
+                pattern_after_refresh(&chosen_over_ids, read).as_deref(),
+                Some("Panel {n}")
+            );
+            assert_eq!(
+                pattern_after_refresh(&chosen_over_typed, read).as_deref(),
+                Some("Field {n}")
+            );
+            assert_eq!(
+                pattern_after_refresh(&chosen_over_numbered, read).as_deref(),
+                Some("{a}")
+            );
+        }
     }
 
     #[test]
