@@ -210,6 +210,9 @@ fn value_of(control: &Control, shown: &Value) -> SettingValue {
             }
             .to_string(),
         ),
+        ControlKind::Expression => {
+            SettingValue::Word(shown.as_str().unwrap_or_default().to_string())
+        }
     }
 }
 
@@ -282,6 +285,11 @@ impl Document {
                     })
                 })
                 .collect();
+        }
+        // A video shows a Pixel math step as one change: its expressions
+        // are text a video does not write.
+        if operation == super::step_operations::PIXEL_MATH {
+            return Vec::new();
         }
         let context = self.control_context(id);
         let new = new_step_settings(operation);

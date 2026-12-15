@@ -136,7 +136,6 @@ shows them as views of an input. See
   The label should say what the set is.
 - **Hue to 0.1°** in the hue controls and the picker.
 - **Masks for background extraction.**
-- **Pixel math controls in PSF Guard's web editor.**
 - **An HDR canvas on Linux.**
 - **Unchecked work.** One recipe has been compared with a finished picture
   of the same data; the others have not. The Windows video encoder has not

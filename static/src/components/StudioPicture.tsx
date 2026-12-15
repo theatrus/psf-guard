@@ -934,6 +934,7 @@ function StudioPictureEditor({ dbId, documentId, revision, projectId }: EditorPr
                 canWrite={canWrite}
                 locked={locked}
                 busy={edits.busy}
+                refusal={edits.error}
                 send={edits.send}
                 openInStudio={openInStudio}
               />

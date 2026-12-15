@@ -610,8 +610,17 @@ export interface StudioRowEdit {
   removable: boolean;
   /** A tone curve's points, shown and not edited here. */
   curve_points?: [number, number][];
+  /** The canned expressions a Pixel math step can start from, for the
+   *  inputs the picture has. */
+  pixel_math_templates?: StudioPixelMathTemplate[];
   /** What of the row is edited in PSF Studio, in sentences. */
   in_studio: string[];
+}
+
+/** One canned Pixel math step: its name, and what it does in a few words. */
+export interface StudioPixelMathTemplate {
+  name: string;
+  does: string;
 }
 
 export type StudioTreeSection = 'picture' | 'layers' | 'masks' | 'inputs' | 'stars';
@@ -696,7 +705,8 @@ export type StudioEditCommand =
   | { command: 'set_knee'; knee: number }
   | { command: 'choose_recipe'; name: string }
   | { command: 'choose_palette'; name: string }
-  | { command: 'set_range_mask'; of: string; from?: number; to?: number; softness?: number };
+  | { command: 'set_range_mask'; of: string; from?: number; to?: number; softness?: number }
+  | { command: 'use_pixel_math_template'; step: string; name: string };
 
 /** What an edit answers: the draft it made and the draft's tree. */
 export interface StudioEditAnswer {

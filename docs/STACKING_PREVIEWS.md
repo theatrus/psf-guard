@@ -823,7 +823,7 @@ What you can change on the page:
 
 | Row | Controls |
 |---|---|
-| **Final picture** | **HDR**, **Headroom** and **Knee**. **Add step** adds a step on top of every layer: Exposure, Black point, Curves, Saturation, Green reduction, Output stretch, White balance, Tone and color, Tone curve, Color mixer, Color grading, Multiscale HDR, HDR to SDR, Unsharp mask, Glow or Compress highlights. |
+| **Final picture** | **HDR**, **Headroom** and **Knee**. **Add step** adds a step on top of every layer: Exposure, Black point, Curves, Tone curve, Tone and color, Output stretch, White balance, Saturation, Color mixer, Color grading, Green reduction, Color noise reduction, Compress highlights, Multiscale HDR, HDR to SDR, Unsharp mask, Local histogram equalization, Glow or Pixel math. |
 | A layer or a group | Shown or hidden, **Opacity** and **Blend**. |
 | A step | On or off, the step's settings, and **Opacity** for a step of a layer or of the picture. **Remove step** removes a step that **Add step** can add. |
 | A layer or a step with a mask by brightness | **From**, **To** and **Softness**. |
@@ -831,8 +831,8 @@ What you can change on the page:
 A step's settings are the ones PSF Studio's inspector has: a stretch's kind
 and its sliders, Tone and color, a tone curve's regions, Color mixer, Color
 grading, the multiscale steps, deconvolution, background extraction's
-amount, method and model, and the narrowband balance. A number outside a
-control's range is held to the range.
+amount, method and model, the narrowband balance, and a Pixel math step's
+expressions. A number outside a control's range is held to the range.
 
 PSF Studio edits everything that needs its canvas or a file on your
 computer. The page lists these under **Edited in PSF Studio** for the
@@ -850,6 +850,51 @@ selected row, with **Open in PSF Studio**:
 
 A recipe that shows the stars a star removal tool takes out is chosen in
 PSF Studio, which adds the tool to each input and runs it.
+
+#### Write pixel math on a picture's page
+
+A Pixel math step computes each pixel of the picture from an expression you
+write. To add one, select **Final picture**, choose **Pixel math** under
+**Step to add** and click **Add step**. The new step changes nothing until
+you write an expression.
+
+1. Under **Expressions**, choose **One for RGB** to write one expression
+   that PSF Guard applies to red, green and blue in turn, or **Split** to
+   write an expression for each channel. PSF Guard keeps what you wrote in
+   both.
+2. Type the expression. PSF Guard applies it when you leave the field, or
+   when you press Ctrl+Enter (Command+Enter on a Mac). Enter alone starts a
+   new line.
+3. Under **Result**, choose **As computed** to keep each value the
+   expression gives, or **Rescale** to scale a result that leaves the
+   picture's range back into it, in proportion.
+
+In an expression:
+
+- `r`, `g` and `b` are the red, green and blue of the picture beneath the
+  step, and `l` is its luminance.
+- `t` is the current channel, in one expression for all three.
+- An input's name, such as `Ha` or `OIII`, is that input after its own
+  Stretch step. A step reads up to eight inputs.
+- `~x` is `1 - x`, and `^` raises a value to a power.
+- The functions are `min`, `max`, `mean`, `iif(condition, then,
+  otherwise)`, `rescale(x, low, high)` and `mtf(midtones, x)`.
+- To reuse part of an expression, name it on a line of its own, such as
+  `m = OIII ^ ~OIII`, and use the name on a later line.
+
+While the text in a field differs from the step's expression, the field's
+label shows **Not applied yet**. When an expression cannot be read, or
+names an input the picture lacks, the label shows **Not applied**, and the
+page shows what is wrong and lists the picture's inputs. The expression
+stays in the field so you can correct it, and the picture stays as it was.
+
+To start from a ready-made expression, choose one under **Template** and
+click **Use template**. The template replaces the expressions shown. The
+list has the templates the picture's inputs can fill: a template that
+needs SII is left out of a picture without it.
+
+**Opacity** sets how much of the step's result the picture takes. To limit
+the step with a mask, add the mask in PSF Studio.
 
 #### When someone else saved first
 

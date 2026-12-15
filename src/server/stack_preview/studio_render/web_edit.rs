@@ -114,8 +114,19 @@ pub struct RowEdit {
     /// to: shown, and edited in PSF Studio.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub curve_points: Option<Vec<[f64; 2]>>,
+    /// The canned expressions a Pixel math step can start from, for the
+    /// inputs the picture has: `name` in `use_pixel_math_template`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pixel_math_templates: Vec<PixelMathTemplateAnswer>,
     /// What of the row is edited in PSF Studio and not here, in sentences.
     pub in_studio: Vec<String>,
+}
+
+/// One canned Pixel math step: its name, and what it does in a few words.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PixelMathTemplateAnswer {
+    pub name: &'static str,
+    pub does: &'static str,
 }
 
 /// One row of a picture's tree.
@@ -280,6 +291,16 @@ fn step_edit(document: &Document, stage: StageKind, step: &StepRecord) -> RowEdi
     if operation == crate::studio::flow_operations::BACKGROUND {
         edit.in_studio
             .push("A reference image and protected regions are chosen in PSF Studio.".to_string());
+    }
+    if operation == crate::studio::step_operations::PIXEL_MATH {
+        edit.pixel_math_templates = document
+            .pixel_math_templates()
+            .into_iter()
+            .map(|template| PixelMathTemplateAnswer {
+                name: template.name,
+                does: template.does,
+            })
+            .collect();
     }
     // A step of an input is applied in full and everywhere: it has no
     // opacity and no mask.

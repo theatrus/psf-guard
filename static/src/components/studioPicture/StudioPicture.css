@@ -303,6 +303,43 @@ span.studio-picture-tree-fold {
   gap: 0.5rem;
 }
 
+.studio-picture-expression {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.studio-picture-expression textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.studio-picture-expression-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.studio-picture-expression p {
+  margin: 0;
+}
+
+.studio-picture-expression-refused {
+  color: var(--color-error);
+}
+
+.studio-picture-expression-help summary {
+  cursor: pointer;
+}
+
+.studio-picture-expression-help p {
+  margin: 0.35rem 0 0;
+}
+
 .studio-picture-check {
   display: flex;
   align-items: center;
