@@ -188,3 +188,6 @@
   server downloads the maps with its stacks, and a stack PSF Studio built
   from light frames has its own. See
   [See a stack's coverage and rejection maps](../../studio/README.md#see-a-stacks-coverage-and-rejection-maps).
+- In Images, Enter opens the frame the cursor is on when you press it right
+  after an arrow key, and C compares that frame with the next. Either key
+  could act on the frame the cursor had just left.
