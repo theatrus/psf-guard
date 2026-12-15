@@ -8,7 +8,7 @@
 %global rustflags_debuginfo 0
 
 Name:           psf-guard
-Version:        0.16.1
+Version:        0.16.2
 Release:        1%{?dist}
 Summary:        Astronomical image analysis and quality assessment tool for N.I.N.A.
 
@@ -105,6 +105,11 @@ install -Dpm0600 packaging/rpm/systemd/psf-guard-worker.conf \
 %config(noreplace) %attr(0600,root,root) %{_sysconfdir}/%{name}/worker.conf
 
 %changelog
+* Mon Dec 14 2026 Yann Ramin <github@theatr.us> - 0.16.2-1
+- Name mosaic panels in the planner by a pattern or by hand
+- Read panel names from Target Scheduler targets and show them in the Library
+- Raise the planning store to schema 39
+
 * Sun Dec 13 2026 Yann Ramin <github@theatr.us> - 0.16.1-1
 - Place imported targets at the imaged object, not the mount's position
 - Add Fix target position to move a target to where its frames point
