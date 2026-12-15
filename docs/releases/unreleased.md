@@ -191,6 +191,13 @@
 - In Images, Enter opens the frame the cursor is on when you press it right
   after an arrow key, and C compares that frame with the next. Either key
   could act on the frame the cursor had just left.
+- PSF Studio shows and sets a hue to a tenth of a degree, such as 27.4°:
+  a layer's **Hue**, the hue of a mask made with **Select a color**, the
+  **Hue** of each part of a Color grading step, and the hue the color
+  picker and the loupe show. A layer's color holds more than 8 bits, so a
+  whole degree was coarser than the color it set. To set an exact hue,
+  click the number on the slider, type it and press Return. See
+  [Pick a layer's color](../../studio/README.md#pick-a-layers-color).
 - PSF Studio removes stars with the Seiza star removal model, which needs
   no license. Install **Seiza star removal model**, about 60 MB, in
   Settings, then choose it as the tool of a **Star removal** step that

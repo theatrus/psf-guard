@@ -174,7 +174,6 @@ See [Rejection maps from PSF Guard](psf-studio.md#rejection-maps-from-psf-guard)
 - **PSD/PSB export.** Not started.
 - **Names for stack sets.** A second set of stacks is numbered, as in “R 2”.
   The label should say what the set is.
-- **Hue to 0.1°** in the hue controls and the picker.
 - **Masks for background extraction.**
 - **Pixel math controls in PSF Guard's web editor.**
 - **An HDR canvas on Linux.**

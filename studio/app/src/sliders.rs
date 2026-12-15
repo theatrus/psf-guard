@@ -21,6 +21,7 @@
 use super::panes::{CONTROL, SELECTED};
 use super::tools::PictureId;
 use super::{SliderId, Studio};
+use crate::studio_model::layer_color::hue_to_a_tenth;
 use crate::studio_model::Row;
 use gpui::{div, prelude::*, px, rgb, Context, Pixels, SharedString};
 
@@ -104,6 +105,42 @@ pub(super) fn typed_position(text: &str, range: ValueRange) -> Option<f32> {
     let span = range.high - range.low;
     (value.is_finite() && span.is_finite() && span > 0.0)
         .then(|| ((value.clamp(range.low, range.high) - range.low) / span) as f32)
+}
+
+/// The hue, in degrees, a layer's Hue slider sets at `position`: from 0 up
+/// to 359.9, in tenths of a degree.
+pub(super) fn layer_hue_at(position: f32) -> f32 {
+    hue_to_a_tenth(position.clamp(0.0, 1.0) * LAYER_HUE_SPAN)
+}
+
+/// The hue, in degrees, a color mask's Hue slider sets at `position`: a
+/// whole turn of the color wheel in tenths of a degree, whose end is 0
+/// again.
+pub(super) fn mask_hue_at(position: f32) -> f32 {
+    hue_to_a_tenth(position.clamp(0.0, 1.0) * MASK_HUE_SPAN) % MASK_HUE_SPAN
+}
+
+/// The degrees a layer's Hue slider and a color mask's cover.
+const LAYER_HUE_SPAN: f32 = 359.9;
+const MASK_HUE_SPAN: f32 = 360.0;
+
+/// The position at which a hue slider sets the typed hue `degrees`, for
+/// the two sliders that set a hue; `None` for any other slider. A hue
+/// outside the color wheel is the same place on it: 387.4 is 27.4.
+///
+/// A typed hue is placed directly, not by a [`Search`]. A search needs
+/// the number a slider shows to rise with its position, and a hue does
+/// not always: the color wheel joins at its ends, and a color at the edge
+/// of its color space can read back up to a degree from the hue it was
+/// set to.
+pub(super) fn hue_position(id: SliderId, degrees: f64) -> Option<f32> {
+    let span = match id {
+        SliderId::Hue => LAYER_HUE_SPAN,
+        SliderId::ColorHue => MASK_HUE_SPAN,
+        _ => return None,
+    };
+    let hue = degrees.rem_euclid(360.0).min(f64::from(span));
+    Some((hue / f64::from(span)) as f32)
 }
 
 /// The last number in a slider's label, such as the 40 of "Opacity 40%":
@@ -360,9 +397,15 @@ impl Studio {
     }
 
     /// Starts placing the slider `id` at the position where it shows
-    /// `target`.
+    /// `target`. A hue slider is placed at once ([`hue_position`]).
     fn search_slider(&mut self, id: SliderId, target: f64) {
         self.slider_edit_continues(id);
+        if let Some(position) = hue_position(id, target) {
+            self.slider_positions.borrow_mut().insert(id, position);
+            self.slider_moved(id, position);
+            self.refresh_canvas();
+            return;
+        }
         self.slider_owner = Some(self.slider_owner_now());
         self.slider_search_from = self.slider_positions.borrow().get(&id).copied();
         self.slider_search = Some(Search::new(id, target));
@@ -738,6 +781,12 @@ mod tests {
             Some(80.0)
         );
         assert_eq!(label_number("Hue 240°").map(|found| found.2), Some(240.0));
+        assert_eq!(label_number("Hue 27.4°").map(|found| found.2), Some(27.4));
+        assert_eq!(label_number("Hue 240.0°").map(|found| found.2), Some(240.0));
+        assert_eq!(
+            label_number("Hue 27.4° (orange)").map(|found| found.2),
+            Some(27.4)
+        );
         assert_eq!(label_number("To the brightest"), None);
         assert_eq!(label_number(""), None);
     }
@@ -800,6 +849,30 @@ mod tests {
             typed_value_now(Some(&typed_for), &owner(Row::Layer(first), "m27")),
             TypedValue::Dropped
         );
+    }
+
+    /// Every tenth of a degree typed into a hue slider is the hue the
+    /// slider sets at the position it is placed at.
+    #[test]
+    fn a_typed_hue_is_set_to_the_tenth_typed() {
+        for tenths in 0..3600 {
+            let degrees = f64::from(tenths) / 10.0;
+            let typed = tenths as f32 / 10.0;
+            let layer = hue_position(SliderId::Hue, degrees).unwrap();
+            assert_eq!(layer_hue_at(layer), typed, "layer hue {degrees}");
+            let mask = hue_position(SliderId::ColorHue, degrees).unwrap();
+            assert_eq!(mask_hue_at(mask), typed, "mask hue {degrees}");
+        }
+        // A hue outside the color wheel is the same place on it.
+        let wrapped = hue_position(SliderId::Hue, 387.4).unwrap();
+        assert_eq!(layer_hue_at(wrapped), 27.4);
+        let below = hue_position(SliderId::ColorHue, -10.0).unwrap();
+        assert_eq!(mask_hue_at(below), 350.0);
+        // The end of a mask's turn is 0 again, and a layer's stops short of it.
+        assert_eq!(mask_hue_at(1.0), 0.0);
+        assert_eq!(layer_hue_at(1.0), 359.9);
+        // Other sliders are placed by a search.
+        assert_eq!(hue_position(SliderId::Opacity, 40.0), None);
     }
 
     #[test]
