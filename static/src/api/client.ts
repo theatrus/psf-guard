@@ -26,6 +26,7 @@ import type { DirectorAdoptionPlan, DirectorAdoptionReport, DirectorCollection, 
   DirectorSkyMarksQuery, DirectorActivation, DirectorActivationPushReport, DirectorActivationReport, DirectorPlanDraft, DirectorPlanList, DirectorPlanView, DirectorRigStatusView, DirectorRigSummary, SyncLatestAction, DirectorRigProfileSummary, DirectorTemplateList, DirectorStatus, DirectorRigPlan, DirectorRigProfileEdit, DirectorRigProfileView, DirectorRigReport, DirectorSurvey, DirectorNameSearch, DirectorLibraryTemplate, DirectorAttached, DirectorTakenValues, DirectorRigScheduling, DirectorPlanProgress, DirectorPlanDeletion, DirectorPlanDeletionOutcome, DirectorCollaborationLeave, DirectorCollaborationLeft } from './directorTypes';
 import type { GuidFillReport, GuidReport, ImportedCopiesMerge, ImportedCopiesReport, RenamedLightsMerged, RenamedLightsReport,
   ProjectMosaic,
+  ProjectMosaicResponse,
   ProjectProcessingSettings,
   TargetComet,
   CometMatch,
@@ -3511,7 +3512,7 @@ export const apiClient = {
   /** The project's mosaic panels, or `null` when it is not a mosaic. */
   getProjectMosaic: async (dbId: string, projectId: number): Promise<ProjectMosaic | null> => {
     const apiInstance = await getApi();
-    const { data } = await apiInstance.get<ApiResponse<{ mosaic: ProjectMosaic | null }>>(
+    const { data } = await apiInstance.get<ApiResponse<ProjectMosaicResponse>>(
       dbPath(dbId, `/projects/${projectId}/mosaic`)
     );
     return data.data?.mosaic ?? null;

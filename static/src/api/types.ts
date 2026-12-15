@@ -5212,60 +5212,16 @@ export interface SkyFootprint {
   vertices?: [number, number][];
 }
 
-/** The latest stack preview of a target, for drawing inside its field. */
-export interface SkyPreview {
-  /** Preview PNG URL, resolved against the backend by the API client. */
-  url: string;
-  /** The pixel grid the preview covers, in the stack's output orientation. */
-  width: number;
-  height: number;
-  kind: 'color' | 'mono';
-  filter?: string | null;
-  /** Which stack this is, the same across rebuilds: `color:<composition>` or `mono:<filter>`. */
-  key: string;
-  /** The composition (`RGB`, `SHO`) or the filter. */
-  label: string;
-  /** The reference frame's plate solution, when the cache holds one. */
-  wcs?: {
-    crpix1: number;
-    crpix2: number;
-    crval1: number;
-    crval2: number;
-    cd11: number;
-    cd12: number;
-    cd21: number;
-    cd22: number;
-  } | null;
-}
-
-/** One panel of a project's mosaic: a target and its cell. */
-export interface MosaicPanel {
-  target_id: number;
-  target_name: string;
-  /** `r{row}c{column}`. */
-  panel_id: string;
-  /** What the target's name calls the panel (`Core` for `M31 Core`), when
-   *  the mosaic's targets share a name and each adds its own. Absent when
-   *  the names say nothing, or only the panel's id. */
-  panel_name?: string;
-  /** One-based; row 1 at the top, column 1 at the left. */
-  row: number;
-  column: number;
-  preview?: SkyPreview | null;
-}
-
-/** A project's targets as one mosaic. `director` when Director's
- *  activation record names the panels, `inferred` when the targets'
- *  coordinates form the grid. */
-export interface ProjectMosaic {
-  project_id: number;
-  name: string;
-  source: 'director' | 'inferred';
-  rows: number;
-  columns: number;
-  /** Row by row from the top, left to right. */
-  panels: MosaicPanel[];
-}
+// Generated from the server's Rust types; see `src/generated/api/mosaic.ts`.
+export type {
+  MosaicPanel,
+  MosaicSource,
+  ProjectMosaic,
+  ProjectMosaicResponse,
+  SkyPreview,
+  SkyTanWcs,
+} from '../generated/api/mosaic';
+import type { SkyPreview } from '../generated/api/mosaic';
 
 export interface SkyTarget {
   id: number;

@@ -185,6 +185,29 @@ The frontend expects the backend API at `/api`. Vite proxies this to
 `http://localhost:3000` in development. In production, the Rust server serves
 both the API and the embedded frontend.
 
+## Generated API types
+
+The files under `src/generated/api/` are written from the server's Rust
+response types; do not edit them. `src/api/types.ts` re-exports their types,
+so import them from there as before. The mosaic types and `SkyPreview` are
+generated so far; the other types in `src/api/types.ts` are still written by
+hand.
+
+To change a generated type, change the Rust type, then rewrite the files from
+the repository root:
+
+```bash
+PSF_GUARD_WRITE_API_TYPES=1 cargo test -p psf-guard --lib api_types
+```
+
+`cargo test` fails when a generated file differs from the Rust types.
+
+To generate another type, derive `ts_rs::TS` on the Rust type and on each
+type its fields use, list them in `src/server/api_types.rs`, and replace the
+hand-written type in `src/api/types.ts` with a re-export. Mark a field that
+the server leaves out when it is empty (`skip_serializing_if`) with
+`#[ts(optional)]`: the generated field is then `name?: T`, never `null`.
+
 ## Step starting values
 
 The values a stretch, deconvolution, background extraction and the other
