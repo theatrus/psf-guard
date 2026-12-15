@@ -51,6 +51,7 @@ work. Historical checklists record delivery; they do not track current work.
 - [Flat grouping](design/flat-grouping.md)
 - [Night plans: per-rig summaries, schedule previews and availability (proposed)](design/night-plans.md)
 - [Multi-rig views (proposed)](design/multi-rig-views.md)
+- [Next work for PSF Guard and PSF Studio: cleanup, structure and missing features](design/next-work.md)
 
 ## Component-specific guides
 
