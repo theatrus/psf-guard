@@ -72,6 +72,23 @@ test('Images turns around in place, and the keys and the detail follow', async (
   await expect(page).toHaveURL(/order=newest/);
 });
 
+test('Enter opens the frame the cursor is on, pressed right after an arrow key', async ({ page }) => {
+  await page.goto(`/#/grid?db=${encodeURIComponent(dbId)}&project=1&size=300`);
+  await expect(page.locator('.image-card-wrapper')).toHaveCount(3, { timeout: 15_000 });
+  const ids = await gridIds(page);
+  await expect(page.locator(`[data-image-id="${ids[0]}"]`)).toHaveClass(/current-selection/);
+
+  // The three keys arrive before the page draws again, as from a person
+  // who knows where the frame is.
+  await page.evaluate(() => {
+    for (const key of ['ArrowRight', 'ArrowRight', 'Enter']) {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true }));
+      document.dispatchEvent(new KeyboardEvent('keyup', { key, code: key, bubbles: true }));
+    }
+  });
+  await expect(page).toHaveURL(new RegExp(`#/detail/${ids[2]}`));
+});
+
 test('Images at rest flips with the page in place and the cursor on the newest frame', async ({ page }) => {
   await page.goto(`/#/grid?db=${encodeURIComponent(dbId)}&project=1&size=300`);
   const wrappers = page.locator('.image-card-wrapper');

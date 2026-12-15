@@ -86,6 +86,8 @@ pub struct CheckpointIdentity {
 pub struct ChannelOutputs {
     pub fits: PathBuf,
     pub clipped: PathBuf,
+    /// Where the stack's coverage and rejection maps go.
+    pub maps: PathBuf,
     pub checkpoint_context: PathBuf,
     pub checkpoint_manifest: PathBuf,
     /// Where the final pass keeps a copy of each admitted frame, when its
@@ -118,8 +120,9 @@ pub struct ChannelWork<'a> {
     pub cancel: &'a Stop,
 }
 
-/// What a finished integration made. The stack FITS and the clipped map are
-/// written; the images stay in memory for the previews.
+/// What a finished integration made. The stack FITS, the clipped map and the
+/// coverage and rejection maps are written; the images stay in memory for
+/// the previews.
 pub struct BuiltChannel {
     pub image: seiza_stacking::LinearImage,
     pub clipped: Option<seiza_stacking::LinearImage>,
@@ -893,7 +896,7 @@ pub fn integrate_channel(
                 }),
             );
         };
-        let (integrated, drizzle_scale) = if reintegrate {
+        let (integrated, drizzle_scale, maps) = if reintegrate {
             // The final pass keeps each admitted frame in a scratch file,
             // four bytes a sample, when the scratch folder's disk has room
             // for all of them and a margin; otherwise it reads every frame
@@ -961,6 +964,7 @@ pub fn integrate_channel(
                 Err(seiza_stacking::Error::Cancelled) => return Ok(ChannelOutcome::Cancelled),
                 Err(error) => return Err(format!("Final transient rejection failed: {error}")),
             };
+            let maps = measured_maps(job_id, group.index, &result.snapshot);
             let samples = result.snapshot.image.sample_count() as f32;
             events.integrated_fractions(
                 result
@@ -989,16 +993,16 @@ pub fn integrate_channel(
                         scale = drizzled.scale,
                         "Drizzled the admitted frames"
                     );
-                    (drizzled.image, drizzled.scale)
+                    (drizzled.image, drizzled.scale, maps)
                 }
-                None => (result.snapshot.image, 1),
+                None => (result.snapshot.image, 1, maps),
             }
         } else {
-            let image = stacker
+            let snapshot = stacker
                 .into_snapshot()
-                .map_err(|error| error.to_string())?
-                .image;
-            (image, 1)
+                .map_err(|error| error.to_string())?;
+            let maps = measured_maps(job_id, group.index, &snapshot);
+            (snapshot.image, 1, maps)
         };
         if cancel.requested() {
             return Ok(ChannelOutcome::Cancelled);
@@ -1018,6 +1022,7 @@ pub fn integrate_channel(
         // shared north-up grid that a mosaic needs. The one correction it still
         // makes is a half turn when the reference sits on the thinner side of a
         // flip, so the result faces the way most of the night was shot.
+        let integrated_size = (integrated.width, integrated.height);
         let (image, clipped, sky_orientation, mut output_cards) = match orientation {
             Orientation::MosaicCanvas => {
                 let orientation = StackSkyOrientation::source_frame(
@@ -1130,6 +1135,9 @@ pub fn integrate_channel(
                 )
             }));
         }
+        // The maps are turned as the stack was.
+        let maps =
+            maps.map(|maps| maps.oriented(&sky_orientation, integrated_size.0, integrated_size.1));
         events.sky_orientation(sky_orientation);
         events.phase("rendering".into(), None);
         let fits_parent = outputs
@@ -1217,9 +1225,10 @@ pub fn integrate_channel(
             &output_cards,
         )
         .map_err(|error| error.to_string())?;
-        // The map goes first, so a stack is never published beside an
-        // earlier build's map.
+        // The maps go first, so a stack is never published beside an
+        // earlier build's maps.
         write_clipped(&outputs.clipped, clipped.as_ref())?;
+        super::maps::write_stack_maps(&outputs.maps, maps.as_ref())?;
         std::fs::rename(&fits_temporary, &outputs.fits).map_err(|error| error.to_string())?;
         Ok(ChannelOutcome::Built(Box::new(BuiltChannel {
             image,
@@ -1227,6 +1236,25 @@ pub fn integrate_channel(
             progressive,
         })))
     })
+}
+
+/// The coverage and rejection maps of a finished integration, on the grid
+/// it was integrated on. A stack whose maps cannot be measured is still
+/// published, without them.
+fn measured_maps(
+    job_id: &str,
+    group_index: usize,
+    snapshot: &seiza_stacking::StackSnapshot,
+) -> Option<super::maps::StackMaps> {
+    super::maps::StackMaps::of_snapshot(snapshot)
+        .inspect_err(|error| {
+            tracing::warn!(
+                job_id,
+                group_index,
+                "Stack published without its coverage and rejection maps: {error}"
+            );
+        })
+        .ok()
 }
 
 /// `image` on a grid `scale` times finer, each pixel repeated over the

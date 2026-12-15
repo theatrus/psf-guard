@@ -25,6 +25,7 @@ import type {
 import StackPreviewInspector, { type FitsDownload } from './StackPreviewInspector';
 import { stackSolutionNote } from './viewer/useViewerReadout';
 import CalibrationMasterButton from './CalibrationMasterInspector';
+import StackMapsSection from './StackMapsSection';
 import StackSnrCurve from './StackSnrCurve';
 import ScoringChangedNote from './ScoringChangedNote';
 import StackColorPreviewPanel from './StackColorPreviewPanel';
@@ -1595,6 +1596,15 @@ export default function StackPreviewPanel({
                         label={`${targetName} ${channelLabel(filterName, exposureGroup)} completed stack`}
                         open={snrCurveOpen}
                         onOpenChange={chooseSnrCurveOpen}
+                      />
+                    )}
+                    {artifact && (
+                      <StackMapsSection
+                        dbId={dbId}
+                        jobId={artifact.jobId}
+                        groupIndex={artifact.group.index}
+                        revision={previewRevision(artifact)}
+                        label={`${targetName} ${channelLabel(filterName, exposureGroup)} stack`}
                       />
                     )}
                     {liveCurve && (

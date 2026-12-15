@@ -7900,13 +7900,25 @@ map shows how many frames reached each pixel. Both explain a noisy
 patch or a dark hole in a stack. Seiza writes both into its stack
 report (`PostStackReport::rejection_map` and `support_map`).
 
-- Studio downloads the two maps with a server picture's stacks and
-  lists them under the input, as it lists an input's stars.
-- A pane can show a map, with the view stretch.
-- For a stack Studio built itself, the maps come from the same run.
-- To check first: whether PSF Guard keeps the maps beside each stack it
-  builds, or only the counts. If it keeps only the counts, the server
-  has to store the maps before Studio can ask for them.
+Built on 2026-12-15:
+
+- PSF Guard keeps the maps beside each stack it builds, as
+  `group-N-maps.json`: Seiza's block means on at most 128 by 128 cells,
+  turned as the stack is turned. The stack's card shows them, and
+  `GET …/stack-previews/{job}/{group}/maps` returns them. Studio's stacker
+  writes the same file beside each of its stacks.
+- Studio downloads the maps with a server picture's stacks and keeps them
+  in the sources folder as `<job>-<group>-maps.json`, the stack's name
+  with `-maps.json`. A stack read in place has its maps beside its file.
+  A workspace file carries both.
+- The input's **Stack** row shows the two maps under **Maps**, in gray,
+  each over its range in words. A channel Studio split from a color
+  camera's stack shows that stack's maps: its own color's, or the mean of
+  the three for a line.
+
+Not built: a map in a pane, with the view stretch. That needs the maps
+at the stack's resolution and a plane in the picture's store. The block
+means are too coarse to draw over the picture.
 
 ### What stays different from common practice
 
@@ -7961,7 +7973,6 @@ report (`PostStackReport::rejection_map` and `support_map`).
 - How Seiza's stretches are given a sky level in place of the image's
   median: a setting on each model, or a region as a Background
   extraction has.
-- Whether PSF Guard keeps rejection maps.
 
 ## A third line added as light, blends that add contrast, and a luminance from the lines (2026-12-09, proposed)
 
@@ -9543,9 +9554,9 @@ The list of what is missing against common processing practice, with
 the setups still to build and the order, is
 [Gaps against common processing practice](#gaps-against-common-processing-practice-2026-12-10).
 
-Proposed on 2026-12-09: a masked stretch and star removal after a
-stretch, which are built, and starting values measured from the picture
-and rejection maps from PSF Guard, which are not. See
+Proposed on 2026-12-09: a masked stretch, star removal after a stretch
+and rejection maps from PSF Guard, which are built, and starting values
+measured from the picture, which are not. See
 [Masked stretch, star removal after a stretch, and measured starting values](#masked-stretch-star-removal-after-a-stretch-and-measured-starting-values-2026-12-09-proposed).
 
 ## Suggested order of work
