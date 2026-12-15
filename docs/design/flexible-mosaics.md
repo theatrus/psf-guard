@@ -692,12 +692,30 @@ the name is a label on top of it.
 - **A grid laid out again.** The same cells keep their names, so a new
   overlap renames nothing. Other rows or columns put the cells on other
   sky, and the grid is named again by the pattern, or by its ids.
-- **A layout taken in again from Target Scheduler** keeps each panel's
-  name by id, and the pattern.
-- **Not built.** A plan made from a Target Scheduler project does not read
-  panel names out of the targets' names. A collaboration's targets are
-  still `{target} panel {index}`. The Library's mosaic views give a panel's
-  id beside its target's name.
+- **Names read from Target Scheduler.** A framing made from a project's
+  targets takes its names from theirs (`panel_names_in`): the longest
+  start every name shares, up to a space, is the target's name, and what
+  each adds is its panel's name. The words `Panel`, `Pane` and `Tile`
+  before a number go with the panel, so N.I.N.A.'s `M31 Panel 2` is
+  `Panel 2` of `M31`, and the pattern that makes every name (`Panel {n}`)
+  is kept for later panels. Names are taken only when the target's name, a
+  space and the panel's name give back the target's name exactly, so the
+  first activation renames nothing; another separator, a doubled space or
+  two targets of one name give no names. A plan that follows its project
+  reads the names again on each refresh. Naming a panel in the planner
+  changes what activation writes, so that plan stops following.
+- **Taking Target Scheduler's values** on an activated plan takes the
+  places and keeps each panel's name by id, and the pattern: the plan
+  keeps its own target name there, which the names are read against.
+- **The Library** has only the rig's database, which stores no panel
+  names. It reads them from the targets' names the same way
+  (`panel_name` on a mosaic's panel), so it shows what Target Scheduler
+  shows whether the planner, N.I.N.A. or a person named the targets.
+- **Not built.** A collaboration's targets are still
+  `{target} panel {index}`. A PSF Guard older than panel names refuses a
+  layout that carries them, since the layout type rejects unknown fields;
+  both ends of a peer connection need this version before panels are
+  named.
 
 ## Open questions
 

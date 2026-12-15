@@ -406,7 +406,8 @@ export function groupImagesByPanel(
   }
   const sections: { id: string; heading: string; images: GroupedImage[] }[] = mosaic.panels.map(panel => ({
     id: panel.panel_id,
-    heading: panel.target_name ? `${panel.panel_id} · ${panel.target_name}` : panel.panel_id,
+    // A target's name already holds its panel's name; an id is put in front.
+    heading: panel.panel_name && panel.target_name ? panel.target_name : panel.target_name ? `${panel.panel_id} · ${panel.target_name}` : panel.panel_id,
     images: byTarget.get(panel.target_id) ?? [],
   }));
   const panelTargets = new Set(mosaic.panels.map(panel => panel.target_id));

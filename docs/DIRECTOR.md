@@ -741,7 +741,8 @@ one plan with several rigs; projects that merely share a name stay separate
 plans. The first time a project is listed, what Target Scheduler already
 holds for it becomes Director's own drafts: its targets become the framing
 (center and rotation from the rows, a grid of panels when the targets form
-one, the rig's field as the panel size when its optics are known) and its
+one, each panel named as its target is when the targets' names say so, the
+rig's field as the panel size when its optics are known) and its
 exposure plans become the plan (one objective per bandpass with the frames
 a panel wants, bound to the template each plan uses at its exposure). A
 second exposure length on the same filter does not add an objective, on
@@ -1632,6 +1633,29 @@ Names take effect in Target Scheduler at the next activation:
 
 A framing with one panel gives its target the target's name alone.
 
+##### Names from Target Scheduler
+
+A plan made from a Target Scheduler project starts with the names its
+targets have. When every target's name starts with the same words and
+then adds its own, the shared words are the plan's target and the rest is
+the panel's name: `M31 Panel 1` to `M31 Panel 4`, as N.I.N.A.'s framing
+assistant names a mosaic, become the panels `Panel 1` to `Panel 4` of
+`M31`, and **Panel names** shows **Numbered**. `M31 Core` and
+`M31 West wing` become `Core` and `West wing`. Activation writes the names
+the targets already have, so it renames nothing. A plan that still follows
+its Target Scheduler project reads the names again whenever the project
+changes, so a target renamed in Target Scheduler renames its panel.
+
+The names are read only when the targets form a grid and each name is the
+shared words, one space, and a name a panel can have. Otherwise the panels
+are called by their ids and the targets keep their names. A plan you have
+already activated or changed keeps the panel names it has.
+
+The Library calls a mosaic's panels the same way, from the targets' names
+in the database: the panel choices, the Sequence cards and the Stacks grid
+show `Core`, not `r1c1`. A panel whose target's name adds nothing of its
+own, or only the panel's id, is shown by its id.
+
 ### Finished stacks on the sky
 
 The framing view also draws the panels that have been shot. A panel is a
@@ -1670,12 +1694,15 @@ and the single panels. The choice sets `mosaic=1` next to `db` and
 `project`, so a reload or a shared link opens the same view.
 
 - **Images** groups the frames under their panels, row by row from the top.
-  Each panel's first group carries its heading (`r1c2 · M31 Panel 2`), and
-  the grouping mode still splits frames within each panel. Arrow keys,
+  Each panel's first group carries its heading: the target's name
+  (`M31 Panel 2`) when it says what the panel is called, else the panel's
+  id and the target's name (`r1c2 · North field`). The grouping mode still
+  splits frames within each panel. Arrow keys,
   Space and Shift selection run across panels as across any groups.
 - **Sequence** lists every panel's frames in capture order, each card labeled
-  with its panel, with a filter choice and a button that opens each panel's
-  own sequence. Quality scores stay per panel.
+  with its panel's name (`Panel 2`, or its id such as `r1c2` when the
+  target's name gives none), with a filter choice and a button that opens
+  each panel's own sequence. Quality scores stay per panel.
 - **Stacks** shows each panel's latest stack in the mosaic's grid, and a sky
   overview that places every solved stack by its plate solve with the
   framing view's projection. Nothing is stitched.
@@ -1694,7 +1721,7 @@ grid and have no record has no mosaic choice.
 
 | Method | Route | Body or query |
 | --- | --- | --- |
-| GET | `/api/db/{db}/projects/{id}/mosaic` | `mosaic`: `null` when the project is not a mosaic, else its `name`, `source` (`director` or `inferred`), `rows`, `columns` and `panels` row by row, each with `target_id`, `target_name`, `panel_id`, `row`, `column` and the latest stack `preview` with its `wcs` when solved. |
+| GET | `/api/db/{db}/projects/{id}/mosaic` | `mosaic`: `null` when the project is not a mosaic, else its `name`, `source` (`director` or `inferred`), `rows`, `columns` and `panels` row by row, each with `target_id`, `target_name`, `panel_id`, `panel_name` (what the target's name calls the panel, when the targets share a name and each adds its own; left out when that is only the panel's id), `row`, `column` and the latest stack `preview` with its `wcs` when solved. |
 
 The imagery comes from the same HiPS surveys N.I.N.A.'s framing assistant
 downloads, including the narrowband layers, fetched by the PSF Guard server

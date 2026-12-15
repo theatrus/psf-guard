@@ -6,7 +6,9 @@
 use super::plan::Templates;
 use super::*;
 use psf_guard_director_core::{
-    framing::{plane_angle_at, Layout, Mosaic, PanelSize, TangentPlane},
+    framing::{
+        name_pattern_of, panel_names_in, plane_angle_at, Layout, Mosaic, PanelSize, TangentPlane,
+    },
     visibility::IcrsPosition,
 };
 use psf_guard_director_meta::{
@@ -302,6 +304,49 @@ fn infer_layout(targets: &[SourceTarget], panel: Option<PanelSize>) -> (IcrsPosi
     }
 }
 
+/// Gives a grid read from Target Scheduler's targets the names those
+/// targets have, and answers the target's name they share: `M31 Panel 1`
+/// to `M31 Panel 4` are the panels `Panel 1` to `Panel 4` of `M31`. The
+/// planner then calls each panel what Target Scheduler calls its target,
+/// and activation, which writes the target's name, a space and the panel's
+/// name, writes the names the targets already have.
+///
+/// A panel whose target adds only the panel's own id (`M31 r1c2`) gets no
+/// name, since its id is its name already. `None`, and no names, when the
+/// targets form no grid or their names do not say what the panels are
+/// called ([`panel_names_in`]).
+fn name_panels(
+    targets: &[SourceTarget],
+    panel: Option<PanelSize>,
+    layout: &mut Layout,
+) -> Option<String> {
+    let grid = grid_layout(targets, panel)?;
+    let names: Vec<&str> = targets.iter().map(|t| t.name.as_str()).collect();
+    let (target_name, panel_names) = panel_names_in(&names)?;
+    let mut named = layout.clone();
+    for ((row, column), name) in grid.cells.iter().zip(panel_names) {
+        let id = format!("r{}c{}", row + 1, column + 1);
+        let placed = named.panels.iter_mut().find(|p| p.id == id)?;
+        placed.name = (name != id).then_some(name);
+    }
+    let given: Vec<&str> = named
+        .panels
+        .iter()
+        .filter_map(|p| p.name.as_deref())
+        .collect();
+    if given.is_empty() {
+        return None;
+    }
+    // Panels added later go on from these names, when one pattern made
+    // them all.
+    named.name_pattern = (given.len() == named.panels.len())
+        .then(|| name_pattern_of(&given))
+        .flatten();
+    named.validate().ok()?;
+    *layout = named;
+    Some(target_name)
+}
+
 /// One panel of a mosaic a project's targets form.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct InferredPanel {
@@ -472,7 +517,9 @@ pub(super) fn read_drafts(
     if missing.framing {
         // The grid Target Scheduler's targets form, as the panels it makes.
         let (center, mosaic, angle) = infer_layout(&targets, panel);
-        let layout = Layout::grid(mosaic);
+        let mut layout = Layout::grid(mosaic);
+        let target_name = name_panels(&targets, panel, &mut layout)
+            .unwrap_or_else(|| shared_name(&targets, project_name));
         let extent = panel.map(|p| {
             let (across, up) = layout.span();
             (p.width_degrees * across, p.height_degrees * up)
@@ -483,7 +530,7 @@ pub(super) fn read_drafts(
         drafts.framing = Some(FramingDraft {
             project_id,
             revision: 0,
-            target_name: shared_name(&targets, project_name),
+            target_name,
             center,
             position_angle_degrees: angle,
             layout,
@@ -831,13 +878,17 @@ pub(super) fn refresh_drafts(
         // change nothing activation writes: locks (with a locked panel's
         // shot geometry), the minimum overlap and the pattern that names
         // later panels. They leave the plan following, so a refresh must
-        // not drop them.
+        // not drop them. What the panels are called is read from Target
+        // Scheduler's targets each time: a panel named here stops the plan
+        // following.
         if let Some(stored) = &stored_framing {
             framing.survey_id = stored.survey_id.clone();
             framing.view_fov_degrees = stored.view_fov_degrees;
             framing.shown_rig_ids = stored.shown_rig_ids.clone();
             framing.layout.min_overlap_percent = stored.layout.min_overlap_percent;
-            framing.layout.name_pattern = stored.layout.name_pattern.clone();
+            if stored.layout.name_pattern.is_some() {
+                framing.layout.name_pattern = stored.layout.name_pattern.clone();
+            }
             // A locked panel Target Scheduler no longer has is the plan's
             // own to keep: it stops following rather than lose it.
             if stored
@@ -854,7 +905,6 @@ pub(super) fn refresh_drafts(
                     panel.locked = kept.locked;
                     panel.unlocked_by_hand = kept.unlocked_by_hand;
                     panel.measured = kept.measured.clone().filter(|_| kept.locked);
-                    panel.name = kept.name.clone();
                 }
             }
         }
@@ -963,6 +1013,101 @@ mod tests {
         let (center, mosaic, _) = infer_layout(&targets, None);
         assert_eq!((mosaic.rows, mosaic.columns), (2, 2));
         assert!((center.dec_degrees - 61.35).abs() < 0.05, "{center:?}");
+    }
+
+    #[test]
+    fn a_grid_read_from_targets_takes_the_names_the_targets_have() {
+        let panel = Some(PanelSize {
+            width_degrees: 2.0,
+            height_degrees: 1.5,
+        });
+        let grid = |targets: &[SourceTarget]| {
+            let (_, mosaic, _) = infer_layout(targets, panel);
+            Layout::grid(mosaic)
+        };
+        let names = |layout: &Layout| {
+            layout
+                .panels
+                .iter()
+                .map(|p| (p.id.clone(), p.name.clone().unwrap_or_default()))
+                .collect::<Vec<_>>()
+        };
+        // A 2×2 named as N.I.N.A.'s framing assistant names it, stored out
+        // of order: east is the camera's left, so the larger right
+        // ascension is column 1, and north is row 1.
+        let numbered = [
+            target("Lantern Panel 4", 36.4, -0.6, 0.0),
+            target("Lantern Panel 1", 38.0, 0.6, 0.0),
+            target("Lantern Panel 3", 38.0, -0.6, 0.0),
+            target("Lantern Panel 2", 36.4, 0.6, 0.0),
+        ];
+        let mut layout = grid(&numbered);
+        assert_eq!(
+            name_panels(&numbered, panel, &mut layout).as_deref(),
+            Some("Lantern")
+        );
+        assert_eq!(
+            names(&layout),
+            [
+                ("r1c1".to_owned(), "Panel 1".to_owned()),
+                ("r1c2".to_owned(), "Panel 2".to_owned()),
+                ("r2c1".to_owned(), "Panel 3".to_owned()),
+                ("r2c2".to_owned(), "Panel 4".to_owned()),
+            ]
+        );
+        // A panel added later is named on from these.
+        assert_eq!(layout.name_pattern.as_deref(), Some("Panel {n}"));
+        assert!(layout.validate().is_ok());
+
+        // Names someone typed: no pattern makes them.
+        let typed = [
+            target("Lantern Core", 38.0, 0.0, 0.0),
+            target("Lantern West wing", 36.4, 0.0, 0.0),
+        ];
+        let mut layout = grid(&typed);
+        assert_eq!(
+            name_panels(&typed, panel, &mut layout).as_deref(),
+            Some("Lantern")
+        );
+        assert_eq!(
+            names(&layout),
+            [
+                ("r1c1".to_owned(), "Core".to_owned()),
+                ("r1c2".to_owned(), "West wing".to_owned())
+            ]
+        );
+        assert_eq!(layout.name_pattern, None);
+
+        // Targets called by their panels' ids need no names, and names
+        // that share no whole word give none: the layout stays as it was.
+        for plain in [
+            [
+                target("Lantern r1c1", 38.0, 0.0, 0.0),
+                target("Lantern r1c2", 36.4, 0.0, 0.0),
+            ],
+            [
+                target("Lantern-1", 38.0, 0.0, 0.0),
+                target("Lantern-2", 36.4, 0.0, 0.0),
+            ],
+        ] {
+            let mut layout = grid(&plain);
+            assert_eq!(name_panels(&plain, panel, &mut layout), None);
+            assert_eq!(layout, grid(&plain));
+        }
+        // A target called by another panel's id keeps that as its name.
+        let crossed = [
+            target("Lantern r1c2", 38.0, 0.0, 0.0),
+            target("Lantern r1c1", 36.4, 0.0, 0.0),
+        ];
+        let mut layout = grid(&crossed);
+        assert!(name_panels(&crossed, panel, &mut layout).is_some());
+        assert_eq!(
+            names(&layout),
+            [
+                ("r1c1".to_owned(), "r1c2".to_owned()),
+                ("r1c2".to_owned(), "r1c1".to_owned())
+            ]
+        );
     }
 
     #[test]

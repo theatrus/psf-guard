@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 pub mod layout;
 pub mod measured;
 pub mod shape;
-pub use layout::{Layout, LayoutIssue, LayoutIssueKind, PanelPlacement};
+pub use layout::{
+    name_pattern_of, panel_names_in, Layout, LayoutIssue, LayoutIssueKind, PanelPlacement,
+};
 pub use measured::{MeasuredGeometry, MeasuredSource};
 pub use shape::PanelShape;
 

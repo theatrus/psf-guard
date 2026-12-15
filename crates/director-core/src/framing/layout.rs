@@ -132,6 +132,89 @@ pub fn pattern_name(pattern: &str, number: usize) -> String {
         .replace("{a}", &panel_letters(number))
 }
 
+/// Words that come before a panel's number or letter in a target's name,
+/// as in N.I.N.A.'s `M31 Panel 2`. They belong to the panel's name, not to
+/// the target's.
+const PANEL_WORDS: [&str; 3] = ["panel", "pane", "tile"];
+
+/// What the names of a mosaic's targets say its panels are called: the
+/// target's name, which every name starts with, and what each adds after
+/// one space. `M31 Panel 1` and `M31 Panel 2` are the panels `Panel 1` and
+/// `Panel 2` of `M31`; `M31 Core` and `M31 West wing` are `Core` and
+/// `West wing`. The target's name, a space and a panel's name give back
+/// that target's name exactly, so an activation that writes them renames
+/// nothing. `None` when the names share no whole word, or what they add is
+/// not a valid panel name each panel has to itself.
+pub fn panel_names_in(names: &[&str]) -> Option<(String, Vec<String>)> {
+    let first = *names.first()?;
+    if names.len() < 2 {
+        return None;
+    }
+    // The longest start, up to a space, that every name has and adds to.
+    let cut = first.match_indices(' ').map(|(at, _)| at).rfind(|at| {
+        names
+            .iter()
+            .all(|name| name.len() > at + 1 && name.starts_with(&first[..=*at]))
+    })?;
+    let mut base = &first[..cut];
+    let mut word = "";
+    if let Some((head, last)) = base.rsplit_once(' ')
+        && !head.is_empty()
+        && PANEL_WORDS.contains(&last.to_lowercase().as_str())
+    {
+        base = head;
+        word = last;
+    }
+    if base.is_empty() || base.trim() != base {
+        return None;
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut panels = Vec::with_capacity(names.len());
+    for name in names {
+        let added = &name[cut + 1..];
+        let panel = if word.is_empty() {
+            added.to_owned()
+        } else {
+            format!("{word} {added}")
+        };
+        if !valid_panel_name(&panel) || !seen.insert(panel.to_lowercase()) {
+            return None;
+        }
+        panels.push(panel);
+    }
+    Some((base.to_owned(), panels))
+}
+
+/// The pattern that makes every one of `names`, when one does: `Panel 1`
+/// and `Panel 2` come from `Panel {n}`, `A` and `B` from `{a}`. Panels
+/// added later are then named on from the highest. `None` for names no one
+/// pattern makes, such as `Core` and `West wing`.
+pub fn name_pattern_of(names: &[&str]) -> Option<String> {
+    let first = *names.first()?;
+    let numbered = first.trim_end_matches(|c: char| c.is_ascii_digit());
+    let lettered = first.trim_end_matches(|c: char| c.is_ascii_uppercase());
+    [(numbered, "{n}"), (lettered, "{a}")]
+        .into_iter()
+        .filter(|(stem, _)| stem.len() < first.len() && !stem.contains(['{', '}']))
+        .map(|(stem, token)| format!("{stem}{token}"))
+        .find(|pattern| {
+            valid_name_pattern(pattern)
+                && names.iter().all(|name| {
+                    let Some(end) = name.strip_prefix(&pattern[..pattern.len() - 3]) else {
+                        return false;
+                    };
+                    // The number or letter a name ends with, read back: a
+                    // number as it is written, a letter up to `ZZ`.
+                    if pattern.ends_with("{n}") {
+                        end.parse::<usize>()
+                            .is_ok_and(|n| n > 0 && n.to_string() == end)
+                    } else {
+                        (1..=2).contains(&end.len()) && end.chars().all(|c| c.is_ascii_uppercase())
+                    }
+                })
+        })
+}
+
 /// Whether `pattern` can name panels: it holds `{n}` or `{a}`, so every
 /// panel gets a name of its own, and the names it makes are valid.
 pub fn valid_name_pattern(pattern: &str) -> bool {
@@ -458,6 +541,58 @@ mod tests {
         let read: Layout = serde_json::from_str(stored).unwrap();
         assert_eq!(read, Layout::single(20));
         assert_eq!(serde_json::to_string(&read).unwrap(), stored);
+    }
+
+    #[test]
+    fn target_names_say_what_their_panels_are_called() {
+        // As N.I.N.A.'s framing assistant names a mosaic's targets.
+        let (target, panels) =
+            panel_names_in(&["M31 Panel 1", "M31 Panel 2", "M31 Panel 10"]).unwrap();
+        assert_eq!(target, "M31");
+        assert_eq!(panels, ["Panel 1", "Panel 2", "Panel 10"]);
+        assert_eq!(
+            name_pattern_of(&["Panel 1", "Panel 2", "Panel 10"]).as_deref(),
+            Some("Panel {n}")
+        );
+        // Names someone typed, and a target's name of several words.
+        let (target, panels) =
+            panel_names_in(&["Lantern Field Core", "Lantern Field West wing"]).unwrap();
+        assert_eq!(target, "Lantern Field");
+        assert_eq!(panels, ["Core", "West wing"]);
+        assert_eq!(name_pattern_of(&["Core", "West wing"]), None);
+        // The target's name, a space and the panel's name give the target back.
+        for names in [
+            vec!["M31 Panel 1", "M31 Panel 2"],
+            vec!["Wide field tile A", "Wide field tile B"],
+            vec!["Panel 1", "Panel 2"],
+            vec!["M31 r1c1", "M31 r1c2"],
+        ] {
+            let (target, panels) = panel_names_in(&names).unwrap();
+            for (name, panel) in names.iter().zip(&panels) {
+                assert_eq!(format!("{target} {panel}"), *name);
+            }
+        }
+        assert_eq!(panel_names_in(&["Panel 1", "Panel 2"]).unwrap().0, "Panel");
+        assert_eq!(name_pattern_of(&["A", "B", "AA"]).as_deref(), Some("{a}"));
+        assert_eq!(name_pattern_of(&["P1", "P2"]).as_deref(), Some("P{n}"));
+        // A number written with a zero in front is not one the pattern makes.
+        assert_eq!(name_pattern_of(&["P01", "P02"]), None);
+        assert_eq!(name_pattern_of(&["P1", "Q2"]), None);
+        assert_eq!(name_pattern_of(&["NORTH", "SOUTH"]), None);
+        // Nothing shared up to a space, two targets of one name, another
+        // separator, or a part no file name can hold: no panel names.
+        for names in [
+            vec!["M31", "M33"],
+            vec!["M31 Core", "M31 Core"],
+            vec!["M31 Core", "M31 core"],
+            vec!["M31-P1", "M31-P2"],
+            vec!["M31  Core", "M31  Halo"],
+            vec!["M31 a/b", "M31 c"],
+            vec!["M31 Core"],
+            vec![],
+        ] {
+            assert_eq!(panel_names_in(&names), None, "{names:?}");
+        }
     }
 
     #[test]

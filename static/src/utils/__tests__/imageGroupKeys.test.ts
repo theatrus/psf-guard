@@ -58,6 +58,16 @@ describe('group keys across databases', () => {
     expect(ids(groups)).toEqual([[1], [2]]);
     expect(new Set(groups.map(imageGroupKey)).size).toBe(2);
   });
+
+  it("heads a panel's frames with its target's name, and puts an id in front of a target that has no panel name", () => {
+    const frames = [image(1, at), { ...image(2, at), target_id: 2 }];
+    const mosaic = { panels: [
+      { panel_id: 'r1c1', panel_name: 'Core', target_id: 1, target_name: 'Lantern Core' },
+      { panel_id: 'p2', target_id: 2, target_name: 'Lantern p2' },
+    ] } as unknown as ProjectMosaic;
+    const groups = groupImagesByPanel(frames, mosaic, (images) => groupGridImages(images, 'filter'));
+    expect(groups.map((group) => group.panelHeading)).toEqual(['Lantern Core', 'p2 · Lantern p2']);
+  });
 });
 
 describe('group keys in one database', () => {

@@ -1682,6 +1682,32 @@ async fn an_imported_plan_follows_target_scheduler_until_it_is_saved_here() {
     assert_eq!(kept.layout.min_overlap_percent, 30);
     assert_eq!(kept.layout.name_pattern.as_deref(), Some("Panel {n}"));
     assert!(import_kept.is_some(), "still following");
+    // Targets named as N.I.N.A.'s framing assistant names them: the plan
+    // calls each panel what Target Scheduler calls its target, and the
+    // target's name with a panel's name is that target's name, so an
+    // activation would rename nothing.
+    assert!(kept.layout.panels.iter().all(|panel| panel.name.is_none()));
+    db.execute_batch(
+        "UPDATE target SET name='Lantern Panel 1' WHERE Id=1;
+         UPDATE target SET name='Lantern Panel 2' WHERE Id=2;",
+    )
+    .unwrap();
+    list().await;
+    let (named, _, import_named) = saved();
+    assert!(import_named.is_some(), "still following");
+    assert_eq!(named.target_name, "Lantern");
+    assert_eq!(
+        named
+            .layout
+            .panels
+            .iter()
+            .map(|panel| format!("{} {}", named.target_name, panel.label()))
+            .collect::<Vec<_>>(),
+        ["Lantern Panel 1", "Lantern Panel 2"]
+    );
+    assert!(named.layout.panels[1].locked, "{named:?}");
+    assert!(named.layout_revision > kept.layout_revision);
+    let kept = named;
     // Target Scheduler moving the locked panel's target: the plan keeps its
     // own framing and stops following.
     db.execute("UPDATE target SET dec=2.0 WHERE Id=2", [])

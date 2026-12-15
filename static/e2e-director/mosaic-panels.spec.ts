@@ -233,3 +233,42 @@ test('panels are named by a pattern and by hand, and activation gives the names 
     await request.delete(`/api/databases/${slug}`);
   }
 });
+
+test('a plan made from a Target Scheduler mosaic calls its panels what the targets are called', async ({ page, request }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const root = mkdtempSync(path.join(process.env.PSF_GUARD_DIRECTOR_E2E_TMP!, 'taken-'));
+  const dbPath = path.join(root, 'catalog.sqlite');
+  const db = new Database(dbPath);
+  applyRealSchema(db);
+  db.prepare('INSERT INTO exposuretemplate (Id,profileId,name,filtername,gain,offset,bin,readoutmode,guid) VALUES(1,?,?,?,100,30,1,0,?)').run('p', 'L', 'L', randomUUID());
+  db.prepare("INSERT INTO project (Id,profileId,name,description,state,priority,isMosaic,flatsHandling,guid) VALUES(1,'p','Quarry Field','',1,1,1,0,?)").run(randomUUID());
+  // Two targets 1.44° apart along right ascension, named as N.I.N.A.'s
+  // framing assistant names a mosaic's panels. East is the first.
+  const step = 1.44 / 15 / Math.cos(6 * Math.PI / 180) / 2;
+  const target = db.prepare('INSERT INTO target (Id,name,active,ra,dec,epochcode,rotation,projectid,guid) VALUES(?,?,1,?,-6,2,0,1,?)');
+  target.run(1, 'Quarry Field Panel 1', 9.2 + step, randomUUID());
+  target.run(2, 'Quarry Field Panel 2', 9.2 - step, randomUUID());
+  const plan = db.prepare('INSERT INTO exposureplan (profileId,exposure,desired,acquired,accepted,targetid,exposureTemplateId,enabled,guid) VALUES(?,120,40,0,0,?,1,1,?)');
+  plan.run('p', 1, randomUUID());
+  plan.run('p', 2, randomUUID());
+  db.close();
+  const slug = `taken-${randomUUID().slice(0, 8)}`;
+  expect((await request.post('/api/databases', { data: { name: 'Quarry data', slug, db_path: dbPath, image_dirs: [root] } })).ok()).toBeTruthy();
+  try {
+    await page.goto('/#/?db=parked');
+    const plans = page.getByRole('region', { name: 'Plans with nothing captured yet' });
+    await expect(plans.getByTestId('plan-row').filter({ hasText: 'Quarry Field' })).toHaveCount(1);
+    await plans.getByRole('link', { name: 'Open Quarry Field' }).click();
+    // The panels have the targets' names, and later panels are numbered on.
+    await expect(page.getByRole('list', { name: 'Panels' }).getByRole('button')).toHaveText([/^Panel 1/, /^Panel 2/]);
+    await expect(page.getByRole('combobox', { name: 'Panel names' })).toHaveValue('number');
+    // The plan matches Target Scheduler, so there is nothing to activate.
+    await expect(page.getByRole('region', { name: 'Needs activating' })).toHaveCount(0);
+    // The Library reads the same names for its mosaic views.
+    const mosaic = (await (await request.get(`/api/db/${slug}/projects/1/mosaic`)).json()).data.mosaic;
+    expect(mosaic.panels.map((entry: { panel_id: string; panel_name?: string }) => [entry.panel_id, entry.panel_name])).toEqual([['r1c1', 'Panel 1'], ['r1c2', 'Panel 2']]);
+  } finally {
+    await request.delete(`/api/databases/${slug}`);
+  }
+});

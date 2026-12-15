@@ -14,7 +14,10 @@
   panel's target is renamed, and the preview lists each rename first.
   Frames already shot keep their file names, and N.I.N.A. saves later
   frames under the new name. Panels you do not name keep their ids, such as
-  `r1c2`, and their targets keep the names they have. See
+  `r1c2`, and their targets keep the names they have. A plan made from a
+  Target Scheduler project starts with the names its targets already have,
+  so a mosaic made in N.I.N.A.'s framing assistant shows `Panel 1` to
+  `Panel 4`. The Library's mosaic views show the names too. See
   [Name mosaic panels](../DIRECTOR.md#name-mosaic-panels).
 - PSF Guard and PSF Studio use Seiza 0.72.1.
   - Star detection, and the star measurement the sharpen model starts

@@ -4,6 +4,7 @@ import type { DirectorSkyPosition } from '../../api/directorTypes';
 import { clampFov, DEFAULT_STAGE, projectOn, stackMatrix, toStage, viewAt } from '../director/framingModel';
 import { tanPixelToSky } from '../../utils/skyProjection';
 import { mosaicLabel } from '../../hooks/useProjectMosaic';
+import { mosaicPanelLabel } from '../../utils/mosaicPanelLabel';
 
 type Solved = MosaicPanel & { preview: SkyPreview & { wcs: NonNullable<SkyPreview['wcs']> } };
 
@@ -90,10 +91,10 @@ export default function MosaicStacks({ mosaic }: { mosaic: ProjectMosaic }) {
               style={{ gridRow: panel.row, gridColumn: panel.column }}
             >
               {panel.preview
-                ? <img src={panel.preview.url} alt={`${panel.panel_id} stack`} loading="lazy" />
+                ? <img src={panel.preview.url} alt={`${mosaicPanelLabel(panel)} stack`} loading="lazy" />
                 : <div className="mosaic-stacks-empty">No stack yet</div>}
               <figcaption title={panel.target_name}>
-                <strong>{panel.panel_id}</strong> {panel.target_name}
+                <strong>{mosaicPanelLabel(panel)}</strong>{panel.panel_name ? '' : ` ${panel.target_name}`}
                 {panel.preview?.filter && <span className="muted"> · {panel.preview.filter}</span>}
               </figcaption>
             </figure>
@@ -120,14 +121,14 @@ export default function MosaicStacks({ mosaic }: { mosaic: ProjectMosaic }) {
               {sky.panels.map(({ panel, outline, label }) => (
                 <g key={panel.target_id} className="mosaic-stacks-sky-panel">
                   <polygon points={outline} />
-                  <text x={label[0]} y={label[1]} textAnchor="middle" dominantBaseline="middle">{panel.panel_id}</text>
+                  <text x={label[0]} y={label[1]} textAnchor="middle" dominantBaseline="middle">{mosaicPanelLabel(panel)}</text>
                 </g>
               ))}
             </svg>
             <figcaption className="muted">
               On the sky by plate solve, north up.
-              {unsolved.length > 0 && ` Not solved yet: ${unsolved.map(panel => panel.panel_id).join(', ')}.`}
-              {missing.length > 0 && ` No stack yet: ${missing.map(panel => panel.panel_id).join(', ')}.`}
+              {unsolved.length > 0 && ` Not solved yet: ${unsolved.map(mosaicPanelLabel).join(', ')}.`}
+              {missing.length > 0 && ` No stack yet: ${missing.map(mosaicPanelLabel).join(', ')}.`}
             </figcaption>
           </figure>
         )}

@@ -551,8 +551,10 @@ fn merge(plan: &PlanDraft, framing: Option<&FramingDraft>, rig: Uuid, read: Read
 }
 
 /// Target Scheduler's layout, keeping each panel someone unlocked by hand
-/// unlocked, so the framing view does not lock it again, and keeping the
-/// names the plan gave its panels and the pattern that names later ones.
+/// unlocked, so the framing view does not lock it again. The panels keep
+/// what the plan calls them, and the pattern that names later ones: the
+/// plan keeps its target's name here, and the names Target Scheduler's
+/// targets have are read against another.
 fn with_hand_unlocks(read: &Layout, planned: &Layout) -> Layout {
     let mut layout = read.clone();
     layout.name_pattern = planned.name_pattern.clone();
