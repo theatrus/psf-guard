@@ -5,6 +5,7 @@ import { apiClient } from '../../api/client';
 import type { ContributionSelection, CollaborationWorkInput } from '../../api/collaborationTypes';
 import type { TransferAction, TransferJob, TransferManifest } from '../../api/transferTypes';
 import { TRANSFER_QUERY_KEY } from '../../api/transferTypes';
+import { collaborationPanelNumber } from './collaborationPanels';
 import './CollaborationTransfers.css';
 
 const transferLabel = (state: TransferJob['state']) => ({ preparing: 'Checking files', review: 'Review required', queued: 'Pending', uploading: 'Uploading', paused: 'Paused', retry: 'Retry scheduled', needs_review: 'Needs attention', complete: 'Uploaded', cancelled: 'Canceled' })[state];
@@ -66,7 +67,7 @@ export default function CollaborationTransfers({ connection, selection, canWrite
       {job.warnings?.map(w => <p key={w}>{w}</p>)}
       {job.total_files > 0 && <button type="button" disabled={!canWrite || mutation.isPending} onClick={() => mutation.mutate({ operation: 'transfer_manifest', id: job.id, revision: job.revision })}><Eye size={16} />Inspect files</button>}
       {manifest?.id === job.id && manifest.revision === job.revision && <div>
-        <p>{manifest.value.files.length} file{manifest.value.files.length === 1 ? '' : 's'} · Panel {manifest.value.panel}{manifest.value.night ? ` · ${manifest.value.night}` : ''}</p>
+        <p>{manifest.value.files.length} file{manifest.value.files.length === 1 ? '' : 's'} · Panel {collaborationPanelNumber(manifest.value.panel)}{manifest.value.night ? ` · ${manifest.value.night}` : ''}</p>
         <div className="collaboration-transfer-files"><table aria-label="Transfer files"><thead><tr><th>File</th><th>Type</th><th>Size</th></tr></thead><tbody>
           {manifest.value.files.map((file, i) => <tr key={`${file.kind}:${file.source.path}:${i}`}><td title={file.source.path}>{file.source.path.split(/[\\/]/).at(-1)}</td><td>{file.kind}</td><td>{transferBytes(file.source.bytes)}</td></tr>)}
         </tbody></table></div>

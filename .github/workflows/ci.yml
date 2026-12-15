@@ -248,6 +248,17 @@ jobs:
         npm run build
         npx playwright test --config playwright.director.config.ts
 
+    # A run of its own: the planner's specs build on what the specs before
+    # them left on the server, so each engine gets a fresh server.
+    - name: Run isolated Director UI tests in WebKit
+      env:
+        PSF_GUARD_E2E_BINARY: ${{ runner.temp }}/psf-guard-bin/psf-guard
+        PSF_GUARD_DIRECTOR_E2E_BROWSER: webkit
+        CI: 'true'
+      run: |
+        cd static
+        npx playwright test --config playwright.director.config.ts
+
     - name: Upload Playwright report on failure
       if: failure()
       uses: actions/upload-artifact@v7

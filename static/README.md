@@ -60,7 +60,15 @@ Run Playwright through the guard script, not bare `npx playwright test`:
 cargo build --release                            # the server the specs start
 scripts/e2e-local.mjs e2e/navigation.spec.ts     # from the repository root
 scripts/e2e-local.mjs --director                 # Director suite; needs npm run build
+PSF_GUARD_DIRECTOR_E2E_BROWSER=webkit scripts/e2e-local.mjs --director   # the same in WebKit
 ```
+
+The Director suite runs one browser engine for each run, Chromium unless
+`PSF_GUARD_DIRECTOR_E2E_BROWSER=webkit` is set. Its specs build on the plans
+and rigs the specs before them left on the server, so each engine needs a
+fresh server. The WebKit run covers the specs listed in
+`playwright.director.config.ts`: the ones that check layout at several
+widths, form fields and the sky drawings.
 
 Arguments it does not know go to `playwright test`. The script:
 

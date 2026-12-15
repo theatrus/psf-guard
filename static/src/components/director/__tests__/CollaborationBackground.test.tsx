@@ -24,7 +24,8 @@ describe('Automatic collaboration work', () => {
     server.use(http.post('/api/director/v1/collaboration/connection/work', () => HttpResponse.json({ success: true, data })));
     setup();
     await userEvent.click(screen.getByText('Automatic work requests'));
-    expect(await screen.findByRole('alert')).toHaveTextContent('2026-10-07, panel 2, H: Quality evidence incomplete');
+    // The coordinator's index 2 is the panel its members call panel 3.
+    expect(await screen.findByRole('alert')).toHaveTextContent('2026-10-07, panel 3, H: Quality evidence incomplete');
     expect(screen.getByText(/0 accepted, 0 rejected/)).toBeVisible();
   });
   it('can submit reports without enabling nightly intake or allowing new projects', async () => {

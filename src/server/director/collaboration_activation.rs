@@ -249,6 +249,10 @@ fn panels(import: &PreparedImport) -> Result<Vec<Panel>, ()> {
             panel.row = row;
             panel.column = column;
             panel.footprint.id = panel_id(import, *index);
+            // A mosaic's panel takes the number its collaboration calls it
+            // by. A single field has no panels to tell apart.
+            panel.name =
+                (share.kind != astrocollab::Kind::Single).then(|| astrocollab::panel_name(*index));
             Ok(panel)
         })
         .collect()

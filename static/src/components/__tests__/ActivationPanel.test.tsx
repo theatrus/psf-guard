@@ -103,6 +103,8 @@ describe('Activation panel', () => {
     await waitFor(()=>expect(requested).toEqual({}));
     fireEvent.click(assignment);
     expect(screen.queryByLabelText(/window end/i)).not.toBeInTheDocument();
+    // The coordinator's index 0 is the panel its members call panel 1.
+    expect(screen.getByText('Panel 1: 11 × 300 s O')).toBeVisible();
     // The change outdates the preview at once; a new one follows by itself.
     expect(screen.getByRole('button',{name:'Activate'})).toBeDisabled();
     await waitFor(()=>expect(requested).toEqual({collaboration:[{import_id:'assignment',source_digest:'a'.repeat(64)}]}));

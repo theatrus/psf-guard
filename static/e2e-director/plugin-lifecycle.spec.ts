@@ -6,6 +6,7 @@ import path from 'node:path';
 import { applyRealSchema } from '../e2e/fixtures/sync';
 import { openSettings } from '../e2e/helpers';
 import { shot } from './nightsFixtures';
+import { pageErrors } from './pageErrors';
 
 const json = async (response: Awaited<ReturnType<APIRequestContext['post']>>) => {
   expect(response.ok(), await response.text()).toBeTruthy();
@@ -14,8 +15,7 @@ const json = async (response: Awaited<ReturnType<APIRequestContext['post']>>) =>
 
 test('a rig applies reported equipment and preserves Director work permission beside Target Scheduler', async ({ page, request }, testInfo) => {
   test.setTimeout(180_000);
-  const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
+  const errors = pageErrors(page);
   page.on('dialog', dialog => void dialog.accept());
   await page.setViewportSize({ width: 1280, height: 1000 });
   const root = mkdtempSync(path.join(process.env.PSF_GUARD_DIRECTOR_E2E_TMP!, 'plugin-'));

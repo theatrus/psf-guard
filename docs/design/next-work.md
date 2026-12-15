@@ -16,7 +16,7 @@ Agreed on 2026-12-14. Each item is one pull request unless it says otherwise.
 |---|---|---|
 | 1 | [Write each dependency version once](#write-each-dependency-version-once) | Done (2026-12-15) |
 | 2 | [Seiza's star removal in PSF Studio](#seizas-star-removal) | Done (2026-12-15) |
-| 3 | [Split `calibration.rs` and `color.rs`](#split-the-largest-files) | `calibration.rs` split on 2026-12-15; `color.rs` not started |
+| 3 | [Split `calibration.rs` and `color.rs`](#split-the-largest-files) | Done (2026-12-15) |
 | 4 | [Generate the browser's API types](#generate-the-browsers-api-types) | Not started |
 | 5 | [Rejection and coverage maps](#rejection-and-coverage-maps) | Done (2026-12-15) |
 | 6 | [Trim the PSF Studio design record](#trim-the-psf-studio-design-record) | Not started |
@@ -53,12 +53,9 @@ request per file. Tests move with the code they cover.
 
 | File | Lines | Contents |
 |---|---|---|
-| `src/server/stack_preview/color.rs` | 11,341 | Color composition for previews |
-| `src/sequence_analysis.rs` | 8,349 | Sequence scoring; half the file is tests |
 | `crates/psf-studio-core/src/prepare.rs` | 6,967 | Preparing a picture's inputs |
 
-`color.rs` is the rest of item 3. The other two follow when a change next
-touches them.
+`prepare.rs` follows when a change next touches it.
 
 `crates/psf-stacking/src/calibration.rs` was 14,040 lines. It now holds the
 module's shared types and re-exports, and its parts are files under
@@ -67,6 +64,20 @@ module's shared types and re-exports, and its parts are files under
 `fingerprint`, `configure` and `export`. Each part's tests are in
 `<part>/tests.rs`, and the helpers that several parts' tests share are in
 `calibration/tests.rs`.
+
+`src/sequence_analysis.rs` was 8,349 lines. It now holds the types its parts
+share and the re-exports. Its parts are files under `src/sequence_analysis/`:
+`analyzer`, `astrometry`, `config`, `issues`, `limits`, `metadata`, `overlay`,
+`pointing`, `scoring`, `stars`, `target_context` and `temporal`. Each part's
+tests are in `<part>/tests.rs`, and the helpers that several parts' tests
+share are in `sequence_analysis/tests.rs`.
+
+`src/server/stack_preview/color.rs` was 11,341 lines. It now holds the
+request, job and progress types its parts share, and the re-exports. Its
+parts are files under `src/server/stack_preview/color/`: `routes`,
+`prepare`, `identity`, `queue`, `run`, `tools`, `compose`, `calibrate`,
+`inputs`, `sources`, `after_build`, `progress` and `storage`, with their
+tests laid out the same way.
 
 ### Generate the browser's API types
 
@@ -172,8 +183,10 @@ See [Rejection maps from PSF Guard](psf-studio.md#rejection-maps-from-psf-guard)
 - **Updates for PSF Studio on its own.** Studio shows that a release is out
   and opens the release page. It does not install the update.
 - **PSD/PSB export.** Not started.
-- **Names for stack sets.** A second set of stacks is numbered, as in “R 2”.
-  The label should say what the set is.
+- **Names for stacks with no recorded exposure length.** A filter's
+  several stacks are named for their exposure length when PSF Guard
+  recorded one. Master lights made in another program are still numbered,
+  as in “R 2”, and so are a set's groups and sums.
 - **Masks for background extraction.**
 - **Pixel math controls in PSF Guard's web editor.**
 - **An HDR canvas on Linux.**
@@ -183,9 +196,8 @@ See [Rejection maps from PSF Guard](psf-studio.md#rejection-maps-from-psf-guard)
 
 ## Features missing in PSF Guard
 
-- **Panel names for collaboration targets.** They are still named
-  `{target} panel {index}`. A plan that follows Target Scheduler also keeps
-  its stored pattern after a target is renamed there.
+- **Panel names after a rename in Target Scheduler.** A plan that follows
+  Target Scheduler keeps its stored pattern after a target is renamed there.
 - **Marking a defect on frames.** A dust shadow that moves between frames is
   marked on the affected frames, and the stack rejects it there.
 - **MCP tools for night plans and Live.**
@@ -198,4 +210,3 @@ See [Rejection maps from PSF Guard](psf-studio.md#rejection-maps-from-psf-guard)
   language.
 - **Stacking each night apart.** Draft pull request
   [#1040](https://github.com/theatrus/psf-guard/pull/1040).
-- **Safari coverage for the planner's end-to-end tests.**
