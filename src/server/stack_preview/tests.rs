@@ -2079,9 +2079,12 @@ fn the_activity_endpoint_lists_a_processing_run_beside_builds() {
     state.stack_previews.finish_processing(&run_id);
 }
 
-/// Poll until `check` holds, or fail after ten seconds.
+/// Poll until `check` holds, or fail after a minute. The wait ends as soon
+/// as `check` holds, so the limit costs a passing test nothing. Ten seconds
+/// was too short on a loaded CI runner, where a run waits for a thread
+/// while the other tests hold them.
 async fn eventually(what: &str, mut check: impl FnMut() -> bool) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while !check() {
         assert!(std::time::Instant::now() < deadline, "timed out: {what}");
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
