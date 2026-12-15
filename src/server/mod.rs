@@ -1,5 +1,7 @@
 pub mod alerts;
 pub mod api;
+#[cfg(test)]
+mod api_types;
 pub mod astrobin_export;
 pub mod auth;
 pub mod autoimport;

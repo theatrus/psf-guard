@@ -160,6 +160,7 @@ flate2 = "1"
 reflink-copy = "0.1.30"
 rmcp = { version = "3.5.1", features = ["server", "macros", "schemars", "transport-streamable-http-server", "transport-io"] }
 schemars = "1"
+ts-rs = { version = "12", default-features = false, features = ["serde-compat"] }
 # Platform memory probes for the occlusion-scan worker budget in
 # `concurrency` (both already in the tree transitively). Linux uses
 # /proc/meminfo and needs no crate.

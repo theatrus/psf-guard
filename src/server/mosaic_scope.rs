@@ -19,7 +19,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 
 /// Where a mosaic's panel layout came from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum MosaicSource {
     /// Director's activation record names each target's panel.
@@ -28,7 +28,7 @@ pub enum MosaicSource {
     Inferred,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct MosaicPanel {
     pub target_id: i32,
     pub target_name: String,
@@ -40,16 +40,18 @@ pub struct MosaicPanel {
     /// the planner gave the panel, or the one typed in Target Scheduler.
     /// Left out when the names say nothing, or only the panel's id.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub panel_name: Option<String>,
     /// One-based, row 1 at the top and column 1 at the left. For panels
     /// that form no full grid, the sparse grid their targets fall on.
     pub row: u32,
     pub column: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub preview: Option<SkyPreview>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct ProjectMosaic {
     pub project_id: i32,
     pub name: String,
@@ -60,7 +62,7 @@ pub struct ProjectMosaic {
     pub panels: Vec<MosaicPanel>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct ProjectMosaicResponse {
     /// `None` when the project is not a mosaic.
     pub mosaic: Option<ProjectMosaic>,

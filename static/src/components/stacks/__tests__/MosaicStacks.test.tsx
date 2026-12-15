@@ -15,7 +15,7 @@ describe('MosaicStacks', () => {
     const panels: MosaicPanel[] = [
       { target_id: 1, target_name: 'M31 1', panel_id: 'r1c1', row: 1, column: 1, preview: preview(10.9) },
       { target_id: 2, target_name: 'M31 2', panel_id: 'r1c2', row: 1, column: 2, preview: preview(10.4) },
-      { target_id: 3, target_name: 'M31 3', panel_id: 'r2c1', row: 2, column: 1, preview: null },
+      { target_id: 3, target_name: 'M31 3', panel_id: 'r2c1', row: 2, column: 1 },
     ];
     const { container } = render(<MosaicStacks mosaic={{ project_id: 1, name: 'M31', source: 'director', rows: 2, columns: 2, panels }} />);
     expect(screen.getByRole('heading', { name: 'Panel coverage' })).toBeInTheDocument();
@@ -35,7 +35,7 @@ describe('MosaicStacks', () => {
     const panels: MosaicPanel[] = [
       { target_id: 1, target_name: 'Lantern Core', panel_id: 'r1c1', panel_name: 'Core', row: 1, column: 1, preview: preview(10.9) },
       { target_id: 2, target_name: 'Lantern p2', panel_id: 'p2', row: 1, column: 2, preview: preview(10.4) },
-      { target_id: 3, target_name: 'Lantern West wing', panel_id: 'p3', panel_name: 'West wing', row: 2, column: 1, preview: null },
+      { target_id: 3, target_name: 'Lantern West wing', panel_id: 'p3', panel_name: 'West wing', row: 2, column: 1 },
     ];
     const { container } = render(<MosaicStacks mosaic={{ project_id: 1, name: 'Lantern', source: 'director', rows: 2, columns: 2, panels }} />);
     // A named panel's caption is its name, with the target's name on hover;

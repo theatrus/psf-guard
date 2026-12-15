@@ -23,7 +23,7 @@ const seed = { name: 'M31', center: { ra_degrees: 10.6847, dec_degrees: 41.269 }
 const solvedStack: SkyPreview = { url: '/api/db/redcat/stack-previews/job/0/preview?v=1', width: 200, height: 100, kind: 'mono', filter: 'Ha', key: 'mono:Ha', label: 'Ha',
   wcs: { crpix1: 99.5, crpix2: 49.5, crval1: seed.center.ra_degrees, crval2: seed.center.dec_degrees, cd11: -1 / 3600, cd12: 0, cd21: 0, cd22: 1 / 3600 } };
 /** The same panel's OIII stack, not yet solved. */
-const oiiiStack: SkyPreview = { ...solvedStack, url: '/api/db/redcat/stack-previews/job/1/preview?v=1', filter: 'OIII', key: 'mono:OIII', label: 'OIII', wcs: null };
+const oiiiStack: SkyPreview = { ...solvedStack, url: '/api/db/redcat/stack-previews/job/1/preview?v=1', filter: 'OIII', key: 'mono:OIII', label: 'OIII', wcs: undefined };
 const mosaic: DirectorMosaicPreview = { project: { id: 'project', name: 'Andromeda', revision: 1 }, activation_revision: 1, framing_revision: 1, framing_stale: false, warnings: [], panels: [
   { panel_id: 'r1c1', rig: rigA.rig, catalog_slug: 'redcat', catalog_name: 'RedCat 61', target_guid: 'g1', target_id: 7, target_name: 'M31 r1c1', progress: { desired: 72, acquired: 40, accepted: 36 }, status: 'ready', preview: solvedStack, stacks: [solvedStack, oiiiStack] },
   { panel_id: 'r2c1', rig: rigA.rig, catalog_slug: 'redcat', catalog_name: 'RedCat 61', target_guid: 'g2', target_id: 8, target_name: 'M31 r2c1', progress: { desired: 72, acquired: 0, accepted: 0 }, status: 'no_stack', preview: null, stacks: [] },
@@ -1246,7 +1246,7 @@ describe('Framing view', () => {
     const east = offsetFrom(view, { ra_degrees: 12, dec_degrees: 60 })!;
     expect(east[0]).toBeCloseTo(1, 2); expect(Math.abs(east[1])).toBeLessThan(0.02);
     expect(offsetFrom(view, { ra_degrees: 190, dec_degrees: -60 })).toBeNull();
-    expect(stackMatrix({ ...solvedStack, wcs: null }, viewAt(view, view), 2)).toBeNull();
+    expect(stackMatrix({ ...solvedStack, wcs: undefined }, viewAt(view, view), 2)).toBeNull();
   });
 
   it('maps offsets to the stage with north up and east left', () => {
