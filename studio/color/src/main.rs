@@ -1,4 +1,4 @@
-//! Investigation 9 of docs/design/psf-studio.md: is a 3D table sampled in the
+//! An investigation for docs/design/psf-studio.md: is a 3D table sampled in the
 //! shader an accurate display transform?
 //!
 //! The check has no window. It pushes 65,536 colors through the render

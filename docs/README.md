@@ -46,7 +46,7 @@ work. Historical checklists record delivery; they do not track current work.
 - [Project removal](design/project-removal.md)
 - [Calibrated subs](design/calibrated-subs.md)
 - [Color previews and channel processing](design/color-channel-processing.md)
-- [PSF-Studio: an interactive, non-destructive image editor (proposed)](design/psf-studio.md)
+- [PSF Studio: design record](design/psf-studio.md)
 - [One-shot-color processing](design/osc-processing.md)
 - [Flat grouping](design/flat-grouping.md)
 - [Night plans: per-rig summaries, schedule previews and availability (proposed)](design/night-plans.md)
