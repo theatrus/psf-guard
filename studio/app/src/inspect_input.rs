@@ -227,6 +227,23 @@ impl Studio {
                     self.document.input_label(input)
                 ),
             )
+        } else if let Some((input, made)) = channel.made().filter(|_| channel.is_star_part()) {
+            // Halos and spikes go back to the stars, and galaxies to the
+            // starless image.
+            let back = if made == crate::studio_model::Made::Galaxies {
+                "leave them in the starless image"
+            } else {
+                "put them back with the stars"
+            };
+            (
+                self.document.input_stack_label(channel),
+                format!(
+                    "The {} a star removal took out of {}, as an input of their own. They are made when the tools run. To {back}, turn off Separate {} on the Star removal step.",
+                    made.word(),
+                    self.document.input_label(input),
+                    made.word()
+                ),
+            )
         } else if let Some(input) = channel.line_of() {
             (
                 self.document.input_stack_label(channel),

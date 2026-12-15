@@ -1629,6 +1629,17 @@ pub(crate) mod test_tool {
             std::fs::write(self.dir.path().join("offline"), b"").unwrap();
         }
 
+        /// Have a license check wait, once it is logged, until
+        /// [`FakeTool::release_license`], so a test can act while it runs.
+        pub fn hold_license(&self) {
+            std::fs::write(self.dir.path().join("hold-license"), b"").unwrap();
+        }
+
+        /// Let the held license check, and later ones, answer.
+        pub fn release_license(&self) {
+            let _ = std::fs::remove_file(self.dir.path().join("hold-license"));
+        }
+
         /// One line per license check the tool was asked for.
         pub fn license_calls(&self) -> usize {
             std::fs::read_to_string(self.dir.path().join("license-calls"))
@@ -1667,6 +1678,7 @@ pub(crate) mod test_tool {
             // A failed test must not leave a held run waiting out the
             // silence timeout before the runtime can shut down.
             let _ = std::fs::write(self.dir.path().join("release"), b"");
+            self.release_license();
             // SAFETY: the lock this guard holds keeps every test that reads
             // or writes the variable out while it changes.
             unsafe { std::env::remove_var("PSF_GUARD_RC_ASTRO") };
@@ -1699,6 +1711,7 @@ rm -f "{state}/release"
             r#"#!/bin/sh
 if [ "$1" = "license" ]; then
   echo "$@" >> "{state}/license-calls"
+  while [ -f "{state}/hold-license" ]; do sleep 0.05; done
   echo '{{"event":"info","topic":"version","cliVersion":"9.9.9-test","schemaVersion":6}}'
   if [ -f "{state}/offline" ]; then echo '{{"event":"error","message":"Could not reach the RC-Astro license server"}}'; exit 77; fi
   echo '{{"event":"info","topic":"licenseReport","operation":"check","computer":"ann@stand-in","account":{{"email":"user@example.com"}},"activationUrl":"https://www.rc-astro.com/account","licenseStatus":[{{"product":"nxt","name":"NoiseXTerminator","status":"permanent","message":"Permanent license through ML4","mlVersion":4}}]}}'

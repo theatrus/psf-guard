@@ -313,7 +313,9 @@ fn strip_stars_shown(value: &mut Value) {
 fn of_one_channel(document: &Document, value: &mut Value, band: &str) {
     use crate::studio_model::changes_input;
     let base = band.stack();
-    let stars = band.is_stars();
+    // A part kept apart from the stars is drawn as the store keeps it, as
+    // the stars are.
+    let stars = band.is_taken_out();
     // A step for the band's group changes the band as its own steps do.
     let group = crate::studio_model::input_group_of(band).map(|(group, _)| group);
     let own: Vec<String> = document
@@ -350,7 +352,9 @@ fn of_one_channel(document: &Document, value: &mut Value, band: &str) {
 fn one_channel(document: &Document, layer: Uuid) -> Option<String> {
     let layer = document.layers().iter().find(|other| other.id == layer)?;
     match &layer.source {
-        crate::studio_model::LayerSource::Band { band } if band.is_stack() || band.is_stars() => {
+        crate::studio_model::LayerSource::Band { band }
+            if band.is_stack() || band.is_taken_out() =>
+        {
             Some(band.clone())
         }
         _ => None,

@@ -21,8 +21,8 @@ use crate::studio::numbered;
 use crate::studio::InputName;
 use crate::studio::{
     calibration_settings, color_setup_from_document, flow_operations as op, input_program,
-    is_tool_step, stars_channel, stars_follow_star_stretch, stretched_channel, Document, StageKind,
-    StepKind, StoreOptions, TileStore,
+    is_tool_step, made_input, stars_channel, stars_follow_star_stretch, stretched_channel,
+    Document, Made, StageKind, StepKind, StoreOptions, TileStore,
 };
 use anyhow::{bail, Context, Result};
 use seiza_stacking::LinearImage;
@@ -1423,7 +1423,7 @@ fn channel_keys(
         Some(read)
     };
     let mut keys = serde_json::Map::new();
-    for channel in programs.keys().filter(|channel| !channel.is_stars()) {
+    for channel in programs.keys().filter(|channel| !channel.is_taken_out()) {
         let mut read = reads(channel, None);
         // A sum of lines is made from each of its lines as their steps
         // leave them.
@@ -1451,6 +1451,25 @@ fn channel_keys(
             continue;
         };
         with_first_set(&mut read);
+        // Each part the star removal keeps apart from the stars is made by
+        // that removal alone, from what the stars were taken from.
+        let removal = program(channel)
+            .iter()
+            .rev()
+            .find(|entry| entry["operation"] == op::STAR_REMOVAL)
+            .map(|entry| entry["settings"].clone());
+        for made in removal
+            .as_ref()
+            .map(crate::studio::separated_parts)
+            .unwrap_or_default()
+        {
+            let mut part = read.clone();
+            part.insert(
+                "the part".to_string(),
+                vec![serde_json::Value::String(made.word().to_string())],
+            );
+            keys.insert(made_input(channel, made), key_of(part)?);
+        }
         // The stars are an input like any other: their own steps, and the
         // stars those steps read with them, each with what it was taken
         // from.
@@ -3293,28 +3312,34 @@ fn stretch_whole_images(
             }
         }
 
-        // The stars, with the starless image's own stretch.
-        let wanted = group.iter().all(|(_, name)| {
-            let stars = stars_channel(name);
-            prepared.names.contains(&stars)
-                && !already_display.contains(&stars)
-                && !linear_stars.contains(&stars)
-        });
-        if wanted {
-            let with_stars: Option<Vec<LinearImage>> = group
+        // The stars, with the starless image's own stretch, and then each
+        // part a star removal kept apart from them, the same way: the
+        // starless image with the part added back is stretched, and the
+        // part is what Screen needs to make that of the starless image.
+        for made in std::iter::once(Made::Stars).chain(Made::PARTS) {
+            let wanted = group.iter().all(|(_, name)| {
+                let taken = made_input(name, made);
+                prepared.names.contains(&taken)
+                    && !already_display.contains(&taken)
+                    && !linear_stars.contains(&taken)
+            });
+            if !wanted {
+                continue;
+            }
+            let with_part: Option<Vec<LinearImage>> = group
                 .iter()
                 .zip(&images)
                 .map(|((_, name), image)| {
                     let mut image = image.clone();
-                    let stars = prepared.plane(&stars_channel(name))?;
-                    for (sample, star) in image.data.iter_mut().zip(&stars.data) {
-                        *sample += *star;
+                    let part = prepared.plane(&made_input(name, made))?;
+                    for (sample, taken) in image.data.iter_mut().zip(&part.data) {
+                        *sample += *taken;
                     }
                     Some(image)
                 })
                 .collect();
-            let original = with_stars
-                .ok_or_else(|| "a stars plane is missing".to_string())
+            let original = with_part
+                .ok_or_else(|| format!("a {} plane is missing", made.word()))
                 .and_then(|images| combine(&images))
                 .and_then(|image| stretch.apply(&image));
             match original {
@@ -3322,19 +3347,20 @@ fn stretch_whole_images(
                     for (((_, name), original), base) in
                         group.iter().zip(split(&original)).zip(&starless)
                     {
-                        let stars = original
+                        let part = original
                             .iter()
                             .zip(base)
                             .map(|(original, base)| unscreen(*original, *base))
                             .collect();
-                        let plane = stars_channel(name);
-                        if prepared.replace_plane(&plane, stars) {
+                        let plane = made_input(name, made);
+                        if prepared.replace_plane(&plane, part) {
                             added.push(plane);
                         }
                     }
                 }
                 Err(error) => report(&format!(
-                    "  The stars of {label} were not stretched: {error}"
+                    "  The {} of {label} were not stretched: {error}",
+                    made.word()
                 )),
             }
         }
@@ -5354,6 +5380,7 @@ mod tests {
             Ok(ChainResult {
                 image: LinearImage::new(width, image.height, image.channels, data)?,
                 stars: None,
+                parts: crate::star_parts::StarParts::default(),
                 ids: vec![format!("{}+doubled", run.revision)],
             })
         }
@@ -5576,7 +5603,9 @@ mod tests {
     }
 
     /// A star removal that keeps a quarter of each sample as stars, and a
-    /// noise reduction that halves an image and counts its runs.
+    /// noise reduction that halves an image and counts its runs. Each part
+    /// the removal is asked to keep apart is a sixteenth of the sample,
+    /// out of the stars.
     struct SplittingTool(std::sync::Arc<std::sync::atomic::AtomicUsize>);
 
     impl crate::tools::host::ToolEngine for SplittingTool {
@@ -5593,7 +5622,8 @@ mod tests {
                 ml_version: None,
                 licensed: true,
                 license_message: None,
-                // A star removal saves the stars it takes out.
+                // A star removal saves the stars it takes out, and can
+                // keep each part apart from them.
                 parameters: (provider == "sxt")
                     .then(|| seiza_stacking::ExternalToolParameter {
                         name: "stars".into(),
@@ -5603,8 +5633,58 @@ mod tests {
                         kind: seiza_stacking::ExternalParameterKind::Bool { default: true },
                     })
                     .into_iter()
+                    .chain(
+                        Made::PARTS
+                            .into_iter()
+                            .filter(|_| provider == "sxt")
+                            .map(|made| {
+                                let name = crate::studio::separate_setting(made);
+                                seiza_stacking::ExternalToolParameter {
+                                    flag: Some(format!("--{}", name.replace('_', "-"))),
+                                    name,
+                                    label: made.title().into(),
+                                    description: "Keep this part apart.".into(),
+                                    kind: seiza_stacking::ExternalParameterKind::Bool {
+                                        default: false,
+                                    },
+                                }
+                            }),
+                    )
                     .collect(),
             })
+        }
+
+        fn run_with_parts(
+            &self,
+            schema: &seiza_stacking::ExternalToolSchema,
+            request: &seiza_stacking::ExternalToolRequest,
+            image: &LinearImage,
+            headers: &[(String, seiza_fits::HeaderValue)],
+            stopped: &(dyn Fn() -> bool + Sync),
+            progress: &(dyn Fn(f32) + Sync),
+        ) -> Result<crate::tools::chain::StepImages, String> {
+            let mut images = crate::tools::chain::StepImages::from(
+                self.run(schema, request, image, headers, stopped, progress)?,
+            );
+            let Some(stars) = &mut images.processed.stars else {
+                return Ok(images);
+            };
+            for made in Made::PARTS {
+                let name = crate::studio::separate_setting(made);
+                let asked = request.parameters.iter().any(|(key, value)| {
+                    *key == name
+                        && matches!(value, seiza_stacking::ExternalParameterValue::Bool(true))
+                });
+                if asked {
+                    let mut part = image.clone();
+                    for (taken, star) in part.data.iter_mut().zip(&mut stars.data) {
+                        *taken *= 0.0625;
+                        *star -= *taken;
+                    }
+                    images.parts.set(made, part)?;
+                }
+            }
+            Ok(images)
         }
 
         fn run(
@@ -5826,6 +5906,57 @@ mod tests {
             tool_with_id(removal_id, "sxt", false),
         ]);
         assert!(!early.states.contains_key("ha@stars"));
+        // A removal that keeps no part apart makes no plane for one.
+        for made in Made::PARTS {
+            assert!(prepared.plane(&made_input("ha", made)).is_none());
+        }
+
+        // A removal that keeps the halos and the galaxies apart makes a
+        // plane for each beside the stars, and none for the spikes. The
+        // starless image, the stars and the parts add back to the stack.
+        let apart = |id: uuid::Uuid| LinearStep::Tool {
+            step: id,
+            roles: roles.to_vec(),
+            label: "ha".into(),
+            tool: crate::tools::chain::ProcessingStep {
+                provider: "sxt".into(),
+                parameters: BTreeMap::from([
+                    (
+                        "separate_halos".to_string(),
+                        seiza_stacking::ExternalParameterValue::Bool(true),
+                    ),
+                    (
+                        "separate_galaxies".to_string(),
+                        seiza_stacking::ExternalParameterValue::Bool(true),
+                    ),
+                ]),
+            },
+            shifted: false,
+            stars: false,
+        };
+        let parted = prepare(vec![apart(removal_id)]);
+        let (halos, galaxies) = (
+            parted.plane("ha@halos").unwrap(),
+            parted.plane("ha@galaxies").unwrap(),
+        );
+        assert!(parted.plane("ha@spikes").is_none());
+        let (starless, stars) = (
+            parted.last_state("ha").unwrap(),
+            parted.plane("ha@stars").unwrap(),
+        );
+        for (at, before) in stacked.data.iter().enumerate() {
+            let near = |value: f32, share: f32| {
+                (value - before * share).abs() < 1e-4 * before.abs().max(1.0)
+            };
+            assert!(near(halos.data[at], 0.0625) && near(galaxies.data[at], 0.0625));
+            assert!(near(stars.data[at], 0.125) && near(starless.data[at], 0.75));
+            let sum = starless.data[at] + stars.data[at] + halos.data[at] + galaxies.data[at];
+            assert!(near(sum, 1.0));
+        }
+        // Prepared again, the parts are read back from the step's cache.
+        let again = prepare(vec![apart(removal_id)]);
+        assert_eq!(again.plane("ha@halos").unwrap().data, halos.data);
+        assert_eq!(again.plane("ha@galaxies").unwrap().data, galaxies.data);
     }
 
     /// A Background extraction after an input's tool uses the tool's

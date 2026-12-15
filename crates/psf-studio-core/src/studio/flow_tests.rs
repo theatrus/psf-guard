@@ -489,6 +489,22 @@ fn an_inputs_program_lists_what_changes_it_in_order() {
         ["Background extraction", "Noise reduction"]
     );
     assert!(operations("ha@stars").is_empty());
+    // No Linear step runs on a part a star removal kept apart from the
+    // stars, whichever inputs the step is for.
+    let every = tool_step(json!({ "provider": "nxt" }));
+    for part in ["ha@halos", "ha@spikes", "ha@galaxies"] {
+        assert!(!changes_input(&every, part), "{part}");
+        assert!(operations(part).is_empty(), "{part}");
+    }
+    assert!(changes_input(&every, "ha@stars"));
+    // A star removal's settings say which parts it keeps apart.
+    let apart = json!({
+        "provider": "starless-model",
+        "parameters": { "separate_halos": true, "separate_spikes": false, "halos": 0.5 },
+    });
+    assert_eq!(separated_parts(&apart), [Made::Halos]);
+    assert!(separated_parts(&json!({ "provider": "sxt" })).is_empty());
+    assert_eq!(separate_setting(Made::Galaxies), "separate_galaxies");
     // A step after the background took it at its strength, so the strength
     // is part of the program; with nothing after it, the canvas applies it.
     assert_eq!(

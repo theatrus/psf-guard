@@ -28,11 +28,12 @@ pub use seiza_stacking::{
 
 use super::chain::{
     apply_chain, keep_linear_stars, normalize_against_schemas, rc_astro_chain_ids, ProcessingChain,
-    ProcessingStep, RcAstroOutcome, StepRun,
+    ProcessingStep, RcAstroOutcome, StepImages, StepRun,
 };
 use super::deconvolution::ChannelDeconvolution;
 use super::steps::{self, Category, Engine};
 use crate::channels::{tool_passes, ChainResult, ChainRun, LinearTools, Pass};
+use crate::star_parts::StarParts;
 
 /// What offers and runs processing steps.
 pub trait ToolHost {
@@ -58,6 +59,21 @@ pub trait ToolHost {
         cancel: Option<&CancelSignal>,
         progress: &mut dyn FnMut(f32, Option<&str>),
     ) -> Result<ProcessedStackImage, String>;
+
+    /// [`Self::run`], with the parts a star removal kept apart from the
+    /// stars. A host whose tools keep none need not write it.
+    fn run_with_parts(
+        &self,
+        schema: &ExternalToolSchema,
+        request: &ExternalToolRequest,
+        image: &LinearImage,
+        headers: &[(String, seiza_fits::HeaderValue)],
+        cancel: Option<&CancelSignal>,
+        progress: &mut dyn FnMut(f32, Option<&str>),
+    ) -> Result<StepImages, String> {
+        self.run(schema, request, image, headers, cancel, progress)
+            .map(StepImages::from)
+    }
 }
 
 /// A chain of processing tools, ready to run on one image: the tools in
@@ -140,6 +156,18 @@ impl<H: ToolHost + ?Sized> StepRun for HostRun<'_, H> {
     ) -> Result<ProcessedStackImage, String> {
         self.host
             .run(schema, request, image, headers, self.cancel, progress)
+    }
+
+    fn run_with_parts(
+        &mut self,
+        schema: &ExternalToolSchema,
+        request: &ExternalToolRequest,
+        image: &LinearImage,
+        headers: &[(String, seiza_fits::HeaderValue)],
+        progress: &mut dyn FnMut(f32, Option<&str>),
+    ) -> Result<StepImages, String> {
+        self.host
+            .run_with_parts(schema, request, image, headers, self.cancel, progress)
     }
 }
 
@@ -255,6 +283,7 @@ impl<H: ToolHost + ?Sized> LinearTools for HostTools<'_, H> {
         Ok(ChainResult {
             image: outcome.image,
             stars: outcome.stars,
+            parts: outcome.parts,
             ids: resolved.ids,
         })
     }
@@ -389,11 +418,15 @@ pub fn run_tool<H: ToolHost + ?Sized>(
         Ok(Pass {
             image: made.image,
             stars: made.stars,
+            parts: made.parts,
         })
     })?;
+    // A tool that runs after the stretch keeps no part apart from the
+    // stars: the star removal model, which can, reads linear images only.
     let mut outcome = RcAstroOutcome {
         image: made.image,
         stars: made.stars,
+        parts: StarParts::default(),
         result: result.context("the tool ran")?,
     };
     if scale > 1.0 {
@@ -464,6 +497,21 @@ pub trait ToolEngine: Send + Sync {
         stopped: &(dyn Fn() -> bool + Sync),
         progress: &(dyn Fn(f32) + Sync),
     ) -> Result<ProcessedStackImage, String>;
+
+    /// [`Self::run`], with the parts a star removal kept apart from the
+    /// stars. An engine that keeps none need not write it.
+    fn run_with_parts(
+        &self,
+        schema: &ExternalToolSchema,
+        request: &ExternalToolRequest,
+        image: &LinearImage,
+        headers: &[(String, seiza_fits::HeaderValue)],
+        stopped: &(dyn Fn() -> bool + Sync),
+        progress: &(dyn Fn(f32) + Sync),
+    ) -> Result<StepImages, String> {
+        self.run(schema, request, image, headers, stopped, progress)
+            .map(StepImages::from)
+    }
 }
 
 /// One of Seiza's models as an engine a [`LocalHost`] runs: its one tool,
@@ -494,16 +542,32 @@ impl ToolEngine for crate::noise_model::ModelTool {
         stopped: &(dyn Fn() -> bool + Sync),
         progress: &(dyn Fn(f32) + Sync),
     ) -> Result<ProcessedStackImage, String> {
+        self.run_with_parts(schema, request, image, headers, stopped, progress)
+            .map(|images| images.processed)
+    }
+
+    fn run_with_parts(
+        &self,
+        schema: &ExternalToolSchema,
+        request: &ExternalToolRequest,
+        image: &LinearImage,
+        headers: &[(String, seiza_fits::HeaderValue)],
+        stopped: &(dyn Fn() -> bool + Sync),
+        progress: &(dyn Fn(f32) + Sync),
+    ) -> Result<StepImages, String> {
         // The schema's version is the model the step was planned with: a
         // result is kept under it, so another model must not write it.
         let planned = Some(schema.cli_version.as_str());
         if self.model() == crate::noise_model::Model::Starless {
             let removed = self.remove_stars(request, planned, image, headers, progress, stopped)?;
-            return Ok(ProcessedStackImage {
-                image: removed.starless,
-                stars: Some(removed.stars),
-                device: None,
-                warnings: removed.notes,
+            return Ok(StepImages {
+                processed: ProcessedStackImage {
+                    image: removed.starless,
+                    stars: Some(removed.stars),
+                    device: None,
+                    warnings: removed.notes,
+                },
+                parts: removed.parts,
             });
         }
         let image = self.run_request(request, planned, image, progress, stopped)?;
@@ -512,7 +576,8 @@ impl ToolEngine for crate::noise_model::ModelTool {
             stars: None,
             device: None,
             warnings: Vec::new(),
-        })
+        }
+        .into())
     }
 }
 
@@ -656,6 +721,19 @@ impl ToolHost for LocalHost {
         cancel: Option<&CancelSignal>,
         progress: &mut dyn FnMut(f32, Option<&str>),
     ) -> Result<ProcessedStackImage, String> {
+        self.run_with_parts(schema, request, image, headers, cancel, progress)
+            .map(|images| images.processed)
+    }
+
+    fn run_with_parts(
+        &self,
+        schema: &ExternalToolSchema,
+        request: &ExternalToolRequest,
+        image: &LinearImage,
+        headers: &[(String, seiza_fits::HeaderValue)],
+        cancel: Option<&CancelSignal>,
+        progress: &mut dyn FnMut(f32, Option<&str>),
+    ) -> Result<StepImages, String> {
         if let Some(engine) = self.engine_for(&schema.key) {
             // The engine may report from its own threads, and the caller's
             // progress is heard on this one: the engine runs on a thread of
@@ -663,7 +741,7 @@ impl ToolHost for LocalHost {
             let (done, heard) = std::sync::mpsc::channel::<f32>();
             return std::thread::scope(|scope| {
                 let run = scope.spawn(move || {
-                    engine.run(
+                    engine.run_with_parts(
                         schema,
                         request,
                         image,
@@ -686,6 +764,7 @@ impl ToolHost for LocalHost {
         cli.process_image(schema, request, image, headers, cancel, &mut |done| {
             progress(done, None)
         })
+        .map(StepImages::from)
         .map_err(|error| {
             if cancel.is_some_and(CancelSignal::is_cancelled) {
                 format!("{} was stopped", schema.name)
@@ -911,13 +990,15 @@ mod tests {
             Ok(image)
         }
 
-        /// A quarter of each sample leaves as the stars.
+        /// A quarter of each sample leaves as the stars. Each part the
+        /// step keeps apart is a sixteenth of the sample, out of the
+        /// stars.
         fn remove_stars(
             &self,
             _wanted: &crate::noise_model::Identity,
             image: &LinearImage,
             headers: &[(String, seiza_fits::HeaderValue)],
-            _settings: crate::noise_model::StarRemoval,
+            settings: crate::noise_model::StarRemoval,
             _stop: &(dyn Fn() -> bool + Sync),
             _progress: &(dyn Fn(f32) + Sync),
         ) -> Result<crate::noise_model::StarsRemoved, String> {
@@ -926,9 +1007,21 @@ mod tests {
             let mut stars = image.clone();
             starless.data.iter_mut().for_each(|sample| *sample *= 0.75);
             stars.data.iter_mut().for_each(|sample| *sample *= 0.25);
+            let mut parts = crate::star_parts::StarParts::default();
+            for made in crate::studio::Made::PARTS {
+                if settings.separates(made) {
+                    let mut part = image.clone();
+                    for (taken, star) in part.data.iter_mut().zip(&mut stars.data) {
+                        *taken *= 0.0625;
+                        *star -= *taken;
+                    }
+                    parts.set(made, part)?;
+                }
+            }
             Ok(crate::noise_model::StarsRemoved {
                 starless,
                 stars,
+                parts,
                 notes: vec![format!("{} cards", headers.len())],
             })
         }

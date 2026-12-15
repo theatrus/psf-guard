@@ -401,6 +401,27 @@ pub fn stars_shown(tool: &Value) -> bool {
     tool[super::STARS_SHOWN_KEY].as_bool().unwrap_or(true)
 }
 
+/// The setting of a star removal tool that keeps `made` apart from the
+/// stars, as an input of its own: `separate_halos`. The Seiza star removal
+/// model has one for each of [`super::Made::PARTS`].
+pub fn separate_setting(made: super::Made) -> String {
+    format!("separate_{}", made.word())
+}
+
+/// The parts a star removal tool step keeps apart from the stars, as its
+/// settings ask: each of [`super::Made::PARTS`] whose setting is on. A
+/// tool with no such setting keeps none apart.
+pub fn separated_parts(tool: &Value) -> Vec<super::Made> {
+    super::Made::PARTS
+        .into_iter()
+        .filter(|made| {
+            tool["parameters"][separate_setting(*made).as_str()]
+                .as_bool()
+                .unwrap_or(false)
+        })
+        .collect()
+}
+
 /// A number as a person wrote it. Seiza holds many settings as 32-bit
 /// numbers, which JSON widens: 0.35 becomes 0.3499999940395355. A number
 /// that is exactly a 32-bit one is written with that number's shortest

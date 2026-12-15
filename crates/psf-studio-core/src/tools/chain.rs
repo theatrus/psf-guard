@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::steps::{self, Category};
+use crate::star_parts::StarParts;
 
 /// The version of the cache's layout and of what a chain's identity
 /// hashes.
@@ -225,6 +226,25 @@ pub struct CachedRcAstro {
     /// are in the order they were stored. See `exchange_headers`.
     #[serde(default)]
     pub rows_as_stored: bool,
+    /// The parts a star removal kept apart from the stars, each stored
+    /// beside the result under its word: `halos` is in `halos.fits`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<String>,
+}
+
+impl CachedRcAstro {
+    /// The parts the manifest lists, by their kinds. A word that is no
+    /// part's is left out, so a manifest that lists one is incomplete.
+    fn part_kinds(&self) -> Vec<crate::studio::Made> {
+        self.parts
+            .iter()
+            .filter_map(|word| {
+                crate::studio::Made::PARTS
+                    .into_iter()
+                    .find(|made| made.word() == word)
+            })
+            .collect()
+    }
 }
 
 /// Has a star removal step save the stars as an image of their own, with
@@ -472,13 +492,42 @@ pub fn rc_astro_stars_path(stack_root: &FsPath, rc_astro_id: &str) -> PathBuf {
     rc_astro_dir(stack_root, rc_astro_id).join("stars.fits")
 }
 
+/// Where a part a star removal kept apart from the stars is stored beside
+/// a step's result, such as `halos.fits`.
+pub fn star_part_path(
+    stack_root: &FsPath,
+    rc_astro_id: &str,
+    made: crate::studio::Made,
+) -> PathBuf {
+    rc_astro_dir(stack_root, rc_astro_id).join(crate::star_parts::part_file_name(made))
+}
+
 pub struct RcAstroOutcome {
     /// The processed linear image — the starless one when stars were
     /// removed.
     pub image: LinearImage,
     /// The stars image, when star removal kept one.
     pub stars: Option<LinearImage>,
+    /// The parts star removal kept apart from the stars.
+    pub parts: StarParts,
     pub result: StackRcAstroResult,
+}
+
+/// What one step made of an image: what a tool returns through Seiza's
+/// type, and the parts a star removal kept apart from the stars.
+pub struct StepImages {
+    pub processed: seiza_stacking::ProcessedStackImage,
+    pub parts: StarParts,
+}
+
+impl From<seiza_stacking::ProcessedStackImage> for StepImages {
+    /// A step that kept no part apart.
+    fn from(processed: seiza_stacking::ProcessedStackImage) -> Self {
+        Self {
+            processed,
+            parts: StarParts::default(),
+        }
+    }
 }
 
 /// Mark a cache entry as recently useful, so age-based pruning keeps live
@@ -491,8 +540,9 @@ fn refresh_manifest_mtime(manifest_path: &FsPath) {
 
 /// One prefix's manifest, when the prefix is complete in the cache: the
 /// manifest matches the id and the steps, and the processed FITS (and the
-/// stars FITS, when it has one) are written. `persist_prefix` writes the
-/// manifest last, so a prefix still being written does not count.
+/// stars FITS and each part's, when it has them) are written.
+/// `persist_prefix` writes the manifest last, so a prefix still being
+/// written does not count.
 pub fn cached_prefix_manifest(
     stack_root: &FsPath,
     rc_astro_id: &str,
@@ -505,6 +555,11 @@ pub fn cached_prefix_manifest(
         && &cached.config == prefix
         && rc_astro_fits_path(stack_root, rc_astro_id).is_file()
         && (!cached.result.has_stars || rc_astro_stars_path(stack_root, rc_astro_id).is_file())
+        && cached.part_kinds().len() == cached.parts.len()
+        && cached
+            .part_kinds()
+            .into_iter()
+            .all(|made| star_part_path(stack_root, rc_astro_id, made).is_file())
         && (cached.rows_as_stored || stored_top_down(&rc_astro_fits_path(stack_root, rc_astro_id))))
     .then_some(cached)
 }
@@ -548,7 +603,12 @@ fn load_cached_prefix(
     stack_root: &FsPath,
     rc_astro_id: &str,
     prefix: &RcAstroProcessing,
-) -> Option<(LinearImage, Option<LinearImage>, StackRcAstroResult)> {
+) -> Option<(
+    LinearImage,
+    Option<LinearImage>,
+    StarParts,
+    StackRcAstroResult,
+)> {
     let fits = rc_astro_fits_path(stack_root, rc_astro_id);
     let stars_fits = rc_astro_stars_path(stack_root, rc_astro_id);
     let cached = cached_prefix_manifest(stack_root, rc_astro_id, prefix)?;
@@ -559,7 +619,14 @@ fn load_cached_prefix(
     } else {
         None
     };
-    Some((processed, stars, cached.result))
+    let mut parts = StarParts::default();
+    for made in cached.part_kinds() {
+        let part = star_part_path(stack_root, rc_astro_id, made);
+        parts
+            .set(made, crate::image_io::open_linear_frame(&part).ok()?.image)
+            .ok()?;
+    }
+    Some((processed, stars, parts, cached.result))
 }
 
 /// Write one prefix's artifacts: the processed FITS, the stars FITS when one
@@ -570,6 +637,31 @@ pub fn persist_prefix(
     prefix: &RcAstroProcessing,
     image: &LinearImage,
     stars: Option<&LinearImage>,
+    result: &StackRcAstroResult,
+    reference_headers: &[(String, seiza_fits::HeaderValue)],
+) -> Result<(), String> {
+    persist_prefix_with_parts(
+        stack_root,
+        rc_astro_id,
+        prefix,
+        image,
+        stars,
+        &StarParts::default(),
+        result,
+        reference_headers,
+    )
+}
+
+/// [`persist_prefix`] for a star removal that kept parts apart from the
+/// stars: each part's FITS is written beside the stars'.
+#[allow(clippy::too_many_arguments)]
+pub fn persist_prefix_with_parts(
+    stack_root: &FsPath,
+    rc_astro_id: &str,
+    prefix: &RcAstroProcessing,
+    image: &LinearImage,
+    stars: Option<&LinearImage>,
+    parts: &StarParts,
     result: &StackRcAstroResult,
     reference_headers: &[(String, seiza_fits::HeaderValue)],
 ) -> Result<(), String> {
@@ -599,6 +691,13 @@ pub fn persist_prefix(
             .map_err(|error| error.to_string())?;
         std::fs::rename(&temporary, &stars_fits).map_err(|error| error.to_string())?;
     }
+    for (made, part) in parts.iter() {
+        let part_fits = star_part_path(stack_root, rc_astro_id, made);
+        let temporary = part_fits.with_extension(format!("{unique}.tmp.fits"));
+        write_processed_image_fits_f32(&temporary, part, reference_headers, &cards)
+            .map_err(|error| error.to_string())?;
+        std::fs::rename(&temporary, &part_fits).map_err(|error| error.to_string())?;
+    }
     super::write_json_atomic(
         &rc_astro_manifest_path(stack_root, rc_astro_id),
         &CachedRcAstro {
@@ -607,6 +706,11 @@ pub fn persist_prefix(
             config: prefix.clone(),
             result: result.clone(),
             rows_as_stored: true,
+            parts: parts
+                .kinds()
+                .into_iter()
+                .map(|made| made.word().to_string())
+                .collect(),
         },
     )
 }
@@ -632,6 +736,20 @@ pub trait StepRun {
         headers: &[(String, seiza_fits::HeaderValue)],
         progress: &mut dyn FnMut(f32, Option<&str>),
     ) -> Result<seiza_stacking::ProcessedStackImage, String>;
+
+    /// [`Self::run`], with the parts a star removal kept apart from the
+    /// stars. A host whose tools keep none need not write it.
+    fn run_with_parts(
+        &mut self,
+        schema: &ExternalToolSchema,
+        request: &ExternalToolRequest,
+        image: &LinearImage,
+        headers: &[(String, seiza_fits::HeaderValue)],
+        progress: &mut dyn FnMut(f32, Option<&str>),
+    ) -> Result<StepImages, String> {
+        self.run(schema, request, image, headers, progress)
+            .map(StepImages::from)
+    }
 }
 
 /// Run (or reuse) the chain over one linear image. Every canonical prefix
@@ -669,11 +787,12 @@ pub fn apply_chain(
     // changed, an earlier step's output when only later steps did.
     let mut current = image.clone();
     let mut stars: Option<LinearImage> = None;
+    let mut parts = StarParts::default();
     let mut steps = Vec::new();
     let mut cli_version = String::new();
     let mut resume_at = 0;
     for end in (1..=ordered.len()).rev() {
-        if let Some((cached_image, cached_stars, cached_result)) =
+        if let Some((cached_image, cached_stars, cached_parts, cached_result)) =
             load_cached_prefix(stack_root, &chain_ids[end - 1], &prefix_config(end))
         {
             // The served prefix refreshed its own mtime; refresh the ones
@@ -688,11 +807,13 @@ pub fn apply_chain(
                 return Ok(RcAstroOutcome {
                     image: cached_image,
                     stars: cached_stars,
+                    parts: cached_parts,
                     result: cached_result,
                 });
             }
             current = cached_image;
             stars = cached_stars;
+            parts = cached_parts;
             cli_version = cached_result.cli_version.clone();
             steps = cached_result.steps;
             resume_at = end;
@@ -754,7 +875,10 @@ pub fn apply_chain(
                 }
             }
         }
-        let mut processed = host.run(
+        let StepImages {
+            mut processed,
+            parts: mut step_parts,
+        } = host.run_with_parts(
             schema,
             &request,
             if reads_holes { &current } else { &padded },
@@ -765,8 +889,14 @@ pub fn apply_chain(
         if let Some(stars) = &mut processed.stars {
             restore_coverage(&current, stars)?;
         }
+        for (_, part) in step_parts.iter_mut() {
+            restore_coverage(&current, part)?;
+        }
+        // A star removal's stars and parts take the place of an earlier
+        // removal's: they are what left the image this step was given.
         if let Some(step_stars) = processed.stars {
             stars = Some(step_stars);
+            parts = step_parts;
         }
         steps.push(RcAstroStepResult {
             tool: step.provider.clone(),
@@ -786,12 +916,13 @@ pub fn apply_chain(
             steps: steps.clone(),
             has_stars: stars.is_some(),
         };
-        persist_prefix(
+        persist_prefix_with_parts(
             stack_root,
             &chain_ids[index],
             &prefix_config(index + 1),
             &current,
             stars.as_ref(),
+            &parts,
             &so_far,
             reference_headers,
         )?;
@@ -806,6 +937,7 @@ pub fn apply_chain(
     Ok(RcAstroOutcome {
         image: current,
         stars,
+        parts,
         result,
     })
 }

@@ -405,7 +405,7 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
         let own = stretches_of(channel);
         let stretches = if own.is_empty() {
             let stretched_as = channel
-                .stars_of()
+                .taken_out_of()
                 .or_else(|| channel.line_of())
                 .unwrap_or(channel);
             stretches_of(stretched_as)

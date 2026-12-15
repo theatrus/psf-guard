@@ -164,6 +164,21 @@ pub const KEEP_STARS: &str = "stars";
 /// The share of the bright stars' halos the star removal model leaves in
 /// the starless image.
 pub const HALOS: &str = "halos";
+/// Whether a star removal step keeps the halos that leave the starless
+/// image as an input of their own, apart from the stars.
+pub const SEPARATE_HALOS: &str = "separate_halos";
+/// Whether a star removal step keeps the stars' diffraction spikes as an
+/// input of their own, apart from the stars.
+pub const SEPARATE_SPIKES: &str = "separate_spikes";
+/// Whether a star removal step takes the galaxies out of the starless
+/// image, as an input of their own.
+pub const SEPARATE_GALAXIES: &str = "separate_galaxies";
+/// The three settings that keep a part apart, each with its part.
+pub const SEPARATE: [(&str, crate::studio::Made); 3] = [
+    (SEPARATE_HALOS, crate::studio::Made::Halos),
+    (SEPARATE_SPIKES, crate::studio::Made::Spikes),
+    (SEPARATE_GALAXIES, crate::studio::Made::Galaxies),
+];
 
 /// What a machine with no ONNX Runtime reports.
 pub const RUNTIME_MISSING: &str = "ONNX Runtime is not installed";
@@ -317,6 +332,13 @@ impl Identity {
                     },
                 }
             };
+        let apart = |name: &str, label: &str, description: &str| ExternalToolParameter {
+            name: name.into(),
+            flag: Some(format!("--{}", name.replace('_', "-"))),
+            label: label.into(),
+            description: description.into(),
+            kind: ExternalParameterKind::Bool { default: false },
+        };
         if let Some(card) = self.starless {
             return vec![
                 ExternalToolParameter {
@@ -334,6 +356,23 @@ impl Identity {
                      to 1. The rest leaves with the star",
                     card.halos,
                     (0.0, 1.0),
+                ),
+                apart(
+                    SEPARATE_HALOS,
+                    "Separate halos",
+                    "Keep the halos that leave the starless image as an input of their own, \
+                     apart from the stars",
+                ),
+                apart(
+                    SEPARATE_SPIKES,
+                    "Separate spikes",
+                    "Keep the stars' diffraction spikes as an input of their own, apart from \
+                     the stars",
+                ),
+                apart(
+                    SEPARATE_GALAXIES,
+                    "Separate galaxies",
+                    "Take the galaxies out of the starless image, as an input of their own",
                 ),
             ];
         }
@@ -460,6 +499,15 @@ fn number_of(
     Ok(value as f32)
 }
 
+/// An on/off setting of `request`, off when the request leaves it out.
+fn switch_of(request: &ExternalToolRequest, model: Model, name: &str) -> Result<bool, String> {
+    match request.parameters.iter().find(|(key, _)| key == name) {
+        None => Ok(false),
+        Some((_, ExternalParameterValue::Bool(on))) => Ok(*on),
+        Some(_) => Err(format!("{}: {name} must be on or off", model.name())),
+    }
+}
+
 impl Amounts {
     /// The amounts a chain step asks for; a parameter it leaves out keeps
     /// the schema's default.
@@ -516,16 +564,55 @@ impl Sharpening {
 pub struct StarRemoval {
     /// The share of the bright stars' halos left in the starless image.
     pub halos: f32,
+    /// Whether the halos that leave the starless image are returned apart
+    /// from the stars.
+    #[serde(default)]
+    pub separate_halos: bool,
+    /// Whether the stars' diffraction spikes are returned apart from the
+    /// stars.
+    #[serde(default)]
+    pub separate_spikes: bool,
+    /// Whether the galaxies leave the starless image and are returned as
+    /// an image of their own.
+    #[serde(default)]
+    pub separate_galaxies: bool,
 }
 
 impl StarRemoval {
     /// The settings a request asks for; `card` gives the share a request
-    /// leaves out. Whether the stars are kept is not read: the model
-    /// returns them on every run.
+    /// leaves out, and a part a request does not ask for apart stays where
+    /// it was. Whether the stars are kept is not read: the model returns
+    /// them on every run.
     pub fn from_request(request: &ExternalToolRequest, card: StarlessCard) -> Result<Self, String> {
+        let apart = |name: &str| switch_of(request, Model::Starless, name);
         Ok(Self {
             halos: number_of(request, Model::Starless, HALOS, card.halos, (0.0, 1.0))?,
+            separate_halos: apart(SEPARATE_HALOS)?,
+            separate_spikes: apart(SEPARATE_SPIKES)?,
+            separate_galaxies: apart(SEPARATE_GALAXIES)?,
         })
+    }
+
+    /// The model's settings with no part kept apart, for `halos` of the
+    /// halos left in the starless image.
+    pub fn with_halos(halos: f32) -> Self {
+        Self {
+            halos,
+            separate_halos: false,
+            separate_spikes: false,
+            separate_galaxies: false,
+        }
+    }
+
+    /// Whether the step keeps `made` apart from the stars.
+    pub fn separates(&self, made: crate::studio::Made) -> bool {
+        use crate::studio::Made;
+        match made {
+            Made::Halos => self.separate_halos,
+            Made::Spikes => self.separate_spikes,
+            Made::Galaxies => self.separate_galaxies,
+            Made::Stars | Made::Line | Made::Sum => false,
+        }
     }
 
     /// The settings a request asks for, with the card read back from the
@@ -553,14 +640,20 @@ impl StarlessCard {
     }
 }
 
-/// A star removal's two images, which add back to the image given.
+/// A star removal's images, which add back to the image given: the
+/// starless image, the stars, and each part the step kept apart.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StarsRemoved {
-    /// The image without its stars.
+    /// The image without its stars, and without its galaxies when the step
+    /// kept those apart.
     pub starless: LinearImage,
-    /// The stars taken out, with their diffraction spikes and the share of
-    /// their halos that left with them. Linear.
+    /// The stars taken out. Linear. Their diffraction spikes and the share
+    /// of their halos that left the starless image are in here too, unless
+    /// the step kept them apart.
     pub stars: LinearImage,
+    /// The halos, the spikes and the galaxies, each when the step kept it
+    /// apart. Linear.
+    pub parts: crate::star_parts::StarParts,
     /// Where the run had less to go on than the model expects, such as an
     /// object catalog that could not be read, in words for a person.
     pub notes: Vec<String>,
@@ -1421,25 +1514,76 @@ impl Engine for SeizaEngine {
                     ),
                     error => format!("The {noun} failed: {error}"),
                 })?;
-        // Every galaxy stays in the starless image, and the spikes leave
-        // with their stars, so the two images add back to the image given.
-        let layers = found
-            .kept(&seiza_model::KeptShares {
-                halos: settings.halos,
-                galaxies: 1.0,
-            })
-            .map_err(|error| error.to_string())?;
-        let mut stars = layers.stars;
-        for (star, spike) in stars.iter_mut().zip(&layers.spikes) {
-            *star += *spike;
-        }
+        use crate::studio::Made;
+        let mut notes = notes;
         let plane = |data| {
             LinearImage::new(image.width, image.height, image.channels, data)
                 .map_err(|error| error.to_string())
         };
+        // The stars with none of their halos, to tell the halos that leave
+        // the starless image from the stars. It is asked for before the
+        // other layers so that one image more than a plain run is held.
+        let bare_stars = if settings.separate_halos {
+            let all_kept = seiza_model::KeptShares {
+                halos: 1.0,
+                galaxies: 1.0,
+            };
+            Some(
+                found
+                    .kept(&all_kept)
+                    .map_err(|error| error.to_string())?
+                    .stars,
+            )
+        } else {
+            None
+        };
+        // A galaxy stays in the starless image unless the step keeps the
+        // galaxies apart. Whatever the step keeps apart, the images add
+        // back to the image given.
+        let layers = found
+            .kept(&seiza_model::KeptShares {
+                halos: settings.halos,
+                galaxies: if settings.separate_galaxies { 0.0 } else { 1.0 },
+            })
+            .map_err(|error| error.to_string())?;
+        let mut parts = crate::star_parts::StarParts::default();
+        let mut stars = layers.stars;
+        if let Some(bare) = bare_stars {
+            let halos = stars
+                .iter()
+                .zip(&bare)
+                .map(|(with, bare)| with - bare)
+                .collect();
+            stars = bare;
+            parts.set(Made::Halos, plane(halos)?)?;
+        }
+        if settings.separate_spikes {
+            parts.set(Made::Spikes, plane(layers.spikes)?)?;
+        } else {
+            for (star, spike) in stars.iter_mut().zip(&layers.spikes) {
+                *star += *spike;
+            }
+        }
+        if settings.separate_galaxies {
+            parts.set(Made::Galaxies, plane(layers.galaxies)?)?;
+        }
+        // A part the installed model does not give is an empty image.
+        for (made, layer) in [
+            (Made::Halos, seiza_model::StarlessLayer::Halos),
+            (Made::Spikes, seiza_model::StarlessLayer::Spikes),
+            (Made::Galaxies, seiza_model::StarlessLayer::Galaxies),
+        ] {
+            if settings.separates(made) && !found.report.layers.contains(&layer) {
+                notes.push(format!(
+                    "The installed {noun} gives no {}, so that input is empty",
+                    made.word()
+                ));
+            }
+        }
         Ok(StarsRemoved {
             starless: plane(layers.starless)?,
             stars: plane(stars)?,
+            parts,
             notes,
         })
     }
@@ -1588,7 +1732,13 @@ impl ModelTool {
         let known: &[&str] = match self.model {
             Model::Noise => &[GRAIN, MOTTLE],
             Model::Sharpen => &[STARS, REST, ROLLOFF, HOLD_NOISE],
-            Model::Starless => &[KEEP_STARS, HALOS],
+            Model::Starless => &[
+                KEEP_STARS,
+                HALOS,
+                SEPARATE_HALOS,
+                SEPARATE_SPIKES,
+                SEPARATE_GALAXIES,
+            ],
         };
         let mut request = ExternalToolRequest {
             tool: self.model.tool().into(),
@@ -1804,8 +1954,10 @@ mod tests {
         }
 
         /// The stand-in keeps the halos' share of each pixel in the
-        /// starless image and returns the rest as the stars. It notes an
-        /// image with no cards.
+        /// starless image and returns the rest as the stars. Halos or
+        /// spikes kept apart are half of the stars that are left, and
+        /// galaxies kept apart are half of the starless image. It notes
+        /// an image with no cards.
         fn remove_stars(
             &self,
             wanted: &Identity,
@@ -1828,9 +1980,27 @@ mod tests {
                 *kept *= settings.halos;
                 *star -= *kept;
             }
+            let mut parts = crate::star_parts::StarParts::default();
+            for made in crate::studio::Made::PARTS {
+                if !settings.separates(made) {
+                    continue;
+                }
+                let from = if made == crate::studio::Made::Galaxies {
+                    &mut starless
+                } else {
+                    &mut stars
+                };
+                let mut part = from.clone();
+                for (left, taken) in from.data.iter_mut().zip(&mut part.data) {
+                    *left *= 0.5;
+                    *taken = *left;
+                }
+                parts.set(made, part)?;
+            }
             Ok(StarsRemoved {
                 starless,
                 stars,
+                parts,
                 notes: headers
                     .is_empty()
                     .then(|| "The image has no plate solution".to_string())
@@ -1853,15 +2023,35 @@ mod tests {
                 "name": "Seiza star removal model",
             })
         );
-        // The schema has the switch a chain turns on to keep the stars, and
-        // the share of the halos, whose default is the card's.
+        // The schema has the switch a chain turns on to keep the stars, the
+        // share of the halos, whose default is the card's, and a switch
+        // for each part a step can keep apart, off to start with.
         let schema = tool.tool_schema(STARLESS_TOOL).unwrap();
         let names: Vec<&str> = schema
             .parameters
             .iter()
             .map(|found| found.name.as_str())
             .collect();
-        assert_eq!(names, [KEEP_STARS, HALOS]);
+        assert_eq!(
+            names,
+            [
+                KEEP_STARS,
+                HALOS,
+                SEPARATE_HALOS,
+                SEPARATE_SPIKES,
+                SEPARATE_GALAXIES
+            ]
+        );
+        for switch in &schema.parameters[2..] {
+            assert!(matches!(
+                switch.kind,
+                ExternalParameterKind::Bool { default: false }
+            ));
+        }
+        assert_eq!(
+            schema.parameters[2].flag.as_deref(),
+            Some("--separate-halos")
+        );
         assert_eq!(schema.parameters[0].flag.as_deref(), Some("--stars"));
         assert!(matches!(
             schema.parameters[1].kind,
@@ -1873,7 +2063,7 @@ mod tests {
         ));
         assert_eq!(
             StarRemoval::from_schema(&schema, &tool.request(&serde_json::Value::Null).unwrap()),
-            Ok(StarRemoval { halos: 0.25 })
+            Ok(StarRemoval::with_halos(0.25))
         );
 
         let image = LinearImage::new(2, 1, 1, vec![8.0, 4.0]).unwrap();
@@ -1892,7 +2082,34 @@ mod tests {
             .unwrap();
         assert_eq!(removed.starless.data, [4.0, 2.0]);
         assert_eq!(removed.stars.data, [4.0, 2.0]);
+        assert!(removed.parts.is_empty());
         assert_eq!(removed.notes, ["The image has no plate solution"]);
+
+        // A step keeps each part it asks for apart, and every image still
+        // adds back to the image given.
+        use crate::studio::Made;
+        let apart = tool
+            .request(&serde_json::json!({
+                "halos": 0.5,
+                "separate_halos": true,
+                "separate_galaxies": true,
+            }))
+            .unwrap();
+        let removed = tool
+            .remove_stars(&apart, None, &image, &[], &|_| {}, &|| false)
+            .unwrap();
+        assert_eq!(removed.parts.kinds(), [Made::Halos, Made::Galaxies]);
+        assert_eq!(removed.stars.data, [2.0, 1.0]);
+        assert_eq!(removed.parts.get(Made::Halos).unwrap().data, [2.0, 1.0]);
+        assert_eq!(removed.starless.data, [2.0, 1.0]);
+        assert_eq!(removed.parts.get(Made::Galaxies).unwrap().data, [2.0, 1.0]);
+        let not_a_switch = tool
+            .request(&serde_json::json!({ "separate_spikes": 0.5 }))
+            .unwrap();
+        let why = tool
+            .remove_stars(&not_a_switch, None, &image, &[], &|_| {}, &|| false)
+            .unwrap_err();
+        assert!(why.contains("separate_spikes must be on or off"), "{why}");
 
         // A share outside 0 to 1 is refused, and so is a run planned with
         // another model.

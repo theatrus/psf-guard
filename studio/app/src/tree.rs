@@ -2080,8 +2080,10 @@ impl Studio {
         };
         // A line with its continuum subtracted, and a sum of lines, are
         // made after the tools run, from their inputs' last states: tools
-        // go on those inputs.
-        let takes_tools = !channel.is_line() && !channel.is_sum();
+        // go on those inputs. A part a star removal kept apart from the
+        // stars, such as their halos, is made by that removal, and no tool
+        // runs on it.
+        let takes_tools = !channel.is_line() && !channel.is_sum() && !channel.is_star_part();
         let mut steps = vec![{
             let channel = channel.clone();
             Self::pick(

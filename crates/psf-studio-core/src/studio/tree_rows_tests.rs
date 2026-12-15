@@ -120,6 +120,30 @@ fn the_stars_of_an_input_are_a_group_with_the_stars_taken_out_at_its_foot() {
     assert_eq!(stack_label("oiii@line"), "Line from OIII");
 }
 
+/// A part a star removal kept apart from the stars is an input with a
+/// group of its own, named for the part, and is drawn with a stretch of
+/// the document's, as the stars are.
+#[test]
+fn a_part_kept_apart_from_the_stars_is_an_input_named_for_the_part() {
+    let document = document(&["ha", "oiii", "sii", "ha@stars", "ha@halos", "ha@galaxies"]);
+    let result = Row::Input("ha@halos".to_string()).place(false);
+    let (after, _) = planned(&document, &result);
+    assert_eq!(after[0].channel, "ha@halos");
+    assert!(matches!(after[0].stretch, PlannedStretch::Document(_)));
+    assert_eq!(result.label(&document), "Ha halos · after its steps");
+    assert_eq!(document.input_label("ha@galaxies"), "Ha galaxies");
+    assert_eq!(stack_label("ha@halos"), "Halos from Ha");
+    assert_eq!(stack_label("ha@spikes"), "Spikes from Ha");
+    assert_eq!(
+        document.input_stack_label("ha@galaxies"),
+        "Galaxies from Ha"
+    );
+    assert_eq!(
+        crate::studio::stack_words(&document, "ha@halos"),
+        "as the star removal took them out of Ha"
+    );
+}
+
 #[test]
 fn a_selection_stored_before_the_stack_row_still_resolves() {
     // A selection saved as an input's row reads as the head of its group,

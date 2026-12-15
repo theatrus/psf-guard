@@ -12,7 +12,10 @@ use crate::color::{
 };
 use crate::image_steps::{Domain, ImageShape, Region};
 use crate::stacked_comet::StackedComet;
-use crate::studio::{stars_channel, step_channel, RegionReader, StudioError};
+use crate::star_parts::StarParts;
+use crate::studio::{
+    made_input, stars_channel, step_channel, InputName, RegionReader, StudioError,
+};
 use anyhow::{anyhow, bail, Context, Result};
 use seiza_background::BackgroundFit;
 use seiza_stacking::{GpuOptions, LinearImage};
@@ -318,6 +321,8 @@ pub struct ChainResult {
     pub image: LinearImage,
     /// The stars a star removal took out.
     pub stars: Option<LinearImage>,
+    /// The parts a star removal kept apart from the stars.
+    pub parts: StarParts,
     /// The identity each tool's result is kept under, in the chain's order.
     pub ids: Vec<String>,
 }
@@ -606,11 +611,12 @@ pub fn unshift(
     Ok(LinearImage::new(width, height, channels, data)?)
 }
 
-/// What one pass of a tool made: its image, and the stars a star removal
-/// took out.
+/// What one pass of a tool made: its image, the stars a star removal took
+/// out, and the parts it kept apart from the stars.
 pub struct Pass {
     pub image: LinearImage,
     pub stars: Option<LinearImage>,
+    pub parts: StarParts,
 }
 
 /// The seams' spacing BlurXTerminator leaves between its tiles, across and
@@ -710,6 +716,9 @@ pub fn shifted_passes(
                     .stars
                     .map(|stars| unshift(&stars, by, width, height))
                     .transpose()?,
+                parts: moved
+                    .parts
+                    .try_map(|_, part| unshift(&part, by, width, height))?,
             })
         };
     let second = pass(run, [SHIFTED_PASS; 2])?;
@@ -723,6 +732,7 @@ pub fn shifted_passes(
             (Some(first), Some(second)) => Some(average(&first, &second)?),
             (first, _) => first,
         },
+        parts: first.parts.try_zip(&second.parts, average)?,
     })
 }
 
@@ -765,11 +775,13 @@ fn run_passes<R: LinearTools>(
         Ok(Pass {
             image: outcome.image,
             stars: outcome.stars,
+            parts: outcome.parts,
         })
     })?;
     Ok(ChainResult {
         image: made.image,
         stars: made.stars,
+        parts: made.parts,
         ids,
     })
 }
@@ -1386,6 +1398,16 @@ impl<'a, 'b, R: LinearTools> Run<'a, 'b, R> {
                 place(channel, stars)?
             };
             set(names, planes, stars_channel(name), stars)?;
+            // Each part the removal kept apart from the stars is a plane
+            // beside them, placed as they are.
+            for (made, part) in outcome.parts.into_parts() {
+                let part = if track.on_grid {
+                    part.data
+                } else {
+                    place(channel, part)?
+                };
+                set(names, planes, made_input(name, made), part)?;
+            }
             starless.insert(name.clone(), plane.clone());
         }
         states.entry(name.clone()).or_default().push(ChannelState {
@@ -1544,6 +1566,9 @@ impl<'a, 'b, R: LinearTools> Run<'a, 'b, R> {
         if let Some(stars) = &outcome.stars {
             check(stars, "stars")?;
         }
+        for (made, part) in outcome.parts.iter() {
+            check(part, made.word())?;
+        }
         // The average of shifted passes is no chain's result,
         // and what follows starts from it.
         let id_now = outcome.ids.last().cloned().unwrap_or_default();
@@ -1559,6 +1584,14 @@ impl<'a, 'b, R: LinearTools> Run<'a, 'b, R> {
             set(names, planes, plane.clone(), samples.clone())?;
             if let Some(stars) = &outcome.stars {
                 set(names, planes, stars_channel(name), color_channel(stars, at))?;
+                for (made, part) in outcome.parts.iter() {
+                    set(
+                        names,
+                        planes,
+                        made_input(name, made),
+                        color_channel(part, at),
+                    )?;
+                }
                 starless.insert(name.clone(), plane.clone());
             }
             let member = &mut tracks[*channel];
@@ -2154,14 +2187,19 @@ impl<'a, 'b, R: LinearTools> Run<'a, 'b, R> {
             let mixed = keep_covered(&planes[index], &before[at], &covered);
             planes[index] = mixed.clone();
             // Stars the step took out where the mask covers stay
-            // in the channel, so none are taken out there.
-            if starless.get(&name) == Some(&plane)
-                && let Some(stars) = names
-                    .iter()
-                    .position(|other| *other == stars_channel(&name))
-            {
-                for (star, cover) in planes[stars].iter_mut().zip(&covered) {
-                    *star *= 1.0 - cover;
+            // in the channel, so none are taken out there. The same holds
+            // for each part the step kept apart from the stars.
+            if starless.get(&name) == Some(&plane) {
+                let taken_out = std::iter::once(crate::studio::Made::Stars)
+                    .chain(crate::studio::Made::PARTS)
+                    .map(|made| made_input(&name, made));
+                for taken in taken_out {
+                    let Some(at) = names.iter().position(|other| *other == taken) else {
+                        continue;
+                    };
+                    for (sample, cover) in planes[at].iter_mut().zip(&covered) {
+                        *sample *= 1.0 - cover;
+                    }
                 }
             }
             let track = &mut tracks[*channel];
@@ -3413,6 +3451,8 @@ impl RegisteredChannels {
             let by = match after.get(plane.as_str()) {
                 Some(by) => *by,
                 None if *plane == stars || plane.starts_with(&format!("{stars}@")) => stars_gain,
+                // A part kept apart from the stars left with them.
+                None if plane.is_star_part() => stars_gain,
                 // Any other plane is made from the channel's last state.
                 None => last,
             };
