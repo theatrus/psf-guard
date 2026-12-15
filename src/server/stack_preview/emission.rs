@@ -1,4 +1,9 @@
 //! Combined recipes and continuum stages on exact aligned linear revisions.
+use super::calibrate::{composed_roles, RGB_ROLES};
+use super::prepare::{composition_label, reference_role, required_roles};
+use super::progress::ColorProgressTracker;
+use super::queue::ColorStop;
+use super::storage::{color_input_dir, role_cache_name, write_json_atomic};
 use super::*;
 // The continuum settings are shared with PSF Studio.
 pub(crate) use psf_studio_core::color::{ContinuumMode, EmissionLineSettings, EmissionProcessing};
@@ -821,8 +826,10 @@ pub(super) fn validate_natural_star_removal(
 
 #[cfg(test)]
 mod tests {
+    use super::super::prepare::validate_request;
     use super::super::tests::{channel, running_color_job};
     use super::*;
+    use crate::concurrency::Stop;
 
     #[test]
     fn mapped_linear_cache_ignores_display_amounts_but_tracks_continuum_inputs() {

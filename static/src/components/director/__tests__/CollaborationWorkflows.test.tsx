@@ -125,6 +125,8 @@ describe('Collaboration work transfer', () => {
     await screen.findByRole('option', { name: 'M31 (2026-10-05)' });
     await userEvent.selectOptions(screen.getByLabelText('Imported visit'), 'import');
     expect(screen.queryByRole('combobox', { name: 'Rig database' })).not.toBeInTheDocument();
+    // Index 0 is shown as the collaboration counts it, and sent as it came.
+    expect(screen.getByRole('option', { name: 'Panel 1' })).toHaveValue('0');
     await userEvent.selectOptions(screen.getByLabelText('Remote panel'), '0');
     await userEvent.click(await screen.findByLabelText('Select saved.fits'));
     expect(screen.queryByRole('button', { name: 'Queue finalized contribution' })).not.toBeInTheDocument();
@@ -153,7 +155,7 @@ describe('Collaboration work transfer', () => {
     await screen.findByRole('option', { name: 'M31 (2026-10-05)' });
     await userEvent.selectOptions(screen.getByLabelText('Imported visit'), 'import');
     expect(screen.queryByRole('combobox', { name: 'Rig database' })).not.toBeInTheDocument();
-    await screen.findByRole('option', { name: '7' });
+    await screen.findByRole('option', { name: 'Panel 8' });
     await userEvent.selectOptions(screen.getByLabelText('Remote panel'), '7');
     await userEvent.click(await screen.findByLabelText('Select old-panel.fits'));
     await userEvent.click(screen.getByRole('button', { name: 'Review 1 images' }));

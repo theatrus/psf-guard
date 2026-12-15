@@ -177,6 +177,19 @@ pub enum ReviewReason {
     FilterOutsideRequirements,
 }
 
+/// The number a collaboration's members call a panel by. The coordinator's
+/// own programs count a project's panels from one, so the cell at `index`
+/// is panel `index + 1` to everyone who shoots it.
+pub fn panel_number(index: u32) -> u32 {
+    index.saturating_add(1)
+}
+
+/// The name of a mosaic share's panel: `Panel 3` for the cell at index 2,
+/// as N.I.N.A.'s framing assistant numbers a mosaic's panels.
+pub fn panel_name(index: u32) -> String {
+    format!("Panel {}", panel_number(index))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PanelDemand {
     pub panel_index: u32,

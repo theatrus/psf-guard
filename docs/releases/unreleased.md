@@ -22,6 +22,18 @@
   or column. After this release opens the planning store, an older PSF
   Guard cannot open it. See
   [Name mosaic panels](../DIRECTOR.md#name-mosaic-panels).
+- A collaboration's targets are named for their panels. A mosaic's target
+  takes the target's name and the panel's number, as in `M31 Panel 3`, with
+  panels counted from 1 as the collaboration and its N.I.N.A. plugin count
+  them. A project of a single field takes the target's name alone. The
+  **Collaboration** pages show the same numbers, which were counted from 0
+  before. At the next activation, targets that an earlier version named
+  `M31 panel 2` are renamed, and the preview lists each rename. With
+  **Activate on the rig** on, the next automatic activation renames them
+  without a preview. Frames already shot keep their file names, and
+  N.I.N.A. saves later frames under the new name. A target you renamed
+  yourself keeps its name. See
+  [Collaboration Sign-In](../DIRECTOR.md#collaboration-sign-in).
 - PSF Studio names a filter's several stacks for the exposure length of
   their frames. A target with H-alpha stacked from 300 s frames and from
   60 s frames opens as **Ha 300 s** and **Ha 60 s**, where the second

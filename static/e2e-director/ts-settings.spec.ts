@@ -2,11 +2,11 @@ import { expect, test } from '@playwright/test';
 import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import { addRig, rigDatabase, shot } from './nightsFixtures';
+import { pageErrors } from './pageErrors';
 
 test('a Target Scheduler rig\'s night plans its changed settings before they are saved to its database', async ({ page, request }, testInfo) => {
   test.setTimeout(120_000);
-  const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
+  const errors = pageErrors(page);
   const slug = `ts-settings-${randomUUID().slice(0, 6)}`;
   const dbPath = rigDatabase([
     { name: 'Heart Nebula', priority: 2, target: 'IC 1805', ra_hours: 2.5467, dec: 61.45, filters: [['Ha', 120]] },

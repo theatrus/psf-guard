@@ -4,11 +4,11 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import path from 'node:path';
 import { applyRealSchema } from '../e2e/fixtures/sync';
+import { pageErrors } from './pageErrors';
 
 test('the Rigs tab carries the fleet, opens Live, and shows each rig on the sky where it points', async ({ page, request }, testInfo) => {
   test.setTimeout(60_000);
-  const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
+  const errors = pageErrors(page);
   const slugs: string[] = [];
   try {
     const now = Math.floor(Date.now() / 1000);

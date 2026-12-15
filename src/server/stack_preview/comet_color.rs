@@ -18,6 +18,9 @@
 //! The joined channel has the star stack's sharp stars, so registration,
 //! background extraction, color calibration and the stretches run on it as
 //! on any channel.
+use super::inputs::load_source_frame;
+use super::progress::ColorProgressTracker;
+use super::queue::ColorStop;
 use super::*;
 
 /// What a color build joins for a comet picture.
