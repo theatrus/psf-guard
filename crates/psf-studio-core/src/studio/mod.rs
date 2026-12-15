@@ -159,7 +159,7 @@ pub use second_stretch::{
     CoreStretch, SecondStretch, SECOND_STRETCH_BACKGROUND, SECOND_STRETCH_BACKGROUNDS,
 };
 pub use source::{MemoryImage, RegionReader};
-pub use star_removal_place::{StarRemovalRuns, STAR_REMOVAL_RUNS_HELP};
+pub use star_removal_place::{StarRemovalRuns, MODEL_RUNS_BEFORE_STRETCH, STAR_REMOVAL_RUNS_HELP};
 pub use step::{Applied, LevelForm, MaskSource, Masked, Step};
 pub use step_defaults::{
     core_compression, filled_settings, shifted_pass, sky_floor, stars_shown,

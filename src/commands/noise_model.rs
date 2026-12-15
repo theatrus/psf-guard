@@ -80,8 +80,11 @@ fn status(config: &Config) {
     let label = |model: Model| match model {
         Model::Noise => "Noise model",
         Model::Sharpen => "Sharpen model",
+        Model::Starless => "Star removal model",
     };
-    for model in Model::ALL {
+    // The star removal model is PSF Studio's: PSF Guard neither downloads
+    // nor runs it.
+    for model in Model::IN_PSF_GUARD {
         let (label, state) = (label(model), installed.state(model));
         match (&state.model, &state.problem) {
             (Some(name), None) => println!("{label}: {name}"),
@@ -106,7 +109,7 @@ fn status(config: &Config) {
             (Some(reason), _) => println!("  {:<14} {reason}", line.backend),
         }
     }
-    for model in Model::ALL {
+    for model in Model::IN_PSF_GUARD {
         match (installed.state(model).identity, model) {
             (Some(identity), _) => println!(
                 "This computer runs {}",
@@ -120,6 +123,7 @@ fn status(config: &Config) {
                 "This computer cannot run the sharpen model yet. Run `psf-guard noise-model \
                  download --sharpen-model`."
             ),
+            (None, Model::Starless) => {}
         }
     }
 }

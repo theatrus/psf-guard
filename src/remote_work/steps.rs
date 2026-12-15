@@ -108,6 +108,9 @@ pub enum Remedy {
     /// Change where processing steps run in Settings › Workers: the only
     /// machines that have the provider are ones the placement leaves out.
     ChangePlacement,
+    /// Run the step in PSF Studio: PSF Guard's server and workers do not
+    /// run the provider.
+    RunInPsfStudio,
 }
 
 /// What a machine needs to run a step, handed to its runner.
@@ -174,6 +177,69 @@ pub fn runner(engine: Engine) -> &'static dyn StepRunner {
             &super::noise_model::SeizaModelEngine(super::noise_model::Model::Sharpen)
         }
         Engine::GraXpert => &super::graxpert::GraXpertEngine,
+        Engine::SeizaStarlessModel => &StudioOnly,
+    }
+}
+
+/// Whether PSF Guard's server and workers run an engine's providers. The
+/// others are listed for PSF Studio, which runs them in its own process.
+pub fn runs_in_psf_guard(engine: Engine) -> bool {
+    engine != Engine::SeizaStarlessModel
+}
+
+/// The providers PSF Guard's server and workers run, in [`PROVIDERS`]'
+/// order: what the server lists in its processing controls.
+pub fn providers_here() -> impl Iterator<Item = &'static Provider> {
+    PROVIDERS
+        .iter()
+        .filter(|provider| runs_in_psf_guard(provider.engine))
+}
+
+/// Why a step of Seiza's star removal model does not run here.
+pub const STUDIO_ONLY: &str = "The Seiza star removal model runs in PSF Studio, on the computer \
+                               PSF Studio is on. PSF Guard's server and workers do not run it";
+
+/// The runner of a provider only PSF Studio runs. No machine offers it, so
+/// a chain that asks for it reports [`STUDIO_ONLY`] and no task is made.
+struct StudioOnly;
+
+impl StepRunner for StudioOnly {
+    fn offers(
+        &self,
+        _tools: &super::LocalTools,
+    ) -> (Vec<seiza_stacking::ExternalToolSchema>, Option<String>) {
+        (Vec::new(), None)
+    }
+
+    fn payload(
+        &self,
+        _schema: &seiza_stacking::ExternalToolSchema,
+        _request: &seiza_stacking::ExternalToolRequest,
+        _headers: &[(String, seiza_fits::HeaderValue)],
+        _person: bool,
+        _threads: usize,
+    ) -> Result<serde_json::Value, String> {
+        Err(STUDIO_ONLY.into())
+    }
+
+    fn outputs(&self) -> Vec<(String, bool)> {
+        Vec::new()
+    }
+
+    fn reads_holes(&self) -> bool {
+        false
+    }
+
+    fn run(
+        &self,
+        _payload: serde_json::Value,
+        _context: RunContext<'_>,
+    ) -> Result<serde_json::Value, String> {
+        Err(STUDIO_ONLY.into())
+    }
+
+    fn missing(&self) -> (&'static str, Remedy) {
+        (STUDIO_ONLY, Remedy::RunInPsfStudio)
     }
 }
 
@@ -229,5 +295,25 @@ mod tests {
             runner(Engine::SeizaNoiseModel).missing().1,
             Remedy::DownloadNoiseModel
         );
+    }
+
+    #[test]
+    fn the_star_removal_model_is_listed_for_psf_studio_and_not_offered_here() {
+        use super::super::noise_model::Model;
+        use psf_studio_core::tools::steps::STARLESS_MODEL;
+        let listed = provider(Model::Starless.tool()).unwrap();
+        assert_eq!(listed.key, STARLESS_MODEL);
+        assert_eq!(listed.engine, Engine::SeizaStarlessModel);
+        assert_eq!(listed.category, Category::StarRemoval);
+        // The server's controls list every provider but this one.
+        assert!(!runs_in_psf_guard(listed.engine));
+        let here: Vec<&str> = providers_here().map(|provider| provider.key).collect();
+        assert_eq!(here.len(), PROVIDERS.len() - 1);
+        assert!(!here.contains(&STARLESS_MODEL));
+        // A chain that asks for it hears where it runs.
+        let studio_only = runner(listed.engine);
+        assert_eq!(studio_only.missing(), (STUDIO_ONLY, Remedy::RunInPsfStudio));
+        assert!(studio_only.offers(&Default::default()).0.is_empty());
+        assert!(!Model::IN_PSF_GUARD.contains(&Model::Starless));
     }
 }

@@ -20,12 +20,18 @@ use std::sync::{Arc, Mutex};
 /// The tools on this computer. rc-astro is looked for once, when Studio
 /// starts.
 pub(super) fn host() -> Arc<LocalHost> {
-    // Seiza's noise model and sharpen model run in this program, each from
-    // its model and the ONNX Runtime library in the folder PSF Guard and
+    // Seiza's noise, sharpen and star removal models run in this program,
+    // each from its model and the ONNX Runtime library in the folder PSF Guard and
     // Studio's Settings both install into, or in the folder of a PSF Guard
     // server on this computer.
     use psf_studio_core::noise_model::{Model, ModelTool};
-    let config = super::settings::noise_config();
+    // A star removal lists an image's stars and galaxies from the catalogs
+    // the rest of Studio reads, which may be a PSF Guard server's folder.
+    let mut config = super::settings::noise_config();
+    config.star_catalog = super::settings::solve_folder();
+    config.object_catalog = super::settings::object_source()
+        .given()
+        .map(Path::to_path_buf);
     let host = LocalHost::new(&format!("psf-studio-{}", env!("CARGO_PKG_VERSION")));
     Arc::new(Model::ALL.into_iter().fold(host, |host, model| {
         host.with_engine(Box::new(ModelTool::new(config.clone(), model, 0)))
@@ -104,8 +110,17 @@ pub(super) fn prepare(
         cache: folder,
         cancel: Some(&cancel),
     };
+    // The Seiza star removal model needs the picture's plate solve. A run
+    // of the tools fails before any tool runs, and a picture being opened
+    // leaves its tools to run later.
+    let unsolved = super::calibrate::star_removal_lacks_solve(picture, folder);
+    if missing == MissingTool::Fails
+        && let Some(why) = &unsolved
+    {
+        anyhow::bail!("{why}");
+    }
     let left = (missing == MissingTool::LeavesTools)
-        .then(|| tool_that_cannot_run(host, picture))
+        .then(|| tool_that_cannot_run(host, picture).or(unsolved))
         .flatten();
     let shape = prepare_store(Prepare {
         stacks,
@@ -114,6 +129,11 @@ pub(super) fn prepare(
         folder,
         output: store,
         calibrate: &|channels| super::calibrate::calibrate(picture, channels, folder),
+        // The plate solve kept beside the stacks, for a tool that reads
+        // the sky: the Seiza star removal model.
+        sky: psf_studio_core::calibration::FirstStack::read(folder)
+            .ok()
+            .and_then(|first| psf_studio_core::calibration::grid_solution(folder, &first)),
         report: &|text| set_line(run, text.trim()),
         progress: &|channel, tool, fraction| set_line(run, &progress_line(channel, tool, fraction)),
         stopped: &|| is_stopped(run),

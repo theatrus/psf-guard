@@ -343,6 +343,8 @@ fn prepare_store(
         folder,
         output,
         calibrate: &|prepared| calibrate_colors(prepared, stacks, folder, &document),
+        // None of the tools PSF Guard runs reads the sky.
+        sky: None,
         report: &|line| println!("{line}"),
         progress: &progress,
         stopped: &|| false,
