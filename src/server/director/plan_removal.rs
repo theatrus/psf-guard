@@ -373,7 +373,7 @@ async fn delete_now(
         false => None,
     };
     let catalogs = admit(&service.discovery_admission).await?;
-    let sync = state.sync_apply_lock.lock().await;
+    let sync = state.transfers.apply_lock.lock().await;
     let (preview, targets) = read_preview(&state, &service, id).await?;
     if let Some(refusal) = preview.refusal.clone() {
         return Err(Error::Refused(refusal));

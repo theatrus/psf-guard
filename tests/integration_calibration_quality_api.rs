@@ -138,7 +138,7 @@ fn server() -> Server {
             delete(handlers::clear_calibration_masters),
         )
         .with_state(Arc::clone(&state));
-    state.set_allow_database_management(true);
+    state.access.set_database_management(true);
     Server {
         _dir: dir,
         database,
@@ -318,13 +318,13 @@ async fn signed_in(server: &Server) -> (Router, String, String, String) {
         secure_cookie: Some(false),
         allow_read_only_compute: false,
     };
-    server.state.set_server_auth(Some(
+    server.state.access.set_server_auth(Some(
         psf_guard::server::auth::ServerAuth::from_sources(Some(&config), &users, 3000)
             .unwrap()
             .unwrap(),
     ));
-    server.state.set_registry_path(Some(registry));
-    server.state.set_allow_database_management(false);
+    server.state.registry.set_path(Some(registry));
+    server.state.access.set_database_management(false);
     let app = Router::new().nest(
         "/api",
         psf_guard::server::api_router(Arc::clone(&server.state)),
@@ -464,7 +464,7 @@ async fn editors_change_the_library_without_database_management_and_viewers_cann
     assert_eq!(unchanged["data"]["frames"].as_array().unwrap().len(), 4);
     assert!(frame(&unchanged, "dark-0.fits")["quality_override"].is_null());
 
-    assert!(!server.state.database_management_allowed());
+    assert!(!server.state.access.database_management_allowed());
     for (method, uri, body) in &writes {
         let (status, response) =
             send_as(&app, ("cookie", &editor), method, uri, body.clone()).await;

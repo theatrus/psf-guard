@@ -343,7 +343,7 @@ pub async fn sync_with_peer(
     let _guard = if request.dry_run {
         None
     } else {
-        Some(state.sync_apply_lock.lock().await)
+        Some(state.transfers.apply_lock.lock().await)
     };
     // The calibration frames before a pull, so flat measuring is asked only
     // for the rigs it touched.
@@ -496,7 +496,8 @@ fn find_peer(state: &AppState, peer_id: &str) -> Result<PeerEntry, AppError> {
 /// activation reads this to know which rig databases live on another PSF Guard.
 pub(crate) fn registered_peers(state: &AppState) -> Vec<PeerEntry> {
     let Some(path) = state
-        .registry_path
+        .registry
+        .path
         .read()
         .ok()
         .and_then(|path| path.clone())

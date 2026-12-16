@@ -506,7 +506,7 @@ fn plugin_contacts(
     let uploads = catalogs
         .iter()
         .filter_map(|catalog| {
-            let at = state.remote_audit.director_upload_at(&catalog.id)?;
+            let at = state.remote.audit.director_upload_at(&catalog.id)?;
             Some((catalog.id.clone(), at.max(0) as u64))
         })
         .collect();

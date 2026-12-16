@@ -159,7 +159,7 @@ pub async fn issue_pairing_token_route(
     if !state.databases.read().unwrap().contains_key(&db_id) {
         return Err(AppError::NotFound);
     }
-    let (pairing_token, expires_at) = state.pairing.issue(&db_id, query.kind)?;
+    let (pairing_token, expires_at) = state.remote.pairing.issue(&db_id, query.kind)?;
     Ok(Json(ApiResponse::success(PairingCode {
         pairing_token,
         expires_at,
@@ -206,7 +206,7 @@ pub async fn pair_route(
     use crate::server::database_context::DatabaseContext;
 
     let audit = |db_id: &str, outcome, detail: Option<&str>| {
-        state.remote_audit.record(
+        state.remote.audit.record(
             db_id,
             AuditAction::Pair,
             outcome,
@@ -231,9 +231,10 @@ pub async fn pair_route(
             .contains_key(crate::server::rig_plugins::PLUGIN_VERSION_HEADER)
             .then_some(RemoteClientKind::Plugin)
     });
-    if let (Some(caller), Some(issued_for)) =
-        (caller, state.pairing.kind_of(&request.pairing_token)?)
-        && caller != issued_for
+    if let (Some(caller), Some(issued_for)) = (
+        caller,
+        state.remote.pairing.kind_of(&request.pairing_token)?,
+    ) && caller != issued_for
     {
         audit(
             "-",
@@ -254,7 +255,7 @@ pub async fn pair_route(
             .into(),
         ));
     }
-    let Some((db_id, kind)) = state.pairing.consume(&request.pairing_token)? else {
+    let Some((db_id, kind)) = state.remote.pairing.consume(&request.pairing_token)? else {
         audit("-", AuditOutcome::Refused, Some("unknown or expired code"));
         return Err(AppError::Forbidden(
             "pairing code is unknown, expired, or already used".into(),
@@ -262,7 +263,7 @@ pub async fn pair_route(
     };
 
     let registry_path = require_registry_path(&state)?;
-    let _registry_guard = state.registry_write.lock().await;
+    let _registry_guard = state.registry.write.lock().await;
     let mut registry = DbRegistry::load_or_init(&registry_path)
         .map_err(|error| AppError::InternalError(format!("loading registry: {error}")))?;
     let Some(entry) = registry
@@ -330,7 +331,7 @@ pub async fn revoke_client_route(
     use crate::server::database_context::DatabaseContext;
 
     let registry_path = require_registry_path(&state)?;
-    let _registry_guard = state.registry_write.lock().await;
+    let _registry_guard = state.registry.write.lock().await;
     let mut registry = DbRegistry::load_or_init(&registry_path)
         .map_err(|error| AppError::InternalError(format!("loading registry: {error}")))?;
     let Some(entry) = registry

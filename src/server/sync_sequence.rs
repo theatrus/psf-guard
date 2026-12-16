@@ -225,15 +225,16 @@ impl SyncLive {
             }
         };
         let newest = state
+            .remote
             .sync_contacts
             .for_catalog(&catalog.id)
             .into_iter()
             .filter(|(holder, contact)| from_plugin(holder, contact))
             .map(|(_, contact)| contact)
             .max_by_key(|contact| contact.at);
-        let latest_action = state.remote_audit.latest(&catalog.id);
-        let problems = state.remote_audit.problems(&catalog.id);
-        let sequence = state.sync_sequences.get(&catalog.id);
+        let latest_action = state.remote.audit.latest(&catalog.id);
+        let problems = state.remote.audit.problems(&catalog.id);
+        let sequence = state.remote.sync_sequences.get(&catalog.id);
         let accepts = catalog.remote_image_upload.as_ref().is_some_and(|config| {
             config.sync_enabled || config.sync_plugin_can_reach() || config.enabled
         });
@@ -276,7 +277,7 @@ pub async fn history(
 ) -> Result<Json<ApiResponse<Vec<crate::server::remote_audit::LatestAction>>>, AppError> {
     let limit = query.limit.unwrap_or(50).clamp(1, 200);
     let catalog = ctx.0.id.clone();
-    let entries = tokio::task::spawn_blocking(move || state.remote_audit.history(&catalog, limit))
+    let entries = tokio::task::spawn_blocking(move || state.remote.audit.history(&catalog, limit))
         .await
         .map_err(|error| AppError::InternalError(format!("reading plugin history: {error}")))?;
     Ok(Json(ApiResponse::success(entries)))
@@ -301,7 +302,7 @@ pub async fn report(
     let catalog = authenticated_catalog(&state, &headers, AuditAction::SequenceStatus)?;
     let received_at_ms = now_ms();
     let status = report.into_status(received_at_ms)?;
-    let accepted = state.sync_sequences.record(&catalog.id, status);
+    let accepted = state.remote.sync_sequences.record(&catalog.id, status);
     Ok(Json(ApiResponse::success(SequenceAnswer {
         accepted,
         received_at_ms,
@@ -474,7 +475,7 @@ mod tests {
         )
         .await;
         assert!(status == 401 || status == 403, "{status}");
-        assert!(state.sync_sequences.get("observatory").is_none());
+        assert!(state.remote.sync_sequences.get("observatory").is_none());
 
         let (status, answer) = send(
             &router,
@@ -487,7 +488,7 @@ mod tests {
         assert_eq!(status, 200, "{answer}");
         assert_eq!(answer["data"]["accepted"], true);
 
-        state.remote_audit.record(
+        state.remote.audit.record(
             "observatory",
             AuditAction::Apply,
             AuditOutcome::Ok,

@@ -489,7 +489,7 @@ async fn execute_guarded(
         Some(admit(&service.discovery_admission).await?)
     };
     let sync_guard = if expected.is_some() {
-        Some(state.sync_apply_lock.lock().await)
+        Some(state.transfers.apply_lock.lock().await)
     } else {
         None
     };

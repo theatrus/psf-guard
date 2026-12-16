@@ -1291,7 +1291,7 @@ async fn target_scheduler_changes_reach_only_the_rigs_profile_and_rows_with_guid
     }
 
     // A server that may not write into rig databases says so, and refuses.
-    a.f.state.set_allow_database_management(false);
+    a.f.state.access.set_database_management(false);
     let (_, planned) = call(
         &a.f.app,
         "POST",

@@ -352,7 +352,7 @@ async fn a_busy_worker_answers_a_license_check_only_when_asked() {
     // A worker's check is for the people who run the server.
     let (status, _) = start(Some(&row.session)).await;
     assert_eq!(status, axum::http::StatusCode::FORBIDDEN);
-    server.state.set_allow_database_management(true);
+    server.state.access.set_database_management(true);
     let (status, body) = start(Some("no-such-session")).await;
     assert_eq!(status, axum::http::StatusCode::BAD_REQUEST, "{body}");
     assert_eq!(body["error"], "That worker is not connected");

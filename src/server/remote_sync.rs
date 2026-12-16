@@ -584,7 +584,8 @@ pub async fn create_preview(
             .filter(|value| !value.is_empty())
             .map(|value| digest_hex(format!("{}:{value}", catalog.id).as_bytes()));
         let (job, started) = state
-            .remote_preview_jobs
+            .remote
+            .preview_jobs
             .start(catalog.id.clone(), idempotency_key)?;
         if !started {
             return Ok((
@@ -606,7 +607,7 @@ pub async fn create_preview(
                 Some(job_id.clone()),
             )
             .await;
-            background_state.remote_preview_jobs.finish(&job_id, result);
+            background_state.remote.preview_jobs.finish(&job_id, result);
         });
         return Ok((
             StatusCode::ACCEPTED,
@@ -644,7 +645,7 @@ async fn create_preview_inner(
                  detail: Option<&str>,
                  preview_id: Option<&str>,
                  summary: BTreeMap<String, i64>| {
-        state.remote_audit.record(
+        state.remote.audit.record(
             &catalog.id,
             AuditAction::Preview,
             outcome,
@@ -689,11 +690,13 @@ async fn create_preview_inner(
     };
     let destination_path = PathBuf::from(&catalog.database_path);
     let snapshot_file = state
-        .sync_previews
+        .transfers
+        .previews
         .create_empty_source_snapshot()
         .map_err(internal)?;
     let snapshot_path = state
-        .sync_previews
+        .transfers
+        .previews
         .source_snapshot_path_for_file(&snapshot_file)
         .map_err(internal)?;
     let materialize_path = snapshot_path.clone();
@@ -705,7 +708,10 @@ async fn create_preview_inner(
     .await
     .map_err(|error| AppError::InternalError(format!("bundle task failed: {error}")))?
     {
-        state.sync_previews.remove_source_snapshot(&snapshot_file);
+        state
+            .transfers
+            .previews
+            .remove_source_snapshot(&snapshot_file);
         let (outcome, app_error) = classify_materialize_failure(&error);
         let detail = detail_of(&app_error);
         audit(outcome, Some(&detail), None, BTreeMap::new());
@@ -718,11 +724,14 @@ async fn create_preview_inner(
         operation_label(operation),
     );
     if !run.is_latest() {
-        state.sync_previews.remove_source_snapshot(&snapshot_file);
+        state
+            .transfers
+            .previews
+            .remove_source_snapshot(&snapshot_file);
         return Err(replaced());
     }
     if let Some(job_id) = job_id.as_deref() {
-        state.remote_preview_jobs.set_phase(job_id, "comparing");
+        state.remote.preview_jobs.set_phase(job_id, "comparing");
     }
 
     let sync_request = scheduler_request(operation, source_id.clone(), true);
@@ -748,7 +757,10 @@ async fn create_preview_inner(
         Ok((result, Some(fingerprint))) => (result, fingerprint),
         Ok(_) => unreachable!("preview execution returns a fingerprint"),
         Err(error) => {
-            state.sync_previews.remove_source_snapshot(&snapshot_file);
+            state
+                .transfers
+                .previews
+                .remove_source_snapshot(&snapshot_file);
             audit(
                 outcome_of(&error),
                 Some(&detail_of(&error)),
@@ -759,7 +771,8 @@ async fn create_preview_inner(
         }
     };
     let record = state
-        .sync_previews
+        .transfers
+        .previews
         .store(
             catalog.id.clone(),
             sync_request,
@@ -768,7 +781,10 @@ async fn create_preview_inner(
             result.clone(),
         )
         .map_err(|error| {
-            state.sync_previews.remove_source_snapshot(&snapshot_file);
+            state
+                .transfers
+                .previews
+                .remove_source_snapshot(&snapshot_file);
             internal(error)
         })?;
     let summary = result_summary(&result);
@@ -796,7 +812,8 @@ pub async fn get_preview_job(
 ) -> Result<Json<ApiResponse<PreviewJob>>, AppError> {
     let catalog = authenticated_catalog(&state, &headers, AuditAction::Preview)?;
     let job = state
-        .remote_preview_jobs
+        .remote
+        .preview_jobs
         .get(&job_id, &catalog.id)?
         .ok_or(AppError::NotFound)?;
     Ok(Json(ApiResponse::success(job)))
@@ -809,7 +826,8 @@ pub async fn get_preview(
 ) -> Result<Json<ApiResponse<SyncPreview>>, AppError> {
     let catalog = authenticated_catalog(&state, &headers, AuditAction::Preview)?;
     let record = state
-        .sync_previews
+        .transfers
+        .previews
         .get(&preview_id)
         .map_err(internal)?
         .filter(|record| record.local_db_id == catalog.id && !record.activation)
@@ -829,7 +847,7 @@ pub async fn apply_preview(
 ) -> Result<Json<ApiResponse<SyncApplyResult>>, AppError> {
     let catalog = authenticated_catalog(&state, &headers, AuditAction::Apply)?;
     let audit = |outcome, operation, detail: Option<&str>, summary| {
-        state.remote_audit.record(
+        state.remote.audit.record(
             &catalog.id,
             AuditAction::Apply,
             outcome,
@@ -842,9 +860,10 @@ pub async fn apply_preview(
             },
         );
     };
-    let _apply_guard = state.sync_apply_lock.lock().await;
+    let _apply_guard = state.transfers.apply_lock.lock().await;
     let Some(record) = state
-        .sync_previews
+        .transfers
+        .previews
         .claim(&preview_id, &catalog.id)
         .map_err(internal)?
     else {
@@ -858,7 +877,8 @@ pub async fn apply_preview(
     };
     let operation = Some(kind_label(record.request.kind));
     let source_path = state
-        .sync_previews
+        .transfers
+        .previews
         .source_snapshot_path(&record)
         .map_err(internal)?;
     let mut request = record.request.clone();
@@ -884,7 +904,7 @@ pub async fn apply_preview(
             // data. Keep it: for a remote client, discarding it here means
             // re-uploading the whole bundle to get back to this point. A stale
             // destination is fixed by refreshing this same preview.
-            if let Err(restore_error) = state.sync_previews.restore(&record) {
+            if let Err(restore_error) = state.transfers.previews.restore(&record) {
                 tracing::warn!("could not restore sync preview {preview_id}: {restore_error:#}");
             }
             audit(
@@ -897,7 +917,8 @@ pub async fn apply_preview(
         }
     };
     state
-        .sync_previews
+        .transfers
+        .previews
         .remove_source_snapshot(&record.source_snapshot_file);
     let summary = result_summary(&result);
     audit(AuditOutcome::Ok, operation, None, summary.clone());
@@ -920,7 +941,7 @@ pub async fn refresh_preview(
 ) -> Result<Json<ApiResponse<SyncPreview>>, AppError> {
     let catalog = authenticated_catalog(&state, &headers, AuditAction::PreviewRefresh)?;
     let audit = |outcome, operation, detail: Option<&str>, summary| {
-        state.remote_audit.record(
+        state.remote.audit.record(
             &catalog.id,
             AuditAction::PreviewRefresh,
             outcome,
@@ -936,9 +957,10 @@ pub async fn refresh_preview(
     // Refresh rewrites a record an apply may be claiming, so it takes the same
     // lock, and takes it before reading. Creating a preview needs none of this
     // — that record is new and nothing else can be holding it.
-    let _apply_guard = state.sync_apply_lock.lock().await;
+    let _apply_guard = state.transfers.apply_lock.lock().await;
     let Some(record) = state
-        .sync_previews
+        .transfers
+        .previews
         .get(&preview_id)
         .map_err(internal)?
         .filter(|record| record.local_db_id == catalog.id && !record.activation)
@@ -953,7 +975,8 @@ pub async fn refresh_preview(
     };
     let operation = Some(kind_label(record.request.kind));
     let source_path = state
-        .sync_previews
+        .transfers
+        .previews
         .source_snapshot_path(&record)
         .map_err(internal)?;
     let mut request = record.request.clone();
@@ -984,7 +1007,8 @@ pub async fn refresh_preview(
         }
     };
     let refreshed = state
-        .sync_previews
+        .transfers
+        .previews
         .refresh(&record, fingerprint, result.clone())
         .map_err(internal)?;
     let summary = result_summary(&result);
@@ -1040,7 +1064,7 @@ pub async fn create_export(
     };
     let waiting = WaitingRows::for_export(&headers, operation, &catalog.id);
     let audit = |outcome, detail: Option<&str>, summary| {
-        state.remote_audit.record(
+        state.remote.audit.record(
             &catalog.id,
             AuditAction::Export,
             outcome,
@@ -1089,7 +1113,8 @@ pub async fn create_export(
         error: None,
     };
     state
-        .remote_exports
+        .remote
+        .exports
         .insert(catalog.id.clone(), export.clone())?;
     audit(AuditOutcome::Ok, Some(&export.export_id), summary);
     export_response(export)
@@ -1102,7 +1127,8 @@ pub async fn get_export(
 ) -> Result<Response, AppError> {
     let catalog = authenticated_catalog(&state, &headers, AuditAction::Export)?;
     let export = state
-        .remote_exports
+        .remote
+        .exports
         .get(&export_id, &catalog.id)?
         .ok_or_else(|| {
             AppError::NotFoundMessage(
@@ -1123,6 +1149,7 @@ pub(crate) fn note_sync_contact(
     headers: &HeaderMap,
 ) {
     state
+        .remote
         .sync_contacts
         .note(catalog_id, holder, headers, |catalog_id, holder| {
             state.get_database(catalog_id).is_some_and(|catalog| {
@@ -1147,7 +1174,7 @@ pub(super) fn authenticated_catalog(
     // the attempt is exactly what an operator wants to see: a run of these is
     // what a guessed or stolen token looks like from the server side.
     let refuse = |catalog_id: &str, message: &str| {
-        state.remote_audit.record(
+        state.remote.audit.record(
             catalog_id,
             action,
             AuditOutcome::Refused,

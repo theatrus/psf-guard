@@ -46,7 +46,7 @@ fn server() -> Server {
     let state = Arc::new(AppState::new_for_test(
         Connection::open_in_memory().unwrap(),
     ));
-    state.set_allow_database_management(true);
+    state.access.set_database_management(true);
     let context = DatabaseContext::new(
         "rig".into(),
         "Rig".into(),
@@ -275,7 +275,7 @@ async fn removal_needs_no_database_management() {
     // Rejected frames move only between an image folder and its own trash:
     // an editor's work, with the gate off. Each route reaches its handler.
     let s = server();
-    s.state.set_allow_database_management(false);
+    s.state.access.set_database_management(false);
     for (method, uri, body) in [
         ("POST", "/api/db/rig/rejects/removal/preview", json!({})),
         (

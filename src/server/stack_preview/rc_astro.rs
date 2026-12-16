@@ -153,7 +153,7 @@ pub async fn get_rc_astro_capabilities(
             schema.license_message = None;
         }
     }
-    if !state.database_management_allowed() {
+    if !state.access.database_management_allowed() {
         capabilities.executable = None;
         capabilities.seiza = capabilities.seiza.for_viewer();
     }

@@ -224,8 +224,8 @@ fn state_with_management(dir: &std::path::Path) -> Arc<AppState> {
         )
         .unwrap(),
     );
-    state.set_registry_path(Some(registry_path));
-    state.set_allow_database_management(true);
+    state.registry.set_path(Some(registry_path));
+    state.access.set_database_management(true);
     state
 }
 
@@ -605,7 +605,7 @@ async fn create_requires_management_flag() {
     std::fs::create_dir_all(&images).unwrap();
 
     let state = state_with_management(dir.path());
-    state.set_allow_database_management(false);
+    state.access.set_database_management(false);
 
     let (status, _) = json_request(
         build_app(state.clone()),
@@ -1353,7 +1353,7 @@ async fn local_export_places_files_and_respects_management_gate() {
     assert_eq!(body["data"]["skipped_existing"], 1);
 
     // Management gate: local export writes server-side files.
-    state.set_allow_database_management(false);
+    state.access.set_database_management(false);
     let (status, _) = json_request(
         build_app(state.clone()),
         "POST",

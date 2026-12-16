@@ -155,7 +155,7 @@ async fn a_repair_needs_management_and_the_previewed_plan() {
         fixture.repair(&report.token).await,
         Err(AppError::Forbidden(_))
     ));
-    fixture.state.set_allow_database_management(true);
+    fixture.state.access.set_database_management(true);
 
     // A token from another plan applies nothing, and says what changed.
     let stale = fixture.repair("an older preview").await.unwrap();
@@ -201,7 +201,7 @@ async fn a_repair_needs_management_and_the_previewed_plan() {
 #[tokio::test]
 async fn a_changed_plan_says_what_changed() {
     let fixture = Fixture::new();
-    fixture.state.set_allow_database_management(true);
+    fixture.state.access.set_database_management(true);
     let checked = fixture.check().await;
     let report = fixture.finished(checked.run).await.report.unwrap();
     // The second copy goes before Apply: the row merges as a missing one.
@@ -231,7 +231,7 @@ async fn a_changed_plan_says_what_changed() {
 #[tokio::test]
 async fn stop_ends_a_check_and_one_run_at_a_time() {
     let fixture = Fixture::new();
-    fixture.state.set_allow_database_management(true);
+    fixture.state.access.set_database_management(true);
     let job = job(&fixture.state, fixture.path());
     job.queue().hold = true;
     let started = fixture.check().await;
@@ -257,7 +257,7 @@ async fn stop_ends_a_check_and_one_run_at_a_time() {
 #[tokio::test]
 async fn a_stopped_repair_rolls_back() {
     let fixture = Fixture::new();
-    fixture.state.set_allow_database_management(true);
+    fixture.state.access.set_database_management(true);
     let checked = fixture.check().await;
     let report = fixture.finished(checked.run).await.report.unwrap();
     let job = job(&fixture.state, fixture.path());
@@ -275,7 +275,7 @@ async fn a_stopped_repair_rolls_back() {
 #[tokio::test]
 async fn a_repair_waits_for_no_stack_build_but_not_for_another_repair() {
     let fixture = Fixture::new();
-    fixture.state.set_allow_database_management(true);
+    fixture.state.access.set_database_management(true);
     let checked = fixture.check().await;
     let report = fixture.finished(checked.run).await.report.unwrap();
     // A stack build holds the worker for minutes on a large catalog; the

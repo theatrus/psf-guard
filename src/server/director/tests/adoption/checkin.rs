@@ -420,7 +420,7 @@ async fn the_live_list_shows_what_the_sync_plugin_last_did_and_its_sequence() {
     // A database the Sync plugin never reached shows no Sync section.
     assert_eq!(row(&listed)["sync"], Value::Null);
 
-    a.f.state.remote_audit.record(
+    a.f.state.remote.audit.record(
         &slug,
         AuditAction::Apply,
         AuditOutcome::Ok,
@@ -437,6 +437,7 @@ async fn the_live_list_shows_what_the_sync_plugin_last_did_and_its_sequence() {
     .unwrap();
     let now = chrono::Utc::now().timestamp_millis() as u64;
     a.f.state
+        .remote
         .sync_sequences
         .record(&slug, report.into_status(now).unwrap());
 

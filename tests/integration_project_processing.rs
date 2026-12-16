@@ -20,7 +20,7 @@ fn app() -> Router {
     )
     .unwrap();
     let state = Arc::new(AppState::new_for_test(conn));
-    state.set_allow_database_management(true);
+    state.access.set_database_management(true);
     Router::new()
         .route(
             "/api/db/{db_id}/projects/{project_id}/processing-settings",

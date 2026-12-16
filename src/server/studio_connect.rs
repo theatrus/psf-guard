@@ -333,7 +333,7 @@ impl StudioConnects {
 
 /// The signed-in browser user a request comes from, or why it is refused.
 fn session_user(state: &AppState, access: &RequestAccess) -> Result<String, AppError> {
-    if state.server_auth().is_none() {
+    if state.access.server_auth().is_none() {
         return Err(AppError::BadRequest(
             "This server has no sign-in, so PSF Studio connects without a code".to_string(),
         ));
@@ -383,15 +383,15 @@ pub async fn connect_route(
     State(state): State<Arc<AppState>>,
     Json(request): Json<ConnectRequest>,
 ) -> Response {
-    if state.server_auth().is_none() {
+    if state.access.server_auth().is_none() {
         return AppError::BadRequest(
             "This server has no sign-in, so PSF Studio connects without a code".to_string(),
         )
         .into_response();
     }
     let name = client_name(request.client_name.as_deref());
-    let started = if state.studio_connects.claim_start() {
-        state.studio_connects.start(name.clone(), unix_now())
+    let started = if state.studio.connects.claim_start() {
+        state.studio.connects.start(name.clone(), unix_now())
     } else {
         None
     };
@@ -433,7 +433,7 @@ pub async fn waiting_route(
     if let Err(error) = session_user(&state, &access) {
         return error.into_response();
     }
-    match state.studio_connects.waiting(&query.code, unix_now()) {
+    match state.studio.connects.waiting(&query.code, unix_now()) {
         Some((client_name, expires_at)) => Json(ApiResponse::success(WaitingConnect {
             user_code: normal_code(&query.code),
             client_name,
@@ -479,7 +479,8 @@ pub async fn approve_route(
         Decision::Denied
     };
     match state
-        .studio_connects
+        .studio
+        .connects
         .decide(&request.code, decision, unix_now())
     {
         Some(client_name) => {
@@ -496,7 +497,7 @@ pub async fn approve_route(
         None => {
             // A wrong code spends a sign-in attempt, so codes cannot be
             // guessed quickly.
-            if let Some(auth) = state.server_auth()
+            if let Some(auth) = state.access.server_auth()
                 && !auth.claim_login_slot()
             {
                 return too_many();
@@ -526,7 +527,7 @@ pub async fn ticket_route(
         Ok(username) => username,
         Err(error) => return error.into_response(),
     };
-    let (ticket, expires_at) = state.studio_connects.issue_ticket(&username, unix_now());
+    let (ticket, expires_at) = state.studio.connects.issue_ticket(&username, unix_now());
     Json(ApiResponse::success(TicketIssued { ticket, expires_at })).into_response()
 }
 
@@ -586,7 +587,7 @@ pub async fn token_route(
     State(state): State<Arc<AppState>>,
     Json(request): Json<TokenRequest>,
 ) -> Response {
-    let Some(auth) = state.server_auth() else {
+    let Some(auth) = state.access.server_auth() else {
         return AppError::BadRequest(
             "This server has no sign-in, so PSF Studio connects without a token".to_string(),
         )
@@ -594,12 +595,12 @@ pub async fn token_route(
     };
     let now = unix_now();
     let trade = match (&request.connect_id, &request.ticket) {
-        (Some(connect_id), None) => state.studio_connects.trade_connect(connect_id, now),
+        (Some(connect_id), None) => state.studio.connects.trade_connect(connect_id, now),
         (None, Some(ticket)) => {
             if !auth.claim_login_slot() {
                 return too_many();
             }
-            state.studio_connects.trade_ticket(
+            state.studio.connects.trade_ticket(
                 ticket,
                 client_name(request.client_name.as_deref()),
                 now,
@@ -682,7 +683,7 @@ pub async fn disconnect_route(
     headers: axum::http::HeaderMap,
 ) -> Response {
     let (Some(auth), Some(secret)) = (
-        state.server_auth(),
+        state.access.server_auth(),
         crate::server::auth::bearer_token(&headers),
     ) else {
         return AppError::BadRequest("Send the PSF Studio token to revoke".to_string())

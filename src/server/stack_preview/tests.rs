@@ -2179,7 +2179,7 @@ fn state_on_disk(cache: &FsPath, registry: Option<&FsPath>) -> Arc<AppState> {
         .write()
         .unwrap()
         .insert(ctx.id.clone(), Arc::new(ctx));
-    *state.registry_path.write().unwrap() = registry.map(FsPath::to_path_buf);
+    *state.registry.path.write().unwrap() = registry.map(FsPath::to_path_buf);
     state
 }
 
@@ -3786,7 +3786,7 @@ async fn a_build_being_prepared_comes_back_after_a_restart_under_its_id() {
 
     // The restart reads nothing: it puts each build back in its place,
     // under the id a page left open follows, while the catalog is busy.
-    *after.registry_path.write().unwrap() = Some(registry.clone());
+    *after.registry.path.write().unwrap() = Some(registry.clone());
     let after_db = after_ctx.db();
     let (held, holding) = std::sync::mpsc::channel();
     let (release, released) = std::sync::mpsc::channel::<()>();

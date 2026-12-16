@@ -59,7 +59,7 @@ fn require_user_admin(
             "Only an editor can manage browser users".to_string(),
         ));
     }
-    let auth = state.server_auth().ok_or_else(|| {
+    let auth = state.access.server_auth().ok_or_else(|| {
         AppError::Forbidden("Browser authentication is not enabled on this server".to_string())
     })?;
     let database_registry_path = require_registry_path(state)?;
@@ -144,7 +144,11 @@ pub async fn remove_user(
     let database_registry_path = require_registry_path(&state)?;
     let preferences_state = Arc::clone(&state);
     let forgotten = tokio::task::spawn_blocking(move || {
-        let _guard = preferences_state.user_preferences_write.lock().unwrap();
+        let _guard = preferences_state
+            .registry
+            .user_preferences_write
+            .lock()
+            .unwrap();
         crate::user_preferences::forget_user(&database_registry_path, &username)
     })
     .await;
@@ -171,7 +175,7 @@ fn require_token_session(
             "Sign in with a browser session to manage API tokens".to_string(),
         ));
     }
-    let auth = state.server_auth().ok_or_else(|| {
+    let auth = state.access.server_auth().ok_or_else(|| {
         AppError::Forbidden(
             "API tokens need user accounts; this server has none, so it serves its own machine \
              without them"

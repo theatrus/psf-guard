@@ -52,7 +52,7 @@ pub struct UpdateProcessing {
 pub async fn get(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<ApiResponse<ProcessingSettings>>, AppError> {
-    let registry = match state.registry_path.read().unwrap().clone() {
+    let registry = match state.registry.path.read().unwrap().clone() {
         Some(path) => DbRegistry::load_or_init(&path)
             .map_err(|error| AppError::InternalError(error.to_string()))?,
         None => DbRegistry::default(),
@@ -71,7 +71,7 @@ pub(crate) async fn save(
 ) -> Result<ProcessingSettings, AppError> {
     require_database_management_allowed(state)?;
     let path = require_registry_path(state)?;
-    let _guard = state.registry_write.lock().await;
+    let _guard = state.registry.write.lock().await;
     let mut registry = DbRegistry::load_or_init(&path)
         .map_err(|error| AppError::InternalError(error.to_string()))?;
     for key in request.values.keys() {
@@ -169,8 +169,8 @@ mod tests {
             )
             .unwrap(),
         );
-        state.set_registry_path(Some(path));
-        state.set_allow_database_management(true);
+        state.registry.set_path(Some(path));
+        state.access.set_database_management(true);
         (dir, state)
     }
     fn change(database: Option<&str>, values: &[(&str, Option<bool>)]) -> UpdateProcessing {
@@ -263,7 +263,7 @@ mod tests {
             assert!(save(&state, request).await.is_err());
             assert_eq!(std::fs::read(&path).unwrap(), before);
         }
-        state.set_allow_database_management(false);
+        state.access.set_database_management(false);
         assert!(matches!(
             save(
                 &state,

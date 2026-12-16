@@ -315,7 +315,7 @@ impl Harness {
 
     /// Every audit line written so far, oldest first.
     fn audit_entries(&self) -> Vec<Value> {
-        let contents = std::fs::read_to_string(self.state.remote_audit.path()).unwrap_or_default();
+        let contents = std::fs::read_to_string(self.state.remote.audit.path()).unwrap_or_default();
         contents
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
@@ -670,13 +670,15 @@ async fn plugin_endpoints_cannot_read_refresh_or_apply_an_activation_approval() 
         .await;
     let normal = harness
         .state
-        .sync_previews
+        .transfers
+        .previews
         .get(&normal_id)
         .unwrap()
         .unwrap();
     let snapshot = harness
         .state
-        .sync_previews
+        .transfers
+        .previews
         .create_source_snapshot(
             &harness.destination_path,
             &psf_guard::concurrency::Stop::new(),
@@ -684,7 +686,8 @@ async fn plugin_endpoints_cannot_read_refresh_or_apply_an_activation_approval() 
         .unwrap();
     let approved = harness
         .state
-        .sync_previews
+        .transfers
+        .previews
         .store_activation(
             "destination".into(),
             normal.request,
@@ -710,7 +713,8 @@ async fn plugin_endpoints_cannot_read_refresh_or_apply_an_activation_approval() 
     }
     let unchanged = harness
         .state
-        .sync_previews
+        .transfers
+        .previews
         .get(&approved.id)
         .unwrap()
         .unwrap();

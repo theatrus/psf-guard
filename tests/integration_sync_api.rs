@@ -134,7 +134,7 @@ async fn planning_and_grade_pushes_preview_before_writing() {
         )
         .unwrap(),
     );
-    state.set_allow_database_management(true);
+    state.access.set_database_management(true);
     let app = Router::new()
         .route(
             "/api/databases/{db_id}/sync",

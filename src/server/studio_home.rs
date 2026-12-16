@@ -251,7 +251,7 @@ pub fn usable_folder(
 
 /// The refusal a save gets while the database's files are being moved.
 pub fn refuse_write_during_move(state: &AppState, database: &str) -> Result<(), AppError> {
-    match state.studio_home_moves.running_move(database) {
+    match state.studio.home_moves.running_move(database) {
         Some(running) => Err(AppError::Busy(format!(
             "This database's PSF Studio files are being moved to {}. Nothing was saved: save \
              again when the move finishes.",
@@ -325,7 +325,7 @@ fn response(
             Err(error) => (Usage::default(), Some(format!("{error:#}"))),
         },
     };
-    let moving = match state.studio_home_moves.running_move(database) {
+    let moving = match state.studio.home_moves.running_move(database) {
         Some(running) => Some(MoveView {
             state: "running",
             stage: Some(running.stage),
@@ -354,14 +354,14 @@ fn response(
             }
         }),
     };
-    let (last_note, last_error) = state.studio_home_moves.last(database);
+    let (last_note, last_error) = state.studio.home_moves.last(database);
     Ok(StudioHomeResponse {
         is_default: same_folder(&folder, &default_folder),
         folder: folder.display().to_string(),
         default_folder: default_folder.display().to_string(),
         usage,
         folder_error,
-        can_change: state.database_management_allowed(),
+        can_change: state.access.database_management_allowed(),
         moving,
         last_note,
         last_error,
@@ -585,7 +585,7 @@ pub async fn move_route(
     let job_state = Arc::clone(&state);
     tokio::task::spawn_blocking(move || -> Result<(), AppError> {
         let state = job_state;
-        if state.studio_home_moves.is_running(&database) {
+        if state.studio.home_moves.is_running(&database) {
             return Err(AppError::Conflict(
                 "A move of this database's PSF Studio files is already running".into(),
             ));
@@ -676,9 +676,10 @@ fn start(
     {
         // Taken with the lock every save holds, so no save is part way
         // through when the copy begins, and every later save is refused.
-        let _no_save_under_way = state.studio_documents_write.lock().unwrap();
+        let _no_save_under_way = state.studio.documents_write.lock().unwrap();
         if !state
-            .studio_home_moves
+            .studio
+            .home_moves
             .begin(database, &journal.from, &journal.to, stage)
         {
             return Err(AppError::Conflict(
@@ -694,7 +695,7 @@ fn start(
             "The move to {} was undone. Preview the move to start it again.",
             journal.to.display()
         );
-        state.studio_home_moves.end(database, Ok(undone.clone()));
+        state.studio.home_moves.end(database, Ok(undone.clone()));
         return Err(AppError::Conflict(undone));
     }
     let (state, database) = (Arc::clone(state), database.to_string());
@@ -708,12 +709,13 @@ fn start(
                 if let Err(error) = &outcome {
                     tracing::warn!(db = %database, "Moving PSF Studio files failed: {error}");
                 }
-                state.studio_home_moves.end(&database, outcome);
+                state.studio.home_moves.end(&database, outcome);
             }
         });
     if let Err(error) = spawned {
         state
-            .studio_home_moves
+            .studio
+            .home_moves
             .end(&database, Err(format!("the move could not start: {error}")));
         return Err(AppError::InternalError(format!(
             "the move could not start: {error}"
@@ -733,7 +735,7 @@ fn run(
 ) -> anyhow::Result<String> {
     // A person started it.
     let _interactive = state.begin_named_interactive_job("a PSF Studio folder move");
-    let moves = &state.studio_home_moves;
+    let moves = &state.studio.home_moves;
     if !switched {
         let copied = studio_home::copy(
             &mut journal,
@@ -786,7 +788,7 @@ fn switch(
     chosen: Option<PathBuf>,
 ) -> anyhow::Result<()> {
     let _stop_waits = state.shutdown.hold("a PSF Studio folder move");
-    let _registry = state.registry_write.blocking_lock();
+    let _registry = state.registry.write.blocking_lock();
     let mut registry = DbRegistry::load_or_init(registry_path)?;
     let entry = registry
         .databases
@@ -799,7 +801,7 @@ fn switch(
     let context = state
         .get_database(database)
         .ok_or_else(|| anyhow::anyhow!("the database {database} is no longer open"))?;
-    let _no_request_under_way = state.studio_documents_write.lock().unwrap();
+    let _no_request_under_way = state.studio.documents_write.lock().unwrap();
     registry.save(registry_path)?;
     context.studio_home.set(chosen);
     Ok(())
@@ -813,7 +815,8 @@ pub async fn stop_route(
 ) -> Result<Json<ApiResponse<StudioHomeResponse>>, AppError> {
     require_database_management_allowed(&state)?;
     state
-        .studio_home_moves
+        .studio
+        .home_moves
         .update(&ctx.id, |running| running.stop_requested = true);
     respond(&state, &ctx).await
 }
@@ -832,7 +835,7 @@ pub async fn undo_route(
     let undo_state = Arc::clone(&state);
     tokio::task::spawn_blocking(move || -> Result<(), AppError> {
         let state = undo_state;
-        if state.studio_home_moves.is_running(&database) {
+        if state.studio.home_moves.is_running(&database) {
             return Err(AppError::Conflict(
                 "Stop the running move before undoing it".into(),
             ));
@@ -840,7 +843,7 @@ pub async fn undo_route(
         // Held until the undo ends, so no move starts from the same
         // journal meanwhile. The journal is read after this, so it is the
         // journal as the last move left it.
-        let Some(_undoing) = state.studio_home_moves.begin_undo(&database) else {
+        let Some(_undoing) = state.studio.home_moves.begin_undo(&database) else {
             return Err(AppError::Conflict(
                 "This move is already being finished or undone".into(),
             ));
@@ -869,7 +872,7 @@ pub async fn undo_route(
         journal
             .finish()
             .map_err(|error| AppError::InternalError(format!("{error:#}")))?;
-        state.studio_home_moves.end(&database, Ok(note));
+        state.studio.home_moves.end(&database, Ok(note));
         Ok(())
     })
     .await
@@ -884,7 +887,7 @@ pub fn refuse_rename(
     registry_path: &FsPath,
     database: &str,
 ) -> Result<(), AppError> {
-    if state.studio_home_moves.is_running(database)
+    if state.studio.home_moves.is_running(database)
         || load_journal(registry_path, database)?.is_some()
     {
         return Err(AppError::BadRequest(
@@ -1098,7 +1101,9 @@ mod tests {
     fn a_chosen_folder_that_is_not_there_is_reported_and_not_created() {
         let folder = tempfile::tempdir().unwrap();
         let state = AppState::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
-        state.set_registry_path(Some(folder.path().join("config.json")));
+        state
+            .registry
+            .set_path(Some(folder.path().join("config.json")));
         let home = StudioHome::default();
 
         // The default folder need not exist: it is made on the first save.
@@ -1184,10 +1189,12 @@ mod tests {
         let (from, to) = (FsPath::new("/old"), FsPath::new("/new"));
         assert!(refuse_write_during_move(&state, "test").is_ok());
         assert!(state
-            .studio_home_moves
+            .studio
+            .home_moves
             .begin("test", from, to, MoveStage::Copying));
         assert!(!state
-            .studio_home_moves
+            .studio
+            .home_moves
             .begin("test", from, to, MoveStage::Copying));
         let Err(AppError::Busy(message)) = refuse_write_during_move(&state, "test") else {
             panic!("a save during a move is refused as busy");
@@ -1195,18 +1202,20 @@ mod tests {
         assert!(message.contains("/new"), "{message}");
         // Another database is not held up.
         assert!(refuse_write_during_move(&state, "other").is_ok());
-        assert!(!state.studio_home_moves.stop_requested("test"));
+        assert!(!state.studio.home_moves.stop_requested("test"));
         state
-            .studio_home_moves
+            .studio
+            .home_moves
             .update("test", |running| running.stop_requested = true);
-        assert!(state.studio_home_moves.stop_requested("test"));
-        assert_eq!(state.studio_home_moves.running().len(), 1);
+        assert!(state.studio.home_moves.stop_requested("test"));
+        assert_eq!(state.studio.home_moves.running().len(), 1);
         state
-            .studio_home_moves
+            .studio
+            .home_moves
             .end("test", Ok("Moved.".to_string()));
         assert!(refuse_write_during_move(&state, "test").is_ok());
         assert_eq!(
-            state.studio_home_moves.last("test"),
+            state.studio.home_moves.last("test"),
             (Some("Moved.".to_string()), None)
         );
     }

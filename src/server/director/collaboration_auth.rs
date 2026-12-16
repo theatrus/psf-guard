@@ -127,7 +127,8 @@ fn conflict() -> Failure {
 }
 fn registry(state: &AppState) -> Result<PathBuf, Failure> {
     state
-        .registry_path
+        .registry
+        .path
         .read()
         .map_err(|_| invalid())?
         .as_deref()
@@ -155,7 +156,7 @@ fn check_operator(
     access: &RequestAccess,
     headers: &HeaderMap,
 ) -> Result<String, NotOperator> {
-    if !state.database_management_allowed()
+    if !state.access.database_management_allowed()
         || access.api_token
         || access.role != auth::AccessRole::ReadWrite
     {
@@ -173,7 +174,7 @@ fn check_operator(
             .ok_or(NotOperator::BadOrigin)?;
         let expected = reqwest::Url::parse(&format!("{}://{host}", origin.scheme()))
             .map_err(|_| NotOperator::BadOrigin)?;
-        let tauri = state.anonymous_access_trusted()
+        let tauri = state.access.anonymous_trusted()
             && matches!(
                 origin.as_str(),
                 "http://tauri.localhost/" | "https://tauri.localhost/" | "tauri://localhost"
