@@ -208,7 +208,7 @@ enum SliderId {
     /// One control of the selected Tone and color step, by its place in
     /// [`seiza_compose::tone::CONTROLS`]; of the selected Color mixer or
     /// Color grading step, by its place in
-    /// [`crate::server::stack_preview::color_steps::controls`]; of the selected Multiscale HDR or
+    /// [`crate::color_steps::controls`]; of the selected Multiscale HDR or
     /// HDR to SDR step, by its place in
     /// [`crate::multiscale_step::controls`]; or of the selected Tone curve
     /// step, as [`crate::tone_curve_step::slider`] counts them.

@@ -108,7 +108,7 @@ impl Studio {
                 operation,
                 settings,
                 ..
-            } if crate::server::stack_preview::color_steps::is_color_step(operation) => {
+            } if crate::color_steps::is_color_step(operation) => {
                 Some(self.color_controls(operation, settings, cx))
             }
             StepKind::Operation {
@@ -884,11 +884,11 @@ impl Studio {
         settings: &serde_json::Value,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        use crate::server::stack_preview::color_steps::{controls, GRADING, GRADING_GROUPS, MIXER_GROUPS};
+        use crate::color_steps::{controls, GRADING, GRADING_GROUPS, MIXER_GROUPS};
         let grading = operation == GRADING;
         let all = controls(operation);
         let values: Vec<f32> = all.iter().map(|control| control.value(settings)).collect();
-        let groups: &[crate::server::stack_preview::color_steps::Group] = if grading {
+        let groups: &[crate::color_steps::Group] = if grading {
             &GRADING_GROUPS
         } else {
             &MIXER_GROUPS
@@ -896,7 +896,7 @@ impl Studio {
         let mut block = column();
         for (at, group) in groups.iter().enumerate() {
             let first = at * 3;
-            let own: Vec<(usize, crate::server::stack_preview::color_steps::Control, f32)> = (first..first + 3)
+            let own: Vec<(usize, crate::color_steps::Control, f32)> = (first..first + 3)
                 .map(|index| (index, all[index].clone(), values[index]))
                 .collect();
             // What the group changes, for a section that is collapsed. A
