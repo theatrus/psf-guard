@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.16.3",
+    "deprecations": [],
+    "upgradeNotes": [],
+    "highlights": [
+      {
+        "title": "WBPP master lights become WBPP stacks",
+        "body": "A folder import, in the app or with psf-guard import, adds the WBPP master lights it finds as WBPP stacks of their target. Import the lights first, or in the same import."
+      },
+      {
+        "title": "Targets found from WBPP's log",
+        "body": "PSF Guard reads WBPP's log to find which target each master's lights belong to. The import preview lists each master, its target and how the target was found, and the stack's card downloads the log."
+      }
+    ]
+  },
+  {
     "version": "0.16.2",
     "deprecations": [],
     "upgradeNotes": [
