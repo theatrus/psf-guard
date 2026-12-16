@@ -40,7 +40,7 @@ measured on `main` that day.
 | # | Item | Status |
 |---|---|---|
 | 12 | [Remove leftovers](#remove-leftovers) | Done (2026-12-15); the commands' printed output is not changed |
-| 13 | [One function for each command](#one-function-for-each-command) | Started (2026-12-15): the 26 longest commands have a function, and their arguments a file for each group; 24 short commands are still in `main` |
+| 13 | [One function for each command](#one-function-for-each-command) | Done (2026-12-16) |
 | 14 | [A router and handlers for each part of the API](#a-router-and-handlers-for-each-part-of-the-api) | Started (2026-12-15): the routes and `handlers.rs` are split by part; responses are still built with `json!` |
 | 15 | [How the server reaches a database](#how-the-server-reaches-a-database) | Waits (2026-12-16): not to be started yet; needs a design first |
 | 16 | [Typed errors where a caller chooses by the error](#typed-errors-where-a-caller-chooses-by-the-error) | Done (2026-12-16) where PSF Guard's own errors were read as text; texts from Seiza and SQLite are still read |
@@ -308,9 +308,12 @@ the options several commands share and the tests: 1,175 lines, from
 `src/commands/`, because the server calls the code there too, and the
 command line's parsing does not belong beside it.
 
-Open:
-
-- The 24 short commands are still written out in `main`.
+Done on 2026-12-16: the 24 short commands moved out of `main` the same
+way. Eleven of them have four or more options and now take an argument
+struct. `main` matches each command to one call, either a `run_` function
+or, for a command that only passes its options on, the function in
+`src/commands/`. The helpers `main` kept moved to the group that uses them.
+`src/cli_main.rs` is 126 lines and `src/cli.rs` 866. Every command's `--help` text is the same as before.
 
 ### A router and handlers for each part of the API
 

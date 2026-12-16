@@ -349,3 +349,78 @@ fn run_sync_planning(args: SyncPlanningArgs) -> Result<()> {
     println!("     telescope capture counts, images, and grades were left unchanged");
     Ok(())
 }
+
+pub(super) struct SyncPair {
+    pub(super) from_path: PathBuf,
+    pub(super) to_path: PathBuf,
+    pub(super) source: Connection,
+    pub(super) destination: Connection,
+}
+
+/// Resolve registry slugs or file paths, reject self-sync, and open one
+/// read-only source plus one existing read-write destination.
+pub(super) fn open_sync_pair(from: &str, to: &str, registry: Option<&str>) -> Result<SyncPair> {
+    use crate::commands::sync::resolve_db_path;
+    use crate::db_registry::DbRegistry;
+
+    let need_registry = !Path::new(from).is_file() || !Path::new(to).is_file();
+    let registry_obj = if need_registry {
+        let registry_path = match registry {
+            Some(path) => PathBuf::from(path),
+            None => DbRegistry::default_path().context("resolving default registry path")?,
+        };
+        Some(
+            DbRegistry::load_or_init(&registry_path)
+                .with_context(|| format!("loading registry at {}", registry_path.display()))?,
+        )
+    } else {
+        None
+    };
+
+    let from_path = resolve_db_path(registry_obj.as_ref(), from)?;
+    let to_path = resolve_db_path(registry_obj.as_ref(), to)?;
+    let from_canon = std::fs::canonicalize(&from_path).unwrap_or_else(|_| from_path.clone());
+    let to_canon = std::fs::canonicalize(&to_path).unwrap_or_else(|_| to_path.clone());
+    if from_canon == to_canon {
+        return Err(anyhow::anyhow!(
+            "Source and destination resolve to the same database ({}); nothing to sync",
+            from_canon.display()
+        ));
+    }
+
+    let source = Connection::open_with_flags(&from_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .with_context(|| format!("opening source database {}", from_path.display()))?;
+    let destination = Connection::open_with_flags(&to_path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+        .with_context(|| format!("opening destination database {}", to_path.display()))?;
+    // Upgrade (and back up) the destination before the sync transaction, where
+    // a mid-transaction upgrade could not take a backup first.
+    crate::calibration::migrate_existing(&destination)
+        .with_context(|| format!("upgrading PSF Guard tables in {}", to_path.display()))?;
+
+    Ok(SyncPair {
+        from_path,
+        to_path,
+        source,
+        destination,
+    })
+}
+
+/// Resolve the peer key from a file, an argument, or the environment.
+fn read_peer_token(token: Option<&str>, token_file: Option<&str>) -> Result<String> {
+    if let Some(path) = token_file {
+        let contents = std::fs::read_to_string(path)
+            .with_context(|| format!("reading the peer token from {path}"))?;
+        return Ok(contents.trim().to_string());
+    }
+    if let Ok(value) = std::env::var("PSF_GUARD_SYNC_TOKEN")
+        && !value.trim().is_empty()
+    {
+        return Ok(value.trim().to_string());
+    }
+    match token {
+        Some(token) if !token.trim().is_empty() => Ok(token.trim().to_string()),
+        _ => Err(anyhow::anyhow!(
+            "no peer key: pass --token-file, set PSF_GUARD_SYNC_TOKEN, or pass --token"
+        )),
+    }
+}

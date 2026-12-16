@@ -1,4 +1,7 @@
-//! Arguments of the commands that analyze and screen FITS files.
+//! Arguments of the commands that analyze, screen, stretch and draw FITS
+//! files, and of the benchmarks.
+
+use super::StackOrderArg;
 
 /// The options of `psf-guard analyze-fits`.
 #[derive(clap::Args)]
@@ -186,6 +189,187 @@ pub struct VisualizePsfArgs {
     pub sort_by: String,
 
     /// Enable verbose debug output
+    #[arg(long, short)]
+    pub verbose: bool,
+}
+
+/// The options of `psf-guard stack-snr`.
+#[derive(clap::Args)]
+pub struct StackSnrArgs {
+    /// FITS or XISF files, or directories searched all the way down
+    #[arg(required = true)]
+    pub paths: Vec<String>,
+
+    /// Integration order. `capture` is chronological and asks whether
+    /// another night would help; `quality` puts the frames with the most
+    /// and tightest stars first and asks which ones are worth keeping.
+    #[arg(long, value_enum, default_value = "capture")]
+    pub order: StackOrderArg,
+
+    /// Write the curve and its reading here as JSON
+    #[arg(long)]
+    pub json: Option<std::path::PathBuf>,
+
+    /// Write the curve here as CSV
+    #[arg(long)]
+    pub csv: Option<std::path::PathBuf>,
+
+    /// Worker threads for the star detection a quality order needs
+    #[arg(long)]
+    pub threads: Option<usize>,
+
+    /// Weight each frame by the inverse of its noise variance, relative
+    /// to the first frame, instead of weighing every frame the same
+    #[arg(long)]
+    pub weight_by_noise: bool,
+}
+
+/// The options of `psf-guard stretch-to-png`.
+#[derive(clap::Args)]
+pub struct StretchToPngArgs {
+    /// Path to FITS file
+    pub fits_path: String,
+
+    /// Output PNG path (if not provided, uses FITS filename with .png extension)
+    #[arg(short, long)]
+    pub output: Option<String>,
+
+    /// MTF midtone balance factor (0.0-1.0, default: 0.2)
+    #[arg(long, default_value = "0.2")]
+    pub midtone_factor: f64,
+
+    /// Shadow clipping in standard deviations (negative value, default: -2.8)
+    #[arg(long, default_value = "-2.8")]
+    pub shadow_clipping: f64,
+
+    /// Apply logarithmic scaling instead of MTF stretch
+    #[arg(long)]
+    pub logarithmic: bool,
+
+    /// Invert the image (black stars on white background)
+    #[arg(long)]
+    pub invert: bool,
+}
+
+/// The options of `psf-guard annotate-stars`.
+#[derive(clap::Args)]
+pub struct AnnotateStarsArgs {
+    /// Path to FITS file
+    pub fits_path: String,
+
+    /// Output PNG path (if not provided, uses FITS filename with _annotated.png suffix)
+    #[arg(short, long)]
+    pub output: Option<String>,
+
+    /// Maximum number of stars to annotate (default: 500)
+    #[arg(long, default_value = "500")]
+    pub max_stars: usize,
+
+    /// Star detection algorithm to use: nina or hocusfocus
+    #[arg(long, default_value = "hocusfocus")]
+    pub detector: String,
+
+    /// Star detection sensitivity (normal, high, highest) - only for nina detector
+    #[arg(long, default_value = "normal")]
+    pub sensitivity: String,
+
+    /// MTF midtone balance factor (0.0-1.0, default: 0.2)
+    #[arg(long, default_value = "0.2")]
+    pub midtone_factor: f64,
+
+    /// Shadow clipping in standard deviations (negative value, default: -2.8)
+    #[arg(long, default_value = "-2.8")]
+    pub shadow_clipping: f64,
+
+    /// Color for star annotations (red, green, blue, yellow, cyan, magenta, white)
+    #[arg(long, default_value = "red")]
+    pub annotation_color: String,
+
+    /// PSF fitting type (none, gaussian, moffat4)
+    #[arg(long, default_value = "none")]
+    pub psf_type: String,
+
+    /// Enable verbose debug output
+    #[arg(long, short)]
+    pub verbose: bool,
+}
+
+/// The options of `psf-guard visualize-psf-multi`.
+#[derive(clap::Args)]
+pub struct VisualizePsfMultiArgs {
+    /// Path to FITS file
+    pub fits_path: String,
+
+    /// Output PNG path
+    #[arg(short, long)]
+    pub output: Option<String>,
+
+    /// Number of stars to visualize
+    #[arg(long, default_value = "15")]
+    pub num_stars: usize,
+
+    /// PSF fitting type (gaussian or moffat4)
+    #[arg(long, default_value = "moffat4")]
+    pub psf_type: String,
+
+    /// Sort criteria (r2, hfr, brightness)
+    #[arg(long, default_value = "r2")]
+    pub sort_by: String,
+
+    /// Number of grid columns
+    #[arg(long, default_value = "5")]
+    pub grid_cols: usize,
+
+    /// Star selection mode (top, regions, quality, corners)
+    #[arg(long, default_value = "corners")]
+    pub selection_mode: String,
+
+    /// Enable verbose debug output
+    #[arg(long, short)]
+    pub verbose: bool,
+}
+
+/// The options of `psf-guard benchmark-detection`.
+#[derive(clap::Args)]
+pub struct BenchmarkDetectionArgs {
+    /// JSON manifest: array of {path, telescope?, target?, filter?,
+    /// grading_status?, nina_stars?, nina_hfr?}
+    pub manifest: String,
+
+    /// CSV output path
+    #[arg(long, default_value = "benchmark-detection.csv")]
+    pub output: String,
+
+    /// Structure removal algorithm (filtered, atrous)
+    #[arg(long, default_value = "filtered")]
+    pub structure: String,
+
+    /// Detection binning factor (1 = off)
+    #[arg(long, default_value = "1")]
+    pub binning: usize,
+
+    /// Keep saturated stars detected and out of the HFR average
+    #[arg(long)]
+    pub keep_saturated: bool,
+
+    /// PSF fitting type (none, gaussian, moffat4)
+    #[arg(long, default_value = "none")]
+    pub psf_type: String,
+
+    /// Detection runs per frame; the median wall time is reported
+    #[arg(long, default_value = "1")]
+    pub runs: usize,
+
+    /// Noise reduction radius override (default: detector default)
+    #[arg(long)]
+    pub noise_reduction: Option<usize>,
+
+    /// Telescope-class preset: fixed (none), auto (classify each frame
+    /// from its FOCALLEN/XPIXSZ headers), wide, standard, long
+    #[arg(long, default_value = "fixed")]
+    pub preset: String,
+
+    /// Enable detector debug output
     #[arg(long, short)]
     pub verbose: bool,
 }

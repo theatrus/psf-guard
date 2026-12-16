@@ -141,3 +141,55 @@ pub struct StudioArgs {
     #[arg(long)]
     pub no_open: bool,
 }
+
+/// The options of `psf-guard studio-prepare`.
+#[derive(clap::Args)]
+pub struct StudioPrepareArgs {
+    /// The folder studio-sources downloaded the channel stacks to
+    #[arg(long)]
+    pub sources: String,
+
+    /// Also write a document that starts as PSF Guard's default color
+    /// flow to this path
+    #[arg(long)]
+    pub document: Option<String>,
+
+    /// Prepare the store for this PSF-Studio document in place of the
+    /// default flow: its processing tools run on each channel, and its
+    /// background settings are used
+    #[arg(long, conflicts_with = "document")]
+    pub apply: Option<String>,
+
+    /// Output path of the tile store
+    #[arg(short, long)]
+    pub output: String,
+}
+
+/// The options of `psf-guard studio-tool`.
+#[derive(clap::Args)]
+pub struct StudioToolArgs {
+    /// The image: a FITS file of one channel or three
+    #[arg(long)]
+    pub input: String,
+
+    /// The tool, as JSON: {"provider": "nxt", "parameters": {...}}
+    #[arg(long)]
+    pub tool: String,
+
+    /// Where the result is written, as a 32-bit FITS file
+    #[arg(long)]
+    pub output: String,
+
+    /// Where the stars a star removal took out are written
+    #[arg(long)]
+    pub stars: Option<String>,
+
+    /// The folder each run's result is kept in
+    #[arg(long)]
+    pub cache: String,
+
+    /// Run the tool a second time on the image shifted by half a tile
+    /// and average the two
+    #[arg(long)]
+    pub shifted: bool,
+}
