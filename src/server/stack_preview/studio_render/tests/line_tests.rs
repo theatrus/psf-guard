@@ -718,11 +718,13 @@ async fn an_export_that_was_not_kept_says_so() {
             .status(
                 &server.state,
                 &server.ctx,
-                &id,
-                &Wanted::Newest,
-                output,
-                &Place::Final,
-                save_to_project,
+                StatusQuery {
+                    document_id: &id,
+                    wanted: &Wanted::Newest,
+                    output,
+                    place: &Place::Final,
+                    save_to_project,
+                },
                 manages,
             )
             .unwrap()

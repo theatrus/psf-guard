@@ -17,7 +17,7 @@ use super::super::{
 };
 use super::picture::{self, ExportFormat, Output, PreviewSize, Wanted};
 use super::routes::{self, DraftRender, ExportRequest, RenderQuery};
-use super::{sweep, Asked, Request, Stage, StudioRenderLine};
+use super::{sweep, Asked, Request, Stage, StatusQuery, StudioRenderLine};
 use crate::concurrency::Priority;
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
@@ -365,11 +365,13 @@ impl Server {
             .status(
                 &self.state,
                 &self.ctx,
-                id,
-                wanted,
-                output,
-                place,
-                false,
+                StatusQuery {
+                    document_id: id,
+                    wanted,
+                    output,
+                    place,
+                    save_to_project: false,
+                },
                 true,
             )
             .unwrap()

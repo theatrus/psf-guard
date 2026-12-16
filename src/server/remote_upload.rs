@@ -364,18 +364,22 @@ async fn receive_image(
     let response_filename = filename.clone();
     let published = tokio::task::spawn_blocking(move || {
         publish_and_import(
-            &database_id,
-            &database_path,
-            &upload_dir,
-            &registered_roots,
-            &directory_layout,
-            temporary,
-            frame,
-            filename,
-            bytes,
-            sha256,
-            calibration_kind,
-            pair_derivatives,
+            &UploadDestination {
+                database_id: &database_id,
+                database_path: &database_path,
+                upload_dir: &upload_dir,
+                registered_roots: &registered_roots,
+                directory_layout: &directory_layout,
+                pair_derivatives,
+            },
+            UploadedFrame {
+                temporary,
+                frame,
+                filename,
+                bytes,
+                sha256,
+                calibration_kind,
+            },
         )
     })
     .await
@@ -443,21 +447,50 @@ struct UploadDirectoryLayout {
     explicit: bool,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn publish_and_import(
-    database_id: &str,
-    database_path: &str,
-    upload_dir: &Path,
-    registered_roots: &[PathBuf],
-    directory_layout: &UploadDirectoryLayout,
+/// The database an upload goes into: its id and file, the folder uploads
+/// are written to and how they are laid out there, the database's image
+/// folders, and whether a calibrated copy is paired with its raw frame.
+struct UploadDestination<'a> {
+    database_id: &'a str,
+    database_path: &'a str,
+    upload_dir: &'a Path,
+    registered_roots: &'a [PathBuf],
+    directory_layout: &'a UploadDirectoryLayout,
+    pair_derivatives: bool,
+}
+
+/// An uploaded frame, still in its temporary file: its headers, the name
+/// it was sent with, its size and SHA-256, and its calibration kind when it
+/// is not a light.
+struct UploadedFrame {
     temporary: tempfile::NamedTempFile,
-    mut frame: import::headers::FrameMeta,
+    frame: import::headers::FrameMeta,
     filename: String,
     bytes: u64,
     sha256: String,
     calibration_kind: Option<CalibrationKind>,
-    pair_derivatives: bool,
+}
+
+fn publish_and_import(
+    destination: &UploadDestination<'_>,
+    uploaded: UploadedFrame,
 ) -> Result<PublishedRemoteImage, AppError> {
+    let UploadDestination {
+        database_id,
+        database_path,
+        upload_dir,
+        registered_roots,
+        directory_layout,
+        pair_derivatives,
+    } = *destination;
+    let UploadedFrame {
+        temporary,
+        mut frame,
+        filename,
+        bytes,
+        sha256,
+        calibration_kind,
+    } = uploaded;
     let mut connection = open_scheduler_connection_with_flags(
         database_path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_URI,
