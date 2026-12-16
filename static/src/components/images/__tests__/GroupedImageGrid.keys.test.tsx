@@ -91,7 +91,7 @@ describe('GroupedImageGrid Enter and Space', () => {
     }
     const router = createMemoryRouter(
       [{ path: '/grid', element: <Page /> }, { path: '/detail/:id', element: <Where /> }],
-      { initialEntries: ['/grid?db=c925&project=1'] },
+      { initialEntries: ['/grid?db=rig-a&project=1'] },
     );
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
     render(
