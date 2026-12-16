@@ -19,8 +19,7 @@
 //! background extraction, color calibration and the stretches run on it as
 //! on any channel.
 use super::inputs::load_source_frame;
-use super::progress::ColorProgressTracker;
-use super::queue::ColorStop;
+use super::tools::ColorStep;
 use super::*;
 
 /// What a color build joins for a comet picture.
@@ -238,20 +237,22 @@ pub(super) fn plan(
 
 /// Join one channel: `star` is the channel's star stack as loaded, with its
 /// `headers`. It becomes the comet over the star field.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn join_channel(
-    state: &Arc<AppState>,
-    job: &StackColorJob,
+    step: ColorStep<'_>,
     comet: &ColorComet,
     plan: &CometJoinPlan,
-    stack_root: &FsPath,
     role: StackColorRole,
     star: &mut LinearImage,
     headers: &[(String, seiza_fits::HeaderValue)],
     gpu: &seiza_stacking::GpuOptions,
-    progress: &ColorProgressTracker<'_>,
-    stop: &ColorStop,
 ) -> Result<(), String> {
+    let ColorStep {
+        job,
+        stack_root,
+        progress,
+        stop,
+    } = step;
+    let state = progress.state;
     let phase = StackColorProgressPhase::JoiningComet;
     let stack = comet
         .stacks

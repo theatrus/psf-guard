@@ -297,17 +297,18 @@ pub(super) fn compose_color(
                 };
                 pool.install(|| {
                     comet::join_channel(
-                        state,
-                        job,
+                        ColorStep {
+                            job,
+                            stack_root,
+                            progress: &progress,
+                            stop,
+                        },
                         comet,
                         plan,
-                        stack_root,
                         source.role,
                         &mut frame.image,
                         &frame.headers,
                         &gpu,
-                        &progress,
-                        stop,
                     )
                 })?;
             }
@@ -671,16 +672,17 @@ pub(super) fn compose_color(
             stop.check()?;
             let emission_contribution = pool.install(|| {
                 emission::apply(
-                    state,
-                    job,
-                    stack_root,
+                    ColorStep {
+                        job,
+                        stack_root,
+                        progress: &progress,
+                        stop,
+                    },
                     &mut images,
                     &registered_transforms,
                     &resolved_backgrounds,
                     &reference_headers,
-                    &progress,
                     &gpu,
-                    stop,
                 )
             })?;
             match processing.color_rc_astro.as_ref() {
@@ -711,14 +713,15 @@ pub(super) fn compose_color(
             stop.check()?;
             if let Some(plan) = stars_plan {
                 rgb_stars = narrowband::separate_stars(
-                    state,
-                    job,
+                    ColorStep {
+                        job,
+                        stack_root,
+                        progress: &progress,
+                        stop,
+                    },
                     plan,
-                    stack_root,
                     &mut images,
                     &reference_headers,
-                    &progress,
-                    stop,
                     &open_catalog,
                 )?;
             } else {
