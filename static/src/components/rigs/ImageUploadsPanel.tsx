@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Check, Power, RefreshCw, Save } from 'lucide-react';
-import UnsavedMark from '../UnsavedMark';
+import UnsavedMark from '../shared/UnsavedMark';
 import type { RemoteImageUploadPlacement, RemoteImageUploadSummary } from '../../api/types';
 import { useAccess } from '../../auth/access';
 import { DEFAULT_UPLOAD_LAYOUT, isUploadLayoutPreset, UPLOAD_LAYOUT_PRESETS } from './pluginShared';

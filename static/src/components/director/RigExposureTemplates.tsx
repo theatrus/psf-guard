@@ -5,7 +5,7 @@ import { Check, Moon, Trash2, Undo2 } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import type { DirectorMoonPolicy } from '../../api/directorTypes';
 import type { ExposureTemplateDetails, UpdateExposureTemplateRequest } from '../../api/types';
-import NumberInput from '../NumberInput';
+import NumberInput from '../shared/NumberInput';
 import MoonSettings from './MoonSettings';
 import { moonProblem } from './moonPolicy';
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';

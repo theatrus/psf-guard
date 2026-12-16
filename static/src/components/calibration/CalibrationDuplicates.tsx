@@ -7,7 +7,7 @@ import type {
   CalibrationPlanChange,
   CalibrationTwinGroup,
 } from '../../api/types';
-import Dialog from '../Dialog';
+import Dialog from '../shared/Dialog';
 import { KIND_LABELS, formatTime, plural, serverTime } from './calibrationLabels';
 import { useRigClocks } from './useRigClocks';
 import {

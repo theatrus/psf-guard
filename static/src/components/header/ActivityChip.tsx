@@ -8,7 +8,7 @@ import { STACK_ACTIVITY_QUERY_KEY } from '../../hooks/useStackActivity';
 import { duplicatesKey } from '../calibration/duplicateJob';
 import { flatMeasureKey } from '../calibration/flatMeasureLabel';
 import { frameSitesKey } from '../calibration/frameSitesKey';
-import { rejectRemovalKey } from '../rejectRemovalJob';
+import { rejectRemovalKey } from '../settings/rejectRemovalJob';
 import {
   groupActivity,
   lineLengths,

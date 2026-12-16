@@ -45,7 +45,7 @@ measured on `main` that day.
 | 15 | [How the server reaches a database](#how-the-server-reaches-a-database) | Not started; needs a design first |
 | 16 | [Typed errors where a caller chooses by the error](#typed-errors-where-a-caller-chooses-by-the-error) | Not started; no pull request of its own |
 | 17 | [Group the server's shared state](#group-the-servers-shared-state) | Not started |
-| 18 | [Group the browser's components and styles by page](#group-the-browsers-components-and-styles-by-page) | Not started |
+| 18 | [Group the browser's components and styles by page](#group-the-browsers-components-and-styles-by-page) | Started (2026-12-15): the components are in folders; `App.css`, `client.ts` and `types.ts` are not split |
 
 The other items under [Cleanup and structure](#cleanup-and-structure) and
 in the two feature lists are not ordered yet.
@@ -304,12 +304,26 @@ their own methods.
 
 ### Group the browser's components and styles by page
 
-`static/src/App.css` has 8,444 lines, and 151 components are files in
-`static/src/components/` itself. Move a page's components into a folder
-for the page, and its styles out of `App.css` into a file beside them.
-The theme tokens stay in `App.css`. `client.ts` (4,799 lines) and
-`types.ts` (6,546 lines) split by the same parts of the API as the
-routers.
+`static/src/App.css` has 8,444 lines, and 151 components were files in
+`static/src/components/` itself.
+
+Done on 2026-12-15: every component, helper and style file that was in
+`static/src/components/` itself is in a folder for its page, and each test
+is in the `__tests__` folder beside the component it tests.
+[Where a component goes](../../static/README.md#where-a-component-goes)
+lists the folders. The files moved without changes other than their import
+paths, and the built JavaScript and CSS are byte for byte the same as
+before.
+
+Open:
+
+- Move a page's styles out of `App.css` into a file beside the page's
+  components. The theme tokens stay in `App.css`. The order of rules can
+  change which rule wins, so compare screenshots of each page.
+- Split `client.ts` (4,799 lines) and `types.ts` (6,546 lines) by the same
+  parts of the API as the routers.
+- `settings` has 72 files and `stacks` 48. A folder for each Settings
+  section would be the next division.
 
 Left as it is: `chrono` has 216 uses and `jiff` has six, all for the
 local times in tonight's plan. Moving either to the other changes many

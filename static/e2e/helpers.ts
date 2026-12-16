@@ -1,5 +1,5 @@
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
-import { databaseSettingsId, isRigDatabasePage, settingsPage, type SettingsSection } from '../src/components/settingsSections';
+import { databaseSettingsId, isRigDatabasePage, settingsPage, type SettingsSection } from '../src/components/settings/settingsSections';
 import * as os from 'os';
 import * as path from 'path';
 
