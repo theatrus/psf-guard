@@ -40,7 +40,7 @@ measured on `main` that day.
 | # | Item | Status |
 |---|---|---|
 | 12 | [Remove leftovers](#remove-leftovers) | Done (2026-12-15); the commands' printed output is not changed |
-| 13 | [One function for each command](#one-function-for-each-command) | Started (2026-12-15): the 26 longest commands have a function; their argument structs are still in `src/cli.rs` |
+| 13 | [One function for each command](#one-function-for-each-command) | Started (2026-12-15): the 26 longest commands have a function, and their arguments a file for each group; 24 short commands are still in `main` |
 | 14 | [A router and handlers for each part of the API](#a-router-and-handlers-for-each-part-of-the-api) | Started (2026-12-15): the routes and `handlers.rs` are split by part; responses are still built with `json!` |
 | 15 | [How the server reaches a database](#how-the-server-reaches-a-database) | Not started; needs a design first |
 | 16 | [Typed errors where a caller chooses by the error](#typed-errors-where-a-caller-chooses-by-the-error) | Not started; no pull request of its own |
@@ -255,13 +255,18 @@ commands. A command with four or more options takes them as a struct, such
 as `ExportArgs`, declared in `src/cli.rs`. `main` is 321 lines: it calls
 those functions and still contains the 24 short commands. The code moved
 without changes, and every command's `--help` text is the same as before.
+Each kind of sync (`remote`, `grades`, `pull`, `planning`) has a function
+of its own, and `run_sync` only chooses one.
+
+The argument structs moved out of `src/cli.rs` into `src/cli/`, in a file
+for each group of `src/cli_main/`. `src/cli.rs` keeps the command list,
+the options several commands share and the tests: 1,175 lines, from
+2,693. The `run_` functions and the argument structs stay out of
+`src/commands/`, because the server calls the code there too, and the
+command line's parsing does not belong beside it.
 
 Open:
 
-- Move each `run_` function and its argument struct beside the command's
-  code in `src/commands/`.
-- `run_sync` is one function of about 330 lines that matches each kind of
-  sync. Give each kind a function.
 - The 24 short commands are still written out in `main`.
 
 ### A router and handlers for each part of the API
