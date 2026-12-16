@@ -97,10 +97,12 @@ pub(crate) fn sync_planning_in_transaction(
     let structure = sync_structure(
         src,
         tx,
-        opts.project_filter.as_deref(),
-        &["acquired", "accepted"],
-        false,
-        TemplateScope::UsedByPlans,
+        super::pull::StructureScope {
+            project_filter: opts.project_filter.as_deref(),
+            excluded_plan_counts: &["acquired", "accepted"],
+            preserve_existing: false,
+            templates: TemplateScope::UsedByPlans,
+        },
         SourceDeletionContext {
             destination: opts.destination,
             rules: &opts.deletions,

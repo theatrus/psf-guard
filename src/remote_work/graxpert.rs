@@ -231,12 +231,14 @@ mod tests {
                 payload,
             })
             .unwrap(),
-            &std::collections::BTreeMap::from([(INPUT.to_string(), input)]),
             &work,
-            &work,
-            &tools,
-            &crate::concurrency::Stop::new(),
-            &mut Quiet,
+            crate::remote_work::steps::RunContext {
+                inputs: &std::collections::BTreeMap::from([(INPUT.to_string(), input)]),
+                output_dir: &work,
+                tools: &tools,
+                stop: &crate::concurrency::Stop::new(),
+                report: &mut Quiet,
+            },
         )
         .unwrap();
         assert!(arguments(folder.path()).contains("-smoothing 0.25 "));

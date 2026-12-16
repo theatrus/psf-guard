@@ -1216,10 +1216,12 @@ fn keep_in_step(a: &Activated) -> std::path::PathBuf {
         "rig".into(),
         "RedCat rig".into(),
         rig_db.to_string_lossy().into(),
-        vec![a.f._dir.path().to_string_lossy().into()],
-        None,
-        None,
-        None,
+        crate::server::database_context::DatabaseFolders::images(vec![a
+            .f
+            ._dir
+            .path()
+            .to_string_lossy()
+            .into()]),
         a.f._dir.path().join("cache"),
     )
     .unwrap();

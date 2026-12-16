@@ -276,10 +276,10 @@ fn a_cached_preview_is_found_and_shrunk_to_a_jpeg_for_the_hub() {
         "obs".into(),
         "Observatory".into(),
         database.to_string_lossy().into_owned(),
-        vec![temp.path().to_string_lossy().into_owned()],
-        None,
-        None,
-        None,
+        crate::server::database_context::DatabaseFolders::images(vec![temp
+            .path()
+            .to_string_lossy()
+            .into_owned()]),
         temp.path().join("cache"),
     )
     .unwrap();

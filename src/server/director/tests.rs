@@ -60,10 +60,10 @@ async fn discovery_is_scoped_read_only_and_does_not_block_metadata() {
         "rig-catalog".into(),
         "Rig catalog".into(),
         path.to_string_lossy().into(),
-        vec![dir.path().to_string_lossy().into()],
-        None,
-        None,
-        None,
+        crate::server::database_context::DatabaseFolders::images(vec![dir
+            .path()
+            .to_string_lossy()
+            .into()]),
         dir.path().join("cache"),
     )
     .unwrap();

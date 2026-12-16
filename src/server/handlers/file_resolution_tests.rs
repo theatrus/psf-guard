@@ -29,13 +29,12 @@ fn context_with_roots(temp: &tempfile::TempDir, names: &[&str]) -> (DatabaseCont
         "test".into(),
         "Test".into(),
         database.to_string_lossy().into_owned(),
-        image_roots
-            .iter()
-            .map(|path| path.to_string_lossy().into_owned())
-            .collect(),
-        None,
-        None,
-        None,
+        crate::server::database_context::DatabaseFolders::images(
+            image_roots
+                .iter()
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect(),
+        ),
         temp.path().join("cache").to_string_lossy().into_owned(),
     )
     .unwrap();
@@ -436,10 +435,9 @@ fn durable_upload_mapping_wins_after_restart_and_rejects_changed_bytes() {
             "test".into(),
             "Test".into(),
             database_path.to_string_lossy().into_owned(),
-            vec![image_root.to_string_lossy().into_owned()],
-            None,
-            None,
-            None,
+            crate::server::database_context::DatabaseFolders::images(vec![image_root
+                .to_string_lossy()
+                .into_owned()]),
             temp.path()
                 .join("cache-restarted")
                 .to_string_lossy()

@@ -115,12 +115,14 @@ fn run(board: &Arc<Board>, session: &str, assignment: Assignment, tools: &super:
         crate::remote_work::execute(
             kind,
             spec,
-            &input_paths,
             &output_dir,
-            &output_dir,
-            &tools,
-            &stop,
-            &mut report,
+            crate::remote_work::steps::RunContext {
+                inputs: &input_paths,
+                output_dir: &output_dir,
+                tools: &tools,
+                stop: &stop,
+                report: &mut report,
+            },
         )
     }))
     .unwrap_or_else(|_| Err("The task panicked on this server".into()));

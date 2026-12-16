@@ -573,16 +573,18 @@ mod tests {
                     payload,
                 })
                 .unwrap(),
-                &std::collections::BTreeMap::from([(INPUT.to_string(), task_input)]),
                 folder.path(),
-                folder.path(),
-                &crate::remote_work::LocalTools {
-                    seiza_models: Some(engine.clone()),
-                    slots: 1,
-                    ..Default::default()
+                crate::remote_work::steps::RunContext {
+                    inputs: &std::collections::BTreeMap::from([(INPUT.to_string(), task_input)]),
+                    output_dir: folder.path(),
+                    tools: &crate::remote_work::LocalTools {
+                        seiza_models: Some(engine.clone()),
+                        slots: 1,
+                        ..Default::default()
+                    },
+                    stop: &crate::concurrency::Stop::new(),
+                    report: &mut Quiet,
                 },
-                &crate::concurrency::Stop::new(),
-                &mut Quiet,
             )
             .unwrap();
             let after =

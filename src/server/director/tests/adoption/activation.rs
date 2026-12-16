@@ -682,10 +682,11 @@ pub(super) async fn activated_on(f: Fixture) -> Activated {
         "rig".into(),
         "RedCat rig".into(),
         path.to_string_lossy().into(),
-        vec![f._dir.path().to_string_lossy().into()],
-        None,
-        None,
-        None,
+        crate::server::database_context::DatabaseFolders::images(vec![f
+            ._dir
+            .path()
+            .to_string_lossy()
+            .into()]),
         f._dir.path().join("cache"),
     )
     .unwrap();
@@ -3519,10 +3520,11 @@ pub(super) async fn add_rig(f: &Fixture, slug: &str) -> (Uuid, rusqlite::Connect
         slug.into(),
         format!("{slug} rig"),
         path.to_string_lossy().into(),
-        vec![f._dir.path().to_string_lossy().into()],
-        None,
-        None,
-        None,
+        crate::server::database_context::DatabaseFolders::images(vec![f
+            ._dir
+            .path()
+            .to_string_lossy()
+            .into()]),
         f._dir.path().join(format!("cache-{slug}")),
     )
     .unwrap();

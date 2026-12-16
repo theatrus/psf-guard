@@ -22,10 +22,11 @@ fn register(
         slug.into(),
         name.into(),
         path.to_string_lossy().into(),
-        vec![f._dir.path().to_string_lossy().into()],
-        None,
-        None,
-        None,
+        crate::server::database_context::DatabaseFolders::images(vec![f
+            ._dir
+            .path()
+            .to_string_lossy()
+            .into()]),
         f._dir.path().join("cache"),
     )
     .unwrap();
@@ -76,10 +77,11 @@ async fn every_database_project_becomes_a_plan_and_shared_guids_become_one_plan(
         "odd".into(),
         "Odd file".into(),
         odd.to_string_lossy().into(),
-        vec![f._dir.path().to_string_lossy().into()],
-        None,
-        None,
-        None,
+        crate::server::database_context::DatabaseFolders::images(vec![f
+            ._dir
+            .path()
+            .to_string_lossy()
+            .into()]),
         f._dir.path().join("cache"),
     )
     .unwrap();
@@ -419,10 +421,12 @@ async fn a_copied_database_file_is_named_and_left_out_of_planning() {
         "rig-copy".into(),
         "RedCat copy".into(),
         copy.to_string_lossy().into(),
-        vec![a.f._dir.path().to_string_lossy().into()],
-        None,
-        None,
-        None,
+        crate::server::database_context::DatabaseFolders::images(vec![a
+            .f
+            ._dir
+            .path()
+            .to_string_lossy()
+            .into()]),
         a.f._dir.path().join("cache"),
     )
     .unwrap();

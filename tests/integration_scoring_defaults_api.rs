@@ -79,10 +79,9 @@ fn server() -> Server {
         "rig".into(),
         "Observatory".into(),
         database.display().to_string(),
-        vec![root.display().to_string()],
-        None,
-        None,
-        None,
+        psf_guard::server::database_context::DatabaseFolders::images(vec![root
+            .display()
+            .to_string()]),
         root.join("cache"),
     )
     .unwrap();

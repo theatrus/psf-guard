@@ -766,13 +766,10 @@ mod tests {
             "catalog".into(),
             "Catalog".into(),
             db_path.to_string_lossy().into(),
-            vec![
+            crate::server::database_context::DatabaseFolders::images(vec![
                 empty.to_string_lossy().into(),
                 dir.path().to_string_lossy().into(),
-            ],
-            None,
-            None,
-            None,
+            ]),
             dir.path().join("cache"),
         )
         .unwrap();

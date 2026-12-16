@@ -28,20 +28,32 @@ struct DetectorConfig {
     sensitivity: String,
 }
 
-#[allow(clippy::too_many_arguments)]
+/// How [`analyze_fits_and_compare`] detects stars and reports them.
+#[derive(Debug, Clone, Copy)]
+pub struct AnalyzeOptions<'a> {
+    /// The report's format.
+    pub format: &'a str,
+    pub detector: &'a str,
+    pub sensitivity: &'a str,
+    pub apply_stretch: bool,
+    /// Compare every detector and sensitivity rather than measure with one.
+    pub compare_all: bool,
+    pub psf_type: &'a str,
+}
+
 pub fn analyze_fits_and_compare(
     conn: &Connection,
     fits_path: &str,
-    _project_filter: Option<String>,
-    _target_filter: Option<String>,
-    format: &str,
-    detector: &str,
-    sensitivity: &str,
-    apply_stretch: bool,
-    compare_all: bool,
-    psf_type: &str,
-    _verbose: bool,
+    options: &AnalyzeOptions<'_>,
 ) -> Result<()> {
+    let AnalyzeOptions {
+        format,
+        detector,
+        sensitivity,
+        apply_stretch,
+        compare_all,
+        psf_type,
+    } = *options;
     let fits_path = Path::new(fits_path);
 
     if compare_all {

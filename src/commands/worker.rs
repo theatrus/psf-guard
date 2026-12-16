@@ -1434,12 +1434,14 @@ async fn run_task_in(
             crate::remote_work::execute(
                 kind,
                 spec,
-                &inputs,
-                &output_dir,
                 &work_dir,
-                &tools,
-                &stop,
-                &mut report,
+                crate::remote_work::steps::RunContext {
+                    inputs: &inputs,
+                    output_dir: &output_dir,
+                    tools: &tools,
+                    stop: &stop,
+                    report: &mut report,
+                },
             )
         })
     };
