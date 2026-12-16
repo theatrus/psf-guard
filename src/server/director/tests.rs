@@ -265,7 +265,8 @@ fn cli_requires_explicit_management_and_preserves_the_meta_path() {
         "meta.sqlite",
     ])
     .unwrap();
-    let crate::cli::Commands::Server { director_meta, .. } = parsed.command else {
+    let crate::cli::Commands::Server(crate::cli::ServerArgs { director_meta, .. }) = parsed.command
+    else {
         panic!("not a server command")
     };
     assert_eq!(

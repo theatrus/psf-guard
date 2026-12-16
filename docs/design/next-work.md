@@ -40,7 +40,7 @@ measured on `main` that day.
 | # | Item | Status |
 |---|---|---|
 | 12 | [Remove leftovers](#remove-leftovers) | Done (2026-12-15); the commands' printed output is not changed |
-| 13 | [One function for each command](#one-function-for-each-command) | Not started |
+| 13 | [One function for each command](#one-function-for-each-command) | Started (2026-12-15): the 26 longest commands have a function; their argument structs are still in `src/cli.rs` |
 | 14 | [A router and handlers for each part of the API](#a-router-and-handlers-for-each-part-of-the-api) | Not started |
 | 15 | [How the server reaches a database](#how-the-server-reaches-a-database) | Not started; needs a design first |
 | 16 | [Typed errors where a caller chooses by the error](#typed-errors-where-a-caller-chooses-by-the-error) | Not started; no pull request of its own |
@@ -244,10 +244,24 @@ Not changed:
 
 ### One function for each command
 
-`main` in `src/cli_main.rs` is one function of 2,305 lines that matches
-about 98 subcommands, and `src/cli.rs` declares their arguments in 2,600
-lines. Give each command a `run` function beside its arguments in
-`src/commands/`, so `main` only chooses the command. No behavior changes.
+`main` in `src/cli_main.rs` was one function of 2,305 lines that matched 50
+commands, and `src/cli.rs` declares their arguments.
+
+Done on 2026-12-15: each command whose code in `main` was longer than 12
+lines has a `run_` function in `src/cli_main/`, in a file for its group
+(`catalog`, `rejects`, `analysis`, `studio`, `sync`, `server`). That is 26
+commands. A command with four or more options takes them as a struct, such
+as `ExportArgs`, declared in `src/cli.rs`. `main` is 321 lines: it calls
+those functions and still contains the 24 short commands. The code moved
+without changes, and every command's `--help` text is the same as before.
+
+Open:
+
+- Move each `run_` function and its argument struct beside the command's
+  code in `src/commands/`.
+- `run_sync` is one function of about 330 lines that matches each kind of
+  sync. Give each kind a function.
+- The 24 short commands are still written out in `main`.
 
 ### A router and handlers for each part of the API
 
