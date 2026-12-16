@@ -226,11 +226,12 @@ Done on 2026-12-15:
 - Log lines no longer start with emoji.
 - `grading.rs` and `image_analysis.rs` each defined an `ImageStatistics`.
   The grader's row for one light is now `LightStatistics`.
-- PSF Guard's crates declare Rust 1.92, the lowest version that Seiza and
-  ONNX Runtime's bindings accept. PSF Studio's crates declare 1.94, because
-  the crop tool uses a constant that Rust added in 1.94. Clippy reports any
-  standard library item newer than the declared version. The crates are
-  only built and tested with the pinned toolchains, which are newer.
+- Every crate declares Rust 1.99, the release that the pinned toolchain,
+  the Dockerfile and the workflows build with. The crates declared 1.89
+  or 1.90, which was lower than Seiza accepts, and PSF Studio's crates
+  declared nothing. PSF Guard and PSF Studio are applications, so they
+  declare the Rust they are built with and do not support older ones.
+  The RPM spec requires the same version.
 
 Not changed:
 

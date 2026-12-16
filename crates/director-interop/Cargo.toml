@@ -2,7 +2,7 @@
 name = "psf-guard-director-interop"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.92"
+rust-version = "1.99"
 license = "Apache-2.0"
 publish = false
 description = "Read-only AstroCollab demand normalization shared by Director hosts"

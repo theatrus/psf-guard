@@ -7,7 +7,7 @@ edition = "2024"
 # the sidecar. Without this Tauri bundled psf-guard-cli as the app (WiX ICE30 on
 # Windows; a broken GUI elsewhere).
 default-run = "psf-guard"
-rust-version = "1.92"
+rust-version = "1.99"
 authors = ["Yann Ramin <github@theatr.us>"]
 description = "PSF Guard: Astronomical image analysis and quality assessment tool for N.I.N.A. and FITS files"
 license = "Apache-2.0"

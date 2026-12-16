@@ -2,7 +2,7 @@
 name = "psf-guard-director-ffi"
 version = "0.2.0"
 edition = "2024"
-rust-version = "1.92"
+rust-version = "1.99"
 license = "Apache-2.0"
 publish = false
 description = "Experimental caller-buffer C ABI for the Director planning core"
