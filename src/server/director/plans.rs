@@ -1124,10 +1124,12 @@ fn prepare(service: &Service, sources: &[Source], work: Work) -> Prepared {
             match import_drafts::read_drafts(
                 &connection,
                 templates.as_ref(),
-                import.rig,
-                import.project,
-                import.row,
-                &import.label,
+                import_drafts::DraftProject {
+                    rig: import.rig,
+                    project_id: import.project,
+                    project_row: import.row,
+                    project_name: &import.label,
+                },
                 panel,
                 import.missing,
                 import_drafts::Split::Band,

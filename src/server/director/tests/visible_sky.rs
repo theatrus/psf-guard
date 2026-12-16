@@ -146,7 +146,9 @@ async fn a_rig_without_a_location_is_told_what_to_set() {
 
 #[tokio::test]
 async fn requests_for_the_same_nights_measure_them_once_and_a_dropped_one_measures_nothing() {
-    use super::super::visible_sky::{compute, nights_asked, read_inputs, Nights, Span, Wanted};
+    use super::super::visible_sky::{
+        compute, nights_asked, read_inputs, Nights, SkyQuestion, Span, Wanted,
+    };
     use crate::concurrency::Stop;
     let (_dir, state, app, _instance, _catalog, rig) = fixture().await;
     rig_profile(&state, rig, true).await;
@@ -164,11 +166,13 @@ async fn requests_for_the_same_nights_measure_them_once_and_a_dropped_one_measur
     assert!(compute(
         &state,
         &service,
-        inputs,
-        Nights::Dates(dates.clone()),
-        30,
-        Span::Now,
-        Wanted::Picture { measured: false },
+        SkyQuestion {
+            inputs,
+            nights: Nights::Dates(dates.clone()),
+            minimum_minutes: 30,
+            span: Span::Now,
+            wanted: Wanted::Picture { measured: false }
+        },
         crate::concurrency::Priority::Viewed,
         &gone
     )
@@ -198,11 +202,13 @@ async fn requests_for_the_same_nights_measure_them_once_and_a_dropped_one_measur
     assert!(compute(
         &state,
         &service,
-        inputs,
-        Nights::Dates(dates),
-        30,
-        Span::Now,
-        Wanted::Picture { measured: false },
+        SkyQuestion {
+            inputs,
+            nights: Nights::Dates(dates),
+            minimum_minutes: 30,
+            span: Span::Now,
+            wanted: Wanted::Picture { measured: false }
+        },
         crate::concurrency::Priority::Interactive,
         &Stop::new()
     )

@@ -493,23 +493,35 @@ pub(super) struct Missing {
     pub plan: bool,
 }
 
+/// The project drafts are read for: the rig, Director's project id, the
+/// Target Scheduler project's row and its name.
+#[derive(Clone, Copy)]
+pub(super) struct DraftProject<'a> {
+    pub rig: Uuid,
+    pub project_id: Uuid,
+    pub project_row: i64,
+    pub project_name: &'a str,
+}
+
 /// Read the drafts a project would take in: a framing draft from the
 /// targets and a plan draft from the exposure plans, each only when missing.
 /// `panel` is the rig's field, when its optics are known; `templates` are
 /// the database's, read once for all its projects. Without them no plan
 /// draft is read.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn read_drafts(
     connection: &Connection,
     templates: Option<&Templates>,
-    rig: Uuid,
-    project_id: Uuid,
-    project_row: i64,
-    project_name: &str,
+    project: DraftProject<'_>,
     panel: Option<PanelSize>,
     missing: Missing,
     split: Split,
 ) -> Result<Drafts, StoreError> {
+    let DraftProject {
+        rig,
+        project_id,
+        project_row,
+        project_name,
+    } = project;
     let mut drafts = Drafts::default();
     let missing = Missing {
         plan: missing.plan && templates.is_some(),
