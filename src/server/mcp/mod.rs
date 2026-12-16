@@ -61,6 +61,14 @@ pub fn service(state: Arc<AppState>) -> StreamableHttpService<PsfGuardMcp, Local
     )
 }
 
+/// Which part of a picture an image tool returns, how large, and how it is
+/// stretched.
+struct ImageView {
+    crop: Option<stacks::CropArgs>,
+    max_size: Option<u32>,
+    stretch: stacks::ImageStretch,
+}
+
 #[derive(Clone)]
 pub struct PsfGuardMcp {
     state: Arc<AppState>,
@@ -791,17 +799,19 @@ impl PsfGuardMcp {
     /// caller, cropped and scaled to a PNG, with a note of the part it
     /// shows. `what` is the thing previewed, such as "stack"; `missing` is
     /// the error when it has no image yet.
-    #[allow(clippy::too_many_arguments)]
     async fn image_answer(
         &self,
         ctx: &RequestContext<RoleServer>,
         path: &str,
         what: &str,
         missing: &str,
-        crop: Option<stacks::CropArgs>,
-        max_size: Option<u32>,
-        stretch: stacks::ImageStretch,
+        view: ImageView,
     ) -> ToolResult {
+        let ImageView {
+            crop,
+            max_size,
+            stretch,
+        } = view;
         let reply = attempt!(
             api::send(&self.state, &Caller::of(ctx), Method::GET, path, None)
                 .await
@@ -1236,9 +1246,11 @@ impl PsfGuardMcp {
             &path,
             "stack",
             "This stack has no image yet: it is still building, was skipped, or failed",
-            args.crop,
-            args.max_size,
-            args.stretch,
+            ImageView {
+                crop: args.crop,
+                max_size: args.max_size,
+                stretch: args.stretch,
+            },
         )
         .await
     }

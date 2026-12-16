@@ -315,9 +315,11 @@ impl PsfGuardMcp {
             &path,
             "color picture",
             "This picture has no image yet: it is still building, or it failed",
-            args.crop,
-            args.max_size,
-            stacks::ImageStretch::Display,
+            super::ImageView {
+                crop: args.crop,
+                max_size: args.max_size,
+                stretch: stacks::ImageStretch::Display,
+            },
         )
         .await
     }
