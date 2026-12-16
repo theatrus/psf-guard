@@ -1312,7 +1312,9 @@ impl SeizaEngine {
 
 /// The catalogs a star removal with `config` reads, for its identity: the
 /// star catalog, then the object catalog, each by its file's name, size and
-/// the time it was written, or `none` where Seiza finds none.
+/// the time it was written, or `none` where Seiza finds none. The star
+/// catalog is the one Seiza's star removal reads: the deepest one installed
+/// when `config` gives no folder.
 fn catalog_marks(config: &Config) -> String {
     let mark = |found: Option<PathBuf>| {
         found
@@ -1334,7 +1336,7 @@ fn catalog_marks(config: &Config) -> String {
     };
     format!(
         "stars {}; objects {}",
-        mark(seiza::data_paths::star_data(config.star_catalog.as_deref()).ok()),
+        mark(seiza::data_paths::deepest_star_data(config.star_catalog.as_deref()).ok()),
         mark(seiza::data_paths::objects(config.object_catalog.as_deref()).ok())
     )
 }
@@ -1375,6 +1377,12 @@ fn star_removal_inputs(
     for note in &inputs.notes {
         match note {
             seiza_model::StarlessNote::Unsolved => return Err(NO_PLATE_SOLUTION.to_string()),
+            seiza_model::StarlessNote::ShallowCatalogue { faintest } => notes.push(format!(
+                "The star catalog lists stars over this picture only to magnitude \
+                 {faintest:.1}. The star removal model expects a catalog to magnitude 17, so \
+                 many fainter stars may stay in the starless image. Install a star catalog to \
+                 magnitude 17 or deeper, then run the tool again"
+            )),
             seiza_model::StarlessNote::NoObjectCatalog(error) => notes.push(format!(
                 "The object catalog could not be read, so bright knots of a galaxy may be taken \
                  out as stars: {error}"
