@@ -308,14 +308,16 @@ pub fn main() -> Result<()> {
             annotate_stars(
                 &fits_path,
                 output,
-                max_stars,
-                &detector,
-                &sensitivity,
-                midtone_factor,
-                shadow_clipping,
-                &annotation_color,
-                &psf_type,
-                verbose,
+                &crate::commands::annotate_stars::AnnotateOptions {
+                    max_stars,
+                    detector: &detector,
+                    sensitivity: &sensitivity,
+                    midtone_factor,
+                    shadow_clipping,
+                    annotation_color: &annotation_color,
+                    psf_type: &psf_type,
+                    verbose,
+                },
             )?;
         }
         Commands::VisualizePsf(args) => run_visualize_psf(args)?,
@@ -334,11 +336,13 @@ pub fn main() -> Result<()> {
             visualize_psf_multi(
                 &fits_path,
                 output,
-                num_stars,
-                &psf_type,
-                &sort_by,
-                grid_cols,
-                &selection_mode,
+                &crate::commands::visualize_psf::PsfGrid {
+                    num_stars,
+                    psf_type: &psf_type,
+                    sort_by: &sort_by,
+                    grid_cols,
+                    selection_mode: &selection_mode,
+                },
                 verbose,
             )?;
         }
@@ -365,13 +369,15 @@ pub fn main() -> Result<()> {
             crate::commands::benchmark_detection::benchmark_detection(
                 &manifest,
                 &output,
-                &structure,
-                binning,
-                keep_saturated,
-                &psf_type,
-                runs,
-                noise_reduction,
-                &preset,
+                &crate::commands::benchmark_detection::BenchmarkOptions {
+                    structure: &structure,
+                    binning,
+                    keep_saturated,
+                    psf_type: &psf_type,
+                    runs,
+                    noise_reduction,
+                    preset: &preset,
+                },
             )?;
         }
         Commands::Sync { kind } => run_sync(kind)?,

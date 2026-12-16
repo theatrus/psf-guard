@@ -152,19 +152,18 @@ pub(super) fn run_channel_tools(
             .get_mut(&source.role)
             .ok_or_else(|| format!("{} source was not loaded", source.role.label()))?;
         let steps = config.steps.len();
-        let tools = crate::color_steps::ToolChain {
-            config: config.clone(),
-            schemas: schemas.clone(),
-            ids: chain.clone(),
-        };
         let outcome = pool.install(|| {
             crate::color_steps::run_tool_chain(
                 crate::server::workers::rc_astro::RcAstroRunner {
                     workers: &state.workers,
                     person: !job.automatic,
                 },
-                stack_root,
-                &tools,
+                psf_studio_core::tools::chain::ChainSteps {
+                    stack_root,
+                    chain_ids: chain,
+                    config,
+                    schemas,
+                },
                 &frame.image,
                 &frame.headers,
                 // A stop kills the tool in hand; the steps it finished stay
@@ -265,10 +264,12 @@ pub(super) fn run_color_rc_astro(
             workers,
             person: !job.automatic,
         },
-        stack_root,
-        &plan.chain,
-        config,
-        &plan.schemas,
+        psf_studio_core::tools::chain::ChainSteps {
+            stack_root,
+            chain_ids: &plan.chain,
+            config,
+            schemas: &plan.schemas,
+        },
         &combined,
         reference_headers,
         &mut |label, fraction| {
@@ -280,8 +281,7 @@ pub(super) fn run_color_rc_astro(
                 None,
             );
             progress.partial(steps, fraction);
-        },
-        // A stop kills the tool in hand; the steps it finished stay cached.
+        }, // A stop kills the tool in hand; the steps it finished stay cached.
         Some(&stop.signal()),
         &mut || stop.check(),
     )?;

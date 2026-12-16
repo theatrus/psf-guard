@@ -180,24 +180,51 @@ pub fn manifest_path(
     ))
 }
 
+/// Which group's checkpoint to read, and in which stack folder.
+#[derive(Debug, Clone, Copy)]
+pub struct ResumeKey<'a> {
+    pub stack_root: &'a Path,
+    pub database_id: &'a str,
+    pub target_id: i32,
+    pub filter_name: &'a str,
+    pub exposure_group_key: Option<&'a str>,
+}
+
+/// The settings a checkpoint must have been built with for a build to
+/// extend it.
+#[derive(Debug, Clone, Copy)]
+pub struct ResumePolicy<'a> {
+    pub accepted_only: bool,
+    pub scoring: StackScoringSettings,
+    pub method: StackMethod,
+    pub stacking_version: &'a str,
+    pub calibration_fingerprint: &'a str,
+    pub order: snr::StackFrameOrder,
+}
+
 /// Load and validate a checkpoint for this exact request. A fresh decision is
 /// always a correct answer; when a checkpoint existed but was refused, the
 /// decision carries the reason so the build can say why it starts over.
-#[allow(clippy::too_many_arguments)]
 pub fn load(
-    stack_root: &Path,
-    database_id: &str,
-    target_id: i32,
-    filter_name: &str,
-    exposure_group_key: Option<&str>,
-    accepted_only: bool,
-    scoring: StackScoringSettings,
-    method: StackMethod,
-    stacking_version: &str,
-    calibration_fingerprint: &str,
-    order: snr::StackFrameOrder,
+    key: ResumeKey<'_>,
+    policy: ResumePolicy<'_>,
     requested: &[(i32, &str, f64)],
 ) -> ResumeDecision {
+    let ResumeKey {
+        stack_root,
+        database_id,
+        target_id,
+        filter_name,
+        exposure_group_key,
+    } = key;
+    let ResumePolicy {
+        accepted_only,
+        scoring,
+        method,
+        stacking_version,
+        calibration_fingerprint,
+        order,
+    } = policy;
     let manifest_path = manifest_path(
         stack_root,
         database_id,
@@ -473,17 +500,21 @@ mod tests {
         requested: &[(i32, &str, f64)],
     ) -> Option<ResumeState> {
         load(
-            stack_root,
-            "db",
-            7,
-            "Ha",
-            None,
-            false,
-            StackScoringSettings::default(),
-            StackMethod::classic(),
-            "test",
-            "cal-1",
-            snr::StackFrameOrder::Capture,
+            ResumeKey {
+                stack_root,
+                database_id: "db",
+                target_id: 7,
+                filter_name: "Ha",
+                exposure_group_key: None,
+            },
+            ResumePolicy {
+                accepted_only: false,
+                scoring: StackScoringSettings::default(),
+                method: StackMethod::classic(),
+                stacking_version: "test",
+                calibration_fingerprint: "cal-1",
+                order: snr::StackFrameOrder::Capture,
+            },
             requested,
         )
         .state()
@@ -568,17 +599,21 @@ mod tests {
         store(cache.path(), &manifest(vec![frame(1, "f1"), failed]));
 
         let decision = load(
-            cache.path(),
-            "db",
-            7,
-            "Ha",
-            None,
-            false,
-            StackScoringSettings::default(),
-            StackMethod::classic(),
-            "test",
-            "cal-1",
-            snr::StackFrameOrder::Capture,
+            ResumeKey {
+                stack_root: cache.path(),
+                database_id: "db",
+                target_id: 7,
+                filter_name: "Ha",
+                exposure_group_key: None,
+            },
+            ResumePolicy {
+                accepted_only: false,
+                scoring: StackScoringSettings::default(),
+                method: StackMethod::classic(),
+                stacking_version: "test",
+                calibration_fingerprint: "cal-1",
+                order: snr::StackFrameOrder::Capture,
+            },
             &[(1, "f1", 300.0), (2, "f2", 300.0)],
         );
 
@@ -640,17 +675,21 @@ mod tests {
             &manifest(vec![frame(1, "f1"), frame(2, "f2")]),
         );
         let decision = load(
-            cache.path(),
-            "db",
-            7,
-            "Ha",
-            None,
-            false,
-            StackScoringSettings::default(),
-            StackMethod::classic(),
-            "test",
-            "cal-1",
-            snr::StackFrameOrder::Quality,
+            ResumeKey {
+                stack_root: cache.path(),
+                database_id: "db",
+                target_id: 7,
+                filter_name: "Ha",
+                exposure_group_key: None,
+            },
+            ResumePolicy {
+                accepted_only: false,
+                scoring: StackScoringSettings::default(),
+                method: StackMethod::classic(),
+                stacking_version: "test",
+                calibration_fingerprint: "cal-1",
+                order: snr::StackFrameOrder::Quality,
+            },
             &[(1, "f1", 300.0), (2, "f2", 300.0), (3, "f3", 300.0)],
         );
         assert_eq!(
@@ -661,17 +700,21 @@ mod tests {
 
     fn restack_decision(stack_root: &Path, order: snr::StackFrameOrder) -> ResumeDecision {
         load(
-            stack_root,
-            "db",
-            7,
-            "Ha",
-            None,
-            false,
-            StackScoringSettings::default(),
-            StackMethod::classic(),
-            "test",
-            "cal-1",
-            order,
+            ResumeKey {
+                stack_root,
+                database_id: "db",
+                target_id: 7,
+                filter_name: "Ha",
+                exposure_group_key: None,
+            },
+            ResumePolicy {
+                accepted_only: false,
+                scoring: StackScoringSettings::default(),
+                method: StackMethod::classic(),
+                stacking_version: "test",
+                calibration_fingerprint: "cal-1",
+                order,
+            },
             &[(1, "f1", 300.0), (2, "f2", 300.0)],
         )
     }
@@ -734,17 +777,21 @@ mod tests {
         recorded.order = snr::StackFrameOrder::Quality;
         store(cache.path(), &recorded);
         let decision = load(
-            cache.path(),
-            "db",
-            7,
-            "Ha",
-            None,
-            false,
-            StackScoringSettings::default(),
-            StackMethod::classic(),
-            "test",
-            "cal-1",
-            snr::StackFrameOrder::Capture,
+            ResumeKey {
+                stack_root: cache.path(),
+                database_id: "db",
+                target_id: 7,
+                filter_name: "Ha",
+                exposure_group_key: None,
+            },
+            ResumePolicy {
+                accepted_only: false,
+                scoring: StackScoringSettings::default(),
+                method: StackMethod::classic(),
+                stacking_version: "test",
+                calibration_fingerprint: "cal-1",
+                order: snr::StackFrameOrder::Capture,
+            },
             &[(1, "f1", 300.0), (2, "f2", 300.0)],
         );
         assert_eq!(decision.fresh_reason(), Some("the frame order changed"));
@@ -775,17 +822,21 @@ mod tests {
         let cache = tempfile::tempdir().unwrap();
         store(cache.path(), &manifest(vec![frame(1, "f1")]));
         let decision = load(
-            cache.path(),
-            "db",
-            7,
-            "Ha",
-            None,
-            false,
-            StackScoringSettings::default(),
-            StackMethod::classic(),
-            "test",
-            "cal-2",
-            snr::StackFrameOrder::Capture,
+            ResumeKey {
+                stack_root: cache.path(),
+                database_id: "db",
+                target_id: 7,
+                filter_name: "Ha",
+                exposure_group_key: None,
+            },
+            ResumePolicy {
+                accepted_only: false,
+                scoring: StackScoringSettings::default(),
+                method: StackMethod::classic(),
+                stacking_version: "test",
+                calibration_fingerprint: "cal-2",
+                order: snr::StackFrameOrder::Capture,
+            },
             &[(1, "f1", 300.0), (2, "f2", 300.0)],
         );
         assert_eq!(decision.fresh_reason(), Some("calibration changed"));
@@ -800,17 +851,21 @@ mod tests {
             ..StackScoringSettings::default()
         };
         let decision = load(
-            cache.path(),
-            "db",
-            7,
-            "Ha",
-            None,
-            false,
-            changed,
-            StackMethod::classic(),
-            "test",
-            "cal-1",
-            snr::StackFrameOrder::Capture,
+            ResumeKey {
+                stack_root: cache.path(),
+                database_id: "db",
+                target_id: 7,
+                filter_name: "Ha",
+                exposure_group_key: None,
+            },
+            ResumePolicy {
+                accepted_only: false,
+                scoring: changed,
+                method: StackMethod::classic(),
+                stacking_version: "test",
+                calibration_fingerprint: "cal-1",
+                order: snr::StackFrameOrder::Capture,
+            },
             &[(1, "f1", 300.0), (2, "f2", 300.0)],
         );
 
@@ -822,17 +877,21 @@ mod tests {
         let cache = tempfile::tempdir().unwrap();
         store(cache.path(), &manifest(vec![frame(1, "f1")]));
         let decision = load(
-            cache.path(),
-            "db",
-            7,
-            "Ha",
-            None,
-            false,
-            StackScoringSettings::default(),
-            noise_method(),
-            "test",
-            "cal-1",
-            snr::StackFrameOrder::Capture,
+            ResumeKey {
+                stack_root: cache.path(),
+                database_id: "db",
+                target_id: 7,
+                filter_name: "Ha",
+                exposure_group_key: None,
+            },
+            ResumePolicy {
+                accepted_only: false,
+                scoring: StackScoringSettings::default(),
+                method: noise_method(),
+                stacking_version: "test",
+                calibration_fingerprint: "cal-1",
+                order: snr::StackFrameOrder::Capture,
+            },
             &[(1, "f1", 300.0), (2, "f2", 300.0)],
         );
 
@@ -863,17 +922,21 @@ mod tests {
 
     fn load_weighted(stack_root: &Path) -> ResumeDecision {
         load(
-            stack_root,
-            "db",
-            7,
-            "Ha",
-            None,
-            false,
-            StackScoringSettings::default(),
-            noise_method(),
-            "test",
-            "cal-1",
-            snr::StackFrameOrder::Capture,
+            ResumeKey {
+                stack_root,
+                database_id: "db",
+                target_id: 7,
+                filter_name: "Ha",
+                exposure_group_key: None,
+            },
+            ResumePolicy {
+                accepted_only: false,
+                scoring: StackScoringSettings::default(),
+                method: noise_method(),
+                stacking_version: "test",
+                calibration_fingerprint: "cal-1",
+                order: snr::StackFrameOrder::Capture,
+            },
             &[(1, "f1", 300.0), (2, "f2", 300.0), (3, "f3", 300.0)],
         )
     }
@@ -944,17 +1007,21 @@ mod tests {
         draft.method.final_pass = crate::stacking::StackFinalPass::Draft;
         store(cache.path(), &draft);
         let decision = load(
-            cache.path(),
-            "db",
-            7,
-            "Ha",
-            None,
-            false,
-            StackScoringSettings::default(),
-            StackMethod::classic(),
-            "test",
-            "cal-1",
-            snr::StackFrameOrder::Capture,
+            ResumeKey {
+                stack_root: cache.path(),
+                database_id: "db",
+                target_id: 7,
+                filter_name: "Ha",
+                exposure_group_key: None,
+            },
+            ResumePolicy {
+                accepted_only: false,
+                scoring: StackScoringSettings::default(),
+                method: StackMethod::classic(),
+                stacking_version: "test",
+                calibration_fingerprint: "cal-1",
+                order: snr::StackFrameOrder::Capture,
+            },
             &[(1, "f1", 300.0), (2, "f2", 300.0)],
         );
         assert_eq!(decision.fresh_reason(), None);
@@ -996,17 +1063,21 @@ mod tests {
         let cache = tempfile::tempdir().unwrap();
         store(cache.path(), &manifest(vec![frame(1, "f1")]));
         let decision = load(
-            cache.path(),
-            "db",
-            7,
-            "Ha",
-            None,
-            false,
-            StackScoringSettings::default(),
-            StackMethod::classic(),
-            "newer",
-            "cal-1",
-            snr::StackFrameOrder::Capture,
+            ResumeKey {
+                stack_root: cache.path(),
+                database_id: "db",
+                target_id: 7,
+                filter_name: "Ha",
+                exposure_group_key: None,
+            },
+            ResumePolicy {
+                accepted_only: false,
+                scoring: StackScoringSettings::default(),
+                method: StackMethod::classic(),
+                stacking_version: "newer",
+                calibration_fingerprint: "cal-1",
+                order: snr::StackFrameOrder::Capture,
+            },
             &[(1, "f1", 300.0), (2, "f2", 300.0)],
         );
         assert_eq!(
@@ -1044,17 +1115,21 @@ mod tests {
         .unwrap();
 
         let decision = load(
-            cache.path(),
-            "db",
-            7,
-            "Ha",
-            None,
-            false,
-            StackScoringSettings::default(),
-            StackMethod::classic(),
-            "test",
-            "cal-1",
-            snr::StackFrameOrder::Capture,
+            ResumeKey {
+                stack_root: cache.path(),
+                database_id: "db",
+                target_id: 7,
+                filter_name: "Ha",
+                exposure_group_key: None,
+            },
+            ResumePolicy {
+                accepted_only: false,
+                scoring: StackScoringSettings::default(),
+                method: StackMethod::classic(),
+                stacking_version: "test",
+                calibration_fingerprint: "cal-1",
+                order: snr::StackFrameOrder::Capture,
+            },
             &[(1, "f1", 300.0), (2, "f2", 300.0), (3, "f3", 300.0)],
         );
         assert_eq!(
@@ -1068,17 +1143,21 @@ mod tests {
         let cache = tempfile::tempdir().unwrap();
         store(cache.path(), &manifest(vec![frame(1, "f1")]));
         let decision = load(
-            cache.path(),
-            "db",
-            7,
-            "Ha",
-            None,
-            true,
-            StackScoringSettings::default(),
-            StackMethod::classic(),
-            "test",
-            "cal-1",
-            snr::StackFrameOrder::Capture,
+            ResumeKey {
+                stack_root: cache.path(),
+                database_id: "db",
+                target_id: 7,
+                filter_name: "Ha",
+                exposure_group_key: None,
+            },
+            ResumePolicy {
+                accepted_only: true,
+                scoring: StackScoringSettings::default(),
+                method: StackMethod::classic(),
+                stacking_version: "test",
+                calibration_fingerprint: "cal-1",
+                order: snr::StackFrameOrder::Capture,
+            },
             &[(1, "f1", 300.0), (2, "f2", 300.0)],
         );
         assert_eq!(
@@ -1135,17 +1214,21 @@ mod tests {
         }
         let load_family = |key| {
             load(
-                cache.path(),
-                "db",
-                7,
-                "Ha",
-                key,
-                false,
-                StackScoringSettings::default(),
-                StackMethod::classic(),
-                "test",
-                "cal-1",
-                snr::StackFrameOrder::Capture,
+                ResumeKey {
+                    stack_root: cache.path(),
+                    database_id: "db",
+                    target_id: 7,
+                    filter_name: "Ha",
+                    exposure_group_key: key,
+                },
+                ResumePolicy {
+                    accepted_only: false,
+                    scoring: StackScoringSettings::default(),
+                    method: StackMethod::classic(),
+                    stacking_version: "test",
+                    calibration_fingerprint: "cal-1",
+                    order: snr::StackFrameOrder::Capture,
+                },
                 &[(1, "f1", 300.0)],
             )
         };

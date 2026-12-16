@@ -241,6 +241,19 @@ pub fn ensure_query_indexes(conn: &Connection) -> Result<bool> {
     Ok(created)
 }
 
+/// A target's Target Scheduler fields to change; `None` leaves a field as
+/// it is.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct TargetSchedulerFields {
+    pub active: Option<bool>,
+    /// Right ascension in decimal hours, as Target Scheduler stores it.
+    pub ra_hours: Option<f64>,
+    pub dec_degrees: Option<f64>,
+    pub epoch_code: Option<i32>,
+    pub rotation: Option<f64>,
+    pub roi: Option<f64>,
+}
+
 impl<'a> Database<'a> {
     pub fn new(conn: &'a Connection) -> Self {
         let schema = SchemaCapabilities::detect(conn);
@@ -1059,17 +1072,19 @@ impl<'a> Database<'a> {
 
     /// Update Target Scheduler framing fields without changing the target's
     /// project or the image rows which refer to it.
-    #[allow(clippy::too_many_arguments)]
     pub fn update_target_scheduler_fields(
         &self,
         target_id: i32,
-        active: Option<bool>,
-        ra_hours: Option<f64>,
-        dec_degrees: Option<f64>,
-        epoch_code: Option<i32>,
-        rotation: Option<f64>,
-        roi: Option<f64>,
+        fields: &TargetSchedulerFields,
     ) -> Result<bool> {
+        let TargetSchedulerFields {
+            active,
+            ra_hours,
+            dec_degrees,
+            epoch_code,
+            rotation,
+            roi,
+        } = *fields;
         let changed = self.conn.execute(
             "UPDATE target SET active = COALESCE(?1, active), ra = COALESCE(?2, ra),
                 dec = COALESCE(?3, dec), epochcode = COALESCE(?4, epochcode),

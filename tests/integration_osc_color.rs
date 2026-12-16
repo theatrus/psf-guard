@@ -96,13 +96,15 @@ fn colour_render_is_actually_coloured() {
     psf_guard::commands::stretch_to_png::render_preview(
         &fits.to_string_lossy(),
         Some(out.to_string_lossy().into_owned()),
-        0.2,
-        -2.8,
-        false,
-        false,
-        None,
-        true,
-        psf_guard::preview_format::PreviewEncoding::png(),
+        &psf_guard::commands::stretch_to_png::PreviewRender {
+            midtone_factor: 0.2,
+            shadow_clipping: -2.8,
+            logarithmic: false,
+            invert: false,
+            max_dimensions: None,
+            color: true,
+            encoding: psf_guard::preview_format::PreviewEncoding::png(),
+        },
     )
     .unwrap();
 
@@ -138,13 +140,15 @@ fn a_mono_frame_falls_back_to_greyscale() {
     psf_guard::commands::stretch_to_png::render_preview(
         &fits.to_string_lossy(),
         Some(out.to_string_lossy().into_owned()),
-        0.2,
-        -2.8,
-        false,
-        false,
-        None,
-        true,
-        psf_guard::preview_format::PreviewEncoding::png(),
+        &psf_guard::commands::stretch_to_png::PreviewRender {
+            midtone_factor: 0.2,
+            shadow_clipping: -2.8,
+            logarithmic: false,
+            invert: false,
+            max_dimensions: None,
+            color: true,
+            encoding: psf_guard::preview_format::PreviewEncoding::png(),
+        },
     )
     .unwrap();
     assert_eq!(

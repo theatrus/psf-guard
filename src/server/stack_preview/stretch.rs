@@ -2441,10 +2441,12 @@ fn render_fits_variant(
                     workers: &state.workers,
                     person: priority == crate::concurrency::Priority::Interactive,
                 },
-                stack_root,
-                chain_ids,
-                &rc_astro_config,
-                schemas,
+                psf_studio_core::tools::chain::ChainSteps {
+                    stack_root,
+                    chain_ids,
+                    config: &rc_astro_config,
+                    schemas,
+                },
                 linear,
                 &frame.headers,
                 &mut |stage, fraction| {

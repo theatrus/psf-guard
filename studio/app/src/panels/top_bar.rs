@@ -313,7 +313,6 @@ impl Studio {
 
     /// An icon button that changes the document or the view, then redraws,
     /// as [`Self::act`] does for a button with a word.
-    #[allow(clippy::too_many_arguments)]
     fn icon_act(
         id: impl Into<gpui::ElementId>,
         drawing: &'static str,

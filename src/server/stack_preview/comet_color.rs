@@ -290,10 +290,12 @@ pub(super) fn join_channel(
         progress.begin(phase, &label, Some(role), None);
         let outcome = super::super::rc_astro::apply_rc_astro(
             runner,
-            stack_root,
-            chain,
-            &plan.config,
-            &plan.schemas,
+            psf_studio_core::tools::chain::ChainSteps {
+                stack_root,
+                chain_ids: chain,
+                config: &plan.config,
+                schemas: &plan.schemas,
+            },
             image,
             headers,
             &mut |_, fraction| {

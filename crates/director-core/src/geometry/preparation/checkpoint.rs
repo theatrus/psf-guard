@@ -70,12 +70,14 @@ impl BoundGeometry {
             .map_err(|_| Error::InvalidCheckpoint)?;
         let mut restored = self
             .preparation_with_active(
-                inner.id().into(),
+                super::PreparationStart {
+                    id: inner.id().into(),
+                    goal_id: &inner.context().goal_id,
+                    local: saved.local,
+                    estimates: inner.estimates(),
+                },
                 &saved.initial,
                 &self.constraints,
-                &inner.context().goal_id,
-                saved.local,
-                inner.estimates(),
                 saved.active,
             )
             .map_err(|_| Error::InvalidCheckpoint)?;

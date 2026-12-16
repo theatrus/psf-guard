@@ -376,16 +376,18 @@ fn generate_with_fingerprint(
         } => generate_preview(
             &job.fits_path,
             &tmp,
-            *midtone,
-            *shadow,
-            *max_dimensions,
-            *color,
-            // Neither is reachable from the API today. Passed through rather
-            // than hardcoded so that when one is, it arrives at a renderer
-            // that honours it instead of being dropped here.
-            false, // logarithmic
-            false, // invert
-            job.encoding,
+            &crate::commands::stretch_to_png::PreviewRender {
+                midtone_factor: *midtone,
+                shadow_clipping: *shadow,
+                // Neither is reachable from the API today. Passed through
+                // rather than hardcoded so that when one is, it arrives at a
+                // renderer that honours it instead of being dropped here.
+                logarithmic: false,
+                invert: false,
+                max_dimensions: *max_dimensions,
+                color: *color,
+                encoding: job.encoding,
+            },
         ),
         GenKind::Annotated { max_stars, size } => {
             generate_annotated(&job.fits_path, &tmp, size, *max_stars, job.encoding)
@@ -421,28 +423,15 @@ fn generate_with_fingerprint(
 
 /// Render one preview: planar RGB in colour, and a mosaic in colour when
 /// asked for it.
-#[allow(clippy::too_many_arguments)]
 fn generate_preview(
     fits_path: &Path,
     output: &Path,
-    midtone: f64,
-    shadow: f64,
-    max_dimensions: Option<(u32, u32)>,
-    color: bool,
-    logarithmic: bool,
-    invert: bool,
-    encoding: crate::preview_format::PreviewEncoding,
+    render: &crate::commands::stretch_to_png::PreviewRender,
 ) -> anyhow::Result<()> {
     crate::commands::stretch_to_png::render_preview(
         &fits_path.to_string_lossy(),
         Some(output.to_string_lossy().into_owned()),
-        midtone,
-        shadow,
-        logarithmic,
-        invert,
-        max_dimensions,
-        color,
-        encoding,
+        render,
     )
 }
 

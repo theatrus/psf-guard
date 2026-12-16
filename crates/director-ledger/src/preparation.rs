@@ -271,12 +271,14 @@ impl Ledger {
             (Some(geometry), Some((current, local))) => Reducer::Geometry(Box::new(
                 geometry
                     .preparation_with_active(
-                        id.into(),
+                        psf_guard_director_core::geometry::PreparationStart {
+                            id: id.into(),
+                            goal_id: &context.goal_id,
+                            local,
+                            estimates,
+                        },
                         &request,
                         current,
-                        &context.goal_id,
-                        local,
-                        estimates,
                         selection::read(&tx)?,
                     )
                     .map_err(Error::Geometry)?,

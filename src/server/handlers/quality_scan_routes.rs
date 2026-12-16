@@ -368,7 +368,6 @@ pub(crate) fn merge_astrometry_metrics(
 /// A light's persisted pixel solve attempt, only when it was made from the
 /// file the light's row points at now: the file named in its metadata, or
 /// the uploaded file mapped to it.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn matching_pixel_analysis(
     cache_dir: &std::path::Path,
     image_id: i32,
@@ -581,7 +580,6 @@ pub async fn start_spatial_scan(
 /// satellite work, then measure them. `stop`
 /// ends the scan at its next frame; what was measured is still saved.
 /// Returns false when no frame needed computing.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn scan_target(
     state: &Arc<AppState>,
     ctx: &Arc<DatabaseContext>,

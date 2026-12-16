@@ -1254,7 +1254,6 @@ impl Renderer {
     /// is captured when there is none. `presented` is called after a
     /// canvas's frame is presented, or could not be: a host's render
     /// thread waits for it before it draws that canvas again.
-    #[allow(clippy::too_many_arguments)]
     pub async fn new(
         instance: &wgpu::Instance,
         surface: Option<wgpu::Surface<'static>>,

@@ -397,17 +397,20 @@ fn resolve_masters_with_recipe(
             failures.push((kind, reason));
             return None;
         }
-        match build_master(
+        let context = super::master_build::MasterBuildContext {
             conn,
-            &master_root,
+            root: &master_root,
             kind,
+            inputs: &inputs,
+            recording_blocker: master_recording_blocker.as_deref(),
+            flat_star_masking: settings.flat_star_masking,
+            watch: &settings.watch,
+            rules: &selected.rules,
+        };
+        match build_master(
+            &context,
             frames,
-            inputs,
-            master_recording_blocker.as_deref(),
-            settings.flat_star_masking,
-            &settings.watch,
             cancel,
-            &selected.rules,
             if kind == CalibrationKind::Flat {
                 &selected.flat_held_back
             } else {

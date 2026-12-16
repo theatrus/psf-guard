@@ -657,10 +657,12 @@ pub(super) fn separate_stars(
                label: &str| {
         super::super::rc_astro::apply_rc_astro(
             runner,
-            root,
-            chain,
-            config,
-            &plan.schemas,
+            psf_studio_core::tools::chain::ChainSteps {
+                stack_root: root,
+                chain_ids: chain,
+                config,
+                schemas: &plan.schemas,
+            },
             image,
             headers,
             &mut |_, fraction| {
@@ -683,10 +685,12 @@ pub(super) fn separate_stars(
                 let combined = combine(images, RGB_ROLES)?;
                 let prepared = super::super::rc_astro::apply_rc_astro(
                     runner,
-                    root,
-                    &preparation.chain,
-                    &preparation.config,
-                    &preparation.schemas,
+                    psf_studio_core::tools::chain::ChainSteps {
+                        stack_root: root,
+                        chain_ids: &preparation.chain,
+                        config: &preparation.config,
+                        schemas: &preparation.schemas,
+                    },
                     &combined,
                     headers,
                     &mut |label, fraction| {

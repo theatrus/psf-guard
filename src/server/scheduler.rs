@@ -657,12 +657,14 @@ pub fn update_target_fields(
     let changed = db
         .update_target_scheduler_fields(
             target_id,
-            req.active,
-            req.ra_hours,
-            req.dec_degrees,
-            req.epoch_code,
-            req.rotation,
-            req.roi,
+            &crate::db::TargetSchedulerFields {
+                active: req.active,
+                ra_hours: req.ra_hours,
+                dec_degrees: req.dec_degrees,
+                epoch_code: req.epoch_code,
+                rotation: req.rotation,
+                roi: req.roi,
+            },
         )
         .map_err(AppError::db)?;
     if !changed {

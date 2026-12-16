@@ -9,18 +9,30 @@ use crate::commands::visualize_psf_multi_common::create_psf_multi_image;
 use crate::image_analysis::FitsImage;
 use seiza_stars::psf_fitting::PSFType;
 
+/// Which stars [`visualize_psf_multi`] shows, and how it lays them out.
+#[derive(Debug, Clone, Copy)]
+pub struct PsfGrid<'a> {
+    pub num_stars: usize,
+    pub psf_type: &'a str,
+    pub sort_by: &'a str,
+    pub grid_cols: usize,
+    pub selection_mode: &'a str,
+}
+
 /// Enhanced PSF visualization showing multiple stars
-#[allow(clippy::too_many_arguments)]
 pub fn visualize_psf_multi(
     fits_path: &str,
     output: Option<String>,
-    num_stars: usize,
-    psf_type: &str,
-    sort_by: &str,
-    grid_cols: usize,
-    selection_mode: &str,
+    grid: &PsfGrid<'_>,
     verbose: bool,
 ) -> Result<()> {
+    let PsfGrid {
+        num_stars,
+        psf_type,
+        sort_by,
+        grid_cols,
+        selection_mode,
+    } = *grid;
     if verbose {
         eprintln!("Loading FITS file: {}", fits_path);
     }

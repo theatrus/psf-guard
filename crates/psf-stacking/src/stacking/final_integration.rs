@@ -17,6 +17,18 @@ use seiza_stacking::{
     RegisteredFrameMapping,
 };
 
+/// What the final pass replays: the group, the frames the live pass
+/// decided on, how they stack, and how each is calibrated.
+#[derive(Clone, Copy)]
+pub struct FinalPass<'a> {
+    pub group: &'a PreparedGroup,
+    pub ledger: &'a [resume::ResumeFrame],
+    pub method: super::StackMethod,
+    pub gpu: super::StackGpu,
+    pub plan: &'a crate::calibration::CalibrationPlan,
+    pub cosmetics: &'a SessionCosmetics,
+}
+
 /// Integrate the admitted frames again with Seiza's three-pass rejection.
 ///
 /// With `scratch`, each frame is loaded once into a scratch file there and
@@ -24,20 +36,14 @@ use seiza_stacking::{
 /// scratch files cannot be kept, as when the disk fills, each frame is
 /// loaded again for each pass instead: slower and in more memory, but the
 /// same stack to the bit.
-#[allow(clippy::too_many_arguments)]
 pub fn integrate(
-    group: &PreparedGroup,
-    ledger: &[resume::ResumeFrame],
-    method: super::StackMethod,
-    gpu: super::StackGpu,
-    plan: &crate::calibration::CalibrationPlan,
-    cosmetics: &SessionCosmetics,
+    pass: &FinalPass<'_>,
     scratch: Option<&std::path::Path>,
     cancel: &Stop,
     mut progress: impl FnMut(BatchStackPass, usize, usize),
 ) -> seiza_stacking::Result<BatchStackResult> {
-    let replay = Replay::new(group, ledger, method, plan, cosmetics);
-    let options = replay.options(cancel, gpu)?;
+    let replay = Replay::new(pass);
+    let options = replay.options(cancel, pass.gpu)?;
     let load = |index: usize| replay.registered(index, &options.gpu);
     if let Some(scratch) = scratch {
         let banded = make_scratch(scratch).and_then(|()| {
@@ -76,21 +82,15 @@ pub fn integrate(
 /// it, or when they cannot be kept, Seiza keeps them in the system's
 /// temporary folder, or reads every frame on each pass when that is short
 /// of room.
-#[allow(clippy::too_many_arguments)]
 pub fn integrate_drizzled(
-    group: &PreparedGroup,
-    ledger: &[resume::ResumeFrame],
-    method: super::StackMethod,
-    gpu: super::StackGpu,
-    plan: &crate::calibration::CalibrationPlan,
-    cosmetics: &SessionCosmetics,
+    pass: &FinalPass<'_>,
     drizzle: &DrizzleOptions,
     scratch: Option<&std::path::Path>,
     cancel: &Stop,
     mut progress: impl FnMut(BatchStackPass, usize, usize),
 ) -> seiza_stacking::Result<(BatchStackResult, DrizzleResult)> {
-    let replay = Replay::new(group, ledger, method, plan, cosmetics);
-    let options = replay.options(cancel, gpu)?;
+    let replay = Replay::new(pass);
+    let options = replay.options(cancel, pass.gpu)?;
     let mut run = |scratch_directory: Option<std::path::PathBuf>| {
         let options = BatchStackOptions {
             scratch_directory,
@@ -135,13 +135,15 @@ struct Replay<'a> {
 }
 
 impl<'a> Replay<'a> {
-    fn new(
-        group: &'a PreparedGroup,
-        ledger: &'a [resume::ResumeFrame],
-        method: super::StackMethod,
-        plan: &'a crate::calibration::CalibrationPlan,
-        cosmetics: &'a SessionCosmetics,
-    ) -> Self {
+    fn new(pass: &FinalPass<'a>) -> Self {
+        let FinalPass {
+            group,
+            ledger,
+            method,
+            plan,
+            cosmetics,
+            ..
+        } = *pass;
         let admitted = ledger
             .iter()
             .enumerate()
@@ -765,24 +767,28 @@ mod tests {
             ..StackMethod::default()
         };
         let integrated = integrate(
-            &group,
-            &ledger,
-            method,
-            crate::stacking::StackGpu::default(),
-            &plan,
-            &cosmetics,
+            &FinalPass {
+                group: &group,
+                ledger: &ledger,
+                method,
+                gpu: crate::stacking::StackGpu::default(),
+                plan: &plan,
+                cosmetics: &cosmetics,
+            },
             None,
             &Stop::new(),
             |_, _, _| {},
         )
         .unwrap();
         let (_, drizzled) = integrate_drizzled(
-            &group,
-            &ledger,
-            method,
-            crate::stacking::StackGpu::default(),
-            &plan,
-            &cosmetics,
+            &FinalPass {
+                group: &group,
+                ledger: &ledger,
+                method,
+                gpu: crate::stacking::StackGpu::default(),
+                plan: &plan,
+                cosmetics: &cosmetics,
+            },
             &DrizzleOptions {
                 scale: 1,
                 drop_shrink: Some(1.0),
@@ -825,12 +831,14 @@ mod tests {
         let plan = crate::calibration::CalibrationPlan::without_calibration(group.frames.len());
         let mut progress = Vec::new();
         let result = integrate(
-            &group,
-            &ledger,
-            StackMethod::classic(),
-            crate::stacking::StackGpu::default(),
-            &plan,
-            &SessionCosmetics::none(plan.sessions.len()),
+            &FinalPass {
+                group: &group,
+                ledger: &ledger,
+                method: StackMethod::classic(),
+                gpu: crate::stacking::StackGpu::default(),
+                plan: &plan,
+                cosmetics: &SessionCosmetics::none(plan.sessions.len()),
+            },
             Some(&directory.path().join("scratch")),
             &crate::concurrency::Stop::new(),
             |pass, index, count| progress.push((pass, index, count)),
@@ -862,12 +870,14 @@ mod tests {
         let run = |scratch: Option<&std::path::Path>| {
             let mut progress = Vec::new();
             let result = integrate(
-                &group,
-                &ledger,
-                StackMethod::classic(),
-                crate::stacking::StackGpu::default(),
-                &plan,
-                &cosmetics,
+                &FinalPass {
+                    group: &group,
+                    ledger: &ledger,
+                    method: StackMethod::classic(),
+                    gpu: crate::stacking::StackGpu::default(),
+                    plan: &plan,
+                    cosmetics: &cosmetics,
+                },
                 scratch,
                 &crate::concurrency::Stop::new(),
                 |pass, index, count| progress.push((pass, index, count)),
@@ -940,12 +950,14 @@ mod tests {
         group.frames[0].source_fingerprint = "changed".into();
         let none = SessionCosmetics::none(plan.sessions.len());
         let error = integrate(
-            &group,
-            &ledger,
-            StackMethod::classic(),
-            crate::stacking::StackGpu::default(),
-            &plan,
-            &none,
+            &FinalPass {
+                group: &group,
+                ledger: &ledger,
+                method: StackMethod::classic(),
+                gpu: crate::stacking::StackGpu::default(),
+                plan: &plan,
+                cosmetics: &none,
+            },
             Some(&directory.path().join("scratch")),
             &cancel,
             |_, _, _| {},
@@ -955,12 +967,14 @@ mod tests {
         cancel.request();
         assert!(matches!(
             integrate(
-                &group,
-                &ledger,
-                StackMethod::classic(),
-                crate::stacking::StackGpu::default(),
-                &plan,
-                &none,
+                &FinalPass {
+                    group: &group,
+                    ledger: &ledger,
+                    method: StackMethod::classic(),
+                    gpu: crate::stacking::StackGpu::default(),
+                    plan: &plan,
+                    cosmetics: &none
+                },
                 Some(&directory.path().join("scratch")),
                 &cancel,
                 |_, _, _| {}
@@ -988,15 +1002,17 @@ mod tests {
         let none = SessionCosmetics::none(plan.sessions.len());
         let cancel = crate::concurrency::Stop::new();
         let weighted = integrate(
-            &group,
-            &ledger,
-            StackMethod {
-                weighting: StackWeighting::Noise,
-                ..StackMethod::classic()
+            &FinalPass {
+                group: &group,
+                ledger: &ledger,
+                method: StackMethod {
+                    weighting: StackWeighting::Noise,
+                    ..StackMethod::classic()
+                },
+                gpu: crate::stacking::StackGpu::default(),
+                plan: &plan,
+                cosmetics: &none,
             },
-            crate::stacking::StackGpu::default(),
-            &plan,
-            &none,
             Some(&directory.path().join("scratch")),
             &cancel,
             |_, _, _| {},
@@ -1012,12 +1028,14 @@ mod tests {
             .iter()
             .all(|&value| (value - expected).abs() < 1.0e-3));
         let equal = integrate(
-            &group,
-            &ledger,
-            StackMethod::classic(),
-            crate::stacking::StackGpu::default(),
-            &plan,
-            &none,
+            &FinalPass {
+                group: &group,
+                ledger: &ledger,
+                method: StackMethod::classic(),
+                gpu: crate::stacking::StackGpu::default(),
+                plan: &plan,
+                cosmetics: &none,
+            },
             Some(&directory.path().join("scratch")),
             &cancel,
             |_, _, _| {},
@@ -1041,15 +1059,17 @@ mod tests {
         ledger[3].decision.integration_weight = None;
         let plan = crate::calibration::CalibrationPlan::without_calibration(group.frames.len());
         let error = integrate(
-            &group,
-            &ledger,
-            StackMethod {
-                weighting: StackWeighting::Noise,
-                ..StackMethod::classic()
+            &FinalPass {
+                group: &group,
+                ledger: &ledger,
+                method: StackMethod {
+                    weighting: StackWeighting::Noise,
+                    ..StackMethod::classic()
+                },
+                gpu: crate::stacking::StackGpu::default(),
+                plan: &plan,
+                cosmetics: &SessionCosmetics::none(plan.sessions.len()),
             },
-            crate::stacking::StackGpu::default(),
-            &plan,
-            &SessionCosmetics::none(plan.sessions.len()),
             Some(&directory.path().join("scratch")),
             &crate::concurrency::Stop::new(),
             |_, _, _| {},

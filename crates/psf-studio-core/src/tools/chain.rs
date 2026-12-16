@@ -629,6 +629,17 @@ fn load_cached_prefix(
     Some((processed, stars, parts, cached.result))
 }
 
+/// A chain to run and the folder its results are kept in: one id per step,
+/// from [`rc_astro_chain_ids`], the steps in their order, and the schema
+/// each step runs with.
+#[derive(Clone, Copy)]
+pub struct ChainSteps<'a> {
+    pub stack_root: &'a FsPath,
+    pub chain_ids: &'a [String],
+    pub config: &'a RcAstroProcessing,
+    pub schemas: &'a [(String, ExternalToolSchema)],
+}
+
 /// Write one prefix's artifacts: the processed FITS, the stars FITS when one
 /// exists, and the manifest naming what produced them.
 pub fn persist_prefix(
@@ -644,27 +655,40 @@ pub fn persist_prefix(
         stack_root,
         rc_astro_id,
         prefix,
-        image,
-        stars,
-        &StarParts::default(),
+        PrefixImages {
+            image,
+            stars,
+            parts: &StarParts::default(),
+        },
         result,
         reference_headers,
     )
 }
 
+/// What a prefix of a chain made: the processed image, the stars when star
+/// removal kept them, and the parts it kept apart from the stars.
+#[derive(Clone, Copy)]
+pub struct PrefixImages<'a> {
+    pub image: &'a LinearImage,
+    pub stars: Option<&'a LinearImage>,
+    pub parts: &'a StarParts,
+}
+
 /// [`persist_prefix`] for a star removal that kept parts apart from the
 /// stars: each part's FITS is written beside the stars'.
-#[allow(clippy::too_many_arguments)]
 pub fn persist_prefix_with_parts(
     stack_root: &FsPath,
     rc_astro_id: &str,
     prefix: &RcAstroProcessing,
-    image: &LinearImage,
-    stars: Option<&LinearImage>,
-    parts: &StarParts,
+    images: PrefixImages<'_>,
     result: &StackRcAstroResult,
     reference_headers: &[(String, seiza_fits::HeaderValue)],
 ) -> Result<(), String> {
+    let PrefixImages {
+        image,
+        stars,
+        parts,
+    } = images;
     let fits = rc_astro_fits_path(stack_root, rc_astro_id);
     let stars_fits = rc_astro_stars_path(stack_root, rc_astro_id);
     let parent = fits
@@ -759,18 +783,20 @@ pub trait StepRun {
 ///
 /// `before_step` is read before each tool starts; an error ends the chain
 /// there, keeping the steps already kept. `host` runs each step.
-#[allow(clippy::too_many_arguments)]
 pub fn apply_chain(
-    stack_root: &FsPath,
-    chain_ids: &[String],
-    config: &RcAstroProcessing,
-    schemas: &[(String, ExternalToolSchema)],
+    chain: ChainSteps<'_>,
     image: &LinearImage,
     reference_headers: &[(String, seiza_fits::HeaderValue)],
     on_progress: &mut dyn FnMut(&str, f32),
     before_step: &mut dyn FnMut() -> Result<(), String>,
     host: &mut dyn StepRun,
 ) -> Result<RcAstroOutcome, String> {
+    let ChainSteps {
+        stack_root,
+        chain_ids,
+        config,
+        schemas,
+    } = chain;
     let ordered = config.ordered();
     if chain_ids.len() != ordered.len() {
         return Err(format!(
@@ -920,9 +946,11 @@ pub fn apply_chain(
             stack_root,
             &chain_ids[index],
             &prefix_config(index + 1),
-            &current,
-            stars.as_ref(),
-            &parts,
+            PrefixImages {
+                image: &current,
+                stars: stars.as_ref(),
+                parts: &parts,
+            },
             &so_far,
             reference_headers,
         )?;

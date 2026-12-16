@@ -434,7 +434,6 @@ fn clear_at(available: Option<&[Interval]>, at: i64) -> Clear {
     next.map_or(Clear::Never, Clear::From)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn run_night(
     planner: &mut Planner,
     request: &Request,

@@ -27,8 +27,8 @@ pub use seiza_stacking::{
 };
 
 use super::chain::{
-    apply_chain, keep_linear_stars, normalize_against_schemas, rc_astro_chain_ids, ProcessingChain,
-    ProcessingStep, RcAstroOutcome, StepImages, StepRun,
+    apply_chain, keep_linear_stars, normalize_against_schemas, rc_astro_chain_ids, ChainSteps,
+    ProcessingChain, ProcessingStep, RcAstroOutcome, StepImages, StepRun,
 };
 use super::deconvolution::ChannelDeconvolution;
 use super::steps::{self, Category, Engine};
@@ -86,6 +86,17 @@ pub struct ToolChain {
 }
 
 impl ToolChain {
+    /// The chain as [`apply_chain`] runs it, with its results kept below
+    /// `cache`.
+    pub fn kept_in<'a>(&'a self, cache: &'a Path) -> ChainSteps<'a> {
+        ChainSteps {
+            stack_root: cache,
+            chain_ids: &self.ids,
+            config: &self.config,
+            schemas: &self.schemas,
+        }
+    }
+
     /// Resolves a chain against the tools `host` offers. `scope`, `source`
     /// and `revision` say which image the chain runs on, so the cache keeps
     /// one result per image and per setting. `deconvolution` is the
@@ -189,10 +200,7 @@ pub fn run_tool_chain<H: ToolHost + ?Sized>(
     observe: &mut dyn FnMut(&str, f32),
 ) -> Result<RcAstroOutcome, String> {
     apply_chain(
-        cache,
-        &chain.ids,
-        &chain.config,
-        &chain.schemas,
+        chain.kept_in(cache),
         image,
         headers,
         observe,

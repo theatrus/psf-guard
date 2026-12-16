@@ -1,4 +1,5 @@
 use super::*;
+use psf_guard_director_core::geometry::QualityProbe;
 use psf_guard_director_core::recovery as r;
 
 fn recovering() -> r::Snapshot {
@@ -76,12 +77,14 @@ fn probe_compares_freshness_and_deadlines_on_the_recovery_clock() {
     let bound = compile(program.clone(), &request, constraints.clone()).unwrap();
     let expected = bound
         .check_quality_probe(
-            "goal",
+            QualityProbe {
+                goal_id: "goal",
+                attempt_id: "probe",
+                reference_recipe: &program.recipes[0],
+            },
             &constraints,
             &request.state,
             &recovering(),
-            "probe",
-            &program.recipes[0],
         )
         .unwrap();
     for offset in [-900_000_i64, -20, 20, 900_000] {
@@ -89,12 +92,14 @@ fn probe_compares_freshness_and_deadlines_on_the_recovery_clock() {
         let snapshot = recovering_at(local_start);
         let check = |snapshot: &r::Snapshot, now| {
             bound.check_quality_probe_at(
-                "goal",
+                QualityProbe {
+                    goal_id: "goal",
+                    attempt_id: "probe",
+                    reference_recipe: &program.recipes[0],
+                },
                 &constraints,
                 &request.state,
                 snapshot,
-                "probe",
-                &program.recipes[0],
                 now,
             )
         };
@@ -143,12 +148,14 @@ fn probe_feasibility_does_not_borrow_science_budget_or_change_source() {
     ));
     let result = bound
         .check_quality_probe(
-            "goal",
+            QualityProbe {
+                goal_id: "goal",
+                attempt_id: "probe",
+                reference_recipe: &program.recipes[0],
+            },
             &constraints,
             &request.state,
             &recovering(),
-            "probe",
-            &program.recipes[0],
         )
         .unwrap();
     assert!(matches!(result.decision, Decision::Acquire { .. }));
@@ -171,12 +178,14 @@ fn probe_retains_safety_geometry_and_full_exposure_deadline() {
     assert!(matches!(
         bound
             .check_quality_probe(
-                "goal",
+                QualityProbe {
+                    goal_id: "goal",
+                    attempt_id: "probe",
+                    reference_recipe: &recipe,
+                },
                 &constraints,
                 &request.state,
                 &snapshot,
-                "probe",
-                &recipe
             )
             .unwrap()
             .decision,
@@ -186,12 +195,14 @@ fn probe_retains_safety_geometry_and_full_exposure_deadline() {
     request.state.completion_deadline_ms = Some(START + 10_000);
     assert!(bound
         .check_quality_probe(
-            "goal",
+            QualityProbe {
+                goal_id: "goal",
+                attempt_id: "probe",
+                reference_recipe: &recipe,
+            },
             &constraints,
             &request.state,
             &snapshot,
-            "probe",
-            &recipe
         )
         .unwrap()
         .latest_start_ms
@@ -200,23 +211,27 @@ fn probe_retains_safety_geometry_and_full_exposure_deadline() {
     changed.rig.site.longitude_degrees += 1.0;
     assert_eq!(
         bound.check_quality_probe(
-            "goal",
+            QualityProbe {
+                goal_id: "goal",
+                attempt_id: "probe",
+                reference_recipe: &recipe,
+            },
             &changed,
             &request.state,
             &snapshot,
-            "probe",
-            &recipe
         ),
         Err(Error::ConstraintsChanged)
     );
     assert_eq!(
         bound.check_quality_probe(
-            "goal",
+            QualityProbe {
+                goal_id: "goal",
+                attempt_id: "wrong",
+                reference_recipe: &recipe,
+            },
             &constraints,
             &request.state,
             &snapshot,
-            "wrong",
-            &recipe
         ),
         Err(Error::InvalidCheckpoint)
     );
@@ -232,12 +247,14 @@ fn probe_cannot_use_a_different_recipe_context_or_stale_recovery() {
     let bound = compile(program, &request, constraints.clone()).unwrap();
     assert_eq!(
         bound.check_quality_probe(
-            "goal",
+            QualityProbe {
+                goal_id: "goal",
+                attempt_id: "probe",
+                reference_recipe: &recipe,
+            },
             &constraints,
             &request.state,
             &recovering(),
-            "probe",
-            &recipe
         ),
         Err(Error::InvalidCheckpoint)
     );
@@ -247,12 +264,14 @@ fn probe_cannot_use_a_different_recipe_context_or_stale_recovery() {
     let bound = compile(program, &request, constraints.clone()).unwrap();
     assert_eq!(
         bound.check_quality_probe(
-            "goal",
+            QualityProbe {
+                goal_id: "goal",
+                attempt_id: "probe",
+                reference_recipe: &recipe,
+            },
             &constraints,
             &request.state,
             &recovering(),
-            "probe",
-            &recipe
         ),
         Err(Error::InvalidCheckpoint)
     );
@@ -267,12 +286,14 @@ fn probe_refuses_changed_gain_even_with_same_filter_exposure_and_recipe_id() {
     let bound = compile(program, &request, constraints.clone()).unwrap();
     assert_eq!(
         bound.check_quality_probe(
-            "goal",
+            QualityProbe {
+                goal_id: "goal",
+                attempt_id: "probe",
+                reference_recipe: &reference_recipe,
+            },
             &constraints,
             &request.state,
             &recovering(),
-            "probe",
-            &reference_recipe
         ),
         Err(Error::InvalidCheckpoint)
     );
