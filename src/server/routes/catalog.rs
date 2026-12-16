@@ -1,0 +1,30 @@
+//! A catalog's caches, paused jobs, GUIDs, duplicate rows and file organization.
+
+use crate::server::*;
+
+/// Routes under `/api/db/{db_id}`.
+pub(super) fn db_routes() -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/refresh-cache", put(handlers::refresh_file_cache))
+        .route("/cache-progress", get(handlers::get_cache_refresh_progress))
+        .route(
+            "/refresh-directory-cache",
+            put(handlers::refresh_directory_tree_cache),
+        )
+        .route("/organization/preview", post(organization::preview))
+        .route("/organization/apply", post(organization::apply))
+        .route(
+            "/organization/destinations",
+            get(organization::destinations),
+        )
+        .route("/plugin-history", get(sync_sequence::history))
+        .route("/jobs/paused", get(catalog_jobs::get_paused))
+        .route("/jobs/{job}/pause", post(catalog_jobs::post_pause))
+        .route("/jobs/{job}/resume", post(catalog_jobs::post_resume))
+        .route("/guids", get(handlers::missing_guids_route))
+        .route("/guids/fill", post(handlers::fill_guids_route))
+        .route("/renamed-lights", get(renamed_lights::report))
+        .route("/renamed-lights/merge", post(renamed_lights::merge))
+        .route("/imported-copies", get(imported_copies::report))
+        .route("/imported-copies/merge", post(imported_copies::merge))
+}

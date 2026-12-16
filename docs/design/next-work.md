@@ -41,7 +41,7 @@ measured on `main` that day.
 |---|---|---|
 | 12 | [Remove leftovers](#remove-leftovers) | Done (2026-12-15); the commands' printed output is not changed |
 | 13 | [One function for each command](#one-function-for-each-command) | Started (2026-12-15): the 26 longest commands have a function, and their arguments a file for each group; 24 short commands are still in `main` |
-| 14 | [A router and handlers for each part of the API](#a-router-and-handlers-for-each-part-of-the-api) | Not started |
+| 14 | [A router and handlers for each part of the API](#a-router-and-handlers-for-each-part-of-the-api) | Started (2026-12-15): the routes and `handlers.rs` are split by part; responses are still built with `json!` |
 | 15 | [How the server reaches a database](#how-the-server-reaches-a-database) | Not started; needs a design first |
 | 16 | [Typed errors where a caller chooses by the error](#typed-errors-where-a-caller-chooses-by-the-error) | Not started; no pull request of its own |
 | 17 | [Group the server's shared state](#group-the-servers-shared-state) | Not started |
@@ -270,14 +270,41 @@ Open:
 
 ### A router and handlers for each part of the API
 
-`api_router` in `src/server/mod.rs` is one function of 999 lines that
-registers 293 routes. `src/server/handlers.rs` has 2,785 lines for
-calibration, astrometry, databases and projects together. Give each part
-of the API a function that returns its own router, beside its handlers,
-and nest the routers. About 400 responses in `src/server` are built with
-`json!`; a response that the browser reads gets a struct when its handler
-moves, which [Generate the browser's API types](#generate-the-browsers-api-types)
-can then export.
+`api_router` in `src/server/mod.rs` was one function of 999 lines that
+registered 293 routes, and `src/server/handlers.rs` had 2,785 lines for
+calibration, astrometry, databases and projects together.
+
+Done on 2026-12-15:
+
+- The routes are in `src/server/routes/`, one file for each part of the
+  API: `auth`, `status`, `settings`, `databases`, `remote_sync`,
+  `astrometry`, `catalog`, `projects`, `images`, `rejects`, `calibrations`,
+  `stack_previews`, `studio` and `transfer`. A file's `routes` are served
+  under `/api` and its `db_routes` under `/api/db/{db_id}`. `api_router` is
+  22 lines: it adds the routers that other modules build and the layers
+  that apply to every route.
+- The files follow the URL, not the handler's module, because one part of
+  the API calls handlers from several modules. The calibration routes call
+  handlers in 12 modules.
+- The handlers that were left in `handlers.rs` are in
+  `src/server/handlers/`: `calibration_routes.rs`, `astrometry_routes.rs`,
+  `database_routes.rs`, `project_routes.rs`, `quality_backfill_routes.rs`,
+  `cache_routes.rs` and `error.rs`. `handlers.rs` is 170 lines.
+
+Every route's registration is unchanged, and the built router has the same
+paths and methods as before.
+
+Open:
+
+- About 400 responses in `src/server` are built with `json!`. A response
+  that the browser reads gets a struct, which
+  [Generate the browser's API types](#generate-the-browsers-api-types) can
+  then export.
+- `update_database_route` in `database_routes.rs` is one function of 300
+  lines.
+- `director`, `backup_job` and `workers` build their own routers beside
+  their handlers. Modules whose routes are all in one file of
+  `src/server/routes/` could do the same.
 
 ### How the server reaches a database
 
