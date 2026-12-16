@@ -1,4 +1,5 @@
-//! Arguments of the server, the worker, and the user and token commands.
+//! Arguments of the server, the worker, backups, flat groups, and the user
+//! and token commands.
 
 use super::*;
 
@@ -363,4 +364,74 @@ impl From<UserRoleArg> for crate::auth_registry::AccessRole {
             UserRoleArg::ReadWrite => Self::ReadWrite,
         }
     }
+}
+
+/// The options of `psf-guard backup`.
+#[derive(clap::Args)]
+pub struct BackupArgs {
+    /// Folder the archive goes to. Created if missing.
+    pub destination: String,
+
+    /// What to back up: `meta` for the settings alone, `full` for the
+    /// settings and every catalog.
+    #[arg(long, value_enum, default_value_t = crate::backup::BackupScope::Full)]
+    pub scope: crate::backup::BackupScope,
+
+    /// Keep peer keys, collaboration tokens and server tokens in the
+    /// archive, in the clear.
+    #[arg(long)]
+    pub include_secrets: bool,
+
+    /// Show what would be copied and where, without writing anything.
+    #[arg(long)]
+    pub dry_run: bool,
+
+    /// The database registry (defaults to the platform config
+    /// directory).
+    #[arg(long)]
+    pub registry: Option<String>,
+
+    /// The server's TOML configuration file, to back it up too.
+    #[arg(short, long)]
+    pub config: Option<String>,
+
+    /// Director's store, when the server keeps it somewhere other than
+    /// beside the registry.
+    #[arg(long)]
+    pub director_meta: Option<String>,
+}
+
+/// The options of `psf-guard flat-groups`.
+#[derive(clap::Args)]
+pub struct FlatGroupsArgs {
+    /// The catalog (.sqlite) to measure.
+    pub catalog: String,
+
+    /// Folder for the working copy, the response planes and the report.
+    #[arg(long)]
+    pub work: String,
+
+    /// Image folders that hold the lights, for light evidence and
+    /// `--lights`.
+    #[arg(long = "images", value_name = "DIR")]
+    pub images: Vec<String>,
+
+    /// Rewrite calibration paths in the copy, as FROM=TO, when the
+    /// catalog was made on another machine. Repeat for more.
+    #[arg(long = "map-prefix", value_name = "FROM=TO")]
+    pub map_prefix: Vec<String>,
+
+    /// Write the report as JSON here.
+    #[arg(long)]
+    pub report: Option<String>,
+
+    /// Also show how each light's flats are chosen (reads each light's
+    /// header).
+    #[arg(long)]
+    pub lights: bool,
+
+    /// Copy the catalog again even when WORK already contains a copy, and
+    /// measure everything again.
+    #[arg(long)]
+    pub fresh: bool,
 }
