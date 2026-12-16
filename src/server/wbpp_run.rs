@@ -824,7 +824,7 @@ pub async fn start_wbpp_run(
     // An editor runs WBPP in the folders the settings define. A run folder
     // of the client's choosing is a server path, which takes the
     // database-management gate.
-    if !state.database_management_allowed()
+    if !state.access.database_management_allowed()
         && let Some(requested) = req
             .work_root
             .as_deref()
@@ -1887,7 +1887,7 @@ mod tests {
         let state = Arc::new(AppState::new_for_test(
             rusqlite::Connection::open_in_memory().unwrap(),
         ));
-        state.set_allow_database_management(true);
+        state.access.set_database_management(true);
         let ctx = DbContext(state.all_databases().remove(0));
         (state, ctx)
     }
@@ -1925,7 +1925,7 @@ mod tests {
             ..Default::default()
         };
         registry.save(&path).unwrap();
-        state.set_registry_path(Some(path));
+        state.registry.set_path(Some(path));
         finish(&ctx.wbpp_run, "complete", None);
         let mut req = request(2, "new run");
         req.include_pending = true;
@@ -1940,7 +1940,7 @@ mod tests {
             // Poll through the PixInsight reservation, then block detection
             // at the registry read while a copy starts on the database, as
             // the publish route starts one.
-            let _registry_lock = state.registry_path.write().unwrap();
+            let _registry_lock = state.registry.path.write().unwrap();
             let mut context = std::task::Context::from_waker(std::task::Waker::noop());
             assert!(starting.as_mut().poll(&mut context).is_pending());
             copying = state.wbpp_queue.hold_database(&ctx.id);
@@ -2234,7 +2234,7 @@ mod tests {
         let mut context = (*state.all_databases().remove(0)).clone();
         context.export_dir = Some(exports.path().to_path_buf());
         let ctx = DbContext(Arc::new(context));
-        assert!(!state.database_management_allowed());
+        assert!(!state.access.database_management_allowed());
         // Reserve PixInsight, so an accepted start joins the line rather
         // than looking for PixInsight.
         let _pixinsight = state.wbpp_queue.try_reserve_pixinsight().unwrap();
@@ -2272,7 +2272,7 @@ mod tests {
         );
 
         // With the gate, a run folder anywhere is the operator's choice.
-        state.set_allow_database_management(true);
+        state.access.set_database_management(true);
         assert!(start(Some(elsewhere.path().display().to_string()))
             .await
             .is_ok());

@@ -166,7 +166,7 @@ impl Inputs {
         Self {
             meta: service.planning_rows.load(Ordering::Acquire),
             catalogs,
-            database_management: state.database_management_allowed(),
+            database_management: state.access.database_management_allowed(),
         }
     }
 

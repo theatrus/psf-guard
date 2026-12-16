@@ -43,7 +43,7 @@ async fn peer_server(dir: &std::path::Path) -> (String, Connection) {
         )
         .unwrap(),
     );
-    state.set_allow_database_management(true);
+    state.access.set_database_management(true);
     let router = Router::new()
         .route("/api/sync/v1/capabilities", get(remote_sync::capabilities))
         .route("/api/sync/v1/previews", post(remote_sync::create_preview))
@@ -84,7 +84,7 @@ async fn activation_pushes_planning_rows_to_the_rig_peer_and_can_push_again() {
         catalog_id: None,
     });
     registry.save(&registry_path).unwrap();
-    a.f.state.set_registry_path(Some(registry_path.clone()));
+    a.f.state.registry.set_path(Some(registry_path.clone()));
     let count =
         |db: &Connection, sql: &str| db.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap();
 
@@ -264,7 +264,7 @@ async fn remote_rig(
         catalog_id: None,
     });
     registry.save(&registry_path).unwrap();
-    a.f.state.set_registry_path(Some(registry_path.clone()));
+    a.f.state.registry.set_path(Some(registry_path.clone()));
     set_site(a, json!("obs")).await;
     (registry, registry_path)
 }
@@ -440,9 +440,9 @@ async fn a_resend_runs_once_per_peer_and_only_where_rig_databases_may_be_written
     assert!(crate::server::director::peer_reached(&a.f.state, "obs").is_none());
     service.resending.lock().unwrap().remove("obs");
     // A server that may not write rig databases sends nothing on its own.
-    a.f.state.set_allow_database_management(false);
+    a.f.state.access.set_database_management(false);
     assert!(crate::server::director::peer_reached(&a.f.state, "obs").is_none());
-    a.f.state.set_allow_database_management(true);
+    a.f.state.access.set_database_management(true);
     // Still unreachable: one try per contact, and the record says when.
     let before = last(&a).await["pushes"][0]["attempted_at_ms"]
         .as_u64()
@@ -522,7 +522,7 @@ async fn a_plan_with_no_remote_rig_records_and_sends_no_push() {
         catalog_id: None,
     });
     registry.save(&registry_path).unwrap();
-    a.f.state.set_registry_path(Some(registry_path));
+    a.f.state.registry.set_path(Some(registry_path));
     let applied = activate(&a).await;
     assert_eq!(applied["data"]["rigs"][0]["push"], Value::Null);
     assert!(last(&a).await.get("pushes").is_none());
@@ -553,7 +553,7 @@ async fn a_peer_pull_deletes_only_what_its_preview_listed() {
         catalog_id: None,
     });
     registry.save(&registry_path).unwrap();
-    a.f.state.set_registry_path(Some(registry_path));
+    a.f.state.registry.set_path(Some(registry_path));
     for (guid, name) in [(PREVIEWED, "Previewed"), (LATER, "Later")] {
         a.db.execute(
             "INSERT INTO project (profileId, name, guid) VALUES ('profile-a', ?2, ?1)",

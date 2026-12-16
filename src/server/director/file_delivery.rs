@@ -56,7 +56,7 @@ impl Staged {
 impl Drop for Staged {
     fn drop(&mut self) {
         for (slug, id) in &self.previews {
-            let _ = self.state.sync_previews.discard(id, slug);
+            let _ = self.state.transfers.previews.discard(id, slug);
         }
     }
 }
@@ -421,13 +421,14 @@ pub(super) fn stage(state: &AppState, context: &str, push: &mut Push) -> anyhow:
         .context("Missing approved TS projection")?
         .lock()
         .map_err(|_| anyhow::anyhow!("Planning projection lock was poisoned"))?;
-    let snapshot = state.sync_previews.create_empty_source_snapshot()?;
+    let snapshot = state.transfers.previews.create_empty_source_snapshot()?;
     let store = || -> anyhow::Result<String> {
         let path = state
-            .sync_previews
+            .transfers
+            .previews
             .source_snapshot_path_for_file(&snapshot)?;
         copy.backup("main", &path, None::<fn(rusqlite::backup::Progress)>)?;
-        let record = state.sync_previews.store_activation(
+        let record = state.transfers.previews.store_activation(
             context.into(),
             request(context),
             snapshot.clone(),
@@ -439,7 +440,7 @@ pub(super) fn stage(state: &AppState, context: &str, push: &mut Push) -> anyhow:
     match store() {
         Ok(id) => push.ts_sync.as_mut().unwrap().preview_id = Some(id),
         Err(error) => {
-            state.sync_previews.remove_source_snapshot(&snapshot);
+            state.transfers.previews.remove_source_snapshot(&snapshot);
             return Err(error);
         }
     }
@@ -472,7 +473,7 @@ async fn send_inner(
     delivery: TsSyncDelivery,
     automatic: bool,
 ) -> Push {
-    let _guard = state.sync_apply_lock.lock().await;
+    let _guard = state.transfers.apply_lock.lock().await;
     let mut push = Push {
         peer_id: format!("ts:{}", context.id),
         peer_name: format!("Target Scheduler ({})", context.name),
@@ -498,10 +499,10 @@ async fn send_inner(
         let connected = state.get_database(&context.id).filter(|c| is_current(c, &delivery))
             .ok_or("This TS connection was removed or changed. Preview and activate again.")?;
         let preview_id = delivery.preview_id.as_ref().ok_or("TS was unavailable in the activation preview. Preview and activate again before sending planning.")?;
-        let record = state.sync_previews.get(preview_id).map_err(|e| e.to_string())?
+        let record = state.transfers.previews.get(preview_id).map_err(|e| e.to_string())?
             .filter(|r| r.activation && r.local_db_id == context.id && r.request.peer_db_id == push.peer_id && matches!(r.request.kind, SchedulerSyncKind::PushPlanning))
             .ok_or("The approved TS transfer expired or was removed. Preview and activate again.")?;
-        let source = state.sync_previews.source_snapshot_path(&record).map_err(|e| e.to_string())?;
+        let source = state.transfers.previews.source_snapshot_path(&record).map_err(|e| e.to_string())?;
         let destination = PathBuf::from(&connected.ts_sync.as_ref().unwrap().source_path);
         let run = |dry_run, guard| {
             let mut request = record.request.clone(); request.dry_run = dry_run;
@@ -548,7 +549,7 @@ async fn send_inner(
         && push.applied
         && let Some(id) = delivery.preview_id
     {
-        let _ = state.sync_previews.discard(&id, &context.id);
+        let _ = state.transfers.previews.discard(&id, &context.id);
     }
     if let Err(error) = recorded {
         tracing::warn!(?error, "Could not record TS activation delivery");

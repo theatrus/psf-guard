@@ -658,7 +658,7 @@ async fn compute(
     let first_night = request.first_night;
     let draft = request.override_draft;
     let ts_draft = request.ts_draft;
-    let database_management = state.database_management_allowed();
+    let database_management = state.access.database_management_allowed();
     let chosen: Option<std::collections::BTreeSet<Uuid>> = request
         .rigs
         .filter(|rigs| !rigs.is_empty())

@@ -288,7 +288,7 @@ pub async fn save_setup(
     };
     let saved_name = record.name.clone();
 
-    let _guard = state.processing_setups_write.lock().unwrap();
+    let _guard = state.registry.processing_setups_write.lock().unwrap();
     let mut registry = load_registry(&path)?;
     registry
         .upsert(record)
@@ -307,7 +307,7 @@ pub async fn delete_setup(
     Path(name): Path<String>,
 ) -> Result<Json<ApiResponse<ProcessingSetupsResponse>>, AppError> {
     let path = setups_path(&state)?;
-    let _guard = state.processing_setups_write.lock().unwrap();
+    let _guard = state.registry.processing_setups_write.lock().unwrap();
     let mut registry = load_registry(&path)?;
     if !registry
         .remove(&name)
@@ -330,7 +330,7 @@ pub async fn mark_default_setup(
     Path(name): Path<String>,
 ) -> Result<Json<ApiResponse<ProcessingSetupsResponse>>, AppError> {
     let path = setups_path(&state)?;
-    let _guard = state.processing_setups_write.lock().unwrap();
+    let _guard = state.registry.processing_setups_write.lock().unwrap();
     let mut registry = load_registry(&path)?;
     if registry.find(&name).is_none() {
         return Err(AppError::NotFoundMessage(format!(
@@ -385,7 +385,7 @@ pub async fn import_setups(
         records.push((record, untouched_seed));
     }
 
-    let _guard = state.processing_setups_write.lock().unwrap();
+    let _guard = state.registry.processing_setups_write.lock().unwrap();
     let mut registry = load_registry(&path)?;
     let mut imported = 0usize;
     let mut replaced = 0usize;
@@ -648,7 +648,7 @@ mod tests {
             rusqlite::Connection::open_in_memory().unwrap(),
         ));
         let registry = directory.join("config.json");
-        *state.registry_path.write().unwrap() = Some(registry.clone());
+        *state.registry.path.write().unwrap() = Some(registry.clone());
         (
             state,
             ProcessingSetupsRegistry::path_for_database_registry(&registry),

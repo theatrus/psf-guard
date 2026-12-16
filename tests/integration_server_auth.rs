@@ -69,12 +69,12 @@ fn app_with_management(config: ServerAuthConfig, allow_management: bool) -> Rout
         )
         .unwrap();
     let state = Arc::new(AppState::new_for_test(catalog));
-    state.set_server_auth(Some(
+    state.access.set_server_auth(Some(
         ServerAuth::from_sources(Some(&config), &auth_registry(), 3000)
             .unwrap()
             .unwrap(),
     ));
-    state.set_allow_database_management(allow_management);
+    state.access.set_database_management(allow_management);
 
     let api = Router::new()
         .route("/auth/status", get(auth::status))
@@ -126,8 +126,8 @@ fn app_without_users(anonymous_access_trusted: bool) -> Router {
     let state = Arc::new(AppState::new_for_test(
         Connection::open_in_memory().unwrap(),
     ));
-    state.set_anonymous_access_trusted(anonymous_access_trusted);
-    state.set_allow_database_management(true);
+    state.access.set_anonymous_trusted(anonymous_access_trusted);
+    state.access.set_database_management(true);
 
     let api = Router::new()
         .route("/auth/status", get(auth::status))
@@ -167,8 +167,8 @@ fn user_management_app(directory: &tempfile::TempDir) -> Router {
     let state = Arc::new(AppState::new_for_test(
         Connection::open_in_memory().unwrap(),
     ));
-    state.set_server_auth(Some(auth));
-    state.set_registry_path(Some(database_registry_path));
+    state.access.set_server_auth(Some(auth));
+    state.registry.set_path(Some(database_registry_path));
 
     let api = Router::new()
         .route("/auth/status", get(auth::status))
@@ -767,13 +767,15 @@ fn whole_api(directory: &tempfile::TempDir, allow_management: bool) -> Router {
         )
         .unwrap();
     let state = Arc::new(AppState::new_for_test(catalog));
-    state.set_server_auth(Some(
+    state.access.set_server_auth(Some(
         ServerAuth::from_sources(Some(&auth_config()), &auth_registry(), 3000)
             .unwrap()
             .unwrap(),
     ));
-    state.set_registry_path(Some(directory.path().join("config.json")));
-    state.set_allow_database_management(allow_management);
+    state
+        .registry
+        .set_path(Some(directory.path().join("config.json")));
+    state.access.set_database_management(allow_management);
     Router::new().nest("/api", psf_guard::server::api_router(state))
 }
 

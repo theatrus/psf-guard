@@ -162,7 +162,7 @@ pub fn install_state(state: &AppState) -> SeizaInstall {
         runtime_download: install::release().map(|_| install::ONNXRUNTIME_VERSION.to_string()),
         runtime_in_app: noise_model::running_app_library().is_some(),
         both_engines: config().both_engines,
-        download: state.noise_model_downloads.progress(),
+        download: state.installs.models.progress(),
     }
 }
 
@@ -455,14 +455,15 @@ pub async fn start_download(
     }
     let guard = state.begin_named_interactive_job(download_name(&parts));
     let progress = state
-        .noise_model_downloads
+        .installs
+        .models
         .start(parts, request.force, config(), guard, &state);
     Ok(Json(ApiResponse::success(progress)))
 }
 
 /// POST /api/tools/noise-model/download/stop
 pub async fn stop_download(State(state): State<Arc<AppState>>) -> Json<ApiResponse<bool>> {
-    Json(ApiResponse::success(state.noise_model_downloads.stop()))
+    Json(ApiResponse::success(state.installs.models.stop()))
 }
 
 fn unix_now() -> u64 {

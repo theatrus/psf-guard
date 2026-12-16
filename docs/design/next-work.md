@@ -40,11 +40,11 @@ measured on `main` that day.
 | # | Item | Status |
 |---|---|---|
 | 12 | [Remove leftovers](#remove-leftovers) | Done (2026-12-15); the commands' printed output is not changed |
-| 13 | [One function for each command](#one-function-for-each-command) | Started (2026-12-15): the 26 longest commands have a function; their argument structs are still in `src/cli.rs` |
+| 13 | [One function for each command](#one-function-for-each-command) | Started (2026-12-15): the 26 longest commands have a function, and their arguments a file for each group; 24 short commands are still in `main` |
 | 14 | [A router and handlers for each part of the API](#a-router-and-handlers-for-each-part-of-the-api) | Started (2026-12-15): the routes and `handlers.rs` are split by part; responses are still built with `json!` |
 | 15 | [How the server reaches a database](#how-the-server-reaches-a-database) | Not started; needs a design first |
 | 16 | [Typed errors where a caller chooses by the error](#typed-errors-where-a-caller-chooses-by-the-error) | Not started; no pull request of its own |
-| 17 | [Group the server's shared state](#group-the-servers-shared-state) | Not started |
+| 17 | [Group the server's shared state](#group-the-servers-shared-state) | Started (2026-12-16): seven groups; the job managers and preview settings are still fields of their own |
 | 18 | [Group the browser's components and styles by page](#group-the-browsers-components-and-styles-by-page) | Done (2026-12-15), except dividing the `settings` and `stacks` folders further |
 
 The other items under [Cleanup and structure](#cleanup-and-structure) and
@@ -261,13 +261,18 @@ commands. A command with four or more options takes them as a struct, such
 as `ExportArgs`, declared in `src/cli.rs`. `main` is 321 lines: it calls
 those functions and still contains the 24 short commands. The code moved
 without changes, and every command's `--help` text is the same as before.
+Each kind of sync (`remote`, `grades`, `pull`, `planning`) has a function
+of its own, and `run_sync` only chooses one.
+
+The argument structs moved out of `src/cli.rs` into `src/cli/`, in a file
+for each group of `src/cli_main/`. `src/cli.rs` keeps the command list,
+the options several commands share and the tests: 1,175 lines, from
+2,693. The `run_` functions and the argument structs stay out of
+`src/commands/`, because the server calls the code there too, and the
+command line's parsing does not belong beside it.
 
 Open:
 
-- Move each `run_` function and its argument struct beside the command's
-  code in `src/commands/`.
-- `run_sync` is one function of about 330 lines that matches each kind of
-  sync. Give each kind a function.
 - The 24 short commands are still written out in `main`.
 
 ### A router and handlers for each part of the API
@@ -332,9 +337,34 @@ module; do not replace the strings in bulk.
 
 ### Group the server's shared state
 
-`AppState` has 37 fields and 19 locks. Group the fields that change
+`AppState` had 53 fields, 17 of them locks. Group the fields that change
 together, such as the registry, the caches and the jobs, into types with
 their own methods.
+
+Started on 2026-12-16. `AppState` has 34 fields, 5 of them locks. The
+groups are in `src/server/state/groups.rs`:
+
+| Field | Has |
+|---|---|
+| `registry` | The registry file's path and the locks for it and the files beside it |
+| `access` | Sign-in, trust of callers without a session, database management and the site banner |
+| `installs` | Catalog, model and sky map installs |
+| `studio` | Studio connects, document saves and home folder moves |
+| `transfers` | Transfer previews and the lock that applies one at a time |
+| `remote` | Pairing codes, remote sync exports and preview jobs, the audit log, and what N.I.N.A. Sync reports |
+| `work` | The worker policy, the worker budgets and the interactive jobs running |
+
+`AppState` keeps `lease_workers`, `begin_named_interactive_job` and
+`wait_for_interactive_work`, which read `work`.
+
+Open:
+
+- The job managers (`stack_previews`, `workers`, `auto_stacks`,
+  `autoimport`, `backups`, `ts_sync`, `wbpp_queue`, `wbpp_storage`,
+  `catalog_jobs`, `previews`) are each a field. Grouping them changes
+  hundreds of lines for a smaller gain than the groups above.
+- `preview_encoding`, `preview_color_default` and `pregeneration_config`
+  describe previews and could be one group.
 
 ### Group the browser's components and styles by page
 

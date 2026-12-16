@@ -105,8 +105,8 @@ fn harness() -> (Arc<AppState>, Router, PathBuf, tempfile::TempDir) {
         )
         .unwrap(),
     );
-    state.set_registry_path(Some(registry_path.clone()));
-    state.set_allow_database_management(true);
+    state.registry.set_path(Some(registry_path.clone()));
+    state.access.set_database_management(true);
 
     let router = Router::new()
         .route(
@@ -291,7 +291,7 @@ async fn issuing_needs_no_database_management() {
     // A pairing code grants a network client access to a catalog, not a
     // server path: an editor issues it with the gate off.
     let (state, router, _registry_path, _directory) = harness();
-    state.set_allow_database_management(false);
+    state.access.set_database_management(false);
     let (status, _) = call(
         router,
         "POST",

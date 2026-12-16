@@ -889,7 +889,7 @@ async fn planning_reads_catalogs_without_database_management_and_keeps_the_rig_w
     let f = Fixture::new();
     let guid = Uuid::new_v4();
     let path = register(&f, "shed", "Shed data", &[(1, "Pelican", Some(guid))]);
-    f.state.set_allow_database_management(false);
+    f.state.access.set_database_management(false);
     let (status, listed) = call(&f.app, "GET", "/plans", Value::Null, None).await;
     assert_eq!(status, StatusCode::OK, "{listed}");
     let rows = listed["data"]["rows"].as_array().unwrap();
@@ -925,7 +925,7 @@ async fn planning_reads_catalogs_without_database_management_and_keeps_the_rig_w
     assert_eq!(same["links"][0]["rig"]["id"], rig);
     assert!(!has_identity());
 
-    f.state.set_allow_database_management(true);
+    f.state.access.set_database_management(true);
     let (status, managed) = call(&f.app, "GET", "/plans", Value::Null, None).await;
     assert_eq!(status, StatusCode::OK, "{managed}");
     let kept = managed["data"]["rows"]
@@ -1500,12 +1500,12 @@ async fn an_explicit_review_cannot_replace_the_identity_a_file_is_planned_under(
     let f = Fixture::new();
     let guid = Uuid::new_v4();
     let path = register(&f, "shed", "Shed data", &[(1, "Pelican", Some(guid))]);
-    f.state.set_allow_database_management(false);
+    f.state.access.set_database_management(false);
     let (status, listed) = call(&f.app, "GET", "/plans", Value::Null, None).await;
     assert_eq!(status, StatusCode::OK, "{listed}");
     let pelican = plan_named(&listed, "Pelican");
     let rig = pelican["links"][0]["rig"]["id"].clone();
-    f.state.set_allow_database_management(true);
+    f.state.access.set_database_management(true);
 
     let other = Uuid::new_v4();
     let (status, refused) = call(

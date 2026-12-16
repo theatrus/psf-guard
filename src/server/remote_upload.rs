@@ -165,7 +165,7 @@ fn record_upload(
             )
         }
     };
-    state.remote_audit.record(
+    state.remote.audit.record(
         catalog_id,
         action,
         outcome,

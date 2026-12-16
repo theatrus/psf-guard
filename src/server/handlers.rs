@@ -147,7 +147,7 @@ pub async fn get_server_info(
         version: env!("CARGO_PKG_VERSION").to_string(),
         cache_directory: state.storage_roots.cache.display().to_string(),
         allow_database_management: manages,
-        banner: state.site_banner(),
+        banner: state.access.site_banner(),
     };
 
     Ok(Json(ApiResponse::success(info)))

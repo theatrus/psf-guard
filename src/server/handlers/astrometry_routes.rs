@@ -39,7 +39,7 @@ pub async fn validate_astrometry_catalogs(
 pub async fn get_astrometry_catalog_install(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<ApiResponse<crate::server::catalog_install::CatalogInstallStatus>>, AppError> {
-    Ok(Json(ApiResponse::success(state.catalog_install.status())))
+    Ok(Json(ApiResponse::success(state.installs.catalogs.status())))
 }
 
 /// Download and install one hosted Seiza catalog package. The destination is
@@ -65,10 +65,11 @@ pub async fn start_astrometry_catalog_install(
     let status = match cells {
         Some(cells) => {
             state
-                .catalog_install
+                .installs
+                .catalogs
                 .start_gaia_dr4(cells, output_dir, guard, &state.shutdown)
         }
-        None => state.catalog_install.start(
+        None => state.installs.catalogs.start(
             request.preset,
             output_dir,
             state.astrometry.catalog_one_folder(),
@@ -121,7 +122,7 @@ pub async fn check_gaia_dr4_offer(
 pub async fn stop_astrometry_catalog_install(
     State(state): State<Arc<AppState>>,
 ) -> Json<ApiResponse<bool>> {
-    Json(ApiResponse::success(state.catalog_install.stop()))
+    Json(ApiResponse::success(state.installs.catalogs.stop()))
 }
 
 /// Header-only catalog association and embedded-WCS overlay geometry for one

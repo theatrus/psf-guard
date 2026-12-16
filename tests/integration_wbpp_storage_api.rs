@@ -22,8 +22,8 @@ fn server(management: bool) -> (tempfile::TempDir, Arc<AppState>, Router) {
         rusqlite::Connection::open_in_memory().unwrap(),
     ));
     state.databases.write().unwrap().clear();
-    state.set_registry_path(Some(path));
-    state.set_allow_database_management(management);
+    state.registry.set_path(Some(path));
+    state.access.set_database_management(management);
     let router = Router::new()
         .route(
             "/pixinsight",
@@ -77,7 +77,7 @@ async fn wbpp_policy_is_validated_persisted_and_preserved_by_older_clients() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(response["data"]["storage"], policy);
     let stored =
-        DbRegistry::load_or_init(state.registry_path.read().unwrap().as_ref().unwrap()).unwrap();
+        DbRegistry::load_or_init(state.registry.path.read().unwrap().as_ref().unwrap()).unwrap();
     assert_eq!(stored.pixinsight.unwrap().storage.master_days, 0);
     for invalid in [json!({"max_volume_percent":101}), json!({"master_days":1})] {
         let (status, _) = put(&router, "/pixinsight", json!({"storage":invalid})).await;

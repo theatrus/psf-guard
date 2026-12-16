@@ -492,7 +492,7 @@ async fn gates_bounds_and_missing_preview_protect_the_adoption_routes() {
             .0,
         StatusCode::OK
     );
-    fixture.state.set_allow_database_management(false);
+    fixture.state.access.set_database_management(false);
     for endpoint in [
         PREVIEW,
         APPLY,
@@ -539,6 +539,7 @@ async fn adoption_requires_an_operator_not_a_sync_key_or_read_only_account() {
     registry.tokens.push(record);
     fixture
         .state
+        .access
         .set_server_auth(auth::ServerAuth::from_sources(None, &registry, 3000).unwrap());
     for endpoint in [
         PREVIEW,
@@ -719,6 +720,7 @@ async fn mapping_inventory_allows_authenticated_readers_but_keeps_management_gat
     registry.tokens.push(record);
     fixture
         .state
+        .access
         .set_server_auth(auth::ServerAuth::from_sources(None, &registry, 3000).unwrap());
     let path = "/catalogs/catalog/mappings";
     assert_eq!(
@@ -744,7 +746,7 @@ async fn mapping_inventory_allows_authenticated_readers_but_keeps_management_gat
         StatusCode::OK
     );
     // The inventory only reads, so it stays open without database management.
-    fixture.state.set_allow_database_management(false);
+    fixture.state.access.set_database_management(false);
     assert_eq!(
         call(&fixture.app, "GET", path, Value::Null, Some(&reader))
             .await

@@ -707,7 +707,8 @@ pub fn default_exchange(state: &AppState) -> std::path::PathBuf {
 fn summary(state: &AppState) -> WorkersResponse {
     let (workers, queued) = state.workers.board.summary();
     let setting = state
-        .registry_path
+        .registry
+        .path
         .read()
         .unwrap()
         .as_deref()

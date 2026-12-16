@@ -158,7 +158,9 @@ impl Server {
         let state = Arc::new(AppState::new_for_test(
             rusqlite::Connection::open_in_memory().unwrap(),
         ));
-        state.set_registry_path(Some(temp.path().join("config.json")));
+        state
+            .registry
+            .set_path(Some(temp.path().join("config.json")));
         // Never the tools installed on the computer the tests run on.
         let engine = match tools {
             Tools::None => None,

@@ -12,11 +12,11 @@ fn planning_state(dir: &tempfile::TempDir, management: bool) -> Arc<AppState> {
         crate::cli::PregenerationConfig::default(),
     )
     .unwrap();
-    state.set_allow_database_management(true);
+    state.access.set_database_management(true);
     state.director =
         crate::server::director::Service::configured(Some(&dir.path().join("meta.sqlite")))
             .unwrap();
-    state.set_allow_database_management(management);
+    state.access.set_database_management(management);
     Arc::new(state)
 }
 
@@ -259,7 +259,7 @@ fn catalog_state(dir: &tempfile::TempDir, management: bool) -> Arc<AppState> {
         databases.clear();
         databases.insert(catalog.id.clone(), Arc::new(catalog));
     }
-    state.set_allow_database_management(management);
+    state.access.set_database_management(management);
     Arc::new(state)
 }
 
@@ -369,7 +369,7 @@ fn sign_in_with_tokens(state: &AppState) -> (String, String) {
     accounts.tokens.push(record);
     let (editor, record) = AuthTokenRecord::mint("editor", "agent", false, None).unwrap();
     accounts.tokens.push(record);
-    state.set_server_auth(
+    state.access.set_server_auth(
         crate::server::auth::ServerAuth::from_sources(None, &accounts, 3000).unwrap(),
     );
     (viewer, editor)
@@ -444,7 +444,7 @@ fn calibration_state(dir: &tempfile::TempDir, management: bool) -> Arc<AppState>
         databases.clear();
         databases.insert(catalog.id.clone(), Arc::new(catalog));
     }
-    state.set_allow_database_management(management);
+    state.access.set_database_management(management);
     Arc::new(state)
 }
 
@@ -556,7 +556,7 @@ async fn an_agent_reads_flat_groups_and_its_flat_choices_wait_for_database_manag
         .unwrap();
     assert!(sessions["sessions"].is_array(), "{sessions}");
 
-    state.set_allow_database_management(true);
+    state.access.set_database_management(true);
     let reset = tool(
         &app,
         "set_flat_group_override",
@@ -675,7 +675,7 @@ async fn a_duplicate_repair_takes_the_token_of_a_check_and_database_management()
     assert!(refused.contains("database management"), "{refused}");
     assert_eq!(frame_rows(&state), 2, "a refused repair changes nothing");
 
-    state.set_allow_database_management(true);
+    state.access.set_database_management(true);
     // A token that is not the plan's applies nothing, and says what changed.
     tool(
         &app,
@@ -797,8 +797,8 @@ fn backup_state(dir: &tempfile::TempDir, management: bool) -> Arc<AppState> {
         crate::cli::PregenerationConfig::default(),
     )
     .unwrap();
-    state.set_registry_path(Some(registry));
-    state.set_allow_database_management(management);
+    state.registry.set_path(Some(registry));
+    state.access.set_database_management(management);
     Arc::new(state)
 }
 
@@ -906,7 +906,7 @@ async fn backups_through_mcp_never_carry_secrets_or_hand_out_an_archive() {
     backup_ends(&state).await;
 
     // Without database management, backups are refused, as in the app.
-    state.set_allow_database_management(false);
+    state.access.set_database_management(false);
     for name in ["start_backup", "get_backups", "cancel_backup"] {
         let refused = tool_as(&app, Some(&editor), name, json!({}))
             .await
@@ -1159,7 +1159,9 @@ fn comet_state(dir: &tempfile::TempDir) -> Arc<AppState> {
             ..Default::default()
         },
     ));
-    state.set_registry_path(Some(dir.path().join("registry.json")));
+    state
+        .registry
+        .set_path(Some(dir.path().join("registry.json")));
     Arc::new(state)
 }
 
@@ -1183,7 +1185,7 @@ async fn an_agent_makes_a_catalog_from_a_folder_of_comet_frames_and_marks_the_ta
 
     // Making a catalog is database management, as in the app.
     assert!(tool(&app, "create_database", create.clone()).await.is_err());
-    state.set_allow_database_management(true);
+    state.access.set_database_management(true);
     let created = tool(&app, "create_database", create).await.unwrap();
     let db = created["database"]["id"].as_str().unwrap().to_string();
 

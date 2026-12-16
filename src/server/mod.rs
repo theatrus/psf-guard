@@ -396,20 +396,22 @@ async fn run_server_internal(
                 state.shutdown = Arc::clone(shutdown);
             }
             tracing::info!("Application state initialized successfully");
-            state.set_registry_path(config.registry_path.clone());
+            state.registry.set_path(config.registry_path.clone());
             state
                 .backups
                 .set_locations(config.config_path.clone(), director_meta.clone());
-            state.set_allow_database_management(config.allow_database_management);
-            state.set_site_banner(config.site_banner.clone());
+            state
+                .access
+                .set_database_management(config.allow_database_management);
+            state.access.set_site_banner(config.site_banner.clone());
             state.set_forecast_client(crate::server::forecast::ForecastClient::new(
                 &config.forecasts,
             ));
-            state.set_server_auth(config.auth.clone());
+            state.access.set_server_auth(config.auth.clone());
             if let (Some(auth), Some(registry_path)) = (&config.auth, &config.registry_path) {
                 user_preferences::forget_removed_users(auth, registry_path);
             }
-            state.set_anonymous_access_trusted(anonymous_access_trusted);
+            state.access.set_anonymous_trusted(anonymous_access_trusted);
             state.set_worker_policy(config.worker_policy);
             state.set_preview_encoding(config.preview_encoding);
             state.set_preview_color_default(config.preview_color_default);

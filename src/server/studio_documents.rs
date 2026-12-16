@@ -73,7 +73,7 @@ async fn with_store<T: Send + 'static>(
     let state = state.clone();
     let (database, home) = (ctx.id.clone(), ctx.studio_home.clone());
     tokio::task::spawn_blocking(move || {
-        let _one_at_a_time = state.studio_documents_write.lock().unwrap();
+        let _one_at_a_time = state.studio.documents_write.lock().unwrap();
         if access == Access::Write {
             studio_home::refuse_write_during_move(&state, &database)?;
         }
@@ -427,7 +427,7 @@ mod tests {
         let state = Arc::new(AppState::new_for_test(
             rusqlite::Connection::open_in_memory().unwrap(),
         ));
-        state.set_registry_path(Some(folder.join("config.json")));
+        state.registry.set_path(Some(folder.join("config.json")));
         let ctx = DbContext(state.get_database("test").unwrap());
         (state, ctx)
     }

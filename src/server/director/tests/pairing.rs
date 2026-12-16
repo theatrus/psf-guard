@@ -45,7 +45,9 @@ async fn only_interactive_editors_manage_clients_and_cookies_cannot_mask_wrong_t
     }
     let (pat, record) = AuthTokenRecord::mint("editor", "operator", false, None).unwrap();
     registry.tokens.push(record);
-    state.set_server_auth(auth::ServerAuth::from_sources(None, &registry, 3000).unwrap());
+    state
+        .access
+        .set_server_auth(auth::ServerAuth::from_sources(None, &registry, 3000).unwrap());
     let endpoint = format!("/rigs/{rig}/pairing-token");
     let input = json!({"coordinator_instance_id":instance,"catalog_id":catalog});
     assert_eq!(
@@ -97,7 +99,7 @@ async fn client_can_deliver_checkin_and_status_but_cannot_change_scope_in_payloa
     let profile = Uuid::new_v4();
     let paired = credential(&app, instance, catalog, rig, profile).await;
     let token = paired["token"].as_str().unwrap();
-    state.set_anonymous_access_trusted(false);
+    state.access.set_anonymous_trusted(false);
     let event = json!({"schema_version":1,"ledger_id":"ledger-1","sequence":1,"contract_version":2,"engine_version":"0.7.0",
         "assignment_id":"assignment-1","assignment_revision":1,"rig_id":rig,"configuration_id":"config-1",
         "attempt":{"capture_id":"capture-1","goal_id":"goal-1","reserved_at_ms":1,"evidence":{"state":"reserved"}}});
@@ -299,7 +301,7 @@ async fn pairing_wire_single_use_no_secrets_in_listing_and_revocation() {
     assert!(code.starts_with("psfdpt_"));
     let input = json!({"protocol_version":1,"pairing_token":code,"profile_id":profile,"client_name":"NINA"});
     // Pairing works on an account-less network bind only by the one-use code.
-    state.set_anonymous_access_trusted(false);
+    state.access.set_anonymous_trusted(false);
     let (status, paired) = call(&app, "POST", "/pair", input.clone(), None).await;
     assert_eq!(status, StatusCode::OK);
     let data = &paired["data"];
@@ -333,7 +335,7 @@ async fn pairing_wire_single_use_no_secrets_in_listing_and_revocation() {
         call(&app, "POST", "/pair", input, None).await.0,
         StatusCode::UNAUTHORIZED
     );
-    state.set_anonymous_access_trusted(true);
+    state.access.set_anonymous_trusted(true);
     let (_, list) = call(
         &app,
         "GET",
@@ -426,7 +428,7 @@ async fn client_scope_profile_rig_and_token_class_are_exact_even_on_loopback() {
     let open = client_call(&app, "GET", &path, Value::Null, token, Some(profile))
         .await
         .0;
-    state.set_allow_database_management(false);
+    state.access.set_database_management(false);
     assert_eq!(
         client_call(&app, "GET", &path, Value::Null, token, Some(profile))
             .await

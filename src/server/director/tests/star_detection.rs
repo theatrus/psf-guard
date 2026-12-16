@@ -21,7 +21,9 @@ fn snapshot(profile: Uuid, crop: f64) -> Value {
 #[tokio::test]
 async fn a_paired_rig_records_its_profiles_star_detection_once() {
     let (dir, state, app, instance, catalog, rig) = fixture().await;
-    state.set_registry_path(Some(dir.path().join("registry.json")));
+    state
+        .registry
+        .set_path(Some(dir.path().join("registry.json")));
     let profile = Uuid::new_v4();
     let paired = credential(&app, instance, catalog, rig, profile).await;
     let token = paired["token"].as_str().unwrap();

@@ -18,8 +18,10 @@ pub(super) async fn fixture() -> (tempfile::TempDir, Arc<AppState>, Router, Uuid
         crate::cli::PregenerationConfig::default(),
     )
     .unwrap();
-    state.set_registry_path(Some(dir.path().join("config.json")));
-    state.set_allow_database_management(true);
+    state
+        .registry
+        .set_path(Some(dir.path().join("config.json")));
+    state.access.set_database_management(true);
     state.director = Service::configured(Some(&dir.path().join("meta.sqlite"))).unwrap();
     let rig = Uuid::new_v4();
     state
@@ -495,7 +497,9 @@ async fn local_sessions_own_pending_signin_and_readers_and_api_tokens_cannot_enr
     }
     let (pat, record) = AuthTokenRecord::mint("first", "automation", false, None).unwrap();
     users.tokens.push(record);
-    state.set_server_auth(auth::ServerAuth::from_sources(None, &users, 3000).unwrap());
+    state
+        .access
+        .set_server_auth(auth::ServerAuth::from_sources(None, &users, 3000).unwrap());
     let first = cookie(state.clone(), "first").await;
     let second = cookie(state.clone(), "second").await;
     let reader = cookie(state.clone(), "reader").await;
@@ -919,7 +923,7 @@ async fn management_and_cross_origin_gates_precede_network_or_storage() {
         .0,
         StatusCode::FORBIDDEN
     );
-    state.set_allow_database_management(false);
+    state.access.set_database_management(false);
     assert_eq!(
         call(
             &app,
@@ -932,7 +936,7 @@ async fn management_and_cross_origin_gates_precede_network_or_storage() {
         .0,
         StatusCode::FORBIDDEN
     );
-    state.set_allow_database_management(true);
+    state.access.set_database_management(true);
     let mut input = input;
     input["allow_loopback_http"] = json!(false);
     assert_eq!(

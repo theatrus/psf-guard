@@ -76,13 +76,13 @@ async fn a_paired_rig_uploads_through_the_databases_image_upload_setting() {
             .contains("disabled"),
         "{body}"
     );
-    let refused = a.f.state.remote_audit.problems("rig");
+    let refused = a.f.state.remote.audit.problems("rig");
     assert_eq!(
         refused[0].action,
         crate::server::remote_audit::AuditAction::DirectorImageUpload
     );
     // Not the Sync plugin's action.
-    assert!(a.f.state.remote_audit.latest("rig").is_none());
+    assert!(a.f.state.remote.audit.latest("rig").is_none());
     // Live shows the refusal on a Director-only rig, and the upload counts
     // as contact.
     let (_, listed) = call(&a.f.app, "GET", "/rigs/status", Value::Null, None).await;

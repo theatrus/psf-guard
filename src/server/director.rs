@@ -1013,7 +1013,7 @@ fn enabled(state: &AppState) -> Result<Arc<Service>, Error> {
 /// server's database-management permission on top.
 fn writable(state: &AppState) -> Result<Arc<Service>, Error> {
     let service = enabled(state)?;
-    if !state.database_management_allowed() {
+    if !state.access.database_management_allowed() {
         return Err(Error::Forbidden);
     }
     Ok(service)
@@ -1036,7 +1036,7 @@ async fn status(State(state): State<Arc<AppState>>) -> Json<ApiResponse<Status>>
         protocol_version: 1,
         enabled: service.is_some(),
         instance_id: service.map(|s| s.instance_id),
-        database_management: state.database_management_allowed(),
+        database_management: state.access.database_management_allowed(),
     }))
 }
 

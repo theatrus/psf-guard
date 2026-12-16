@@ -56,8 +56,8 @@ fn fixture(frames: usize) -> Fixture {
         crate::cli::PregenerationConfig::default(),
     )
     .unwrap();
-    state.set_registry_path(Some(registry.clone()));
-    state.set_allow_database_management(true);
+    state.registry.set_path(Some(registry.clone()));
+    state.access.set_database_management(true);
     Fixture {
         _dir: dir,
         root,
@@ -372,7 +372,7 @@ async fn backups_need_the_management_gate_and_an_editor() {
         StatusCode::OK
     );
 
-    state.set_allow_database_management(false);
+    state.access.set_database_management(false);
     for (method, path) in [
         ("GET", "/backups"),
         ("GET", "/backups/status"),
@@ -394,7 +394,7 @@ async fn backups_need_the_management_gate_and_an_editor() {
     assert!(state.backups.job().is_none(), "nothing ran");
 
     // With accounts, a viewer cannot even list them; an editor can.
-    state.set_allow_database_management(true);
+    state.access.set_database_management(true);
     let mut accounts = AuthRegistry::default();
     accounts
         .add(
@@ -412,7 +412,7 @@ async fn backups_need_the_management_gate_and_an_editor() {
     accounts.tokens.push(record);
     let (editor, record) = AuthTokenRecord::mint("editor", "editor token", false, None).unwrap();
     accounts.tokens.push(record);
-    state.set_server_auth(
+    state.access.set_server_auth(
         crate::server::auth::ServerAuth::from_sources(None, &accounts, 3000).unwrap(),
     );
     assert_eq!(
@@ -607,7 +607,7 @@ async fn an_api_token_cannot_take_secrets_out() {
         .unwrap();
     let (token, record) = AuthTokenRecord::mint("editor", "script", false, None).unwrap();
     accounts.tokens.push(record);
-    state.set_server_auth(
+    state.access.set_server_auth(
         crate::server::auth::ServerAuth::from_sources(None, &accounts, 3000).unwrap(),
     );
     let response = crate::server::api_router(Arc::clone(state))
@@ -709,7 +709,7 @@ async fn an_api_token_cannot_download_an_archive_with_secrets_or_schedule_one() 
         .unwrap();
     let (token, record) = AuthTokenRecord::mint("editor", "script", false, None).unwrap();
     accounts.tokens.push(record);
-    state.set_server_auth(
+    state.access.set_server_auth(
         crate::server::auth::ServerAuth::from_sources(None, &accounts, 3000).unwrap(),
     );
     assert_eq!(

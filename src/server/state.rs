@@ -11,6 +11,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
+pub mod groups;
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum RefreshStatus {
     /// No refresh needed, cache is fresh
@@ -45,43 +47,15 @@ pub struct AppState {
     /// Which folders the config file fixes, and what the start's folder move
     /// did, for Settings.
     pub storage_status: RwLock<StorageStatus>,
-    /// Path to the on-disk database registry that mirrors `databases`. When
-    /// set, the CRUD endpoints (`POST/PUT/DELETE /api/databases/...`) persist
-    /// changes here. `None` disables the CRUD endpoints (e.g. in tests).
-    pub registry_path: RwLock<Option<PathBuf>>,
     /// Startup-only opt-in. Never inferred from a catalog or the registry path.
     pub director: Option<Arc<crate::server::director::Service>>,
-    /// Serializes read-modify-write cycles on the processing-setups file that
-    /// sits beside the registry. The file is tiny; a mutex beats a cache.
-    pub processing_setups_write: Mutex<()>,
-    /// Serializes read-modify-write cycles on the user preferences file
-    /// beside the registry, as for processing setups.
-    pub user_preferences_write: Mutex<()>,
-    /// Whether HTTP clients are allowed to call the database CRUD endpoints.
-    /// Required *in addition to* `registry_path` being set, so an
-    /// untrustworthy client cannot mutate the user's configuration even if
-    /// the server has a registry to persist to.
-    pub allow_database_management: RwLock<bool>,
-    /// Optional plain-text notice displayed below the application header.
-    pub site_banner: RwLock<Option<crate::config::SiteBannerConfig>>,
-    /// Optional browser/server authentication. Tauri leaves this unset.
-    pub server_auth: RwLock<Option<crate::server::auth::ServerAuth>>,
-    /// Whether a caller without a session is trusted while no user accounts
-    /// exist. True for a loopback bind — the desktop app and local
-    /// development. False once the server listens on a routable address, so
-    /// an open port cannot read or change a catalog without a login.
-    pub anonymous_access_trusted: RwLock<bool>,
     /// Process-global 24-hour cache for the public release notice feeds.
     pub update_notices: crate::server::update_notice::UpdateNoticeManager,
     /// Asks the cloud forecast providers, for the sites that take a forecast.
     forecast_client: RwLock<crate::server::forecast::ForecastClient>,
-    /// Tuning policy for the parallel scans and background pre-generation (see
-    /// `concurrency::WorkerPolicy`). Process-global; sourced from the TOML
-    /// `[server]` ratios, otherwise the compiled-in defaults.
-    pub worker_policy: RwLock<crate::concurrency::WorkerPolicy>,
-    /// The policy the server config file gave, before any shares chosen in
-    /// Settings; what "use the default" goes back to.
-    configured_worker_policy: RwLock<crate::concurrency::WorkerPolicy>,
+    /// The worker policy, the worker budgets jobs lease from, and the
+    /// interactive jobs running now (see [`groups::Work`]).
+    pub(crate) work: groups::Work,
     /// How generated previews are encoded. PNG unless the TOML `[server]`
     /// section asks for JPEG.
     pub preview_encoding: RwLock<crate::preview_format::PreviewEncoding>,
@@ -89,17 +63,6 @@ pub struct AppState {
     /// decides which rendition background pre-generation warms, so the warmed
     /// cache and the default view stay the same artifact.
     pub preview_color_default: RwLock<bool>,
-    /// Interactive (user-triggered) CPU-heavy jobs currently running,
-    /// process-wide, each with a name a person reads. Background work reads
-    /// this to yield: while any runs, pre-generation pauses so it doesn't
-    /// compete for cores or memory with a scan the user is waiting on, and
-    /// work that waits can say what it waits for. An `Arc` so an
-    /// [`InteractiveJobGuard`] can remove its job on drop from a
-    /// `spawn_blocking` task.
-    active_interactive_jobs: Arc<InteractiveJobs>,
-    /// The interactive and background worker budgets every CPU-heavy job
-    /// leases its workers from (see [`crate::concurrency::WorkerBudgets`]).
-    worker_budgets: Arc<crate::concurrency::WorkerBudgets>,
     /// Bounded, interactive-priority queue for on-demand preview / annotated
     /// PNG generation (see `preview_queue`). Process-global so total concurrent
     /// generation is bounded regardless of how many databases are loaded.
@@ -129,46 +92,18 @@ pub struct AppState {
     pub catalog_jobs: crate::server::catalog_jobs::CatalogJobRegistry,
     /// Previews a person waits for, where the newest request wins.
     pub previews: crate::server::previews::Previews,
-    /// Process-global, single-flight Seiza catalog installation with progress
-    /// that survives closing and reopening the Settings page.
-    pub catalog_install: crate::server::catalog_install::CatalogInstallManager,
-    /// The download of ONNX Runtime, the noise model or the sharpen model a
-    /// person started.
-    pub noise_model_downloads: crate::server::noise_model::NoiseModelDownloads,
-    /// The offline sky map install a person started in Settings.
-    pub sky_map_installs: crate::server::sky_map_admin::SkyMapInstalls,
-    /// Durable, preview-first database transfer state.
-    pub sync_previews: crate::server::sync_preview::SyncPreviewManager,
-    /// Serializes guarded transfer applies so one preview cannot invalidate
-    /// another between its stale check and transaction.
-    pub sync_apply_lock: tokio::sync::Mutex<()>,
-    /// Export bundles built for remote sync clients, capacity- and time-bound.
-    pub remote_exports: crate::server::remote_sync::ExportStore,
-    /// Long-running remote preview builds requested with `Prefer: respond-async`.
-    pub remote_preview_jobs: crate::server::remote_sync::PreviewJobStore,
-    /// Append-only record of remote sync actions, so an operator can tell
-    /// afterwards which token-holder changed the scheduler database and when.
-    pub remote_audit: crate::server::remote_audit::RemoteAuditLog,
-    /// What N.I.N.A.'s sequence is doing, per database, as Sync reports it.
-    pub sync_sequences: crate::server::sync_sequence::SyncSequenceStatuses,
-    /// When each paired Sync client last called, and what it reported.
-    pub sync_contacts: crate::server::rig_plugins::SyncContacts,
-    /// Outstanding one-time pairing codes (see `server::pairing`).
-    pub pairing: crate::server::pairing::PairingStore,
-    /// PSF Studio connects waiting for approval, and link tickets (see
-    /// `server::studio_connect`).
-    pub studio_connects: crate::server::studio_connect::StudioConnects,
-    /// Saves of Studio documents, one at a time (see
-    /// `server::studio_documents`).
-    pub studio_documents_write: std::sync::Mutex<()>,
-    /// Moves of a database's Studio files to another folder, while they
-    /// run (see `server::studio_home`).
-    pub studio_home_moves: crate::server::studio_home::StudioHomeMoves,
-    /// Serializes registry load-modify-save cycles. Every writer must hold
-    /// it: the management CRUD routes and the pairing/revoke exchange all
-    /// read the file, mutate, and save — two interleaved writers silently
-    /// drop one write.
-    pub registry_write: tokio::sync::Mutex<()>,
+    /// The registry file and the files beside it.
+    pub registry: groups::RegistryFiles,
+    /// Who may use the server, and the banner every visitor sees.
+    pub access: groups::Access,
+    /// Downloads and installs a person started in Settings.
+    pub installs: groups::Installs,
+    /// What the server keeps for PSF Studio.
+    pub studio: groups::StudioState,
+    /// Transfers between databases.
+    pub transfers: groups::Transfers,
+    /// Remote sync clients and the N.I.N.A. Sync plugin.
+    pub remote: groups::RemoteClients,
     /// Process-global Seiza catalogs and capability diagnostics. Catalogs are
     /// shared across databases and opened lazily on first use.
     pub astrometry: Arc<crate::astrometry::AstrometryContext>,
@@ -570,22 +505,12 @@ impl AppState {
             pregeneration_config,
             storage_status: RwLock::new(StorageStatus::defaulting_to(&storage_roots.cache)),
             storage_roots,
-            registry_path: RwLock::new(None),
             director: None,
-            processing_setups_write: Mutex::new(()),
-            user_preferences_write: Mutex::new(()),
-            allow_database_management: RwLock::new(false),
-            site_banner: RwLock::new(None),
-            server_auth: RwLock::new(None),
-            anonymous_access_trusted: RwLock::new(true),
             update_notices: crate::server::update_notice::UpdateNoticeManager::default(),
             forecast_client: RwLock::new(crate::server::forecast::ForecastClient::default()),
-            worker_policy: RwLock::new(crate::concurrency::WorkerPolicy::default()),
-            configured_worker_policy: RwLock::new(crate::concurrency::WorkerPolicy::default()),
+            work: groups::Work::default(),
             preview_encoding: RwLock::new(crate::preview_format::PreviewEncoding::default()),
             preview_color_default: RwLock::new(true),
-            active_interactive_jobs: Arc::default(),
-            worker_budgets: Arc::default(),
             preview_queue: crate::server::preview_queue::PreviewQueue::default(),
             stack_previews: crate::server::stack_preview::StackPreviewManager::default(),
             workers: crate::server::workers::Workers::default(),
@@ -599,61 +524,16 @@ impl AppState {
             jobs_cache: crate::server::jobs::JobsCache::default(),
             catalog_jobs: crate::server::catalog_jobs::CatalogJobRegistry::default(),
             previews: crate::server::previews::Previews::default(),
-            catalog_install: crate::server::catalog_install::CatalogInstallManager::default(),
-            noise_model_downloads: crate::server::noise_model::NoiseModelDownloads::default(),
-            sky_map_installs: crate::server::sky_map_admin::SkyMapInstalls::default(),
-            sync_previews: crate::server::sync_preview::SyncPreviewManager::new(&cache_dir),
-            sync_apply_lock: tokio::sync::Mutex::new(()),
-            remote_exports: crate::server::remote_sync::ExportStore::new(),
-            remote_preview_jobs: crate::server::remote_sync::PreviewJobStore::new(),
-            remote_audit: crate::server::remote_audit::RemoteAuditLog::new(&cache_dir),
-            sync_sequences: Default::default(),
-            sync_contacts: crate::server::rig_plugins::SyncContacts::new(&cache_dir),
-            pairing: crate::server::pairing::PairingStore::new(),
-            studio_connects: crate::server::studio_connect::StudioConnects::new(),
-            studio_documents_write: std::sync::Mutex::new(()),
-            studio_home_moves: Default::default(),
-            registry_write: tokio::sync::Mutex::new(()),
+            registry: groups::RegistryFiles::default(),
+            access: groups::Access::default(),
+            installs: groups::Installs::default(),
+            studio: groups::StudioState::default(),
+            transfers: groups::Transfers::new(&cache_dir),
+            remote: groups::RemoteClients::new(&cache_dir),
             astrometry: Arc::new(crate::astrometry::AstrometryContext::new(astrometry_config)),
             satellites: Arc::new(satellites),
             shutdown: crate::server::shutdown::Shutdown::new(),
         })
-    }
-
-    /// Attach the path of the on-disk registry that mirrors this state.
-    /// Required (but not sufficient) for the CRUD endpoints to function — see
-    /// also `set_allow_database_management`.
-    pub fn set_registry_path(&self, path: Option<PathBuf>) {
-        *self.registry_path.write().unwrap() = path;
-    }
-
-    pub fn set_server_auth(&self, auth: Option<crate::server::auth::ServerAuth>) {
-        *self.server_auth.write().unwrap() = auth;
-    }
-
-    pub fn server_auth(&self) -> Option<crate::server::auth::ServerAuth> {
-        self.server_auth.read().unwrap().clone()
-    }
-
-    /// Say whether a session-less caller is trusted while the server has no
-    /// user accounts. Loopback servers set this true; a routable bind sets it
-    /// false so the API answers 401 until an operator adds a user.
-    pub fn set_anonymous_access_trusted(&self, trusted: bool) {
-        *self.anonymous_access_trusted.write().unwrap() = trusted;
-    }
-
-    pub fn anonymous_access_trusted(&self) -> bool {
-        *self.anonymous_access_trusted.read().unwrap()
-    }
-
-    /// Toggle the database CRUD endpoints. When false, mutating routes on
-    /// `/api/databases` return 403.
-    pub fn set_allow_database_management(&self, allow: bool) {
-        *self.allow_database_management.write().unwrap() = allow;
-    }
-
-    pub fn database_management_allowed(&self) -> bool {
-        *self.allow_database_management.read().unwrap()
     }
 
     pub fn set_forecast_client(&self, client: crate::server::forecast::ForecastClient) {
@@ -664,37 +544,28 @@ impl AppState {
         self.forecast_client.read().unwrap().clone()
     }
 
-    pub fn set_site_banner(&self, banner: Option<crate::config::SiteBannerConfig>) {
-        *self.site_banner.write().unwrap() = banner;
-    }
-
-    pub fn site_banner(&self) -> Option<crate::config::SiteBannerConfig> {
-        self.site_banner.read().unwrap().clone()
-    }
-
     /// Set the worker tuning policy (from the TOML `[server]` config). It
     /// is also the base that shares chosen in Settings apply over.
     pub fn set_worker_policy(&self, policy: crate::concurrency::WorkerPolicy) {
-        *self.configured_worker_policy.write().unwrap() = policy;
-        *self.worker_policy.write().unwrap() = policy;
+        *self.work.configured_policy.write().unwrap() = policy;
+        *self.work.policy.write().unwrap() = policy;
     }
 
     /// The policy from the server config file, before Settings.
     pub fn configured_worker_policy(&self) -> crate::concurrency::WorkerPolicy {
-        *self.configured_worker_policy.read().unwrap()
+        *self.work.configured_policy.read().unwrap()
     }
 
     /// Put the shares chosen in Settings over the config file's policy, for
     /// every pool sized from now on.
     pub fn apply_worker_settings(&self, settings: Option<&crate::db_registry::WorkerSettings>) {
         let base = self.configured_worker_policy();
-        *self.worker_policy.write().unwrap() =
-            settings.map_or(base, |settings| settings.apply(base));
+        *self.work.policy.write().unwrap() = settings.map_or(base, |settings| settings.apply(base));
     }
 
     /// The worker tuning policy in effect.
     pub fn worker_policy(&self) -> crate::concurrency::WorkerPolicy {
-        *self.worker_policy.read().unwrap()
+        *self.work.policy.read().unwrap()
     }
 
     /// Set how generated previews are encoded (from the TOML `[server]`
@@ -732,13 +603,14 @@ impl AppState {
         priority: crate::concurrency::Priority,
         wanted: usize,
     ) -> crate::concurrency::WorkerLease {
-        self.worker_budgets
+        self.work
+            .budgets
             .lease(&self.worker_policy(), priority, wanted)
     }
 
     /// Workers leased at `priority` now.
     pub fn leased_workers(&self, priority: crate::concurrency::Priority) -> usize {
-        self.worker_budgets.in_use(priority)
+        self.work.budgets.in_use(priority)
     }
 
     pub fn begin_interactive_job(&self) -> InteractiveJobGuard {
@@ -748,7 +620,7 @@ impl AppState {
     /// [`Self::begin_interactive_job`], named for the background work that
     /// waits on it: `a stack build` reads as "Waiting for a stack build".
     pub fn begin_named_interactive_job(&self, name: impl Into<String>) -> InteractiveJobGuard {
-        let jobs = &self.active_interactive_jobs;
+        let jobs = &self.work.interactive_jobs;
         let id = jobs.next.fetch_add(1, Ordering::SeqCst);
         jobs.running
             .lock()
@@ -764,7 +636,8 @@ impl AppState {
     /// work checks this and pauses so it doesn't compete for cores or memory.
     pub fn interactive_job_active(&self) -> bool {
         !self
-            .active_interactive_jobs
+            .work
+            .interactive_jobs
             .running
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -774,7 +647,8 @@ impl AppState {
     /// The name of the oldest interactive job running, which background
     /// work reports it waits for; `None` when none runs.
     pub fn interactive_job_name(&self) -> Option<String> {
-        self.active_interactive_jobs
+        self.work
+            .interactive_jobs
             .running
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -790,7 +664,8 @@ impl AppState {
             return None;
         }
         let ended = *self
-            .active_interactive_jobs
+            .work
+            .interactive_jobs
             .last_ended
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -801,7 +676,7 @@ impl AppState {
     /// waits for a quiet moment.
     #[cfg(test)]
     pub fn interactive_ended_ago(&self, ago: Duration) {
-        *self.active_interactive_jobs.last_ended.lock().unwrap() = Some(Instant::now() - ago);
+        *self.work.interactive_jobs.last_ended.lock().unwrap() = Some(Instant::now() - ago);
     }
 
     /// Block a background thread while interactive work runs, checking
@@ -927,22 +802,12 @@ impl AppState {
             pregeneration_config: crate::cli::PregenerationConfig::default(),
             storage_roots: crate::server::storage::StorageRoots::single("/tmp/psf-guard-test"),
             storage_status: RwLock::new(StorageStatus::defaulting_to("/tmp/psf-guard-test")),
-            registry_path: RwLock::new(None),
             director: None,
-            processing_setups_write: Mutex::new(()),
-            user_preferences_write: Mutex::new(()),
-            allow_database_management: RwLock::new(false),
-            site_banner: RwLock::new(None),
-            server_auth: RwLock::new(None),
-            anonymous_access_trusted: RwLock::new(true),
             update_notices: crate::server::update_notice::UpdateNoticeManager::default(),
             forecast_client: RwLock::new(crate::server::forecast::ForecastClient::default()),
-            worker_policy: RwLock::new(crate::concurrency::WorkerPolicy::default()),
-            configured_worker_policy: RwLock::new(crate::concurrency::WorkerPolicy::default()),
+            work: groups::Work::default(),
             preview_encoding: RwLock::new(crate::preview_format::PreviewEncoding::default()),
             preview_color_default: RwLock::new(true),
-            active_interactive_jobs: Arc::default(),
-            worker_budgets: Arc::default(),
             preview_queue: crate::server::preview_queue::PreviewQueue::default(),
             stack_previews: crate::server::stack_preview::StackPreviewManager::default(),
             workers: crate::server::workers::Workers::default(),
@@ -956,23 +821,12 @@ impl AppState {
             jobs_cache: crate::server::jobs::JobsCache::default(),
             catalog_jobs: crate::server::catalog_jobs::CatalogJobRegistry::default(),
             previews: crate::server::previews::Previews::default(),
-            catalog_install: crate::server::catalog_install::CatalogInstallManager::default(),
-            noise_model_downloads: crate::server::noise_model::NoiseModelDownloads::default(),
-            sky_map_installs: crate::server::sky_map_admin::SkyMapInstalls::default(),
-            sync_previews: crate::server::sync_preview::SyncPreviewManager::new(
-                "/tmp/psf-guard-test",
-            ),
-            sync_apply_lock: tokio::sync::Mutex::new(()),
-            remote_exports: crate::server::remote_sync::ExportStore::new(),
-            remote_preview_jobs: crate::server::remote_sync::PreviewJobStore::new(),
-            remote_audit: crate::server::remote_audit::RemoteAuditLog::new("/tmp/psf-guard-test"),
-            sync_sequences: Default::default(),
-            sync_contacts: crate::server::rig_plugins::SyncContacts::in_memory(),
-            pairing: crate::server::pairing::PairingStore::new(),
-            studio_connects: crate::server::studio_connect::StudioConnects::new(),
-            studio_documents_write: std::sync::Mutex::new(()),
-            studio_home_moves: Default::default(),
-            registry_write: tokio::sync::Mutex::new(()),
+            registry: groups::RegistryFiles::default(),
+            access: groups::Access::default(),
+            installs: groups::Installs::default(),
+            studio: groups::StudioState::default(),
+            transfers: groups::Transfers::new("/tmp/psf-guard-test"),
+            remote: groups::RemoteClients::new_for_test("/tmp/psf-guard-test"),
             astrometry: Arc::new(crate::astrometry::AstrometryContext::default()),
             satellites: Arc::new(
                 crate::satellites::SatelliteContext::new(
@@ -1012,7 +866,7 @@ mod tests {
     #[test]
     fn site_banner_round_trips_through_state() {
         let state = test_state();
-        assert!(state.site_banner().is_none());
+        assert!(state.access.site_banner().is_none());
 
         let banner = crate::config::SiteBannerConfig {
             title: "Demo site".into(),
@@ -1020,8 +874,8 @@ mod tests {
             link_text: None,
             link_url: None,
         };
-        state.set_site_banner(Some(banner.clone()));
-        assert_eq!(state.site_banner(), Some(banner));
+        state.access.set_site_banner(Some(banner.clone()));
+        assert_eq!(state.access.site_banner(), Some(banner));
     }
 
     #[test]

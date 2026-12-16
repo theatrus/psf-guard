@@ -33,7 +33,7 @@ fn state(dir: &TempDir, enable: bool) -> AppState {
         PregenerationConfig::default(),
     )
     .unwrap();
-    state.set_allow_database_management(true);
+    state.access.set_database_management(true);
     if enable {
         state.director = Service::configured(Some(&dir.path().join("meta.sqlite"))).unwrap();
     }
@@ -123,7 +123,7 @@ async fn discovery_is_scoped_read_only_and_does_not_block_metadata() {
         StatusCode::NOT_FOUND
     );
     // Discovery only reads, so it stays open without database management.
-    state.set_allow_database_management(false);
+    state.access.set_database_management(false);
     assert_eq!(
         call(&app, "GET", endpoint, Value::Null, None).await.0,
         StatusCode::OK
@@ -341,7 +341,7 @@ async fn disabled_and_management_gates_apply_without_exposing_paths() {
         StatusCode::NOT_FOUND
     );
     // Without a store nothing is served, whatever the management flag.
-    state.set_allow_database_management(false);
+    state.access.set_database_management(false);
     assert_eq!(
         call(&app, "GET", "/projects", Value::Null, None).await.0,
         StatusCode::NOT_FOUND
@@ -352,7 +352,7 @@ async fn disabled_and_management_gates_apply_without_exposing_paths() {
     // databases are refused; the status says which server this is.
     let state = Arc::new(self::state(&dir, true));
     let app = router(state.clone());
-    state.set_allow_database_management(false);
+    state.access.set_database_management(false);
     let (_, status) = call(&app, "GET", "/status", Value::Null, None).await;
     assert_eq!(status["data"]["enabled"], true);
     assert_eq!(status["data"]["database_management"], false);
@@ -467,7 +467,9 @@ async fn normal_api_auth_rejects_sync_keys_and_read_only_mutations() {
     let (reader, reader_record) = AuthTokenRecord::mint("editor", "reader", true, None).unwrap();
     let (writer, writer_record) = AuthTokenRecord::mint("editor", "writer", false, None).unwrap();
     registry.tokens = vec![reader_record, writer_record];
-    state.set_server_auth(auth::ServerAuth::from_sources(None, &registry, 3000).unwrap());
+    state
+        .access
+        .set_server_auth(auth::ServerAuth::from_sources(None, &registry, 3000).unwrap());
     let app = router(state.clone());
     let create = json!({"id":Uuid::new_v4(),"name":"M31"});
     for token in [None, Some("not-a-user-api-token")] {
@@ -524,8 +526,8 @@ async fn normal_api_auth_rejects_sync_keys_and_read_only_mutations() {
             .0,
         StatusCode::OK
     );
-    state.set_server_auth(None);
-    state.set_anonymous_access_trusted(false);
+    state.access.set_server_auth(None);
+    state.access.set_anonymous_trusted(false);
     assert_eq!(
         call(&app, "GET", "/status", Value::Null, None).await.0,
         StatusCode::UNAUTHORIZED

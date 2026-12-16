@@ -191,8 +191,8 @@ fn state_with_management(dir: &std::path::Path) -> Arc<AppState> {
         )
         .unwrap(),
     );
-    state.set_registry_path(Some(dir.join("config.json")));
-    state.set_allow_database_management(true);
+    state.registry.set_path(Some(dir.join("config.json")));
+    state.access.set_database_management(true);
     state
 }
 

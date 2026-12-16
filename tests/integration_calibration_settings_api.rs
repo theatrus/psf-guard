@@ -115,14 +115,14 @@ fn server() -> Server {
     let state = Arc::new(AppState::new_for_test(
         Connection::open_in_memory().unwrap(),
     ));
-    state.set_server_auth(Some(
+    state.access.set_server_auth(Some(
         ServerAuth::from_sources(Some(&config), &users, 3000)
             .unwrap()
             .unwrap(),
     ));
-    state.set_registry_path(Some(root.join("config.json")));
+    state.registry.set_path(Some(root.join("config.json")));
     // Settings are not database management: no server flag needed.
-    state.set_allow_database_management(false);
+    state.access.set_database_management(false);
     let context = DatabaseContext::new(
         "rig".into(),
         "Observatory".into(),

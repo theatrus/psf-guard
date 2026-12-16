@@ -1965,7 +1965,7 @@ mod tests {
             rusqlite::Connection::open_in_memory().unwrap(),
         ));
         let registry = directory.join("config.json");
-        *state.registry_path.write().unwrap() = Some(registry.clone());
+        *state.registry.path.write().unwrap() = Some(registry.clone());
         mark_default_color_setup(&registry, target_median);
         state
     }

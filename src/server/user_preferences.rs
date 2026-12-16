@@ -201,10 +201,10 @@ async fn save(
     }
     .map_err(|error| AppError::BadRequest(error.to_string()).into_response())?;
     let path = preferences_path(state).map_err(IntoResponse::into_response)?;
-    let auth = state.server_auth();
+    let auth = state.access.server_auth();
     let worker = Arc::clone(state);
     let stored = tokio::task::spawn_blocking(move || {
-        let _guard = worker.user_preferences_write.lock().unwrap();
+        let _guard = worker.registry.user_preferences_write.lock().unwrap();
         update_file(&path, |registry| {
             // A removed user's entry goes, and is never written back by a
             // session that outlived them.

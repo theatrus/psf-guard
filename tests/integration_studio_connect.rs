@@ -50,12 +50,12 @@ fn app_and_state(directory: &tempfile::TempDir) -> (Router, Arc<AppState>) {
     let state = Arc::new(AppState::new_for_test(
         Connection::open_in_memory().unwrap(),
     ));
-    state.set_server_auth(Some(
+    state.access.set_server_auth(Some(
         ServerAuth::from_sources(Some(&config), &registry, 3000)
             .unwrap()
             .unwrap(),
     ));
-    state.set_registry_path(Some(database_registry_path));
+    state.registry.set_path(Some(database_registry_path));
     let real = psf_guard::server::api_router(Arc::clone(&state));
     // A stand-in catalog route that is only a read and a write.
     let stand_ins = Router::new()
@@ -800,7 +800,7 @@ fn managed_app(directory: &tempfile::TempDir) -> (Router, Arc<AppState>) {
         .to_string(),
     )
     .unwrap();
-    state.set_allow_database_management(true);
+    state.access.set_database_management(true);
     (app, state)
 }
 
@@ -1062,7 +1062,7 @@ async fn studio_files_move_to_a_chosen_folder_and_are_served_from_it() {
 async fn a_server_without_database_management_shows_the_folder_and_moves_nothing() {
     let directory = tempfile::tempdir().unwrap();
     let (app, state) = managed_app(&directory);
-    state.set_allow_database_management(false);
+    state.access.set_database_management(false);
     let editor = login(&app, "editor").await;
     let home = "/api/db/test/studio-home";
     let (status, shown, _) = send(&app, Method::GET, home, Value::Null, Some(&editor), None).await;
@@ -1202,7 +1202,7 @@ async fn a_move_never_overwrites_a_file_and_a_stopped_move_is_undone_or_finished
     assert!(chosen.join(&id).join("revisions").join("2.json").is_file());
     assert!(!default_folder.exists());
     assert_eq!(file_bytes(&app, &layer_sha, &token).await.0, StatusCode::OK);
-    assert!(!state.studio_home_moves.is_running("test"));
+    assert!(!state.studio.home_moves.is_running("test"));
 }
 
 #[tokio::test]
@@ -1214,7 +1214,7 @@ async fn a_save_is_refused_while_the_files_move_and_reads_go_on() {
     let default_folder = directory.path().join("studio-documents").join("test");
     let chosen = directory.path().join("tank");
     // A move that is copying, as its runner marks it.
-    assert!(state.studio_home_moves.begin(
+    assert!(state.studio.home_moves.begin(
         "test",
         &default_folder,
         &chosen,

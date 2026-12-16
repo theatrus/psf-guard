@@ -16,7 +16,7 @@ pub async fn sync_database_route(
     let _apply_guard = if req.dry_run {
         None
     } else {
-        Some(state.sync_apply_lock.lock().await)
+        Some(state.transfers.apply_lock.lock().await)
     };
     let response = execute_scheduler_sync(&state, &db_id, req).await?;
     Ok(Json(ApiResponse::success(response)))
@@ -700,7 +700,8 @@ pub async fn preview_sync_database_route(
     let snapshot_stop = run.stop().clone();
     let source_snapshot_file = tokio::task::spawn_blocking(move || {
         snapshot_state
-            .sync_previews
+            .transfers
+            .previews
             .create_source_snapshot(&source_path, &snapshot_stop)
     })
     .await
@@ -718,7 +719,8 @@ pub async fn preview_sync_database_route(
         }
     })?;
     let source_snapshot_path = state
-        .sync_previews
+        .transfers
+        .previews
         .source_snapshot_path_for_file(&source_snapshot_file)
         .map_err(|error| AppError::InternalError(format!("{error:#}")))?;
     let preview = execute_scheduler_sync_guarded(
@@ -742,14 +744,16 @@ pub async fn preview_sync_database_route(
         Ok(_) => unreachable!("preview execution always returns a fingerprint"),
         Err(error) => {
             state
-                .sync_previews
+                .transfers
+                .previews
                 .remove_source_snapshot(&source_snapshot_file);
             return Err(error);
         }
     };
 
     let record = state
-        .sync_previews
+        .transfers
+        .previews
         .store(
             db_id,
             request,
@@ -759,7 +763,8 @@ pub async fn preview_sync_database_route(
         )
         .map_err(|error| {
             state
-                .sync_previews
+                .transfers
+                .previews
                 .remove_source_snapshot(&source_snapshot_file);
             AppError::InternalError(format!("saving scheduler sync preview: {error}"))
         })?;
@@ -776,7 +781,8 @@ pub async fn get_sync_database_preview_route(
     Path((db_id, preview_id)): Path<(String, String)>,
 ) -> Result<Json<ApiResponse<SchedulerSyncPreviewResponse>>, AppError> {
     let record = state
-        .sync_previews
+        .transfers
+        .previews
         .get(&preview_id)
         .map_err(|error| AppError::InternalError(format!("loading sync preview: {error}")))?
         .filter(|record| record.local_db_id == db_id && !record.activation)
@@ -794,7 +800,8 @@ pub async fn delete_sync_database_preview_route(
     Path((db_id, preview_id)): Path<(String, String)>,
 ) -> Result<Json<ApiResponse<bool>>, AppError> {
     let deleted = state
-        .sync_previews
+        .transfers
+        .previews
         .discard(&preview_id, &db_id)
         .map_err(|error| AppError::InternalError(format!("deleting sync preview: {error}")))?;
     Ok(Json(ApiResponse::success(deleted)))
@@ -809,7 +816,8 @@ pub async fn list_sync_database_previews_route(
     Path(db_id): Path<String>,
 ) -> Result<Json<ApiResponse<Vec<SchedulerSyncPreviewListEntry>>>, AppError> {
     let records = state
-        .sync_previews
+        .transfers
+        .previews
         .list(&db_id)
         .map_err(|error| AppError::InternalError(format!("listing sync previews: {error}")))?;
     let entries = records
@@ -834,15 +842,17 @@ pub async fn refresh_sync_database_preview_route(
     Path((db_id, preview_id)): Path<(String, String)>,
 ) -> Result<Json<ApiResponse<SchedulerSyncPreviewResponse>>, AppError> {
     // Refresh rewrites a record an apply may be claiming: same lock as apply.
-    let _apply_guard = state.sync_apply_lock.lock().await;
+    let _apply_guard = state.transfers.apply_lock.lock().await;
     let record = state
-        .sync_previews
+        .transfers
+        .previews
         .get(&preview_id)
         .map_err(|error| AppError::InternalError(format!("loading sync preview: {error}")))?
         .filter(|record| record.local_db_id == db_id && !record.activation)
         .ok_or(AppError::NotFound)?;
     let source_snapshot = state
-        .sync_previews
+        .transfers
+        .previews
         .source_snapshot_path(&record)
         .map_err(|error| AppError::InternalError(format!("{error:#}")))?;
     let mut request = record.request.clone();
@@ -858,7 +868,8 @@ pub async fn refresh_sync_database_preview_route(
     let fingerprint = fingerprint
         .ok_or_else(|| AppError::InternalError("preview refresh returned no fingerprint".into()))?;
     let refreshed = state
-        .sync_previews
+        .transfers
+        .previews
         .refresh(&record, fingerprint, result)
         .map_err(|error| AppError::InternalError(format!("storing refreshed preview: {error}")))?;
     Ok(Json(ApiResponse::success(SchedulerSyncPreviewResponse {
@@ -874,15 +885,17 @@ pub async fn apply_sync_database_preview_route(
     State(state): State<Arc<AppState>>,
     Path((db_id, preview_id)): Path<(String, String)>,
 ) -> Result<Json<ApiResponse<SchedulerSyncResponse>>, AppError> {
-    let _apply_guard = state.sync_apply_lock.lock().await;
+    let _apply_guard = state.transfers.apply_lock.lock().await;
     let record = state
-        .sync_previews
+        .transfers
+        .previews
         .claim(&preview_id, &db_id)
         .map_err(|error| AppError::InternalError(format!("loading sync preview: {error}")))?
         .ok_or(AppError::NotFound)?;
 
     let source_snapshot = state
-        .sync_previews
+        .transfers
+        .previews
         .source_snapshot_path(&record)
         .map_err(|error| AppError::InternalError(format!("{error:#}")))?;
 
@@ -905,14 +918,15 @@ pub async fn apply_sync_database_preview_route(
             // Nothing was written, so the snapshot still holds exactly the
             // source rows the user reviewed. Put the preview back rather than
             // making them rebuild it to retry.
-            if let Err(restore_error) = state.sync_previews.restore(&record) {
+            if let Err(restore_error) = state.transfers.previews.restore(&record) {
                 tracing::warn!("could not restore sync preview {preview_id}: {restore_error:#}");
             }
             return Err(error);
         }
     };
     state
-        .sync_previews
+        .transfers
+        .previews
         .remove_source_snapshot(&record.source_snapshot_file);
     Ok(Json(ApiResponse::success(result)))
 }

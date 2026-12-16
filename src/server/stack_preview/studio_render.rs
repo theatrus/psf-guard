@@ -793,7 +793,8 @@ pub(crate) fn after_stacks_changed(
 ) {
     let listed = {
         let _one_at_a_time = state
-            .studio_documents_write
+            .studio
+            .documents_write
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         picture::documents(state, ctx)

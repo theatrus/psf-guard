@@ -337,7 +337,7 @@ fn view(state: &AppState) -> SkyMapsView {
         folder: Some(own.display().to_string()),
         default_folder: Some(sky_maps::default_root().display().to_string()),
         chosen: sky_maps::chosen_folder().is_some(),
-        install: state.sky_map_installs.progress(),
+        install: state.installs.sky_maps.progress(),
     }
 }
 
@@ -397,7 +397,7 @@ pub async fn start_install(
         move || guarding.begin_named_interactive_job("an offline sky map install");
     let shutdown = Arc::clone(&state.shutdown);
     let refreshing = Arc::downgrade(&state);
-    let progress = state.sky_map_installs.start(
+    let progress = state.installs.sky_maps.start(
         SkyMapInstall {
             set_key: set.key,
             source: Source::Set(set),
@@ -418,13 +418,13 @@ pub async fn start_install(
 
 /// POST /api/sky-maps/install/stop
 pub async fn stop_install(State(state): State<Arc<AppState>>) -> Json<ApiResponse<bool>> {
-    Json(ApiResponse::success(state.sky_map_installs.stop()))
+    Json(ApiResponse::success(state.installs.sky_maps.stop()))
 }
 
 /// Refuse to change the maps while one installs: a move or a removal could
 /// take the folder from under it.
 fn require_no_install(state: &AppState) -> Result<(), AppError> {
-    if state.sky_map_installs.progress().running {
+    if state.installs.sky_maps.progress().running {
         return Err(AppError::BadRequest(
             "An offline sky map is being installed. Wait for it, or stop it, then try again."
                 .into(),
@@ -735,11 +735,11 @@ mod tests {
             }))
         };
         let (reader, editor) = (access(AccessRole::ReadOnly), access(AccessRole::ReadWrite));
-        state.set_allow_database_management(true);
+        state.access.set_database_management(true);
         assert!(!manages(&state, &reader));
         assert!(manages(&state, &editor));
         assert!(manages(&state, &None), "a server without accounts");
-        state.set_allow_database_management(false);
+        state.access.set_database_management(false);
         assert!(!manages(&state, &editor));
     }
 

@@ -86,7 +86,7 @@ async fn every_choice_waits_for_the_database_management_gate() {
         "a refused write changes nothing"
     );
 
-    state.set_allow_database_management(true);
+    state.access.set_database_management(true);
     let Json(reset) = put_group_override(State(Arc::clone(&state)), ctx(), Json(reset_split()))
         .await
         .unwrap();
