@@ -79,15 +79,30 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
     Router::new().route("/transfers", axum::routing::get(activity))
 }
 
-async fn activity(State(state): State<Arc<AppState>>) -> Result<Json<ApiResponse<Value>>, Error> {
+/// The transfer jobs and each connection's transfer policy. A server that
+/// runs no Director service lists no jobs and leaves out the policies.
+#[derive(Serialize)]
+struct TransferActivity {
+    jobs: Vec<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    policies: Option<Vec<Value>>,
+}
+
+async fn activity(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<ApiResponse<TransferActivity>>, Error> {
     let Some(service) = state.director.clone() else {
-        return Ok(Json(ApiResponse::success(json!({"jobs":[]}))));
+        return Ok(Json(ApiResponse::success(TransferActivity {
+            jobs: Vec::new(),
+            policies: None,
+        })));
     };
     let jobs = jobs(&state).await?;
     let policies = service.clone().query(|s| s.transfer_policies()).await?;
-    Ok(Json(ApiResponse::success(
-        json!({"jobs":jobs,"policies":policies}),
-    )))
+    Ok(Json(ApiResponse::success(TransferActivity {
+        jobs,
+        policies: Some(policies),
+    })))
 }
 
 /// The transfer jobs as the transfers route lists them, with the upload in
@@ -116,7 +131,36 @@ pub(in crate::server::director) async fn jobs(state: &Arc<AppState>) -> Result<V
     Ok(jobs)
 }
 
-fn view(job: &Job, progress: &Progress) -> Value {
+/// A transfer job as the browser shows it, with its progress.
+#[derive(Serialize)]
+struct TransferView {
+    id: Uuid,
+    connection_id: Uuid,
+    revision: u64,
+    state: TransferState,
+    catalog: Value,
+    label: String,
+    total_files: usize,
+    completed_files: usize,
+    total_bytes: u64,
+    completed_bytes: u64,
+    current_file: String,
+    sent_bytes: u64,
+    error: Option<String>,
+    next_attempt_ms: u64,
+    warnings: Option<Vec<String>>,
+    /// Always empty here: the manifest has a route of its own.
+    manifest: Option<()>,
+    automatic: bool,
+}
+
+/// `{"transfer": …}`: the job a start or a control changed.
+#[derive(Serialize)]
+struct TransferChanged {
+    transfer: TransferView,
+}
+
+fn view(job: &Job, progress: &Progress) -> TransferView {
     let package = job
         .package
         .as_ref()
@@ -132,13 +176,32 @@ fn view(job: &Job, progress: &Progress) -> Value {
             .sum::<u64>()
     });
     let active = progress.job_id == Some(job.id) && job.state == TransferState::Uploading;
-    json!({"id":job.id,"connection_id":job.connection_id,"revision":job.revision,"state":job.state,
-        "catalog":job.request["selection"]["catalog"],"label":package.as_ref().map(|p|p.label.as_str()).unwrap_or("Preparing contribution files"),
-        "total_files":package.as_ref().map_or(0,|p|p.artifacts.len()),"completed_files":job.completed.len(),
-        "total_bytes":total,"completed_bytes":done,"current_file":if active {progress.file.as_str()} else {""},
-        "sent_bytes":if active {progress.bytes} else {0},"error":job.error,"next_attempt_ms":job.next_attempt_ms,
-        "warnings":package.as_ref().map(|p|&p.warnings),"manifest":null,
-        "automatic":psf_guard_director_meta::transfer::automatic(job)})
+    TransferView {
+        id: job.id,
+        connection_id: job.connection_id,
+        revision: job.revision,
+        state: job.state,
+        catalog: job.request["selection"]["catalog"].clone(),
+        label: package
+            .as_ref()
+            .map_or("Preparing contribution files", |p| p.label.as_str())
+            .to_owned(),
+        total_files: package.as_ref().map_or(0, |p| p.artifacts.len()),
+        completed_files: job.completed.len(),
+        total_bytes: total,
+        completed_bytes: done,
+        current_file: if active {
+            progress.file.clone()
+        } else {
+            String::new()
+        },
+        sent_bytes: if active { progress.bytes } else { 0 },
+        error: job.error.clone(),
+        next_attempt_ms: job.next_attempt_ms,
+        warnings: package.as_ref().map(|p| p.warnings.clone()),
+        manifest: None,
+        automatic: psf_guard_director_meta::transfer::automatic(job),
+    }
 }
 
 pub(super) async fn start(
@@ -183,7 +246,9 @@ pub(super) async fn start(
     let job = service
         .run(move |s| s.create_transfer(connection, value, now))
         .await?;
-    Ok(json!({"transfer":view(&job,&Progress::default())}))
+    reply(TransferChanged {
+        transfer: view(&job, &Progress::default()),
+    })
 }
 
 pub(super) async fn control(
@@ -204,7 +269,9 @@ pub(super) async fn control(
             s.control_transfer(id, revision, &action)
         })
         .await?;
-    Ok(json!({"transfer":view(&job,&Progress::default())}))
+    reply(TransferChanged {
+        transfer: view(&job, &Progress::default()),
+    })
 }
 
 pub(super) async fn outputs(
@@ -215,6 +282,12 @@ pub(super) async fn outputs(
 ) -> Result<Value, Failure> {
     let (catalog, import) = prepare::context(state, service, b, &selection).await?;
     blocking(move || prepare::outputs(&catalog, &import, &selection)).await?
+}
+
+/// `{"transfer_manifest": …}`: what a transfer job sends.
+#[derive(Serialize)]
+struct TransferManifest {
+    transfer_manifest: Value,
 }
 
 pub(super) async fn manifest_view(
@@ -233,7 +306,9 @@ pub(super) async fn manifest_view(
     }
     let package: Package =
         serde_json::from_value(job.package.ok_or_else(invalid)?).map_err(|_| invalid())?;
-    Ok(json!({"transfer_manifest":package.manifest}))
+    reply(TransferManifest {
+        transfer_manifest: package.manifest,
+    })
 }
 
 pub(in crate::server::director) fn spawn(state: Arc<AppState>) {
@@ -255,5 +330,5 @@ pub(super) async fn policy(
     service
         .run(move |s| s.set_transfer_policy(connection, catalog, automatic, &mode))
         .await?;
-    Ok(json!({"saved":true}))
+    reply(crate::server::api::Saved { saved: true })
 }

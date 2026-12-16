@@ -355,6 +355,13 @@ async fn clients(
     .map_or_else(no_store, no_store)
 }
 
+/// `{"revoked": …}`: whether the rig's client was paired, and so is
+/// revoked now.
+#[derive(serde::Serialize)]
+struct Revoked {
+    revoked: bool,
+}
+
 async fn revoke(
     State(state): State<Arc<AppState>>,
     Path((rig, client)): Path<(Uuid, Uuid)>,
@@ -367,9 +374,7 @@ async fn revoke(
             .run(move |store| store.revoke_client(rig, client))
             .await
             .map_err(IntoResponse::into_response)?;
-        Ok::<_, Response>(Json(ApiResponse::success(
-            serde_json::json!({"revoked":revoked}),
-        )))
+        Ok::<_, Response>(Json(ApiResponse::success(Revoked { revoked })))
     }
     .await
     .map_or_else(no_store, no_store)

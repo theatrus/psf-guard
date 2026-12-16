@@ -394,7 +394,6 @@ pub async fn update_database_route(
     Json(req): Json<UpdateDatabaseRequest>,
 ) -> Result<Json<ApiResponse<DatabaseSummary>>, AppError> {
     use crate::db_registry::DbRegistry;
-    use crate::server::database_context::DatabaseContext;
 
     require_database_management_allowed(&state)?;
     let registry_path = require_registry_path(&state)?;
@@ -403,23 +402,7 @@ pub async fn update_database_route(
         .map_err(|e| AppError::InternalError(format!("loading registry: {}", e)))?;
 
     let previous_entry = reg.find(&db_id).cloned().ok_or(AppError::NotFound)?;
-    if req.slug.as_ref().is_some_and(|slug| slug != &db_id) {
-        crate::server::studio_home::refuse_rename(&state, &registry_path, &db_id)?;
-    }
-    if let Some(image_dirs) = &req.image_dirs {
-        require_added_image_dirs_exist(image_dirs, &previous_entry.image_dirs)?;
-    }
-
-    if previous_entry.ts_sync.is_some()
-        && req
-            .db_path
-            .as_ref()
-            .is_some_and(|path| path != &previous_entry.db_path)
-    {
-        return Err(AppError::BadRequest(
-            "An imported catalog keeps its PSF Guard database path.".into(),
-        ));
-    }
+    check_database_update(&state, &registry_path, &db_id, &previous_entry, &req)?;
 
     reg.update(
         &db_id,
@@ -432,6 +415,111 @@ pub async fn update_database_route(
 
     // Pull the entry back out (post-rename) so we can rebuild the context.
     let new_id = req.slug.clone().unwrap_or_else(|| db_id.clone());
+    let layout_chosen = apply_connection_updates(&mut reg, &new_id, &previous_entry, &req)?;
+    scan_remote_image_layout(&mut reg, &new_id, &previous_entry, &req, layout_chosen).await?;
+    apply_folder_and_import_updates(&mut reg, &new_id, &req)?;
+    let entry = registry_entry_mut(&mut reg, &new_id)?.clone();
+
+    // If the slug changed, move the database's folders so previews, stacks
+    // and masters carry over to the new identity. Failure is non-fatal:
+    // worst case they are generated again under the new slug.
+    let renamed = (new_id != db_id).then(|| {
+        crate::server::storage::relocate::rename_database(&state.storage_roots, &db_id, &new_id)
+    });
+    for failure in renamed.iter().flat_map(|renamed| &renamed.failures) {
+        tracing::warn!("Renaming {db_id} to {new_id}: {failure}");
+    }
+
+    let new_ctx = Arc::new(
+        crate::server::database_context::DatabaseContext::from_entry(
+            &entry,
+            state.storage_roots.clone(),
+        )
+        .map_err(|e| AppError::BadRequest(format!("opening database: {}", e)))?,
+    );
+    if renamed.is_some_and(|renamed| renamed.calibration_moved) {
+        crate::server::storage::relocate::follow_master_rows(
+            &new_ctx,
+            &state.storage_roots.calibration.join(&db_id),
+            &new_ctx.calibration_root,
+        );
+    }
+
+    reg.save(&registry_path)
+        .map_err(|e| AppError::InternalError(format!("persisting registry: {}", e)))?;
+
+    replace_database_context(
+        &state,
+        &mut reg,
+        DatabaseRename {
+            registry_path: &registry_path,
+            previous_entry: &previous_entry,
+            old_id: &db_id,
+            new_id: &new_id,
+        },
+        &new_ctx,
+    )?;
+
+    let _ = new_ctx.ensure_cache_available();
+    // Lights may be found elsewhere, or found at last.
+    if previous_entry.image_dirs != entry.image_dirs {
+        crate::server::calibration_health::request(&state, &new_ctx.database_path);
+    }
+
+    Ok(Json(ApiResponse::success(summary_of(&state, &new_ctx))))
+}
+
+/// The registry entry with this id, after `DbRegistry::update` renamed it.
+fn registry_entry_mut<'a>(
+    reg: &'a mut crate::db_registry::DbRegistry,
+    id: &str,
+) -> Result<&'a mut crate::db_registry::DbEntry, AppError> {
+    reg.databases
+        .iter_mut()
+        .find(|entry| entry.id == id)
+        .ok_or(AppError::InternalError(
+            "registry update lost the entry".into(),
+        ))
+}
+
+/// Refuses a database update before anything changes: a new slug while
+/// PSF Studio files cannot follow it, an added image folder that does not
+/// exist, or a new path for an imported catalog.
+fn check_database_update(
+    state: &AppState,
+    registry_path: &std::path::Path,
+    db_id: &str,
+    previous_entry: &crate::db_registry::DbEntry,
+    req: &UpdateDatabaseRequest,
+) -> Result<(), AppError> {
+    if req.slug.as_ref().is_some_and(|slug| slug != db_id) {
+        crate::server::studio_home::refuse_rename(state, registry_path, db_id)?;
+    }
+    if let Some(image_dirs) = &req.image_dirs {
+        require_added_image_dirs_exist(image_dirs, &previous_entry.image_dirs)?;
+    }
+    if previous_entry.ts_sync.is_some()
+        && req
+            .db_path
+            .as_ref()
+            .is_some_and(|path| path != &previous_entry.db_path)
+    {
+        return Err(AppError::BadRequest(
+            "An imported catalog keeps its PSF Guard database path.".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Applies the Target Scheduler sync and remote upload settings of a
+/// database update. Returns whether the request chose a folder layout for
+/// remote uploads, which a catalog scan in the same save must not override.
+fn apply_connection_updates(
+    reg: &mut crate::db_registry::DbRegistry,
+    new_id: &str,
+    previous_entry: &crate::db_registry::DbEntry,
+    req: &UpdateDatabaseRequest,
+) -> Result<bool, AppError> {
     if let Some(settings) = req.ts_sync.as_ref() {
         if previous_entry
             .ts_sync
@@ -440,30 +528,28 @@ pub async fn update_database_route(
         {
             return Err(AppError::BadRequest("Import a Target Scheduler file to create its sync connection. An existing connection cannot be changed to another source.".into()));
         }
-        let entry = reg
-            .databases
-            .iter_mut()
-            .find(|entry| entry.id == new_id)
-            .ok_or(AppError::NotFound)?;
+        let entry = registry_entry_mut(reg, new_id)?;
         settings
             .validate(std::path::Path::new(&entry.db_path))
             .map_err(|e| AppError::BadRequest(e.to_string()))?;
         entry.ts_sync = Some(settings.clone());
     }
-    let mut layout_chosen = false;
-    if let Some(update) = req.remote_image_upload.as_ref() {
-        let entry = reg
-            .databases
-            .iter_mut()
-            .find(|entry| entry.id == new_id)
-            .ok_or(AppError::InternalError(
-                "registry update lost the entry".into(),
-            ))?;
-        layout_chosen = apply_remote_image_upload_update(entry, update)?;
+    match req.remote_image_upload.as_ref() {
+        Some(update) => apply_remote_image_upload_update(registry_entry_mut(reg, new_id)?, update),
+        None => Ok(false),
     }
-    let updated_entry = reg.find(&new_id).ok_or(AppError::InternalError(
-        "registry update lost the entry".into(),
-    ))?;
+}
+
+/// Matches the remote upload folder layout to the catalog's folders when
+/// the update changed what the layout depends on, or asked for a rescan.
+async fn scan_remote_image_layout(
+    reg: &mut crate::db_registry::DbRegistry,
+    new_id: &str,
+    previous_entry: &crate::db_registry::DbEntry,
+    req: &UpdateDatabaseRequest,
+    layout_chosen: bool,
+) -> Result<(), AppError> {
+    let updated_entry = &*registry_entry_mut(reg, new_id)?;
     let rescan_requested = req
         .remote_image_upload
         .as_ref()
@@ -479,7 +565,7 @@ pub async fn update_database_route(
                 // registry write lock. An explicit rescan is run and wins.
                 && (!layout_chosen || rescan_requested)
                 && remote_image_layout_needs_scan(
-                    &previous_entry,
+                    previous_entry,
                     updated_entry,
                     req.remote_image_upload.as_ref(),
                 )
@@ -491,108 +577,83 @@ pub async fn update_database_route(
                 .map_err(|error| AppError::BadRequest(error.to_string()))
         })
         .transpose()?;
-    if let Some((database_path, receive_root)) = remote_layout_scan {
-        let detected = tokio::task::spawn_blocking(move || {
-            crate::server::remote_upload_layout::detect_catalog_directory_layout(
-                &database_path,
-                &receive_root,
-            )
-        })
-        .await
-        .map_err(|error| {
-            AppError::InternalError(format!("remote upload layout scan failed: {error}"))
-        })?;
-        let detected = match detected {
-            Ok(detected) => detected,
-            Err(error) => {
-                tracing::warn!(
-                    database = %new_id,
-                    "Could not detect remote upload catalog layout; using preset: {error:#}"
-                );
-                None
-            }
-        };
-        let entry = reg
-            .databases
-            .iter_mut()
-            .find(|entry| entry.id == new_id)
-            .ok_or(AppError::InternalError(
-                "registry update lost the entry".into(),
-            ))?;
-        let config = entry
-            .remote_image_upload
-            .as_mut()
-            .expect("layout scanning requires remote upload configuration");
-        adopt_detected_layout(config, detected, layout_chosen && !rescan_requested);
-    }
-    if let Some(export_dir) = req.export_dir.as_ref() {
-        let entry = reg
-            .databases
-            .iter_mut()
-            .find(|entry| entry.id == new_id)
-            .ok_or(AppError::InternalError(
-                "registry update lost the entry".into(),
-            ))?;
-        let trimmed = export_dir.trim();
-        entry.export_dir = if trimmed.is_empty() {
+    let Some((database_path, receive_root)) = remote_layout_scan else {
+        return Ok(());
+    };
+    let detected = tokio::task::spawn_blocking(move || {
+        crate::server::remote_upload_layout::detect_catalog_directory_layout(
+            &database_path,
+            &receive_root,
+        )
+    })
+    .await
+    .map_err(|error| {
+        AppError::InternalError(format!("remote upload layout scan failed: {error}"))
+    })?;
+    let detected = match detected {
+        Ok(detected) => detected,
+        Err(error) => {
+            tracing::warn!(
+                database = %new_id,
+                "Could not detect remote upload catalog layout; using preset: {error:#}"
+            );
             None
-        } else {
-            if std::path::Path::new(trimmed).is_relative() {
-                return Err(AppError::BadRequest(
-                    "Export directory must be an absolute path".into(),
-                ));
-            }
-            Some(trimmed.to_string())
-        };
+        }
+    };
+    let config = registry_entry_mut(reg, new_id)?
+        .remote_image_upload
+        .as_mut()
+        .expect("layout scanning requires remote upload configuration");
+    adopt_detected_layout(config, detected, layout_chosen && !rescan_requested);
+    Ok(())
+}
+
+/// An absolute folder from a settings field, or none when the field is
+/// blank. `label` begins the error for a relative path.
+fn absolute_folder_or_none(value: &str, label: &str) -> Result<Option<String>, AppError> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if std::path::Path::new(trimmed).is_relative() {
+        return Err(AppError::BadRequest(format!(
+            "{label} must be an absolute path"
+        )));
+    }
+    Ok(Some(trimmed.to_string()))
+}
+
+/// Applies the export and process folders, the automatic import settings
+/// and the scan rules of a database update.
+fn apply_folder_and_import_updates(
+    reg: &mut crate::db_registry::DbRegistry,
+    new_id: &str,
+    req: &UpdateDatabaseRequest,
+) -> Result<(), AppError> {
+    if let Some(export_dir) = req.export_dir.as_ref() {
+        registry_entry_mut(reg, new_id)?.export_dir =
+            absolute_folder_or_none(export_dir, "Export directory")?;
     }
     if let Some(process_dir) = req.process_dir.as_ref() {
-        let entry = reg
-            .databases
-            .iter_mut()
-            .find(|entry| entry.id == new_id)
-            .ok_or(AppError::InternalError(
-                "registry update lost the entry".into(),
-            ))?;
-        let trimmed = process_dir.trim();
-        entry.process_dir = if trimmed.is_empty() {
-            None
-        } else {
-            if std::path::Path::new(trimmed).is_relative() {
-                return Err(AppError::BadRequest(
-                    "Process directory must be an absolute path".into(),
-                ));
-            }
-            Some(trimmed.to_string())
-        };
+        registry_entry_mut(reg, new_id)?.process_dir =
+            absolute_folder_or_none(process_dir, "Process directory")?;
     }
     if let Some(autoimport) = req.autoimport.as_ref() {
         autoimport
             .validate()
             .map_err(|error| AppError::BadRequest(error.to_string()))?;
-        let entry = reg
-            .databases
-            .iter_mut()
-            .find(|entry| entry.id == new_id)
-            .ok_or(AppError::InternalError(
-                "registry update lost the entry".into(),
-            ))?;
         // Off with default choices reads as unset, so a registry that never
         // heard of the feature stays as it was.
-        entry.autoimport = if *autoimport == crate::db_registry::AutoImportSettings::default() {
-            None
-        } else {
-            Some(autoimport.clone())
-        };
+        registry_entry_mut(reg, new_id)?.autoimport =
+            if *autoimport == crate::db_registry::AutoImportSettings::default() {
+                None
+            } else {
+                Some(autoimport.clone())
+            };
     }
     if let Some(scan_rules) = req.scan_rules.as_ref() {
         let scan_rules = scan_rules.normalized();
-        let entry = reg
-            .databases
-            .iter_mut()
-            .find(|entry| entry.id == new_id)
-            .ok_or(AppError::InternalError(
-                "registry update lost the entry".into(),
-            ))?;
+        let entry = registry_entry_mut(reg, new_id)?;
         let roots: Vec<PathBuf> = entry.image_dirs.iter().map(PathBuf::from).collect();
         scan_rules
             .validate(&roots)
@@ -600,90 +661,69 @@ pub async fn update_database_route(
         // Rules that change nothing are stored as none.
         entry.scan_rules = (scan_rules != Default::default()).then_some(scan_rules);
     }
-    let entry = reg
-        .find(&new_id)
-        .ok_or(AppError::InternalError(
-            "registry update lost the entry".into(),
-        ))?
-        .clone();
+    Ok(())
+}
 
-    // If the slug changed, move the database's folders so previews, stacks
-    // and masters carry over to the new identity. Failure is non-fatal:
-    // worst case they are generated again under the new slug.
-    let renamed = (new_id != db_id).then(|| {
-        crate::server::storage::relocate::rename_database(&state.storage_roots, &db_id, &new_id)
-    });
-    for failure in renamed.iter().flat_map(|renamed| &renamed.failures) {
-        tracing::warn!("Renaming {db_id} to {new_id}: {failure}");
-    }
+/// A database's id before and after an update, which are the same when the
+/// update kept the slug.
+struct DatabaseRename<'a> {
+    registry_path: &'a std::path::Path,
+    previous_entry: &'a crate::db_registry::DbEntry,
+    old_id: &'a str,
+    new_id: &'a str,
+}
 
-    let new_ctx = Arc::new(
-        DatabaseContext::from_entry(&entry, state.storage_roots.clone())
-            .map_err(|e| AppError::BadRequest(format!("opening database: {}", e)))?,
-    );
-    if renamed.is_some_and(|renamed| renamed.calibration_moved) {
-        crate::server::storage::relocate::follow_master_rows(
-            &new_ctx,
-            &state.storage_roots.calibration.join(&db_id),
-            &new_ctx.calibration_root,
-        );
-    }
-
-    reg.save(&registry_path)
-        .map_err(|e| AppError::InternalError(format!("persisting registry: {}", e)))?;
-
+/// Puts the updated database's context in place of the old one, after the
+/// registry was saved, and moves the default PSF Studio folder to a new
+/// slug.
+fn replace_database_context(
+    state: &Arc<AppState>,
+    reg: &mut crate::db_registry::DbRegistry,
+    rename: DatabaseRename<'_>,
+    new_ctx: &Arc<crate::server::database_context::DatabaseContext>,
+) -> Result<(), AppError> {
+    let DatabaseRename {
+        registry_path,
+        previous_entry,
+        old_id: db_id,
+        new_id,
+    } = rename;
+    // Held while the folder and the database's id change, so a Studio
+    // document request reads the folder under one id or the other.
+    let _no_studio_request_under_way = state.studio.documents_write.lock().unwrap();
+    // The default PSF Studio folder is named for the slug, so it
+    // follows a new one. It is renamed only now, after the registry
+    // was saved with the new slug: a save that failed earlier returned
+    // above and left the folder under the slug the registry still has.
+    // If the folder cannot follow, the registry keeps the old folder as
+    // the chosen one: the pictures in it are not made again.
+    if new_id != db_id
+        && previous_entry.studio_dir.is_none()
+        && let Some(failure) =
+            crate::server::studio_home::follow_rename(registry_path, db_id, new_id)
     {
-        // Held while the folder and the database's id change, so a Studio
-        // document request reads the folder under one id or the other.
-        let _no_studio_request_under_way = state.studio.documents_write.lock().unwrap();
-        // The default PSF Studio folder is named for the slug, so it
-        // follows a new one. It is renamed only now, after the registry
-        // was saved with the new slug: a save that failed earlier returned
-        // above and left the folder under the slug the registry still has.
-        // If the folder cannot follow, the registry keeps the old folder as
-        // the chosen one: the pictures in it are not made again.
-        if new_id != db_id
-            && previous_entry.studio_dir.is_none()
-            && let Some(failure) =
-                crate::server::studio_home::follow_rename(&registry_path, &db_id, &new_id)
-        {
-            tracing::warn!("Renaming {db_id} to {new_id}: {failure}");
-            let kept = crate::studio_home::default_folder(&registry_path, &db_id)
-                .map_err(|error| AppError::InternalError(error.to_string()))?;
-            // In the running server first, so it reads the old folder even
-            // if the registry cannot be saved a second time.
-            new_ctx.studio_home.set(Some(kept.clone()));
-            let entry = reg
-                .databases
-                .iter_mut()
-                .find(|entry| entry.id == new_id)
-                .ok_or(AppError::InternalError(
-                    "registry update lost the entry".into(),
-                ))?;
-            entry.studio_dir = Some(kept.to_string_lossy().into_owned());
-            if let Err(error) = reg.save(&registry_path) {
-                tracing::error!(
-                    "Renaming {db_id} to {new_id}: the registry could not record that the PSF \
-                     Studio files stayed in {}: {error}",
-                    kept.display()
-                );
-            }
+        tracing::warn!("Renaming {db_id} to {new_id}: {failure}");
+        let kept = crate::studio_home::default_folder(registry_path, db_id)
+            .map_err(|error| AppError::InternalError(error.to_string()))?;
+        // In the running server first, so it reads the old folder even
+        // if the registry cannot be saved a second time.
+        new_ctx.studio_home.set(Some(kept.clone()));
+        registry_entry_mut(reg, new_id)?.studio_dir = Some(kept.to_string_lossy().into_owned());
+        if let Err(error) = reg.save(registry_path) {
+            tracing::error!(
+                "Renaming {db_id} to {new_id}: the registry could not record that the PSF \
+                 Studio files stayed in {}: {error}",
+                kept.display()
+            );
         }
-
-        // If slug changed, remove the old entry.
-        if new_id != db_id {
-            state.databases.write().unwrap().remove(&db_id);
-        }
-        state.add_database(new_ctx.clone());
     }
 
-    let _ = new_ctx.ensure_cache_available();
-    // Lights may be found elsewhere, or found at last.
-    if previous_entry.image_dirs != entry.image_dirs {
-        crate::server::calibration_health::request(&state, &new_ctx.database_path);
+    // If slug changed, remove the old entry.
+    if new_id != db_id {
+        state.databases.write().unwrap().remove(db_id);
     }
-
-    Ok(Json(ApiResponse::success(summary_of(&state, &new_ctx))))
+    state.add_database(new_ctx.clone());
+    Ok(())
 }
 
 /// Apply a management client's receiver settings. Returns whether the

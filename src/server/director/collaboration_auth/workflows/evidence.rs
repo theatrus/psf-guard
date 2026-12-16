@@ -59,6 +59,63 @@ impl DirectorCapture {
     }
 }
 
+/// A catalog a contribution report can draw its frames from.
+#[derive(Serialize)]
+struct ReportCatalog {
+    id: String,
+    name: String,
+}
+
+/// An imported share a contribution report can answer.
+#[derive(Serialize)]
+struct ReportImport {
+    id: Uuid,
+    name: Option<String>,
+    night: String,
+    panels: Vec<u32>,
+}
+
+/// Where the browser chooses what a contribution report covers.
+#[derive(Serialize)]
+struct ReportCandidates {
+    catalogs: Vec<ReportCatalog>,
+    imports: Vec<ReportImport>,
+}
+
+/// An accepted frame of the night that a contribution report could
+/// include, with the panel of the share it matches.
+#[derive(Serialize)]
+struct CandidateImage {
+    guid: Uuid,
+    filter: String,
+    captured_at: i64,
+    target: String,
+    file: String,
+    panel: Option<u32>,
+    source_digest: Option<String>,
+}
+
+#[derive(Serialize)]
+struct CandidateImages {
+    images: Vec<CandidateImage>,
+}
+
+/// A contribution report and the frames it covers, for review.
+#[derive(Serialize)]
+struct ReportReview {
+    report: collaboration::ContributionReport,
+    image_guids: Vec<Uuid>,
+    review_digest: String,
+}
+
+/// A reviewed contribution report, queued for the next check-in.
+#[derive(Serialize)]
+struct ReportQueued {
+    queued: psf_guard_director_meta::collaboration::QueuedReport,
+    report: collaboration::ContributionReport,
+    review_digest: String,
+}
+
 const IMAGE_SELECT: &str = "SELECT ai.Id,ai.projectId,ai.targetId,ai.acquireddate,ai.filtername,ai.gradingStatus,ai.metadata,ai.profileId,ai.guid,t.name,t.guid FROM acquiredimage ai";
 
 fn image_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<crate::models::AcquiredImage> {
@@ -119,13 +176,29 @@ pub(super) async fn inputs(
     }
     let catalogs = catalogs
         .into_iter()
-        .map(|(_, c)| json!({"id":c.id,"name":c.name}))
+        .map(|(_, c)| ReportCatalog {
+            id: c.id.clone(),
+            name: c.name.clone(),
+        })
         .collect::<Vec<_>>();
     let id = b.id;
-    service.query(move|s|{
-        let imports=s.collaboration_imports_for_connection(id)?.into_iter().map(|i|json!({"id":i.plan.import_id(),"name":i.plan.share().name,"night":i.plan.night(),"panels":i.plan.share().panel_order})).collect::<Vec<_>>();
-        Ok(json!({"catalogs":catalogs,"imports":imports}))
-    }).await.map_err(Into::into)
+    service
+        .query(move |s| {
+            let imports = s
+                .collaboration_imports_for_connection(id)?
+                .into_iter()
+                .map(|i| ReportImport {
+                    id: i.plan.import_id(),
+                    name: i.plan.share().name.clone(),
+                    night: i.plan.night().to_owned(),
+                    panels: i.plan.share().panel_order.clone(),
+                })
+                .collect::<Vec<_>>();
+            Ok(ReportCandidates { catalogs, imports })
+        })
+        .await
+        .map_err(Failure::from)
+        .and_then(reply)
 }
 pub(super) async fn candidates(
     state: &AppState,
@@ -177,10 +250,17 @@ pub(super) async fn candidates(
             let Some(guid)=image.guid.as_deref().and_then(|g|Uuid::parse_str(g).ok()) else {continue;};
             let Ok(path)=saved_path(&catalog,&image,&target) else {continue;};
             let name=path.file_name().and_then(|s|s.to_str()).unwrap_or("Unknown file");
-            result.push(json!({"guid":guid,"filter":image.filter_name,"captured_at":time,"target":target,"file":name,
-                "panel":matches.first().map(|a|a.panel),"source_digest":matches.first().map(|a|a.source_digest.as_str())}));
+            result.push(CandidateImage {
+                guid,
+                filter: image.filter_name.clone(),
+                captured_at: time,
+                target: target.clone(),
+                file: name.to_owned(),
+                panel: matches.first().map(|a| a.panel),
+                source_digest: matches.first().map(|a| a.source_digest.clone()),
+            });
         }
-        Ok(json!({"images":result}))
+        reply(CandidateImages { images: result })
     }).await?
 }
 pub(in crate::server::director::collaboration_auth) fn night_bounds(
@@ -276,7 +356,7 @@ pub(super) async fn review(
             return Err(Failure(StatusCode::UNPROCESSABLE_ENTITY, "Director capture check-in is missing or does not match this assignment; check in and review again"));
         }
     }
-    let payload = json!(finalized.report());
+    let payload = finalized.report().clone();
     let images = finalized.images().to_vec();
     if let Some(expected) = expected {
         if expected != review_digest {
@@ -289,9 +369,17 @@ pub(super) async fn review(
         let queued = service
             .run(move |s| s.queue_collaboration_report(&finalized, now))
             .await?;
-        return Ok(json!({"queued":queued,"report":payload,"review_digest":review_digest}));
+        return reply(ReportQueued {
+            queued,
+            report: payload,
+            review_digest,
+        });
     }
-    Ok(json!({"report":payload,"image_guids":images,"review_digest":review_digest}))
+    reply(ReportReview {
+        report: payload,
+        image_guids: images,
+        review_digest,
+    })
 }
 fn frames(
     catalog: &DatabaseContext,
