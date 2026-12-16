@@ -123,6 +123,16 @@ its value. A chart with a palette of its own, such as the framing's rig
 colours or the visibility chart, declares it as custom properties on the
 chart's root element.
 
+`src/App.css` has the tokens and the page's base rules, and nothing else. A
+component's own rules go in a stylesheet beside it, which the component
+imports. The files in `src/styles/` have the rules that came before
+components had stylesheets of their own, one topic in each: `images.css`,
+`detail.css`, `sequence.css`, `stack-previews.css` and so on. `src/App.tsx`
+imports them in a fixed order. Keep that order: where two rules have the
+same weight, the later file's rule applies. Add a rule for something
+already styled there to its topic's file, and start a stylesheet beside the
+component for anything new.
+
 Interaction states take the `--state-*` tokens:
 
 - **On**: a pressed toggle, an open menu, a chosen tab or row, or the current

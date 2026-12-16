@@ -1,0 +1,732 @@
+/* Images: the project list an empty view shows, the toolbar, image cards
+ * and their facts.
+ */
+
+.empty-state-action {
+  margin-top: 0.5rem;
+  padding: 0.5rem 1rem;
+  border: none;
+  border-radius: 4px;
+  background: var(--color-primary);
+  color: var(--color-text-dark);
+  cursor: pointer;
+}
+
+.project-pick-prompt {
+  display: flex;
+  align-items: center;
+  gap: 1.4rem;
+  width: min(640px, calc(100% - 2rem));
+  margin: 4rem auto 0;
+  padding: 1.6rem 1.8rem;
+  border: 1px solid var(--color-primary);
+  border-radius: 12px;
+  background:
+    linear-gradient(135deg, var(--color-primary-alpha-10), transparent 60%),
+    var(--color-bg-secondary);
+  box-shadow: var(--shadow-panel);
+}
+
+.project-pick-icon {
+  display: grid;
+  grid-template-columns: repeat(2, 30px);
+  gap: 5px;
+  flex: none;
+  padding: 10px;
+  border: 1px solid var(--color-primary);
+  border-radius: 10px;
+  background: var(--color-primary-alpha-10);
+}
+
+.project-pick-icon span {
+  width: 30px;
+  height: 25px;
+  border-radius: 4px;
+  background: var(--color-primary-alpha-20);
+}
+
+.project-pick-icon span:first-child {
+  grid-row: span 2;
+  height: 55px;
+  background: var(--color-primary);
+}
+
+.project-pick-eyebrow {
+  color: var(--color-primary);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.project-pick-prompt h2 {
+  margin: 0.18rem 0 0.4rem;
+  color: var(--color-text-primary);
+  font-size: 1.45rem;
+}
+
+.project-pick-prompt p {
+  margin: 0 0 1rem;
+  color: var(--color-text-muted);
+  line-height: 1.45;
+}
+
+.project-pick-prompt button {
+  padding: 0.55rem 0.85rem;
+  border: 1px solid var(--color-primary);
+  border-radius: 6px;
+  background: var(--color-primary);
+  color: var(--color-text-dark);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+}
+
+.project-pick-prompt button:hover {
+  background: var(--color-primary-alpha-80);
+}
+
+.project-pick-prompt button:focus-visible {
+  outline: 2px solid var(--state-focus-border);
+  outline-offset: 3px;
+}
+
+@media (max-width: 600px) {
+  .project-pick-prompt {
+    align-items: flex-start;
+    margin-top: 2rem;
+    padding: 1.2rem;
+  }
+
+  .project-pick-icon {
+    grid-template-columns: repeat(2, 20px);
+  }
+
+  .project-pick-icon span {
+    width: 20px;
+    height: 18px;
+  }
+
+  .project-pick-icon span:first-child {
+    height: 41px;
+  }
+}
+
+.loading {
+  text-align: center;
+  color: var(--color-primary);
+  font-size: 1.2rem;
+  margin-top: 4rem;
+}
+
+.toolbar-button {
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-bg-quaternary);
+  padding: 0.5rem 1rem;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.toolbar-button:hover:not(:disabled) {
+  background: var(--color-bg-quaternary);
+  border-color: var(--color-bg-input);
+}
+
+.toolbar-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.toolbar-button svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* Image Grid */
+.image-card {
+  background: var(--color-bg-secondary);
+  border: 2px solid var(--color-bg-tertiary);
+  border-radius: 8px;
+  overflow: hidden;
+  cursor: pointer;
+  /* Name each property: with `all` the browser checks every style change on
+     thousands of cards for a transition. */
+  transition: border-color 0.2s, box-shadow 0.2s, transform 0.2s;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.image-card:hover {
+  border-color: var(--color-bg-quaternary);
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-raised);
+}
+
+/* The card the keyboard is on, as in the grid's current card. */
+.image-card.selected {
+  border-color: var(--state-on-border);
+  box-shadow: var(--state-cursor-ring);
+}
+
+.image-card.status-accepted {
+  border-color: var(--color-success);
+}
+
+.image-card.status-rejected {
+  border-color: var(--color-error);
+}
+
+/* A fixed aspect ratio keeps a card's height while its preview loads. */
+.image-preview {
+  width: 100%;
+  background: var(--color-bg-elevated);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  /* The frame's own shape, near enough: most astro sensors are 3:2. A
+     minimum height here once left bands above and below every landscape
+     frame on a card narrower than 300px. */
+  aspect-ratio: 3/2;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.image-preview img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  transition: opacity 0.3s ease;
+}
+
+@keyframes spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+.image-info {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.45rem 0.55rem 0.5rem;
+  font-size: 0.78rem;
+  line-height: 1.25;
+  min-width: 0;
+}
+
+/* Every line is one line: what does not fit is cut short, with the whole
+   value in its title. */
+.image-info > * {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.image-info h3.image-target {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--color-primary);
+}
+
+/* The facts as a table row: filter, time, HFR, stars in columns of fixed
+   share, so they sit in the same place on every card of a grid. */
+.image-facts {
+  display: grid;
+  /* The numbers keep their width; only the date gives way. */
+  grid-template-columns: minmax(1.2em, auto) minmax(0, 1fr) minmax(2.6em, auto) minmax(2.6em, auto);
+  gap: 0.45rem;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A narrow card keeps the values and drops their dressing: first the HFR
+   label, then the day and the seconds. */
+.image-card {
+  container-type: inline-size;
+}
+
+/* A grid can hold thousands of cards. Off screen ones skip style, layout and
+   paint, and hold the room the card will take: the preview's height from the
+   slot's width (`.card-slot`, below) and the frame's shape
+   (`--card-preview-ratio`, set by ImageCard), plus the border and the lines
+   under it. Once drawn, a card keeps its last height, so the scrollbar holds
+   still. The line heights are measured: a simplified card's single line is
+   exact, and the others are the usual card's. */
+.filter-images .image-card {
+  --card-border: 2px;
+  --card-info-height: var(--card-info-height-full);
+  --card-height: calc(
+    (100cqi - 2 * var(--card-border)) / var(--card-preview-ratio, 1.5)
+    + 2 * var(--card-border) + var(--card-info-height)
+  );
+  content-visibility: auto;
+  contain-intrinsic-height: auto var(--card-height);
+}
+
+/* A simplified card's height is known before it is drawn: the preview and
+   one line of facts. Giving the card that height, with 2px to spare for the
+   line's rounding, lets Safari and the macOS app lay out a card that comes
+   into view without laying out the rest of the grid again. The lines under
+   a full card vary, so a full card keeps its natural height. The height
+   includes the border, as the room held off screen does. */
+.filter-images .image-card.simplify-all {
+  box-sizing: border-box;
+  height: calc(var(--card-height) + 2px);
+  contain: size layout style;
+}
+
+@container card-slot (max-width: 400px) {
+  .filter-images .image-card.simplify-medium {
+    box-sizing: border-box;
+    height: calc(var(--card-height) + 2px);
+    contain: size layout style;
+  }
+}
+
+@container card-slot (max-width: 240px) {
+  .filter-images .image-card.simplify-small {
+    box-sizing: border-box;
+    height: calc(var(--card-height) + 2px);
+    contain: size layout style;
+  }
+}
+
+/* The lines under a preview, as measured in Chromium and WebKit (within a
+   pixel of each other): the facts and the status, with the target's name
+   above them when the grid shows several targets, and Sequence's score basis
+   under them. A simplified card has the facts line alone. Below 170px the
+   lines are set smaller (see `.image-info` below). */
+.filter-images .image-card {
+  --card-info-height-full: 55px;
+  --card-info-height-simplified: 24px;
+}
+
+.filter-images .image-card:has(> .image-info > .image-target) {
+  --card-info-height-full: 77px;
+  --card-info-height-simplified: 46px;
+}
+
+.sequence-strip .image-card {
+  --card-info-height-full: 73px;
+}
+
+@container card-slot (max-width: 170px) {
+  .filter-images .image-card {
+    --card-info-height-full: 53px;
+    --card-info-height-simplified: 23px;
+  }
+
+  .filter-images .image-card:has(> .image-info > .image-target) {
+    --card-info-height-full: 75px;
+    --card-info-height-simplified: 45px;
+  }
+
+  .sequence-strip .image-card {
+    --card-info-height-full: 72px;
+  }
+}
+
+/* A simplified card shows its preview and one line of facts, with a dot
+   before the filter for its grade. It hides the score, chips and overlays
+   drawn on the preview, and the status, reason and signal lines, and draws a
+   thinner border. Each view's Simplify cards choice
+   (`gridSimplifyCards`, `sequenceSimplifyCards`) picks which cards:
+   `.simplify-small` below 240px wide, `.simplify-medium` below 400px, and
+   `.simplify-all` at any width. The card's slot (the grid cell around it) is
+   the container, so the query can reach the card's own border. */
+.card-slot {
+  container: card-slot / inline-size;
+}
+
+.image-card.simplify-all {
+  --card-border: 1px;
+  --card-info-height: var(--card-info-height-simplified);
+  border-width: var(--card-border);
+  border-radius: 4px;
+}
+
+.image-card.simplify-all .image-preview {
+  border-radius: 0;
+}
+
+.image-card.simplify-all :is(.quality-badge, .score-chip-stack, .category-label, .copy-mark,
+  .card-quality-reason-overlay),
+.image-card.simplify-all .image-info > :is(.image-status, .image-signals, .sequence-score-basis,
+  .sequence-reason-trigger) {
+  display: none;
+}
+
+.image-card.simplify-all .image-info {
+  padding-block: 0.25rem;
+}
+
+.image-card.simplify-all .grade-dot {
+  display: inline-block;
+}
+
+@container card-slot (max-width: 400px) {
+  .image-card.simplify-medium {
+    --card-border: 1px;
+    --card-info-height: var(--card-info-height-simplified);
+    border-width: var(--card-border);
+    border-radius: 4px;
+  }
+
+  .image-card.simplify-medium .image-preview {
+    border-radius: 0;
+  }
+
+  .image-card.simplify-medium :is(.quality-badge, .score-chip-stack, .category-label, .copy-mark,
+    .card-quality-reason-overlay),
+  .image-card.simplify-medium .image-info > :is(.image-status, .image-signals, .sequence-score-basis,
+    .sequence-reason-trigger) {
+    display: none;
+  }
+
+  .image-card.simplify-medium .image-info {
+    padding-block: 0.25rem;
+  }
+
+  .image-card.simplify-medium .grade-dot {
+    display: inline-block;
+  }
+}
+
+@container card-slot (max-width: 240px) {
+  .image-card.simplify-small {
+    --card-border: 1px;
+    --card-info-height: var(--card-info-height-simplified);
+    border-width: var(--card-border);
+    border-radius: 4px;
+  }
+
+  .image-card.simplify-small .image-preview {
+    border-radius: 0;
+  }
+
+  .image-card.simplify-small :is(.quality-badge, .score-chip-stack, .category-label, .copy-mark,
+    .card-quality-reason-overlay),
+  .image-card.simplify-small .image-info > :is(.image-status, .image-signals, .sequence-score-basis,
+    .sequence-reason-trigger) {
+    display: none;
+  }
+
+  .image-card.simplify-small .image-info {
+    padding-block: 0.25rem;
+  }
+
+  .image-card.simplify-small .grade-dot {
+    display: inline-block;
+  }
+}
+
+/* The grade on a simplified card: filled green or red for accepted or
+   rejected, a ring for pending. Shown only on a simplified card. */
+.grade-dot {
+  display: none;
+  box-sizing: border-box;
+  width: 0.55em;
+  height: 0.55em;
+  margin-right: 0.3em;
+  border: 1px solid var(--color-text-muted);
+  border-radius: 50%;
+  vertical-align: 0.05em;
+}
+
+.grade-dot.status-accepted {
+  border-color: var(--color-success);
+  background: var(--color-success);
+}
+
+.grade-dot.status-rejected {
+  border-color: var(--color-error);
+  background: var(--color-error);
+}
+
+@container (max-width: 260px) {
+  .image-facts .fact-label {
+    display: none;
+  }
+}
+
+/* The date gives way in steps, measured on the date column: its seconds,
+   then two digits of its year, then all but what matters most, the time of
+   a frame from this year and the year of one from another. */
+.image-facts .date-day-short,
+.image-facts .date-year {
+  display: none;
+}
+
+@container (max-width: 285px) {
+  .image-facts .date-seconds {
+    display: none;
+  }
+}
+
+@container (max-width: 245px) {
+  .image-facts .date-day {
+    display: none;
+  }
+
+  .image-facts .date-day-short {
+    display: inline;
+  }
+}
+
+@container (max-width: 225px) {
+  .image-facts .date-day-short,
+  .image-facts .image-date.is-other-year .date-time {
+    display: none;
+  }
+
+  .image-facts .image-date.is-other-year .date-year {
+    display: inline;
+  }
+}
+
+@container (max-width: 170px) {
+  .image-info {
+    font-size: 0.7rem;
+    padding-inline: 0.4rem;
+  }
+
+  .image-facts {
+    gap: 0.25rem;
+    grid-template-columns: minmax(1em, auto) minmax(0, 1fr) minmax(2.2em, auto) minmax(2.2em, auto);
+  }
+}
+
+.image-facts > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.image-filter {
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.image-date {
+  color: var(--color-text-hint);
+}
+
+/* A new frame: a dot before its date, small enough to leave the chips,
+   the grade and the selection marker the eye's first stop. */
+.image-new-mark {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 0.35rem 0 2px;
+  border-radius: 50%;
+  background: var(--color-new);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-new) 30%, transparent);
+  vertical-align: 0.1em;
+}
+
+.image-facts .stat-hfr,
+.image-facts .stat-stars {
+  text-align: right;
+}
+
+.image-status {
+  display: block;
+  padding: 0.1rem 0.45rem;
+  border-radius: 3px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Quality signals, side by side on one line. */
+.image-signals {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.image-signals:empty {
+  display: none;
+}
+
+.image-status.status-accepted {
+  background: var(--color-success);
+  color: var(--color-text-on-fill);
+}
+
+.image-status.status-rejected {
+  background: var(--color-error);
+  color: var(--color-text-on-fill);
+}
+
+.image-status.status-pending {
+  background: var(--color-bg-input);
+  color: var(--color-text-lighter);
+}
+
+.grid-quality-state {
+  display: inline-block;
+  min-width: 10rem;
+  color: var(--color-text-muted);
+}
+
+.reject-reason-inline {
+  font-style: italic;
+  font-weight: normal;
+  opacity: 0.9;
+}
+
+.stat-hfr {
+  color: var(--color-success-light);
+  font-weight: 500;
+}
+
+.stat-stars {
+  color: var(--color-warning-light);
+  font-weight: 500;
+}
+
+/* Image Detail View */
+.image-detail-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--color-overlay-darker);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+
+.image-detail {
+  background: var(--color-bg-secondary);
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.detail-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1rem 1.5rem;
+  border-bottom: 1px solid var(--color-bg-tertiary);
+  position: relative;
+}
+
+/* Status Banner */
+.status-banner {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 0.5rem 1.5rem;
+  border-radius: 20px;
+  font-weight: bold;
+  font-size: 0.9rem;
+  text-align: center;
+  border: 2px solid;
+  min-width: 120px;
+}
+
+/* Status Banner in comparison view - inline positioning */
+.panel-title-row .status-banner {
+  position: static;
+  transform: none;
+  padding: 0.25rem 0.75rem;
+  border-radius: 12px;
+  font-size: 0.75rem;
+  min-width: 80px;
+}
+
+.status-banner.status-accepted {
+  background: var(--color-success-alpha-20);
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+
+.status-banner.status-rejected {
+  background: var(--color-error-alpha-20);
+  border-color: var(--color-error);
+  color: var(--color-error);
+}
+
+.status-banner.status-pending {
+  background: var(--color-warning-alpha-20);
+  border-color: var(--color-warning);
+  color: var(--color-warning);
+}
+
+.detail-header h2 {
+  margin: 0;
+  font-size: 1.3rem;
+  color: var(--color-primary);
+}
+
+.close-button {
+  background: none;
+  border: none;
+  font-size: 2rem;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  padding: 0;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  transition: all 0.2s;
+}
+
+.close-button:hover {
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-primary);
+}
+
+.detail-content {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+}
+
+.detail-image {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-bg-primary);
+  padding: 1rem;
+  position: relative;
+  overflow: hidden;
+}
+
+.image-container {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  min-height: 0; /* Important for flexbox children */
+}
+
+.image-container img {
+  /* Position image absolutely so transforms work correctly */
+  position: absolute;
+  top: 0;
+  left: 0;
+}

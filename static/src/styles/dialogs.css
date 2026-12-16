@@ -1,0 +1,189 @@
+/* Dialogs, and the export dialog. */
+
+@media (max-width: 620px) {
+  .size-control.compact {
+    min-width: 0;
+    flex: 0 0 auto;
+    gap: 0.3rem;
+  }
+
+  .size-control.compact input[type='range'] {
+    width: min(96px, 20vw);
+  }
+
+  .size-control .size-value {
+    min-width: 36px;
+  }
+}
+
+/* Shared dialogs */
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: var(--color-overlay-dark);
+}
+
+.dialog-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(42rem, 100%);
+  max-height: min(80vh, 48rem);
+  overflow: hidden;
+  color: var(--color-text-primary);
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border-tertiary);
+  border-radius: 8px;
+  box-shadow: var(--shadow-dialog);
+}
+
+.dialog-header,
+.dialog-footer {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 0 0 auto;
+  padding: 0.75rem 1rem;
+}
+
+.dialog-header {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--color-border-primary);
+}
+
+.dialog-header h2 {
+  margin: 0;
+  color: var(--color-primary);
+  font-size: 1.05rem;
+}
+
+.dialog-close {
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  color: var(--color-text-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 1.5rem;
+}
+
+.dialog-close:hover,
+.dialog-close:focus-visible {
+  color: var(--color-text-primary);
+  background: var(--color-bg-tertiary);
+}
+
+.dialog-body {
+  padding: 0.75rem 1rem;
+  overflow: auto;
+}
+
+.dialog-footer {
+  justify-content: flex-end;
+  border-top: 1px solid var(--color-border-primary);
+}
+
+.dialog-footer .action-button {
+  flex: 0 0 auto;
+  padding: 0.45rem 0.8rem;
+}
+
+.dialog-intro {
+  margin: 0 0 0.75rem;
+  color: var(--color-text-muted);
+}
+
+/* Export dialog: the per-export layout choice */
+.export-dialog {
+  width: min(30rem, calc(100vw - 2rem));
+}
+
+.export-dialog-scope {
+  margin: 0 0 0.75rem;
+  color: var(--color-text-muted);
+}
+
+.export-layout-options {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0.6rem 0.75rem 0.75rem;
+  border: 1px solid var(--color-border-primary);
+  border-radius: 6px;
+}
+
+.export-layout-options legend {
+  padding: 0 0.3rem;
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+}
+
+.export-layout-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  cursor: pointer;
+}
+
+.export-layout-option input {
+  margin-top: 0.2rem;
+}
+
+.export-layout-option span {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.export-layout-option small {
+  color: var(--color-text-muted);
+}
+
+.export-dialog-option {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  margin: 0 0 0.9rem;
+  cursor: pointer;
+}
+
+.export-dialog-option input {
+  margin-top: 0.2rem;
+}
+
+.export-dialog-option span,
+.export-dialog-remote-root > span {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.export-dialog-option small,
+.export-dialog-remote-root small {
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+}
+
+.export-dialog-remote-root {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0.4rem 0 0.2rem;
+}
+
+.export-dialog-remote-root input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font-family: var(--font-mono, monospace);
+}
+
+.dialog-footer .export-dialog-download {
+  flex: 0 0 auto;
+  padding: 0.45rem 0.8rem;
+  text-decoration: none;
+}

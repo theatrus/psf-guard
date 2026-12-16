@@ -9,18 +9,6 @@ export type ThemeFindings = Record<string, string[]>;
 
 export const THEME_ALLOWLIST: { colours: ThemeFindings; states: ThemeFindings; inline: ThemeFindings } = {
   "colours": {
-    "App.css": [
-      "background: linear-gradient(45deg, rgb(255 255 255 / 3%) 25%, transparent 25% 75%, rgb(255 255 255 / 3%) 75%), var(--color-bg-image)",
-      "background: linear-gradient(90deg, rgba(109, 40, 217, 0.35), rgba(37, 99, 235, 0.28)), var(--color-bg-surface)",
-      "background: rgba(120, 80, 0, 0.75)",
-      "border-bottom: 1px solid rgba(196, 181, 253, 0.45)",
-      "box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3)",
-      "box-shadow: inset 0 0 0 1px rgb(0 0 0 / 35%)",
-      "color: #bfdbfe",
-      "color: #ddd6fe",
-      "color: #ede9fe",
-      "filter: drop-shadow(0 1px 1px rgb(0 0 0 / 40%))"
-    ],
     "components/director/FramingView.css": [
       "background: rgba(160, 40, 40, 0.85)",
       "fill: #c4f2d4",
@@ -78,23 +66,37 @@ export const THEME_ALLOWLIST: { colours: ThemeFindings; states: ThemeFindings; i
     "components/sky/SkyPage.css": [
       "fill: #f2f0d8",
       "fill: rgba(255, 255, 255, 0.025)"
+    ],
+    "styles/grid-controls.css": [
+      "box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3)"
+    ],
+    "styles/header.css": [
+      "background: linear-gradient(90deg, rgba(109, 40, 217, 0.35), rgba(37, 99, 235, 0.28)), var(--color-bg-surface)",
+      "border-bottom: 1px solid rgba(196, 181, 253, 0.45)",
+      "color: #bfdbfe",
+      "color: #ddd6fe",
+      "color: #ede9fe"
+    ],
+    "styles/misc.css": [
+      "background: rgba(120, 80, 0, 0.75)"
+    ],
+    "styles/stack-color.css": [
+      "background: linear-gradient(45deg, rgb(255 255 255 / 3%) 25%, transparent 25% 75%, rgb(255 255 255 / 3%) 75%), var(--color-bg-image)"
+    ],
+    "styles/stack-previews.css": [
+      "box-shadow: inset 0 0 0 1px rgb(0 0 0 / 35%)",
+      "filter: drop-shadow(0 1px 1px rgb(0 0 0 / 40%))"
     ]
   },
   "states": {
-    "App.css": [
-      ".image-card.selected (.selected)",
-      ".sequence-image-card.below-threshold:not(.selected) (.selected)",
-      ".sequence-image-card.selected (.selected)",
-      ".view-toolbar-status:has(.selection-action-bar.active) .grid-stats (.active)"
+    "components/director/DirectorPage.css": [
+      ".director-rig.is-open .director-rig-title svg (.is-open)",
+      ".director-rig.is-open > .director-record (.is-open)"
     ],
     "components/library/Overview.css": [
       ".overview .stat-row .active (.active)",
       ".project-card.is-current, .project-archive-item.is-current (.is-current)",
       ".target-state.active (.active)"
-    ],
-    "components/director/DirectorPage.css": [
-      ".director-rig.is-open .director-rig-title svg (.is-open)",
-      ".director-rig.is-open > .director-record (.is-open)"
     ],
     "components/shared/projectCard.css": [
       ".library-pill-progress.is-open (.is-open)"
@@ -109,6 +111,16 @@ export const THEME_ALLOWLIST: { colours: ThemeFindings; states: ThemeFindings; i
       ".view-toolbar.is-open .view-toolbar-controls (.is-open)",
       ".view-toolbar.is-open .view-toolbar-filters (.is-open)",
       ".view-toolbar.is-open .view-toolbar-filters + .view-toolbar-controls (.is-open)"
+    ],
+    "styles/image-grid.css": [
+      ".view-toolbar-status:has(.selection-action-bar.active) .grid-stats (.active)"
+    ],
+    "styles/images.css": [
+      ".image-card.selected (.selected)"
+    ],
+    "styles/sequence.css": [
+      ".sequence-image-card.below-threshold:not(.selected) (.selected)",
+      ".sequence-image-card.selected (.selected)"
     ]
   },
   "inline": {

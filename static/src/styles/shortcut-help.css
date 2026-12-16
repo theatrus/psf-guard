@@ -1,0 +1,97 @@
+/* The keyboard shortcut help. */
+
+/* Help Modal */
+.help-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--color-overlay-dark);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2000;
+  padding: 2rem;
+}
+
+.help-modal {
+  background: var(--color-bg-secondary);
+  border-radius: 8px;
+  max-width: 600px;
+  max-height: 80vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.help-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1.5rem;
+  border-bottom: 1px solid var(--color-bg-tertiary);
+}
+
+.help-header h2 {
+  margin: 0;
+  color: var(--color-primary);
+}
+
+.help-content {
+  padding: 1.5rem;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.help-section {
+  margin-bottom: 2rem;
+}
+
+.help-section h3 {
+  color: var(--color-primary);
+  margin-bottom: 1rem;
+  font-size: 1.1rem;
+}
+
+.shortcut-list {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.shortcut-item {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.shortcut-item kbd {
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-bg-quaternary);
+  padding: 0.25rem 0.5rem;
+  border-radius: 4px;
+  font-family: monospace;
+  font-size: 0.9rem;
+  min-width: 60px;
+  text-align: center;
+}
+
+.shortcut-item span {
+  color: var(--color-text-lighter);
+}
+
+.help-footer {
+  padding: 1rem 1.5rem;
+  border-top: 1px solid var(--color-bg-tertiary);
+  text-align: center;
+  color: var(--color-text-hint);
+}
+
+.help-footer kbd {
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-bg-quaternary);
+  padding: 0.2rem 0.4rem;
+  border-radius: 3px;
+  font-family: monospace;
+  font-size: 0.85rem;
+}

@@ -136,7 +136,7 @@ export function timeMarks(
 
 /**
  * The class and data a card's slot carries for the night and hour marks
- * drawn in the grid's gaps (`.time-slot` in App.css; TimeBreakMark draws
+ * drawn in the grid's gaps (`.time-slot` in styles/image-groups.css; TimeBreakMark draws
  * the label). Nothing here takes space, so no card moves for a mark.
  */
 export function timeSlotAttributes(marks: TimeMarks | null, index: number) {
