@@ -345,47 +345,7 @@ pub enum Commands {
     /// Pending; quality backfill runs later (Scan Quality / screen-fits).
     /// Registers the new database in the shared registry unless
     /// `--no-register`.
-    CreateDb {
-        /// Path of the new .sqlite database file to create.
-        database: String,
-
-        /// Directories (or single FITS or XISF files) to import.
-        #[arg(required = true)]
-        directories: Vec<String>,
-
-        /// Display name for the registry entry (defaults to the DB filename).
-        #[arg(long)]
-        name: Option<String>,
-
-        /// Time gap (days) between frames of the same rig that starts a new
-        /// project.
-        #[arg(long, default_value_t = crate::commands::import::grouping::DEFAULT_TIME_GAP_DAYS)]
-        time_gap_days: f64,
-
-        /// Profile ID to attach imported rows to (defaults to a fresh one).
-        #[arg(long)]
-        profile_id: Option<String>,
-
-        /// Preview the plan; the database file is still created but the
-        /// import transaction is rolled back.
-        #[arg(long)]
-        dry_run: bool,
-
-        /// Do not register the new database in the shared registry.
-        #[arg(long)]
-        no_register: bool,
-
-        /// Leave out files and folders matching this pattern, relative to
-        /// each directory, such as `**/Hocus Focus/**`. Repeat for more.
-        /// A folder holding a `.psfguardignore` file is always skipped.
-        #[arg(long = "exclude", value_name = "PATTERN")]
-        exclude: Vec<String>,
-
-        /// Path to the database registry JSON file (defaults to the platform
-        /// config directory). Useful for dev/test isolation.
-        #[arg(long)]
-        registry: Option<String>,
-    },
+    CreateDb(CreateDbArgs),
 
     /// Import image folders into an existing Target Scheduler database.
     ///
@@ -394,90 +354,7 @@ pub enum Commands {
     /// EXISTING targets when the OBJECT name or coordinates match, and only
     /// unmatched frames create new projects/targets. Use --dry-run first to
     /// preview exactly what will happen.
-    Import {
-        /// Registry slug or path of the target database.
-        db: String,
-
-        /// Directories (or single FITS or XISF files) to import.
-        #[arg(required = true)]
-        directories: Vec<String>,
-
-        /// Time gap (days) between frames of the same rig that starts a new
-        /// project.
-        #[arg(long, default_value_t = crate::commands::import::grouping::DEFAULT_TIME_GAP_DAYS)]
-        time_gap_days: f64,
-
-        /// Profile ID to attach imported rows to (defaults to the database's
-        /// single profile; required if it has several).
-        #[arg(long)]
-        profile_id: Option<String>,
-
-        /// Preview the plan and roll back without writing.
-        #[arg(long)]
-        dry_run: bool,
-
-        /// Do NOT attach frames to existing targets — synthesize new
-        /// structure for everything (ground-zero import).
-        #[arg(long)]
-        no_attach: bool,
-
-        /// Coordinate-match radius (degrees) for attaching to an existing
-        /// target.
-        #[arg(long, default_value_t = crate::commands::import::DEFAULT_MATCH_RADIUS_DEG)]
-        match_radius_deg: f64,
-
-        /// Import only light frames; calibration files are counted and
-        /// left alone.
-        #[arg(long, conflicts_with = "calibration_only")]
-        lights_only: bool,
-
-        /// Import only calibration frames; lights are counted and left
-        /// alone.
-        #[arg(long)]
-        calibration_only: bool,
-
-        /// Leave processing artifacts (integration masters, PixInsight
-        /// calibrated/registered intermediates) out of the catalog.
-        #[arg(long)]
-        skip_processed: bool,
-
-        /// Catalog calibrated and registered copies (WBPP, Siril, ASTAP,
-        /// DeepSkyStacker output) as lights of their own instead of pairing
-        /// them with the light they were made from.
-        #[arg(long)]
-        no_pairing: bool,
-
-        /// Take lights from a rig this catalog has not recorded. Off by
-        /// default: such frames are listed and left out, since a stranger's
-        /// frame in this catalog's folders is usually a filing mistake.
-        #[arg(long)]
-        accept_other_rigs: bool,
-
-        /// Leave out files and folders matching this pattern, relative to
-        /// each directory, such as `**/Hocus Focus/**`. Repeat for more.
-        /// Adds to the scan rules of a registered database. A folder
-        /// holding a `.psfguardignore` file is always skipped.
-        #[arg(long = "exclude", value_name = "PATTERN")]
-        exclude: Vec<String>,
-
-        /// Path to the database registry JSON file (defaults to the platform
-        /// config directory).
-        #[arg(long)]
-        registry: Option<String>,
-
-        /// Where the server keeps stacks (its `--stack-dir`). WBPP master
-        /// lights the import finds become WBPP stacks there. Without this or
-        /// `--cache-dir`, the import uses the folder chosen in Settings, or
-        /// the server's or the desktop app's default, whichever already holds
-        /// this database's stacks.
-        #[arg(long)]
-        stack_dir: Option<String>,
-
-        /// The server's cache folder (its `--cache-dir`), where stacks go
-        /// unless a stack folder is set. See `--stack-dir`.
-        #[arg(long)]
-        cache_dir: Option<String>,
-    },
+    Import(ImportArgs),
 
     /// Remove everything a PSF Guard import created from a database.
     ///
@@ -507,82 +384,7 @@ pub enum Commands {
     /// <dest>. Re-runs skip files that already exist with the right size, so
     /// an export folder can be topped up after each session. Rejects are
     /// never exported.
-    Export {
-        /// Registry slug or path of the database.
-        db: String,
-
-        /// Destination folder for the export tree.
-        #[arg(long)]
-        dest: String,
-
-        /// Also export ungraded (Pending) frames.
-        #[arg(long)]
-        include_pending: bool,
-
-        /// Leave calibration frames out and export the lights alone, for
-        /// calibrating with your own masters.
-        #[arg(long)]
-        no_calibration: bool,
-
-        /// Filter by project name (substring match).
-        #[arg(short, long)]
-        project: Option<String>,
-
-        /// Filter by target name (substring match).
-        #[arg(short, long)]
-        target: Option<String>,
-
-        /// Restrict to one filter name (exact, case-insensitive).
-        #[arg(long)]
-        filter: Option<String>,
-
-        /// How to arrange the tree. `standard` groups by target;
-        /// `wbpp` gives each frame type its own root for
-        /// WeightedBatchPreprocessing and folds dark flats in with the darks.
-        #[arg(long, value_enum, default_value_t = ExportLayoutArg::Standard)]
-        layout: ExportLayoutArg,
-
-        /// Hardlink instead of copy (instant + no extra disk when the
-        /// destination is on the same filesystem; falls back to copy).
-        /// The same as `--placement hardlink`.
-        #[arg(long)]
-        link: bool,
-
-        /// How the frames land. `symlink` points the tree at the originals,
-        /// which may be on a network mount; `reference` places nothing and
-        /// writes a WBPP runner that points to them where they are.
-        #[arg(long, value_enum, default_value_t = ExportPlacementArg::Copy)]
-        placement: ExportPlacementArg,
-
-        /// For `--placement reference`: the folder the runner finds frames
-        /// below, as this machine sees it. Defaults to the frames' common
-        /// parent.
-        #[arg(long)]
-        local_root: Option<String>,
-
-        /// For `--placement reference`: that same folder as the machine
-        /// running PixInsight sees it, when that is another machine (a
-        /// drive letter or share for this machine's mount).
-        #[arg(long)]
-        remote_root: Option<String>,
-
-        /// Print the plan without writing anything.
-        #[arg(long)]
-        dry_run: bool,
-
-        #[command(flatten)]
-        wbpp: WbppOptionArgs,
-
-        /// Override the image directories to search (defaults to the
-        /// registry entry's; required when `db` is a bare .sqlite path).
-        #[arg(long, value_delimiter = ',')]
-        image_dirs: Option<Vec<String>>,
-
-        /// Path to the database registry JSON file (defaults to the platform
-        /// config directory).
-        #[arg(long)]
-        registry: Option<String>,
-    },
+    Export(ExportArgs),
 
     /// Write the acquisition CSV AstroBin imports for one target or project.
     ///
@@ -592,45 +394,7 @@ pub enum Commands {
     /// calibration frames the library would match. AstroBin's `filter`
     /// column is its own numeric equipment id, taken from the registry's
     /// AstroBin settings or `--filter-id`.
-    AstrobinCsv {
-        /// Registry slug or path of the database.
-        db: String,
-
-        /// Export one target by id.
-        #[arg(long, conflicts_with = "project_id")]
-        target_id: Option<i32>,
-
-        /// Export a whole project by id.
-        #[arg(long)]
-        project_id: Option<i32>,
-
-        /// Count ungraded (Pending) lights too. Rejects never count.
-        #[arg(long)]
-        include_pending: bool,
-
-        /// How much of the CSV to fill in.
-        #[arg(long, value_enum, default_value_t = AstroBinDetailArg::Essentials)]
-        detail: AstroBinDetailArg,
-
-        /// A filter name and its AstroBin id, as `NAME=ID`. Repeatable;
-        /// adds to (and overrides) the registry's AstroBin settings.
-        #[arg(long = "filter-id", value_name = "NAME=ID")]
-        filter_ids: Vec<String>,
-
-        /// Write the CSV here instead of standard output.
-        #[arg(short, long)]
-        output: Option<String>,
-
-        /// Override the image directories to search for `--detail full`
-        /// (defaults to the registry entry's).
-        #[arg(long, value_delimiter = ',')]
-        image_dirs: Option<Vec<String>>,
-
-        /// Path to the database registry JSON file (defaults to the platform
-        /// config directory).
-        #[arg(long)]
-        registry: Option<String>,
-    },
+    AstrobinCsv(AstrobinCsvArgs),
 
     /// List all projects
     ListProjects,
@@ -651,48 +415,7 @@ pub enum Commands {
     ///
     /// See `docs/design/reject-archive.md` for the safety model. Replaces
     /// `filter-rejected` for normal archive work.
-    MoveRejects {
-        /// Slug of the database (from the registry) to operate on.
-        #[arg(long)]
-        db: String,
-
-        /// Perform a dry run (print the plan; no files moved, no DB writes —
-        /// the `psf_guard_archive` table is not created in dry-run mode).
-        #[arg(long)]
-        dry_run: bool,
-
-        /// Override the archive segment name (default `REJECT`).
-        #[arg(long)]
-        reject_segment: Option<String>,
-
-        /// Override the depth at which the segment is inserted (default 1 —
-        /// just below the project folder).
-        #[arg(long)]
-        reject_depth: Option<u32>,
-
-        /// Override the sidecar extension list (comma-separated, e.g.
-        /// `.json,.txt`). Frame containers are refused: they have their own
-        /// grade and never travel as another frame's companion.
-        #[arg(long, value_delimiter = ',')]
-        sidecar_exts: Option<Vec<String>>,
-
-        /// Path to the database registry JSON file (defaults to the platform
-        /// config directory). Useful for dev/test isolation.
-        #[arg(long)]
-        registry: Option<String>,
-
-        /// Filter by project name (substring match)
-        #[arg(short, long)]
-        project: Option<String>,
-
-        /// Filter by target name (substring match)
-        #[arg(short, long)]
-        target: Option<String>,
-
-        /// Verbose: print per-image trace including paths that didn't match.
-        #[arg(short, long)]
-        verbose: bool,
-    },
+    MoveRejects(MoveRejectsArgs),
 
     /// Move archived rejects back into the directory tree.
     ///
@@ -703,36 +426,7 @@ pub enum Commands {
     /// is restored beside it with a `.restored` suffix. On success the
     /// `psf_guard_archive` row is removed and emptied REJECT directories are
     /// pruned (a directory left holding only the manifest is kept).
-    RestoreRejects {
-        /// Slug of the database (from the registry) to operate on.
-        #[arg(long)]
-        db: String,
-
-        /// Restore every archived row regardless of current grade.
-        #[arg(long)]
-        all: bool,
-
-        /// Restore only this acquiredimage Id (regardless of grade).
-        #[arg(long)]
-        image_id: Option<i64>,
-
-        /// Restore only this acquiredimage guid (regardless of grade).
-        #[arg(long)]
-        guid: Option<String>,
-
-        /// Perform a dry run (print the plan; no files moved, no DB writes).
-        #[arg(long)]
-        dry_run: bool,
-
-        /// Path to the database registry JSON file (defaults to the platform
-        /// config directory). Useful for dev/test isolation.
-        #[arg(long)]
-        registry: Option<String>,
-
-        /// Verbose: print per-image trace.
-        #[arg(short, long)]
-        verbose: bool,
-    },
+    RestoreRejects(RestoreRejectsArgs),
 
     /// Take old rejected frames out of a database: their files go to a
     /// trash folder and a tombstone keeps what restore needs.
@@ -741,42 +435,7 @@ pub enum Commands {
     /// reject stays. Only frames rejected at least `--days` days ago
     /// qualify; frames in a collaboration report, and files another row
     /// also uses, stay. See `docs/design/reject-removal.md`.
-    RemoveRejects {
-        /// Slug of the database (from the registry) to operate on.
-        #[arg(long)]
-        db: String,
-
-        /// Remove only frames rejected at least this many days ago.
-        #[arg(long, default_value_t = crate::commands::reject_removal::DEFAULT_MIN_AGE_DAYS)]
-        days: u32,
-
-        /// Keep removed files in the trash this many days before
-        /// `empty-reject-trash` may delete them.
-        #[arg(long, default_value_t = crate::commands::reject_removal::DEFAULT_RETENTION_DAYS)]
-        retention_days: u32,
-
-        /// Only this project (by Id).
-        #[arg(long)]
-        project_id: Option<i64>,
-
-        /// Only this target (by Id).
-        #[arg(long)]
-        target_id: Option<i64>,
-
-        /// Remove the frames shown; without it nothing changes.
-        #[arg(long)]
-        apply: bool,
-
-        /// The server's cache root (the `--cache-dir` the server runs
-        /// with); the removed frames' cache files under it are deleted.
-        #[arg(long, default_value = "./cache")]
-        cache_dir: String,
-
-        /// Path to the database registry JSON file (defaults to the platform
-        /// config directory).
-        #[arg(long)]
-        registry: Option<String>,
-    },
+    RemoveRejects(RemoveRejectsArgs),
 
     /// Merge lights cataloged twice because their file was renamed after
     /// it was imported: the first light, whose file is gone, takes the
@@ -785,25 +444,7 @@ pub enum Commands {
     /// Without `--apply` this only shows the pairs, and why any pair stays.
     /// `--apply` copies the database beside itself first. Close N.I.N.A. on
     /// that rig before applying.
-    MergeRenamedLights {
-        /// Slug of the database (from the registry) to operate on.
-        #[arg(long)]
-        db: String,
-
-        /// Merge the pairs shown; without it nothing changes.
-        #[arg(long)]
-        apply: bool,
-
-        /// The server's cache root (the `--cache-dir` the server runs
-        /// with); the removed lights' cache files under it are deleted.
-        #[arg(long, default_value = "./cache")]
-        cache_dir: String,
-
-        /// Path to the database registry JSON file (defaults to the platform
-        /// config directory).
-        #[arg(long)]
-        registry: Option<String>,
-    },
+    MergeRenamedLights(MergeRenamedLightsArgs),
 
     /// Remove lights an import cataloged beside Target Scheduler's records
     /// of the same files: the same file name, capture time, exposure, and
@@ -814,51 +455,11 @@ pub enum Commands {
     /// Without `--apply` this only shows what would change, and why any
     /// light stays. `--apply` copies the database beside itself first.
     /// Close N.I.N.A. on that rig before applying.
-    MergeImportedCopies {
-        /// Slug of the database (from the registry) to operate on.
-        #[arg(long)]
-        db: String,
-
-        /// Make the changes shown; without it nothing changes.
-        #[arg(long)]
-        apply: bool,
-
-        /// The server's cache root (the `--cache-dir` the server runs
-        /// with); the removed lights' cache files under it are deleted.
-        #[arg(long, default_value = "./cache")]
-        cache_dir: String,
-
-        /// Path to the database registry JSON file (defaults to the platform
-        /// config directory).
-        #[arg(long)]
-        registry: Option<String>,
-    },
+    MergeImportedCopies(MergeImportedCopiesArgs),
 
     /// Put removed rejects back from the trash: a whole batch, or frames by
     /// GUID. Never overwrites; a taken name gets a `.restored` suffix.
-    RestoreRemoved {
-        /// Slug of the database (from the registry) to operate on.
-        #[arg(long)]
-        db: String,
-
-        /// The removal batch to restore, as `list-removed` shows it.
-        #[arg(long)]
-        batch: Option<String>,
-
-        /// A removed frame's GUID; repeat for several.
-        #[arg(long)]
-        guid: Vec<String>,
-
-        /// The server's cache root (the `--cache-dir` the server runs
-        /// with); a restored frame given a new row Id must not find another
-        /// frame's cache files there.
-        #[arg(long, default_value = "./cache")]
-        cache_dir: String,
-
-        /// Path to the database registry JSON file.
-        #[arg(long)]
-        registry: Option<String>,
-    },
+    RestoreRemoved(RestoreRemovedArgs),
 
     /// List removal batches: when, how many frames, and whether their
     /// files are still in the trash.
@@ -901,32 +502,7 @@ pub enum Commands {
         registry: Option<String>,
     },
 
-    FilterRejected {
-        /// Database file to use
-        database: String,
-
-        /// Base directory containing the image files
-        base_dir: String,
-
-        /// Perform a dry run (show what would be moved without actually moving)
-        #[arg(long)]
-        dry_run: bool,
-
-        /// Filter by project name
-        #[arg(short, long)]
-        project: Option<String>,
-
-        /// Filter by target name
-        #[arg(short, long)]
-        target: Option<String>,
-
-        /// Enable verbose output for debugging path issues
-        #[arg(short, long)]
-        verbose: bool,
-
-        #[command(flatten)]
-        stat_options: StatisticalOptions,
-    },
+    FilterRejected(FilterRejectedArgs),
 
     /// Regrade images in the database based on statistical analysis
     Regrade {
@@ -1002,76 +578,7 @@ pub enum Commands {
     },
 
     /// Analyze FITS images and compare computed statistics with database values
-    AnalyzeFits {
-        /// Path to FITS file or directory containing FITS files
-        path: String,
-
-        /// Filter by project name
-        #[arg(short, long)]
-        project: Option<String>,
-
-        /// Filter by target name
-        #[arg(short, long)]
-        target: Option<String>,
-
-        /// Output format (table, json, csv)
-        #[arg(short, long, default_value = "table")]
-        format: String,
-
-        /// Star detection algorithm to use (nina, hocusfocus)
-        #[arg(long, default_value = "hocusfocus")]
-        detector: String,
-
-        /// Star detection sensitivity (normal, high, highest)
-        #[arg(long, default_value = "normal")]
-        sensitivity: String,
-
-        /// Apply MTF stretch before detection (enabled by default, use --no-apply-stretch to disable)
-        #[arg(long, default_value = "false")]
-        apply_stretch: bool,
-
-        /// Compare all detector combinations (overrides individual settings)
-        #[arg(long)]
-        compare_all: bool,
-
-        /// PSF fitting type (none, gaussian, moffat4)
-        #[arg(long, default_value = "none")]
-        psf_type: String,
-
-        /// Measure stars as the quality scan does, with the star detection
-        /// below, and print one JSON line per frame beside the catalog row
-        /// that has its file name. Reads the database read-only; folders
-        /// are searched recursively.
-        #[arg(long)]
-        scan: bool,
-
-        /// With --scan: auto, nina or hocus_focus
-        #[arg(long, default_value = "auto")]
-        scan_detector: String,
-
-        /// With --scan: N.I.N.A.'s star sensitivity (normal, high, highest)
-        #[arg(long, default_value = "high")]
-        scan_sensitivity: String,
-
-        /// With --scan: N.I.N.A.'s noise reduction (none, normal, high,
-        /// highest, median)
-        #[arg(long, default_value = "none")]
-        scan_noise_reduction: String,
-
-        /// With --scan: the Hocus Focus version (v3, v4)
-        #[arg(long, default_value = "v4")]
-        hocus_focus_version: String,
-
-        /// With --scan: read the star detection block (profile records,
-        /// rig and profile rows) from this registry file; the options above
-        /// set its default row
-        #[arg(long)]
-        registry: Option<String>,
-
-        /// Enable verbose debug output
-        #[arg(long, short)]
-        verbose: bool,
-    },
+    AnalyzeFits(AnalyzeFitsArgs),
 
     /// Measure how the signal-to-noise ratio of a stack grows with depth.
     ///
@@ -1110,132 +617,11 @@ pub enum Commands {
     },
 
     /// Screen FITS frames for occlusion, clouds, pointing and cached satellite risk
-    ScreenFits {
-        /// Path to a FITS file or directory (searched recursively)
-        path: String,
-
-        /// Star detection algorithm to use (nina, hocusfocus)
-        #[arg(long, default_value = "hocusfocus")]
-        detector: String,
-
-        /// Output format (table, csv, json)
-        #[arg(short, long, default_value = "table")]
-        format: String,
-
-        /// Quality score below which a frame is rejected (0.0-1.0)
-        #[arg(long, default_value = "0.35")]
-        min_score: f64,
-
-        /// Rise in dead-cell fraction over baseline that flags occlusion
-        /// (0.0-1.0; lower = stricter). Clean-frame jitter is ~0.04.
-        #[arg(long, default_value = "0.08")]
-        dead_cell_rise: f64,
-
-        /// Reject any frame whose measured HFR exceeds this value (pixels),
-        /// like N.I.N.A. subframe selection. Off by default; 0 also means
-        /// off.
-        #[arg(long)]
-        max_hfr: Option<f64>,
-
-        /// Reject any frame with fewer detected stars than this. Off by
-        /// default; 0 also means off.
-        #[arg(long)]
-        min_stars: Option<u32>,
-
-        /// Ignore satellite-trail evidence: no score hit and no rejection
-        /// from predicted or pixel-aligned trails (trails are easy to
-        /// remove during stacking). The trail still shows as a warning.
-        #[arg(long)]
-        ignore_satellites: bool,
-
-        /// Worker threads for frame analysis (default: all cores, bounded by
-        /// available memory)
-        #[arg(long)]
-        threads: Option<usize>,
-
-        /// Gap in minutes that splits an imaging session into sequences
-        #[arg(long, default_value = "60")]
-        session_gap: u64,
-
-        /// Plate solve frames, add cached satellite risk, then write [Auto]
-        /// rejections for supported quality/pointing findings into this
-        /// scheduler DB (registry slug or path to a .sqlite file). Frames are
-        /// matched by FITS filename and capture time. Isolated no-solves and
-        /// operational failures are not rejected; already-rejected frames are
-        /// left untouched.
-        #[arg(long)]
-        regrade_db: Option<String>,
-
-        /// With --regrade-db: show what would change without writing
-        #[arg(long, requires = "regrade_db")]
-        dry_run: bool,
-
-        /// Registry file for resolving --regrade-db slugs (defaults to the
-        /// platform config location)
-        #[arg(long)]
-        registry: Option<String>,
-
-        /// Cache root used by the server (for cached orbital elements and
-        /// per-database satellite predictions)
-        #[arg(long, default_value = "./cache")]
-        cache_dir: String,
-
-        /// Write annotated diagnostic PNGs for WARN/REJECT frames into this
-        /// directory (grid overlay showing which cells drove the verdict)
-        #[arg(long)]
-        annotate: Option<String>,
-
-        /// Enable verbose debug output
-        #[arg(long, short)]
-        verbose: bool,
-    },
+    ScreenFits(ScreenFitsArgs),
 
     /// Fetch a target's channel stacks from a PSF Guard server, register
     /// them and write them as a PSF-Studio tile store
-    StudioSources {
-        /// The server's address, such as http://localhost:3000
-        #[arg(long)]
-        server: String,
-
-        /// The database's name in the server's URLs
-        #[arg(long)]
-        db: String,
-
-        /// An API token, when the server requires one. Without it,
-        /// PSF_GUARD_TOKEN is used, which PSF Studio sets. Prefer the
-        /// variable: an argument is visible to every process on the
-        /// machine.
-        #[arg(long)]
-        token: Option<String>,
-
-        /// The project's ID
-        #[arg(long)]
-        project: i32,
-
-        /// The target's ID
-        #[arg(long)]
-        target: i32,
-
-        /// The channels to take, reference first, such as red,green,blue.
-        /// Without this, every channel the target has
-        #[arg(long, value_delimiter = ',')]
-        channels: Vec<String>,
-
-        /// Also write a document that starts as PSF Guard's default color
-        /// flow to this path
-        #[arg(long)]
-        document: Option<String>,
-
-        /// Prepare the store for this PSF-Studio document in place of the
-        /// default flow: its processing tools run on each channel, and its
-        /// background settings are used
-        #[arg(long, conflicts_with = "document")]
-        apply: Option<String>,
-
-        /// Output path of the tile store
-        #[arg(short, long)]
-        output: String,
-    },
+    StudioSources(StudioSourcesArgs),
 
     /// Prepare a PSF-Studio tile store again from channel stacks that
     /// studio-sources downloaded, without the server
@@ -1263,100 +649,13 @@ pub enum Commands {
     /// Register channel stacks from FITS or XISF files on this computer
     /// and write them as a PSF-Studio tile store. The files are read where
     /// they are and never changed
-    StudioFiles {
-        /// One channel and its stack file, reference first, such as
-        /// ha=Ha.xisf. Give the option once per channel. The channels are
-        /// PSF Guard's: luminance, red, green, blue, ha, oiii, sii, nii
-        #[arg(long = "channel", value_name = "CHANNEL=FILE", required = true)]
-        channels: Vec<String>,
-
-        /// Also write a document that starts as PSF Guard's default color
-        /// flow to this path
-        #[arg(long)]
-        document: Option<String>,
-
-        /// Prepare the store for this PSF-Studio document in place of the
-        /// default flow
-        #[arg(long, conflicts_with = "document")]
-        apply: Option<String>,
-
-        /// Where the first file points and its pixel scale, to plate solve
-        /// it for color calibration: right ascension and declination in
-        /// degrees, then arcseconds per pixel, such as 349.05,60.11,0.93.
-        /// A stack often keeps neither in its header
-        #[arg(long, value_name = "RA,DEC,SCALE")]
-        pointing: Option<String>,
-
-        /// Output path of the tile store
-        #[arg(short, long)]
-        output: String,
-    },
+    StudioFiles(StudioFilesArgs),
 
     /// Prepare a picture's channel stacks and open them in PSF-Studio:
     /// from a PSF Guard server (--server, --db, --project, --target) or
     /// from stack files (--channel). A picture opened before keeps its
     /// document
-    Studio {
-        /// The server's address, such as http://localhost:3000
-        #[arg(long, requires_all = ["db", "project", "target"], conflicts_with = "files")]
-        server: Option<String>,
-
-        /// The database's name in the server's URLs
-        #[arg(long)]
-        db: Option<String>,
-
-        /// An API token, when the server requires one. Without it,
-        /// PSF_GUARD_TOKEN is used, which PSF Studio sets.
-        #[arg(long)]
-        token: Option<String>,
-
-        /// The project's ID
-        #[arg(long)]
-        project: Option<i32>,
-
-        /// The target's ID
-        #[arg(long)]
-        target: Option<i32>,
-
-        /// With --server: the channels to take, reference first. Without
-        /// this, every channel the target has
-        #[arg(long, value_delimiter = ',')]
-        channels: Vec<String>,
-
-        /// One channel and its FITS or XISF stack file, reference first,
-        /// such as ha=Ha.xisf. Give the option once per channel
-        #[arg(long = "channel", value_name = "CHANNEL=FILE")]
-        files: Vec<String>,
-
-        /// A FITS or XISF stack file whose channel is read from its FILTER
-        /// header, or from its name when it has none. Give the option
-        /// once per file. They follow the --channel files
-        #[arg(long = "file", value_name = "FILE", conflicts_with = "server")]
-        unnamed: Vec<String>,
-
-        /// With --channel: where the first file points and its pixel
-        /// scale, as RA,DEC,SCALE in degrees and arcseconds per pixel
-        #[arg(long, value_name = "RA,DEC,SCALE")]
-        pointing: Option<String>,
-
-        /// The folder the picture's store and document are kept in
-        #[arg(long)]
-        folder: String,
-
-        /// The picture's name: its store is NAME.pgtiles and its document
-        /// NAME.json in the folder
-        #[arg(long, default_value = "picture")]
-        name: String,
-
-        /// The PSF-Studio application or its executable. Without this,
-        /// the PSF_STUDIO_APP environment variable
-        #[arg(long)]
-        app: Option<String>,
-
-        /// Prepare the picture and do not open it
-        #[arg(long)]
-        no_open: bool,
-    },
+    Studio(StudioArgs),
 
     /// Print the processing tools this computer can run, with their
     /// settings, as JSON
@@ -1475,38 +774,7 @@ pub enum Commands {
     },
 
     /// Visualize PSF fit residuals for detected stars
-    VisualizePsf {
-        /// Path to FITS file
-        fits_path: String,
-
-        /// Output PNG path (if not provided, uses FITS filename with _psf_residuals.png suffix)
-        #[arg(short, long)]
-        output: Option<String>,
-
-        /// Star index to visualize (0-based, default: 0 for best star)
-        #[arg(long)]
-        star_index: Option<usize>,
-
-        /// PSF fitting type (gaussian or moffat4)
-        #[arg(long, default_value = "moffat4")]
-        psf_type: String,
-
-        /// Maximum number of stars to consider (default: 9)
-        #[arg(long, default_value = "9")]
-        max_stars: usize,
-
-        /// Star selection mode (top, regions, quality, corners)
-        #[arg(long, default_value = "top")]
-        selection_mode: String,
-
-        /// Sort criteria (r2, hfr, brightness)
-        #[arg(long, default_value = "r2")]
-        sort_by: String,
-
-        /// Enable verbose debug output
-        #[arg(long, short)]
-        verbose: bool,
-    },
+    VisualizePsf(VisualizePsfArgs),
 
     /// Advanced multi-star PSF visualization with flexible layouts
     VisualizePsfMulti {
@@ -1725,98 +993,7 @@ pub enum Commands {
     /// With `--config`, the worker reads its settings from a file instead,
     /// such as the one the desktop app writes. With `--tray`, the desktop
     /// app runs the worker in the menu bar or the system tray.
-    Worker {
-        /// The server's address, such as `http://192.168.1.10:3000`.
-        /// Required unless the settings come from `--config` or `--tray`.
-        #[arg(long, required_unless_present_any = ["config", "tray"])]
-        server: Option<String>,
-
-        /// Read the worker's settings from this file, such as the one the
-        /// desktop app writes, instead of the other options.
-        #[arg(
-            long,
-            value_name = "FILE",
-            conflicts_with_all = ["server", "token", "name", "files", "maps", "work_dir", "rc_astro", "graxpert", "onnxruntime", "both_engines", "work", "slots"]
-        )]
-        config: Option<String>,
-
-        /// Run in the menu bar (macOS) or the system tray (Windows), with
-        /// the settings the desktop app saved, or those in `--config`.
-        /// Desktop app builds only.
-        #[arg(
-            long,
-            conflicts_with_all = ["server", "token", "name", "files", "maps", "work_dir", "rc_astro", "graxpert", "onnxruntime", "both_engines", "work", "slots"]
-        )]
-        tray: bool,
-
-        /// The worker token from Settings › Workers. When omitted, the
-        /// token is read from PSF_GUARD_WORKER_TOKEN, which keeps it out of
-        /// the process list.
-        #[arg(long)]
-        token: Option<String>,
-
-        /// The name Settings › Workers shows for this machine (defaults to
-        /// its host name).
-        #[arg(long)]
-        name: Option<String>,
-
-        /// How task files reach this machine: `remote` sends every file
-        /// through the server; `shared` reads and writes them on storage
-        /// this machine shares with the server, and sends a file through
-        /// the server only when it cannot see it.
-        #[arg(long, value_enum, default_value_t = WorkerFilesArg::Remote)]
-        files: WorkerFilesArg,
-
-        /// Where a server folder is on this machine, as SERVER=LOCAL, for
-        /// shared files. Repeat for more folders. Implies `--files shared`.
-        /// Without a map, shared mode reads the server's paths as they are.
-        #[arg(long = "map", value_name = "SERVER=LOCAL")]
-        maps: Vec<String>,
-
-        /// Folder for downloaded inputs and for outputs before they are
-        /// uploaded (defaults to the system temporary folder).
-        #[arg(long)]
-        work_dir: Option<String>,
-
-        /// The rc-astro executable (defaults to PSF_GUARD_RC_ASTRO, then
-        /// rc-astro on PATH, then the folder RC-Astro's installer uses).
-        #[arg(long)]
-        rc_astro: Option<String>,
-
-        /// The GraXpert program, for background extraction (defaults to
-        /// PSF_GUARD_GRAXPERT, then GraXpert on PATH, then the folder
-        /// GraXpert's installer uses). GraXpert must have downloaded its
-        /// background model: the worker never downloads it.
-        #[arg(long, value_name = "PATH")]
-        graxpert: Option<String>,
-
-        /// The library of an ONNX Runtime you installed for the noise
-        /// model and the sharpen model, or the folder that contains it
-        /// (defaults to the one `psf-guard noise-model download` fetched).
-        #[arg(long, value_name = "PATH")]
-        onnxruntime: Option<String>,
-
-        /// Run the noise model and the sharpen model on Apple's GPU and
-        /// Neural Engine at once, which is faster. It has an effect only
-        /// on a Mac with Apple silicon. Bright star cores can differ by
-        /// about 1% from a run on the GPU alone.
-        #[arg(long)]
-        both_engines: bool,
-
-        /// Work this worker accepts: `stack` for stack builds, `processing`
-        /// (or `rc-astro`) for every processing step, or `noise-model`,
-        /// `sharpen-model`, `bxt`, `nxt` or `sxt` for one provider. Repeat
-        /// for more. Without this option, the worker accepts every task type
-        /// it can run. Choose where tasks run in Settings › Workers.
-        /// Restart the worker after licensing or upgrading rc-astro.
-        #[arg(long = "work", value_name = "WORK")]
-        work: Vec<String>,
-
-        /// How many tasks this worker runs at once, from 1 to 16. Each
-        /// RC-Astro step uses the GPU, so more than one seldom helps.
-        #[arg(long, default_value_t = 1)]
-        slots: usize,
-    },
+    Worker(WorkerArgs),
 
     /// Download Seiza's noise model, its sharpen model and ONNX Runtime to
     /// this computer, or show what is installed.
@@ -1859,98 +1036,998 @@ pub enum Commands {
     },
 
     /// Start the web server for API access and static file serving
-    Server {
-        /// Path to TOML configuration file
-        #[arg(short, long)]
-        config: Option<String>,
+    Server(ServerArgs),
+}
 
-        /// Path to the database registry JSON file (defaults to the platform
-        /// config directory; useful for dev/test isolation).
-        #[arg(long)]
-        registry: Option<String>,
+/// The options of `psf-guard astrobin-csv`.
+#[derive(clap::Args)]
+pub struct AstrobinCsvArgs {
+    /// Registry slug or path of the database.
+    pub db: String,
 
-        /// Database file to use. Registered into the registry on first run
-        /// so subsequent starts pick it up automatically.
-        database: Option<String>,
+    /// Export one target by id.
+    #[arg(long, conflicts_with = "project_id")]
+    pub target_id: Option<i32>,
 
-        /// Base directories containing the image files. Used as the new
-        /// database's image directories when registering for the first time.
-        image_dirs: Vec<String>,
+    /// Export a whole project by id.
+    #[arg(long)]
+    pub project_id: Option<i32>,
 
-        /// Directory to serve static files from (for React app, optional - uses embedded files if not provided)
-        #[arg(long)]
-        static_dir: Option<String>,
+    /// Count ungraded (Pending) lights too. Rejects never count.
+    #[arg(long)]
+    pub include_pending: bool,
 
-        /// Cache directory for processed images (overrides config file)
-        #[arg(long)]
-        cache_dir: Option<String>,
+    /// How much of the CSV to fill in.
+    #[arg(long, value_enum, default_value_t = AstroBinDetailArg::Essentials)]
+    pub detail: AstroBinDetailArg,
 
-        /// Where stacks go (overrides config file; defaults to Settings,
-        /// else the cache directory)
-        #[arg(long)]
-        stack_dir: Option<String>,
+    /// A filter name and its AstroBin id, as `NAME=ID`. Repeatable;
+    /// adds to (and overrides) the registry's AstroBin settings.
+    #[arg(long = "filter-id", value_name = "NAME=ID")]
+    pub filter_ids: Vec<String>,
 
-        /// Where calibration masters go (overrides config file; defaults to
-        /// Settings, else the cache directory)
-        #[arg(long)]
-        calibration_dir: Option<String>,
+    /// Write the CSV here instead of standard output.
+    #[arg(short, long)]
+    pub output: Option<String>,
 
-        /// Port to listen on (overrides config file)
-        #[arg(short, long)]
-        port: Option<u16>,
+    /// Override the image directories to search for `--detail full`
+    /// (defaults to the registry entry's).
+    #[arg(long, value_delimiter = ',')]
+    pub image_dirs: Option<Vec<String>>,
 
-        /// Host to bind to (overrides config file; defaults to 0.0.0.0)
-        #[arg(long)]
-        host: Option<String>,
+    /// Path to the database registry JSON file (defaults to the platform
+    /// config directory).
+    #[arg(long)]
+    pub registry: Option<String>,
+}
 
-        /// Enable background pre-generation of screen-sized preview images
-        #[arg(long)]
-        pregenerate_screen: bool,
+/// The options of `psf-guard export`.
+#[derive(clap::Args)]
+pub struct ExportArgs {
+    /// Registry slug or path of the database.
+    pub db: String,
 
-        /// Enable background pre-generation of large preview images (2000px max)
-        #[arg(long)]
-        pregenerate_large: bool,
+    /// Destination folder for the export tree.
+    #[arg(long)]
+    pub dest: String,
 
-        /// Enable background pre-generation of original-sized preview images
-        #[arg(long)]
-        pregenerate_original: bool,
+    /// Also export ungraded (Pending) frames.
+    #[arg(long)]
+    pub include_pending: bool,
 
-        /// Enable background pre-generation of star-annotated images
-        #[arg(long)]
-        pregenerate_annotated: bool,
+    /// Leave calibration frames out and export the lights alone, for
+    /// calibrating with your own masters.
+    #[arg(long)]
+    pub no_calibration: bool,
 
-        /// Enable all image pre-generation types (equivalent to all --pregenerate-* flags)
-        #[arg(long)]
-        pregenerate_all: bool,
+    /// Filter by project name (substring match).
+    #[arg(short, long)]
+    pub project: Option<String>,
 
-        /// Cache expiration time for pre-generated images (default: 1y)
-        #[arg(long, default_value = "1y")]
-        cache_expiry: String,
+    /// Filter by target name (substring match).
+    #[arg(short, long)]
+    pub target: Option<String>,
 
-        /// Allow HTTP clients to add/edit/remove databases via the
-        /// `/api/databases` endpoints. Off by default because the same UI
-        /// could let any reachable client mutate the user's configured DB list
-        /// and image directories. Enable only when the server is bound to a
-        /// trusted interface (e.g. localhost). Tauri mode always enables it.
-        #[arg(long)]
-        allow_database_management: bool,
+    /// Restrict to one filter name (exact, case-insensitive).
+    #[arg(long)]
+    pub filter: Option<String>,
 
-        /// Keep the planning store at this separate SQLite path instead of
-        /// the default file beside the registry. Requires
-        /// --allow-database-management. Creates a new store only if the path
-        /// does not exist; never adopts a catalog or arbitrary database.
-        #[arg(long, requires = "allow_database_management")]
-        director_meta: Option<std::path::PathBuf>,
+    /// How to arrange the tree. `standard` groups by target;
+    /// `wbpp` gives each frame type its own root for
+    /// WeightedBatchPreprocessing and folds dark flats in with the darks.
+    #[arg(long, value_enum, default_value_t = ExportLayoutArg::Standard)]
+    pub layout: ExportLayoutArg,
 
-        /// Serve a network address with no user accounts, granting every
-        /// caller the access a localhost server grants. Off by default: a
-        /// server bound anywhere but loopback returns HTTP 401 until an
-        /// operator adds a user. Use this only on a network you trust as much
-        /// as the machine itself. Adding accounts is the better fix — see
-        /// `psf-guard users add`.
-        #[arg(long)]
-        allow_anonymous_access: bool,
-    },
+    /// Hardlink instead of copy (instant + no extra disk when the
+    /// destination is on the same filesystem; falls back to copy).
+    /// The same as `--placement hardlink`.
+    #[arg(long)]
+    pub link: bool,
+
+    /// How the frames land. `symlink` points the tree at the originals,
+    /// which may be on a network mount; `reference` places nothing and
+    /// writes a WBPP runner that points to them where they are.
+    #[arg(long, value_enum, default_value_t = ExportPlacementArg::Copy)]
+    pub placement: ExportPlacementArg,
+
+    /// For `--placement reference`: the folder the runner finds frames
+    /// below, as this machine sees it. Defaults to the frames' common
+    /// parent.
+    #[arg(long)]
+    pub local_root: Option<String>,
+
+    /// For `--placement reference`: that same folder as the machine
+    /// running PixInsight sees it, when that is another machine (a
+    /// drive letter or share for this machine's mount).
+    #[arg(long)]
+    pub remote_root: Option<String>,
+
+    /// Print the plan without writing anything.
+    #[arg(long)]
+    pub dry_run: bool,
+
+    #[command(flatten)]
+    pub wbpp: WbppOptionArgs,
+
+    /// Override the image directories to search (defaults to the
+    /// registry entry's; required when `db` is a bare .sqlite path).
+    #[arg(long, value_delimiter = ',')]
+    pub image_dirs: Option<Vec<String>>,
+
+    /// Path to the database registry JSON file (defaults to the platform
+    /// config directory).
+    #[arg(long)]
+    pub registry: Option<String>,
+}
+
+/// The options of `psf-guard create-db`.
+#[derive(clap::Args)]
+pub struct CreateDbArgs {
+    /// Path of the new .sqlite database file to create.
+    pub database: String,
+
+    /// Directories (or single FITS or XISF files) to import.
+    #[arg(required = true)]
+    pub directories: Vec<String>,
+
+    /// Display name for the registry entry (defaults to the DB filename).
+    #[arg(long)]
+    pub name: Option<String>,
+
+    /// Time gap (days) between frames of the same rig that starts a new
+    /// project.
+    #[arg(long, default_value_t = crate::commands::import::grouping::DEFAULT_TIME_GAP_DAYS)]
+    pub time_gap_days: f64,
+
+    /// Profile ID to attach imported rows to (defaults to a fresh one).
+    #[arg(long)]
+    pub profile_id: Option<String>,
+
+    /// Preview the plan; the database file is still created but the
+    /// import transaction is rolled back.
+    #[arg(long)]
+    pub dry_run: bool,
+
+    /// Do not register the new database in the shared registry.
+    #[arg(long)]
+    pub no_register: bool,
+
+    /// Leave out files and folders matching this pattern, relative to
+    /// each directory, such as `**/Hocus Focus/**`. Repeat for more.
+    /// A folder holding a `.psfguardignore` file is always skipped.
+    #[arg(long = "exclude", value_name = "PATTERN")]
+    pub exclude: Vec<String>,
+
+    /// Path to the database registry JSON file (defaults to the platform
+    /// config directory). Useful for dev/test isolation.
+    #[arg(long)]
+    pub registry: Option<String>,
+}
+
+/// The options of `psf-guard import`.
+#[derive(clap::Args)]
+pub struct ImportArgs {
+    /// Registry slug or path of the target database.
+    pub db: String,
+
+    /// Directories (or single FITS or XISF files) to import.
+    #[arg(required = true)]
+    pub directories: Vec<String>,
+
+    /// Time gap (days) between frames of the same rig that starts a new
+    /// project.
+    #[arg(long, default_value_t = crate::commands::import::grouping::DEFAULT_TIME_GAP_DAYS)]
+    pub time_gap_days: f64,
+
+    /// Profile ID to attach imported rows to (defaults to the database's
+    /// single profile; required if it has several).
+    #[arg(long)]
+    pub profile_id: Option<String>,
+
+    /// Preview the plan and roll back without writing.
+    #[arg(long)]
+    pub dry_run: bool,
+
+    /// Do NOT attach frames to existing targets — synthesize new
+    /// structure for everything (ground-zero import).
+    #[arg(long)]
+    pub no_attach: bool,
+
+    /// Coordinate-match radius (degrees) for attaching to an existing
+    /// target.
+    #[arg(long, default_value_t = crate::commands::import::DEFAULT_MATCH_RADIUS_DEG)]
+    pub match_radius_deg: f64,
+
+    /// Import only light frames; calibration files are counted and
+    /// left alone.
+    #[arg(long, conflicts_with = "calibration_only")]
+    pub lights_only: bool,
+
+    /// Import only calibration frames; lights are counted and left
+    /// alone.
+    #[arg(long)]
+    pub calibration_only: bool,
+
+    /// Leave processing artifacts (integration masters, PixInsight
+    /// calibrated/registered intermediates) out of the catalog.
+    #[arg(long)]
+    pub skip_processed: bool,
+
+    /// Catalog calibrated and registered copies (WBPP, Siril, ASTAP,
+    /// DeepSkyStacker output) as lights of their own instead of pairing
+    /// them with the light they were made from.
+    #[arg(long)]
+    pub no_pairing: bool,
+
+    /// Take lights from a rig this catalog has not recorded. Off by
+    /// default: such frames are listed and left out, since a stranger's
+    /// frame in this catalog's folders is usually a filing mistake.
+    #[arg(long)]
+    pub accept_other_rigs: bool,
+
+    /// Leave out files and folders matching this pattern, relative to
+    /// each directory, such as `**/Hocus Focus/**`. Repeat for more.
+    /// Adds to the scan rules of a registered database. A folder
+    /// holding a `.psfguardignore` file is always skipped.
+    #[arg(long = "exclude", value_name = "PATTERN")]
+    pub exclude: Vec<String>,
+
+    /// Path to the database registry JSON file (defaults to the platform
+    /// config directory).
+    #[arg(long)]
+    pub registry: Option<String>,
+
+    /// Where the server keeps stacks (its `--stack-dir`). WBPP master
+    /// lights the import finds become WBPP stacks there. Without this or
+    /// `--cache-dir`, the import uses the folder chosen in Settings, or
+    /// the server's or the desktop app's default, whichever already holds
+    /// this database's stacks.
+    #[arg(long)]
+    pub stack_dir: Option<String>,
+
+    /// The server's cache folder (its `--cache-dir`), where stacks go
+    /// unless a stack folder is set. See `--stack-dir`.
+    #[arg(long)]
+    pub cache_dir: Option<String>,
+}
+
+/// The options of `psf-guard move-rejects`.
+#[derive(clap::Args)]
+pub struct MoveRejectsArgs {
+    /// Slug of the database (from the registry) to operate on.
+    #[arg(long)]
+    pub db: String,
+
+    /// Perform a dry run (print the plan; no files moved, no DB writes —
+    /// the `psf_guard_archive` table is not created in dry-run mode).
+    #[arg(long)]
+    pub dry_run: bool,
+
+    /// Override the archive segment name (default `REJECT`).
+    #[arg(long)]
+    pub reject_segment: Option<String>,
+
+    /// Override the depth at which the segment is inserted (default 1 —
+    /// just below the project folder).
+    #[arg(long)]
+    pub reject_depth: Option<u32>,
+
+    /// Override the sidecar extension list (comma-separated, e.g.
+    /// `.json,.txt`). Frame containers are refused: they have their own
+    /// grade and never travel as another frame's companion.
+    #[arg(long, value_delimiter = ',')]
+    pub sidecar_exts: Option<Vec<String>>,
+
+    /// Path to the database registry JSON file (defaults to the platform
+    /// config directory). Useful for dev/test isolation.
+    #[arg(long)]
+    pub registry: Option<String>,
+
+    /// Filter by project name (substring match)
+    #[arg(short, long)]
+    pub project: Option<String>,
+
+    /// Filter by target name (substring match)
+    #[arg(short, long)]
+    pub target: Option<String>,
+
+    /// Verbose: print per-image trace including paths that didn't match.
+    #[arg(short, long)]
+    pub verbose: bool,
+}
+
+/// The options of `psf-guard restore-rejects`.
+#[derive(clap::Args)]
+pub struct RestoreRejectsArgs {
+    /// Slug of the database (from the registry) to operate on.
+    #[arg(long)]
+    pub db: String,
+
+    /// Restore every archived row regardless of current grade.
+    #[arg(long)]
+    pub all: bool,
+
+    /// Restore only this acquiredimage Id (regardless of grade).
+    #[arg(long)]
+    pub image_id: Option<i64>,
+
+    /// Restore only this acquiredimage guid (regardless of grade).
+    #[arg(long)]
+    pub guid: Option<String>,
+
+    /// Perform a dry run (print the plan; no files moved, no DB writes).
+    #[arg(long)]
+    pub dry_run: bool,
+
+    /// Path to the database registry JSON file (defaults to the platform
+    /// config directory). Useful for dev/test isolation.
+    #[arg(long)]
+    pub registry: Option<String>,
+
+    /// Verbose: print per-image trace.
+    #[arg(short, long)]
+    pub verbose: bool,
+}
+
+/// The options of `psf-guard remove-rejects`.
+#[derive(clap::Args)]
+pub struct RemoveRejectsArgs {
+    /// Slug of the database (from the registry) to operate on.
+    #[arg(long)]
+    pub db: String,
+
+    /// Remove only frames rejected at least this many days ago.
+    #[arg(long, default_value_t = crate::commands::reject_removal::DEFAULT_MIN_AGE_DAYS)]
+    pub days: u32,
+
+    /// Keep removed files in the trash this many days before
+    /// `empty-reject-trash` may delete them.
+    #[arg(long, default_value_t = crate::commands::reject_removal::DEFAULT_RETENTION_DAYS)]
+    pub retention_days: u32,
+
+    /// Only this project (by Id).
+    #[arg(long)]
+    pub project_id: Option<i64>,
+
+    /// Only this target (by Id).
+    #[arg(long)]
+    pub target_id: Option<i64>,
+
+    /// Remove the frames shown; without it nothing changes.
+    #[arg(long)]
+    pub apply: bool,
+
+    /// The server's cache root (the `--cache-dir` the server runs
+    /// with); the removed frames' cache files under it are deleted.
+    #[arg(long, default_value = "./cache")]
+    pub cache_dir: String,
+
+    /// Path to the database registry JSON file (defaults to the platform
+    /// config directory).
+    #[arg(long)]
+    pub registry: Option<String>,
+}
+
+/// The options of `psf-guard merge-renamed-lights`.
+#[derive(clap::Args)]
+pub struct MergeRenamedLightsArgs {
+    /// Slug of the database (from the registry) to operate on.
+    #[arg(long)]
+    pub db: String,
+
+    /// Merge the pairs shown; without it nothing changes.
+    #[arg(long)]
+    pub apply: bool,
+
+    /// The server's cache root (the `--cache-dir` the server runs
+    /// with); the removed lights' cache files under it are deleted.
+    #[arg(long, default_value = "./cache")]
+    pub cache_dir: String,
+
+    /// Path to the database registry JSON file (defaults to the platform
+    /// config directory).
+    #[arg(long)]
+    pub registry: Option<String>,
+}
+
+/// The options of `psf-guard merge-imported-copies`.
+#[derive(clap::Args)]
+pub struct MergeImportedCopiesArgs {
+    /// Slug of the database (from the registry) to operate on.
+    #[arg(long)]
+    pub db: String,
+
+    /// Make the changes shown; without it nothing changes.
+    #[arg(long)]
+    pub apply: bool,
+
+    /// The server's cache root (the `--cache-dir` the server runs
+    /// with); the removed lights' cache files under it are deleted.
+    #[arg(long, default_value = "./cache")]
+    pub cache_dir: String,
+
+    /// Path to the database registry JSON file (defaults to the platform
+    /// config directory).
+    #[arg(long)]
+    pub registry: Option<String>,
+}
+
+/// The options of `psf-guard restore-removed`.
+#[derive(clap::Args)]
+pub struct RestoreRemovedArgs {
+    /// Slug of the database (from the registry) to operate on.
+    #[arg(long)]
+    pub db: String,
+
+    /// The removal batch to restore, as `list-removed` shows it.
+    #[arg(long)]
+    pub batch: Option<String>,
+
+    /// A removed frame's GUID; repeat for several.
+    #[arg(long)]
+    pub guid: Vec<String>,
+
+    /// The server's cache root (the `--cache-dir` the server runs
+    /// with); a restored frame given a new row Id must not find another
+    /// frame's cache files there.
+    #[arg(long, default_value = "./cache")]
+    pub cache_dir: String,
+
+    /// Path to the database registry JSON file.
+    #[arg(long)]
+    pub registry: Option<String>,
+}
+
+// The options of `psf-guard filter-rejected`. Not a doc comment: the command
+// has no description, and clap would show a doc comment here as one.
+#[derive(clap::Args)]
+pub struct FilterRejectedArgs {
+    /// Database file to use
+    pub database: String,
+
+    /// Base directory containing the image files
+    pub base_dir: String,
+
+    /// Perform a dry run (show what would be moved without actually moving)
+    #[arg(long)]
+    pub dry_run: bool,
+
+    /// Filter by project name
+    #[arg(short, long)]
+    pub project: Option<String>,
+
+    /// Filter by target name
+    #[arg(short, long)]
+    pub target: Option<String>,
+
+    /// Enable verbose output for debugging path issues
+    #[arg(short, long)]
+    pub verbose: bool,
+
+    #[command(flatten)]
+    pub stat_options: StatisticalOptions,
+}
+
+/// The options of `psf-guard analyze-fits`.
+#[derive(clap::Args)]
+pub struct AnalyzeFitsArgs {
+    /// Path to FITS file or directory containing FITS files
+    pub path: String,
+
+    /// Filter by project name
+    #[arg(short, long)]
+    pub project: Option<String>,
+
+    /// Filter by target name
+    #[arg(short, long)]
+    pub target: Option<String>,
+
+    /// Output format (table, json, csv)
+    #[arg(short, long, default_value = "table")]
+    pub format: String,
+
+    /// Star detection algorithm to use (nina, hocusfocus)
+    #[arg(long, default_value = "hocusfocus")]
+    pub detector: String,
+
+    /// Star detection sensitivity (normal, high, highest)
+    #[arg(long, default_value = "normal")]
+    pub sensitivity: String,
+
+    /// Apply MTF stretch before detection (enabled by default, use --no-apply-stretch to disable)
+    #[arg(long, default_value = "false")]
+    pub apply_stretch: bool,
+
+    /// Compare all detector combinations (overrides individual settings)
+    #[arg(long)]
+    pub compare_all: bool,
+
+    /// PSF fitting type (none, gaussian, moffat4)
+    #[arg(long, default_value = "none")]
+    pub psf_type: String,
+
+    /// Measure stars as the quality scan does, with the star detection
+    /// below, and print one JSON line per frame beside the catalog row
+    /// that has its file name. Reads the database read-only; folders
+    /// are searched recursively.
+    #[arg(long)]
+    pub scan: bool,
+
+    /// With --scan: auto, nina or hocus_focus
+    #[arg(long, default_value = "auto")]
+    pub scan_detector: String,
+
+    /// With --scan: N.I.N.A.'s star sensitivity (normal, high, highest)
+    #[arg(long, default_value = "high")]
+    pub scan_sensitivity: String,
+
+    /// With --scan: N.I.N.A.'s noise reduction (none, normal, high,
+    /// highest, median)
+    #[arg(long, default_value = "none")]
+    pub scan_noise_reduction: String,
+
+    /// With --scan: the Hocus Focus version (v3, v4)
+    #[arg(long, default_value = "v4")]
+    pub hocus_focus_version: String,
+
+    /// With --scan: read the star detection block (profile records,
+    /// rig and profile rows) from this registry file; the options above
+    /// set its default row
+    #[arg(long)]
+    pub registry: Option<String>,
+
+    /// Enable verbose debug output
+    #[arg(long, short)]
+    pub verbose: bool,
+}
+
+/// The options of `psf-guard screen-fits`.
+#[derive(clap::Args)]
+pub struct ScreenFitsArgs {
+    /// Path to a FITS file or directory (searched recursively)
+    pub path: String,
+
+    /// Star detection algorithm to use (nina, hocusfocus)
+    #[arg(long, default_value = "hocusfocus")]
+    pub detector: String,
+
+    /// Output format (table, csv, json)
+    #[arg(short, long, default_value = "table")]
+    pub format: String,
+
+    /// Quality score below which a frame is rejected (0.0-1.0)
+    #[arg(long, default_value = "0.35")]
+    pub min_score: f64,
+
+    /// Rise in dead-cell fraction over baseline that flags occlusion
+    /// (0.0-1.0; lower = stricter). Clean-frame jitter is ~0.04.
+    #[arg(long, default_value = "0.08")]
+    pub dead_cell_rise: f64,
+
+    /// Reject any frame whose measured HFR exceeds this value (pixels),
+    /// like N.I.N.A. subframe selection. Off by default; 0 also means
+    /// off.
+    #[arg(long)]
+    pub max_hfr: Option<f64>,
+
+    /// Reject any frame with fewer detected stars than this. Off by
+    /// default; 0 also means off.
+    #[arg(long)]
+    pub min_stars: Option<u32>,
+
+    /// Ignore satellite-trail evidence: no score hit and no rejection
+    /// from predicted or pixel-aligned trails (trails are easy to
+    /// remove during stacking). The trail still shows as a warning.
+    #[arg(long)]
+    pub ignore_satellites: bool,
+
+    /// Worker threads for frame analysis (default: all cores, bounded by
+    /// available memory)
+    #[arg(long)]
+    pub threads: Option<usize>,
+
+    /// Gap in minutes that splits an imaging session into sequences
+    #[arg(long, default_value = "60")]
+    pub session_gap: u64,
+
+    /// Plate solve frames, add cached satellite risk, then write [Auto]
+    /// rejections for supported quality/pointing findings into this
+    /// scheduler DB (registry slug or path to a .sqlite file). Frames are
+    /// matched by FITS filename and capture time. Isolated no-solves and
+    /// operational failures are not rejected; already-rejected frames are
+    /// left untouched.
+    #[arg(long)]
+    pub regrade_db: Option<String>,
+
+    /// With --regrade-db: show what would change without writing
+    #[arg(long, requires = "regrade_db")]
+    pub dry_run: bool,
+
+    /// Registry file for resolving --regrade-db slugs (defaults to the
+    /// platform config location)
+    #[arg(long)]
+    pub registry: Option<String>,
+
+    /// Cache root used by the server (for cached orbital elements and
+    /// per-database satellite predictions)
+    #[arg(long, default_value = "./cache")]
+    pub cache_dir: String,
+
+    /// Write annotated diagnostic PNGs for WARN/REJECT frames into this
+    /// directory (grid overlay showing which cells drove the verdict)
+    #[arg(long)]
+    pub annotate: Option<String>,
+
+    /// Enable verbose debug output
+    #[arg(long, short)]
+    pub verbose: bool,
+}
+
+/// The options of `psf-guard studio-sources`.
+#[derive(clap::Args)]
+pub struct StudioSourcesArgs {
+    /// The server's address, such as http://localhost:3000
+    #[arg(long)]
+    pub server: String,
+
+    /// The database's name in the server's URLs
+    #[arg(long)]
+    pub db: String,
+
+    /// An API token, when the server requires one. Without it,
+    /// PSF_GUARD_TOKEN is used, which PSF Studio sets. Prefer the
+    /// variable: an argument is visible to every process on the
+    /// machine.
+    #[arg(long)]
+    pub token: Option<String>,
+
+    /// The project's ID
+    #[arg(long)]
+    pub project: i32,
+
+    /// The target's ID
+    #[arg(long)]
+    pub target: i32,
+
+    /// The channels to take, reference first, such as red,green,blue.
+    /// Without this, every channel the target has
+    #[arg(long, value_delimiter = ',')]
+    pub channels: Vec<String>,
+
+    /// Also write a document that starts as PSF Guard's default color
+    /// flow to this path
+    #[arg(long)]
+    pub document: Option<String>,
+
+    /// Prepare the store for this PSF-Studio document in place of the
+    /// default flow: its processing tools run on each channel, and its
+    /// background settings are used
+    #[arg(long, conflicts_with = "document")]
+    pub apply: Option<String>,
+
+    /// Output path of the tile store
+    #[arg(short, long)]
+    pub output: String,
+}
+
+/// The options of `psf-guard studio-files`.
+#[derive(clap::Args)]
+pub struct StudioFilesArgs {
+    /// One channel and its stack file, reference first, such as
+    /// ha=Ha.xisf. Give the option once per channel. The channels are
+    /// PSF Guard's: luminance, red, green, blue, ha, oiii, sii, nii
+    #[arg(long = "channel", value_name = "CHANNEL=FILE", required = true)]
+    pub channels: Vec<String>,
+
+    /// Also write a document that starts as PSF Guard's default color
+    /// flow to this path
+    #[arg(long)]
+    pub document: Option<String>,
+
+    /// Prepare the store for this PSF-Studio document in place of the
+    /// default flow
+    #[arg(long, conflicts_with = "document")]
+    pub apply: Option<String>,
+
+    /// Where the first file points and its pixel scale, to plate solve
+    /// it for color calibration: right ascension and declination in
+    /// degrees, then arcseconds per pixel, such as 349.05,60.11,0.93.
+    /// A stack often keeps neither in its header
+    #[arg(long, value_name = "RA,DEC,SCALE")]
+    pub pointing: Option<String>,
+
+    /// Output path of the tile store
+    #[arg(short, long)]
+    pub output: String,
+}
+
+/// The options of `psf-guard studio`.
+#[derive(clap::Args)]
+pub struct StudioArgs {
+    /// The server's address, such as http://localhost:3000
+    #[arg(long, requires_all = ["db", "project", "target"], conflicts_with = "files")]
+    pub server: Option<String>,
+
+    /// The database's name in the server's URLs
+    #[arg(long)]
+    pub db: Option<String>,
+
+    /// An API token, when the server requires one. Without it,
+    /// PSF_GUARD_TOKEN is used, which PSF Studio sets.
+    #[arg(long)]
+    pub token: Option<String>,
+
+    /// The project's ID
+    #[arg(long)]
+    pub project: Option<i32>,
+
+    /// The target's ID
+    #[arg(long)]
+    pub target: Option<i32>,
+
+    /// With --server: the channels to take, reference first. Without
+    /// this, every channel the target has
+    #[arg(long, value_delimiter = ',')]
+    pub channels: Vec<String>,
+
+    /// One channel and its FITS or XISF stack file, reference first,
+    /// such as ha=Ha.xisf. Give the option once per channel
+    #[arg(long = "channel", value_name = "CHANNEL=FILE")]
+    pub files: Vec<String>,
+
+    /// A FITS or XISF stack file whose channel is read from its FILTER
+    /// header, or from its name when it has none. Give the option
+    /// once per file. They follow the --channel files
+    #[arg(long = "file", value_name = "FILE", conflicts_with = "server")]
+    pub unnamed: Vec<String>,
+
+    /// With --channel: where the first file points and its pixel
+    /// scale, as RA,DEC,SCALE in degrees and arcseconds per pixel
+    #[arg(long, value_name = "RA,DEC,SCALE")]
+    pub pointing: Option<String>,
+
+    /// The folder the picture's store and document are kept in
+    #[arg(long)]
+    pub folder: String,
+
+    /// The picture's name: its store is NAME.pgtiles and its document
+    /// NAME.json in the folder
+    #[arg(long, default_value = "picture")]
+    pub name: String,
+
+    /// The PSF-Studio application or its executable. Without this,
+    /// the PSF_STUDIO_APP environment variable
+    #[arg(long)]
+    pub app: Option<String>,
+
+    /// Prepare the picture and do not open it
+    #[arg(long)]
+    pub no_open: bool,
+}
+
+/// The options of `psf-guard visualize-psf`.
+#[derive(clap::Args)]
+pub struct VisualizePsfArgs {
+    /// Path to FITS file
+    pub fits_path: String,
+
+    /// Output PNG path (if not provided, uses FITS filename with _psf_residuals.png suffix)
+    #[arg(short, long)]
+    pub output: Option<String>,
+
+    /// Star index to visualize (0-based, default: 0 for best star)
+    #[arg(long)]
+    pub star_index: Option<usize>,
+
+    /// PSF fitting type (gaussian or moffat4)
+    #[arg(long, default_value = "moffat4")]
+    pub psf_type: String,
+
+    /// Maximum number of stars to consider (default: 9)
+    #[arg(long, default_value = "9")]
+    pub max_stars: usize,
+
+    /// Star selection mode (top, regions, quality, corners)
+    #[arg(long, default_value = "top")]
+    pub selection_mode: String,
+
+    /// Sort criteria (r2, hfr, brightness)
+    #[arg(long, default_value = "r2")]
+    pub sort_by: String,
+
+    /// Enable verbose debug output
+    #[arg(long, short)]
+    pub verbose: bool,
+}
+
+/// The options of `psf-guard worker`.
+#[derive(clap::Args)]
+pub struct WorkerArgs {
+    /// The server's address, such as `http://192.168.1.10:3000`.
+    /// Required unless the settings come from `--config` or `--tray`.
+    #[arg(long, required_unless_present_any = ["config", "tray"])]
+    pub server: Option<String>,
+
+    /// Read the worker's settings from this file, such as the one the
+    /// desktop app writes, instead of the other options.
+    #[arg(
+            long,
+            value_name = "FILE",
+            conflicts_with_all = ["server", "token", "name", "files", "maps", "work_dir", "rc_astro", "graxpert", "onnxruntime", "both_engines", "work", "slots"]
+        )]
+    pub config: Option<String>,
+
+    /// Run in the menu bar (macOS) or the system tray (Windows), with
+    /// the settings the desktop app saved, or those in `--config`.
+    /// Desktop app builds only.
+    #[arg(
+            long,
+            conflicts_with_all = ["server", "token", "name", "files", "maps", "work_dir", "rc_astro", "graxpert", "onnxruntime", "both_engines", "work", "slots"]
+        )]
+    pub tray: bool,
+
+    /// The worker token from Settings › Workers. When omitted, the
+    /// token is read from PSF_GUARD_WORKER_TOKEN, which keeps it out of
+    /// the process list.
+    #[arg(long)]
+    pub token: Option<String>,
+
+    /// The name Settings › Workers shows for this machine (defaults to
+    /// its host name).
+    #[arg(long)]
+    pub name: Option<String>,
+
+    /// How task files reach this machine: `remote` sends every file
+    /// through the server; `shared` reads and writes them on storage
+    /// this machine shares with the server, and sends a file through
+    /// the server only when it cannot see it.
+    #[arg(long, value_enum, default_value_t = WorkerFilesArg::Remote)]
+    pub files: WorkerFilesArg,
+
+    /// Where a server folder is on this machine, as SERVER=LOCAL, for
+    /// shared files. Repeat for more folders. Implies `--files shared`.
+    /// Without a map, shared mode reads the server's paths as they are.
+    #[arg(long = "map", value_name = "SERVER=LOCAL")]
+    pub maps: Vec<String>,
+
+    /// Folder for downloaded inputs and for outputs before they are
+    /// uploaded (defaults to the system temporary folder).
+    #[arg(long)]
+    pub work_dir: Option<String>,
+
+    /// The rc-astro executable (defaults to PSF_GUARD_RC_ASTRO, then
+    /// rc-astro on PATH, then the folder RC-Astro's installer uses).
+    #[arg(long)]
+    pub rc_astro: Option<String>,
+
+    /// The GraXpert program, for background extraction (defaults to
+    /// PSF_GUARD_GRAXPERT, then GraXpert on PATH, then the folder
+    /// GraXpert's installer uses). GraXpert must have downloaded its
+    /// background model: the worker never downloads it.
+    #[arg(long, value_name = "PATH")]
+    pub graxpert: Option<String>,
+
+    /// The library of an ONNX Runtime you installed for the noise
+    /// model and the sharpen model, or the folder that contains it
+    /// (defaults to the one `psf-guard noise-model download` fetched).
+    #[arg(long, value_name = "PATH")]
+    pub onnxruntime: Option<String>,
+
+    /// Run the noise model and the sharpen model on Apple's GPU and
+    /// Neural Engine at once, which is faster. It has an effect only
+    /// on a Mac with Apple silicon. Bright star cores can differ by
+    /// about 1% from a run on the GPU alone.
+    #[arg(long)]
+    pub both_engines: bool,
+
+    /// Work this worker accepts: `stack` for stack builds, `processing`
+    /// (or `rc-astro`) for every processing step, or `noise-model`,
+    /// `sharpen-model`, `bxt`, `nxt` or `sxt` for one provider. Repeat
+    /// for more. Without this option, the worker accepts every task type
+    /// it can run. Choose where tasks run in Settings › Workers.
+    /// Restart the worker after licensing or upgrading rc-astro.
+    #[arg(long = "work", value_name = "WORK")]
+    pub work: Vec<String>,
+
+    /// How many tasks this worker runs at once, from 1 to 16. Each
+    /// RC-Astro step uses the GPU, so more than one seldom helps.
+    #[arg(long, default_value_t = 1)]
+    pub slots: usize,
+}
+
+/// The options of `psf-guard server`.
+#[derive(clap::Args)]
+pub struct ServerArgs {
+    /// Path to TOML configuration file
+    #[arg(short, long)]
+    pub config: Option<String>,
+
+    /// Path to the database registry JSON file (defaults to the platform
+    /// config directory; useful for dev/test isolation).
+    #[arg(long)]
+    pub registry: Option<String>,
+
+    /// Database file to use. Registered into the registry on first run
+    /// so subsequent starts pick it up automatically.
+    pub database: Option<String>,
+
+    /// Base directories containing the image files. Used as the new
+    /// database's image directories when registering for the first time.
+    pub image_dirs: Vec<String>,
+
+    /// Directory to serve static files from (for React app, optional - uses embedded files if not provided)
+    #[arg(long)]
+    pub static_dir: Option<String>,
+
+    /// Cache directory for processed images (overrides config file)
+    #[arg(long)]
+    pub cache_dir: Option<String>,
+
+    /// Where stacks go (overrides config file; defaults to Settings,
+    /// else the cache directory)
+    #[arg(long)]
+    pub stack_dir: Option<String>,
+
+    /// Where calibration masters go (overrides config file; defaults to
+    /// Settings, else the cache directory)
+    #[arg(long)]
+    pub calibration_dir: Option<String>,
+
+    /// Port to listen on (overrides config file)
+    #[arg(short, long)]
+    pub port: Option<u16>,
+
+    /// Host to bind to (overrides config file; defaults to 0.0.0.0)
+    #[arg(long)]
+    pub host: Option<String>,
+
+    /// Enable background pre-generation of screen-sized preview images
+    #[arg(long)]
+    pub pregenerate_screen: bool,
+
+    /// Enable background pre-generation of large preview images (2000px max)
+    #[arg(long)]
+    pub pregenerate_large: bool,
+
+    /// Enable background pre-generation of original-sized preview images
+    #[arg(long)]
+    pub pregenerate_original: bool,
+
+    /// Enable background pre-generation of star-annotated images
+    #[arg(long)]
+    pub pregenerate_annotated: bool,
+
+    /// Enable all image pre-generation types (equivalent to all --pregenerate-* flags)
+    #[arg(long)]
+    pub pregenerate_all: bool,
+
+    /// Cache expiration time for pre-generated images (default: 1y)
+    #[arg(long, default_value = "1y")]
+    pub cache_expiry: String,
+
+    /// Allow HTTP clients to add/edit/remove databases via the
+    /// `/api/databases` endpoints. Off by default because the same UI
+    /// could let any reachable client mutate the user's configured DB list
+    /// and image directories. Enable only when the server is bound to a
+    /// trusted interface (e.g. localhost). Tauri mode always enables it.
+    #[arg(long)]
+    pub allow_database_management: bool,
+
+    /// Keep the planning store at this separate SQLite path instead of
+    /// the default file beside the registry. Requires
+    /// --allow-database-management. Creates a new store only if the path
+    /// does not exist; never adopts a catalog or arbitrary database.
+    #[arg(long, requires = "allow_database_management")]
+    pub director_meta: Option<std::path::PathBuf>,
+
+    /// Serve a network address with no user accounts, granting every
+    /// caller the access a localhost server grants. Off by default: a
+    /// server bound anywhere but loopback returns HTTP 401 until an
+    /// operator adds a user. Use this only on a network you trust as much
+    /// as the machine itself. Adding accounts is the better fix — see
+    /// `psf-guard users add`.
+    #[arg(long)]
+    pub allow_anonymous_access: bool,
 }
 
 #[derive(Subcommand)]
