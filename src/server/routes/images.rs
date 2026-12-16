@@ -1,0 +1,76 @@
+//! Light frames: lists, previews, grades and analysis.
+
+use crate::server::*;
+
+/// Routes under `/api/db/{db_id}`.
+pub(super) fn db_routes() -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/images", get(handlers::get_images))
+        .route(
+            "/images/upload",
+            post(remote_upload::upload_image)
+                .layer(DefaultBodyLimit::max(remote_upload::MAX_MULTIPART_BYTES)),
+        )
+        .route("/images/{image_id}", get(handlers::get_image))
+        .route(
+            "/images/{image_id}/astrometry",
+            get(handlers::get_image_astrometry).post(handlers::solve_image_astrometry),
+        )
+        .route(
+            "/images/{image_id}/rig",
+            get(calibration_settings::get_image_rig),
+        )
+        .route(
+            "/images/{image_id}/satellites",
+            get(handlers::get_image_satellites).post(handlers::predict_image_satellites),
+        )
+        .route(
+            "/images/generation-status",
+            post(handlers::post_generation_status),
+        )
+        .route(
+            "/images/{image_id}/preview",
+            get(handlers::get_image_preview),
+        )
+        .route("/images/{image_id}/stars", get(handlers::get_image_stars))
+        .route("/images/{image_id}/window", get(handlers::get_image_window))
+        .route(
+            "/images/{image_id}/calibration",
+            get(handlers::get_image_calibration),
+        )
+        .route(
+            "/images/{image_id}/annotated",
+            get(handlers::get_annotated_image),
+        )
+        .route(
+            "/images/{image_id}/psf",
+            get(handlers::get_psf_visualization),
+        )
+        .route(
+            "/images/{image_id}/grade",
+            put(handlers::update_image_grade),
+        )
+        .route("/images/grade", post(handlers::batch_update_image_grades))
+        .route("/analysis/sequence", get(handlers::analyze_sequence))
+        .route(
+            "/analysis/image/{image_id}",
+            get(handlers::get_image_quality),
+        )
+        .route(
+            "/analysis/spatial-scan",
+            post(handlers::start_spatial_scan).get(handlers::get_spatial_scan_progress),
+        )
+        .route(
+            "/analysis/quality-scan",
+            post(handlers::start_spatial_scan).get(handlers::get_spatial_scan_progress),
+        )
+        .route(
+            "/analysis/quality-backfill",
+            post(handlers::start_quality_backfill_route)
+                .get(handlers::get_quality_backfill_progress),
+        )
+        .route(
+            "/analysis/quality-backfill/new-frames",
+            axum::routing::put(handlers::update_analyze_new_frames),
+        )
+}
