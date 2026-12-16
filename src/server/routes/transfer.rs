@@ -1,4 +1,4 @@
-//! Imports, exports, AstroBin exports and WBPP runs.
+//! Imports, exports, AstroBin exports and stacking runs in another program.
 
 use crate::server::*;
 
