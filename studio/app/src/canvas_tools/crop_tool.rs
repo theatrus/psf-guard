@@ -1093,11 +1093,7 @@ impl Studio {
                 .flex_none()
                 .w(px(250.0))
                 .child(self.value_slider(
-                    "Angle",
-                    rest,
-                    -45.0,
-                    45.0,
-                    true,
+                    crate::studio::sliders::SliderValue::new("Angle", rest, -45.0, 45.0, true),
                     SliderId::CropAngle,
                     0,
                     cx,

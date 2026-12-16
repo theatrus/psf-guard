@@ -40,8 +40,8 @@
 
 use super::Studio;
 use crate::output_stretch::{ExactPicture, Resolved, ResolvedChains};
-use crate::store_tiles::{BandState, BandStretch, Bands};
-use crate::studio_model::{Document, Place};
+use crate::store_tiles::{BandState, BandStretch};
+use crate::studio_model::Place;
 use psf_studio_core::tools::host::CancelSignal;
 use psf_studio_scene::render::{
     measured_region, resolve_difference, resolve_from_whole_picture, ResolveDifference,
@@ -567,27 +567,27 @@ fn measure(
     chains.exact = None;
     build(&mut chains);
     let fast = chains.resolved_from(id);
-    let (exact, here) =
-        match known.and_then(|known| Some((known.clone(), known_for(known, resolved, &build)?))) {
-            Some(found) => found,
-            None => {
-                rendering.store(true, Ordering::Relaxed);
-                let analysed: Mutex<Vec<Analysed>> = Mutex::new(Vec::new());
-                let analysis = |states: &[BandState]| {
-                    let mut analysed = analysed.lock().expect("analyses");
-                    if let Some((_, known)) = analysed.iter().find(|(at, _)| at == states) {
-                        return known.clone();
-                    }
-                    let stretches = Arc::new(bands.stretches(states).unwrap_or_default());
-                    analysed.push((states.to_vec(), stretches.clone()));
-                    stretches
-                };
-                let here =
-                    resolve_from_whole_picture(picture, &analysis, &CancelSignal::from(stop))?;
-                let all = Arc::new(with_known(here.clone(), known.map(Arc::as_ref)));
-                (all, here)
-            }
-        };
+    let (exact, here) = match known
+        .and_then(|known| Some((known.clone(), known_for(known, resolved, &build)?)))
+    {
+        Some(found) => found,
+        None => {
+            rendering.store(true, Ordering::Relaxed);
+            let analysed: Mutex<Vec<Analysed>> = Mutex::new(Vec::new());
+            let analysis = |states: &[BandState]| {
+                let mut analysed = analysed.lock().expect("analyses");
+                if let Some((_, known)) = analysed.iter().find(|(at, _)| at == states) {
+                    return known.clone();
+                }
+                let stretches = Arc::new(bands.stretches(states).unwrap_or_default());
+                analysed.push((states.to_vec(), stretches.clone()));
+                stretches
+            };
+            let here = resolve_from_whole_picture(picture, &analysis, &CancelSignal::from(stop))?;
+            let all = Arc::new(with_known(here.clone(), known.map(Arc::as_ref)));
+            (all, here)
+        }
+    };
     let difference = resolve_difference(&fast, &here);
     Ok(Measured { exact, difference })
 }

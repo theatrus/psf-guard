@@ -1492,10 +1492,12 @@ impl Renderer {
                     &self.queue,
                     self.compositor.tile_layout(),
                     &mut encoder,
-                    *key,
-                    before,
-                    shared as u32,
-                    rest,
+                    crate::tiles::CarriedTile {
+                        key: *key,
+                        before,
+                        kept: shared as u32,
+                        rest,
+                    },
                 );
             }
             self.queue.submit([encoder.finish()]);

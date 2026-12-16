@@ -561,21 +561,28 @@ fn was_stopped(error: &str) -> bool {
     error == psf_stacking::workspace::STOPPED || error == psf_studio_core::tools::host::STOPPED
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Where a stacking run works: the workspace folder, and the store and
+/// document it prepares.
+#[derive(Clone, Copy)]
+struct StackingPaths<'a> {
+    root: &'a Path,
+    store: &'a Path,
+    document: &'a Path,
+}
+
 fn stack_and_prepare(
     host: &psf_studio_core::tools::host::LocalHost,
     request: &Request,
     options: RunOptions,
-    root: &Path,
-    store: &Path,
-    document: &Path,
+    paths: StackingPaths<'_>,
     run: &Arc<Mutex<super::tools::Run>>,
     steps: &Arc<Mutex<RunSteps>>,
 ) -> Result<(), String> {
-    let done = stack_and_prepare_once(host, request, options, root, store, document, run, steps);
+    let done = stack_and_prepare_once(host, request, options, paths, run, steps);
     steps.lock().expect("stacking steps").ended = Some(done.clone());
     // Setup shows a run that did not finish until one does. A run a
     // person stopped is not a failure.
+    let root = paths.root;
     let failure = root.join(FAILURE_FILE);
     match &done {
         Err(error) if !was_stopped(error) && root.is_dir() => {
@@ -595,17 +602,19 @@ fn stack_and_prepare(
     done
 }
 
-#[allow(clippy::too_many_arguments)]
 fn stack_and_prepare_once(
     host: &psf_studio_core::tools::host::LocalHost,
     request: &Request,
     options: RunOptions,
-    root: &Path,
-    store: &Path,
-    document: &Path,
+    paths: StackingPaths<'_>,
     run: &Arc<Mutex<super::tools::Run>>,
     steps: &Arc<Mutex<RunSteps>>,
 ) -> Result<(), String> {
+    let StackingPaths {
+        root,
+        store,
+        document,
+    } = paths;
     let stop = Stop::new();
     let ended = std::sync::atomic::AtomicBool::new(false);
     let outcome = std::thread::scope(|scope| {
@@ -993,7 +1002,16 @@ impl Studio {
         let (asked, heard) = (request.clone(), steps.clone());
         let started = self.start_job(opens, move |run| {
             stack_and_prepare(
-                &host, &request, options, &root, &store, &document, run, &heard,
+                &host,
+                &request,
+                options,
+                StackingPaths {
+                    root: &root,
+                    store: &store,
+                    document: &document,
+                },
+                run,
+                &heard,
             )
         });
         if started {

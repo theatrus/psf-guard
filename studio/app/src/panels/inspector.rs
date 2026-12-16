@@ -1934,11 +1934,13 @@ impl Studio {
         if let Some(knee) = roll_off {
             let (_, label, low, high) = crate::tone_step::ROLL_OFF_KNEE;
             block = block.child(self.value_slider(
-                label.to_string(),
-                f64::from(knee),
-                low,
-                high,
-                false,
+                crate::studio::sliders::SliderValue::new(
+                    label.to_string(),
+                    f64::from(knee),
+                    low,
+                    high,
+                    false,
+                ),
                 SliderId::RollOffKnee,
                 303,
                 cx,
@@ -1957,11 +1959,13 @@ impl Studio {
             .hdr_knee
             .unwrap_or(crate::tone_step::DEFAULT_HDR_KNEE);
         self.value_slider(
-            label.to_string(),
-            (knee) as f64,
-            low,
-            high,
-            false,
+            crate::studio::sliders::SliderValue::new(
+                label.to_string(),
+                (knee) as f64,
+                low,
+                high,
+                false,
+            ),
             SliderId::HdrKnee,
             302,
             cx,
