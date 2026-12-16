@@ -1,0 +1,134 @@
+//! Calibration frames, masters, flat groups and calibration health.
+
+use crate::server::*;
+
+/// Routes under `/api/db/{db_id}`.
+pub(super) fn db_routes() -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/calibrations", get(handlers::get_calibration_library))
+        .route("/flat-history", get(flat_history::list))
+        .route("/flat-history/invalidate", post(flat_history::invalidate))
+        .route(
+            "/calibrations/details",
+            get(handlers::get_calibration_library_details),
+        )
+        .route(
+            "/calibrations/frames/{frame_uuid}",
+            get(calibration_browser::get_frame).delete(handlers::forget_calibration_frame),
+        )
+        .route(
+            "/calibrations/frames/{frame_uuid}/preview",
+            get(calibration_browser::get_frame_preview),
+        )
+        .route(
+            "/calibrations/sessions",
+            get(calibration_browser::list_sessions),
+        )
+        .route(
+            "/calibrations/duplicates",
+            get(calibration_duplicates::get_duplicates),
+        )
+        .route(
+            "/calibrations/duplicates/check",
+            post(calibration_duplicates::check_duplicates),
+        )
+        .route(
+            "/calibrations/duplicates/repair",
+            post(calibration_duplicates::repair_duplicates),
+        )
+        .route(
+            "/calibrations/duplicates/stop",
+            post(calibration_duplicates::stop_duplicates),
+        )
+        .route(
+            "/calibrations/generation-status",
+            post(calibration_browser::post_generation_status),
+        )
+        .route(
+            "/calibrations/frames/validity",
+            put(handlers::set_calibration_validity),
+        )
+        .route(
+            "/calibrations/frames/quality",
+            put(handlers::set_calibration_quality_override),
+        )
+        .route(
+            "/calibrations/quality",
+            get(calibration_quality::get_progress),
+        )
+        .route(
+            "/calibrations/project-scope",
+            get(calibration_scope::get_project_scope),
+        )
+        .route(
+            "/calibrations/flat-groups",
+            get(flat_groups::get_flat_groups),
+        )
+        .route("/calibrations/flat-measure", get(flat_measure::get_status))
+        .route(
+            "/calibrations/flat-measure/watch",
+            post(flat_measure::post_watch),
+        )
+        .route("/calibrations/frame-sites", get(frame_sites::get_status))
+        .route(
+            "/calibrations/flat-groups/ratio",
+            get(flat_groups::get_ratio_picture),
+        )
+        .route(
+            "/calibrations/flat-groups/use",
+            get(flat_group_use::get_flat_group_use),
+        )
+        .route(
+            "/calibrations/flat-groups/place",
+            get(flat_groups::get_session_place),
+        )
+        .route(
+            "/calibrations/flat-groups/overrides",
+            put(flat_choices::put_group_override),
+        )
+        .route(
+            "/calibrations/flat-choices",
+            put(flat_choices::put_light_choices),
+        )
+        .route(
+            "/calibrations/flat-choices/options",
+            post(flat_choices::post_light_choice_options),
+        )
+        .route(
+            "/calibrations/frames",
+            get(calibration_browser::list_frames).delete(handlers::forget_calibration_frames),
+        )
+        .route(
+            "/calibrations/masters",
+            get(calibration_browser::list_masters).delete(handlers::clear_calibration_masters),
+        )
+        .route(
+            "/calibrations/masters/{master_uuid}/preview",
+            get(calibration_browser::get_master_preview),
+        )
+        .route(
+            "/calibrations/masters/{master_uuid}/fits",
+            get(calibration_browser::download_master_fits),
+        )
+        .route(
+            "/calibrations/masters/{master_uuid}/fits/window",
+            get(calibration_browser::read_master_window),
+        )
+        .route(
+            "/projects/{project_id}/calibration-report",
+            get(handlers::get_project_calibration_report),
+        )
+        .route(
+            "/projects/{project_id}/calibration-health",
+            get(calibration_health::get_project_health),
+        )
+        .route("/calibration-health", get(calibration_health::get_health))
+        .route(
+            "/calibration-health/lights",
+            get(calibration_health::get_light_marks),
+        )
+        .route(
+            "/projects/{project_id}/calibration-report/rejects",
+            get(handlers::get_project_calibration_gaps).post(handlers::reject_uncalibrated_lights),
+        )
+}
