@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import generated from '../../generated/stepDefaults.json';
-import { stretchModelLabels, type StretchModelType } from '../../components/stackStretchModels';
+import { stretchModelLabels, type StretchModelType } from '../../components/stacks/stackStretchModels';
 import {
   startingBackgroundExtraction,
   startingBackgroundModel,

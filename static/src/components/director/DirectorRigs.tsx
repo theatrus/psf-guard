@@ -7,7 +7,7 @@ import type { CalibrationRigSettings } from '../../api/types';
 import { useAccess } from '../../auth/access';
 import { useAllDatabases } from '../../hooks/useDatabases';
 import { isTauriApp } from '../../utils/tauri';
-import DatabaseRemoveDialog from '../DatabaseRemoveDialog';
+import DatabaseRemoveDialog from '../settings/DatabaseRemoveDialog';
 import { openSettings } from '../../utils/settingsIntent';
 import { formatDegrees } from './framingModel';
 import RigProfileCard, { type RigSetupTab } from './RigProfileCard';

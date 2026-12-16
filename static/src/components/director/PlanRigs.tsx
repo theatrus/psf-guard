@@ -5,7 +5,7 @@ import { ChevronDown, ChevronRight, Link2, Minus, Plus, Unlink } from 'lucide-re
 import { apiClient } from '../../api/client';
 import { useAccess } from '../../auth/access';
 import { useDirectorStatus } from '../../hooks/useDirectorStatus';
-import { ProjectPlanEditor } from '../ProjectSchedulerDialog';
+import { ProjectPlanEditor } from './ProjectSchedulerDialog';
 import type { DirectorPlanLink, DirectorPlanRow } from '../../api/directorTypes';
 import type { PlanRigControls, RigChange } from './PlanEditor';
 import { useActivationState } from './activationState';

@@ -2,17 +2,17 @@ import { createHashRouter, RouterProvider } from 'react-router-dom';
 import { MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { JOBS_QUERY_KEY } from '../api/jobs';
 import App from '../App';
-import MainView from '../components/MainView';
-import Overview from '../components/Overview';
-import SequenceView from '../components/SequenceView';
+import MainView from '../components/images/MainView';
+import Overview from '../components/library/Overview';
+import SequenceView from '../components/sequence/SequenceView';
 import StacksView from '../components/stacks/StacksView';
 import SkyPage from '../components/sky/SkyPage';
 import RigsPage from '../components/rigs/RigsPage';
 import CalibrationPage from '../components/calibration/CalibrationPage';
 import PlanPage from '../components/director/PlanPage';
 import LegacyPlanningRedirect from '../components/director/LegacyPlanningRedirect';
-import StudioConnectPage from '../components/StudioConnectPage';
-import StudioPicture from '../components/StudioPicture';
+import StudioConnectPage from '../components/app/StudioConnectPage';
+import StudioPicture from '../components/studioPicture/StudioPicture';
 
 // Create React Query client
 const queryClient: QueryClient = new QueryClient({
