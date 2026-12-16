@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Check } from 'lucide-react';
 import { apiClient } from '../../api/client';
-import Dialog from '../Dialog';
+import Dialog from '../shared/Dialog';
 import { identityId } from './identityId';
 import { planHref } from './planAddress';
 import { NEW_PLAN_STATE, planNameProblem } from './planName';

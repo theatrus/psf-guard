@@ -446,4 +446,4 @@ For reviewers tracking the diff:
 - `src/cli_main.rs:217-305` — Server command (wraps single DB into a map)
 - `static/src/hooks/useUrlState.ts:70-93` — `useProjectTarget` → `useDbProjectTarget`
 - `static/src/api/client.ts` — every method takes `dbId`
-- `static/src/components/ProjectTargetSelector.tsx` — keyed on (db, project, target)
+- `static/src/components/projectSelector/ProjectTargetSelector.tsx` — keyed on (db, project, target)

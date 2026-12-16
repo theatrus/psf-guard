@@ -6,7 +6,7 @@ import { useAccess } from '../../auth/access';
 import type { CalibrationSession } from '../../api/types';
 import { useDbProjectTarget } from '../../hooks/useUrlState';
 import { useAllDatabases, useMergedProjects } from '../../hooks/useDatabases';
-import SchedulerFlatHistory from '../SchedulerFlatHistory';
+import SchedulerFlatHistory from './SchedulerFlatHistory';
 import PillSelect from '../toolbar/PillSelect';
 import ScopeChip from '../toolbar/ScopeChip';
 import CalibrationDuplicates from './CalibrationDuplicates';

@@ -5521,7 +5521,7 @@ before each tool and before the render.
 
 ### Editing a picture on the web
 
-PSF Guard's page for a picture (`static/src/components/StudioPicture.tsx`,
+PSF Guard's page for a picture (`static/src/components/studioPicture/StudioPicture.tsx`,
 at `/studio-picture/{id}`) shows the picture's tree, the server's render
 of the selected row, and the row's controls. The owner's decisions: the
 web edits what needs no canvas tool; the tree has the rows PSF Studio's
