@@ -1,4 +1,5 @@
-//! Arguments of the catalog commands: export, import, creating a database and merging copies.
+//! Arguments of the catalog commands: export, import, creating a database,
+//! merging copies, listing grades and regrading.
 
 use super::*;
 
@@ -479,4 +480,54 @@ pub struct MergeImportedCopiesArgs {
     /// config directory).
     #[arg(long)]
     pub registry: Option<String>,
+}
+
+/// The options of `psf-guard dump-grading`.
+#[derive(clap::Args)]
+pub struct DumpGradingArgs {
+    /// Show only specific grading status (pending, accepted, rejected)
+    #[arg(short, long)]
+    pub status: Option<String>,
+
+    /// Filter by project name
+    #[arg(short, long)]
+    pub project: Option<String>,
+
+    /// Filter by target name
+    #[arg(short, long)]
+    pub target: Option<String>,
+
+    /// Output format (json, csv, table)
+    #[arg(short, long, default_value = "table")]
+    pub format: String,
+}
+
+/// The options of `psf-guard regrade`.
+#[derive(clap::Args)]
+pub struct RegradeArgs {
+    /// Database file to use
+    pub database: String,
+
+    /// Perform a dry run (show what would be changed without actually updating)
+    #[arg(long)]
+    pub dry_run: bool,
+
+    /// Filter by target name
+    #[arg(short, long)]
+    pub target: Option<String>,
+
+    /// Filter by project name
+    #[arg(short, long)]
+    pub project: Option<String>,
+
+    /// Number of days to look back (default: 90)
+    #[arg(long, default_value = "90")]
+    pub days: u32,
+
+    /// Reset mode: automatic, all, or none (default: none)
+    #[arg(long, default_value = "none")]
+    pub reset: String,
+
+    #[command(flatten)]
+    pub stat_options: StatisticalOptions,
 }

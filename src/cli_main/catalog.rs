@@ -1,9 +1,11 @@
-//! Commands that build, import into, export from and repair a catalog.
+//! Commands that build, import into, export from and repair a catalog, and
+//! list and regrade its frames.
 
+use super::rejects::{planned_project_guids, removal_entry, reported_image_guids};
 use super::*;
 use crate::cli::{
-    AstrobinCsvArgs, CreateDbArgs, ExportArgs, ImportArgs, MergeImportedCopiesArgs,
-    MergeRenamedLightsArgs,
+    AstrobinCsvArgs, CreateDbArgs, DumpGradingArgs, ExportArgs, ImportArgs,
+    MergeImportedCopiesArgs, MergeRenamedLightsArgs, RegradeArgs,
 };
 
 /// Runs `psf-guard astrobin-csv`.
@@ -834,4 +836,65 @@ pub(super) fn run_fill_guids(cli: &GlobalArgs, dry_run: bool) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// Opens the database given before the command's name.
+fn open_global_database(cli: &GlobalArgs) -> Result<Connection> {
+    Connection::open(&cli.database)
+        .with_context(|| format!("Failed to open database: {}", cli.database))
+}
+
+/// Runs `psf-guard dump-grading`.
+pub(super) fn run_dump_grading(cli: &GlobalArgs, args: DumpGradingArgs) -> Result<()> {
+    let DumpGradingArgs {
+        status,
+        project,
+        target,
+        format,
+    } = args;
+    let conn = open_global_database(cli)?;
+    dump_grading_results(&conn, status, project, target, &format)
+}
+
+/// Runs `psf-guard list-projects`.
+pub(super) fn run_list_projects(cli: &GlobalArgs) -> Result<()> {
+    list_projects(&open_global_database(cli)?)
+}
+
+/// Runs `psf-guard list-targets`.
+pub(super) fn run_list_targets(cli: &GlobalArgs, project: &str) -> Result<()> {
+    list_targets(&open_global_database(cli)?, project)
+}
+
+/// Runs `psf-guard show-images`.
+pub(super) fn run_show_images(cli: &GlobalArgs, ids: &str) -> Result<()> {
+    show_images(&open_global_database(cli)?, ids)
+}
+
+/// Runs `psf-guard update-grade`.
+pub(super) fn run_update_grade(
+    cli: &GlobalArgs,
+    id: i32,
+    status: &str,
+    reason: Option<String>,
+) -> Result<()> {
+    update_grade(&open_global_database(cli)?, id, status, reason)
+}
+
+/// Runs `psf-guard regrade`.
+pub(super) fn run_regrade(args: RegradeArgs) -> Result<()> {
+    let RegradeArgs {
+        database,
+        dry_run,
+        target,
+        project,
+        days,
+        reset,
+        stat_options,
+    } = args;
+    let conn = Connection::open(&database)
+        .with_context(|| format!("Failed to open database: {}", database))?;
+
+    let stat_config = stat_options.to_grading_config();
+    regrade_images(&conn, dry_run, target, project, days, &reset, stat_config)
 }

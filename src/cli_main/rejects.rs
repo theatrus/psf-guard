@@ -407,3 +407,57 @@ pub(super) fn run_filter_rejected(args: FilterRejectedArgs) -> Result<()> {
     )?;
     Ok(())
 }
+
+/// The registry and the entry a reject-removal command names.
+pub(super) fn removal_entry(
+    registry: Option<String>,
+    db: &str,
+) -> Result<(std::path::PathBuf, crate::db_registry::DbEntry)> {
+    use crate::db_registry::DbRegistry;
+    let registry_path = match registry {
+        Some(path) => std::path::PathBuf::from(path),
+        None => DbRegistry::default_path().context("resolving default registry path")?,
+    };
+    let db_registry = DbRegistry::load_or_init(&registry_path)
+        .with_context(|| format!("loading registry at {}", registry_path.display()))?;
+    let entry = db_registry.find(db).cloned().ok_or_else(|| {
+        anyhow::anyhow!(
+            "No database with slug '{}' in {}.",
+            db,
+            registry_path.display()
+        )
+    })?;
+    Ok((registry_path, entry))
+}
+
+/// GUIDs of the projects a Director plan links, lower case, from the
+/// Director store beside the registry; none when there is no store.
+pub(super) fn planned_project_guids(
+    registry: &std::path::Path,
+) -> Result<std::collections::BTreeSet<String>> {
+    let path = crate::server::director::default_meta_path(registry);
+    if !path.exists() {
+        return Ok(Default::default());
+    }
+    let store = psf_guard_director_meta::MetaStore::open_reader(&path)
+        .with_context(|| format!("reading the Director store at {}", path.display()))?;
+    store
+        .linked_source_project_guids()
+        .with_context(|| format!("reading Director plans from {}", path.display()))
+}
+
+/// Frames a collaboration capture or report names, from the Director store
+/// beside the registry; none when there is no store.
+pub(super) fn reported_image_guids(
+    registry: &std::path::Path,
+) -> Result<std::collections::BTreeSet<String>> {
+    let path = crate::server::director::default_meta_path(registry);
+    if !path.exists() {
+        return Ok(Default::default());
+    }
+    let store = psf_guard_director_meta::MetaStore::open_reader(&path)
+        .with_context(|| format!("reading the Director store at {}", path.display()))?;
+    store
+        .reported_image_guids()
+        .with_context(|| format!("reading collaboration reports from {}", path.display()))
+}
