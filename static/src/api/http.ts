@@ -10,7 +10,6 @@ import type { ApiResponse } from './types';
 
 // Store the initialized API instance and server URL
 let initializedApi: AxiosInstance | null = null;
-
 let cachedServerUrl: string | null = null;
 
 export class CollaborationRequestError extends Error {
