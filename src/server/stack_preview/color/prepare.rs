@@ -337,7 +337,8 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
         let follows_cards = processing.input_processing == ColorInputProcessing::Channels;
         for (role, config) in &mut processing.input_rc_astro {
             let refused = |error| refused_rc_astro_steps(*role, follows_cards, error);
-            let schemas = super::super::rc_astro::schemas_for(workers, config).map_err(refused)?;
+            let schemas = super::super::rc_astro::schemas_for(workers, config)
+                .map_err(|unavailable| refused(unavailable.message))?;
             *config = super::super::rc_astro::normalize_against_schemas(config, &schemas)
                 .map_err(refused)?;
             rc_astro_schemas.insert(*role, schemas);
@@ -354,8 +355,8 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
                 "RC-Astro on the color channels cannot run: {error}"
             ))
         };
-        color_rc_astro_schemas =
-            super::super::rc_astro::schemas_for(workers, config).map_err(refused)?;
+        color_rc_astro_schemas = super::super::rc_astro::schemas_for(workers, config)
+            .map_err(|unavailable| refused(unavailable.message))?;
         *config =
             super::super::rc_astro::normalize_against_schemas(config, &color_rc_astro_schemas)
                 .map_err(refused)?;

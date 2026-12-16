@@ -32,6 +32,22 @@ pub struct ApiResponse<T> {
     pub data: Option<T>,
     pub error: Option<String>,
     pub status: Option<ApiRefreshStatus>,
+    /// Which kind of refusal `error` is, for a page that acts differently
+    /// on two refusals with one HTTP status.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<ApiErrorCode>,
+}
+
+/// A refusal's kind, so a page need not read the message to tell two
+/// refusals with one HTTP status apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApiErrorCode {
+    /// A record changed since the page read it.
+    Changed,
+    /// The rig's mode, Director or Target Scheduler, does not take the
+    /// request.
+    RigMode,
 }
 
 impl<T> ApiResponse<T> {
@@ -41,6 +57,7 @@ impl<T> ApiResponse<T> {
             data: Some(data),
             error: None,
             status: Some(ApiRefreshStatus::Ready),
+            code: None,
         }
     }
 
@@ -50,6 +67,7 @@ impl<T> ApiResponse<T> {
             data: Some(data),
             error: None,
             status: Some(status),
+            code: None,
         }
     }
 
@@ -59,6 +77,7 @@ impl<T> ApiResponse<T> {
             data: None,
             error: None,
             status: Some(ApiRefreshStatus::Loading),
+            code: None,
         }
     }
 
@@ -68,6 +87,7 @@ impl<T> ApiResponse<T> {
             data: None,
             error: Some(message),
             status: None,
+            code: None,
         }
     }
 }

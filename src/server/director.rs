@@ -549,6 +549,12 @@ impl From<crate::catalog_identity::Error> for Error {
 
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
+        use crate::server::api::ApiErrorCode;
+        let code = match &self {
+            Self::Mode(_) => Some(ApiErrorCode::RigMode),
+            Self::Conflict | Self::Changed(_) => Some(ApiErrorCode::Changed),
+            _ => None,
+        };
         let (status, message) = match self {
             Self::Refused(reason) => (StatusCode::UNPROCESSABLE_ENTITY, reason),
             Self::Mode(reason) | Self::Changed(reason) => (StatusCode::CONFLICT, reason),
@@ -588,7 +594,11 @@ impl IntoResponse for Error {
                 (status, message.to_owned())
             }
         };
-        let mut response = (status, Json(ApiResponse::<()>::error(message))).into_response();
+        let body = ApiResponse::<()> {
+            code,
+            ..ApiResponse::error(message)
+        };
+        let mut response = (status, Json(body)).into_response();
         if status == StatusCode::SERVICE_UNAVAILABLE {
             response
                 .headers_mut()

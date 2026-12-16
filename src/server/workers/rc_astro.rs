@@ -67,21 +67,59 @@ pub struct ProviderState {
     license: Option<String>,
 }
 
+/// Why a processing step cannot run now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepUnavailable {
+    /// The provider's state; `None` when no provider is known by that key.
+    pub readiness: Option<ProviderReadiness>,
+    /// The kind of action that fixes it.
+    pub remedy: Option<Remedy>,
+    /// Why, with what a person does about it.
+    pub message: String,
+}
+
+impl StepUnavailable {
+    /// Whether a worker that connects later can run the step: no machine
+    /// has rc-astro, the noise model or the sharpen model now, and a worker
+    /// that has it joins again some time after a restart.
+    pub fn a_worker_may_bring_it(&self) -> bool {
+        self.readiness == Some(ProviderReadiness::NotInstalled)
+            && matches!(
+                self.remedy,
+                Some(
+                    Remedy::InstallRcAstro
+                        | Remedy::DownloadNoiseModel
+                        | Remedy::DownloadSharpenModel
+                )
+            )
+    }
+}
+
+impl std::fmt::Display for StepUnavailable {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
 impl ProviderState {
     /// The schema a step runs with, or why it cannot run.
-    fn runnable(&self) -> Result<ExternalToolSchema, String> {
+    fn runnable(&self) -> Result<ExternalToolSchema, StepUnavailable> {
         match (&self.schema, self.state) {
             (Some(schema), ProviderReadiness::Ready) => Ok(schema.clone()),
-            _ => Err(format!(
-                "{}{}",
-                self.reason
-                    .clone()
-                    .unwrap_or_else(|| format!("{} cannot run", self.name)),
-                self.license
-                    .as_deref()
-                    .map(|line| format!(" ({line})"))
-                    .unwrap_or_default()
-            )),
+            _ => Err(StepUnavailable {
+                readiness: Some(self.state),
+                remedy: self.remedy,
+                message: format!(
+                    "{}{}",
+                    self.reason
+                        .clone()
+                        .unwrap_or_else(|| format!("{} cannot run", self.name)),
+                    self.license
+                        .as_deref()
+                        .map(|line| format!(" ({line})"))
+                        .unwrap_or_default()
+                ),
+            }),
         }
     }
 }
@@ -215,9 +253,12 @@ impl Workers {
     }
 
     /// The schema a provider's step runs with, or why it cannot run.
-    pub fn step_schema(&self, provider: &str) -> Result<ExternalToolSchema, String> {
-        let known = steps::provider(provider)
-            .ok_or_else(|| format!("unknown processing step {provider:?}"))?;
+    pub fn step_schema(&self, provider: &str) -> Result<ExternalToolSchema, StepUnavailable> {
+        let known = steps::provider(provider).ok_or_else(|| StepUnavailable {
+            readiness: None,
+            remedy: None,
+            message: format!("unknown processing step {provider:?}"),
+        })?;
         self.refresh_local();
         provider_state(
             known,
@@ -233,6 +274,7 @@ impl Workers {
 impl psf_studio_core::tools::host::ToolHost for Workers {
     fn schema(&self, provider: &str) -> Result<ExternalToolSchema, String> {
         self.step_schema(provider)
+            .map_err(|unavailable| unavailable.message)
     }
 
     fn reads_holes(&self, provider: &str) -> bool {
@@ -331,7 +373,7 @@ pub(crate) fn run_on_board(
         .wait(&stopped, progress)
         .map_err(|error| match error {
             WaitError::Stopped => format!("{} was stopped", schema.name),
-            WaitError::Failed(message) => message,
+            WaitError::NoWorker(message) | WaitError::Failed(message) => message,
         })?;
     let result: StepResult = serde_json::from_value(finished.result).map_err(|error| {
         format!(
@@ -394,7 +436,7 @@ mod tests {
         // The person who applies the step is told.
         let refused = state.runnable().unwrap_err();
         assert!(
-            refused.contains("Trial of Ann Example expired"),
+            refused.message.contains("Trial of Ann Example expired"),
             "{refused}"
         );
     }
@@ -429,6 +471,43 @@ mod tests {
             .map(|parameter| parameter.name.as_str())
             .collect();
         assert_eq!(names, ["smoothing", "division"]);
+    }
+
+    #[test]
+    fn a_stretch_waits_for_a_worker_only_for_a_tool_a_worker_can_bring() {
+        let unavailable = |key: &str, offers: &[(String, bool, Vec<StepOffer>)]| {
+            provider_state(steps::provider(key).unwrap(), offers, &[])
+                .runnable()
+                .unwrap_err()
+        };
+        // rc-astro, the noise model and the sharpen model come with a worker.
+        for key in [
+            "nxt",
+            psf_studio_core::tools::steps::NOISE_MODEL,
+            psf_studio_core::tools::steps::SHARPEN_MODEL,
+        ] {
+            let missing = unavailable(key, &[]);
+            assert_eq!(missing.readiness, Some(ProviderReadiness::NotInstalled));
+            assert!(missing.a_worker_may_bring_it(), "{key}: {missing:?}");
+        }
+        // GraXpert and the steps only PSF Studio runs are not waited for.
+        for key in [
+            psf_studio_core::tools::graxpert::KEY,
+            psf_studio_core::tools::steps::STARLESS_MODEL,
+        ] {
+            assert!(!unavailable(key, &[]).a_worker_may_bring_it(), "{key}");
+        }
+        // Nor is a tool a machine has without a license.
+        let unlicensed = unavailable(
+            "nxt",
+            &[("studio".to_string(), false, vec![offer(false, None)])],
+        );
+        assert_eq!(unlicensed.readiness, Some(ProviderReadiness::NotLicensed));
+        assert!(!unlicensed.a_worker_may_bring_it());
+        // An unknown step has no provider state at all.
+        let unknown = Workers::default().step_schema("no-such-step").unwrap_err();
+        assert_eq!(unknown.readiness, None);
+        assert!(!unknown.a_worker_may_bring_it());
     }
 
     #[test]

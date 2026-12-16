@@ -39,22 +39,22 @@ pub fn integrate(
     let replay = Replay::new(group, ledger, method, plan, cosmetics);
     let options = replay.options(cancel, gpu)?;
     let load = |index: usize| replay.registered(index, &options.gpu);
-    if let Some(scratch) = scratch {
-        let banded = make_scratch(scratch).and_then(|()| {
-            let options = BatchStackOptions {
-                scratch_directory: Some(scratch.to_path_buf()),
-                ..options.clone()
-            };
-            seiza_stacking::integrate_registered_frames_banded(
-                replay.admitted.len(),
-                &options,
-                load,
-                &mut progress,
-            )
-        });
-        match banded {
+    const INSTEAD: &str = "Final pass reading every frame on each pass instead";
+    if let Some(scratch) = scratch
+        && make_scratch(scratch, INSTEAD)
+    {
+        let options = BatchStackOptions {
+            scratch_directory: Some(scratch.to_path_buf()),
+            ..options.clone()
+        };
+        match seiza_stacking::integrate_registered_frames_banded(
+            replay.admitted.len(),
+            &options,
+            load,
+            &mut progress,
+        ) {
             Err(error) if is_scratch_failure(&error, scratch) => {
-                tracing::warn!("Final pass reading every frame on each pass instead: {error}")
+                tracing::warn!("{INSTEAD}: {error}")
             }
             result => return result,
         }
@@ -105,10 +105,13 @@ pub fn integrate_drizzled(
             &mut progress,
         )
     };
-    if let Some(scratch) = scratch {
-        match make_scratch(scratch).and_then(|()| run(Some(scratch.to_path_buf()))) {
+    const INSTEAD: &str = "Final pass keeping its frames in the system's temporary folder instead";
+    if let Some(scratch) = scratch
+        && make_scratch(scratch, INSTEAD)
+    {
+        match run(Some(scratch.to_path_buf())) {
             Err(error) if is_scratch_failure(&error, scratch) => {
-                tracing::warn!("Final pass keeping its frames in the system's temporary folder instead: {error}")
+                tracing::warn!("{INSTEAD}: {error}")
             }
             result => return result,
         }
@@ -116,13 +119,19 @@ pub fn integrate_drizzled(
     run(None)
 }
 
-fn make_scratch(scratch: &std::path::Path) -> seiza_stacking::Result<()> {
-    std::fs::create_dir_all(scratch).map_err(|error| {
-        seiza_stacking::Error::Stack(format!(
-            "Cannot make the final pass's scratch folder {}: {error}",
-            scratch.display()
-        ))
-    })
+/// Make the scratch folder, or log why not and what the pass does
+/// `instead`. Whether the folder is there.
+fn make_scratch(scratch: &std::path::Path, instead: &str) -> bool {
+    match std::fs::create_dir_all(scratch) {
+        Ok(()) => true,
+        Err(error) => {
+            tracing::warn!(
+                "{instead}: cannot make the final pass's scratch folder {}: {error}",
+                scratch.display()
+            );
+            false
+        }
+    }
 }
 
 /// What the final pass reads each admitted frame with.
@@ -240,16 +249,16 @@ impl<'a> Replay<'a> {
 /// Whether `error` says the scratch files in `scratch` could not be kept,
 /// which the whole-frame passes get by without, rather than that a frame
 /// could not be read or the pass was stopped: Seiza's own words when it
-/// cannot make its directory or keep a frame there, PSF Guard's when it
-/// cannot make the folder, and a frame that could not be read back from
-/// below `scratch`.
+/// cannot make its directory or keep a frame there, and a frame that could
+/// not be read back from below `scratch`. Seiza reports these as
+/// [`seiza_stacking::Error::Stack`] text, so the text is all there is to
+/// read.
 fn is_scratch_failure(error: &seiza_stacking::Error, scratch: &std::path::Path) -> bool {
     if matches!(error, seiza_stacking::Error::Cancelled) {
         return false;
     }
     let message = error.to_string();
     message.contains("scratch directory")
-        || message.contains("final pass's scratch folder")
         || (message.contains(" back from ") && message.contains(&*scratch.to_string_lossy()))
 }
 
@@ -915,7 +924,6 @@ mod tests {
             "cannot initialize replay scratch directory /stacks/stack-scratch (an existing writable directory is required): No space left on device",
             "cannot keep registered frame 3 in the chosen scratch directory",
             "cannot read admitted frame 2 back from /stacks/stack-scratch/.seiza-reintegrate-41-Ab3/frame-1.f32: unexpected end of file",
-            "Cannot make the final pass's scratch folder /stacks/stack-scratch: Permission denied",
         ] {
             assert!(is_scratch_failure(&error(message), scratch), "{message}");
         }

@@ -193,6 +193,7 @@ impl IntoResponse for ActivationError {
                             .into(),
                     ),
                     status: None,
+                    code: Some(crate::server::api::ApiErrorCode::Changed),
                 }),
             )
                 .into_response(),

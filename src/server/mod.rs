@@ -359,10 +359,9 @@ async fn run_server_internal(
     })
     .await?;
     for note in &startup_storage.notes {
-        if note.starts_with("Moved") {
-            tracing::info!("{note}");
-        } else {
-            tracing::warn!("{note}");
+        match note {
+            storage::StorageNote::Moved(note) => tracing::info!("{note}"),
+            storage::StorageNote::Problem(note) => tracing::warn!("{note}"),
         }
     }
     tracing::info!("Cache directory: {}", startup_storage.roots.cache.display());
@@ -457,7 +456,11 @@ async fn run_server_internal(
             }
             state.set_storage_status(state::StorageStatus {
                 config: config.storage.clone(),
-                notes: startup_storage.notes.clone(),
+                notes: startup_storage
+                    .notes
+                    .iter()
+                    .map(|note| note.text().to_owned())
+                    .collect(),
             });
             for (slug, from, to) in &startup_storage.calibration_moves {
                 if let Some(ctx) = state.get_database(slug) {

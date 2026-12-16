@@ -536,7 +536,7 @@ pub async fn move_target(
             apply(&conn, current, &request)?
         };
         match applied {
-            Some(outcome) => Ok(outcome),
+            Some(outcome) => Ok::<_, AppError>(outcome),
             // The target moved while its solves were read.
             None => Ok(MoveOutcome::Changed {
                 preview: current_preview(&context, target_id)?,

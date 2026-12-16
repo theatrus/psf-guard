@@ -1691,6 +1691,10 @@ pub struct Ticket {
 pub enum WaitError {
     /// The work that waited was stopped.
     Stopped,
+    /// No connected worker could take the task within the grace period,
+    /// and why, such as what the task needs.
+    NoWorker(String),
+    /// A worker took the task and it failed, or the task left the board.
     Failed(String),
 }
 
@@ -1698,7 +1702,9 @@ impl std::fmt::Display for WaitError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             WaitError::Stopped => formatter.write_str("Stopped"),
-            WaitError::Failed(message) => formatter.write_str(message),
+            WaitError::NoWorker(message) | WaitError::Failed(message) => {
+                formatter.write_str(message)
+            }
         }
     }
 }
@@ -1845,7 +1851,7 @@ impl Ticket {
                                 }
                             );
                             inner.tasks.remove(&self.id);
-                            return Err(WaitError::Failed(message));
+                            return Err(WaitError::NoWorker(message));
                         }
                     }
                 }

@@ -42,8 +42,8 @@ measured on `main` that day.
 | 12 | [Remove leftovers](#remove-leftovers) | Done (2026-12-15); the commands' printed output is not changed |
 | 13 | [One function for each command](#one-function-for-each-command) | Started (2026-12-15): the 26 longest commands have a function; their argument structs are still in `src/cli.rs` |
 | 14 | [A router and handlers for each part of the API](#a-router-and-handlers-for-each-part-of-the-api) | Started (2026-12-15): the routes and `handlers.rs` are split by part; responses are still built with `json!` |
-| 15 | [How the server reaches a database](#how-the-server-reaches-a-database) | Not started; needs a design first |
-| 16 | [Typed errors where a caller chooses by the error](#typed-errors-where-a-caller-chooses-by-the-error) | Not started; no pull request of its own |
+| 15 | [How the server reaches a database](#how-the-server-reaches-a-database) | Waits (2026-12-16): not to be started yet; needs a design first |
+| 16 | [Typed errors where a caller chooses by the error](#typed-errors-where-a-caller-chooses-by-the-error) | Done (2026-12-16) where PSF Guard's own errors were read as text; three texts from Seiza, a worker and SQLite are still read |
 | 17 | [Group the server's shared state](#group-the-servers-shared-state) | Started (2026-12-16): seven groups; the job managers and preview settings are still fields of their own |
 | 18 | [Group the browser's components and styles by page](#group-the-browsers-components-and-styles-by-page) | Started (2026-12-15): the components are in folders; `App.css`, `client.ts` and `types.ts` are not split |
 
@@ -322,6 +322,35 @@ into text with `map_err`. Twelve types derive an error. Where a caller or
 the API has to tell one failure from another, as in import, sync and
 jobs, give the module an error type. Do this when a change touches the
 module; do not replace the strings in bulk.
+
+Done on 2026-12-16 for every place that chose by PSF Guard's own text:
+
+- A worker task that no connected worker takes ends with
+  `WaitError::NoWorker`, and a remote stack reads that variant.
+- A processing step that cannot run returns `StepUnavailable`, with the
+  provider's readiness and remedy. A stack's processing is run again
+  later only when a worker could bring the missing tool.
+- A model download part reports whether it was installed already.
+- The storage notes at start are `StorageNote::Moved` or
+  `StorageNote::Problem`, logged as information or a warning.
+- The final pass makes its scratch folder before it calls Seiza, so only
+  Seiza's own messages are read.
+- An API refusal can carry a `code`: `changed` when a record changed
+  since the page read it, `rig_mode` when the rig's mode does not take
+  the request. The night overrides tell their two 409 answers apart by it.
+
+Still read as text, because the text comes from elsewhere:
+
+- Seiza's scratch-folder failures
+  (`final_integration::is_scratch_failure`). They need an error variant
+  in Seiza.
+- A worker's incomplete-mosaic message (`mosaic::INCOMPLETE` in
+  `mono_build.rs`). It needs a field in the worker protocol.
+- SQLite's "no such table" in `master_records.rs`.
+
+Some pages also match words in a reason that is not an error: removing a
+reject whose file backs another frame, and the flat groups' drift notes.
+A `code` would serve them too when those answers change.
 
 ### Group the server's shared state
 

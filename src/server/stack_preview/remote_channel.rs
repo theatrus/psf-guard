@@ -659,9 +659,7 @@ pub(super) fn run_on_worker(
         // However the worker ended after a stop, the build was stopped.
         Err(_) if channel.cancel.requested() => return Ok(integrate::ChannelOutcome::Cancelled),
         Err(WaitError::Stopped) => return Ok(integrate::ChannelOutcome::Cancelled),
-        Err(WaitError::Failed(message)) if message.starts_with("No connected worker") => {
-            return Err(NotStacked::NoWorker(message));
-        }
+        Err(WaitError::NoWorker(message)) => return Err(NotStacked::NoWorker(message)),
         Err(WaitError::Failed(message)) => return Err(failed(message)),
     };
     let result: ChannelResult = serde_json::from_value(finished.result).map_err(|error| {

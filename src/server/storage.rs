@@ -253,12 +253,36 @@ pub fn planned_moves(
         .collect()
 }
 
+/// One line about a folder at the start, for the log and Settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StorageNote {
+    /// A folder moved as Settings asked.
+    Moved(String),
+    /// A folder stayed where it was, or the settings file could not be read
+    /// or written, and why.
+    Problem(String),
+}
+
+impl StorageNote {
+    pub fn text(&self) -> &str {
+        match self {
+            StorageNote::Moved(text) | StorageNote::Problem(text) => text,
+        }
+    }
+}
+
+impl std::fmt::Display for StorageNote {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.text())
+    }
+}
+
 /// What the server starts with, after any folder move.
 #[derive(Debug)]
 pub struct StartupStorage {
     pub roots: StorageRoots,
     /// One line per folder moved or kept back.
-    pub notes: Vec<String>,
+    pub notes: Vec<StorageNote>,
     /// Calibration master folders that moved, per database slug.
     pub calibration_moves: Vec<(String, PathBuf, PathBuf)>,
 }
@@ -279,10 +303,10 @@ pub fn prepare(
     let mut registry = match registry_path.map(crate::db_registry::DbRegistry::load_or_init) {
         Some(Ok(registry)) => Some(registry),
         Some(Err(error)) => {
-            notes.push(format!(
+            notes.push(StorageNote::Problem(format!(
                 "Could not read the settings file, so folders chosen in Settings are not \
                  used: {error:#}"
-            ));
+            )));
             None
         }
         None => None,
@@ -314,12 +338,12 @@ pub fn prepare(
         if allow_moves {
             moves.push(step);
         } else {
-            notes.push(format!(
+            notes.push(StorageNote::Problem(format!(
                 "The {} stay in {} until PSF Guard restarts fully; then they move to {}.",
                 pending.kind.label(),
                 pending.from,
                 pending.to
-            ));
+            )));
             roots.set(pending.kind, step.from);
             kept.push(pending.clone());
         }
@@ -340,11 +364,11 @@ pub fn prepare(
     for kind in StorageKind::ALL {
         let path = roots.get(kind).to_path_buf();
         if let Err(error) = std::fs::create_dir_all(&path) {
-            notes.push(format!(
+            notes.push(StorageNote::Problem(format!(
                 "Could not create the {} folder {}: {error}",
                 kind.label(),
                 path.display()
-            ));
+            )));
         }
     }
 
@@ -357,10 +381,10 @@ pub fn prepare(
             registry.storage = None;
         }
         if let Err(error) = registry.save(path) {
-            notes.push(format!(
+            notes.push(StorageNote::Problem(format!(
                 "Could not record the finished moves in {}: {error}",
                 path.display()
-            ));
+            )));
         }
     }
     StartupStorage {

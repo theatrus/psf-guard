@@ -166,7 +166,7 @@ pub async fn get_rc_astro_capabilities(
 pub(crate) fn schemas_for(
     workers: &crate::server::workers::Workers,
     config: &RcAstroProcessing,
-) -> Result<Vec<(String, ExternalToolSchema)>, String> {
+) -> Result<Vec<(String, ExternalToolSchema)>, crate::server::workers::rc_astro::StepUnavailable> {
     config
         .ordered()
         .into_iter()
@@ -827,10 +827,12 @@ mod tests {
         };
         let refused = schemas_for(&workers, &config).unwrap_err();
         assert!(
-            refused.contains("The sharpen model is not installed"),
+            refused
+                .message
+                .contains("The sharpen model is not installed"),
             "{refused}"
         );
-        assert!(refused.contains("Processing tools"), "{refused}");
+        assert!(refused.message.contains("Processing tools"), "{refused}");
         let sharpen = workers
             .providers()
             .into_iter()
@@ -882,7 +884,7 @@ mod tests {
             steps: vec![noise_step(0.5)],
         };
         let refused = schemas_for(&workers, &config).unwrap_err();
-        assert!(refused.contains("Workers only"), "{refused}");
+        assert!(refused.message.contains("Workers only"), "{refused}");
 
         place(WorkPlacement::WorkersFirst);
         assert_eq!(noise_model().state, ProviderReadiness::Ready);
@@ -1043,8 +1045,8 @@ mod tests {
             steps: vec![noise_step(0.5)],
         };
         let refused = schemas_for(&workers, &config).unwrap_err();
-        assert!(refused.contains("Processing tools"), "{refused}");
-        assert!(refused.contains("Download"), "{refused}");
+        assert!(refused.message.contains("Processing tools"), "{refused}");
+        assert!(refused.message.contains("Download"), "{refused}");
     }
 
     #[test]
