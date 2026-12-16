@@ -268,6 +268,14 @@ where
     // A picture with several stacks of a channel is prepared a set at a
     // time: see `stack_sets`.
     let sets = stack_sets(stacks);
+    let run = SetRun {
+        tools,
+        folder,
+        sky: sky.as_ref(),
+        report,
+        progress,
+        stopped,
+    };
     let started = Instant::now();
     let first = &sets[0];
     let SetPrepared {
@@ -278,19 +286,16 @@ where
         continuum,
         input_stretches,
     } = prepare_set(
-        &first.stacks,
-        &stars,
-        None,
-        &[],
-        &short_stacks(document, stacks, first),
+        StackSetInputs {
+            stacks: &first.stacks,
+            stars: &stars,
+            grid: None,
+            comet_twins: &[],
+            short: &short_stacks(document, stacks, first),
+        },
         &document.for_stack_set(1, &first.own),
-        tools,
-        folder,
         calibrate,
-        sky.as_ref(),
-        report,
-        progress,
-        stopped,
+        &run,
     )?;
     // The sets whose red, green and blue color calibration balanced, by
     // number: the first when its calibration is done, and each further set
@@ -337,20 +342,17 @@ where
         let first_gains =
             |prepared: &mut RegisteredChannels| apply_calibration(prepared, &calibration);
         let more = prepare_set(
-            &set.stacks,
-            &[],
-            grid,
-            &twins,
-            &short_stacks(document, stacks, set),
+            StackSetInputs {
+                stacks: &set.stacks,
+                stars: &[],
+                grid,
+                comet_twins: &twins,
+                short: &short_stacks(document, stacks, set),
+            },
             &document.for_stack_set(set.number, &set.own),
-            tools,
-            folder,
             if comet { &first_gains } else { calibrate },
             // Every set is placed on the first set's grid.
-            sky.as_ref(),
-            report,
-            progress,
-            stopped,
+            &run,
         )?;
         if matches!(more.calibration, Calibration::Done { .. }) {
             calibrated_sets.push(set.number);
@@ -778,29 +780,68 @@ struct SetPrepared {
     input_stretches: InputStretches,
 }
 
+/// One set of a picture's stacks to prepare.
+struct StackSetInputs<'a> {
+    /// One stack per channel.
+    stacks: &'a [&'a PrepareStack],
+    /// Stars in files of their own, which join the set's stacks of their
+    /// channels.
+    stars: &'a [PrepareStack],
+    /// The stack whose grid the set is placed on, the first set's; `None`
+    /// for the first set.
+    grid: Option<&'a Path>,
+    /// For a set made on a comet, each stack's twin in the first set.
+    comet_twins: &'a [Option<&'a Path>],
+    short: &'a BTreeMap<StackColorRole, (String, &'a PrepareStack)>,
+}
+
+/// What every set of a picture is prepared with: see [`Prepare`].
+struct SetRun<'a, R> {
+    tools: Option<&'a R>,
+    folder: &'a Path,
+    sky: Option<&'a seiza::Wcs>,
+    report: &'a dyn Fn(&str),
+    progress: &'a dyn Fn(&str, &str, f32),
+    stopped: &'a dyn Fn() -> bool,
+}
+
+// Written out: a derived copy would ask the same of `R`.
+impl<R> Clone for SetRun<'_, R> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<R> Copy for SetRun<'_, R> {}
+
 /// Registers one set of a picture's stacks, one stack per channel, runs
 /// `document`'s Linear steps on them and calibrates them. `document` is
 /// the picture's as the set reads it ([`Document::for_stack_set`]). With
-/// `grid`, the set is placed on that stack's grid, the first set's.
-#[allow(clippy::too_many_arguments)]
+/// a `grid`, the set is placed on that stack's grid, the first set's.
 fn prepare_set<R: LinearTools>(
-    stacks: &[&PrepareStack],
-    stars: &[PrepareStack],
-    grid: Option<&Path>,
-    comet_twins: &[Option<&Path>],
-    short: &BTreeMap<StackColorRole, (String, &PrepareStack)>,
+    set: StackSetInputs<'_>,
     document: &Document,
-    tools: Option<&R>,
-    folder: &Path,
     calibrate: &dyn Fn(&mut RegisteredChannels) -> Calibration,
-    sky: Option<&seiza::Wcs>,
-    report: &dyn Fn(&str),
-    progress: &dyn Fn(&str, &str, f32),
-    stopped: &dyn Fn() -> bool,
+    run: &SetRun<'_, R>,
 ) -> Result<SetPrepared>
 where
     R::Tool: DeserializeOwned,
 {
+    let StackSetInputs {
+        stacks,
+        stars,
+        grid,
+        comet_twins,
+        short,
+    } = set;
+    let SetRun {
+        tools,
+        folder,
+        sky,
+        report,
+        progress,
+        stopped,
+    } = *run;
     let roles: Vec<StackColorRole> = stacks.iter().map(|stack| stack.role).collect();
     // Tools that run nothing count as none: their steps are left to run
     // later.

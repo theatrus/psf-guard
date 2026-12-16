@@ -818,6 +818,17 @@ impl Client {
     }
 }
 
+/// One file of a channel stack on a server: the database, the build job
+/// and its group, the file's kind, and the stack's revision.
+#[derive(Clone, Copy)]
+pub struct StackFile<'a> {
+    pub database: &'a str,
+    pub job: &'a str,
+    pub group: u64,
+    pub file: &'a str,
+    pub revision: &'a str,
+}
+
 impl Client {
     /// A project's list of color stacks as the server sends it: each
     /// target with its current channel stacks.
@@ -850,22 +861,24 @@ impl Client {
     }
 
     /// Downloads one file of a channel stack to `path`, through a
-    /// temporary file beside it: `file` is `fits` for the stack or
-    /// `clipped` for its clipping map. `progress` is given the bytes
+    /// temporary file beside it: the stack file's `file` is `fits` for the
+    /// stack or `clipped` for its clipping map. `progress` is given the bytes
     /// written and the file's size when the server says it, and answers
     /// whether to go on. Returns the bytes written, or `None` when the
     /// server has no such file.
-    #[allow(clippy::too_many_arguments)]
     pub fn download_stack_file(
         &self,
-        database: &str,
-        job: &str,
-        group: u64,
-        file: &str,
-        revision: &str,
+        stack: StackFile<'_>,
         path: &Path,
         progress: &dyn Fn(u64, Option<u64>) -> bool,
     ) -> Result<Option<u64>, Failure> {
+        let StackFile {
+            database,
+            job,
+            group,
+            file,
+            revision,
+        } = stack;
         use std::io::{Read, Write};
         let url = self.url(&format!(
             "/db/{}/stack-previews/{}/{group}/{}?v={}",

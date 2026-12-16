@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 mod preparation;
 mod priority;
-pub use preparation::GeometryPreparation;
+pub use preparation::{GeometryPreparation, PreparationStart};
 pub use priority::PriorityError;
 
 pub const CONSTRAINTS_VERSION: u32 = 1;
@@ -75,6 +75,15 @@ pub struct BoundGeometry {
     windows: BTreeMap<String, Vec<Interval>>,
     non_lunar_windows: BTreeMap<String, Vec<Interval>>,
     priorities: BTreeMap<String, u32>,
+}
+
+/// A recovery's quality probe: the goal it measures, the attempt that runs
+/// it, and the bound recipe it repeats.
+#[derive(Clone, Copy, Debug)]
+pub struct QualityProbe<'a> {
+    pub goal_id: &'a str,
+    pub attempt_id: &'a str,
+    pub reference_recipe: &'a crate::program::Recipe,
 }
 
 impl BoundGeometry {
@@ -298,37 +307,29 @@ impl BoundGeometry {
     /// bound recipe. This does not reserve science work or issue a probe permit.
     pub fn check_quality_probe(
         &self,
-        goal_id: &str,
+        probe: QualityProbe<'_>,
         current: &Constraints,
         state: &State,
         recovery: &crate::recovery::Snapshot,
-        attempt_id: &str,
-        reference_recipe: &crate::program::Recipe,
     ) -> Result<crate::dispatch::DispatchCheck, Error> {
-        self.check_quality_probe_at(
-            goal_id,
-            current,
-            state,
-            recovery,
-            attempt_id,
-            reference_recipe,
-            state.now_ms,
-        )
+        self.check_quality_probe_at(probe, current, state, recovery, state.now_ms)
     }
 
     /// Like `check_quality_probe`, with recovery evidence measured on its own
     /// clock. Only remaining durations cross into the planner's clock domain.
-    #[allow(clippy::too_many_arguments)]
     pub fn check_quality_probe_at(
         &self,
-        goal_id: &str,
+        probe: QualityProbe<'_>,
         current: &Constraints,
         state: &State,
         recovery: &crate::recovery::Snapshot,
-        attempt_id: &str,
-        reference_recipe: &crate::program::Recipe,
         recovery_now_ms: u64,
     ) -> Result<crate::dispatch::DispatchCheck, Error> {
+        let QualityProbe {
+            goal_id,
+            attempt_id,
+            reference_recipe,
+        } = probe;
         use crate::recovery::{Cause, Phase};
         recovery.validate().map_err(|_| Error::InvalidCheckpoint)?;
         let Phase::Recovering {

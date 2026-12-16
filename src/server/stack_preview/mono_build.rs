@@ -100,18 +100,21 @@ pub(super) fn solved_orientation(
 /// stack, taken from the largest orientation group when the frames' plate
 /// solves show more than one. Scores come from the cache where they can; a
 /// group where no frame scores keeps its best-graded reference and says so.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn choose_references(
     state: &Arc<AppState>,
-    database_id: &str,
-    job_id: &str,
-    stack_root: &FsPath,
+    job: &GroupJob<'_>,
     groups: &mut [PreparedGroup],
-    order: snr::StackFrameOrder,
-    rotation_margin_degrees: f64,
-    worker_policy: &crate::concurrency::WorkerPolicy,
-    cancel: &Stop,
 ) {
+    let GroupJob {
+        database_id,
+        job_id,
+        stack_root,
+        order,
+        worker_policy,
+        cancel,
+        ..
+    } = *job;
+    let rotation_margin_degrees = job.method.reference_rotation_margin_degrees;
     let ctx = state.get_database(database_id);
     for group in groups
         .iter_mut()
@@ -245,17 +248,7 @@ pub(super) fn execute_build(prepared: PreparedJob, worker: &Worker<'_>) -> Build
         // The reference decides the anchors below, so it is chosen first. A
         // stop while scoring falls through to the loop, which sees it.
         if method.reference == StackReference::Auto {
-            choose_references(
-                state,
-                &database_id,
-                &job_id,
-                &stack_root,
-                &mut groups,
-                order,
-                method.reference_rotation_margin_degrees,
-                &worker_policy,
-                cancel,
-            );
+            choose_references(state, &group_job, &mut groups);
         }
         // Read every reference frame's orientation before the first stack is
         // built. A channel that was never solved has to borrow the pier-to-sky

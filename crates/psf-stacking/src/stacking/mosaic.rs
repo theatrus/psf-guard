@@ -89,7 +89,6 @@ fn reference_order(group: &PreparedGroup, references: BTreeMap<i32, usize>) -> V
     indices
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn plan(
     group: &PreparedGroup,
     masters: &crate::calibration::CalibrationPlan,
@@ -338,18 +337,20 @@ mod tests {
         }
         let live = stacker.into_snapshot().unwrap();
         let final_stack = final_integration::integrate(
-            group,
-            &ledger,
-            StackMethod {
-                weighting: method::StackWeighting::Equal,
-                ..Default::default()
+            &final_integration::FinalPass {
+                group,
+                ledger: &ledger,
+                method: StackMethod {
+                    weighting: method::StackWeighting::Equal,
+                    ..Default::default()
+                },
+                gpu: StackGpu {
+                    enabled: false,
+                    ..Default::default()
+                },
+                plan,
+                cosmetics: &cosmetic,
             },
-            StackGpu {
-                enabled: false,
-                ..Default::default()
-            },
-            plan,
-            &cosmetic,
             Some(scratch),
             &cancel,
             |_, _, _| {},

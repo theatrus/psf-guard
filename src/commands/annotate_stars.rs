@@ -29,20 +29,36 @@ fn parse_color(color_name: &str) -> Rgb<u8> {
     }
 }
 
+/// How [`annotate_stars`] finds, draws and reports stars.
+#[derive(Debug, Clone, Copy)]
+pub struct AnnotateOptions<'a> {
+    /// The most stars to mark.
+    pub max_stars: usize,
+    pub detector: &'a str,
+    pub sensitivity: &'a str,
+    pub midtone_factor: f64,
+    pub shadow_clipping: f64,
+    pub annotation_color: &'a str,
+    pub psf_type: &'a str,
+    pub verbose: bool,
+}
+
 /// Create an annotated image with detected stars marked
-#[allow(clippy::too_many_arguments)]
 pub fn annotate_stars(
     fits_path: &str,
     output: Option<String>,
-    max_stars: usize,
-    detector: &str,
-    sensitivity: &str,
-    midtone_factor: f64,
-    shadow_clipping: f64,
-    annotation_color: &str,
-    psf_type: &str,
-    verbose: bool,
+    options: &AnnotateOptions<'_>,
 ) -> Result<()> {
+    let AnnotateOptions {
+        max_stars,
+        detector,
+        sensitivity,
+        midtone_factor,
+        shadow_clipping,
+        annotation_color,
+        psf_type,
+        verbose,
+    } = *options;
     if verbose {
         eprintln!("Loading FITS file: {}", fits_path);
     }

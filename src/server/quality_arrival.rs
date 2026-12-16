@@ -251,10 +251,9 @@ mod tests {
             "db".into(),
             "Db".into(),
             database.to_string_lossy().into_owned(),
-            vec![images.to_string_lossy().into_owned()],
-            None,
-            None,
-            None,
+            crate::server::database_context::DatabaseFolders::images(vec![images
+                .to_string_lossy()
+                .into_owned()]),
             temp.path().join("cache"),
         )
         .unwrap();

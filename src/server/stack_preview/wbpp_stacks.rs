@@ -603,10 +603,10 @@ mod tests {
             "test".into(),
             "Test".into(),
             database_path.to_string_lossy().into_owned(),
-            vec![temp.path().to_string_lossy().into_owned()],
-            None,
-            None,
-            None,
+            crate::server::database_context::DatabaseFolders::images(vec![temp
+                .path()
+                .to_string_lossy()
+                .into_owned()]),
             temp.path().join("cache").to_string_lossy().into_owned(),
         )
         .unwrap();
@@ -714,10 +714,10 @@ mod tests {
             "test".into(),
             "Test".into(),
             database_path.to_string_lossy().into_owned(),
-            vec![temp.path().to_string_lossy().into_owned()],
-            None,
-            None,
-            None,
+            crate::server::database_context::DatabaseFolders::images(vec![temp
+                .path()
+                .to_string_lossy()
+                .into_owned()]),
             temp.path().join("cache").to_string_lossy().into_owned(),
         )
         .unwrap();

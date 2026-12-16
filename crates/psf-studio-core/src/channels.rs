@@ -2459,7 +2459,6 @@ impl RegisteredChannels {
     /// `stars` are the stars of some of the stacks, each in a file of its
     /// own ([`StarsFile`]): each is placed as its stack is, and is that
     /// channel's stars.
-    #[allow(clippy::too_many_arguments)]
     pub fn prepare_on<R: LinearTools>(
         stacks: &[(StackColorRole, &Path)],
         stars: &[StarsFile<'_>],

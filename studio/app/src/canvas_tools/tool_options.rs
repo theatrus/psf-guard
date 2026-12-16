@@ -57,21 +57,32 @@ pub(super) struct ButtonPanel {
     pub close: fn(&mut Studio),
 }
 
+/// A setting of the tool options bar: its element key and name, the label
+/// with the value and the label's width, the slider and its position, and
+/// `what`, the tooltip's words.
+struct BarSetting {
+    key: &'static str,
+    name: &'static str,
+    label: String,
+    label_width: f32,
+    id: SliderId,
+    position: f32,
+    what: &'static str,
+}
+
 impl Studio {
     /// One setting of the tool options bar: its label with the value, then
-    /// its slider. `what` is the tooltip's words.
-    #[allow(clippy::too_many_arguments)]
-    fn bar_slider(
-        &self,
-        key: &'static str,
-        name: &'static str,
-        label: String,
-        label_width: f32,
-        id: SliderId,
-        position: f32,
-        what: &'static str,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    /// its slider.
+    fn bar_slider(&self, setting: BarSetting, cx: &mut Context<Self>) -> AnyElement {
+        let BarSetting {
+            key,
+            name,
+            label,
+            label_width,
+            id,
+            position,
+            what,
+        } = setting;
         div()
             .id(key)
             .flex_none()
@@ -143,23 +154,27 @@ impl Studio {
         let feather = self.brush_feather;
         vec![
             self.bar_slider(
-                "tool-size",
-                "Size",
-                format!("Size {:.0} px", self.brush_size),
-                70.0,
-                SliderId::BrushSize,
-                super::brush::size_position(self.brush_size),
-                "Radius on screen ([ and ])",
+                BarSetting {
+                    key: "tool-size",
+                    name: "Size",
+                    label: format!("Size {:.0} px", self.brush_size),
+                    label_width: 70.0,
+                    id: SliderId::BrushSize,
+                    position: super::brush::size_position(self.brush_size),
+                    what: "Radius on screen ([ and ])",
+                },
                 cx,
             ),
             self.bar_slider(
-                "tool-feather",
-                "Feather",
-                format!("Feather {:.0}%", feather * 100.0),
-                84.0,
-                SliderId::BrushFeather,
-                feather,
-                "Softness of the edge (Shift-[ and Shift-])",
+                BarSetting {
+                    key: "tool-feather",
+                    name: "Feather",
+                    label: format!("Feather {:.0}%", feather * 100.0),
+                    label_width: 84.0,
+                    id: SliderId::BrushFeather,
+                    position: feather,
+                    what: "Softness of the edge (Shift-[ and Shift-])",
+                },
                 cx,
             ),
         ]
@@ -238,16 +253,18 @@ impl Studio {
                     })),
             ),
             self.bar_slider(
-                "tool-opacity",
-                "Opacity",
-                format!("Opacity {:.0}%", self.brush_opacity * 100.0),
-                88.0,
-                SliderId::BrushOpacity,
-                self.brush_opacity,
-                if removes {
-                    "How much a stroke takes away"
-                } else {
-                    "How strong a stroke is"
+                BarSetting {
+                    key: "tool-opacity",
+                    name: "Opacity",
+                    label: format!("Opacity {:.0}%", self.brush_opacity * 100.0),
+                    label_width: 88.0,
+                    id: SliderId::BrushOpacity,
+                    position: self.brush_opacity,
+                    what: if removes {
+                        "How much a stroke takes away"
+                    } else {
+                        "How strong a stroke is"
+                    },
                 },
                 cx,
             ),
@@ -292,16 +309,18 @@ impl Studio {
                     )),
             ),
             self.bar_slider(
-                "tool-gradient-strength",
-                "Strength",
-                format!("Strength {:.0}%", self.gradient_strength * 100.0),
-                88.0,
-                SliderId::NewGradientStrength,
-                self.gradient_strength,
-                if removes {
-                    "How much the next gradient takes away"
-                } else {
-                    "How strong the next gradient is"
+                BarSetting {
+                    key: "tool-gradient-strength",
+                    name: "Strength",
+                    label: format!("Strength {:.0}%", self.gradient_strength * 100.0),
+                    label_width: 88.0,
+                    id: SliderId::NewGradientStrength,
+                    position: self.gradient_strength,
+                    what: if removes {
+                        "How much the next gradient takes away"
+                    } else {
+                        "How strong the next gradient is"
+                    },
                 },
                 cx,
             ),
@@ -751,11 +770,13 @@ impl Studio {
             }
             let value = super::panes::stretch_value(&self.view_stretch, key, *low);
             panel = panel.child(self.value_slider(
-                label.to_string(),
-                value,
-                *low,
-                *high,
-                false,
+                crate::studio::sliders::SliderValue::new(
+                    label.to_string(),
+                    value,
+                    *low,
+                    *high,
+                    false,
+                ),
                 SliderId::ViewStretchParam(index),
                 500 + index,
                 cx,

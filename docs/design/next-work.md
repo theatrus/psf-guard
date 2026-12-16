@@ -201,9 +201,15 @@ Still open:
 
 ### Pass a request struct in place of a long argument list
 
-75 functions carry `#[allow(clippy::too_many_arguments)]`. When a file is
-split, group the arguments that travel together into a named struct. No pull
-request of its own.
+Done (2026-12-16). No function in either workspace carries
+`#[allow(clippy::too_many_arguments)]` now, so clippy refuses a new function
+with more than seven arguments. Arguments that travel together are named
+structs, such as a stack's location, a color job's plans or a slider's
+value. A function whose caller already had a struct takes that struct:
+the stretch run takes its `ProcessingSpec`, and the reference choice its
+`GroupJob`. `line_work::submit` is gone; its three callers build the line
+entry themselves. Some allowances were on functions with seven arguments or
+fewer and were only removed.
 
 ## PSF Guard's oldest code
 

@@ -262,9 +262,18 @@ fn an_external_master_from_across_a_change_never_stands_in() {
     // A clean set after the dust, and someone else's master from before.
     let (conn, cache, light) = spotted_library_after_a_change(&temp, |_| 1.0);
     let master = temp.path().join("masterFlat.fits");
-    write_gradient_fits_with(&master, "MASTER FLAT", 64, 64, "Camera", 30, &[], |x, _| {
-        100.0 + 20_000.0 * (0.7 + 0.6 * x as f64 / 63.0)
-    });
+    write_gradient_fits_with(
+        &master,
+        GradientFrame {
+            kind: "MASTER FLAT",
+            width: 64,
+            height: 64,
+            camera: "Camera",
+            offset: 30,
+        },
+        &[],
+        |x, _| 100.0 + 20_000.0 * (0.7 + 0.6 * x as f64 / 63.0),
+    );
     let mut meta = crate::frame_headers::read_frame_meta(&master);
     meta.timestamp = Some(1_750_000_000 - 3 * 86_400 + 300);
     {

@@ -1,9 +1,8 @@
 //! Combined recipes and continuum stages on exact aligned linear revisions.
 use super::calibrate::{composed_roles, RGB_ROLES};
 use super::prepare::{composition_label, reference_role, required_roles};
-use super::progress::ColorProgressTracker;
-use super::queue::ColorStop;
 use super::storage::{color_input_dir, role_cache_name, write_json_atomic};
+use super::tools::ColorStep;
 use super::*;
 // The continuum settings are shared with PSF Studio.
 pub(crate) use psf_studio_core::color::{ContinuumMode, EmissionLineSettings, EmissionProcessing};
@@ -252,19 +251,21 @@ fn clipping_map(
 
 /// Fit and subtract exact pre-normalization images. The result is projected
 /// into the existing input normalization before BXT/SXT or display stretches.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn apply(
-    state: &Arc<AppState>,
-    job: &StackColorJob,
-    root: &FsPath,
+    step: ColorStep<'_>,
     images: &mut BTreeMap<StackColorRole, LinearImage>,
     registered: &BTreeMap<StackColorRole, seiza_stacking::SimilarityTransform>,
     backgrounds: &BTreeMap<StackColorRole, BackgroundFit>,
     headers: &[(String, seiza_fits::HeaderValue)],
-    progress: &ColorProgressTracker<'_>,
     gpu: &seiza_stacking::GpuOptions,
-    stop: &ColorStop,
 ) -> Result<Option<LinearImage>, String> {
+    let ColorStep {
+        job,
+        stack_root: root,
+        progress,
+        stop,
+    } = step;
+    let state = progress.state;
     let Some(config) = job.processing.as_ref().and_then(|p| p.emission.as_ref()) else {
         progress.skip(
             StackColorProgressPhase::MeasuringContinuum,
@@ -827,6 +828,8 @@ pub(super) fn validate_natural_star_removal(
 #[cfg(test)]
 mod tests {
     use super::super::prepare::validate_request;
+    use super::super::progress::ColorProgressTracker;
+    use super::super::queue::ColorStop;
     use super::super::tests::{channel, running_color_job};
     use super::*;
     use crate::concurrency::Stop;
@@ -968,21 +971,22 @@ mod tests {
         images: &mut BTreeMap<StackColorRole, LinearImage>,
     ) -> Result<Option<LinearImage>, String> {
         apply(
-            state,
-            job,
-            root,
+            ColorStep {
+                job,
+                stack_root: root,
+                progress: &ColorProgressTracker {
+                    state,
+                    job_id: &job.job_id,
+                },
+                stop: &ColorStop {
+                    cancel: Stop::new(),
+                },
+            },
             images,
             &BTreeMap::new(),
             &BTreeMap::new(),
             &[],
-            &ColorProgressTracker {
-                state,
-                job_id: &job.job_id,
-            },
             &seiza_stacking::GpuOptions::cpu(),
-            &ColorStop {
-                cancel: Stop::new(),
-            },
         )
     }
     #[test]

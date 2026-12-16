@@ -234,10 +234,11 @@ pub(super) async fn rigs() -> Rigs {
             slug.clone(),
             format!("Rig {rig}"),
             path.to_string_lossy().into(),
-            vec![rigs._dir.path().to_string_lossy().into()],
-            None,
-            None,
-            None,
+            crate::server::database_context::DatabaseFolders::images(vec![rigs
+                ._dir
+                .path()
+                .to_string_lossy()
+                .into()]),
             rigs._dir.path().join("cache"),
         )
         .unwrap();

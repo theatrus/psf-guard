@@ -40,10 +40,9 @@ async fn catalog(
         "rig-db".into(),
         "Rig database".into(),
         path.to_string_lossy().into(),
-        vec![dir.to_string_lossy().into()],
-        None,
-        None,
-        None,
+        crate::server::database_context::DatabaseFolders::images(vec![dir
+            .to_string_lossy()
+            .into()]),
         dir.join("cache-rig"),
     )
     .unwrap();

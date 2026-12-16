@@ -180,6 +180,17 @@ pub struct TileCache {
     float: bool,
 }
 
+/// A tile carried into a cache from the source before: its `key`, the
+/// tile `before` as the earlier cache held it, how many of its first bands
+/// are `kept`, and the samples of the layers after them, `rest`.
+#[derive(Clone, Copy)]
+pub struct CarriedTile<'a> {
+    pub key: TileKey,
+    pub before: &'a GpuTile,
+    pub kept: u32,
+    pub rest: &'a TileSamples,
+}
+
 impl TileCache {
     pub fn new(budget_bytes: u64, bands: usize, float: bool) -> Self {
         Self {
@@ -314,23 +325,24 @@ impl TileCache {
         );
     }
 
-    /// Holds the tile `key` of another source that shares this cache's
-    /// first `kept` bands with `before`, the tile as the cache of the
-    /// source before held it: those layers are copied on the GPU, by
-    /// `encoder`, and `rest` are the layers after them. The tile is as
-    /// recently used as it was.
-    #[allow(clippy::too_many_arguments)]
+    /// Holds a tile of another source that shares this cache's first bands
+    /// with the tile the cache of the source before held. Those layers are
+    /// copied on the GPU, by `encoder`. The tile is as recently used as it
+    /// was.
     pub fn carry(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         layout: &wgpu::BindGroupLayout,
         encoder: &mut wgpu::CommandEncoder,
-        key: TileKey,
-        before: &GpuTile,
-        kept: u32,
-        rest: &TileSamples,
+        tile: CarriedTile<'_>,
     ) {
+        let CarriedTile {
+            key,
+            before,
+            kept,
+            rest,
+        } = tile;
         let texture = self.new_texture(device);
         let bands = self.bands as u32;
         let kept = kept.min(bands);

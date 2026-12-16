@@ -162,11 +162,13 @@ impl Studio {
                         ..
                     } => amount_range(operation).map(|(low, high)| {
                         self.value_slider(
-                            operation.to_string(),
-                            amount_in(operation, settings),
-                            low,
-                            high,
-                            false,
+                            crate::studio::sliders::SliderValue::new(
+                                operation.to_string(),
+                                amount_in(operation, settings),
+                                low,
+                                high,
+                                false,
+                            ),
                             SliderId::LayerAmount,
                             301,
                             cx,

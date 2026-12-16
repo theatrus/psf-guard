@@ -306,15 +306,11 @@ fn submit_color(
     });
     match submission {
         Ok(submission) => {
-            super::super::submit(
+            super::super::submit_entry(
                 &state,
-                &job_id,
-                lane,
+                super::super::Entry::new(&job_id, lane, cancel, Box::new(submission))
+                    .tier(super::super::tier_of(automatic)),
                 slot,
-                cancel,
-                Vec::new(),
-                automatic,
-                Box::new(submission),
             );
         }
         Err(error) => {

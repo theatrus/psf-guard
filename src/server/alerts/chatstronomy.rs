@@ -249,11 +249,13 @@ pub(super) fn cached_preview(ctx: &DatabaseContext, image: &AcquiredImage) -> Op
         let key = handlers::preview_cache_key(
             image,
             &file_only,
-            "screen",
-            true,
-            MIDTONE,
-            SHADOW,
-            color,
+            handlers::PreviewLook {
+                size: "screen",
+                stretch: true,
+                midtone: MIDTONE,
+                shadow: SHADOW,
+                color,
+            },
             revision.as_deref(),
         );
         for format in [PreviewFormat::Jpeg, PreviewFormat::Png] {

@@ -34,7 +34,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 
 use super::picture::{Draft, ExportFormat, Output, PreviewSize, Wanted};
-use super::{Asked, RenderStatus, Request};
+use super::{Asked, RenderStatus, Request, StatusQuery};
 use crate::concurrency::Priority;
 use crate::server::api::ApiResponse;
 use crate::server::auth::RequestAccess;
@@ -279,7 +279,16 @@ pub async fn render_status_route(
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let status = off_the_runtime(move || {
         job_state.stack_previews.studio_renders.status(
-            &job_state, &job_ctx, &id, &wanted, output, &place, false, manages,
+            &job_state,
+            &job_ctx,
+            StatusQuery {
+                document_id: &id,
+                wanted: &wanted,
+                output,
+                place: &place,
+                save_to_project: false,
+            },
+            manages,
         )
     })
     .await?;
@@ -406,11 +415,13 @@ fn batch_status(
     let status = state.stack_previews.studio_renders.status(
         state,
         ctx,
-        &item.document_id,
-        &wanted,
-        Output::Preview(item.size.unwrap_or_default()),
-        &place,
-        false,
+        StatusQuery {
+            document_id: &item.document_id,
+            wanted: &wanted,
+            output: Output::Preview(item.size.unwrap_or_default()),
+            place: &place,
+            save_to_project: false,
+        },
         manages,
     );
     match status {
@@ -606,11 +617,13 @@ pub async fn export_route(
         line.status(
             &job_state,
             &job_ctx,
-            &id,
-            &wanted,
-            output,
-            &place,
-            body.save_to_project,
+            StatusQuery {
+                document_id: &id,
+                wanted: &wanted,
+                output,
+                place: &place,
+                save_to_project: body.save_to_project,
+            },
             manages,
         )
     })
@@ -637,11 +650,13 @@ pub async fn export_status_route(
         job_state.stack_previews.studio_renders.status(
             &job_state,
             &job_ctx,
-            &id,
-            &wanted,
-            output,
-            &place,
-            query.save_to_project,
+            StatusQuery {
+                document_id: &id,
+                wanted: &wanted,
+                output,
+                place: &place,
+                save_to_project: query.save_to_project,
+            },
             manages,
         )
     })

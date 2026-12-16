@@ -122,7 +122,7 @@ async fn a_persons_scans_run_before_the_analysis_targets() {
     let next = |queue: &mut Queue| QualityScans::next(&state, "c", queue, now);
     assert!(matches!(
         next(&mut queue),
-        Step::Run(Item::Target { target_id: 1, .. })
+        Step::Run(Item::Target(AnalysisTarget { target_id: 1, .. }))
     ));
     assert!(queue.analysis_running);
     queue.scans.push_back(PersonScan {
@@ -137,7 +137,7 @@ async fn a_persons_scans_run_before_the_analysis_targets() {
     assert!(!queue.analysis_running);
     assert!(matches!(
         next(&mut queue),
-        Step::Run(Item::Target { target_id: 2, .. })
+        Step::Run(Item::Target(AnalysisTarget { target_id: 2, .. }))
     ));
     assert!(matches!(next(&mut queue), Step::Run(Item::AnalysisDone(_))));
     assert!(queue.analysis.is_none());
@@ -160,7 +160,14 @@ async fn an_analysis_target_stopped_for_a_persons_scan_goes_back_to_the_front() 
     });
     let stop = Stop::new();
     stop.request();
-    run_analysis_target(&state, &job, &ctx, 1, false, false, &runtime, &stop);
+    let target = || AnalysisTarget {
+        ctx: Arc::clone(&ctx),
+        target_id: 1,
+        force: false,
+        fill_metadata: false,
+        runtime: runtime.clone(),
+    };
+    run_analysis_target(&state, &job, target(), &stop);
     assert_eq!(
         job.queue().analysis.as_ref().unwrap().targets,
         VecDeque::from([1, 2]),
@@ -172,7 +179,7 @@ async fn an_analysis_target_stopped_for_a_persons_scan_goes_back_to_the_front() 
         "not counted as done"
     );
     // Not stopped: the target counts as done.
-    run_analysis_target(&state, &job, &ctx, 1, false, false, &runtime, &Stop::new());
+    run_analysis_target(&state, &job, target(), &Stop::new());
     assert_eq!(
         quality_backfill::snapshot(&ctx.quality_backfill).processed_targets,
         1

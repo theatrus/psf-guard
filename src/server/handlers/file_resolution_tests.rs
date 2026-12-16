@@ -2,6 +2,7 @@ use super::{
     canonical_image_roots, fill_missing_star_metadata, find_fits_file, find_fits_file_cached,
     mapped_file_sha256, metadata_suffix_candidates, preview_cache_key, quality_scan_source,
     resolve_copy, resolve_mapped_remote_image_with, with_copy, AppError, DatabaseContext,
+    PreviewLook,
 };
 use crate::commands::sync::ChangedAcquiredImage;
 use crate::models::AcquiredImage;
@@ -29,13 +30,12 @@ fn context_with_roots(temp: &tempfile::TempDir, names: &[&str]) -> (DatabaseCont
         "test".into(),
         "Test".into(),
         database.to_string_lossy().into_owned(),
-        image_roots
-            .iter()
-            .map(|path| path.to_string_lossy().into_owned())
-            .collect(),
-        None,
-        None,
-        None,
+        crate::server::database_context::DatabaseFolders::images(
+            image_roots
+                .iter()
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect(),
+        ),
         temp.path().join("cache").to_string_lossy().into_owned(),
     )
     .unwrap();
@@ -158,11 +158,13 @@ fn a_copy_renders_under_its_own_key_and_only_for_its_light() {
     let own = preview_cache_key(
         &light,
         "frame_0115.fits",
-        "screen",
-        true,
-        0.2,
-        -2.8,
-        false,
+        PreviewLook {
+            size: "screen",
+            stretch: true,
+            midtone: 0.2,
+            shadow: -2.8,
+            color: false,
+        },
         None,
     );
     let keyed = with_copy(own.clone(), Some(&copy));
@@ -436,10 +438,9 @@ fn durable_upload_mapping_wins_after_restart_and_rejects_changed_bytes() {
             "test".into(),
             "Test".into(),
             database_path.to_string_lossy().into_owned(),
-            vec![image_root.to_string_lossy().into_owned()],
-            None,
-            None,
-            None,
+            crate::server::database_context::DatabaseFolders::images(vec![image_root
+                .to_string_lossy()
+                .into_owned()]),
             temp.path()
                 .join("cache-restarted")
                 .to_string_lossy()

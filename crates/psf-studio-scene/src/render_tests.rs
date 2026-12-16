@@ -2040,7 +2040,7 @@ fn an_output_stretch_beneath_a_layer_is_resolved_from_what_is_beneath_it() {
 #[test]
 fn the_canvas_is_corrected_only_when_its_patches_differ_from_the_picture() {
     use crate::output_stretch::ResolvedChains;
-    use crate::render::{resolve_difference, resolve_from_whole_picture};
+    use crate::render::{resolve_difference, resolve_from_whole_picture, WholePicture};
     use crate::tiles::TileSource;
     let folder = tempfile::tempdir().unwrap();
     let (width, height) = (2048, 1400);
@@ -2106,14 +2106,16 @@ fn the_canvas_is_corrected_only_when_its_patches_differ_from_the_picture() {
         let fast = chains.resolved_from(id);
         assert_eq!((fast.chains.len(), fast.noise.len()), (1, 1));
         let exact = resolve_from_whole_picture(
-            &document,
-            &bands,
-            tiles,
-            &[],
-            &Default::default(),
-            &[Place::Final],
-            region,
-            id,
+            WholePicture {
+                document: &document,
+                bands: &bands,
+                store: tiles,
+                planes: &[],
+                resolved: &Default::default(),
+                places: &[Place::Final],
+                region,
+                id,
+            },
             &analysis,
             &psf_studio_core::tools::host::CancelSignal::new(|| false),
         )

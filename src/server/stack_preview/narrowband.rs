@@ -5,6 +5,7 @@ use super::identity::color_channel_roles;
 use super::prepare::select_sources;
 use super::progress::ColorProgressTracker;
 use super::queue::ColorStop;
+use super::tools::ColorStep;
 use super::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -628,18 +629,20 @@ pub(super) fn put_planes(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn separate_stars(
-    state: &Arc<AppState>,
-    job: &StackColorJob,
+    step: ColorStep<'_>,
     plan: &StarsPlan,
-    root: &FsPath,
     images: &mut BTreeMap<StackColorRole, LinearImage>,
     headers: &[(String, seiza_fits::HeaderValue)],
-    progress: &ColorProgressTracker<'_>,
-    stop: &ColorStop,
     open_catalog: OpenCatalog<'_>,
 ) -> Result<Option<RgbStarsDisplay>, String> {
+    let ColorStep {
+        job,
+        stack_root: root,
+        progress,
+        stop,
+    } = step;
+    let state = progress.state;
     let phase = StackColorProgressPhase::SeparatingStars;
     progress.begin(
         phase,
@@ -657,10 +660,12 @@ pub(super) fn separate_stars(
                label: &str| {
         super::super::rc_astro::apply_rc_astro(
             runner,
-            root,
-            chain,
-            config,
-            &plan.schemas,
+            psf_studio_core::tools::chain::ChainSteps {
+                stack_root: root,
+                chain_ids: chain,
+                config,
+                schemas: &plan.schemas,
+            },
             image,
             headers,
             &mut |_, fraction| {
@@ -683,10 +688,12 @@ pub(super) fn separate_stars(
                 let combined = combine(images, RGB_ROLES)?;
                 let prepared = super::super::rc_astro::apply_rc_astro(
                     runner,
-                    root,
-                    &preparation.chain,
-                    &preparation.config,
-                    &preparation.schemas,
+                    psf_studio_core::tools::chain::ChainSteps {
+                        stack_root: root,
+                        chain_ids: &preparation.chain,
+                        config: &preparation.config,
+                        schemas: &preparation.schemas,
+                    },
                     &combined,
                     headers,
                     &mut |label, fraction| {
@@ -1505,16 +1512,17 @@ mod tests {
             });
             let mut images = original.clone();
             let stars = separate_stars(
-                &state,
-                &job,
+                ColorStep {
+                    job: &job,
+                    stack_root: root.path(),
+                    progress: &progress,
+                    stop: &ColorStop {
+                        cancel: Stop::new(),
+                    },
+                },
                 &plan,
-                root.path(),
                 &mut images,
                 &[],
-                &progress,
-                &ColorStop {
-                    cancel: Stop::new(),
-                },
                 &|| Err("No test catalog".into()),
             )
             .unwrap()
@@ -1619,16 +1627,17 @@ mod tests {
             saved.narrowband_resolution.as_ref()
         ));
         separate_stars(
-            &state,
-            &job,
+            ColorStep {
+                job: &job,
+                stack_root: root.path(),
+                progress: &progress,
+                stop: &ColorStop {
+                    cancel: Stop::new(),
+                },
+            },
             &plan,
-            root.path(),
             &mut original.clone(),
             &[],
-            &progress,
-            &ColorStop {
-                cancel: Stop::new(),
-            },
             &|| Err("No test catalog".into()),
         )
         .unwrap();
@@ -1661,16 +1670,17 @@ mod tests {
         tuned.rgb_config = Some(rgb_config);
         for expected in [5, 5] {
             separate_stars(
-                &state,
-                &job,
+                ColorStep {
+                    job: &job,
+                    stack_root: root.path(),
+                    progress: &progress,
+                    stop: &ColorStop {
+                        cancel: Stop::new(),
+                    },
+                },
                 &tuned,
-                root.path(),
                 &mut original.clone(),
                 &[],
-                &progress,
-                &ColorStop {
-                    cancel: Stop::new(),
-                },
                 &|| Err("No test catalog".into()),
             )
             .unwrap();
@@ -1690,16 +1700,17 @@ mod tests {
         )
         .unwrap();
         separate_stars(
-            &state,
-            &job,
+            ColorStep {
+                job: &job,
+                stack_root: root.path(),
+                progress: &progress,
+                stop: &ColorStop {
+                    cancel: Stop::new(),
+                },
+            },
             &tuned,
-            root.path(),
             &mut original.clone(),
             &[],
-            &progress,
-            &ColorStop {
-                cancel: Stop::new(),
-            },
             &|| Err("No test catalog".into()),
         )
         .unwrap();
@@ -1712,16 +1723,17 @@ mod tests {
             job.stars = Some(choice);
             let mut images = original.clone();
             let result = separate_stars(
-                &state,
-                &job,
+                ColorStep {
+                    job: &job,
+                    stack_root: root.path(),
+                    progress: &progress,
+                    stop: &ColorStop {
+                        cancel: Stop::new(),
+                    },
+                },
                 &failing_plan,
-                root.path(),
                 &mut images,
                 &[],
-                &progress,
-                &ColorStop {
-                    cancel: Stop::new(),
-                },
                 &|| Err("No test catalog".into()),
             );
             if choice == ColorStars::Automatic {
@@ -1746,15 +1758,16 @@ mod tests {
         job.stars = Some(ColorStars::Automatic);
         assert!(
             separate_stars(
-                &state,
-                &job,
+                ColorStep {
+                    job: &job,
+                    stack_root: root.path(),
+                    progress: &progress,
+                    stop: &stop
+                },
                 &failing_plan,
-                root.path(),
                 &mut original.clone(),
                 &[],
-                &progress,
-                &stop,
-                &|| Err("No test catalog".into()),
+                &|| Err("No test catalog".into())
             )
             .is_err(),
             "a stop must not become an automatic fallback"

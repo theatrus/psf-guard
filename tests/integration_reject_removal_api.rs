@@ -51,10 +51,10 @@ fn server() -> Server {
         "rig".into(),
         "Rig".into(),
         database.display().to_string(),
-        vec![root.join("images").display().to_string()],
-        None,
-        None,
-        None,
+        psf_guard::server::database_context::DatabaseFolders::images(vec![root
+            .join("images")
+            .display()
+            .to_string()]),
         root.join("cache"),
     )
     .unwrap();

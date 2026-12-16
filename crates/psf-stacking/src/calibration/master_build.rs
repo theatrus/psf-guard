@@ -457,16 +457,16 @@ impl BuiltAttempt {
 /// What every attempt at one master shares: where it goes, what it is, and
 /// what it subtracts.
 #[derive(Clone, Copy)]
-struct MasterBuildContext<'a, 'b> {
-    conn: &'a Connection,
-    root: &'a Path,
-    kind: CalibrationKind,
-    inputs: &'a MasterInputs<'b>,
-    recording_blocker: Option<&'a str>,
-    flat_star_masking: bool,
-    watch: &'a MasterBuildWatch,
+pub(super) struct MasterBuildContext<'a, 'b> {
+    pub(super) conn: &'a Connection,
+    pub(super) root: &'a Path,
+    pub(super) kind: CalibrationKind,
+    pub(super) inputs: &'a MasterInputs<'b>,
+    pub(super) recording_blocker: Option<&'a str>,
+    pub(super) flat_star_masking: bool,
+    pub(super) watch: &'a MasterBuildWatch,
     /// The rules of the light the master is for.
-    rules: &'a Rules,
+    pub(super) rules: &'a Rules,
 }
 
 fn build_master_once(
@@ -858,36 +858,19 @@ static FLAT_STABILITY_CHECKED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex
 /// without them; when the set as a whole disagrees, the next set takes its
 /// place; when there is no next set the master stays and the card says so.
 /// Nothing is published until the judgement is made.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn build_master(
-    conn: &Connection,
-    root: &Path,
-    kind: CalibrationKind,
+    context: &MasterBuildContext<'_, '_>,
     frames: &[CalibrationFrame],
-    inputs: MasterInputs<'_>,
-    recording_blocker: Option<&str>,
-    flat_star_masking: bool,
-    watch: &MasterBuildWatch,
     cancel: Option<&AtomicBool>,
-    rules: &Rules,
     held_back: &[String],
 ) -> Result<Option<BuiltMaster>> {
-    let context = MasterBuildContext {
-        conn,
-        root,
-        kind,
-        inputs: &inputs,
-        recording_blocker,
-        flat_star_masking,
-        watch,
-        rules,
-    };
+    let kind = context.kind;
     let build = |candidates: &[CalibrationFrame], allow_memo: bool| {
-        build_master_once(&context, candidates, allow_memo)
+        build_master_once(context, candidates, allow_memo)
     };
     if kind != CalibrationKind::Flat {
         return build(frames, false)?
-            .map(|attempt| publish_master(&context, attempt, None))
+            .map(|attempt| publish_master(context, attempt, None))
             .transpose();
     }
     // A retry that fails must not fail the build: the first master exists
@@ -911,13 +894,13 @@ pub(super) fn build_master(
         first.flat_attempt(),
         frames,
         held_back,
-        rules,
+        context.rules,
         FlatRetryPolicy::default(),
     ) {
         Ok(plan) => plan,
         Err(error) => {
             tracing::warn!("judging the flat set: {error:#}; keeping the first build");
-            return publish_master(&context, first, None).map(Some);
+            return publish_master(context, first, None).map(Some);
         }
     };
     let mut trimmed: Option<BuiltAttempt> = None;
@@ -930,13 +913,13 @@ pub(super) fn build_master(
             trimmed
                 .take()
                 .into_iter()
-                .for_each(|t| set_aside_master(&context, t));
+                .for_each(|t| set_aside_master(context, t));
         }
         if step.action != FlatRetryAction::PublishAlternate {
             alternate
                 .take()
                 .into_iter()
-                .for_each(|a| set_aside_master(&context, a));
+                .for_each(|a| set_aside_master(context, a));
         }
         match step.action {
             FlatRetryAction::TryTrimmed | FlatRetryAction::TryAlternate => {
@@ -967,12 +950,12 @@ pub(super) fn build_master(
                     trimmed
                         .take()
                         .into_iter()
-                        .for_each(|t| set_aside_master(&context, t));
+                        .for_each(|t| set_aside_master(context, t));
                     alternate
                         .take()
                         .into_iter()
-                        .for_each(|a| set_aside_master(&context, a));
-                    return publish_master(&context, first, None).map(Some);
+                        .for_each(|a| set_aside_master(context, a));
+                    return publish_master(context, first, None).map(Some);
                 }
             }
             FlatRetryAction::PublishTrimmed | FlatRetryAction::PublishAlternate => {
@@ -982,8 +965,8 @@ pub(super) fn build_master(
                     alternate.take()
                 }
                 .expect("the retry decided on the build it was given");
-                set_aside_master(&context, first);
-                return publish_master(&context, chosen, step.note).map(Some);
+                set_aside_master(context, first);
+                return publish_master(context, chosen, step.note).map(Some);
             }
             FlatRetryAction::PublishFirst => {
                 // Nothing better: the first master serves. A memo has no
@@ -997,13 +980,13 @@ pub(super) fn build_master(
                 } else {
                     first
                 };
-                return publish_master(&context, first, step.note).map(Some);
+                return publish_master(context, first, step.note).map(Some);
             }
             FlatRetryAction::Withhold => {
                 if let Some(note) = &step.note {
                     tracing::warn!("flat master withheld: {note}");
                 }
-                set_aside_master(&context, first);
+                set_aside_master(context, first);
                 return Ok(None);
             }
         }

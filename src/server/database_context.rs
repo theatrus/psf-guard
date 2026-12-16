@@ -661,6 +661,27 @@ fn publish_file_check_cache(
     cache.last_updated = std::time::Instant::now();
 }
 
+/// A database's own folders, as its registry entry gives them.
+#[derive(Debug, Clone, Default)]
+pub struct DatabaseFolders {
+    /// The folders its frames are in; at least one.
+    pub image_dirs: Vec<String>,
+    /// Where uploaded frames go, when it takes them.
+    pub remote_image_upload: Option<crate::db_registry::RemoteImageUploadConfig>,
+    pub export_dir: Option<String>,
+    pub process_dir: Option<String>,
+}
+
+impl DatabaseFolders {
+    /// Image folders alone: no uploads, export or process folder.
+    pub fn images(image_dirs: Vec<String>) -> Self {
+        Self {
+            image_dirs,
+            ..Self::default()
+        }
+    }
+}
+
 impl DatabaseContext {
     /// The image folders that exist now, in their configured order, and the
     /// ones that do not. A missing folder is skipped by an import of the
@@ -683,10 +704,12 @@ impl DatabaseContext {
             entry.id.clone(),
             entry.name.clone(),
             entry.db_path.clone(),
-            entry.image_dirs.clone(),
-            entry.remote_image_upload.clone(),
-            entry.export_dir.clone(),
-            entry.process_dir.clone(),
+            DatabaseFolders {
+                image_dirs: entry.image_dirs.clone(),
+                remote_image_upload: entry.remote_image_upload.clone(),
+                export_dir: entry.export_dir.clone(),
+                process_dir: entry.process_dir.clone(),
+            },
             roots,
         )?;
         // Not validated here: a hand-edited block must not keep the whole
@@ -721,18 +744,20 @@ impl DatabaseContext {
 
     /// `roots` are the server's shared folders; this constructor appends the
     /// slug to each and creates the per-database folders on disk.
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         id: String,
         name: String,
         db_path: String,
-        image_dirs: Vec<String>,
-        remote_image_upload: Option<crate::db_registry::RemoteImageUploadConfig>,
-        export_dir: Option<String>,
-        process_dir: Option<String>,
+        folders: DatabaseFolders,
         roots: impl Into<crate::server::storage::StorageRoots>,
     ) -> Result<Self> {
         use std::path::Path;
+        let DatabaseFolders {
+            image_dirs,
+            remote_image_upload,
+            export_dir,
+            process_dir,
+        } = folders;
 
         if !Path::new(&db_path).exists() {
             return Err(anyhow::anyhow!("Database file not found: {}", db_path));
@@ -2397,10 +2422,7 @@ mod tests {
             "test".into(),
             "Test".into(),
             db_path.to_string_lossy().into_owned(),
-            vec![img_dir.to_string_lossy().into_owned()],
-            None,
-            None,
-            None,
+            DatabaseFolders::images(vec![img_dir.to_string_lossy().into_owned()]),
             dir.join("cache").to_string_lossy().into_owned(),
         )
         .unwrap()

@@ -35,18 +35,33 @@ struct ManifestEntry {
     nina_hfr: Option<f64>,
 }
 
-#[allow(clippy::too_many_arguments)]
+/// How [`benchmark_detection`] detects stars, and how many times.
+#[derive(Debug, Clone, Copy)]
+pub struct BenchmarkOptions<'a> {
+    pub structure: &'a str,
+    pub binning: usize,
+    pub keep_saturated: bool,
+    pub psf_type: &'a str,
+    /// How many times each frame is measured.
+    pub runs: usize,
+    pub noise_reduction: Option<usize>,
+    pub preset: &'a str,
+}
+
 pub fn benchmark_detection(
     manifest_path: &str,
     output_path: &str,
-    structure: &str,
-    binning: usize,
-    keep_saturated: bool,
-    psf_type: &str,
-    runs: usize,
-    noise_reduction: Option<usize>,
-    preset: &str,
+    options: &BenchmarkOptions<'_>,
 ) -> Result<()> {
+    let BenchmarkOptions {
+        structure,
+        binning,
+        keep_saturated,
+        psf_type,
+        runs,
+        noise_reduction,
+        preset,
+    } = *options;
     let manifest_text = std::fs::read_to_string(manifest_path)
         .with_context(|| format!("reading manifest {manifest_path}"))?;
     let entries: Vec<ManifestEntry> =

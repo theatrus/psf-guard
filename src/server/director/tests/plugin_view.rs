@@ -15,10 +15,10 @@ fn register(dir: &TempDir, state: &Arc<AppState>) -> (Uuid, Uuid) {
         "plugin".into(),
         "Plugin".into(),
         path.to_string_lossy().into(),
-        vec![dir.path().to_string_lossy().into()],
-        None,
-        None,
-        None,
+        crate::server::database_context::DatabaseFolders::images(vec![dir
+            .path()
+            .to_string_lossy()
+            .into()]),
         dir.path().join("cache"),
     )
     .unwrap();

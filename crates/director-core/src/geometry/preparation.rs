@@ -18,6 +18,16 @@ pub struct GeometryPreparation<'a> {
     active: Option<crate::priority::ActiveGoal>,
 }
 
+/// A preparation to start: its id, the goal it prepares for, the rig's
+/// local state, and how long each operation is expected to take.
+#[derive(Debug)]
+pub struct PreparationStart<'a> {
+    pub id: String,
+    pub goal_id: &'a str,
+    pub local: LocalState,
+    pub estimates: Estimates,
+}
+
 impl BoundGeometry {
     pub fn preparation(
         &self,
@@ -28,20 +38,28 @@ impl BoundGeometry {
         local: LocalState,
         estimates: Estimates,
     ) -> Result<GeometryPreparation<'_>, Error> {
-        self.preparation_with_active(id, request, current, goal_id, local, estimates, None)
+        let start = PreparationStart {
+            id,
+            goal_id,
+            local,
+            estimates,
+        };
+        self.preparation_with_active(start, request, current, None)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn preparation_with_active(
         &self,
-        id: String,
+        start: PreparationStart<'_>,
         request: &Request,
         current: &Constraints,
-        goal_id: &str,
-        local: LocalState,
-        estimates: Estimates,
         active: Option<crate::priority::ActiveGoal>,
     ) -> Result<GeometryPreparation<'_>, Error> {
+        let PreparationStart {
+            id,
+            goal_id,
+            local,
+            estimates,
+        } = start;
         if self.source.snapshot().observing_preferences.is_some()
             && !matches!(self.evaluate_with_active(request, current, active.as_ref())?, Decision::Acquire { goal_id: chosen, .. } if chosen == goal_id)
         {

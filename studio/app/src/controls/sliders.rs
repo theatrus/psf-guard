@@ -46,6 +46,36 @@ pub(super) struct Grab {
     fine: bool,
 }
 
+/// The number a value slider sets: its name, its value, and the straight
+/// scale from `low` to `high` it moves over. A `signed` value shows its
+/// sign.
+pub(super) struct SliderValue {
+    name: SharedString,
+    value: f64,
+    range: ValueRange,
+    signed: bool,
+}
+
+impl SliderValue {
+    pub(super) fn new(
+        name: impl Into<SharedString>,
+        value: impl Into<f64>,
+        low: impl Into<f64>,
+        high: impl Into<f64>,
+        signed: bool,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            value: value.into(),
+            range: ValueRange {
+                low: low.into(),
+                high: high.into(),
+            },
+            signed,
+        }
+    }
+}
+
 /// The range of a slider whose value is a number over a straight scale.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct ValueRange {
@@ -613,20 +643,20 @@ impl Studio {
     /// A slider of a number over a straight scale from `low` to `high`:
     /// its name, its value as a number that can be clicked and typed
     /// over, and the slider.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn value_slider(
         &self,
-        name: impl Into<SharedString>,
-        value: impl Into<f64>,
-        low: impl Into<f64>,
-        high: impl Into<f64>,
-        signed: bool,
+        number: SliderValue,
         id: SliderId,
         key: usize,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        let (value, low, high) = (value.into(), low.into(), high.into());
-        let range = ValueRange { low, high };
+        let SliderValue {
+            name,
+            value,
+            range,
+            signed,
+        } = number;
+        let ValueRange { low, high } = range;
         self.slider_ranges.borrow_mut().insert(id, range);
         let span = high - low;
         let position = if span > 0.0 {
@@ -688,7 +718,7 @@ impl Studio {
                 })),
         };
         Self::slider_row(
-            name.into(),
+            name,
             self.slider(id, position, cx),
             number.into_any_element(),
         )

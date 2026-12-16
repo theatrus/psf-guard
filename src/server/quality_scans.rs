@@ -65,15 +65,19 @@ pub(crate) struct Queue {
 }
 
 /// One item for the runner thread.
+/// One target of a database's analysis: whether to measure it again, and
+/// whether to fill missing frame metadata.
+pub(crate) struct AnalysisTarget {
+    ctx: Arc<DatabaseContext>,
+    target_id: i32,
+    force: bool,
+    fill_metadata: bool,
+    runtime: tokio::runtime::Handle,
+}
+
 pub(crate) enum Item {
     Scan(PersonScan),
-    Target {
-        ctx: Arc<DatabaseContext>,
-        target_id: i32,
-        force: bool,
-        fill_metadata: bool,
-        runtime: tokio::runtime::Handle,
-    },
+    Target(AnalysisTarget),
     /// The analysis scanned its last target.
     AnalysisDone(Arc<DatabaseContext>),
 }
@@ -101,13 +105,13 @@ impl CatalogWork for QualityScans {
         match analysis.targets.pop_front() {
             Some(target_id) => {
                 queue.analysis_running = true;
-                Step::Run(Item::Target {
+                Step::Run(Item::Target(AnalysisTarget {
                     ctx: Arc::clone(&analysis.ctx),
                     target_id,
                     force: analysis.force,
                     fill_metadata: analysis.fill_metadata,
                     runtime: analysis.runtime.clone(),
-                })
+                }))
             }
             None => {
                 queue.analysis_running = false;
@@ -120,22 +124,7 @@ impl CatalogWork for QualityScans {
     fn run(state: &Arc<AppState>, _: &str, job: &Job, item: Item, stop: &Stop) {
         match item {
             Item::Scan(scan) => run_person_scan(state, scan, stop),
-            Item::Target {
-                ctx,
-                target_id,
-                force,
-                fill_metadata,
-                runtime,
-            } => run_analysis_target(
-                state,
-                job,
-                &ctx,
-                target_id,
-                force,
-                fill_metadata,
-                &runtime,
-                stop,
-            ),
+            Item::Target(target) => run_analysis_target(state, job, target, stop),
             Item::AnalysisDone(ctx) => {
                 quality_backfill::finish(&ctx.quality_backfill);
                 // Scores changed under the remembered stacks; refresh them.
@@ -365,17 +354,15 @@ fn run_person_scan(state: &Arc<AppState>, scan: PersonScan, stop: &Stop) {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn run_analysis_target(
-    state: &Arc<AppState>,
-    job: &Job,
-    ctx: &Arc<DatabaseContext>,
-    target_id: i32,
-    force: bool,
-    fill_metadata: bool,
-    runtime: &tokio::runtime::Handle,
-    stop: &Stop,
-) {
+fn run_analysis_target(state: &Arc<AppState>, job: &Job, target: AnalysisTarget, stop: &Stop) {
+    let AnalysisTarget {
+        ctx,
+        target_id,
+        force,
+        fill_metadata,
+        runtime,
+    } = target;
+    let (ctx, runtime) = (&ctx, &runtime);
     let _shutdown_hold = hold_shutdown(state, ctx, target_id);
     quality_backfill::begin_target(&ctx.quality_backfill, target_id);
     let request = SpatialScanRequest {

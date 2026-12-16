@@ -276,10 +276,10 @@ fn a_cached_preview_is_found_and_shrunk_to_a_jpeg_for_the_hub() {
         "obs".into(),
         "Observatory".into(),
         database.to_string_lossy().into_owned(),
-        vec![temp.path().to_string_lossy().into_owned()],
-        None,
-        None,
-        None,
+        crate::server::database_context::DatabaseFolders::images(vec![temp
+            .path()
+            .to_string_lossy()
+            .into_owned()]),
         temp.path().join("cache"),
     )
     .unwrap();
@@ -300,11 +300,13 @@ fn a_cached_preview_is_found_and_shrunk_to_a_jpeg_for_the_hub() {
     let key = handlers::preview_cache_key(
         &image,
         "M31_Ha_0009.fits",
-        "screen",
-        true,
-        MIDTONE,
-        SHADOW,
-        false,
+        handlers::PreviewLook {
+            size: "screen",
+            stretch: true,
+            midtone: MIDTONE,
+            shadow: SHADOW,
+            color: false,
+        },
         None,
     );
     ctx.cache().ensure_category_dir("previews").unwrap();

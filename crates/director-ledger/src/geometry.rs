@@ -2,6 +2,7 @@
 
 use super::*;
 use psf_guard_director_core::dispatch::DispatchCheck;
+use psf_guard_director_core::geometry::QualityProbe;
 use psf_guard_director_core::preparation::{Command, Estimates, Next};
 use psf_guard_director_core::program::{Configuration, LocalState};
 use sha2::{Digest, Sha256};
@@ -79,30 +80,17 @@ pub(super) fn verify(
 impl Ledger {
     pub fn check_quality_probe(
         &mut self,
-        goal_id: &str,
-        attempt_id: &str,
-        recipe: &psf_guard_director_core::program::Recipe,
+        probe: QualityProbe<'_>,
         constraints: &Constraints,
         state: &State,
         recovery: &psf_guard_director_core::recovery::Snapshot,
     ) -> Result<DispatchCheck, Error> {
-        self.check_quality_probe_at(
-            goal_id,
-            attempt_id,
-            recipe,
-            constraints,
-            state,
-            recovery,
-            state.now_ms,
-        )
+        self.check_quality_probe_at(probe, constraints, state, recovery, state.now_ms)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn check_quality_probe_at(
         &mut self,
-        goal_id: &str,
-        attempt_id: &str,
-        recipe: &psf_guard_director_core::program::Recipe,
+        probe: QualityProbe<'_>,
         constraints: &Constraints,
         state: &State,
         recovery: &psf_guard_director_core::recovery::Snapshot,
@@ -114,15 +102,7 @@ impl Ledger {
         self.geometry
             .as_ref()
             .ok_or(Error::ConflictingEvidence)?
-            .check_quality_probe_at(
-                goal_id,
-                constraints,
-                state,
-                recovery,
-                attempt_id,
-                recipe,
-                recovery_now_ms,
-            )
+            .check_quality_probe_at(probe, constraints, state, recovery, recovery_now_ms)
             .map_err(Error::Geometry)
     }
 

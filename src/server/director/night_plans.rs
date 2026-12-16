@@ -1353,32 +1353,28 @@ fn rig_nights(
     let schedule = if options.nights == 0 {
         None
     } else {
+        let scope = ScheduleScope {
+            profile: &profile,
+            placed: &placed,
+            location,
+            dates: &dates[..options.nights as usize],
+            available: available.as_deref(),
+            start_ms: options.plan_from_ms,
+            options,
+        };
         match (used, snapshot.as_ref()) {
-            (Runtime::TargetScheduler, Some(snapshot)) => Some(target_scheduler_schedule(
-                snapshot,
-                &profile,
-                &placed,
-                location,
-                &dates[..options.nights as usize],
-                available.as_deref(),
-                options.plan_from_ms,
-                options,
-            )),
+            (Runtime::TargetScheduler, Some(snapshot)) => {
+                Some(target_scheduler_schedule(snapshot, scope))
+            }
             (Runtime::TargetScheduler, None) => None,
             (Runtime::Director, _) => match director {
                 Some(Ok(input)) => match director_schedule(
                     &input,
                     snapshot.as_ref(),
-                    &profile,
-                    &placed,
-                    location,
                     &rig,
-                    &dates[..options.nights as usize],
                     &out[..options.nights as usize],
-                    available.as_deref(),
                     &overrides,
-                    options.plan_from_ms,
-                    options,
+                    scope,
                 ) {
                     Ok(view) => {
                         if input.gathered.preview_configuration {
@@ -1435,19 +1431,32 @@ fn rig_nights(
     })
 }
 
-/// What Target Scheduler would shoot on the rig over the scheduled nights,
-/// from its database's rows and the rig's N.I.N.A. settings.
-#[allow(clippy::too_many_arguments)]
-fn target_scheduler_schedule(
-    snapshot: &Snapshot,
-    profile: &RigProfile,
-    placed: &RigSite,
+/// The rig and nights a schedule covers: the rig's profile and site, the
+/// nights, the hours the rig is free in them (all when `None`), when the
+/// schedule starts, and how it is planned.
+#[derive(Clone, Copy)]
+struct ScheduleScope<'a> {
+    profile: &'a RigProfile,
+    placed: &'a RigSite,
     location: Site,
-    dates: &[NightDate],
-    available: Option<&[Interval]>,
+    dates: &'a [NightDate],
+    available: Option<&'a [Interval]>,
     start_ms: u64,
     options: ScheduleOptions,
-) -> ScheduleView {
+}
+
+/// What Target Scheduler would shoot on the rig over the scheduled nights,
+/// from its database's rows and the rig's N.I.N.A. settings.
+fn target_scheduler_schedule(snapshot: &Snapshot, scope: ScheduleScope<'_>) -> ScheduleView {
+    let ScheduleScope {
+        profile,
+        placed,
+        location,
+        dates,
+        available,
+        start_ms,
+        options,
+    } = scope;
     use psf_guard_ts_planner::{simulate, Clock, Estimate, Mode, NinaProfile, Overheads, Request};
     let offset_minutes = options
         .utc_offset_minutes
@@ -1560,21 +1569,23 @@ fn director_input(
 
 /// What Director would shoot on the rig: its own selection, stepped through
 /// each night's dark hours.
-#[allow(clippy::too_many_arguments)]
 fn director_schedule(
     input: &DirectorInput,
     snapshot: Option<&Snapshot>,
-    profile: &RigProfile,
-    placed: &RigSite,
-    location: Site,
     rig: &NamedIdentity,
-    dates: &[NightDate],
     summaries: &[RigNight],
-    available: Option<&[Interval]>,
     overrides: &BTreeMap<NightDate, AppliedOverrides>,
-    start_ms: u64,
-    options: ScheduleOptions,
+    scope: ScheduleScope<'_>,
 ) -> Result<ScheduleView, String> {
+    let ScheduleScope {
+        profile,
+        placed,
+        location,
+        dates,
+        available,
+        start_ms,
+        options,
+    } = scope;
     use psf_guard_director_core::{
         geometry::{Constraints, GoalLimits, RigConstraints, CONSTRAINTS_VERSION},
         night::planning_orientation,

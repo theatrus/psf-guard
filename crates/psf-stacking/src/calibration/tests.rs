@@ -214,21 +214,44 @@ pub(super) fn write_gradient_fits(
     offset: i64,
     pixel: impl Fn(usize, usize) -> f64,
 ) {
-    write_gradient_fits_with(path, kind, width, height, camera, offset, &[], pixel);
+    write_gradient_fits_with(
+        path,
+        GradientFrame {
+            kind,
+            width,
+            height,
+            camera,
+            offset,
+        },
+        &[],
+        pixel,
+    );
+}
+
+/// The cards [`write_gradient_fits_with`] writes from its arguments.
+#[derive(Clone, Copy)]
+pub(super) struct GradientFrame<'a> {
+    pub(super) kind: &'a str,
+    pub(super) width: usize,
+    pub(super) height: usize,
+    pub(super) camera: &'a str,
+    pub(super) offset: i64,
 }
 
 /// [`write_gradient_fits`] with more cards, each a whole card's text.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn write_gradient_fits_with(
     path: &Path,
-    kind: &str,
-    width: usize,
-    height: usize,
-    camera: &str,
-    offset: i64,
+    frame: GradientFrame<'_>,
     extra: &[&str],
     pixel: impl Fn(usize, usize) -> f64,
 ) {
+    let GradientFrame {
+        kind,
+        width,
+        height,
+        camera,
+        offset,
+    } = frame;
     let mut header = Vec::new();
     fits_card(&mut header, "SIMPLE  =                    T");
     fits_card(&mut header, "BITPIX  =                   16");
@@ -370,11 +393,13 @@ pub(super) fn spotted_library_after_a_change(
     // 1_750_000_000 + 2 h, as the flats count time.
     write_gradient_fits_with(
         &light,
-        "LIGHT",
-        64,
-        64,
-        "Camera",
-        30,
+        GradientFrame {
+            kind: "LIGHT",
+            width: 64,
+            height: 64,
+            camera: "Camera",
+            offset: 30,
+        },
         &["DATE-OBS= '2025-06-15T17:06:40'"],
         |x, _| 400.0 + 100.0 * (0.7 + 0.6 * x as f64 / 63.0),
     );

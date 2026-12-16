@@ -10,7 +10,7 @@
 //! stack's reference frame, and the store is prepared in this program, with
 //! the document's tools run on this computer.
 
-use super::servers::{Client, Failure};
+use super::servers::{Client, Failure, StackFile};
 use super::tools::{is_stopped, set_line, Run};
 use psf_stacking::stacking::maps::write_stack_maps;
 use psf_studio_core::color::StackColorRole;
@@ -685,11 +685,13 @@ pub(super) fn open_target(open: &TargetOpen, run: &Arc<Mutex<Run>>) -> Result<()
         };
         let part = |file: &str, path: &Path, what: String| {
             client.download_stack_file(
-                &open.database,
-                &stack.job,
-                stack.group,
-                file,
-                &stack.revision,
+                StackFile {
+                    database: &open.database,
+                    job: &stack.job,
+                    group: stack.group,
+                    file,
+                    revision: &stack.revision,
+                },
                 path,
                 &progress_of(what),
             )

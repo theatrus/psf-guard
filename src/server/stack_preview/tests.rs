@@ -3232,9 +3232,11 @@ async fn start_reapply_again(
     stretch::start_reapply(
         state,
         &ctx,
-        &"2".repeat(64),
-        0,
-        "rev-2",
+        stretch::StackRevision {
+            job_id: &"2".repeat(64),
+            group_index: 0,
+            revision: "rev-2",
+        },
         request,
         false,
         &move || still_wanted,

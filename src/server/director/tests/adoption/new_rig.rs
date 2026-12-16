@@ -44,10 +44,12 @@ fn pair_sync_plugin(a: &Activated) {
         "rig".into(),
         "RedCat rig".into(),
         path.join("rig.sqlite").to_string_lossy().into(),
-        vec![path.to_string_lossy().into()],
-        Some(config),
-        None,
-        None,
+        crate::server::database_context::DatabaseFolders {
+            image_dirs: vec![path.to_string_lossy().into()],
+            remote_image_upload: Some(config),
+            export_dir: None,
+            process_dir: None,
+        },
         path.join("cache"),
     )
     .unwrap();
@@ -497,10 +499,9 @@ async fn removing_one_of_two_names_for_a_file_keeps_its_rig() {
         "twin".into(),
         "Same file".into(),
         original.database_path.clone(),
-        vec![path.to_string_lossy().into()],
-        None,
-        None,
-        None,
+        crate::server::database_context::DatabaseFolders::images(vec![path
+            .to_string_lossy()
+            .into()]),
         path.join("twin-cache"),
     )
     .unwrap();

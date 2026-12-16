@@ -67,6 +67,14 @@ pub struct SkyMapInstalls {
     stop: Arc<RwLock<crate::concurrency::Stop>>,
 }
 
+/// An offline sky map set to install: its key, where it comes from, and the
+/// folder it is unpacked into.
+pub struct SkyMapInstall<'a> {
+    pub set_key: &'a str,
+    pub source: Source,
+    pub root: PathBuf,
+}
+
 impl SkyMapInstalls {
     pub fn progress(&self) -> InstallProgress {
         self.progress
@@ -96,18 +104,15 @@ impl SkyMapInstalls {
         true
     }
 
-    /// Start installing `source` into `root` in the background and return at
-    /// once. While one install runs, another start returns its progress
-    /// without starting a second. Stop, or `server_stop` ending, ends it and
-    /// leaves nothing partly installed. `hold` is kept for the whole install,
-    /// and `while_unpacking`'s value for the unpack only. `done` runs when it
+    /// Start an install in the background and return at once. While one
+    /// install runs, another start returns its progress without starting a
+    /// second. Stop, or `server_stop` ending, ends it and leaves nothing
+    /// partly installed. `hold` is kept for the whole install, and
+    /// `while_unpacking`'s value for the unpack only. `done` runs when it
     /// ends, before the progress says so.
-    #[allow(clippy::too_many_arguments)]
     pub fn start<G, U, E>(
         &self,
-        set_key: &str,
-        source: Source,
-        root: PathBuf,
+        install: SkyMapInstall<'_>,
         hold: G,
         while_unpacking: impl FnOnce() -> U + Send + 'static,
         server_stop: E,
@@ -118,6 +123,11 @@ impl SkyMapInstalls {
         U: Send + 'static,
         E: std::future::Future<Output = ()> + Send + 'static,
     {
+        let SkyMapInstall {
+            set_key,
+            source,
+            root,
+        } = install;
         {
             let mut progress = self
                 .progress
@@ -388,9 +398,11 @@ pub async fn start_install(
     let shutdown = Arc::clone(&state.shutdown);
     let refreshing = Arc::downgrade(&state);
     let progress = state.installs.sky_maps.start(
-        set.key,
-        Source::Set(set),
-        sky_maps::data_root(),
+        SkyMapInstall {
+            set_key: set.key,
+            source: Source::Set(set),
+            root: sky_maps::data_root(),
+        },
         hold,
         while_unpacking,
         async move { shutdown.begun().await },
@@ -585,9 +597,11 @@ mod tests {
         let installs = SkyMapInstalls::default();
         let (told, done) = std::sync::mpsc::channel();
         let started = installs.start(
-            "full",
-            Source::Url(url),
-            root.path().to_path_buf(),
+            SkyMapInstall {
+                set_key: "full",
+                source: Source::Url(url),
+                root: root.path().to_path_buf(),
+            },
             (),
             || (),
             std::future::pending(),
@@ -615,9 +629,11 @@ mod tests {
         let installs = SkyMapInstalls::default();
         let start = |set: &str| {
             installs.start(
-                set,
-                Source::Url(slow.clone()),
-                root.path().to_path_buf(),
+                SkyMapInstall {
+                    set_key: set,
+                    source: Source::Url(slow.clone()),
+                    root: root.path().to_path_buf(),
+                },
                 (),
                 || (),
                 std::future::pending(),
@@ -640,9 +656,11 @@ mod tests {
         let slow = serve(Vec::new(), std::time::Duration::from_secs(30)).await;
         let installs = SkyMapInstalls::default();
         installs.start(
-            "full",
-            Source::Url(slow),
-            root.path().to_path_buf(),
+            SkyMapInstall {
+                set_key: "full",
+                source: Source::Url(slow),
+                root: root.path().to_path_buf(),
+            },
             (),
             || (),
             std::future::ready(()),
@@ -653,9 +671,11 @@ mod tests {
 
         let broken = serve(b"not a zip".to_vec(), std::time::Duration::ZERO).await;
         installs.start(
-            "full",
-            Source::Url(broken),
-            root.path().to_path_buf(),
+            SkyMapInstall {
+                set_key: "full",
+                source: Source::Url(broken),
+                root: root.path().to_path_buf(),
+            },
             (),
             || (),
             std::future::pending(),

@@ -1144,32 +1144,49 @@ pub fn balance_curves(
         .collect()
 }
 
+/// The picture a whole-picture resolve renders. `bands` are the canvas's,
+/// with `planes` after the store's channels; `resolved` holds the samples
+/// beneath stretches and the balance the canvas draws with. `places` are
+/// the steps to resolve, over `region`, for the canvas's sampling `id`.
+#[derive(Clone)]
+pub struct WholePicture<'a> {
+    pub document: &'a Document,
+    pub bands: &'a Bands,
+    pub store: Arc<StoreTiles>,
+    pub planes: &'a [Arc<DerivedPlane>],
+    pub resolved: &'a Resolved,
+    pub places: &'a [Place],
+    pub region: ReferenceRegion,
+    pub id: u64,
+}
+
 /// What the canvas's steps that read samples of the picture resolve to
 /// from the whole picture, for the canvas's sampling `id` of it.
 ///
 /// The canvas resolves an output stretch and Texture's noise from 64
 /// patches it reads back from the GPU, which is fast. This renders the
-/// same picture, the one beneath those steps, over all of `region` on the
-/// CPU, and resolves the same steps of each of `places` from every pixel.
-/// `bands` are the canvas's, with `planes` after the store's channels;
-/// `resolved` holds the samples beneath stretches and the balance the
-/// canvas draws with. `analysis` gives each band's stretch analysis.
+/// same picture, the one beneath those steps, over all of the picture's
+/// `region` on the CPU, and resolves the same steps of each of its
+/// `places` from every pixel. `analysis` gives each band's stretch
+/// analysis.
 ///
 /// Fails when the scene still waits for a plane: the canvas works the
 /// plane out and asks again.
-#[allow(clippy::too_many_arguments)]
 pub fn resolve_from_whole_picture(
-    document: &Document,
-    bands: &Bands,
-    store: Arc<StoreTiles>,
-    planes: &[Arc<DerivedPlane>],
-    resolved: &Resolved,
-    places: &[Place],
-    region: ReferenceRegion,
-    id: u64,
+    picture: WholePicture<'_>,
     analysis: &dyn Fn(&[BandState]) -> Arc<Vec<BandStretch>>,
     stop: &CancelSignal,
 ) -> Result<ExactPicture, String> {
+    let WholePicture {
+        document,
+        bands,
+        store,
+        planes,
+        resolved,
+        places,
+        region,
+        id,
+    } = picture;
     let mut chains = ResolvedChains::from_resolved(resolved);
     chains.exact = None;
     let (mut sampled, states) = sampled_scene(document, bands, 0, &mut chains, &[]);
