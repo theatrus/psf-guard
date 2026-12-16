@@ -211,10 +211,12 @@ fn a_color_build_with_its_own_steps_keeps_the_job_id_it_had_before_providers() {
     // wide-field mosaic keeps its lens correction, and seiza-background
     // 0.5.1), and for the Seiza 0.72.3 release (seiza-stacking output
     // 0.82.0, where a saved mosaic reopens with the panel grouping it
-    // was stacked with); each recomposes every color build.
+    // was stacked with), and for the Seiza 0.72.6 release (seiza-stacking
+    // output 0.83.0, where a wide mosaic's background drifts less across
+    // its panels, theatrus/seiza#607); each recomposes every color build.
     assert_eq!(
         id,
-        "2fe1412aae9a9bb7d471fa22d930df34f503ff2251779051452d1fef40b0c8f5"
+        "f20800afa85740de0421ed307d6a0ad36b941eecc84b75d004884b16cbd6fed6"
     );
 }
 

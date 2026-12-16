@@ -7,7 +7,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-dirs = "6"
+dirs = "7"
 psf-studio-render = { path = "../render" }
 # Seiza's compositor: the picture the canvas draws, and its CPU render for
 # an export.
@@ -18,11 +18,11 @@ seiza-image-io = { workspace = true, features = ["avif"] }
 wgpu.workspace = true
 gpui = { git = "https://github.com/theatrus/zed", rev = "5a287ca74f3d2212eb713b892bfbfed9e1591cff" }
 gpui_platform = { git = "https://github.com/theatrus/zed", rev = "5a287ca74f3d2212eb713b892bfbfed9e1591cff", features = ["runtime_shaders", "font-kit"] }
-pollster = "0.4"
+pollster = "1.0"
 # The stretch the canvas shows is resolved and evaluated by Seiza.
 seiza-stretch.workspace = true
 serde_json = "1"
-png = "0.17"
+png = "0.18"
 # The document model, image steps and frame reading, shared with PSF Guard.
 # `downloads` is what Settings installs catalogs and models with: the code
 # PSF Guard's own installer runs.
@@ -70,7 +70,7 @@ raw-window-handle = "0.6"
 uds_windows = "1.2"
 # Win32_Devices_Display and Win32_Graphics_Gdi: whether Windows color-manages
 # the window's display in SDR (`windows_display.rs`).
-windows-sys = { version = "0.61", features = ["Win32_Devices_Display", "Win32_Graphics_Gdi", "Win32_Security_Credentials", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.101", features = ["Win32_Devices_Display", "Win32_Graphics_Gdi", "Win32_Security_Credentials", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 # The Windows HDR canvas compiles DirectX 12 shaders at startup.
 [target.'cfg(all(windows, target_arch = "x86_64", target_env = "msvc"))'.dependencies]
@@ -85,4 +85,4 @@ seiza.workspace = true
 tempfile = "3"
 
 [target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_LibraryLoader"] }
+windows-sys = { version = "0.101", features = ["Win32_System_LibraryLoader"] }

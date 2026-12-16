@@ -370,9 +370,9 @@ fn write_png(path: &Path, colors: &[[f32; 3]]) {
 }
 
 fn read_png(path: &Path) -> Option<Vec<[f32; 3]>> {
-    let decoder = png::Decoder::new(std::fs::File::open(path).ok()?);
+    let decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(path).ok()?));
     let mut reader = decoder.read_info().ok()?;
-    let mut bytes = vec![0; reader.output_buffer_size()];
+    let mut bytes = vec![0; reader.output_buffer_size()?];
     let info = reader.next_frame(&mut bytes).ok()?;
     let pixels = &bytes[..info.buffer_size()];
     match (info.color_type, info.bit_depth) {

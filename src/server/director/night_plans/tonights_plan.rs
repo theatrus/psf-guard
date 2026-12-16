@@ -452,10 +452,10 @@ impl Clock {
         Self(time_zone.and_then(|name| jiff::tz::TimeZone::get(name).ok()))
     }
 
-    fn zoned(&self, at_ms: u64) -> jiff::Zoned {
+    fn zoned(&self, at_ms: u64) -> jiff::ZonedDateTime {
         jiff::Timestamp::from_millisecond(at_ms as i64)
             .unwrap_or(jiff::Timestamp::UNIX_EPOCH)
-            .to_zoned(self.0.clone().unwrap_or(jiff::tz::TimeZone::UTC))
+            .to_zoned_datetime(self.0.clone().unwrap_or(jiff::tz::TimeZone::UTC))
     }
 
     /// `21:40`.
