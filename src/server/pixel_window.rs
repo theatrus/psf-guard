@@ -165,10 +165,9 @@ mod tests {
             "rig".into(),
             "Rig".into(),
             path.display().to_string(),
-            vec![images.display().to_string()],
-            None,
-            None,
-            None,
+            crate::server::database_context::DatabaseFolders::images(vec![images
+                .display()
+                .to_string()]),
             dir.path().join("cache"),
         )
         .unwrap();

@@ -172,7 +172,16 @@ async fn write(
             check(&entries, span).map_err(|refusal| Error::Refused(refusal.to_string()))?;
             if !entries.is_empty() {
                 let refused = super::program::check_overrides(
-                    store, &catalogs, instance, rig, date, &entries, now_ms(), &orbits,
+                    store,
+                    &catalogs,
+                    instance,
+                    super::program::NightEdit {
+                        rig,
+                        date,
+                        entries: &entries,
+                    },
+                    now_ms(),
+                    &orbits,
                 )
                 .map_err(|error| match error {
                     super::program::PullError::Api(error) => error,

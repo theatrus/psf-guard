@@ -1177,11 +1177,13 @@ impl Studio {
             .filter(|(index, _)| !(at == 0 && *index == 3))
             .map(|(index, (name, low, high))| {
                 self.value_slider(
-                    *name,
-                    Self::video_slider_value(&stop, index).clamp(*low, *high),
-                    *low,
-                    *high,
-                    index == 2,
+                    crate::studio::sliders::SliderValue::new(
+                        *name,
+                        Self::video_slider_value(&stop, index).clamp(*low, *high),
+                        *low,
+                        *high,
+                        index == 2,
+                    ),
                     SliderId::VideoStop(index),
                     9200 + index,
                     cx,
@@ -1751,11 +1753,13 @@ impl Studio {
             })
             .map(|(index, (name, low, high))| {
                 self.value_slider(
-                    *name,
-                    Self::key_slider_value(&key, index).clamp(*low, *high),
-                    *low,
-                    *high,
-                    false,
+                    crate::studio::sliders::SliderValue::new(
+                        *name,
+                        Self::key_slider_value(&key, index).clamp(*low, *high),
+                        *low,
+                        *high,
+                        false,
+                    ),
                     SliderId::VideoKey(index),
                     9300 + index,
                     cx,

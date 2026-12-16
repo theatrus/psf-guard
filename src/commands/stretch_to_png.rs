@@ -114,14 +114,32 @@ pub fn stretch_to_png_with_resize(
     render_preview(
         fits_path,
         output,
-        midtone_factor,
-        shadow_clipping,
-        logarithmic,
-        invert,
-        max_dimensions,
-        false,
-        PreviewEncoding::png(),
+        &PreviewRender {
+            midtone_factor,
+            shadow_clipping,
+            logarithmic,
+            invert,
+            max_dimensions,
+            color: false,
+            encoding: PreviewEncoding::png(),
+        },
     )
+}
+
+/// How [`render_preview`] renders a frame.
+#[derive(Debug, Clone, Copy)]
+pub struct PreviewRender {
+    pub midtone_factor: f64,
+    pub shadow_clipping: f64,
+    /// A logarithmic stretch in place of the midtone stretch; greyscale only.
+    pub logarithmic: bool,
+    /// Dark stars on a light sky; greyscale only.
+    pub invert: bool,
+    /// The largest width and height; a larger frame is scaled down.
+    pub max_dimensions: Option<(u32, u32)>,
+    /// Debayer a raw mosaic to colour.
+    pub color: bool,
+    pub encoding: PreviewEncoding,
 }
 
 /// As above, in a chosen format. The CLI writes PNG; the server writes
@@ -130,18 +148,20 @@ pub fn stretch_to_png_with_resize(
 /// Planar RGB, such as an integrated master, is always shown in colour. A
 /// raw mosaic is debayered to colour only when `color` asks for it. The
 /// logarithmic and inverted renditions are greyscale only.
-#[allow(clippy::too_many_arguments)]
 pub fn render_preview(
     fits_path: &str,
     output: Option<String>,
-    midtone_factor: f64,
-    shadow_clipping: f64,
-    logarithmic: bool,
-    invert: bool,
-    max_dimensions: Option<(u32, u32)>,
-    color: bool,
-    encoding: PreviewEncoding,
+    render: &PreviewRender,
 ) -> Result<()> {
+    let PreviewRender {
+        midtone_factor,
+        shadow_clipping,
+        logarithmic,
+        invert,
+        max_dimensions,
+        color,
+        encoding,
+    } = *render;
     // Load FITS file
     let fits_path = Path::new(fits_path);
     println!("Loading FITS file: {}", fits_path.display());
@@ -366,13 +386,15 @@ mod tests {
             render_preview(
                 path.to_str().unwrap(),
                 Some(out.display().to_string()),
-                0.2,
-                -2.8,
-                logarithmic,
-                false,
-                None,
-                false,
-                PreviewEncoding::png(),
+                &PreviewRender {
+                    midtone_factor: 0.2,
+                    shadow_clipping: -2.8,
+                    logarithmic,
+                    invert: false,
+                    max_dimensions: None,
+                    color: false,
+                    encoding: PreviewEncoding::png(),
+                },
             )
             .unwrap();
             image::open(out).unwrap()

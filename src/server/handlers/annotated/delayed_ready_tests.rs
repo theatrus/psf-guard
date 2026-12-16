@@ -133,11 +133,13 @@ async fn validated_ready_status_makes_immediate_preview_and_annotated_gets_cache
                 &preview_cache_key(
                     &image,
                     "arrived.fits",
-                    "screen",
-                    true,
-                    0.2,
-                    -2.8,
-                    state.preview_color_default(),
+                    PreviewLook {
+                        size: "screen",
+                        stretch: true,
+                        midtone: 0.2,
+                        shadow: -2.8,
+                        color: state.preview_color_default(),
+                    },
                     None,
                 ),
                 state.preview_encoding(),

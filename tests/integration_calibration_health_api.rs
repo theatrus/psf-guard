@@ -124,10 +124,9 @@ fn server() -> Server {
         "rig".into(),
         "Rig".into(),
         database.clone(),
-        vec![images.display().to_string()],
-        None,
-        None,
-        None,
+        psf_guard::server::database_context::DatabaseFolders::images(vec![images
+            .display()
+            .to_string()]),
         root.join("cache"),
     )
     .unwrap();

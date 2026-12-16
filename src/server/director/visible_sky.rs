@@ -753,23 +753,36 @@ fn skies_for(
 /// whether a person's work has ended.
 const VIEWED_NAP: std::time::Duration = std::time::Duration::from_millis(100);
 
-/// The answer for `inputs` over `nights`, measured in this request's turn
-/// in a pool of leased workers. `stop` is asked once the caller has gone.
-/// `priority` is `Viewed` for a request a page made on its own, which
-/// waits for a person's work and takes no guard, and `Interactive` for one
-/// a person asked for.
-#[allow(clippy::too_many_arguments)]
+/// What a visible sky request asks: for the rig's `inputs`, over which
+/// nights, how many minutes a target must be up to count, over which part
+/// of the night, and what to draw.
+pub(super) struct SkyQuestion {
+    pub(super) inputs: Inputs,
+    pub(super) nights: Nights,
+    pub(super) minimum_minutes: u32,
+    pub(super) span: Span,
+    pub(super) wanted: Wanted,
+}
+
+/// The answer to `question`, measured in this request's turn in a pool of
+/// leased workers. `stop` is asked once the caller has gone. `priority` is
+/// `Viewed` for a request a page made on its own, which waits for a
+/// person's work and takes no guard, and `Interactive` for one a person
+/// asked for.
 pub(super) fn compute(
     state: &AppState,
     service: &Service,
-    inputs: Inputs,
-    nights: Nights,
-    minimum_minutes: u32,
-    span: Span,
-    wanted: Wanted,
+    question: SkyQuestion,
     priority: Priority,
     stop: &Stop,
 ) -> Result<Answer, FeasibilityError> {
+    let SkyQuestion {
+        inputs,
+        nights,
+        minimum_minutes,
+        span,
+        wanted,
+    } = question;
     let failed = |failure: Failure| match failure {
         Failure::Night(error) => {
             tracing::warn!(?error, "visible sky could not be computed");
@@ -1282,11 +1295,13 @@ async fn answer(
         compute(
             &state,
             &service,
-            inputs,
-            nights,
-            minimum_minutes,
-            span,
-            wanted,
+            SkyQuestion {
+                inputs,
+                nights,
+                minimum_minutes,
+                span,
+                wanted,
+            },
             priority,
             &stop,
         )

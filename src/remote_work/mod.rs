@@ -11,7 +11,6 @@ pub mod protocol;
 pub mod rc_astro;
 pub mod steps;
 
-use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -287,34 +286,20 @@ impl WorkChoice {
     }
 }
 
-/// Run a task on this machine. `inputs` gives where each input is;
-/// outputs are written into `output_dir` under their names, and scratch
-/// files go in `work_dir`. Returns the task's result.
-#[allow(clippy::too_many_arguments)]
+/// Run a task on this machine. The context's `inputs` gives where each
+/// input is; outputs are written into its `output_dir` under their names,
+/// and scratch files go in `work_dir`. Returns the task's result.
 pub fn execute(
     kind: TaskKind,
     spec: serde_json::Value,
-    inputs: &BTreeMap<String, PathBuf>,
-    output_dir: &Path,
     work_dir: &Path,
-    tools: &LocalTools,
-    stop: &crate::concurrency::Stop,
-    report: &mut dyn TaskReport,
+    context: steps::RunContext<'_>,
 ) -> Result<serde_json::Value, TaskError> {
     match kind {
         // What a server older than providers sends: an RC-Astro step, whose
         // spec is the RC-Astro engine's payload.
         TaskKind::RcAstroStep => steps::runner(steps::Engine::RcAstro)
-            .run(
-                spec,
-                steps::RunContext {
-                    inputs,
-                    output_dir,
-                    tools,
-                    stop,
-                    report,
-                },
-            )
+            .run(spec, context)
             .map_err(TaskError::from),
         TaskKind::ProcessingStep => {
             let spec: steps::StepSpec = serde_json::from_value(spec)
@@ -326,27 +311,27 @@ pub fn execute(
                 )
             })?;
             steps::runner(provider.engine)
-                .run(
-                    spec.payload,
-                    steps::RunContext {
-                        inputs,
-                        output_dir,
-                        tools,
-                        stop,
-                        report,
-                    },
-                )
+                .run(spec.payload, context)
                 .map_err(TaskError::from)
         }
-        TaskKind::StackChannel => crate::server::stack_preview::remote_channel::execute(
-            spec,
-            inputs,
-            output_dir,
-            work_dir,
-            tools.slots,
-            stop,
-            report,
-        ),
+        TaskKind::StackChannel => {
+            let steps::RunContext {
+                inputs,
+                output_dir,
+                tools,
+                stop,
+                report,
+            } = context;
+            crate::server::stack_preview::remote_channel::execute(
+                spec,
+                inputs,
+                output_dir,
+                work_dir,
+                tools.slots,
+                stop,
+                report,
+            )
+        }
     }
 }
 

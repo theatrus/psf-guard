@@ -222,10 +222,12 @@ async fn run_step_on(
         let ran = crate::server::workers::rc_astro::run_on_board(
             &board,
             true,
-            &noise_x(),
-            &request(),
-            &image,
-            &[],
+            crate::server::workers::rc_astro::ToolStep {
+                schema: &noise_x(),
+                request: &request(),
+                image: &image,
+                headers: &[],
+            },
             cancel.as_ref(),
             &mut |_, worker| heard.push(worker.map(str::to_string)),
         );
@@ -366,10 +368,12 @@ async fn a_busy_worker_answers_a_license_check_only_when_asked() {
                 crate::server::workers::rc_astro::run_on_board(
                     &board,
                     false,
-                    &noise_x(),
-                    &request(),
-                    &image(),
-                    &[],
+                    crate::server::workers::rc_astro::ToolStep {
+                        schema: &noise_x(),
+                        request: &request(),
+                        image: &image(),
+                        headers: &[],
+                    },
                     None,
                     &mut |_, _| {},
                 )
@@ -706,10 +710,12 @@ async fn a_stop_on_the_server_kills_the_tool_on_the_worker() {
             crate::server::workers::rc_astro::run_on_board(
                 &server_board,
                 true,
-                &noise_x(),
-                &request(),
-                &image(),
-                &[],
+                crate::server::workers::rc_astro::ToolStep {
+                    schema: &noise_x(),
+                    request: &request(),
+                    image: &image(),
+                    headers: &[],
+                },
                 Some(&cancel),
                 &mut |_, _| {},
             )
@@ -838,14 +844,16 @@ async fn real_rc_astro_runs_on_a_remote_worker() {
             crate::server::workers::rc_astro::run_on_board(
                 &board,
                 true,
-                &schema,
-                &seiza_stacking::ExternalToolRequest {
-                    tool: "nxt".into(),
-                    parameters: Default::default(),
-                    device: None,
+                crate::server::workers::rc_astro::ToolStep {
+                    schema: &schema,
+                    request: &seiza_stacking::ExternalToolRequest {
+                        tool: "nxt".into(),
+                        parameters: Default::default(),
+                        device: None,
+                    },
+                    image: &sent,
+                    headers: &[],
                 },
-                &sent,
-                &[],
                 None,
                 &mut |fraction, worker| tracing::info!("{:.0}% on {worker:?}", fraction * 100.0),
             )
@@ -917,10 +925,12 @@ async fn revoking_the_token_stops_the_running_tool() {
         crate::server::workers::rc_astro::run_on_board(
             &board,
             true,
-            &noise_x(),
-            &request(),
-            &image(),
-            &[],
+            crate::server::workers::rc_astro::ToolStep {
+                schema: &noise_x(),
+                request: &request(),
+                image: &image(),
+                headers: &[],
+            },
             None,
             &mut |_, _| {},
         )
@@ -1414,10 +1424,12 @@ async fn a_remote_worker_runs_graxpert_on_a_stack_the_server_sends() {
         let ran = crate::server::workers::rc_astro::run_on_board(
             &board,
             true,
-            &schema,
-            &request,
-            &image,
-            &[],
+            crate::server::workers::rc_astro::ToolStep {
+                schema: &schema,
+                request: &request,
+                image: &image,
+                headers: &[],
+            },
             None,
             &mut |_, worker| heard.push(worker.map(str::to_string)),
         );

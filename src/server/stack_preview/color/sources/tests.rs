@@ -30,10 +30,9 @@ fn project_with_cards(
         "test".into(),
         "Test".into(),
         database_path.to_string_lossy().into_owned(),
-        vec![temp.to_string_lossy().into_owned()],
-        None,
-        None,
-        None,
+        crate::server::database_context::DatabaseFolders::images(vec![temp
+            .to_string_lossy()
+            .into_owned()]),
         temp.join("cache").to_string_lossy().into_owned(),
     )
     .unwrap();

@@ -241,10 +241,12 @@ fn one_rc_astro_run_serves_a_color_build_and_the_channel_card() {
             workers: &Workers::default(),
             person: true,
         },
-        root,
-        &card_chain,
-        &bxt,
-        &schemas[&Red],
+        psf_studio_core::tools::chain::ChainSteps {
+            stack_root: root,
+            chain_ids: &card_chain,
+            config: &bxt,
+            schemas: &schemas[&Red],
+        },
         &red_stack.image,
         &red_stack.headers,
         &mut |_, _| {},
@@ -479,19 +481,21 @@ fn a_palette_without_sii_sends_oiii_twice_and_keeps_one() {
     let before = images.clone();
     run_color_rc_astro(
         &Workers::default(),
-        &job,
-        root,
+        ColorStep {
+            job: &job,
+            stack_root: root,
+            progress: &ColorProgressTracker {
+                state: &state,
+                job_id: &job.job_id,
+            },
+            stop: &ColorStop {
+                cancel: Stop::new(),
+            },
+        },
         &plan,
         &nxt,
         &mut images,
         &[],
-        &ColorProgressTracker {
-            state: &state,
-            job_id: &job.job_id,
-        },
-        &ColorStop {
-            cancel: Stop::new(),
-        },
     )
     .unwrap();
     assert_eq!(images.keys().copied().collect::<Vec<_>>(), [Ha, Oiii]);
@@ -518,19 +522,21 @@ fn a_palette_without_sii_sends_oiii_twice_and_keeps_one() {
     let before = images.clone();
     run_color_rc_astro(
         &Workers::default(),
-        &rgb_job,
-        root,
+        ColorStep {
+            job: &rgb_job,
+            stack_root: root,
+            progress: &ColorProgressTracker {
+                state: &state,
+                job_id: &rgb_job.job_id,
+            },
+            stop: &ColorStop {
+                cancel: Stop::new(),
+            },
+        },
         &plan,
         &nxt,
         &mut images,
         &[],
-        &ColorProgressTracker {
-            state: &state,
-            job_id: &rgb_job.job_id,
-        },
-        &ColorStop {
-            cancel: Stop::new(),
-        },
     )
     .unwrap();
     for role in RGB_ROLES {
@@ -585,10 +591,12 @@ fn a_color_build_reads_the_rc_astro_result_its_channel_card_stored() {
             workers: &Workers::default(),
             person: true,
         },
-        root,
-        &card_chain,
-        &bxt,
-        &schemas[&Green],
+        psf_studio_core::tools::chain::ChainSteps {
+            stack_root: root,
+            chain_ids: &card_chain,
+            config: &bxt,
+            schemas: &schemas[&Green],
+        },
         &green_stack.image,
         &green_stack.headers,
         &mut |_, _| {},
@@ -704,10 +712,12 @@ fn a_composition_whose_rc_astro_chain_a_card_finished_runs_quickly_and_deconvolv
             workers: &Workers::default(),
             person: true,
         },
-        root,
-        &chain,
-        &bxt,
-        &schemas[&Red],
+        psf_studio_core::tools::chain::ChainSteps {
+            stack_root: root,
+            chain_ids: &chain,
+            config: &bxt,
+            schemas: &schemas[&Red],
+        },
         &restored,
         &red_stack.headers,
         &mut |_, _| {},

@@ -40,11 +40,12 @@
 
 use super::Studio;
 use crate::output_stretch::{ExactPicture, Resolved, ResolvedChains};
-use crate::store_tiles::{BandState, BandStretch, Bands};
-use crate::studio_model::{Document, Place};
+use crate::store_tiles::{BandState, BandStretch};
+use crate::studio_model::Place;
 use psf_studio_core::tools::host::CancelSignal;
 use psf_studio_scene::render::{
     measured_region, resolve_difference, resolve_from_whole_picture, ResolveDifference,
+    WholePicture,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -475,14 +476,16 @@ impl Studio {
             .spawn(move || {
                 let started = Instant::now();
                 let measured = measure(
-                    &document,
-                    &bands,
-                    store,
-                    &planes,
-                    &resolved,
-                    &places,
-                    region,
-                    id,
+                    WholePicture {
+                        document: &document,
+                        bands: &bands,
+                        store,
+                        planes: &planes,
+                        resolved: &resolved,
+                        places: &places,
+                        region,
+                        id,
+                    },
                     &samples,
                     known.as_ref(),
                     &renders,
@@ -531,21 +534,20 @@ fn seen_after_redraw(seen: Option<u64>, before: u64, after: u64) -> Option<u64> 
 /// every resolve the places ask for, the whole picture is not rendered.
 /// When it does not, the picture is rendered, `rendering` is set, and what
 /// is found is added to `known`.
-#[allow(clippy::too_many_arguments)]
 fn measure(
-    document: &Document,
-    bands: &Arc<Bands>,
-    store: Arc<crate::store_tiles::StoreTiles>,
-    planes: &[Arc<crate::derived::DerivedPlane>],
-    resolved: &Resolved,
-    places: &[Place],
-    region: seiza_compose::ReferenceRegion,
-    id: u64,
+    picture: WholePicture<'_>,
     samples: &[f32],
     known: Option<&Arc<ExactPicture>>,
     rendering: &AtomicBool,
     stop: Arc<AtomicBool>,
 ) -> Result<Measured, String> {
+    let (document, bands, resolved, places, id) = (
+        picture.document,
+        picture.bands,
+        picture.resolved,
+        picture.places,
+        picture.id,
+    );
     // The places' scenes, built with the patches as the picture's samples.
     let build = |chains: &mut ResolvedChains| {
         for place in places {
@@ -565,37 +567,27 @@ fn measure(
     chains.exact = None;
     build(&mut chains);
     let fast = chains.resolved_from(id);
-    let (exact, here) =
-        match known.and_then(|known| Some((known.clone(), known_for(known, resolved, &build)?))) {
-            Some(found) => found,
-            None => {
-                rendering.store(true, Ordering::Relaxed);
-                let analysed: Mutex<Vec<Analysed>> = Mutex::new(Vec::new());
-                let analysis = |states: &[BandState]| {
-                    let mut analysed = analysed.lock().expect("analyses");
-                    if let Some((_, known)) = analysed.iter().find(|(at, _)| at == states) {
-                        return known.clone();
-                    }
-                    let stretches = Arc::new(bands.stretches(states).unwrap_or_default());
-                    analysed.push((states.to_vec(), stretches.clone()));
-                    stretches
-                };
-                let here = resolve_from_whole_picture(
-                    document,
-                    bands,
-                    store,
-                    planes,
-                    resolved,
-                    places,
-                    region,
-                    id,
-                    &analysis,
-                    &CancelSignal::from(stop),
-                )?;
-                let all = Arc::new(with_known(here.clone(), known.map(Arc::as_ref)));
-                (all, here)
-            }
-        };
+    let (exact, here) = match known
+        .and_then(|known| Some((known.clone(), known_for(known, resolved, &build)?)))
+    {
+        Some(found) => found,
+        None => {
+            rendering.store(true, Ordering::Relaxed);
+            let analysed: Mutex<Vec<Analysed>> = Mutex::new(Vec::new());
+            let analysis = |states: &[BandState]| {
+                let mut analysed = analysed.lock().expect("analyses");
+                if let Some((_, known)) = analysed.iter().find(|(at, _)| at == states) {
+                    return known.clone();
+                }
+                let stretches = Arc::new(bands.stretches(states).unwrap_or_default());
+                analysed.push((states.to_vec(), stretches.clone()));
+                stretches
+            };
+            let here = resolve_from_whole_picture(picture, &analysis, &CancelSignal::from(stop))?;
+            let all = Arc::new(with_known(here.clone(), known.map(Arc::as_ref)));
+            (all, here)
+        }
+    };
     let difference = resolve_difference(&fast, &here);
     Ok(Measured { exact, difference })
 }

@@ -639,6 +639,17 @@ pub(crate) fn resolve_image_meta(
     Ok((image, file_only, target_name))
 }
 
+/// How a preview is drawn: its size, whether and how it is stretched, and
+/// whether a mosaic is shown in colour.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PreviewLook<'a> {
+    pub(crate) size: &'a str,
+    pub(crate) stretch: bool,
+    pub(crate) midtone: f64,
+    pub(crate) shadow: f64,
+    pub(crate) color: bool,
+}
+
 /// Cache key for a stretched preview PNG. Must stay identical between the
 /// preview handler, the status endpoint, and the pre-generation path so all
 /// three address the same file.
@@ -647,17 +658,19 @@ pub(crate) fn resolve_image_meta(
 /// Shared with background pre-generation rather than reimplemented there:
 /// two constructions of one key drift, and when they do the mismatch is
 /// silent — the wrong artifact is served, or a warmed one is never found.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn preview_cache_key(
     image: &crate::models::AcquiredImage,
     file_only: &str,
-    size: &str,
-    stretch: bool,
-    midtone: f64,
-    shadow: f64,
-    color: bool,
+    look: PreviewLook<'_>,
     mapping_revision: Option<&str>,
 ) -> String {
+    let PreviewLook {
+        size,
+        stretch,
+        midtone,
+        shadow,
+        color,
+    } = look;
     let mut key = format!(
         "{}_{}_{}_{}_{}_{}_{}_{}_{}_{}",
         image.id,
@@ -717,17 +730,29 @@ pub(super) fn star_detection_cache_key(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Which stars a PSF grid shows and how it lays them out.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct PsfGridLook<'a> {
+    pub(super) num_stars: usize,
+    pub(super) psf_type: &'a str,
+    pub(super) sort_by: &'a str,
+    pub(super) selection: &'a str,
+    pub(super) grid_cols: Option<usize>,
+}
+
 pub(super) fn psf_multi_cache_key(
     image: &crate::models::AcquiredImage,
     file_only: &str,
-    num_stars: usize,
-    psf_type: &str,
-    sort_by: &str,
-    selection: &str,
-    grid_cols: Option<usize>,
+    look: PsfGridLook<'_>,
     source_token: &str,
 ) -> String {
+    let PsfGridLook {
+        num_stars,
+        psf_type,
+        sort_by,
+        selection,
+        grid_cols,
+    } = look;
     format!(
         "psf_multi_v2_{}_{}_{}_{}_{}_{}_{}_{}_{}_{}_{}_{}",
         image.id,

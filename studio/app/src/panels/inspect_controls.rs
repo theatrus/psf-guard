@@ -50,11 +50,13 @@ impl Studio {
                 )
                 .unwrap_or(*low);
                 self.value_slider(
-                    label.to_string(),
-                    value,
-                    *low,
-                    *high,
-                    false,
+                    crate::studio::sliders::SliderValue::new(
+                        label.to_string(),
+                        value,
+                        *low,
+                        *high,
+                        false,
+                    ),
                     SliderId::BalanceParam(index),
                     600 + index,
                     cx,
@@ -168,11 +170,13 @@ impl Studio {
             StepKind::Operation { operation, .. } => amount_range(operation).map(|(low, high)| {
                 let value = amount(step);
                 self.value_slider(
-                    "Amount".to_string(),
-                    value,
-                    low,
-                    high,
-                    false,
+                    crate::studio::sliders::SliderValue::new(
+                        "Amount".to_string(),
+                        value,
+                        low,
+                        high,
+                        false,
+                    ),
                     SliderId::Amount,
                     300,
                     cx,
@@ -606,11 +610,13 @@ impl Studio {
             let value = super::super::panes::stretch_value(&settings["model"], key, low);
             block = block.child(
                 self.value_slider(
-                    label.to_string(),
-                    value,
-                    low,
-                    high,
-                    false,
+                    crate::studio::sliders::SliderValue::new(
+                        label.to_string(),
+                        value,
+                        low,
+                        high,
+                        false,
+                    ),
                     SliderId::StretchParam(index),
                     400 + index,
                     cx,
@@ -712,11 +718,13 @@ impl Studio {
                 }
                 block = block.child(
                     self.value_slider(
-                        label.to_string(),
-                        super::super::panes::ghs_hdr_value(&settings["model"], key, knee),
-                        *low,
-                        *high,
-                        false,
+                        crate::studio::sliders::SliderValue::new(
+                            label.to_string(),
+                            super::super::panes::ghs_hdr_value(&settings["model"], key, knee),
+                            *low,
+                            *high,
+                            false,
+                        ),
                         SliderId::StretchParam(index),
                         400 + index,
                         cx,
@@ -849,11 +857,13 @@ impl Studio {
                 continue;
             }
             block = block.child(self.value_slider(
-                label.to_string(),
-                value,
-                *low,
-                *high,
-                true,
+                crate::studio::sliders::SliderValue::new(
+                    label.to_string(),
+                    value,
+                    *low,
+                    *high,
+                    true,
+                ),
                 SliderId::FinishParam(index),
                 700 + index,
                 cx,

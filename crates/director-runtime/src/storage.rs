@@ -557,9 +557,11 @@ impl Storage {
             } => {
                 let (recovery, recovery_now_ms) = recovery.ok_or(StorageError::InvalidInput)?;
                 let check = ledger.check_quality_probe_at(
-                    &goal_id,
-                    &attempt_id,
-                    &recipe,
+                    psf_guard_director_core::geometry::QualityProbe {
+                        goal_id: &goal_id,
+                        attempt_id: &attempt_id,
+                        reference_recipe: &recipe,
+                    },
                     &constraints,
                     &state,
                     &recovery,

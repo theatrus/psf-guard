@@ -23,6 +23,25 @@ pub(super) const RGB_ROLES: [StackColorRole; 3] = [
 /// The Gaia photometry catalog Seiza reads, or why it cannot.
 pub(super) type OpenCatalog<'a> = &'a dyn Fn() -> Result<color_calibration::OpenedGaia, String>;
 
+/// What a color calibration measures against: where the stars are, the
+/// settings, and how to open the star catalog.
+#[derive(Clone, Copy)]
+pub(super) struct CalibrationInputs<'a> {
+    pub(super) placement: &'a color_calibration::StarPlacement,
+    pub(super) settings: &'a StackColorCalibration,
+    pub(super) open_catalog: OpenCatalog<'a>,
+}
+
+/// How each channel maps onto the reference channel's grid: its
+/// registration, and the span it was normalized by.
+#[derive(Clone, Copy)]
+pub(super) struct ChannelGrid<'a> {
+    pub(super) reference_role: StackColorRole,
+    pub(super) registered_transforms:
+        &'a BTreeMap<StackColorRole, seiza_stacking::SimilarityTransform>,
+    pub(super) normalized_spans: &'a BTreeMap<StackColorRole, f32>,
+}
+
 /// Calibrate the registered R, G and B channels in place, on the grid every
 /// channel is registered to, before anything stretches them: for LRGB,
 /// whose luminance joins after, and for channels with stretches of their
@@ -92,19 +111,24 @@ pub(super) fn calibrate_registered_channels(
 /// times the channel's normalization span is its gain on the normalized
 /// channel, so the processed channels get the same balance. The sky is then
 /// levelled on the processed channels, when the settings ask.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn calibrate_before_star_removal(
     stack_root: &FsPath,
     sources: &[StackColorSource],
-    reference_role: StackColorRole,
-    registered_transforms: &BTreeMap<StackColorRole, seiza_stacking::SimilarityTransform>,
-    normalized_spans: &BTreeMap<StackColorRole, f32>,
+    grid: ChannelGrid<'_>,
     gpu: &seiza_stacking::GpuOptions,
-    placement: &color_calibration::StarPlacement,
-    settings: &StackColorCalibration,
     images: &mut BTreeMap<StackColorRole, LinearImage>,
-    open_catalog: OpenCatalog<'_>,
+    calibration: CalibrationInputs<'_>,
 ) -> StackColorCalibrationOutcome {
+    let ChannelGrid {
+        reference_role,
+        registered_transforms,
+        normalized_spans,
+    } = grid;
+    let CalibrationInputs {
+        placement,
+        settings,
+        open_catalog,
+    } = calibration;
     use color_calibration::StackColorCalibrationSkipReason as Reason;
     let failed = |detail: String| StackColorCalibrationOutcome::skipped(Reason::Failed, detail);
     let Some((width, height)) = images
@@ -282,17 +306,19 @@ pub(super) fn stretch_linear_composition(
 /// survives, and when it cannot calibrate they stretch each channel on its
 /// own, as they would have without calibration. One linked stretch of
 /// uncalibrated channels would show the camera's color cast.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn calibrate_and_stretch_composition(
-    placement: &color_calibration::StarPlacement,
-    settings: &StackColorCalibration,
+    calibration: CalibrationInputs<'_>,
     image: LinearImage,
     crop: ReferenceRegion,
     clipped: Option<&LinearImage>,
     channel_stages: &[super::super::stretch::StackStretchRequest],
     output_stages: &[super::super::stretch::StackStretchRequest],
-    open_catalog: OpenCatalog<'_>,
 ) -> Result<StretchedComposition, String> {
+    let CalibrationInputs {
+        placement,
+        settings,
+        open_catalog,
+    } = calibration;
     use color_calibration::StackColorCalibrationSkipReason as Reason;
 
     let stack = composition_stretch(channel_stages, output_stages, false)?;

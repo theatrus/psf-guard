@@ -172,12 +172,14 @@ pub async fn analyze_sequence(
             merge_astrometry_metrics(
                 &mut metrics,
                 &astrometry_cache_dir,
-                &img.metadata,
                 &astrometry_evidence,
-                expected_by_image.get(&img.id).copied().flatten(),
-                planned_rotation_by_image.get(&img.id).copied().flatten(),
-                mapped_source.map(|source| source.path.as_path()),
-                mapped_sources.is_invalid(img.id),
+                SolvedLight {
+                    metadata_json: &img.metadata,
+                    expected_target: expected_by_image.get(&img.id).copied().flatten(),
+                    planned_rotation_deg: planned_rotation_by_image.get(&img.id).copied().flatten(),
+                    mapped_source_path: mapped_source.map(|source| source.path.as_path()),
+                    mapped_source_invalid: mapped_sources.is_invalid(img.id),
+                },
             );
             // Key on the normalized filter so case or whitespace variants of
             // one physical filter form ONE comparison cohort; the raw name
@@ -385,12 +387,14 @@ pub async fn get_image_quality(
             merge_astrometry_metrics(
                 &mut m,
                 &astrometry_cache_dir,
-                &img.metadata,
                 &astrometry_evidence,
-                expected_by_image.get(&img.id).copied().flatten(),
-                planned_rotation_by_image.get(&img.id).copied().flatten(),
-                mapped_source.map(|source| source.path.as_path()),
-                mapped_sources.is_invalid(img.id),
+                SolvedLight {
+                    metadata_json: &img.metadata,
+                    expected_target: expected_by_image.get(&img.id).copied().flatten(),
+                    planned_rotation_deg: planned_rotation_by_image.get(&img.id).copied().flatten(),
+                    mapped_source_path: mapped_source.map(|source| source.path.as_path()),
+                    mapped_source_invalid: mapped_sources.is_invalid(img.id),
+                },
             );
             entries.push(stored_entry_for(
                 &spatial_store,

@@ -1234,8 +1234,10 @@ pub(super) async fn apply_to_fits(
     super::interrupt_automatic(&state);
     let (run, waits) = start_run(
         &state,
-        database_id,
-        stack_root,
+        StackLocation {
+            database_id,
+            stack_root,
+        },
         source,
         selection_path,
         prepared,
@@ -1261,21 +1263,29 @@ pub(super) async fn apply_to_fits(
     }
 }
 
+/// The database a stack belongs to and the folder its runs are kept in.
+struct StackLocation {
+    database_id: String,
+    stack_root: PathBuf,
+}
+
 /// Put a prepared run at the back of the line and start its task. The run
 /// belongs to the server, not to a request: it keeps going when the request
 /// ends, and the client polls with the same request. Returns the task and
 /// whether the run has to wait for the worker.
-#[allow(clippy::too_many_arguments)]
 fn start_run(
     state: &Arc<AppState>,
-    database_id: String,
-    stack_root: PathBuf,
+    stack: StackLocation,
     source: StretchSource,
     selection_path: PathBuf,
     prepared: PreparedRun,
     token: InFlightToken,
     origin: super::journal::JournaledStackJob,
 ) -> (tokio::task::JoinHandle<Option<StackStretchPreview>>, bool) {
+    let StackLocation {
+        database_id,
+        stack_root,
+    } = stack;
     let stretch_id = prepared.stretch_id.clone();
     let operation = prepared.operation();
     let label = source.scope.label();
@@ -1315,20 +1325,22 @@ fn start_run(
     // next turn only until its run is in line.
     let answer = submit_stretch_variant(
         Arc::clone(state),
-        database_id,
-        stack_root,
         ProcessingTicket {
             token,
             cancel,
             work,
         },
-        identity,
-        source.path,
-        prepared.config,
-        prepared.deconvolution,
-        prepared.rc_astro,
-        prepared.rc_astro_schemas,
-        prepared.color_calibration,
+        ProcessingSpec {
+            database_id,
+            stack_root,
+            identity,
+            source_path: source.path,
+            config: prepared.config,
+            deconvolution: prepared.deconvolution,
+            rc_astro: prepared.rc_astro,
+            rc_astro_schemas: prepared.rc_astro_schemas,
+            color_calibration: prepared.color_calibration,
+        },
     );
     let run = tokio::spawn(async move { answer.await.ok().flatten() });
     (run, waits)
@@ -1479,8 +1491,10 @@ async fn restore_processing(
     // a restored run leaves it alone and takes it only if it is that one.
     start_run(
         state,
-        ctx.id.clone(),
-        ctx.stack_root.clone(),
+        StackLocation {
+            database_id: ctx.id.clone(),
+            stack_root: ctx.stack_root.clone(),
+        },
         source,
         selection_path,
         prepared,
@@ -1502,23 +1516,33 @@ pub(super) enum ReapplyStart {
     Withdrawn,
 }
 
+/// One stack group of a build, at one revision.
+#[derive(Clone, Copy)]
+pub(super) struct StackRevision<'a> {
+    pub job_id: &'a str,
+    pub group_index: usize,
+    pub revision: &'a str,
+}
+
 /// Queue a re-apply: the request the previous revision showed, run on the
 /// new revision in the build line. An automatic one is automatic work; a
 /// `personal` one, carried from a person's build, is theirs, and the caller
 /// moves it up to the place it held. `still_wanted` is asked again once the
 /// tools are probed, under the selection lock, together with whether the
 /// revision's carry still waits: whatever a person did meanwhile wins.
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn start_reapply(
     state: &Arc<AppState>,
     ctx: &super::DatabaseContext,
-    job_id: &str,
-    group_index: usize,
-    revision: &str,
+    stack: StackRevision<'_>,
     request: StackViewProcessingRequest,
     personal: bool,
     still_wanted: &(dyn Fn() -> bool + Send + Sync),
 ) -> Result<ReapplyStart, String> {
+    let StackRevision {
+        job_id,
+        group_index,
+        revision,
+    } = stack;
     let source = super::stack_processing_source(state, ctx, job_id, group_index)
         .map_err(|error| format!("its stack is not readable: {error:?}"))?;
     if source.revision != revision {
@@ -1586,8 +1610,10 @@ pub(super) async fn start_reapply(
     );
     start_run(
         state,
-        ctx.id.clone(),
-        ctx.stack_root.clone(),
+        StackLocation {
+            database_id: ctx.id.clone(),
+            stack_root: ctx.stack_root.clone(),
+        },
         source,
         selection_path,
         prepared,
@@ -1968,26 +1994,17 @@ impl RunStop {
 /// caused: the job journal brings that run back after the restart. The
 /// answer is the response on success, so the request that started it can
 /// answer directly.
-#[allow(clippy::too_many_arguments)]
 fn submit_stretch_variant(
     state: Arc<AppState>,
-    database_id: String,
-    stack_root: PathBuf,
     ticket: ProcessingTicket,
-    identity: StretchIdentity,
-    source_path: PathBuf,
-    config: StretchConfig,
-    deconvolution: Option<DeconvolutionConfig>,
-    rc_astro: Option<super::rc_astro::RcAstroProcessing>,
-    rc_astro_schemas: Option<Vec<(String, seiza_stacking::ExternalToolSchema)>>,
-    color_calibration: Option<super::color_calibration::ColorCalibrationPlan>,
+    spec: ProcessingSpec,
 ) -> tokio::sync::oneshot::Receiver<Option<StackStretchPreview>> {
     let ProcessingTicket {
         token,
         cancel,
         work,
     } = ticket;
-    let stretch_id = identity.stretch_id.clone();
+    let stretch_id = spec.identity.stretch_id.clone();
     // Held until the run ends, then dropped in this order: the run leaves the
     // activity list, then the in-flight set, and the server stop's wait ends
     // last, once every file is written or the tool is reaped.
@@ -2006,17 +2023,6 @@ fn submit_stretch_variant(
             .processing_summary(&stretch_id)
             .unwrap_or_else(|| "processing".into()),
         run_id: stretch_id.clone(),
-    };
-    let spec = ProcessingSpec {
-        database_id,
-        stack_root,
-        identity,
-        source_path,
-        config,
-        deconvolution,
-        rc_astro,
-        rc_astro_schemas,
-        color_calibration,
     };
     let (answer, receiver) = crate::server::job_line::Reply::channel();
     let (answer_stopped, answer_last) = (answer.clone(), answer.clone());
@@ -2241,13 +2247,15 @@ impl super::LineWork for ProcessingWork {
             &stack_root,
             &identity.stretch_id,
             &source_path,
-            &config,
-            deconvolution,
-            identity.deconvolution_id.as_deref(),
-            rc_astro,
-            identity.rc_astro_chain.as_deref(),
-            rc_astro_schemas,
-            color_calibration.as_ref(),
+            VariantSteps {
+                config: &config,
+                deconvolution_request: deconvolution,
+                deconvolution_id: identity.deconvolution_id.as_deref(),
+                rc_astro_request: rc_astro,
+                rc_astro_chain: identity.rc_astro_chain.as_deref(),
+                rc_astro_schemas,
+                color_calibration_plan: color_calibration.as_ref(),
+            },
             &stop,
             worker.priority(),
         )
@@ -2338,22 +2346,36 @@ struct RenderedVariant {
     color_calibration_basis: Option<super::color_calibration::StackColorCalibrationBasis>,
 }
 
-#[allow(clippy::too_many_arguments)]
+/// The processing a variant applies: the stretch, a deconvolution and a
+/// tool chain with their cache ids, and a color calibration.
+struct VariantSteps<'a> {
+    config: &'a StretchConfig,
+    deconvolution_request: Option<DeconvolutionConfig>,
+    deconvolution_id: Option<&'a str>,
+    rc_astro_request: Option<super::rc_astro::RcAstroProcessing>,
+    rc_astro_chain: Option<&'a [String]>,
+    rc_astro_schemas: Option<Vec<(String, seiza_stacking::ExternalToolSchema)>>,
+    color_calibration_plan: Option<&'a super::color_calibration::ColorCalibrationPlan>,
+}
+
 fn render_fits_variant(
     state: &Arc<AppState>,
     stack_root: &FsPath,
     stretch_id: &str,
     source_path: &FsPath,
-    config: &StretchConfig,
-    deconvolution_request: Option<DeconvolutionConfig>,
-    deconvolution_id: Option<&str>,
-    rc_astro_request: Option<super::rc_astro::RcAstroProcessing>,
-    rc_astro_chain: Option<&[String]>,
-    rc_astro_schemas: Option<Vec<(String, seiza_stacking::ExternalToolSchema)>>,
-    color_calibration_plan: Option<&super::color_calibration::ColorCalibrationPlan>,
+    steps: VariantSteps<'_>,
     stop: &RunStop,
     priority: crate::concurrency::Priority,
 ) -> Result<RenderedVariant, String> {
+    let VariantSteps {
+        config,
+        deconvolution_request,
+        deconvolution_id,
+        rc_astro_request,
+        rc_astro_chain,
+        rc_astro_schemas,
+        color_calibration_plan,
+    } = steps;
     state
         .stack_previews
         .stretch_runs
@@ -2460,10 +2482,12 @@ fn render_fits_variant(
                     workers: &state.workers,
                     person: priority == crate::concurrency::Priority::Interactive,
                 },
-                stack_root,
-                chain_ids,
-                &rc_astro_config,
-                schemas,
+                psf_studio_core::tools::chain::ChainSteps {
+                    stack_root,
+                    chain_ids,
+                    config: &rc_astro_config,
+                    schemas,
+                },
                 linear,
                 &frame.headers,
                 &mut |stage, fraction| {

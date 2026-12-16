@@ -39,10 +39,9 @@ fn catalog(temp: &std::path::Path) -> (Arc<AppState>, Arc<DatabaseContext>) {
         "test".into(),
         "Test".into(),
         database.to_string_lossy().into_owned(),
-        vec![images.to_string_lossy().into_owned()],
-        None,
-        None,
-        None,
+        crate::server::database_context::DatabaseFolders::images(vec![images
+            .to_string_lossy()
+            .into_owned()]),
         temp.join("cache").to_string_lossy().into_owned(),
     )
     .unwrap();

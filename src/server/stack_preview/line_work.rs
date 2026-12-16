@@ -119,15 +119,12 @@ pub(super) fn submit_build(
             })
     });
     match submission {
-        Ok(submission) => submit(
+        Ok(submission) => submit_entry(
             &state,
-            &job_id,
-            Lane::Main,
+            Entry::new(&job_id, Lane::Main, cancel, Box::new(submission))
+                .holding(holds)
+                .tier(tier_of(automatic)),
             slot,
-            cancel,
-            holds,
-            automatic,
-            Box::new(submission),
         ),
         Err(error) => {
             state.stack_previews.update(&job_id, |job| {
@@ -172,29 +169,6 @@ pub(super) fn project_channels_key(database_id: &str, project_id: i32) -> String
     format!("channels:{database_id}:{project_id}:*")
 }
 
-/// Put work in the line under `job_id`, stopped by `cancel`: on the worker
-/// lane in the place `before` held, or at the back. The lane's dispatcher
-/// runs it in its turn.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn submit(
-    state: &Arc<AppState>,
-    job_id: &str,
-    lane: Lane,
-    before: Option<&str>,
-    cancel: Stop,
-    holds: Vec<String>,
-    automatic: bool,
-    task: Box<dyn Task>,
-) {
-    submit_entry(
-        state,
-        Entry::new(job_id, lane, cancel, task)
-            .holding(holds)
-            .tier(tier_of(automatic)),
-        before,
-    );
-}
-
 /// The line's tier for work the automatic refresh started, or a person's.
 pub(super) fn tier_of(automatic: bool) -> Tier {
     if automatic {
@@ -204,7 +178,8 @@ pub(super) fn tier_of(automatic: bool) -> Tier {
     }
 }
 
-/// Put `entry` in the line, as [`submit`] does.
+/// Put `entry` in the line: on its lane in the place `before` held, or at
+/// the back. The lane's dispatcher runs it in its turn.
 pub(super) fn submit_entry(state: &Arc<AppState>, entry: Entry, before: Option<&str>) {
     ensure_dispatching(state);
     let job_id = entry.id().to_string();

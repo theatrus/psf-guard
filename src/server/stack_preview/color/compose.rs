@@ -6,8 +6,8 @@ use super::super::color_calibration::{ColorCalibrationPlan, StackColorCalibratio
 use super::calibrate::{
     calibrate_and_stretch_composition, calibrate_before_star_removal,
     calibrate_registered_channels, color_calibration_cards, composed_roles, composition_stretch,
-    report_calibration, shared_input_stages, stretch_linear_composition, StretchedComposition,
-    RGB_ROLES,
+    report_calibration, shared_input_stages, stretch_linear_composition, CalibrationInputs,
+    ChannelGrid, StretchedComposition, RGB_ROLES,
 };
 use super::inputs::{
     load_cached_color_input_manifest, load_source_frame, store_cached_color_inputs,
@@ -19,7 +19,7 @@ use super::run::color_memory_plan;
 use super::storage::{
     color_fits_path, color_input_fits_path, color_original_preview_path, color_preview_path,
 };
-use super::tools::{run_channel_tools, run_color_rc_astro};
+use super::tools::{run_channel_tools, run_color_rc_astro, ColorStep};
 use super::{
     comet, emission, narrowband, stars_removed_from_rgb, CachedColorInputs, ColorRcAstroPlan,
     StackColorCropReport, StackColorJob, StackColorKind, StackColorProgressPhase, StackColorSource,
@@ -78,20 +78,37 @@ pub(super) fn apply_input_stretch_stack(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
+/// What a color job was planned with: each channel's protected background
+/// regions, tool schemas and chain ids, the tool chain run on the joined
+/// color, and the color calibration, star and comet plans it uses.
+#[derive(Clone, Copy)]
+pub(super) struct ColorPlans<'a> {
+    pub(super) background_regions: &'a BTreeMap<StackColorRole, Vec<ProtectedRegion>>,
+    pub(super) rc_astro_schemas:
+        &'a BTreeMap<StackColorRole, Vec<(String, seiza_stacking::ExternalToolSchema)>>,
+    pub(super) rc_astro_chains: &'a BTreeMap<StackColorRole, Vec<String>>,
+    pub(super) color_rc_astro: &'a ColorRcAstroPlan,
+    pub(super) color_calibration: Option<&'a ColorCalibrationPlan>,
+    pub(super) stars_plan: Option<&'a narrowband::StarsPlan>,
+    pub(super) comet_join: Option<&'a comet::CometJoinPlan>,
+}
+
 pub(super) fn compose_color(
     state: &Arc<AppState>,
     job: &StackColorJob,
-    background_regions: &BTreeMap<StackColorRole, Vec<ProtectedRegion>>,
     stack_root: &FsPath,
-    rc_astro_schemas: &BTreeMap<StackColorRole, Vec<(String, seiza_stacking::ExternalToolSchema)>>,
-    rc_astro_chains: &BTreeMap<StackColorRole, Vec<String>>,
-    color_rc_astro: &ColorRcAstroPlan,
-    color_calibration: Option<&ColorCalibrationPlan>,
-    stars_plan: Option<&narrowband::StarsPlan>,
-    comet_join: Option<&comet::CometJoinPlan>,
+    plans: ColorPlans<'_>,
     stop: &ColorStop,
 ) -> Result<(), String> {
+    let ColorPlans {
+        background_regions,
+        rc_astro_schemas,
+        rc_astro_chains,
+        color_rc_astro,
+        color_calibration,
+        stars_plan,
+        comet_join,
+    } = plans;
     let progress = ColorProgressTracker {
         state,
         job_id: &job.job_id,
@@ -187,18 +204,7 @@ pub(super) fn compose_color(
         }
     });
     let pixels = reference.image.pixel_count();
-    let memory = color_memory_plan(
-        state,
-        job,
-        stack_root,
-        reused_inputs,
-        color_calibration.is_some(),
-        rc_astro_schemas,
-        rc_astro_chains,
-        color_rc_astro,
-        stars_plan,
-    )
-    .estimate(pixels);
+    let memory = color_memory_plan(state, job, stack_root, reused_inputs, plans).estimate(pixels);
     tracing::info!(
         "Stack color {}: {} MiB estimated, {} bytes a pixel for {} channel(s) of {pixels} pixels; largest step: {}",
         job.job_id,
@@ -291,17 +297,18 @@ pub(super) fn compose_color(
                 };
                 pool.install(|| {
                     comet::join_channel(
-                        state,
-                        job,
+                        ColorStep {
+                            job,
+                            stack_root,
+                            progress: &progress,
+                            stop,
+                        },
                         comet,
                         plan,
-                        stack_root,
                         source.role,
                         &mut frame.image,
                         &frame.headers,
                         &gpu,
-                        &progress,
-                        stop,
                     )
                 })?;
             }
@@ -407,17 +414,18 @@ pub(super) fn compose_color(
     } else {
         frames.insert(reference_role, reference);
         let ran = run_channel_tools(
-            state,
-            job,
-            stack_root,
+            ColorStep {
+                job,
+                stack_root,
+                progress: &progress,
+                stop,
+            },
             &pool,
             &mut frames,
             rc_astro_schemas,
             rc_astro_chains,
             &mut resolved_deconvolutions,
             &mut resolved_rc_astro,
-            &progress,
-            stop,
         );
         reference = frames
             .remove(&reference_role)
@@ -664,30 +672,33 @@ pub(super) fn compose_color(
             stop.check()?;
             let emission_contribution = pool.install(|| {
                 emission::apply(
-                    state,
-                    job,
-                    stack_root,
+                    ColorStep {
+                        job,
+                        stack_root,
+                        progress: &progress,
+                        stop,
+                    },
                     &mut images,
                     &registered_transforms,
                     &resolved_backgrounds,
                     &reference_headers,
-                    &progress,
                     &gpu,
-                    stop,
                 )
             })?;
             match processing.color_rc_astro.as_ref() {
                 Some(config) if !color_rc_astro.chain.is_empty() => {
                     let result = run_color_rc_astro(
                         &state.workers,
-                        job,
-                        stack_root,
+                        ColorStep {
+                            job,
+                            stack_root,
+                            progress: &progress,
+                            stop,
+                        },
                         color_rc_astro,
                         config,
                         &mut images,
                         &reference_headers,
-                        &progress,
-                        stop,
                     )?;
                     state.stack_previews.update_color(&job.job_id, |current| {
                         current.resolved_color_rc_astro = Some(result);
@@ -702,14 +713,15 @@ pub(super) fn compose_color(
             stop.check()?;
             if let Some(plan) = stars_plan {
                 rgb_stars = narrowband::separate_stars(
-                    state,
-                    job,
+                    ColorStep {
+                        job,
+                        stack_root,
+                        progress: &progress,
+                        stop,
+                    },
                     plan,
-                    stack_root,
                     &mut images,
                     &reference_headers,
-                    &progress,
-                    stop,
                     &open_catalog,
                 )?;
             } else {
@@ -783,14 +795,18 @@ pub(super) fn compose_color(
                     calibrate_before_star_removal(
                         stack_root,
                         &job.sources,
-                        reference_role,
-                        &registered_transforms,
-                        &normalized_spans,
+                        ChannelGrid {
+                            reference_role,
+                            registered_transforms: &registered_transforms,
+                            normalized_spans: &normalized_spans,
+                        },
                         &gpu,
-                        placement,
-                        &plan.settings,
                         &mut images,
-                        &open_catalog,
+                        CalibrationInputs {
+                            placement,
+                            settings: &plan.settings,
+                            open_catalog: &open_catalog,
+                        },
                     )
                 } else {
                     calibrate_registered_channels(
@@ -1162,14 +1178,16 @@ pub(super) fn compose_color(
                             .map_err(|error| error.to_string())?,
                     );
                     calibrate_and_stretch_composition(
-                        placement,
-                        &plan.settings,
+                        CalibrationInputs {
+                            placement,
+                            settings: &plan.settings,
+                            open_catalog: &open_catalog,
+                        },
                         image,
                         composition.region,
                         clipped.as_ref(),
                         channel_stages,
                         &processing.output_stretches,
-                        &open_catalog,
                     )?
                 }
             };

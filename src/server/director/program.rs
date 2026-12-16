@@ -453,22 +453,28 @@ impl Gathered {
     }
 }
 
+/// One rig's overrides for one night, as an edit would save them.
+#[derive(Clone, Copy)]
+pub(super) struct NightEdit<'a> {
+    pub(super) rig: Uuid,
+    pub(super) date: NightDate,
+    pub(super) entries: &'a [NightOverride],
+}
+
 /// Whether a night's overrides, with the rig's other nights', still leave
 /// a program the rig can take: every pin cuts a hole in the other goals'
 /// windows, and a large program with many pins can outgrow what the rig
 /// accepts. `Ok(None)` when it binds, or when the rig has no program yet to
 /// check; otherwise why it does not.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn check_overrides(
     store: &MetaStore,
     catalogs: &[Arc<DatabaseContext>],
     instance: Uuid,
-    rig: Uuid,
-    date: NightDate,
-    entries: &[NightOverride],
+    night: NightEdit<'_>,
     now: u64,
     orbits: &CometOrbits,
 ) -> Result<Option<String>, PullError> {
+    let NightEdit { rig, date, entries } = night;
     let found = identified_catalogs(catalogs, instance);
     let mut catalog = None;
     for (identity, _) in found.iter() {
@@ -696,10 +702,12 @@ pub(super) fn gather(
         binding.catalog,
         &configuration,
         profile.as_ref(),
-        &activations,
-        &projects,
-        &plans,
-        &saved,
+        RigPlans {
+            activations: &activations,
+            projects: &projects,
+            plans: &plans,
+            saved: &saved,
+        },
         orbits,
     )?;
     snapshot.commit()?;
@@ -1075,19 +1083,31 @@ fn prune_unbound(built: &mut Built) {
     built.recipes.retain(|r| recipes.contains(&r.id));
 }
 
-#[allow(clippy::too_many_arguments)]
+/// What Director's store holds for a rig's program: the projects activated
+/// on it, each project's name and plan, and the captures saved for each
+/// goal.
+struct RigPlans<'a> {
+    activations: &'a [Activation],
+    projects: &'a BTreeMap<Uuid, NamedIdentity>,
+    plans: &'a BTreeMap<Uuid, psf_guard_director_meta::plan::PlanDraft>,
+    saved: &'a BTreeMap<String, u32>,
+}
+
 fn build(
     connection: &Connection,
     rig: Uuid,
     catalog: CatalogIdentity,
     configuration: &Configuration,
     profile: Option<&RigProfile>,
-    activations: &[Activation],
-    projects: &BTreeMap<Uuid, NamedIdentity>,
-    plans: &BTreeMap<Uuid, psf_guard_director_meta::plan::PlanDraft>,
-    saved: &BTreeMap<String, u32>,
+    rig_plans: RigPlans<'_>,
     orbits: &CometOrbits,
 ) -> Result<Built, PullError> {
+    let RigPlans {
+        activations,
+        projects,
+        plans,
+        saved,
+    } = rig_plans;
     let rotator = matches!(
         profile
             .and_then(|p| p.optics.as_ref())

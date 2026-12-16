@@ -119,7 +119,6 @@ impl SyncPreviewManager {
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn store_owned(
         &self,
         local_db_id: String,

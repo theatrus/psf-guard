@@ -206,17 +206,21 @@ pub fn resume_checkpoint(
         .collect::<Vec<_>>();
     let identity = place.identity;
     let decision = resume::load(
-        place.stack_root,
-        place.database_id,
-        identity.target_id,
-        &identity.filter_name,
-        identity.exposure_group_key.as_deref(),
-        settings.accepted_only,
-        settings.scoring,
-        settings.method,
-        SEIZA_STACKING_OUTPUT_VERSION,
-        calibration_fingerprint,
-        settings.order,
+        resume::ResumeKey {
+            stack_root: place.stack_root,
+            database_id: place.database_id,
+            target_id: identity.target_id,
+            filter_name: &identity.filter_name,
+            exposure_group_key: identity.exposure_group_key.as_deref(),
+        },
+        resume::ResumePolicy {
+            accepted_only: settings.accepted_only,
+            scoring: settings.scoring,
+            method: settings.method,
+            stacking_version: SEIZA_STACKING_OUTPUT_VERSION,
+            calibration_fingerprint,
+            order: settings.order,
+        },
         &requested,
     );
     let restacked = decision.fresh_reason();

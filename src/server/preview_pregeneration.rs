@@ -373,11 +373,13 @@ fn previews_to_write(
         let key = handlers::preview_cache_key(
             image,
             file_only,
-            size,
-            true,
-            MIDTONE,
-            SHADOW,
-            color,
+            handlers::PreviewLook {
+                size,
+                stretch: true,
+                midtone: MIDTONE,
+                shadow: SHADOW,
+                color,
+            },
             revision.as_deref(),
         );
         let cache_path = path("previews", &key)?;

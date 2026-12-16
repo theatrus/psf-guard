@@ -209,10 +209,12 @@ fn read_rig(
     let drafts = import_drafts::read_drafts(
         &connection,
         Some(&templates),
-        rig,
-        project,
-        row,
-        name.as_deref().unwrap_or("Project"),
+        import_drafts::DraftProject {
+            rig,
+            project_id: project,
+            project_row: row,
+            project_name: name.as_deref().unwrap_or("Project"),
+        },
         panel,
         Missing {
             framing: true,

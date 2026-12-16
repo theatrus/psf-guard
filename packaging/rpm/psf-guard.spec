@@ -105,8 +105,23 @@ install -Dpm0600 packaging/rpm/systemd/psf-guard-worker.conf \
 %config(noreplace) %attr(0600,root,root) %{_sysconfdir}/%{name}/worker.conf
 
 %changelog
-* Sun Dec 13 2026 Yann Ramin <github@theatr.us> - 0.17.0~dev-1
+* Wed Dec 16 2026 Yann Ramin <github@theatr.us> - 0.17.0~dev-1
 - Interim development version on main; released builds come from release/* branches
+
+* Tue Dec 15 2026 Yann Ramin <github@theatr.us> - 0.16.3-1
+- Add WBPP master lights from folder imports as WBPP stacks of their target
+- List each master, its target and how the target was found in the import preview
+- Keep a copy of the WBPP log with each stack for download
+
+* Mon Dec 14 2026 Yann Ramin <github@theatr.us> - 0.16.2-1
+- Name mosaic panels in the planner by a pattern or by hand
+- Read panel names from Target Scheduler targets and show them in the Library
+- Raise the planning store to schema 39
+
+* Sun Dec 13 2026 Yann Ramin <github@theatr.us> - 0.16.1-1
+- Place imported targets at the imaged object, not the mount's position
+- Add Fix target position to move a target to where its frames point
+- Build macOS releases on the self-hosted Apple silicon runner
 
 * Fri Dec 11 2026 Yann Ramin <github@theatr.us> - 0.16.0-1
 - Drizzle dithered stacks and mosaics in PSF Guard and PSF Studio

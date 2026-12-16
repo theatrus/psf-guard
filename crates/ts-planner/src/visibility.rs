@@ -27,20 +27,32 @@ pub(crate) struct Visibility {
     exceeded: Option<(i64, i64)>,
 }
 
+/// Where a target is and how high it may be seen: its coordinates, the
+/// highest altitude its project allows, and `horizon`, the altitude a
+/// target must clear at an azimuth.
+#[derive(Clone, Copy)]
+pub(crate) struct SkyTarget<'a> {
+    pub(crate) ra_hours: f64,
+    pub(crate) dec_degrees: f64,
+    pub(crate) maximum_altitude: f64,
+    pub(crate) horizon: &'a dyn Fn(f64) -> f64,
+}
+
 impl Visibility {
-    /// Sample a target over a night. `horizon` gives the altitude a target
-    /// must clear at an azimuth.
-    #[allow(clippy::too_many_arguments)]
+    /// Sample a target over a night.
     pub(crate) fn new(
         frame: &Frame,
         clock: Clock,
         twilight: &Twilight,
         interval_ms: i64,
-        ra_hours: f64,
-        dec_degrees: f64,
-        maximum_altitude: f64,
-        horizon: &dyn Fn(f64) -> f64,
+        target: SkyTarget<'_>,
     ) -> Option<Self> {
+        let SkyTarget {
+            ra_hours,
+            dec_degrees,
+            maximum_altitude,
+            horizon,
+        } = target;
         let (sunset, sunrise) = twilight.civil?;
         let length = seconds(sunset, sunrise);
         let mut altitudes = Vec::new();

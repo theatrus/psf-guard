@@ -1,6 +1,6 @@
 use super::{
     annotated_cache_key, image_file_identity_cache_token, preview_cache_key, psf_multi_cache_key,
-    serve_cached_png, star_detection_cache_key,
+    serve_cached_png, star_detection_cache_key, PreviewLook, PsfGridLook,
 };
 use crate::models::AcquiredImage;
 
@@ -23,8 +23,30 @@ fn image() -> AcquiredImage {
 fn colour_and_greyscale_are_different_artifacts() {
     // They are rendered differently, so serving one for the other shows
     // the wrong pixels rather than a stale copy of the right ones.
-    let mono = preview_cache_key(&image(), "one.fits", "screen", true, 0.2, -2.8, false, None);
-    let color = preview_cache_key(&image(), "one.fits", "screen", true, 0.2, -2.8, true, None);
+    let mono = preview_cache_key(
+        &image(),
+        "one.fits",
+        PreviewLook {
+            size: "screen",
+            stretch: true,
+            midtone: 0.2,
+            shadow: -2.8,
+            color: false,
+        },
+        None,
+    );
+    let color = preview_cache_key(
+        &image(),
+        "one.fits",
+        PreviewLook {
+            size: "screen",
+            stretch: true,
+            midtone: 0.2,
+            shadow: -2.8,
+            color: true,
+        },
+        None,
+    );
     assert_ne!(mono, color);
     assert!(color.ends_with("_color"), "{color}");
 }
@@ -33,10 +55,19 @@ fn colour_and_greyscale_are_different_artifacts() {
 fn greyscale_keys_are_unchanged_by_the_colour_option() {
     // Previews already on disk were written before colour existed. The
     // marker only appears on the colour variant so those stay valid.
-    assert!(
-        !preview_cache_key(&image(), "one.fits", "screen", true, 0.2, -2.8, false, None,)
-            .contains("color"),
-    );
+    assert!(!preview_cache_key(
+        &image(),
+        "one.fits",
+        PreviewLook {
+            size: "screen",
+            stretch: true,
+            midtone: 0.2,
+            shadow: -2.8,
+            color: false
+        },
+        None
+    )
+    .contains("color"),);
 }
 
 #[test]
@@ -53,17 +84,29 @@ fn pre_generation_warms_the_key_the_request_path_looks_up() {
         let warmed = preview_cache_key(
             &image(),
             "one.fits",
-            "screen",
-            true,
-            crate::server::preview_pregeneration::MIDTONE,
-            crate::server::preview_pregeneration::SHADOW,
-            color,
+            PreviewLook {
+                size: "screen",
+                stretch: true,
+                midtone: crate::server::preview_pregeneration::MIDTONE,
+                shadow: crate::server::preview_pregeneration::SHADOW,
+                color,
+            },
             None,
         );
         // What `get_image_preview` computes for a caller taking every
         // default on a server configured that way.
-        let requested =
-            preview_cache_key(&image(), "one.fits", "screen", true, 0.2, -2.8, color, None);
+        let requested = preview_cache_key(
+            &image(),
+            "one.fits",
+            PreviewLook {
+                size: "screen",
+                stretch: true,
+                midtone: 0.2,
+                shadow: -2.8,
+                color,
+            },
+            None,
+        );
         assert_eq!(warmed, requested);
     }
 }
@@ -73,21 +116,25 @@ fn remote_mapping_changes_move_inflight_jobs_to_a_new_artifact() {
     let first_preview = preview_cache_key(
         &image(),
         "one.fits",
-        "screen",
-        true,
-        0.2,
-        -2.8,
-        false,
+        PreviewLook {
+            size: "screen",
+            stretch: true,
+            midtone: 0.2,
+            shadow: -2.8,
+            color: false,
+        },
         Some("mapping-a"),
     );
     let remapped_preview = preview_cache_key(
         &image(),
         "one.fits",
-        "screen",
-        true,
-        0.2,
-        -2.8,
-        false,
+        PreviewLook {
+            size: "screen",
+            stretch: true,
+            midtone: 0.2,
+            shadow: -2.8,
+            color: false,
+        },
         Some("mapping-b"),
     );
     let first_annotated =
@@ -136,8 +183,30 @@ fn scheduler_file_identity_changes_invalidate_derived_artifact_keys() {
         image_file_identity_cache_token(&moved)
     );
     assert_ne!(
-        preview_cache_key(&first, "one.fits", "screen", true, 0.2, -2.8, false, None,),
-        preview_cache_key(&moved, "one.fits", "screen", true, 0.2, -2.8, false, None,)
+        preview_cache_key(
+            &first,
+            "one.fits",
+            PreviewLook {
+                size: "screen",
+                stretch: true,
+                midtone: 0.2,
+                shadow: -2.8,
+                color: false
+            },
+            None
+        ),
+        preview_cache_key(
+            &moved,
+            "one.fits",
+            PreviewLook {
+                size: "screen",
+                stretch: true,
+                midtone: 0.2,
+                shadow: -2.8,
+                color: false
+            },
+            None
+        )
     );
     assert_ne!(
         annotated_cache_key(&first, "one.fits", "screen", 1000, None),
@@ -148,7 +217,29 @@ fn scheduler_file_identity_changes_invalidate_derived_artifact_keys() {
         star_detection_cache_key(&moved, "one.fits", "source-a")
     );
     assert_ne!(
-        psf_multi_cache_key(&first, "one.fits", 9, "moffat", "r2", "top-n", None, "source-a",),
-        psf_multi_cache_key(&moved, "one.fits", 9, "moffat", "r2", "top-n", None, "source-a",)
+        psf_multi_cache_key(
+            &first,
+            "one.fits",
+            PsfGridLook {
+                num_stars: 9,
+                psf_type: "moffat",
+                sort_by: "r2",
+                selection: "top-n",
+                grid_cols: None
+            },
+            "source-a"
+        ),
+        psf_multi_cache_key(
+            &moved,
+            "one.fits",
+            PsfGridLook {
+                num_stars: 9,
+                psf_type: "moffat",
+                sort_by: "r2",
+                selection: "top-n",
+                grid_cols: None
+            },
+            "source-a"
+        )
     );
 }

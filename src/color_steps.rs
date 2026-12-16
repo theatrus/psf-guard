@@ -13,7 +13,6 @@ use crate::server::stack_preview::color_calibration::interleave;
 use crate::server::stack_preview::rc_astro::{self, RcAstroOutcome};
 use crate::server::workers::rc_astro::RcAstroRunner;
 use seiza_stacking::{CancelSignal, LinearImage};
-use std::path::Path;
 // Registration, background extraction and display stretches are shared
 // with PSF Studio.
 pub use psf_studio_core::color::{
@@ -38,17 +37,15 @@ pub use psf_studio_core::tools::host::ToolChain;
 /// (RC-Astro's BlurXTerminator, NoiseXTerminator and StarXTerminator, or
 /// Seiza's noise model or sharpen model).
 ///
-/// Each step's result is kept under `cache`, so a chain that ran before
-/// returns at once, and a chain that grew by one tool runs only that tool.
-/// `before_step` is read before each tool starts; an error ends the chain
-/// there. `cancel` stops the tool in hand.
+/// Each step's result is kept in the chain's folder, so a chain that ran
+/// before returns at once, and a chain that grew by one tool runs only that
+/// tool. `before_step` is read before each tool starts; an error ends the
+/// chain there. `cancel` stops the tool in hand.
 ///
 /// Returns the processed image, and the stars when star removal kept them.
-#[allow(clippy::too_many_arguments)]
 pub fn run_tool_chain(
     runner: RcAstroRunner<'_>,
-    cache: &Path,
-    chain: &ToolChain,
+    chain: psf_studio_core::tools::chain::ChainSteps<'_>,
     image: &LinearImage,
     headers: &[(String, seiza_fits::HeaderValue)],
     cancel: Option<&CancelSignal>,
@@ -57,10 +54,7 @@ pub fn run_tool_chain(
 ) -> Result<RcAstroOutcome, String> {
     rc_astro::apply_rc_astro(
         runner,
-        cache,
-        &chain.ids,
-        &chain.config,
-        &chain.schemas,
+        chain,
         image,
         headers,
         &mut |label, fraction| observe(ToolEvent::Running { label, fraction }),

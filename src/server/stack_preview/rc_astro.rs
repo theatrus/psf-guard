@@ -32,7 +32,7 @@ pub(crate) use psf_studio_core::tools::chain::{keep_linear_stars, normalize_agai
 pub(super) use psf_studio_core::tools::chain::{
     rc_astro_chain_cached, rc_astro_fits_path, rc_astro_stars_path,
 };
-use psf_studio_core::tools::chain::{rc_astro_manifest_path, CachedRcAstro};
+use psf_studio_core::tools::chain::{rc_astro_manifest_path, CachedRcAstro, ChainSteps};
 pub use psf_studio_core::tools::chain::{
     ProcessingChain, ProcessingStep, RcAstroOutcome, RcAstroProcessing, RcAstroStep,
     RcAstroStepResult, StackRcAstroResult,
@@ -224,13 +224,9 @@ pub async fn download_rc_astro_fits(
 /// its exchange folder removed before this returns. `before_step` is read before each
 /// tool starts; an error ends the chain there, keeping the steps already
 /// cached.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn apply_rc_astro(
     runner: crate::server::workers::rc_astro::RcAstroRunner<'_>,
-    stack_root: &FsPath,
-    chain_ids: &[String],
-    config: &RcAstroProcessing,
-    schemas: &[(String, ExternalToolSchema)],
+    chain: ChainSteps<'_>,
     image: &LinearImage,
     reference_headers: &[(String, seiza_fits::HeaderValue)],
     on_progress: &mut dyn FnMut(&str, f32),
@@ -238,10 +234,7 @@ pub(crate) fn apply_rc_astro(
     before_step: &mut dyn FnMut() -> Result<(), String>,
 ) -> Result<RcAstroOutcome, String> {
     apply_rc_astro_with_runner(
-        stack_root,
-        chain_ids,
-        config,
-        schemas,
+        chain,
         image,
         reference_headers,
         on_progress,
@@ -298,12 +291,8 @@ where
 }
 
 /// [`apply_rc_astro`] with each step run by `run`.
-#[allow(clippy::too_many_arguments)]
 fn apply_rc_astro_with_runner(
-    stack_root: &FsPath,
-    chain_ids: &[String],
-    config: &RcAstroProcessing,
-    schemas: &[(String, ExternalToolSchema)],
+    chain: ChainSteps<'_>,
     image: &LinearImage,
     reference_headers: &[(String, seiza_fits::HeaderValue)],
     on_progress: &mut dyn FnMut(&str, f32),
@@ -317,10 +306,7 @@ fn apply_rc_astro_with_runner(
     ) -> Result<seiza_stacking::ProcessedStackImage, String>,
 ) -> Result<RcAstroOutcome, String> {
     psf_studio_core::tools::chain::apply_chain(
-        stack_root,
-        chain_ids,
-        config,
-        schemas,
+        chain,
         image,
         reference_headers,
         on_progress,
@@ -427,10 +413,12 @@ mod tests {
             })
         };
         let first = apply_rc_astro_with_runner(
-            cache.path(),
-            &ids,
-            &config,
-            &schemas,
+            ChainSteps {
+                stack_root: cache.path(),
+                chain_ids: &ids,
+                config: &config,
+                schemas: &schemas,
+            },
             &source,
             &[],
             &mut |_, _| {},
@@ -439,10 +427,12 @@ mod tests {
         )
         .unwrap();
         let second = apply_rc_astro_with_runner(
-            cache.path(),
-            &ids,
-            &config,
-            &schemas,
+            ChainSteps {
+                stack_root: cache.path(),
+                chain_ids: &ids,
+                config: &config,
+                schemas: &schemas,
+            },
             &source,
             &[],
             &mut |_, _| {},
@@ -497,10 +487,12 @@ mod tests {
             .unwrap();
             let mut sent = Vec::new();
             apply_rc_astro_with_runner(
-                cache.path(),
-                &ids,
-                &config,
-                &schemas,
+                ChainSteps {
+                    stack_root: cache.path(),
+                    chain_ids: &ids,
+                    config: &config,
+                    schemas: &schemas,
+                },
                 &source,
                 &reference,
                 &mut |_, _| {},
@@ -717,10 +709,12 @@ mod tests {
         let apply = |config: &RcAstroProcessing, ids: &[String]| {
             apply_rc_astro(
                 runner,
-                cache.path(),
-                ids,
-                config,
-                &schemas,
+                ChainSteps {
+                    stack_root: cache.path(),
+                    chain_ids: ids,
+                    config,
+                    schemas: &schemas,
+                },
                 &image,
                 &[],
                 &mut |_, _| {},
@@ -913,10 +907,12 @@ mod tests {
         let apply = |config: &RcAstroProcessing, ids: &[String]| {
             apply_rc_astro(
                 runner,
-                cache.path(),
-                ids,
-                config,
-                &schemas,
+                ChainSteps {
+                    stack_root: cache.path(),
+                    chain_ids: ids,
+                    config,
+                    schemas: &schemas,
+                },
                 &image,
                 &[],
                 &mut |_, _| {},
@@ -1418,10 +1414,12 @@ mod tests {
         let mut reported: Vec<(String, f32)> = Vec::new();
         let first = apply_rc_astro(
             runner,
-            cache.path(),
-            &["a".repeat(64)],
-            &config,
-            &schemas,
+            ChainSteps {
+                stack_root: cache.path(),
+                chain_ids: &["a".repeat(64)],
+                config: &config,
+                schemas: &schemas,
+            },
             &image,
             &[],
             &mut |stage, fraction| reported.push((stage.to_string(), fraction)),
@@ -1445,10 +1443,12 @@ mod tests {
 
         let second = apply_rc_astro(
             runner,
-            cache.path(),
-            &["a".repeat(64)],
-            &config,
-            &schemas,
+            ChainSteps {
+                stack_root: cache.path(),
+                chain_ids: &["a".repeat(64)],
+                config: &config,
+                schemas: &schemas,
+            },
             &image,
             &[],
             &mut |_, _| {},
@@ -1480,10 +1480,12 @@ mod tests {
         let both_ids = vec!["b".repeat(64), "c".repeat(64)];
         apply_rc_astro(
             runner,
-            cache.path(),
-            &bxt_ids,
-            &bxt,
-            &chain_schemas,
+            ChainSteps {
+                stack_root: cache.path(),
+                chain_ids: &bxt_ids,
+                config: &bxt,
+                schemas: &chain_schemas,
+            },
             &image,
             &[],
             &mut |_, _| {},
@@ -1494,10 +1496,12 @@ mod tests {
         let mut reported: Vec<(String, f32)> = Vec::new();
         let extended = apply_rc_astro(
             runner,
-            cache.path(),
-            &both_ids,
-            &bxt_nxt,
-            &chain_schemas,
+            ChainSteps {
+                stack_root: cache.path(),
+                chain_ids: &both_ids,
+                config: &bxt_nxt,
+                schemas: &chain_schemas,
+            },
             &image,
             &[],
             &mut |stage, fraction| reported.push((stage.to_string(), fraction)),
@@ -1528,10 +1532,12 @@ mod tests {
         let fresh_ids = vec!["e".repeat(64), "f".repeat(64)];
         apply_rc_astro(
             runner,
-            cache.path(),
-            &fresh_ids,
-            &bxt_nxt,
-            &chain_schemas,
+            ChainSteps {
+                stack_root: cache.path(),
+                chain_ids: &fresh_ids,
+                config: &bxt_nxt,
+                schemas: &chain_schemas,
+            },
             &image,
             &[],
             &mut |_, _| {},
@@ -1541,10 +1547,12 @@ mod tests {
         .unwrap();
         let bxt_alone = apply_rc_astro(
             runner,
-            cache.path(),
-            &fresh_ids[..1],
-            &bxt,
-            &chain_schemas,
+            ChainSteps {
+                stack_root: cache.path(),
+                chain_ids: &fresh_ids[..1],
+                config: &bxt,
+                schemas: &chain_schemas,
+            },
             &image,
             &[],
             &mut |_, _| {},
@@ -1568,10 +1576,12 @@ mod tests {
             .unwrap();
         apply_rc_astro(
             runner,
-            cache.path(),
-            &fresh_ids,
-            &bxt_nxt,
-            &chain_schemas,
+            ChainSteps {
+                stack_root: cache.path(),
+                chain_ids: &fresh_ids,
+                config: &bxt_nxt,
+                schemas: &chain_schemas,
+            },
             &image,
             &[],
             &mut |_, _| {},

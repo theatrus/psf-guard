@@ -365,6 +365,18 @@ pub(crate) struct Request {
     pub by: String,
 }
 
+/// Which rendered file a status route asks about: the picture, its
+/// revision or draft, the output and the place, and whether the export is
+/// kept in the project.
+#[derive(Clone, Copy)]
+pub(crate) struct StatusQuery<'a> {
+    pub document_id: &'a str,
+    pub wanted: &'a Wanted,
+    pub output: Output,
+    pub place: &'a Place,
+    pub save_to_project: bool,
+}
+
 /// Where a request stands, for the status route.
 #[derive(Debug, Clone, Serialize)]
 pub struct RenderStatus {
@@ -661,18 +673,20 @@ impl StudioRenderLine {
     /// keep in the project (`save_to_project`) is ready once the project
     /// lists it for the revision. `manages` is `RequestAccess::manages`:
     /// another account reads a failure without the server's paths.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn status(
         &self,
         state: &Arc<AppState>,
         ctx: &Arc<DatabaseContext>,
-        document_id: &str,
-        wanted: &Wanted,
-        output: Output,
-        place: &Place,
-        save_to_project: bool,
+        query: StatusQuery<'_>,
         manages: bool,
     ) -> Result<RenderStatus, AppError> {
+        let StatusQuery {
+            document_id,
+            wanted,
+            output,
+            place,
+            save_to_project,
+        } = query;
         use crate::server::preview_queue::GenerationState;
         let looked = look(state, ctx, document_id, wanted)?;
         let revision = match looked.picture.source {

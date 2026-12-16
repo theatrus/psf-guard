@@ -555,10 +555,10 @@ mod tests {
             "catalog".into(),
             "Catalog".into(),
             db_path.to_string_lossy().into(),
-            vec![dir.path().to_string_lossy().into()],
-            None,
-            None,
-            None,
+            crate::server::database_context::DatabaseFolders::images(vec![dir
+                .path()
+                .to_string_lossy()
+                .into()]),
             dir.path().join("cache"),
         )
         .unwrap();

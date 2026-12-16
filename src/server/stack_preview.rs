@@ -48,7 +48,7 @@ use build_set::{
 use build_set::{prepare_channels, validate_request};
 pub use build_set::{start_stack_preview_channels, start_stack_previews};
 use line_work::{
-    channel_key, enqueue_job, project_channels_key, submit, submit_entry, tier_of, BuildOutput,
+    channel_key, enqueue_job, project_channels_key, submit_entry, tier_of, BuildOutput,
 };
 #[cfg(test)]
 use line_work::{ensure_dispatching, requeue_stopped_build};

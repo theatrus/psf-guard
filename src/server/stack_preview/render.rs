@@ -111,15 +111,10 @@ pub(super) fn queue_preview_render(
         })
     });
     match submission {
-        Ok(submission) => submit(
+        Ok(submission) => submit_entry(
             state,
-            &job_id,
-            Lane::Main,
+            Entry::new(&job_id, Lane::Main, cancel, Box::new(submission)).tier(tier_of(automatic)),
             None,
-            cancel,
-            Vec::new(),
-            automatic,
-            Box::new(submission),
         ),
         Err(error) => {
             tracing::warn!(job_id, "Stack preview render could not be queued: {error}");

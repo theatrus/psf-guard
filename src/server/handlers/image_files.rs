@@ -28,11 +28,13 @@ pub async fn get_image_preview(
         preview_cache_key(
             &image,
             &file_only,
-            size,
-            stretch,
-            midtone,
-            shadow,
-            color,
+            PreviewLook {
+                size,
+                stretch,
+                midtone,
+                shadow,
+                color,
+            },
             mapping_revision.as_deref(),
         ),
         copy.as_ref(),

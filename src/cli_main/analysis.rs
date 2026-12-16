@@ -7,8 +7,10 @@ use crate::cli::{AnalyzeFitsArgs, ScreenFitsArgs, VisualizePsfArgs};
 pub(super) fn run_analyze_fits(cli: &GlobalArgs, args: AnalyzeFitsArgs) -> Result<()> {
     let AnalyzeFitsArgs {
         path,
-        project,
-        target,
+        // The project and target filters and --verbose change nothing
+        // here yet.
+        project: _,
+        target: _,
         format,
         detector,
         sensitivity,
@@ -21,7 +23,7 @@ pub(super) fn run_analyze_fits(cli: &GlobalArgs, args: AnalyzeFitsArgs) -> Resul
         scan_noise_reduction,
         hocus_focus_version,
         registry,
-        verbose,
+        verbose: _,
     } = args;
     if scan {
         let conn = Connection::open_with_flags(
@@ -52,15 +54,14 @@ pub(super) fn run_analyze_fits(cli: &GlobalArgs, args: AnalyzeFitsArgs) -> Resul
     analyze_fits_and_compare(
         &conn,
         &path,
-        project,
-        target,
-        &format,
-        &detector,
-        &sensitivity,
-        apply_stretch,
-        compare_all,
-        &psf_type,
-        verbose,
+        &crate::commands::analyze_fits::AnalyzeOptions {
+            format: &format,
+            detector: &detector,
+            sensitivity: &sensitivity,
+            apply_stretch,
+            compare_all,
+            psf_type: &psf_type,
+        },
     )?;
     Ok(())
 }
@@ -126,11 +127,13 @@ pub(super) fn run_visualize_psf(args: VisualizePsfArgs) -> Result<()> {
     visualize_psf_multi(
         &fits_path,
         output,
-        num_stars,
-        &psf_type,
-        &sort_by,
-        3, // Default to 3 columns
-        &selection_mode,
+        &crate::commands::visualize_psf::PsfGrid {
+            num_stars,
+            psf_type: &psf_type,
+            sort_by: &sort_by,
+            grid_cols: 3,
+            selection_mode: &selection_mode,
+        },
         verbose,
     )?;
     Ok(())

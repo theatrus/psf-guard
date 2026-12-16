@@ -965,30 +965,9 @@ pub fn integrate_channel(
                 "Starting final transient rejection"
             );
             let result = match drizzle {
-                Some(drizzle) => final_integration::integrate_drizzled(
-                    group,
-                    &ledger,
-                    method,
-                    gpu,
-                    plan,
-                    &session_cosmetics,
-                    &drizzle.options(),
-                    scratch,
-                    cancel,
-                    &mut report_pass,
-                )
+                Some(drizzle) => final_integration::integrate_drizzled(&final_integration::FinalPass { group, ledger: &ledger, method, gpu, plan, cosmetics: &session_cosmetics }, &drizzle.options(), scratch, cancel, &mut report_pass)
                 .map(|(result, drizzled)| (result, Some(drizzled))),
-                None => final_integration::integrate(
-                    group,
-                    &ledger,
-                    method,
-                    gpu,
-                    plan,
-                    &session_cosmetics,
-                    scratch,
-                    cancel,
-                    &mut report_pass,
-                )
+                None => final_integration::integrate(&final_integration::FinalPass { group, ledger: &ledger, method, gpu, plan, cosmetics: &session_cosmetics }, scratch, cancel, &mut report_pass)
                 .map(|result| (result, None)),
             };
             let (result, drizzled) = match result {

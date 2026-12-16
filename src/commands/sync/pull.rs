@@ -466,20 +466,32 @@ struct GuidUpsert {
     counts: TableCounts,
 }
 
-/// Upsert every (optionally filtered) source row of a guid-keyed `table` into
+/// One guid-keyed table to copy: the table, the FK columns to remap through
+/// source-Id→dest-Id maps, the source rows to copy (all when `None`), and
+/// the columns an update keeps and an insert sets to zero.
+struct GuidTable<'a> {
+    table: &'a str,
+    fk_remaps: &'a [(&'a str, &'a HashMap<i64, i64>)],
+    allowed_src_ids: Option<&'a HashSet<i64>>,
+    preserve_on_update_zero_on_insert: &'a [&'a str],
+}
+
+/// Upsert every (optionally filtered) source row of a guid-keyed table into
 /// the destination, matching by `guid` and remapping the named FK columns
 /// through the provided source-Id→dest-Id maps. Telescope wins on conflict.
-#[allow(clippy::too_many_arguments)]
 fn upsert_guid_table(
     src: &Connection,
     tx: &Transaction,
-    table: &str,
-    fk_remaps: &[(&str, &HashMap<i64, i64>)],
-    allowed_src_ids: Option<&HashSet<i64>>,
-    preserve_on_update_zero_on_insert: &[&str],
+    copy: GuidTable<'_>,
     preserve_existing: bool,
     changes: &mut Vec<String>,
 ) -> Result<GuidUpsert> {
+    let GuidTable {
+        table,
+        fk_remaps,
+        allowed_src_ids,
+        preserve_on_update_zero_on_insert,
+    } = copy;
     let cols = shared_columns(src, tx, table)?;
     let id_pos = cols
         .iter()
@@ -1040,20 +1052,22 @@ fn text_of(value: &Value) -> Option<String> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Copy the frames of the projects, targets and plans `structure` copied,
+/// remapping their Ids through its maps.
 fn upsert_acquired_images(
     src: &Connection,
     tx: &Transaction,
-    proj_map: &HashMap<i64, i64>,
-    tgt_map: &HashMap<i64, i64>,
-    plan_map: &HashMap<i64, i64>,
-    allowed_project_ids: Option<&HashSet<i64>>,
-    moved_targets: &HashMap<i64, i64>,
-    left_out_projects: &HashSet<i64>,
+    structure: &StructureSync,
     preserve_metadata: bool,
     preserve_grades: Option<&HashSet<String>>,
     summary: &mut PullSummary,
 ) -> Result<HashMap<i64, i64>> {
+    let proj_map = &structure.project_map;
+    let tgt_map = &structure.target_map;
+    let plan_map = &structure.plan_map;
+    let allowed_project_ids = structure.selected_project_ids.as_ref();
+    let moved_targets = &structure.moved_targets;
+    let left_out_projects = &structure.left_out_projects;
     let table = "acquiredimage";
     let cols = shared_columns(src, tx, table)?;
     let ci = |n: &str| cols.iter().position(|c| c.eq_ignore_ascii_case(n));
@@ -1744,6 +1758,17 @@ pub(super) struct StructureSync {
     pub left_out_projects: HashSet<i64>,
 }
 
+/// What [`sync_structure`] copies: the projects a name filter selects (all
+/// when `None`), the plan progress columns the source must not overwrite,
+/// whether existing destination rows keep their values, and which
+/// templates.
+pub(super) struct StructureScope<'a> {
+    pub project_filter: Option<&'a str>,
+    pub excluded_plan_counts: &'a [&'a str],
+    pub preserve_existing: bool,
+    pub templates: TemplateScope,
+}
+
 /// is true, existing destination `acquired`/`accepted` counts stay unchanged
 /// Sync scheduler planning structure in FK order.
 ///
@@ -1759,17 +1784,19 @@ pub(super) struct StructureSync {
 /// nothing was captured for them there. `destination` says whether the
 /// sync may also record that deletion as a tombstone (a PSF Guard catalog)
 /// or must write no PSF Guard table (a rig's Target Scheduler database).
-#[allow(clippy::too_many_arguments)]
 pub(super) fn sync_structure(
     src: &Connection,
     tx: &Transaction,
-    project_filter: Option<&str>,
-    excluded_plan_counts: &[&str],
-    preserve_existing: bool,
-    templates: TemplateScope,
+    scope: StructureScope<'_>,
     deletions: SourceDeletionContext<'_>,
     changes: &mut Vec<String>,
 ) -> Result<StructureSync> {
+    let StructureScope {
+        project_filter,
+        excluded_plan_counts,
+        preserve_existing,
+        templates,
+    } = scope;
     let destination = deletions.destination;
     let now = crate::commands::project_removal::unix_now();
     // Deletions the source allowed back, allowed back here too. First, so a
@@ -1916,10 +1943,12 @@ pub(super) fn sync_structure(
     let tmpl = upsert_guid_table(
         src,
         tx,
-        "exposuretemplate",
-        &[],
-        used_templates.as_ref(),
-        &[],
+        GuidTable {
+            table: "exposuretemplate",
+            fk_remaps: &[],
+            allowed_src_ids: used_templates.as_ref(),
+            preserve_on_update_zero_on_insert: &[],
+        },
         preserve_existing,
         changes,
     )?;
@@ -1930,10 +1959,12 @@ pub(super) fn sync_structure(
     let proj = upsert_guid_table(
         src,
         tx,
-        "project",
-        &[],
-        included_projects.as_ref(),
-        &[],
+        GuidTable {
+            table: "project",
+            fk_remaps: &[],
+            allowed_src_ids: included_projects.as_ref(),
+            preserve_on_update_zero_on_insert: &[],
+        },
         preserve_existing,
         changes,
     )?;
@@ -1947,10 +1978,12 @@ pub(super) fn sync_structure(
     let tgt = upsert_guid_table(
         src,
         tx,
-        "target",
-        &[("projectid", &proj_map)],
-        included_targets.as_ref(),
-        &[],
+        GuidTable {
+            table: "target",
+            fk_remaps: &[("projectid", &proj_map)],
+            allowed_src_ids: included_targets.as_ref(),
+            preserve_on_update_zero_on_insert: &[],
+        },
         preserve_existing,
         changes,
     )?;
@@ -1968,10 +2001,12 @@ pub(super) fn sync_structure(
         let moved_upsert = upsert_guid_table(
             src,
             tx,
-            "target",
-            &[("projectid", project_map)],
-            Some(targets),
-            &[],
+            GuidTable {
+                table: "target",
+                fk_remaps: &[("projectid", project_map)],
+                allowed_src_ids: Some(targets),
+                preserve_on_update_zero_on_insert: &[],
+            },
             preserve_existing,
             changes,
         )?;
@@ -1985,10 +2020,12 @@ pub(super) fn sync_structure(
     let plan = upsert_guid_table(
         src,
         tx,
-        "exposureplan",
-        &[("targetid", &tgt_map), ("exposureTemplateId", &tmpl_map)],
-        included_plans.as_ref(),
-        excluded_plan_counts,
+        GuidTable {
+            table: "exposureplan",
+            fk_remaps: &[("targetid", &tgt_map), ("exposureTemplateId", &tmpl_map)],
+            allowed_src_ids: included_plans.as_ref(),
+            preserve_on_update_zero_on_insert: excluded_plan_counts,
+        },
         preserve_existing,
         changes,
     )?;
@@ -2491,10 +2528,12 @@ pub(crate) fn sync_arrivals(
     let structure = sync_structure(
         src,
         tx,
-        None,
-        &["accepted"],
-        true,
-        TemplateScope::All,
+        StructureScope {
+            project_filter: None,
+            excluded_plan_counts: &["accepted"],
+            preserve_existing: true,
+            templates: TemplateScope::All,
+        },
         SourceDeletionContext {
             destination: SyncDestination::Catalog,
             rules: deletions,
@@ -2503,19 +2542,7 @@ pub(crate) fn sync_arrivals(
     )?;
     summary.deleted_project_guids = structure.deleted_project_guids.clone();
     summary.deleted_template_guids = structure.deleted_template_guids.clone();
-    upsert_acquired_images(
-        src,
-        tx,
-        &structure.project_map,
-        &structure.target_map,
-        &structure.plan_map,
-        structure.selected_project_ids.as_ref(),
-        &structure.moved_targets,
-        &structure.left_out_projects,
-        true,
-        Some(dirty_grades),
-        &mut summary,
-    )?;
+    upsert_acquired_images(src, tx, &structure, true, Some(dirty_grades), &mut summary)?;
     // Acquisition progress belongs to TS; accepted counts follow local grades.
     for (source_id, local_id) in structure.plan_map {
         let acquired: Option<i64> = src.query_row(
@@ -2547,16 +2574,20 @@ pub(crate) fn sync_pull_in_transaction(
     let structure = sync_structure(
         src,
         tx,
-        opts.project_filter.as_deref(),
-        &["accepted"],
-        false,
-        TemplateScope::All,
+        StructureScope {
+            project_filter: opts.project_filter.as_deref(),
+            excluded_plan_counts: &["accepted"],
+            preserve_existing: false,
+            templates: TemplateScope::All,
+        },
         SourceDeletionContext {
             destination: SyncDestination::Catalog,
             rules: &opts.deletions,
         },
         &mut summary.changes,
     )?;
+    // 6. acquiredimage (grade fill-if-pending; remap proj/tgt/exposureId)
+    let img_map = upsert_acquired_images(src, tx, &structure, false, None, &mut summary)?;
     summary.exposuretemplate = structure.exposuretemplate;
     summary.project = structure.project;
     summary.ruleweight = structure.ruleweight;
@@ -2564,21 +2595,6 @@ pub(crate) fn sync_pull_in_transaction(
     summary.exposureplan = structure.exposureplan;
     summary.deleted_project_guids = structure.deleted_project_guids.clone();
     summary.deleted_template_guids = structure.deleted_template_guids.clone();
-
-    // 6. acquiredimage (grade fill-if-pending; remap proj/tgt/exposureId)
-    let img_map = upsert_acquired_images(
-        src,
-        tx,
-        &structure.project_map,
-        &structure.target_map,
-        &structure.plan_map,
-        structure.selected_project_ids.as_ref(),
-        &structure.moved_targets,
-        &structure.left_out_projects,
-        false,
-        None,
-        &mut summary,
-    )?;
 
     // 7. imagedata (optional, heavy)
     if opts.with_image_data {

@@ -762,7 +762,6 @@ impl EmissionProcessing {
 /// or an explicit saturation level; without them the fit is skipped,
 /// because a clipped star would bias it. In manual mode the settings' weights are
 /// the plan, and the fit only supplies flux ratios it lacks.
-#[allow(clippy::too_many_arguments)]
 pub fn fit_continuum_line(
     line: &LinearImage,
     references: &[&LinearImage],

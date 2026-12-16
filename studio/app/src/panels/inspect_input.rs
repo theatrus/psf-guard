@@ -842,16 +842,7 @@ impl Studio {
             });
         let channel = channel.to_string();
         column()
-            .child(self.value_slider(
-                "Saturation level",
-                shown,
-                0.0,
-                high,
-                false,
-                SliderId::SaturationLevel,
-                0,
-                cx,
-            ))
+            .child(self.value_slider(crate::studio::sliders::SliderValue::new("Saturation level", shown, 0.0, high, false), SliderId::SaturationLevel, 0, cx))
             .children((!note.is_empty()).then(|| div().text_xs().child(note)))
             .children(measured.map(|words| div().text_xs().child(words)))
             .children(set.is_some().then(|| {

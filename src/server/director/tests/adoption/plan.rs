@@ -149,10 +149,11 @@ async fn a_template_with_unusable_moon_rules_is_named_and_left_out_alone() {
         "moon".into(),
         "Moon rig".into(),
         path.to_string_lossy().into(),
-        vec![f._dir.path().to_string_lossy().into()],
-        None,
-        None,
-        None,
+        crate::server::database_context::DatabaseFolders::images(vec![f
+            ._dir
+            .path()
+            .to_string_lossy()
+            .into()]),
         f._dir.path().join("cache"),
     )
     .unwrap();
