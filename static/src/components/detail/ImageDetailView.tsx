@@ -125,7 +125,7 @@ export default function ImageDetailView({
     height: number;
   } | null>(null);
   // On a phone the image area takes the frame's shape: `.detail-image` in
-  // App.css reads --detail-frame-aspect. It comes from the bitmap the zoom is
+  // styles/viewer.css reads --detail-frame-aspect. It comes from the bitmap the zoom is
   // calibrated against, else the frame's header, else the last frame shown,
   // so the area keeps its size from one frame to the next.
   const detailImageRef = useRef<HTMLDivElement>(null);

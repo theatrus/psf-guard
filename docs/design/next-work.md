@@ -40,12 +40,12 @@ measured on `main` that day.
 | # | Item | Status |
 |---|---|---|
 | 12 | [Remove leftovers](#remove-leftovers) | Done (2026-12-15); the commands' printed output is not changed |
-| 13 | [One function for each command](#one-function-for-each-command) | Started (2026-12-15): the 26 longest commands have a function; their argument structs are still in `src/cli.rs` |
+| 13 | [One function for each command](#one-function-for-each-command) | Started (2026-12-15): the 26 longest commands have a function, and their arguments a file for each group; 24 short commands are still in `main` |
 | 14 | [A router and handlers for each part of the API](#a-router-and-handlers-for-each-part-of-the-api) | Started (2026-12-15): the routes and `handlers.rs` are split by part; responses are still built with `json!` |
 | 15 | [How the server reaches a database](#how-the-server-reaches-a-database) | Waits (2026-12-16): not to be started yet; needs a design first |
 | 16 | [Typed errors where a caller chooses by the error](#typed-errors-where-a-caller-chooses-by-the-error) | Done (2026-12-16) where PSF Guard's own errors were read as text; texts from Seiza and SQLite are still read |
 | 17 | [Group the server's shared state](#group-the-servers-shared-state) | Started (2026-12-16): seven groups; the job managers and preview settings are still fields of their own |
-| 18 | [Group the browser's components and styles by page](#group-the-browsers-components-and-styles-by-page) | Started (2026-12-15): the components are in folders; `App.css`, `client.ts` and `types.ts` are not split |
+| 18 | [Group the browser's components and styles by page](#group-the-browsers-components-and-styles-by-page) | Done (2026-12-15), except dividing the `settings` and `stacks` folders further |
 
 The other items under [Cleanup and structure](#cleanup-and-structure) and
 in the two feature lists are not ordered yet.
@@ -107,8 +107,9 @@ tests laid out the same way.
 
 ### Generate the browser's API types
 
-`static/src/api/types.ts` (6,558 lines) and `static/src/api/client.ts`
-(4,783 lines) are written by hand to match the server's response types. A
+The types in `static/src/api/types/` (about 6,500 lines) and the methods in
+`static/src/api/endpoints/` (about 4,800 lines) are written by hand to match
+the server's response types. A
 field added on the server must be added again in TypeScript, and nothing
 fails when the two differ.
 
@@ -125,7 +126,7 @@ how to generate another.
 
 Proposed for the rest, and not confirmed: convert an area when a change
 next touches its types, and generate every new response type from the
-start. `types.ts` has about 530 hand-written types, so converting them all
+start. There are about 530 hand-written types, so converting them all
 at once would be a large change with little to check it against. A type in
 `psf-stacking` or `psf-studio-core` would need the derive there, which adds
 `ts-rs` to PSF Studio's build.
@@ -254,13 +255,18 @@ commands. A command with four or more options takes them as a struct, such
 as `ExportArgs`, declared in `src/cli.rs`. `main` is 321 lines: it calls
 those functions and still contains the 24 short commands. The code moved
 without changes, and every command's `--help` text is the same as before.
+Each kind of sync (`remote`, `grades`, `pull`, `planning`) has a function
+of its own, and `run_sync` only chooses one.
+
+The argument structs moved out of `src/cli.rs` into `src/cli/`, in a file
+for each group of `src/cli_main/`. `src/cli.rs` keeps the command list,
+the options several commands share and the tests: 1,175 lines, from
+2,693. The `run_` functions and the argument structs stay out of
+`src/commands/`, because the server calls the code there too, and the
+command line's parsing does not belong beside it.
 
 Open:
 
-- Move each `run_` function and its argument struct beside the command's
-  code in `src/commands/`.
-- `run_sync` is one function of about 330 lines that matches each kind of
-  sync. Give each kind a function.
 - The 24 short commands are still written out in `main`.
 
 ### A router and handlers for each part of the API
@@ -399,13 +405,26 @@ lists the folders. The files moved without changes other than their import
 paths, and the built JavaScript and CSS are byte for byte the same as
 before.
 
+Also done on 2026-12-15:
+
+- `App.css` keeps the theme tokens and the page's base rules, 299 lines. The
+  other rules are in 28 files in `static/src/styles/`, one topic in each.
+  `App.tsx` imports them in the order their rules had, so each rule keeps
+  its place and the built files are byte for byte the same.
+  [Styling](../../static/README.md#styling) explains where a new rule goes.
+- `client.ts` (4,799 lines, 393 methods) is a file for each part of the API
+  in `static/src/api/endpoints/`, named as the server's route files are, and
+  `types.ts` (6,546 lines, 537 declarations) is a file for each part in
+  `static/src/api/types/`. `apiClient` and `src/api/types` are imported as
+  before. [API Integration](../../static/README.md#api-integration) explains
+  where a new method and its types go.
+
 Open:
 
-- Move a page's styles out of `App.css` into a file beside the page's
-  components. The theme tokens stay in `App.css`. The order of rules can
-  change which rule wins, so compare screenshots of each page.
-- Split `client.ts` (4,799 lines) and `types.ts` (6,546 lines) by the same
-  parts of the API as the routers.
+- The rules in `static/src/styles/` are grouped by topic but are not yet
+  beside the components they style. Moving a file's rules into a
+  component's stylesheet changes their order, so compare screenshots of the
+  page when doing it.
 - `settings` has 72 files and `stacks` 48. A folder for each Settings
   section would be the next division.
 

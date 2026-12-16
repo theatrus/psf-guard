@@ -1,0 +1,330 @@
+/* The signal-to-noise panels of a stack. */
+
+.stack-snr-live {
+  padding: 0.55rem 0.9rem 0;
+  border-bottom: 1px solid var(--color-bg-tertiary);
+  background: color-mix(in srgb, var(--color-primary) 4%, transparent);
+}
+
+.stack-snr-live > strong {
+  color: var(--color-text-muted);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+}
+
+.stack-snr-live > .stack-snr {
+  padding-right: 0;
+  padding-left: 0;
+  border-bottom: 0;
+}
+
+.stack-snr,
+.stack-maps {
+  padding: 0.6rem 0.9rem 0.7rem;
+  border-bottom: 1px solid var(--color-bg-tertiary);
+}
+
+.stack-snr-head,
+.stack-maps-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.78rem;
+  cursor: pointer;
+  user-select: none;
+  /* The row already carries a heading, an order and a verdict chip; the
+     default disclosure triangle sits awkwardly against a flex layout, so the
+     caret below is drawn explicitly and kept at the start. */
+  list-style: none;
+}
+
+.stack-snr-head::-webkit-details-marker,
+.stack-maps-head::-webkit-details-marker {
+  display: none;
+}
+
+.stack-snr-head::before,
+.stack-maps-head::before {
+  content: '▸';
+  color: var(--color-text-muted);
+  font-size: 0.7rem;
+  transition: transform 0.12s ease;
+}
+
+.stack-snr[open] > .stack-snr-head::before,
+.stack-maps[open] > .stack-maps-head::before {
+  transform: rotate(90deg);
+}
+
+/* Folded, the summary is the whole section, so it should not look like a
+   heading with a gap under it. */
+.stack-snr:not([open]),
+.stack-maps:not([open]) {
+  padding-bottom: 0.6rem;
+}
+
+.stack-maps-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 0.9rem;
+  margin-top: 0.45rem;
+}
+
+.stack-maps-figures figure {
+  flex: 1 1 12rem;
+  max-width: 20rem;
+  margin: 0;
+}
+
+.stack-maps-frame {
+  overflow: hidden;
+  border: 1px solid var(--color-bg-tertiary);
+  border-radius: 4px;
+}
+
+.stack-maps-frame canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.stack-maps-figures figcaption {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  margin-top: 0.3rem;
+  font-size: 0.72rem;
+}
+
+.stack-maps-figures figcaption > span,
+.stack-maps-note {
+  color: var(--color-text-muted);
+}
+
+.stack-maps-note {
+  margin: 0.45rem 0 0;
+  font-size: 0.74rem;
+}
+
+.stack-snr-order {
+  color: var(--color-text-muted);
+  font-size: 0.66rem;
+  text-transform: uppercase;
+}
+
+.stack-snr-verdict {
+  margin-left: auto;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-muted);
+}
+
+.stack-snr-verdict.improving {
+  background: color-mix(in srgb, var(--color-success) 22%, transparent);
+  color: var(--color-success);
+}
+
+.stack-snr-verdict.diminishing {
+  background: color-mix(in srgb, var(--color-warning) 22%, transparent);
+  color: var(--color-warning);
+}
+
+.stack-snr-verdict.plateau,
+.stack-snr-verdict.degrading {
+  background: color-mix(in srgb, var(--color-error) 22%, transparent);
+  color: var(--color-error);
+}
+
+.stack-snr-chart {
+  display: block;
+  width: min(100%, 36rem);
+  height: auto;
+  max-height: 13.5rem;
+  aspect-ratio: 8 / 3;
+  margin: 0.45rem 0 0.2rem;
+}
+
+.stack-snr-chart polyline {
+  fill: none;
+  stroke-width: 1.6;
+}
+
+.stack-snr-chart .stack-snr-measured {
+  stroke: var(--color-chart-line);
+}
+
+.stack-snr-chart .stack-snr-ideal {
+  stroke: var(--color-text-muted);
+  stroke-dasharray: 4 3;
+  stroke-width: 1;
+  opacity: 0.7;
+}
+
+.stack-snr-chart circle {
+  fill: var(--color-chart-line);
+}
+
+.stack-snr-chart .stack-snr-axis {
+  fill: var(--color-text-muted);
+  font-size: 8px;
+}
+
+.stack-snr-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.8rem;
+  color: var(--color-text-muted);
+  font-size: 0.66rem;
+}
+
+.stack-snr-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+}
+
+.stack-snr-key {
+  display: inline-block;
+  width: 1.1rem;
+  border-top: 2px solid var(--color-chart-line);
+}
+
+.stack-snr-key.ideal {
+  border-color: var(--color-text-muted);
+  border-top-style: dashed;
+  border-top-width: 1px;
+}
+
+.stack-snr-summary {
+  margin: 0.3rem 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
+.stack-snr-regression {
+  margin: 0.35rem 0 0;
+  color: var(--color-warning);
+  font-size: 0.7rem;
+  line-height: 1.35;
+}
+
+.stack-snr-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.1rem;
+  margin-top: 0.45rem;
+}
+
+.stack-snr-metrics strong {
+  font-size: 0.86rem;
+}
+
+.stack-snr-metrics span {
+  display: block;
+  margin-top: 0.05rem;
+  color: var(--color-text-muted);
+  font-size: 0.62rem;
+  text-transform: uppercase;
+}
+
+.stack-snr-data {
+  margin-top: 0.45rem;
+  color: var(--color-text-muted);
+  font-size: 0.68rem;
+}
+
+.stack-snr-data summary {
+  width: max-content;
+  cursor: pointer;
+}
+
+.stack-snr-data-table {
+  max-width: 100%;
+  margin-top: 0.35rem;
+  overflow-x: auto;
+}
+
+.stack-snr-data table {
+  width: 100%;
+  min-width: 29rem;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.stack-snr-data caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.stack-snr-data th,
+.stack-snr-data td {
+  padding: 0.25rem 0.4rem;
+  border-bottom: 1px solid var(--color-bg-tertiary);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.stack-snr-data th {
+  color: var(--color-text-secondary);
+}
+
+.stack-preview-calibration {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.65rem;
+  padding: 0.55rem 0.9rem;
+  border-bottom: 1px solid var(--color-bg-tertiary);
+  color: var(--color-text-muted);
+  font-size: 0.7rem;
+}
+
+.stack-preview-calibration strong {
+  color: var(--color-success);
+}
+
+.stack-preview-details {
+  padding: 0.65rem 0.9rem;
+  color: var(--color-text-muted);
+  font-size: 0.76rem;
+}
+
+.stack-preview-details summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.stack-frame-table-wrap {
+  margin-top: 0.6rem;
+  overflow-x: auto;
+}
+
+.stack-frame-table-wrap table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--color-text-primary);
+}
+
+.stack-frame-table-wrap th,
+.stack-frame-table-wrap td {
+  padding: 0.35rem 0.45rem;
+  border-top: 1px solid var(--color-bg-tertiary);
+  text-align: left;
+  vertical-align: top;
+}
+
+.stack-frame-table-wrap th {
+  color: var(--color-text-muted);
+  font-size: 0.65rem;
+  text-transform: uppercase;
+}

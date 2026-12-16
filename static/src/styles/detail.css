@@ -1,0 +1,724 @@
+/* The image detail: quality, astrometry, files and actions. */
+
+.detail-satellite-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.detail-quality-region-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 4;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.quality-region-cell {
+  stroke-width: 0.045;
+  vector-effect: non-scaling-stroke;
+}
+
+.quality-region-low-stars {
+  fill: var(--quality-low-stars-fill);
+  stroke: var(--quality-low-stars);
+}
+
+.quality-region-extinction {
+  fill: var(--quality-extinction-fill);
+  stroke: var(--quality-extinction);
+}
+
+.quality-region-star-loss {
+  fill: var(--quality-star-loss-fill);
+  stroke: var(--quality-star-loss);
+}
+
+.quality-region-glow {
+  fill: var(--quality-glow-fill);
+  stroke: var(--quality-glow);
+}
+
+.quality-region-border {
+  fill: none;
+  stroke-width: 0.08;
+  vector-effect: non-scaling-stroke;
+}
+
+.quality-region-background-rise {
+  stroke: var(--quality-background-rise);
+}
+
+.quality-region-background-fall {
+  stroke: var(--quality-background-fall);
+  stroke-dasharray: 0.18 0.1;
+}
+
+.quality-region-controls {
+  margin-top: 0.75rem;
+}
+
+.quality-region-toggle {
+  margin-bottom: 0.55rem;
+}
+
+.quality-region-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
+  color: var(--color-text-muted);
+  font-size: 0.74rem;
+}
+
+.quality-region-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+}
+
+.quality-region-swatch {
+  display: inline-block;
+  width: 0.72rem;
+  height: 0.72rem;
+  border: 2px solid currentColor;
+  border-radius: 2px;
+}
+
+.quality-region-swatch.quality-region-low-stars {
+  color: var(--quality-low-stars);
+  background: var(--quality-low-stars-fill);
+}
+
+.quality-region-swatch.quality-region-extinction {
+  color: var(--quality-extinction);
+  background: var(--quality-extinction-fill);
+}
+
+.quality-region-swatch.quality-region-star-loss {
+  color: var(--quality-star-loss);
+  background: var(--quality-star-loss-fill);
+}
+
+.quality-region-swatch.quality-region-background-rise {
+  color: var(--quality-background-rise);
+  background: transparent;
+}
+
+.quality-region-swatch.quality-region-background-fall {
+  color: var(--quality-background-fall);
+  background: transparent;
+  border-style: dashed;
+}
+
+.quality-region-swatch.quality-region-glow {
+  color: var(--quality-glow);
+  background: var(--quality-glow-fill);
+}
+
+.quality-region-note {
+  margin: 0.45rem 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
+.satellite-badge-high {
+  border-color: var(--color-error-light);
+  color: var(--color-error-light);
+  background: var(--color-error-alpha-10);
+}
+
+.satellite-track-fact {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.42rem 0;
+  border-top: 1px solid var(--color-bg-tertiary);
+  color: var(--color-text-muted);
+  font-size: 0.72rem;
+}
+
+.satellite-track-fact > :first-child {
+  overflow: hidden;
+  color: var(--color-text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.satellite-info-link {
+  text-decoration-color: var(--color-primary);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+
+.satellite-info-link:hover {
+  color: var(--color-primary);
+}
+
+.satellite-risk-high {
+  color: var(--color-error-light) !important;
+}
+
+.satellite-risk-possible {
+  color: var(--color-warning-light);
+}
+
+.satellite-risk-low {
+  color: var(--color-primary);
+}
+
+.astrometry-section {
+  border-top: 1px solid var(--color-bg-tertiary);
+  padding-top: 1rem;
+}
+
+.astrometry-heading-row,
+.astrometry-list-heading,
+.astrometry-object-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.astrometry-heading-row h3 {
+  margin-bottom: 0;
+}
+
+.astrometry-badge {
+  border: 1px solid var(--color-primary-alpha-30);
+  border-radius: 999px;
+  color: var(--color-primary);
+  background: var(--color-primary-alpha-10);
+  font-size: 0.67rem;
+  font-weight: 600;
+  letter-spacing: 0.035em;
+  padding: 0.22rem 0.48rem;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.astrometry-badge-unavailable,
+.astrometry-badge-failed {
+  border-color: var(--color-bg-input);
+  color: var(--color-text-muted);
+  background: var(--color-bg-elevated);
+}
+
+.astrometry-toggle,
+.astrometry-solve {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.55rem;
+  margin: 0.85rem 0;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--color-bg-input);
+  border-radius: 6px;
+  color: var(--color-text-primary);
+  background: var(--color-bg-elevated);
+  cursor: pointer;
+  text-align: left;
+}
+
+.astrometry-toggle:hover,
+.astrometry-solve:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  background: var(--color-primary-alpha-10);
+}
+
+.astrometry-toggle[aria-pressed='true'] {
+  border-color: var(--state-on-border);
+  background: var(--state-on-bg);
+}
+
+.astrometry-solve {
+  grid-template-columns: auto 1fr;
+}
+
+.astrometry-solve:disabled {
+  cursor: wait;
+  opacity: 0.72;
+}
+
+.astrometry-toggle-icon {
+  color: var(--color-primary);
+  font-size: 1.1rem;
+}
+
+.astrometry-toggle-count {
+  min-width: 1.6rem;
+  padding: 0.08rem 0.36rem;
+  border-radius: 999px;
+  background: var(--color-bg-primary);
+  color: var(--color-text-muted);
+  font-size: 0.72rem;
+  text-align: center;
+}
+
+.info-section dl.astrometry-facts {
+  grid-template-columns: auto 1fr;
+  gap: 0.35rem 0.75rem;
+  margin-top: 0.85rem;
+}
+
+.astrometry-facts dd {
+  text-align: right;
+}
+
+.target-in-frame {
+  color: var(--color-success-light) !important;
+}
+
+.target-out-of-frame {
+  color: var(--color-error-light) !important;
+}
+
+.astrometry-fix-target {
+  display: block;
+  margin-top: 0.35rem;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--color-bg-input);
+  border-radius: 4px;
+  color: var(--color-text-primary);
+  background: var(--color-bg-elevated);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.astrometry-fix-target:hover {
+  border-color: var(--color-primary);
+  background: var(--color-primary-alpha-10);
+}
+
+.astrometry-fix-target:focus-visible {
+  outline: 2px solid var(--state-focus-border);
+  outline-offset: 1px;
+}
+
+.astrometry-objects {
+  margin-top: 1rem;
+}
+
+.astrometry-list-heading {
+  color: var(--color-text-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.astrometry-objects ol {
+  list-style: none;
+  margin: 0.45rem 0 0;
+  padding: 0;
+}
+
+.astrometry-objects li {
+  padding: 0.58rem 0;
+  border-top: 1px solid var(--color-bg-tertiary);
+}
+
+.astrometry-object-title > span:first-child {
+  color: var(--color-text-primary);
+  font-size: 0.83rem;
+  font-weight: 600;
+}
+
+.astrometry-object-title > span:last-child:not(:first-child) {
+  overflow: hidden;
+  color: var(--color-primary);
+  font-size: 0.72rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.astrometry-object-meta,
+.astrometry-object-source,
+.astrometry-more,
+.astrometry-message {
+  color: var(--color-text-muted);
+  font-size: 0.72rem;
+}
+
+.astrometry-object-meta {
+  margin-top: 0.18rem;
+  text-transform: capitalize;
+}
+
+.astrometry-object-source {
+  margin-top: 0.12rem;
+  opacity: 0.75;
+}
+
+.astrometry-more {
+  padding-top: 0.45rem;
+  text-align: center;
+}
+
+.astrometry-message {
+  margin: 0.75rem 0 0;
+  line-height: 1.45;
+}
+
+.astrometry-message-warning {
+  color: var(--color-warning-light);
+}
+
+.info-section {
+  margin-bottom: 1.5rem;
+}
+
+.info-section h3 {
+  font-size: 1.1rem;
+  margin: 0 0 1rem 0;
+  color: var(--color-primary);
+}
+
+.reject-reason {
+  background: var(--color-error-alpha-10);
+  border: 1px solid var(--color-error);
+  border-radius: 4px;
+  padding: 0.75rem;
+  margin-top: 1rem;
+}
+
+.reject-reason strong {
+  color: var(--color-error);
+  font-size: 0.85rem;
+}
+
+.reject-reason p {
+  margin: 0.5rem 0 0 0;
+  font-size: 0.85rem;
+  color: var(--color-error-light);
+}
+
+.detail-quality-analysis {
+  padding: 0.8rem;
+  border: 1px solid var(--color-border-secondary);
+  border-radius: 6px;
+  background: var(--color-bg-secondary);
+}
+
+.detail-quality-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin-bottom: 0.7rem;
+}
+
+.detail-quality-summary strong {
+  color: var(--color-primary);
+  font-size: 1rem;
+}
+
+.detail-quality-summary span {
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+}
+
+.detail-quality-reason > strong {
+  color: var(--color-text-secondary);
+  font-size: 0.78rem;
+}
+
+.detail-quality-reason .quality-reason-text {
+  font-size: 0.82rem;
+}
+
+.detail-quality-status {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.info-section dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto auto auto auto;
+  gap: 0.25rem 0.75rem;
+  align-items: baseline;
+}
+
+.info-section dt {
+  font-weight: 500;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.info-section dd {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: 0.85rem;
+}
+
+/* Date row styling - full width row above the two-column grid */
+.date-row {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--color-bg-tertiary);
+}
+
+.date-label {
+  font-weight: 500;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.date-value {
+  color: var(--color-text-primary);
+  font-size: 0.85rem;
+  flex: 1;
+}
+
+.image-file-location {
+  margin-top: 1rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--color-bg-tertiary);
+}
+
+.image-file-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.image-file-heading::-webkit-details-marker {
+  display: none;
+}
+
+.image-file-heading::before {
+  content: '▸';
+  font-size: 0.7rem;
+  line-height: 1;
+  transition: transform 0.12s ease;
+}
+
+.image-file-location[open] > .image-file-heading::before {
+  transform: rotate(90deg);
+}
+
+.image-file-heading:hover {
+  color: var(--color-text-primary);
+}
+
+.image-file-heading > span:first-of-type {
+  margin-right: auto;
+}
+
+.image-file-body {
+  margin-top: 0.45rem;
+}
+
+.file-path-resolved,
+.file-path-catalog,
+.file-path-unavailable {
+  padding: 0.08rem 0.4rem;
+  border: 1px solid var(--color-bg-input);
+  border-radius: 999px;
+  font-size: 0.65rem;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.file-path-resolved {
+  border-color: var(--color-success);
+  color: var(--color-success-light);
+}
+
+.file-path-catalog {
+  color: var(--color-warning-light);
+}
+
+.file-path-unavailable {
+  color: var(--color-text-muted);
+}
+
+.image-file-path {
+  display: block;
+  max-width: 100%;
+  padding: 0.55rem 0.65rem;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--color-bg-tertiary);
+  border-radius: 4px;
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  font-size: 0.72rem;
+  line-height: 1.4;
+  user-select: text;
+}
+
+.image-file-note,
+.image-file-unavailable,
+.image-file-feedback {
+  color: var(--color-text-muted);
+  font-size: 0.72rem;
+}
+
+.image-file-note {
+  margin: 0.45rem 0 0;
+}
+
+.image-file-actions {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 0.55rem;
+}
+
+.image-file-actions button {
+  padding: 0.35rem 0.55rem;
+  border: 1px solid var(--color-bg-input);
+  border-radius: 4px;
+  background: var(--color-bg-elevated);
+  color: var(--color-text-primary);
+  cursor: pointer;
+  font-size: 0.72rem;
+}
+
+.image-file-actions button:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.image-file-actions button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.image-file-feedback {
+  min-height: 1rem;
+  margin-top: 0.3rem;
+  color: var(--color-error-light);
+}
+
+.detail-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin: 1.5rem 0;
+}
+
+.action-button {
+  flex: 1;
+  padding: 0.75rem;
+  border: none;
+  border-radius: 4px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s;
+  font-size: 0.9rem;
+}
+
+.action-button.accept {
+  background: var(--color-success);
+  color: var(--color-text-on-fill);
+}
+
+.action-button.accept:hover {
+  background: var(--color-success-hover);
+}
+
+.action-button.reject {
+  background: var(--color-error);
+  color: var(--color-text-on-fill);
+}
+
+.action-button.reject:hover {
+  background: var(--color-error-dark);
+}
+
+.action-button.pending {
+  background: var(--color-bg-button);
+  color: var(--color-text-on-fill);
+}
+
+.action-button.pending:hover {
+  background: var(--color-bg-input);
+}
+
+.detail-shortcuts {
+  background: var(--color-bg-elevated);
+  padding: 0.75rem;
+  border-radius: 4px;
+  font-size: 0.8rem;
+}
+
+.shortcut-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.25rem;
+  color: var(--color-text-muted);
+}
+
+.shortcut-grid span {
+  padding: 0.1rem 0;
+}
+
+.detail-shortcuts p {
+  margin: 0.25rem 0;
+  color: var(--color-text-muted);
+}
+
+/* Detail Loading State */
+.detail-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 400px;
+  min-width: 600px;
+}
+
+.loading-spinner {
+  width: 40px;
+  height: 40px;
+  border: 4px solid var(--color-bg-tertiary);
+  border-top-color: var(--color-primary);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+/* Image Loading Overlay */
+.image-loading-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--color-overlay-light);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10;
+  backdrop-filter: blur(2px);
+}
+
+.loading-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+}
+
+.loading-text {
+  color: var(--color-text-primary);
+  font-size: 0.9rem;
+  font-weight: 500;
+}

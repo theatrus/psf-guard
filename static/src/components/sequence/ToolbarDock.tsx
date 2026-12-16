@@ -18,7 +18,7 @@ import { nextTooTall, pageRoom } from '../../utils/toolbarDock';
  * `data-too-tall` and scrolls with the page (see DOCK_SHARE). Its height is
  * measured with the header in sight, so a phone's header sliding away as
  * the page scrolls down does not change the answer. A list that opens from
- * the block hangs below it rather than growing it (App.css).
+ * the block hangs below it rather than growing it (styles/sequence.css).
  *
  * `onCoverChange` hears when the block changes size while the page is
  * scrolled past its place, or docks again: either moves what it covers.
