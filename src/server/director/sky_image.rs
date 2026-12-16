@@ -803,12 +803,18 @@ pub(super) async fn resolve(
     }
 }
 
+/// `{"state": "generating"}`: the sky image is being made; ask again.
+#[derive(serde::Serialize)]
+struct Generating {
+    state: &'static str,
+}
+
 fn generating() -> Response {
     let mut response = (
         StatusCode::ACCEPTED,
-        Json(ApiResponse::success(
-            serde_json::json!({"state": "generating"}),
-        )),
+        Json(ApiResponse::success(Generating {
+            state: "generating",
+        })),
     )
         .into_response();
     response

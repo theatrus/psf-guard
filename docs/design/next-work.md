@@ -41,7 +41,7 @@ measured on `main` that day.
 |---|---|---|
 | 12 | [Remove leftovers](#remove-leftovers) | Done (2026-12-15); the commands' printed output is not changed |
 | 13 | [One function for each command](#one-function-for-each-command) | Done (2026-12-16) |
-| 14 | [A router and handlers for each part of the API](#a-router-and-handlers-for-each-part-of-the-api) | Started (2026-12-15): the routes and `handlers.rs` are split by part; responses are still built with `json!` |
+| 14 | [A router and handlers for each part of the API](#a-router-and-handlers-for-each-part-of-the-api) | Done (2026-12-16) |
 | 15 | [How the server reaches a database](#how-the-server-reaches-a-database) | Waits (2026-12-16): not to be started yet; needs a design first |
 | 16 | [Typed errors where a caller chooses by the error](#typed-errors-where-a-caller-chooses-by-the-error) | Done (2026-12-16) where PSF Guard's own errors were read as text; texts from Seiza and SQLite are still read |
 | 17 | [Group the server's shared state](#group-the-servers-shared-state) | Started (2026-12-16): seven groups; the job managers and preview settings are still fields of their own |
@@ -304,17 +304,26 @@ Done on 2026-12-15:
 Every route's registration is unchanged, and the built router has the same
 paths and methods as before.
 
-Open:
+Done on 2026-12-16:
 
-- About 400 responses in `src/server` are built with `json!`. A response
-  that the browser reads gets a struct, which
-  [Generate the browser's API types](#generate-the-browsers-api-types) can
-  then export.
-- `update_database_route` in `database_routes.rs` is one function of 300
-  lines.
-- `director`, `backup_job` and `workers` build their own routers beside
-  their handlers. Modules whose routes are all in one file of
-  `src/server/routes/` could do the same.
+- Every response the browser reads that was built with `json!` has a
+  struct, which [Generate the browser's API types](#generate-the-browsers-api-types)
+  can export: the Director collaboration connections, sign-ins, background
+  work, transfers and contribution reports, a project's imported shares,
+  the target, project and exposure plan updates, and a frame's statistics.
+  `{"updated": true}`, `{"deleted": true}` and `{"saved": true}` are
+  `api::Updated`, `api::Deleted` and `api::Saved`.
+- The `json!` calls left are not browser responses: MCP tool results, the
+  Director protocol answers a rig reads, requests sent to a collaboration
+  server or a chat service, cache keys that are hashed, and tests. About
+  320 of the 400 were in tests and MCP tools.
+- `update_database_route` checks the request, applies the connection
+  settings, scans the remote upload layout, applies the folders and import
+  settings, and puts the new database in place, each in a function of its
+  own. It is 80 lines.
+- `director`, `backup_job` and `workers` keep their routers beside their
+  handlers: their routes are each under one prefix. The other parts stay in
+  `src/server/routes/`, where a file follows the URL.
 
 ### How the server reaches a database
 
