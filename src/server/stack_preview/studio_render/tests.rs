@@ -170,6 +170,7 @@ impl Server {
         };
         let for_workers = engine.clone();
         state
+            .jobs
             .workers
             .set_tool_source(Arc::new(move || crate::remote_work::LocalTools {
                 seiza_models: for_workers
@@ -227,7 +228,7 @@ impl Server {
     }
 
     fn line(&self) -> &StudioRenderLine {
-        &self.state.stack_previews.studio_renders
+        &self.state.jobs.stack_previews.studio_renders
     }
 
     fn documents(&self) -> StudioDocuments {
@@ -1823,7 +1824,11 @@ fn stop_ends_a_preparation_and_leaves_no_store() {
     );
 
     // Stop is the stack line's: the job's id is all it takes.
-    assert!(server.state.stack_previews.request_cancel(&waiting.job_id));
+    assert!(server
+        .state
+        .jobs
+        .stack_previews
+        .request_cancel(&waiting.job_id));
     server.wait_idle();
     drop(person);
 
@@ -1833,7 +1838,11 @@ fn stop_ends_a_preparation_and_leaves_no_store() {
     let status = server.status(&id, &Wanted::Newest, PREVIEW, &Place::Final);
     assert_eq!(status.state, GenerationState::Error);
     assert_eq!(status.error.as_deref(), Some(super::prepare::STOPPED));
-    assert!(!server.state.stack_previews.request_cancel(&waiting.job_id));
+    assert!(!server
+        .state
+        .jobs
+        .stack_previews
+        .request_cancel(&waiting.job_id));
 
     // Asked for again, the picture is prepared and rendered.
     server.rendered(&id, PREVIEW);
@@ -1863,7 +1872,11 @@ fn stop_ends_a_render_and_leaves_no_file() {
     });
     let waiting = row(&server).unwrap();
     assert_eq!(waiting.work, super::Work::Render);
-    assert!(server.state.stack_previews.request_cancel(&waiting.job_id));
+    assert!(server
+        .state
+        .jobs
+        .stack_previews
+        .request_cancel(&waiting.job_id));
     server.wait_idle();
     drop(person);
 
@@ -1984,6 +1997,7 @@ fn a_picture_waits_for_its_targets_channel_builds() {
     let id = server.save(&document());
     let building = server
         .state
+        .jobs
         .stack_previews
         .line
         .hold_key(super::super::channel_key(&server.ctx.id, 1, 7));

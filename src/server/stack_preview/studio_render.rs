@@ -477,7 +477,7 @@ fn look(
     let picture = picture::load(state, ctx, document_id, wanted)?;
     let stacks = picture::resolve_stacks(ctx, &picture)?;
     let plan = picture::plan(state, ctx, &picture, stacks)?;
-    let readiness = picture::readiness(&picture.document, &plan, &state.workers);
+    let readiness = picture::readiness(&picture.document, &plan, &state.jobs.workers);
     Ok(Looked {
         picture,
         plan,
@@ -808,7 +808,7 @@ pub(crate) fn after_stacks_changed(
         if !rendered {
             continue;
         }
-        let asked = state.stack_previews.studio_renders.ask(
+        let asked = state.jobs.stack_previews.studio_renders.ask(
             state,
             ctx,
             Request {

@@ -303,7 +303,7 @@ pub(super) fn after_build(
     replaced: Vec<(LatestStackPreviewGroup, LatestStackPreviewGroup)>,
     personal: bool,
 ) {
-    let manager = &state.stack_previews;
+    let manager = &state.jobs.stack_previews;
     let mut added = false;
     for (previous, current) in replaced {
         let channel = channel_key(&ctx.id, project_id, &current.group);
@@ -380,7 +380,7 @@ fn drop_stale(
     current_key: &str,
     current_revision: &str,
 ) {
-    let manager = &state.stack_previews;
+    let manager = &state.jobs.stack_previews;
     let stale = manager
         .reapplies
         .lock()
@@ -417,7 +417,7 @@ pub(super) fn kick(state: &Arc<AppState>) {
     let Ok(handle) = tokio::runtime::Handle::try_current() else {
         return;
     };
-    let settle = !state.stack_previews.personal_reapply_waiting();
+    let settle = !state.jobs.stack_previews.personal_reapply_waiting();
     let state = Arc::clone(state);
     handle.spawn(async move {
         if settle {
@@ -432,21 +432,21 @@ pub(super) fn kick(state: &Arc<AppState>) {
 /// to do and no refresh of its project is still settling. One at a time:
 /// the run it queues keeps the next one waiting.
 pub(super) async fn start_due(state: Arc<AppState>) {
-    let _starting = state.stack_previews.reapply_looks.0.lock().await;
+    let _starting = state.jobs.stack_previews.reapply_looks.0.lock().await;
     start_waiting(&state).await;
 }
 
 /// The scheduler's periodic look: skipped while another is under way, such
 /// as one probing the tools, since the next tick looks again.
 pub(super) async fn look_unless_busy(state: Arc<AppState>) {
-    if let Ok(_starting) = state.stack_previews.reapply_looks.0.try_lock() {
+    if let Ok(_starting) = state.jobs.stack_previews.reapply_looks.0.try_lock() {
         start_waiting(&state).await;
     }
 }
 
 async fn start_waiting(state: &Arc<AppState>) {
     if !enabled()
-        || !state.stack_previews.journal_restored.is_done()
+        || !state.jobs.stack_previews.journal_restored.is_done()
         || state.shutdown.is_stopping()
     {
         return;
@@ -455,10 +455,15 @@ async fn start_waiting(state: &Arc<AppState>) {
     // in the line it waits behind a person's work by tier, and behind
     // builds of its own target by their channel key. A person's own is
     // theirs: it goes next.
-    let personal_turn = state.stack_previews.personal_reapply_in_line().is_none();
+    let personal_turn = state
+        .jobs
+        .stack_previews
+        .personal_reapply_in_line()
+        .is_none();
     let busy = state.interactive_job_active();
-    let scheduled = state.auto_stacks.scheduled();
+    let scheduled = state.jobs.auto_stacks.scheduled();
     let mut waiting = state
+        .jobs
         .stack_previews
         .reapplies
         .lock()
@@ -479,7 +484,8 @@ async fn start_waiting(state: &Arc<AppState>) {
         // Each automatic one takes seconds to probe. Once a person's work
         // runs or a person's re-apply waits, this look gives way to it.
         if !reapply.personal
-            && (state.stack_previews.personal_reapply_waiting() || state.interactive_job_active())
+            && (state.jobs.stack_previews.personal_reapply_waiting()
+                || state.interactive_job_active())
         {
             return;
         }
@@ -496,7 +502,7 @@ async fn start_waiting(state: &Arc<AppState>) {
         {
             continue;
         }
-        let manager = &state.stack_previews;
+        let manager = &state.jobs.stack_previews;
         let Some(ctx) = state.get_database(&reapply.database_id) else {
             manager.forget_reapply(&channel);
             continue;
@@ -528,6 +534,7 @@ async fn start_waiting(state: &Arc<AppState>) {
             let revision = reapply.revision.clone();
             move || {
                 state
+                    .jobs
                     .stack_previews
                     .reapplies
                     .lock()
@@ -649,7 +656,7 @@ fn settle_ended_run(ctx: &DatabaseContext, reapply: &Reapply) {
 /// the new result, the failure beside the previous result, or nothing
 /// carried. One that stepped aside for a person's work waits again.
 pub(super) fn run_finished(state: &Arc<AppState>, run_id: &str, outcome: RunOutcome) {
-    let manager = &state.stack_previews;
+    let manager = &state.jobs.stack_previews;
     // Stopped for a person's work, by the line or by the yield below: it
     // waits again rather than ending.
     let preempted = manager.line.take_preempted(run_id);
@@ -722,7 +729,7 @@ pub(super) fn replaced_by_person(
     source: &StretchSource,
     their_run: Option<&str>,
 ) {
-    let manager = &state.stack_previews;
+    let manager = &state.jobs.stack_previews;
     let Some((channel, reapply)) = manager.reapply_for_source(&source.key, &source.revision) else {
         return;
     };
@@ -789,7 +796,7 @@ pub(super) fn give_up(
 /// The setting was turned off: re-applies not yet running are dropped and
 /// their cards stop showing the previous result. A running one finishes.
 pub(crate) fn turned_off(state: &Arc<AppState>) {
-    let manager = &state.stack_previews;
+    let manager = &state.jobs.stack_previews;
     let all = manager
         .reapplies
         .lock()
@@ -832,7 +839,7 @@ pub(super) fn restored(
     personal: bool,
     run_id: &str,
 ) {
-    state.stack_previews.record_reapply(
+    state.jobs.stack_previews.record_reapply(
         scope_channel(&source.scope),
         Reapply {
             database_id: database_id.into(),
@@ -856,6 +863,7 @@ pub(super) fn restored(
 /// restored as runs are known.
 pub(super) fn recover(state: &Arc<AppState>) {
     let known = state
+        .jobs
         .stack_previews
         .reapplies
         .lock()
@@ -894,7 +902,7 @@ pub(super) fn recover(state: &Arc<AppState>) {
                 );
                 continue;
             };
-            state.stack_previews.record_reapply(
+            state.jobs.stack_previews.record_reapply(
                 scope_channel(&source.scope),
                 Reapply {
                     database_id: ctx.id.clone(),

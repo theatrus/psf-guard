@@ -260,6 +260,7 @@ pub(super) fn queue_preparation(
         },
     )?;
     state
+        .jobs
         .stack_previews
         .get(&job_id)
         .ok_or_else(|| AppError::InternalError("the queued build is gone".into()))
@@ -285,6 +286,7 @@ pub(super) fn queue_color_preparation(
         },
     )?;
     state
+        .jobs
         .stack_previews
         .get_color(&job_id)
         .ok_or_else(|| AppError::InternalError("the queued composition is gone".into()))
@@ -299,7 +301,7 @@ pub(super) fn queue(
     ctx: &Arc<DatabaseContext>,
     asked: Asked,
 ) -> Result<String, AppError> {
-    let manager = &state.stack_previews;
+    let manager = &state.jobs.stack_previews;
     let runtime = tokio::runtime::Handle::try_current()
         .map_err(|_| AppError::InternalError("No runtime to prepare the stack build on".into()))?;
     let request_key = asked.what.key(&ctx.id, asked.project_id);
@@ -373,6 +375,7 @@ pub(super) fn queue(
 fn line_up(state: &Arc<AppState>, preparation: Preparation) {
     let database_id = preparation.ctx.id.clone();
     state
+        .jobs
         .stack_previews
         .preparing
         .catalogs
@@ -460,7 +463,7 @@ fn wait_for_channels(state: &Arc<AppState>, mut preparation: Preparation) -> Opt
     let What::Color(request) = &preparation.what else {
         return Some(preparation);
     };
-    let manager = &state.stack_previews;
+    let manager = &state.jobs.stack_previews;
     let database_id = preparation.ctx.id.clone();
     let keys = vec![
         channel_key(&database_id, preparation.project_id, request.target_id),
@@ -531,6 +534,7 @@ fn retry_later(state: &Arc<AppState>, preparation: Preparation) {
     let database_id = preparation.ctx.id.clone();
     let due = Instant::now() + journal::RETRY_EVERY;
     state
+        .jobs
         .stack_previews
         .preparing
         .catalogs
@@ -612,6 +616,7 @@ fn prepare_and_queue(
         }
         // A build prepared under the id its request held is new too.
         let new = state
+            .jobs
             .stack_previews
             .get(&prepared.public.job_id)
             .is_none_or(|job| job.state == StackJobState::Preparing);
@@ -635,7 +640,7 @@ fn prepare_and_queue(
     // request queued; builds that were already in the line keep going.
     if preparation_stopped(state, preparation) {
         for job_id in &queued {
-            state.stack_previews.request_cancel(job_id);
+            state.jobs.stack_previews.request_cancel(job_id);
         }
         return Ok(None);
     }
@@ -654,7 +659,7 @@ fn end_preparation(
     preparation: &Preparation,
     outcome: Result<Option<Vec<String>>, String>,
 ) {
-    let manager = &state.stack_previews;
+    let manager = &state.jobs.stack_previews;
     let slot = &preparation.job_id;
     // One the journal put back under its own id is that one again.
     let became_itself = matches!(&outcome, Ok(Some(job_ids)) if job_ids.contains(slot));
@@ -783,7 +788,7 @@ pub(super) fn start_prepared(
 ) -> Result<Started, AppError> {
     let person = !placement.automatic;
     let manifest_path = manifest_path(&prepared.stack_root, &prepared.public.job_id);
-    if let Some(existing) = state.stack_previews.get(&prepared.public.job_id)
+    if let Some(existing) = state.jobs.stack_previews.get(&prepared.public.job_id)
         && (matches!(
             existing.state,
             StackJobState::Queued | StackJobState::Running
@@ -798,15 +803,16 @@ pub(super) fn start_prepared(
         // it is now the user's, and every other automatic build yields. It
         // takes the person's color defaults with it.
         let existing = if existing.automatic && person {
-            state.stack_previews.adopt(&existing.job_id);
+            state.jobs.stack_previews.adopt(&existing.job_id);
             if request.color_defaults.is_some() {
                 let defaults = request.color_defaults.clone();
-                state.stack_previews.update(&existing.job_id, |job| {
+                state.jobs.stack_previews.update(&existing.job_id, |job| {
                     job.color_defaults = defaults;
                 });
             }
             interrupt_automatic(state);
             state
+                .jobs
                 .stack_previews
                 .get(&existing.job_id)
                 .unwrap_or(existing)
@@ -847,7 +853,7 @@ pub(super) fn start_prepared(
         if let Err(error) = persist_latest_and_reapply(state, ctx, &existing, person) {
             tracing::warn!("Failed to refresh latest stack preview index: {error}");
         }
-        let _ = state.stack_previews.insert(existing.clone());
+        let _ = state.jobs.stack_previews.insert(existing.clone());
         if let Some(rendering) = queue_preview_render(
             state,
             ctx,
@@ -874,7 +880,7 @@ pub(super) fn start_prepared(
     }
     prepared.public.automatic = placement.automatic;
     let response = prepared.public.clone();
-    if !state.stack_previews.insert(response.clone()) {
+    if !state.jobs.stack_previews.insert(response.clone()) {
         return Err(AppError::BadRequest(format!(
             "At most {MAX_QUEUED_JOBS} stack builds may wait at once, and \
              {MAX_REMEMBERED_JOBS} may be running or kept"

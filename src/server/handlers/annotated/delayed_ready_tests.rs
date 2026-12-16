@@ -123,7 +123,7 @@ async fn validated_ready_status_makes_immediate_preview_and_annotated_gets_cache
                 &ctx,
                 "annotated",
                 &annotated_cache_key(&image, "arrived.fits", "screen", 1000, None),
-                state.preview_encoding(),
+                state.image_previews.encoding(),
             )
             .unwrap()
         } else {
@@ -138,17 +138,18 @@ async fn validated_ready_status_makes_immediate_preview_and_annotated_gets_cache
                         stretch: true,
                         midtone: 0.2,
                         shadow: -2.8,
-                        color: state.preview_color_default(),
+                        color: state.image_previews.color_default(),
                     },
                     None,
                 ),
-                state.preview_encoding(),
+                state.image_previews.encoding(),
             )
             .unwrap()
         };
         std::fs::write(&cache_path, b"cached image").unwrap();
         state
-            .preview_queue
+            .image_previews
+            .queue
             .remember_completed_source_for_test(cache_path, &source);
         assert!(!ctx.delayed_source_is_stable(IMAGE_ID, &source));
 

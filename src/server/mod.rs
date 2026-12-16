@@ -397,6 +397,7 @@ async fn run_server_internal(
             tracing::info!("Application state initialized successfully");
             state.registry.set_path(config.registry_path.clone());
             state
+                .jobs
                 .backups
                 .set_locations(config.config_path.clone(), director_meta.clone());
             state
@@ -412,9 +413,11 @@ async fn run_server_internal(
             }
             state.access.set_anonymous_trusted(anonymous_access_trusted);
             state.set_worker_policy(config.worker_policy);
-            state.set_preview_encoding(config.preview_encoding);
-            state.set_preview_color_default(config.preview_color_default);
-            state.workers.configure(
+            state.image_previews.set_encoding(config.preview_encoding);
+            state
+                .image_previews
+                .set_color_default(config.preview_color_default);
+            state.jobs.workers.configure(
                 registry
                     .as_ref()
                     .and_then(|registry| registry.remote_workers.clone())
@@ -529,7 +532,7 @@ async fn run_server_internal(
             crate::server::stack_preview::journal::spawn_writer(Arc::clone(&state));
             if crate::server::stack_preview::automatic::policy().enabled {
                 for ctx in state.all_databases() {
-                    state.auto_stacks.touch_database(
+                    state.jobs.auto_stacks.touch_database(
                         &ctx.id,
                         crate::server::stack_preview::automatic::RefreshReason::Sync,
                     );
@@ -616,7 +619,7 @@ async fn run_server_internal(
     // Start this server's own worker; it probes for rc-astro first.
     {
         let state = Arc::clone(&state);
-        tokio::task::spawn_blocking(move || state.workers.refresh_local());
+        tokio::task::spawn_blocking(move || state.jobs.workers.refresh_local());
     }
 
     // Per-DB routes — nested under /api/db/{db_id}/.
@@ -714,7 +717,7 @@ async fn run_server_internal(
 /// and stack builds stop at their next checkpoint.
 fn begin_stop(state: &AppState) {
     state.shutdown.begin();
-    state.stack_previews.stop_for_shutdown();
+    state.jobs.stack_previews.stop_for_shutdown();
 }
 
 /// Wait for the work in hand to finish, then leave the job journal for the

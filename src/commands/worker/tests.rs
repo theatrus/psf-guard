@@ -32,7 +32,7 @@ async fn server() -> Server {
 async fn server_with_slow_inputs(delay: Duration) -> Server {
     let exchange = tempfile::tempdir().unwrap();
     let mut state = AppState::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
-    state.workers = Workers::with_board(Board::with_timings(
+    state.jobs.workers = Workers::with_board(Board::with_timings(
         exchange.path().to_path_buf(),
         Timings {
             lease: Duration::from_secs(3),
@@ -40,7 +40,7 @@ async fn server_with_slow_inputs(delay: Duration) -> Server {
         },
     ));
     let (secret, record) = tokens::mint("test").unwrap();
-    state.workers.configure(
+    state.jobs.workers.configure(
         crate::db_registry::RemoteWorkerSettings {
             tokens: vec![record],
             ..Default::default()
@@ -156,6 +156,7 @@ async fn eventually(what: &str, mut ready: impl FnMut() -> bool) {
 fn connected(server: &Server) -> Option<crate::server::workers::board::SessionSummary> {
     server
         .state
+        .jobs
         .workers
         .board
         .summary()
@@ -216,7 +217,7 @@ async fn run_step_on(
     Result<seiza_stacking::ProcessedStackImage, String>,
     Vec<Option<String>>,
 ) {
-    let board = Arc::clone(&server.state.workers.board);
+    let board = Arc::clone(&server.state.jobs.workers.board);
     tokio::task::spawn_blocking(move || {
         let mut heard = Vec::new();
         let ran = crate::server::workers::rc_astro::run_on_board(
@@ -362,7 +363,7 @@ async fn a_busy_worker_answers_a_license_check_only_when_asked() {
 
     // Fill the worker's one slot with a step that holds.
     let running = tokio::spawn({
-        let board = Arc::clone(&server.state.workers.board);
+        let board = Arc::clone(&server.state.jobs.workers.board);
         async move {
             tokio::task::spawn_blocking(move || {
                 crate::server::workers::rc_astro::run_on_board(
@@ -400,7 +401,7 @@ async fn a_busy_worker_answers_a_license_check_only_when_asked() {
     tool.release_license();
     // The job line has its row, with no result in it.
     if started["data"]["running"] == true {
-        let rows = server.state.workers.license_checks.running();
+        let rows = server.state.jobs.workers.license_checks.running();
         assert!(rows.iter().all(|row| row.computer == "test-worker"));
     }
     let done = ended(key.clone()).await;
@@ -705,7 +706,7 @@ async fn a_stop_on_the_server_kills_the_tool_on_the_worker() {
         seiza_stacking::CancelSignal::new(move || cancelled.load(Ordering::SeqCst))
     };
     let step = {
-        let server_board = Arc::clone(&server.state.workers.board);
+        let server_board = Arc::clone(&server.state.jobs.workers.board);
         tokio::task::spawn_blocking(move || {
             crate::server::workers::rc_astro::run_on_board(
                 &server_board,
@@ -747,7 +748,7 @@ async fn a_stop_on_the_server_kills_the_tool_on_the_worker() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_worker_with_a_revoked_token_stops_with_the_reason() {
     let server = server().await;
-    server.state.workers.set_tokens(Vec::new());
+    server.state.jobs.workers.set_tokens(Vec::new());
     let work = tempfile::tempdir().unwrap();
     let (_stop, worker) = start_worker(&server, FileAccess::default(), work.path());
     let error = tokio::time::timeout(Duration::from_secs(20), worker)
@@ -837,7 +838,7 @@ async fn real_rc_astro_runs_on_a_remote_worker() {
             connected(&server).is_some_and(|worker| !shared || worker.exchange_shared)
         })
         .await;
-        let board = Arc::clone(&server.state.workers.board);
+        let board = Arc::clone(&server.state.jobs.workers.board);
         let (schema, sent) = (schema.clone(), image.clone());
         let started = std::time::Instant::now();
         let processed = tokio::task::spawn_blocking(move || {
@@ -920,7 +921,7 @@ async fn revoking_the_token_stops_the_running_tool() {
     let work = tempfile::tempdir().unwrap();
     let (_stop, worker) = start_worker(&server, FileAccess::default(), work.path());
     eventually("the worker connects", || connected(&server).is_some()).await;
-    let board = Arc::clone(&server.state.workers.board);
+    let board = Arc::clone(&server.state.jobs.workers.board);
     let step = tokio::task::spawn_blocking(move || {
         crate::server::workers::rc_astro::run_on_board(
             &board,
@@ -937,7 +938,7 @@ async fn revoking_the_token_stops_the_running_tool() {
     });
     eventually("the tool starts on the worker", || tool.pid().is_some()).await;
     let pid = tool.pid().unwrap();
-    server.state.workers.set_tokens(Vec::new());
+    server.state.jobs.workers.set_tokens(Vec::new());
     // At its next report the worker learns the token is revoked: it stops
     // the tool and exits with the reason.
     let error = tokio::time::timeout(Duration::from_secs(20), worker)
@@ -1021,7 +1022,7 @@ async fn a_worker_stacks_a_channel_to_the_same_pixels_as_this_server() {
         let server = server().await;
         // Stack builds stay on the server unless Settings › Workers sends
         // them out.
-        server.state.workers.board.set_placement(
+        server.state.jobs.workers.board.set_placement(
             crate::remote_work::protocol::TaskKind::StackChannel,
             crate::server::workers::board::WorkPlacement::WorkersOnly,
         );
@@ -1088,11 +1089,11 @@ async fn a_worker_stacks_a_channel_to_the_same_pixels_as_this_server() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_server_keeps_a_running_image_only_from_the_current_lease_and_only_a_png() {
     let server = server().await;
-    server.state.workers.board.set_placement(
+    server.state.jobs.workers.board.set_placement(
         crate::remote_work::protocol::TaskKind::StackChannel,
         crate::server::workers::board::WorkPlacement::WorkersOnly,
     );
-    let ticket = server.state.workers.board.ticket().unwrap();
+    let ticket = server.state.jobs.workers.board.ticket().unwrap();
     ticket
         .submit(crate::server::workers::NewTask {
             kind: crate::remote_work::protocol::TaskKind::StackChannel,
@@ -1214,7 +1215,7 @@ async fn a_worker_stacks_a_mosaic_to_the_same_pixels_as_this_server() {
     ] {
         let shared = files.mode == FileMode::Shared;
         let server = server().await;
-        server.state.workers.board.set_placement(
+        server.state.jobs.workers.board.set_placement(
             crate::remote_work::protocol::TaskKind::StackChannel,
             crate::server::workers::board::WorkPlacement::WorkersOnly,
         );
@@ -1269,7 +1270,7 @@ async fn a_paused_worker_takes_no_new_task_until_it_resumes_and_lists_the_one_it
     let frames = tempfile::tempdir().unwrap();
     let group = testing::synthetic_group(frames.path());
     let server = server().await;
-    server.state.workers.board.set_placement(
+    server.state.jobs.workers.board.set_placement(
         crate::remote_work::protocol::TaskKind::StackChannel,
         crate::server::workers::board::WorkPlacement::WorkersOnly,
     );
@@ -1295,12 +1296,12 @@ async fn a_paused_worker_takes_no_new_task_until_it_resumes_and_lists_the_one_it
         tokio::task::spawn_blocking(move || testing::stack_on_worker(&state, &group, &directory))
     };
     eventually("the channel is queued", || {
-        !server.state.workers.board.summary().1.is_empty()
+        !server.state.jobs.workers.board.summary().1.is_empty()
     })
     .await;
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert_eq!(
-        server.state.workers.board.summary().1.len(),
+        server.state.jobs.workers.board.summary().1.len(),
         1,
         "a paused worker leaves the channel in the queue"
     );
@@ -1393,7 +1394,7 @@ async fn a_remote_worker_runs_graxpert_on_a_stack_the_server_sends() {
     ));
     eventually("the worker connects", || connected(&server).is_some()).await;
     // The worker's registration lists GraXpert with its version and model.
-    let board = Arc::clone(&server.state.workers.board);
+    let board = Arc::clone(&server.state.jobs.workers.board);
     let schema = board
         .step_offers()
         .into_iter()

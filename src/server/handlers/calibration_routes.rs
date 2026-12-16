@@ -199,6 +199,7 @@ pub async fn clear_calibration_masters(
     ctx: DbContext,
 ) -> Result<Json<ApiResponse<crate::calibration::CalibrationMutationOutcome>>, AppError> {
     let _permit = state
+        .jobs
         .stack_previews
         .acquire_maintenance_permit()
         .await

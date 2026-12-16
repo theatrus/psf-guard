@@ -82,7 +82,7 @@ pub fn sweep(state: &AppState, ctx: &DatabaseContext, now: SystemTime) -> usize 
         return 0;
     }
     // A build reads masters and writes staged files: none may run meanwhile.
-    let Some(_no_build) = state.stack_previews.try_maintenance_permit() else {
+    let Some(_no_build) = state.jobs.stack_previews.try_maintenance_permit() else {
         return 0;
     };
     // A build may have reused one since it was chosen.

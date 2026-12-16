@@ -651,7 +651,7 @@ pub(super) fn separate_stars(
         None,
     );
     let runner = crate::server::workers::rc_astro::RcAstroRunner {
-        workers: &state.workers,
+        workers: &state.jobs.workers,
         person: !job.automatic,
     };
     let run = |chain: &[String],
@@ -721,11 +721,14 @@ pub(super) fn separate_stars(
                     stars_fits_url: None,
                 };
                 put_planes(images, prepared.image, RGB_ROLES)?;
-                state.stack_previews.update_color(&job.job_id, |current| {
-                    if let Some(resolution) = &mut current.narrowband_resolution {
-                        resolution.rgb_star_processing = Some(report);
-                    }
-                });
+                state
+                    .jobs
+                    .stack_previews
+                    .update_color(&job.job_id, |current| {
+                        if let Some(resolution) = &mut current.narrowband_resolution {
+                            resolution.rgb_star_processing = Some(report);
+                        }
+                    });
                 progress.advance(phase, preparation.config.steps.len());
                 stop.check()?;
             }
@@ -742,11 +745,14 @@ pub(super) fn separate_stars(
                     ),
                     Err(reason) => StackColorCalibrationOutcome::Skipped(reason.clone()),
                 });
-            state.stack_previews.update_color(&job.job_id, |current| {
-                if let Some(resolution) = &mut current.narrowband_resolution {
-                    resolution.color_calibration = outcome;
-                }
-            });
+            state
+                .jobs
+                .stack_previews
+                .update_color(&job.job_id, |current| {
+                    if let Some(resolution) = &mut current.narrowband_resolution {
+                        resolution.color_calibration = outcome;
+                    }
+                });
             let original = combine(images, RGB_ROLES)?;
             let config = plan.rgb_config.as_ref().unwrap_or(&plan.config);
             let output = run(&plan.rgb_chain, config, &original, "RGB stars")?;
@@ -831,12 +837,15 @@ pub(super) fn separate_stars(
             }
         }
         put_planes(images, output, roles)?;
-        state.stack_previews.update_color(&job.job_id, |current| {
-            if let Some(resolution) = &mut current.narrowband_resolution {
-                resolution.nebula_star_separation = Some(nebula_result);
-                resolution.rgb_star_separation = rgb_result;
-            }
-        });
+        state
+            .jobs
+            .stack_previews
+            .update_color(&job.job_id, |current| {
+                if let Some(resolution) = &mut current.narrowband_resolution {
+                    resolution.nebula_star_separation = Some(nebula_result);
+                    resolution.rgb_star_separation = rgb_result;
+                }
+            });
         Ok::<_, String>(rgb)
     })();
     match result {
@@ -856,14 +865,17 @@ pub(super) fn separate_stars(
             // succeed, so this fallback keeps their original stars.
             let detail =
                 format!("Automatic uses narrowband stars: star separation failed ({error})");
-            state.stack_previews.update_color(&job.job_id, |current| {
-                if let Some(resolution) = &mut current.narrowband_resolution {
-                    resolution.stars = ColorStars::Narrowband;
-                    resolution.detail = detail.clone();
-                    resolution.nebula_star_separation = None;
-                    resolution.rgb_star_separation = None;
-                }
-            });
+            state
+                .jobs
+                .stack_previews
+                .update_color(&job.job_id, |current| {
+                    if let Some(resolution) = &mut current.narrowband_resolution {
+                        resolution.stars = ColorStars::Narrowband;
+                        resolution.detail = detail.clone();
+                        resolution.nebula_star_separation = None;
+                        resolution.rgb_star_separation = None;
+                    }
+                });
             progress.skip(phase, detail);
             Ok(None)
         }
@@ -916,13 +928,16 @@ pub(super) fn shared_stretch(
         plans.push(serde_json::to_value(plan).map_err(|error| error.to_string())?);
         progress.advance(phase, roles.len());
     }
-    state.stack_previews.update_color(&job.job_id, |current| {
-        for role in &roles {
-            current
-                .resolved_input_stretches
-                .insert(*role, plans.clone());
-        }
-    });
+    state
+        .jobs
+        .stack_previews
+        .update_color(&job.job_id, |current| {
+            for role in &roles {
+                current
+                    .resolved_input_stretches
+                    .insert(*role, plans.clone());
+            }
+        });
     progress.finish(phase);
     Ok(())
 }
@@ -950,9 +965,12 @@ pub(super) fn balance(
     let report = seiza_compose::balance_narrowband(&mut physical, &options)
         .map_err(|error| error.to_string())?;
     put_planes(images, physical, roles)?;
-    state.stack_previews.update_color(&job.job_id, |current| {
-        current.narrowband_balance = Some(report);
-    });
+    state
+        .jobs
+        .stack_previews
+        .update_color(&job.job_id, |current| {
+            current.narrowband_balance = Some(report);
+        });
     progress.advance(phase, 1);
     progress.finish(phase);
     Ok(())
@@ -1485,7 +1503,7 @@ mod tests {
             .chain(&plan.rgb_chain)
             .cloned()
             .collect();
-        assert!(state.stack_previews.insert_color(job.clone()));
+        assert!(state.jobs.stack_previews.insert_color(job.clone()));
         let progress = ColorProgressTracker {
             state: &state,
             job_id: &job.job_id,
@@ -1537,6 +1555,7 @@ mod tests {
         );
         assert_eq!(tool.invocations_log(), "bxt\nsxt\nsxt\n");
         let prepared = state
+            .jobs
             .stack_previews
             .get_color(&job.job_id)
             .unwrap()
@@ -1545,7 +1564,7 @@ mod tests {
             .rgb_star_processing
             .unwrap();
         assert_eq!(prepared.result.steps[0].tool, "bxt");
-        let saved = state.stack_previews.get_color(&job.job_id).unwrap();
+        let saved = state.jobs.stack_previews.get_color(&job.job_id).unwrap();
         let resolution = saved.narrowband_resolution.as_ref().unwrap();
         for (report, chain) in [
             (
@@ -1738,7 +1757,7 @@ mod tests {
             );
             if choice == ColorStars::Automatic {
                 assert!(result.unwrap().is_none());
-                let saved = state.stack_previews.get_color(&job.job_id).unwrap();
+                let saved = state.jobs.stack_previews.get_color(&job.job_id).unwrap();
                 assert_eq!(
                     saved.narrowband_resolution.unwrap().stars,
                     ColorStars::Narrowband

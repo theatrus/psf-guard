@@ -1,7 +1,7 @@
 //! Night plans on the job line, and the views kept of them.
 //!
 //! Every computation runs on the job line, as a `night_plans` run of
-//! `AppState.previews`, which the header lists with Stop. One a person
+//! `AppState.jobs.previews`, which the header lists with Stop. One a person
 //! waits for holds the interactive guard, so background work steps aside;
 //! one the server starts on its own, to keep a view current, does not. A
 //! newer request for the same edited night stops the one before it.
@@ -497,7 +497,7 @@ impl Cache {
         reading: u64,
         waiting: Waiting,
     ) -> Outcome {
-        let previews = &state.previews.night_plans;
+        let previews = &state.jobs.previews.night_plans;
         let run = match waiting {
             Waiting::Person => previews.start(state, key.to_owned(), label(&request, waiting)),
             Waiting::Automatic => {
@@ -579,10 +579,12 @@ impl Cache {
             (None, Some(draft)) => format!("edit:{}", draft.rig),
             (None, None) => format!("request:{}", self.next.fetch_add(1, Ordering::Relaxed)),
         };
-        let run = state
-            .previews
-            .night_plans
-            .start(state, key, label(&request, Waiting::Person));
+        let run =
+            state
+                .jobs
+                .previews
+                .night_plans
+                .start(state, key, label(&request, Waiting::Person));
         let computed_at_ms = now_ms();
         let view = compute(state, request, run.stop()).await?;
         if !run.is_latest() {

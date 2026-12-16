@@ -2070,10 +2070,10 @@ fn test_state() -> Arc<AppState> {
 #[test]
 fn the_activity_endpoint_lists_a_processing_run_beside_builds() {
     let state = test_state();
-    assert!(state.stack_previews.insert(running_build("held")));
-    let busy = state.stack_previews.line.try_reserve_main().unwrap();
+    assert!(state.jobs.stack_previews.insert(running_build("held")));
+    let busy = state.jobs.stack_previews.line.try_reserve_main().unwrap();
     let run_id = "f".repeat(64);
-    state.stack_previews.queue_processing(
+    state.jobs.stack_previews.queue_processing(
         &run_id,
         processing_queue::ProcessingScope {
             database_id: "db-test".into(),
@@ -2122,7 +2122,7 @@ fn the_activity_endpoint_lists_a_processing_run_beside_builds() {
         })
     );
     drop(busy);
-    state.stack_previews.finish_processing(&run_id);
+    state.jobs.stack_previews.finish_processing(&run_id);
 }
 
 /// Poll until `check` holds, or fail after a minute. The wait ends as soon
@@ -2312,7 +2312,7 @@ fn shown(state: &Arc<AppState>, job_id: &str) -> Option<stretch::StackStretchPre
     let ctx = state.get_database("test").unwrap();
     let source = r_source(state, job_id);
     stretch::selected_or_carried(
-        &state.stack_previews,
+        &state.jobs.stack_previews,
         &ctx.stack_root,
         &source.key,
         &source.revision,
@@ -2348,7 +2348,7 @@ fn publish(
 /// Put a test entry in the line, dispatched like any other.
 fn submit_test_entry(state: &Arc<AppState>, entry: crate::server::job_line::Entry) {
     ensure_dispatching(state);
-    assert!(state.stack_previews.line.submit(entry, None).is_ok());
+    assert!(state.jobs.stack_previews.line.submit(entry, None).is_ok());
 }
 
 /// A build a person queued, waiting in the line. It never runs: the
@@ -2356,13 +2356,17 @@ fn submit_test_entry(state: &Arc<AppState>, entry: crate::server::job_line::Entr
 fn queued_build(state: &AppState, job_id: &str) {
     let mut job = completed_job(job_id, vec![]);
     job.state = StackJobState::Queued;
-    assert!(state.stack_previews.insert(job));
-    state.stack_previews.hold_place(job_id, Vec::new(), false);
+    assert!(state.jobs.stack_previews.insert(job));
+    state
+        .jobs
+        .stack_previews
+        .hold_place(job_id, Vec::new(), false);
 }
 
 /// The re-apply's run in the activity list, once it is queued.
 fn the_reapply_run(state: &AppState) -> Option<StackActivityEntry> {
     let run_id = state
+        .jobs
         .stack_previews
         .reapplies
         .lock()
@@ -2370,6 +2374,7 @@ fn the_reapply_run(state: &AppState) -> Option<StackActivityEntry> {
         .values()
         .find_map(|reapply| reapply.run_id.clone())?;
     state
+        .jobs
         .stack_previews
         .active()
         .into_iter()
@@ -2491,7 +2496,7 @@ async fn a_color_build_following_the_cards_records_them_and_goes_out_of_date_whe
     }))
     .unwrap();
     let prepare = || {
-        color::prepare_color_job(&ctx, &state.astrometry, &state.workers, 7, &request)
+        color::prepare_color_job(&ctx, &state.astrometry, &state.jobs.workers, 7, &request)
             .unwrap()
             .public
     };
@@ -2559,6 +2564,7 @@ async fn a_refreshed_stack_shows_its_carried_processing_to_color_builds() {
 
 fn the_automatic_run(state: &AppState) -> Option<StackActivityEntry> {
     state
+        .jobs
         .stack_previews
         .active()
         .into_iter()
@@ -2598,7 +2604,7 @@ async fn a_refreshed_stack_gets_its_processing_again_and_shows_the_old_meanwhile
     // The card shows the result a moment before the run leaves the
     // re-apply ledger, so wait for the count rather than read it once.
     eventually("the re-apply ledger empties", || {
-        state.stack_previews.reapply_count() == 0
+        state.jobs.stack_previews.reapply_count() == 0
     })
     .await;
     // The selection carried: a reload of the card restores it, and the
@@ -2620,7 +2626,7 @@ async fn a_newer_stack_drops_the_stale_reapply_and_carries_on() {
     let cache = tempfile::tempdir().unwrap();
     let (state, applied) = processed_card(cache.path()).await;
     // A build holds the worker, so the re-apply waits in the line.
-    let busy = state.stack_previews.line.reserve_main().await;
+    let busy = state.jobs.stack_previews.line.reserve_main().await;
     let second = "2".repeat(64);
     refresh(&state, cache.path(), &second, "rev-2");
     eventually("the re-apply is queued", || {
@@ -2640,6 +2646,7 @@ async fn a_newer_stack_drops_the_stale_reapply_and_carries_on() {
     refresh(&state, cache.path(), &third, "rev-3");
     eventually("the stale run leaves the line", || {
         !state
+            .jobs
             .stack_previews
             .active()
             .iter()
@@ -2660,7 +2667,7 @@ async fn a_newer_stack_drops_the_stale_reapply_and_carries_on() {
     // The card shows the result a moment before the run leaves the
     // re-apply ledger, so wait for the count rather than read it once.
     eventually("the re-apply ledger empties", || {
-        state.stack_previews.reapply_count() == 0
+        state.jobs.stack_previews.reapply_count() == 0
     })
     .await;
 }
@@ -2674,16 +2681,16 @@ async fn turning_reapplies_off_drops_the_waiting_one_and_queues_no_more() {
     let person = state.begin_interactive_job();
     let second = "2".repeat(64);
     refresh(&state, cache.path(), &second, "rev-2");
-    assert_eq!(state.stack_previews.reapply_count(), 1);
+    assert_eq!(state.jobs.stack_previews.reapply_count(), 1);
     assert!(shown(&state, &second).is_some());
 
     // As the settings route does.
     reapply::configure(false);
     reapply::turned_off(&state);
-    assert_eq!(state.stack_previews.reapply_count(), 0);
+    assert_eq!(state.jobs.stack_previews.reapply_count(), 0);
     assert!(shown(&state, &second).is_none(), "nothing carried shows");
     refresh(&state, cache.path(), &"3".repeat(64), "rev-3");
-    assert_eq!(state.stack_previews.reapply_count(), 0);
+    assert_eq!(state.jobs.stack_previews.reapply_count(), 0);
     assert!(shown(&state, &"3".repeat(64)).is_none());
     drop(person);
 }
@@ -2693,7 +2700,7 @@ async fn a_persons_own_apply_replaces_the_reapply() {
     let _policy = reapply_policy(true);
     let cache = tempfile::tempdir().unwrap();
     let (state, _) = processed_card(cache.path()).await;
-    let busy = state.stack_previews.line.reserve_main().await;
+    let busy = state.jobs.stack_previews.line.reserve_main().await;
     let second = "2".repeat(64);
     refresh(&state, cache.path(), &second, "rev-2");
     eventually("the re-apply is queued", || {
@@ -2719,6 +2726,7 @@ async fn a_persons_own_apply_replaces_the_reapply() {
     };
     eventually("the re-apply leaves the line", || {
         !state
+            .jobs
             .stack_previews
             .active()
             .iter()
@@ -2728,7 +2736,7 @@ async fn a_persons_own_apply_replaces_the_reapply() {
     // The card shows the result a moment before the run leaves the
     // re-apply ledger, so wait for the count rather than read it once.
     eventually("the re-apply ledger empties", || {
-        state.stack_previews.reapply_count() == 0
+        state.jobs.stack_previews.reapply_count() == 0
     })
     .await;
     assert!(
@@ -2751,7 +2759,7 @@ async fn the_same_request_takes_the_queued_reapply_over() {
     let _policy = reapply_policy(true);
     let cache = tempfile::tempdir().unwrap();
     let (state, _) = processed_card(cache.path()).await;
-    let busy = state.stack_previews.line.reserve_main().await;
+    let busy = state.jobs.stack_previews.line.reserve_main().await;
     let second = "2".repeat(64);
     refresh(&state, cache.path(), &second, "rev-2");
     eventually("the re-apply is queued", || {
@@ -2775,6 +2783,7 @@ async fn the_same_request_takes_the_queued_reapply_over() {
         stretch::StretchApplyOutcome::Pending { stretch_id } if stretch_id == automatic.job_id
     ));
     let adopted = state
+        .jobs
         .stack_previews
         .active()
         .into_iter()
@@ -2812,14 +2821,14 @@ async fn a_failed_reapply_keeps_the_old_result_and_is_not_tried_again() {
     // The card shows the result a moment before the run leaves the
     // re-apply ledger, so wait for the count rather than read it once.
     eventually("the re-apply ledger empties", || {
-        state.stack_previews.reapply_count() == 0
+        state.jobs.stack_previews.reapply_count() == 0
     })
     .await;
 
     // The card moving to that stack again starts nothing.
     let ctx = state.get_database("test").unwrap();
     reapply::after_build(&state, &ctx, 7, moved, false);
-    assert_eq!(state.stack_previews.reapply_count(), 0);
+    assert_eq!(state.jobs.stack_previews.reapply_count(), 0);
     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     assert!(the_automatic_run(&state).is_none());
 }
@@ -2829,7 +2838,7 @@ async fn a_queued_reapply_waits_in_line_behind_a_persons_work() {
     let _policy = reapply_policy(true);
     let cache = tempfile::tempdir().unwrap();
     let (state, _) = processed_card(cache.path()).await;
-    let busy = state.stack_previews.line.reserve_main().await;
+    let busy = state.jobs.stack_previews.line.reserve_main().await;
     let second = "2".repeat(64);
     refresh(&state, cache.path(), &second, "rev-2");
     eventually("the re-apply is queued", || {
@@ -2840,11 +2849,11 @@ async fn a_queued_reapply_waits_in_line_behind_a_persons_work() {
     // the person's work.
     interrupt_automatic(&state);
     let person = crate::server::job_line::testing::entry("person", Lane::Main, Stop::new());
-    assert!(state.stack_previews.line.submit(person, None).is_ok());
+    assert!(state.jobs.stack_previews.line.submit(person, None).is_ok());
     let run = the_automatic_run(&state).expect("it left the line");
-    assert_eq!(state.stack_previews.line.order()[0], "person");
+    assert_eq!(state.jobs.stack_previews.line.order()[0], "person");
     assert_eq!(run.state, StackJobState::Queued);
-    state.stack_previews.line.remove("person");
+    state.jobs.stack_previews.line.remove("person");
     drop(busy);
     eventually("it runs once the worker is free", || {
         shown(&state, &second).is_some_and(|shown| shown.reprocessing.is_none())
@@ -2858,7 +2867,7 @@ async fn a_persons_rebuild_reapplies_next_ahead_of_their_other_builds() {
     let cache = tempfile::tempdir().unwrap();
     let (state, _) = processed_card(cache.path()).await;
     // The person's next build holds the worker, and one more waits.
-    let busy = state.stack_previews.line.reserve_main().await;
+    let busy = state.jobs.stack_previews.line.reserve_main().await;
     let person = state.begin_interactive_job();
     queued_build(&state, "later");
     let second = "2".repeat(64);
@@ -2872,11 +2881,16 @@ async fn a_persons_rebuild_reapplies_next_ahead_of_their_other_builds() {
     assert!(!run.automatic, "it is the person's work");
     assert_eq!(run.state, StackJobState::Queued);
     assert_eq!(run.queue_position, Some(0), "it runs next");
-    assert_eq!(state.stack_previews.line_position("later"), Some(1));
-    assert!(state.stack_previews.journal_entries().iter().any(|origin| {
-        matches!(origin, journal::JournaledStackJob::Processing { run_id, automatic: false, .. }
+    assert_eq!(state.jobs.stack_previews.line_position("later"), Some(1));
+    assert!(state
+        .jobs
+        .stack_previews
+        .journal_entries()
+        .iter()
+        .any(|origin| {
+            matches!(origin, journal::JournaledStackJob::Processing { run_id, automatic: false, .. }
             if run_id == &run.job_id)
-    }));
+        }));
     // Work a person starts does not push it aside.
     interrupt_automatic(&state);
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
@@ -2892,8 +2906,8 @@ async fn a_persons_rebuild_reapplies_next_ahead_of_their_other_builds() {
         shown(&state, &second).is_some_and(|shown| shown.reprocessing.is_none())
     })
     .await;
-    assert_eq!(state.stack_previews.line_position("later"), Some(0));
-    state.stack_previews.release_place("later");
+    assert_eq!(state.jobs.stack_previews.line_position("later"), Some(0));
+    state.jobs.stack_previews.release_place("later");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -2903,8 +2917,8 @@ async fn a_persons_reapply_takes_the_worker_before_their_next_build() {
     let (state, _) = processed_card(cache.path()).await;
     // The person's build holds the worker, and their next one waits for
     // its turn.
-    let busy = state.stack_previews.line.reserve_main().await;
-    let cancel = state.stack_previews.track_job("later");
+    let busy = state.jobs.stack_previews.line.reserve_main().await;
+    let cancel = state.jobs.stack_previews.track_job("later");
     let (took, took_worker) = tokio::sync::oneshot::channel();
     let (release, released) = std::sync::mpsc::channel::<()>();
     let (done, later) = tokio::sync::oneshot::channel::<()>();
@@ -2930,7 +2944,7 @@ async fn a_persons_reapply_takes_the_worker_before_their_next_build() {
     .await;
     release.send(()).unwrap();
     later.await.unwrap();
-    assert!(state.stack_previews.line.order().is_empty());
+    assert!(state.jobs.stack_previews.line.order().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -2940,6 +2954,7 @@ async fn an_automatic_reapply_waits_in_line_for_builds_of_its_target() {
     let (state, _) = processed_card(cache.path()).await;
     // A build of the same target waits in the line, holding its key.
     state
+        .jobs
         .stack_previews
         .hold_place("later", vec![channel_key("test", 7, 42)], false);
     let second = "2".repeat(64);
@@ -2955,7 +2970,7 @@ async fn an_automatic_reapply_waits_in_line_for_builds_of_its_target() {
         StackJobState::Queued,
         "it ran before the build of its target"
     );
-    state.stack_previews.release_place("later");
+    state.jobs.stack_previews.release_place("later");
     eventually("it runs once the build leaves the line", || {
         shown(&state, &second).is_some_and(|shown| shown.reprocessing.is_none())
     })
@@ -2967,7 +2982,7 @@ async fn a_persons_reapply_stays_theirs_after_a_restart() {
     let _policy = reapply_policy(true);
     let cache = tempfile::tempdir().unwrap();
     let (before, _) = processed_card(cache.path()).await;
-    let busy = before.stack_previews.line.reserve_main().await;
+    let busy = before.jobs.stack_previews.line.reserve_main().await;
     let second = "2".repeat(64);
     rebuild(&before, cache.path(), &second, "rev-2");
     eventually("the re-apply is queued", || {
@@ -2976,6 +2991,7 @@ async fn a_persons_reapply_stays_theirs_after_a_restart() {
     .await;
     let queued = the_reapply_run(&before).unwrap().job_id;
     let origin = before
+        .jobs
         .stack_previews
         .journal_entries()
         .into_iter()
@@ -2987,7 +3003,7 @@ async fn a_persons_reapply_stays_theirs_after_a_restart() {
     assert!(!origin.automatic(), "it is journaled as the person's");
     // The server stops while it waits.
     before.shutdown.begin();
-    before.stack_previews.stop_for_shutdown();
+    before.jobs.stack_previews.stop_for_shutdown();
     tokio::time::timeout(std::time::Duration::from_secs(5), before.shutdown.drained())
         .await
         .unwrap();
@@ -2998,6 +3014,7 @@ async fn a_persons_reapply_stays_theirs_after_a_restart() {
     let after = state_on_disk(cache.path(), None);
     assert!(stretch::restore_run(&after, origin).await.is_ok());
     let reapply = after
+        .jobs
         .stack_previews
         .reapplies
         .lock()
@@ -3008,13 +3025,13 @@ async fn a_persons_reapply_stays_theirs_after_a_restart() {
         .unwrap();
     assert!(reapply.personal);
     let run_id = reapply.run_id.unwrap();
-    assert!(!after.stack_previews.is_automatic_processing(&run_id));
+    assert!(!after.jobs.stack_previews.is_automatic_processing(&run_id));
     eventually("it lands", || {
         shown(&after, &second).is_some_and(|shown| shown.reprocessing.is_none())
     })
     .await;
     eventually("the re-apply ledger empties", || {
-        after.stack_previews.reapply_count() == 0
+        after.jobs.stack_previews.reapply_count() == 0
     })
     .await;
 }
@@ -3028,11 +3045,12 @@ async fn a_persons_waiting_reapply_stays_theirs_after_a_restart() {
     before.shutdown.begin();
     let second = "2".repeat(64);
     rebuild(&before, cache.path(), &second, "rev-2");
-    assert_eq!(before.stack_previews.reapply_count(), 1);
+    assert_eq!(before.jobs.stack_previews.reapply_count(), 1);
 
     let after = state_on_disk(cache.path(), None);
     reapply::recover(&after);
     let reapply = after
+        .jobs
         .stack_previews
         .reapplies
         .lock()
@@ -3063,8 +3081,8 @@ async fn a_reapply_turned_off_while_the_server_was_down_does_not_come_back() {
     reapply::configure(false);
     let after = state_on_disk(cache.path(), None);
     reapply::recover(&after);
-    assert_eq!(after.stack_previews.reapply_count(), 0);
-    assert!(after.stack_previews.line.order().is_empty());
+    assert_eq!(after.jobs.stack_previews.reapply_count(), 0);
+    assert!(after.jobs.stack_previews.line.order().is_empty());
     assert!(shown(&after, &second).is_none(), "nothing carried shows");
     drop(policy);
 }
@@ -3077,14 +3095,14 @@ async fn a_waiting_reapply_comes_back_after_a_restart() {
     let person = before.begin_interactive_job();
     let second = "2".repeat(64);
     refresh(&before, cache.path(), &second, "rev-2");
-    assert_eq!(before.stack_previews.reapply_count(), 1);
+    assert_eq!(before.jobs.stack_previews.reapply_count(), 1);
     // The server stops before its turn comes.
     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-    assert_eq!(before.stack_previews.reapply_count(), 1);
+    assert_eq!(before.jobs.stack_previews.reapply_count(), 1);
 
     let after = state_on_disk(cache.path(), None);
     reapply::recover(&after);
-    assert_eq!(after.stack_previews.reapply_count(), 1);
+    assert_eq!(after.jobs.stack_previews.reapply_count(), 1);
     eventually("it runs on the restarted server", || {
         shown(&after, &second).is_some_and(|shown| shown.reprocessing.is_none())
     })
@@ -3104,7 +3122,7 @@ async fn waiting_reapply(
     let (state, applied) = processed_card(cache).await;
     let person = state.begin_interactive_job();
     refresh(&state, cache, &"2".repeat(64), "rev-2");
-    assert_eq!(state.stack_previews.reapply_count(), 1);
+    assert_eq!(state.jobs.stack_previews.reapply_count(), 1);
     (state, applied, person)
 }
 
@@ -3132,7 +3150,7 @@ async fn the_activity_endpoint_lists_a_reapply_waiting_for_a_persons_work() {
     drop(person);
     // Once it runs, it is a processing run in the line, not waiting.
     eventually("the re-apply runs", || {
-        state.stack_previews.waiting_reapplies().is_empty()
+        state.jobs.stack_previews.waiting_reapplies().is_empty()
     })
     .await;
 }
@@ -3276,7 +3294,7 @@ async fn a_reapply_that_crash_loops_the_server_is_given_up_for_good() {
     let after = state_on_disk(cache.path(), Some(&registry));
     journal::restore(&after).await;
     assert_eq!(
-        after.stack_previews.reapply_count(),
+        after.jobs.stack_previews.reapply_count(),
         0,
         "neither the journal nor the remembered carry brings it back"
     );
@@ -3288,7 +3306,7 @@ async fn a_reapply_that_crash_loops_the_server_is_given_up_for_good() {
     assert!(failed.error.unwrap().contains("restarts in a row"));
     // Another restart finds nothing to revive either.
     reapply::recover(&after);
-    assert_eq!(after.stack_previews.reapply_count(), 0);
+    assert_eq!(after.jobs.stack_previews.reapply_count(), 0);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -3352,7 +3370,7 @@ async fn a_refresh_build_goes_ahead_of_a_reapply_holding_the_worker() {
     let _policy = reapply_policy(true);
     let cache = tempfile::tempdir().unwrap();
     let (state, _) = processed_card(cache.path()).await;
-    let busy = state.stack_previews.line.reserve_main().await;
+    let busy = state.jobs.stack_previews.line.reserve_main().await;
     refresh(&state, cache.path(), &"2".repeat(64), "rev-2");
     eventually("the re-apply is queued", || {
         the_automatic_run(&state).is_some()
@@ -3361,18 +3379,20 @@ async fn a_refresh_build_goes_ahead_of_a_reapply_holding_the_worker() {
     let run = the_automatic_run(&state).unwrap();
     // A refresh of another project leaves it be.
     state
+        .jobs
         .stack_previews
         .yield_automatic_processing(&run.database_id, run.project_id + 1);
     assert!(the_automatic_run(&state).is_some());
     // The refresh's build goes ahead; the re-apply waits for its turn.
     state
+        .jobs
         .stack_previews
         .yield_automatic_processing(&run.database_id, run.project_id);
     eventually("the re-apply steps aside", || {
         the_automatic_run(&state).is_none()
     })
     .await;
-    assert_eq!(state.stack_previews.reapply_count(), 1);
+    assert_eq!(state.jobs.stack_previews.reapply_count(), 1);
     assert_eq!(
         shown(&state, &"2".repeat(64))
             .unwrap()
@@ -3389,7 +3409,7 @@ async fn a_reapply_yielding_after_the_setting_went_off_stops_waiting() {
     let _policy = reapply_policy(true);
     let cache = tempfile::tempdir().unwrap();
     let (state, _) = processed_card(cache.path()).await;
-    let busy = state.stack_previews.line.reserve_main().await;
+    let busy = state.jobs.stack_previews.line.reserve_main().await;
     refresh(&state, cache.path(), &"2".repeat(64), "rev-2");
     eventually("the re-apply is queued", || {
         the_automatic_run(&state).is_some()
@@ -3400,9 +3420,13 @@ async fn a_reapply_yielding_after_the_setting_went_off_stops_waiting() {
     reapply::configure(false);
     let run = the_automatic_run(&state).unwrap();
     state
+        .jobs
         .stack_previews
         .yield_automatic_processing(&run.database_id, run.project_id);
-    eventually("it settles", || state.stack_previews.reapply_count() == 0).await;
+    eventually("it settles", || {
+        state.jobs.stack_previews.reapply_count() == 0
+    })
+    .await;
     assert!(
         shown(&state, &"2".repeat(64)).is_none(),
         "the card no longer says it is reprocessing"
@@ -3533,7 +3557,7 @@ fn build_request(image_ids: Vec<i32>) -> StackPreviewRequest {
 /// The build once its preparation has ended.
 async fn prepared(state: &AppState, job_id: &str) -> StackPreviewJob {
     for _ in 0..500 {
-        if let Some(job) = state.stack_previews.get(job_id)
+        if let Some(job) = state.jobs.stack_previews.get(job_id)
             && job.state != StackJobState::Preparing
         {
             return job;
@@ -3555,7 +3579,7 @@ async fn a_build_joins_the_line_before_it_is_prepared_then_becomes_its_channels(
         .unwrap();
     assert_eq!(job.state, StackJobState::Preparing);
     assert_eq!(job.preparing.as_deref(), Some("4 frames"));
-    let listed = state.stack_previews.active();
+    let listed = state.jobs.stack_previews.active();
     let entry = listed
         .iter()
         .find(|entry| entry.job_id == job.job_id)
@@ -3580,8 +3604,8 @@ async fn a_build_joins_the_line_before_it_is_prepared_then_becomes_its_channels(
     assert!(!channels.is_empty());
     assert_eq!(done.replaced_by, channels);
     for job_id in &done.replaced_by {
-        assert!(state.stack_previews.get(job_id).is_some());
-        state.stack_previews.request_cancel(job_id);
+        assert!(state.jobs.stack_previews.get(job_id).is_some());
+        state.jobs.stack_previews.request_cancel(job_id);
     }
     // Once prepared, the next click is a new request.
     let later =
@@ -3601,9 +3625,9 @@ async fn a_single_build_is_prepared_into_the_build_it_names() {
     assert_eq!(done.state, StackJobState::Replaced);
     let expected = prepare_job(&ctx, 1, &request, None).unwrap().public.job_id;
     assert_eq!(done.replaced_by, vec![expected.clone()]);
-    assert!(state.stack_previews.get(&expected).is_some());
+    assert!(state.jobs.stack_previews.get(&expected).is_some());
     // Stopping the stand-in now stops nothing; the build is the one to stop.
-    assert!(!state.stack_previews.request_cancel(&job.job_id));
+    assert!(!state.jobs.stack_previews.request_cancel(&job.job_id));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -3611,12 +3635,12 @@ async fn a_build_whose_frames_change_while_it_waits_runs_as_a_new_build() {
     let directory = tempfile::tempdir().unwrap();
     let (state, ctx) = state_with_frames(directory.path());
     // The worker is busy, so the build waits in line after its preview.
-    let busy = state.stack_previews.line.try_reserve_main().unwrap();
+    let busy = state.jobs.stack_previews.line.try_reserve_main().unwrap();
     let request = build_request(vec![1, 2, 3, 4]);
     let slot = build_set::queue_preparation(&state, &ctx, 1, request.clone(), false).unwrap();
     let previewed = prepared(&state, &slot.job_id).await.replaced_by[0].clone();
     assert_eq!(
-        state.stack_previews.get(&previewed).unwrap().state,
+        state.jobs.stack_previews.get(&previewed).unwrap().state,
         StackJobState::Queued
     );
     // A frame is rejected while the build waits.
@@ -3631,9 +3655,9 @@ async fn a_build_whose_frames_change_while_it_waits_runs_as_a_new_build() {
     let expected = prepare_job(&ctx, 1, &request, None).unwrap().public.job_id;
     assert_ne!(expected, previewed, "the rejection changes the build");
     drop(busy);
-    let mut done = state.stack_previews.get(&previewed).unwrap();
+    let mut done = state.jobs.stack_previews.get(&previewed).unwrap();
     for _ in 0..500 {
-        done = state.stack_previews.get(&previewed).unwrap();
+        done = state.jobs.stack_previews.get(&previewed).unwrap();
         if done.state == StackJobState::Replaced {
             break;
         }
@@ -3642,8 +3666,8 @@ async fn a_build_whose_frames_change_while_it_waits_runs_as_a_new_build() {
     // The previewed build points to the build prepared at its turn.
     assert_eq!(done.state, StackJobState::Replaced);
     assert_eq!(done.replaced_by, vec![expected.clone()]);
-    assert!(state.stack_previews.get(&expected).is_some());
-    state.stack_previews.request_cancel(&expected);
+    assert!(state.jobs.stack_previews.get(&expected).is_some());
+    state.jobs.stack_previews.request_cancel(&expected);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -3665,7 +3689,7 @@ async fn a_build_that_cannot_be_prepared_fails_with_why() {
         Some("Every requested image must belong to the selected project")
     );
     assert!(done.replaced_by.is_empty());
-    assert!(state.stack_previews.active().is_empty());
+    assert!(state.jobs.stack_previews.active().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -3676,24 +3700,30 @@ async fn a_build_stopped_while_it_is_prepared_queues_nothing() {
     let busy = db.lock().unwrap();
     let job = build_set::queue_preparation(&state, &ctx, 1, build_request(vec![1, 2, 3, 4]), true)
         .unwrap();
-    assert!(state.stack_previews.request_cancel(&job.job_id));
+    assert!(state.jobs.stack_previews.request_cancel(&job.job_id));
     assert_eq!(
-        state.stack_previews.get(&job.job_id).unwrap().state,
+        state.jobs.stack_previews.get(&job.job_id).unwrap().state,
         StackJobState::Cancelled,
         "it ends at once"
     );
     drop(busy);
     // Its preparation finishes and is dropped.
     for _ in 0..100 {
-        if state.stack_previews.line.stop_flag(&job.job_id).is_none() {
+        if state
+            .jobs
+            .stack_previews
+            .line
+            .stop_flag(&job.job_id)
+            .is_none()
+        {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
-    let done = state.stack_previews.get(&job.job_id).unwrap();
+    let done = state.jobs.stack_previews.get(&job.job_id).unwrap();
     assert_eq!(done.state, StackJobState::Cancelled);
     assert!(done.replaced_by.is_empty());
-    assert!(state.stack_previews.active().is_empty());
+    assert!(state.jobs.stack_previews.active().is_empty());
 }
 
 #[tokio::test]
@@ -3747,7 +3777,7 @@ async fn a_build_being_prepared_comes_back_after_a_restart_under_its_id() {
     let single =
         build_set::queue_preparation(&before, &ctx, 1, single_request.clone(), false).unwrap();
     assert_eq!(
-        before.stack_previews.journal_entries(),
+        before.jobs.stack_previews.journal_entries(),
         vec![
             journal::JournaledStackJob::requested(
                 &ctx.id,
@@ -3782,7 +3812,7 @@ async fn a_build_being_prepared_comes_back_after_a_restart_under_its_id() {
     let queued_id = queued_id.job_id;
     stretch::write_json_atomic(&journal::journal_path(&registry), &journal).unwrap();
     for job_id in [&split.job_id, &single.job_id] {
-        before.stack_previews.request_cancel(job_id);
+        before.jobs.stack_previews.request_cancel(job_id);
     }
     drop(busy);
 
@@ -3802,7 +3832,7 @@ async fn a_build_being_prepared_comes_back_after_a_restart_under_its_id() {
         .await
         .expect("the restore prepares nothing itself");
     assert_eq!(
-        after.stack_previews.line.order(),
+        after.jobs.stack_previews.line.order(),
         [
             queued_id.clone(),
             split.job_id.clone(),
@@ -3811,7 +3841,7 @@ async fn a_build_being_prepared_comes_back_after_a_restart_under_its_id() {
     );
     for job_id in [&queued_id, &split.job_id, &single.job_id] {
         assert_eq!(
-            after.stack_previews.get(job_id).unwrap().state,
+            after.jobs.stack_previews.get(job_id).unwrap().state,
             StackJobState::Preparing
         );
     }
@@ -3840,7 +3870,7 @@ async fn a_build_being_prepared_comes_back_after_a_restart_under_its_id() {
         .chain(&channels)
         .chain(std::iter::once(&expected))
     {
-        after.stack_previews.request_cancel(job_id);
+        after.jobs.stack_previews.request_cancel(job_id);
     }
 }
 
@@ -3868,23 +3898,23 @@ async fn a_build_put_back_that_cannot_be_prepared_yet_waits_to_try_again() {
     .unwrap();
     assert_eq!(job, "restored");
     for _ in 0..500 {
-        let idle = state.stack_previews.preparing.is_idle(&ctx.id);
+        let idle = state.jobs.stack_previews.preparing.is_idle(&ctx.id);
         if idle {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
-    let waiting = state.stack_previews.get("restored").unwrap();
+    let waiting = state.jobs.stack_previews.get("restored").unwrap();
     assert_eq!(waiting.state, StackJobState::Preparing);
     assert!(waiting.error.is_none());
-    assert_eq!(state.stack_previews.line.order(), ["restored"]);
+    assert_eq!(state.jobs.stack_previews.line.order(), ["restored"]);
     assert_eq!(
-        state.stack_previews.journal_entries(),
+        state.jobs.stack_previews.journal_entries(),
         vec![journal::JournaledStackJob::requested(
             &ctx.id, 1, &request, false, "restored", false
         )]
     );
-    assert!(state.stack_previews.request_cancel("restored"));
+    assert!(state.jobs.stack_previews.request_cancel("restored"));
 }
 
 #[tokio::test]
@@ -3916,9 +3946,9 @@ fn a_stopped_build_is_queued_again_with_its_stopped_channels_waiting() {
     job.automatic = true;
     cancel_unfinished_groups(&mut job);
     job.state = StackJobState::Cancelled;
-    assert!(state.stack_previews.insert(job));
+    assert!(state.jobs.stack_previews.insert(job));
     assert!(requeue_stopped_build(&state, "auto"));
-    let requeued = state.stack_previews.get("auto").unwrap();
+    let requeued = state.jobs.stack_previews.get("auto").unwrap();
     assert_eq!(requeued.state, StackJobState::Queued);
     assert!(requeued
         .groups
@@ -3928,7 +3958,7 @@ fn a_stopped_build_is_queued_again_with_its_stopped_channels_waiting() {
     // again.
     let mut done = running_build("done");
     done.state = StackJobState::Completed;
-    assert!(state.stack_previews.insert(done));
+    assert!(state.jobs.stack_previews.insert(done));
     assert!(!requeue_stopped_build(&state, "done"));
 }
 
@@ -3956,16 +3986,16 @@ async fn a_persons_request_goes_ahead_of_an_automatic_one_still_being_prepared()
     let automatic = build_set::queue(&state, &ctx, asked(true)).unwrap();
     let person = build_set::queue(&state, &ctx, asked(false)).unwrap();
     assert_eq!(
-        state.stack_previews.line.order(),
+        state.jobs.stack_previews.line.order(),
         [person.clone(), automatic.clone()]
     );
     // The automatic one keeps its place and its journal entry.
-    assert_eq!(state.stack_previews.journal_entries().len(), 2);
+    assert_eq!(state.jobs.stack_previews.journal_entries().len(), 2);
     drop(busy);
     for job_id in [&person, &automatic] {
         let done = prepared(&state, job_id).await;
         for built in &done.replaced_by {
-            state.stack_previews.request_cancel(built);
+            state.jobs.stack_previews.request_cancel(built);
         }
     }
 }
@@ -3976,6 +4006,7 @@ async fn a_composition_asked_for_while_its_channels_build_waits_for_them() {
     let (state, ctx) = state_with_frames(directory.path());
     // A build of target 7's channels waits in the line.
     state
+        .jobs
         .stack_previews
         .hold_place("building", vec![channel_key(&ctx.id, 1, 7)], false);
     let rgb: color::StackColorRequest =
@@ -3988,6 +4019,7 @@ async fn a_composition_asked_for_while_its_channels_build_waits_for_them() {
     assert_eq!(waiting.preparing.as_deref(), Some("RGB"));
     let waits = |job_id: &str| {
         state
+            .jobs
             .stack_previews
             .get_color(job_id)
             .is_some_and(|job| job.phase == "Waiting for the channel builds to finish")
@@ -3998,11 +4030,16 @@ async fn a_composition_asked_for_while_its_channels_build_waits_for_them() {
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
-    let held = state.stack_previews.get_color(&waiting.job_id).unwrap();
+    let held = state
+        .jobs
+        .stack_previews
+        .get_color(&waiting.job_id)
+        .unwrap();
     assert_eq!(held.state, StackJobState::Preparing);
     assert_eq!(held.phase, "Waiting for the channel builds to finish");
     assert!(
         state
+            .jobs
             .stack_previews
             .active()
             .iter()
@@ -4011,9 +4048,10 @@ async fn a_composition_asked_for_while_its_channels_build_waits_for_them() {
     );
     // A person's cancel ends one at once; the other keeps its place and
     // its journal entry.
-    assert!(state.stack_previews.request_cancel(&stopped.job_id));
+    assert!(state.jobs.stack_previews.request_cancel(&stopped.job_id));
     assert_eq!(
         state
+            .jobs
             .stack_previews
             .get_color(&stopped.job_id)
             .unwrap()
@@ -4021,11 +4059,11 @@ async fn a_composition_asked_for_while_its_channels_build_waits_for_them() {
         StackJobState::Cancelled
     );
     assert_eq!(
-        state.stack_previews.line.order(),
+        state.jobs.stack_previews.line.order(),
         ["building".to_string(), waiting.job_id.clone()]
     );
     assert_eq!(
-        state.stack_previews.journal_entries(),
+        state.jobs.stack_previews.journal_entries(),
         vec![journal::JournaledStackJob::color(
             &ctx.id,
             1,
@@ -4037,10 +4075,14 @@ async fn a_composition_asked_for_while_its_channels_build_waits_for_them() {
 
     // The build ends: the composition is prepared from the stacks there
     // are now. This catalog has none, so it says so.
-    state.stack_previews.release_place("building");
+    state.jobs.stack_previews.release_place("building");
     let mut done = held;
     for _ in 0..500 {
-        done = state.stack_previews.get_color(&waiting.job_id).unwrap();
+        done = state
+            .jobs
+            .stack_previews
+            .get_color(&waiting.job_id)
+            .unwrap();
         if done.state != StackJobState::Preparing {
             break;
         }
@@ -4051,14 +4093,14 @@ async fn a_composition_asked_for_while_its_channels_build_waits_for_them() {
         done.error.as_deref(),
         Some("No completed channel stacks are available for that target")
     );
-    assert!(state.stack_previews.line.order().is_empty());
+    assert!(state.jobs.stack_previews.line.order().is_empty());
     for _ in 0..100 {
-        if state.stack_previews.journal_entries().is_empty() {
+        if state.jobs.stack_previews.journal_entries().is_empty() {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
-    assert!(state.stack_previews.journal_entries().is_empty());
+    assert!(state.jobs.stack_previews.journal_entries().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -4081,7 +4123,11 @@ async fn a_composition_put_back_by_the_journal_keeps_its_id() {
     .unwrap();
     assert_eq!(job_id, "restored-color");
     let done = loop {
-        let job = state.stack_previews.get_color("restored-color").unwrap();
+        let job = state
+            .jobs
+            .stack_previews
+            .get_color("restored-color")
+            .unwrap();
         if job.state != StackJobState::Preparing {
             break job;
         }
@@ -4102,26 +4148,35 @@ async fn a_stop_keeps_a_build_being_prepared_and_a_cancel_drops_it() {
     let kept = build_set::queue_preparation(&state, &ctx, 1, request.clone(), true).unwrap();
     // A person's cancel ends it and frees its place at once, and a
     // restart does not bring it back.
-    assert!(state.stack_previews.request_cancel(&cancelled.job_id));
+    assert!(state.jobs.stack_previews.request_cancel(&cancelled.job_id));
     assert_eq!(
-        state.stack_previews.line.order(),
+        state.jobs.stack_previews.line.order(),
         std::slice::from_ref(&kept.job_id)
     );
     let entry =
         journal::JournaledStackJob::requested(&ctx.id, 1, &request, true, &kept.job_id, false);
-    assert_eq!(state.stack_previews.journal_entries(), vec![entry.clone()]);
+    assert_eq!(
+        state.jobs.stack_previews.journal_entries(),
+        vec![entry.clone()]
+    );
     // A server stop asks it to stop, and the journal keeps it.
-    state.stack_previews.stop_for_shutdown();
+    state.jobs.stack_previews.stop_for_shutdown();
     drop(busy);
     prepared(&state, &kept.job_id).await;
     for _ in 0..100 {
-        if state.stack_previews.line.stop_flag(&kept.job_id).is_none() {
+        if state
+            .jobs
+            .stack_previews
+            .line
+            .stop_flag(&kept.job_id)
+            .is_none()
+        {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
-    assert_eq!(state.stack_previews.journal_entries(), vec![entry]);
-    assert!(state.stack_previews.line.order().is_empty());
+    assert_eq!(state.jobs.stack_previews.journal_entries(), vec![entry]);
+    assert!(state.jobs.stack_previews.line.order().is_empty());
 }
 
 /// A Build of the stack `job_id`, as the request's preparation hands it
@@ -4178,7 +4233,7 @@ async fn build_renders_an_older_preview_again_from_the_fits_and_keeps_the_stack(
     stretch::write_json_atomic(&manifest_path(cache.path(), &job_id), &job).unwrap();
 
     // Another build holds the worker, so the render waits in line.
-    let busy = state.stack_previews.line.reserve_main().await;
+    let busy = state.jobs.stack_previews.line.reserve_main().await;
     let first = build_again(&state, cache.path(), &job_id);
     assert_eq!(first.job.state, StackJobState::Queued);
     assert_eq!(first.job.groups[0].phase, PHASE_RENDER_QUEUED);
@@ -4192,12 +4247,13 @@ async fn build_renders_an_older_preview_again_from_the_fits_and_keeps_the_stack(
     // A second Build while it waits joins it rather than queueing more.
     let second = build_again(&state, cache.path(), &job_id);
     assert_eq!(second.job.state, StackJobState::Queued);
-    assert_eq!(state.stack_previews.line_position(&job_id), Some(0));
+    assert_eq!(state.jobs.stack_previews.line_position(&job_id), Some(0));
     drop(busy);
     // The job shows Completed only once its manifest and the latest
     // index are written, so both can be read as soon as it does.
     eventually("the preview renders", || {
         state
+            .jobs
             .stack_previews
             .get(&job_id)
             .is_some_and(|job| job.state == StackJobState::Completed)
@@ -4243,18 +4299,19 @@ async fn a_stopped_preview_render_leaves_the_stack_finished() {
     let mut job = stack_on_disk(cache.path(), &job_id, "rev-1");
     job.groups[0].preview_stretch_version = Some("0.2.2".into());
     stretch::write_json_atomic(&manifest_path(cache.path(), &job_id), &job).unwrap();
-    let busy = state.stack_previews.line.reserve_main().await;
+    let busy = state.jobs.stack_previews.line.reserve_main().await;
     build_again(&state, cache.path(), &job_id);
-    assert!(state.stack_previews.request_cancel(&job_id));
+    assert!(state.jobs.stack_previews.request_cancel(&job_id));
     eventually("the render stops", || {
         state
+            .jobs
             .stack_previews
             .get(&job_id)
             .is_some_and(|job| job.state == StackJobState::Completed)
     })
     .await;
     drop(busy);
-    let stopped = state.stack_previews.get(&job_id).unwrap();
+    let stopped = state.jobs.stack_previews.get(&job_id).unwrap();
     assert_eq!(stopped.groups[0].state, StackGroupState::Ready);
     assert_eq!(stopped.groups[0].preview_revision, None);
     // Still a finished stack: the next Build renders, it does not stack.
@@ -4275,12 +4332,13 @@ async fn a_failed_render_says_why_and_the_next_build_reuses_the_stack() {
     build_again(&state, cache.path(), &job_id);
     eventually("the render ends", || {
         state
+            .jobs
             .stack_previews
             .get(&job_id)
             .is_some_and(|job| job.state == StackJobState::Completed)
     })
     .await;
-    let group = state.stack_previews.get(&job_id).unwrap().groups[0].clone();
+    let group = state.jobs.stack_previews.get(&job_id).unwrap().groups[0].clone();
     assert_eq!(group.state, StackGroupState::Ready);
     assert_eq!(group.preview_revision, None);
     assert_eq!(
@@ -4329,6 +4387,7 @@ fn automatic_blue(channels: &[StackPreviewJob]) -> StackPreviewJob {
 
 fn color_jobs(state: &AppState) -> Vec<color::StackColorJob> {
     state
+        .jobs
         .stack_previews
         .color_jobs
         .lock()
@@ -4345,7 +4404,7 @@ async fn a_refresh_that_finds_a_targets_channels_built_composes_its_first_color_
     let state = state_with_project(cache.path());
     let ctx = state.get_database("test").unwrap();
     // The composition stays queued while the test looks at it.
-    let busy = state.stack_previews.line.reserve_main().await;
+    let busy = state.jobs.stack_previews.line.reserve_main().await;
     let channels = rgb_channels_on_disk(cache.path());
     let refresh = automatic_refresh(&state);
     let render_queued =
@@ -4382,7 +4441,7 @@ async fn a_refresh_that_finds_a_targets_channels_built_composes_its_first_color_
             .requests
             .is_empty()
     );
-    state.stack_previews.request_cancel(&first.job_id);
+    state.jobs.stack_previews.request_cancel(&first.job_id);
     drop(busy);
 }
 
@@ -4391,7 +4450,7 @@ async fn a_refresh_that_renders_a_finished_build_again_gives_it_the_color_pipeli
     let cache = tempfile::tempdir().unwrap();
     let state = state_with_project(cache.path());
     let ctx = state.get_database("test").unwrap();
-    let busy = state.stack_previews.line.reserve_main().await;
+    let busy = state.jobs.stack_previews.line.reserve_main().await;
     let channels = rgb_channels_on_disk(cache.path());
     let refresh = automatic_refresh(&state);
     let mut found = automatic_blue(&channels);
@@ -4399,19 +4458,19 @@ async fn a_refresh_that_renders_a_finished_build_again_gives_it_the_color_pipeli
     let job_id = found.job_id.clone();
     assert!(automatic::reuse_finished_build(&state, &ctx, found, &refresh).await);
     // The render composes the target's color when it ends, with this.
-    let rendering = state.stack_previews.get(&job_id).unwrap();
+    let rendering = state.jobs.stack_previews.get(&job_id).unwrap();
     assert_eq!(rendering.state, StackJobState::Queued);
     assert_eq!(
         serde_json::to_value(&rendering.color_defaults).unwrap(),
         serde_json::to_value(&refresh.color_defaults).unwrap()
     );
-    state.stack_previews.request_cancel(&job_id);
+    state.jobs.stack_previews.request_cancel(&job_id);
     drop(busy);
 }
 
 /// Mark a color job the server keeps in memory as failed.
 fn fail_color_job(state: &AppState, job_id: &str) {
-    let mut jobs = state.stack_previews.color_jobs.lock().unwrap();
+    let mut jobs = state.jobs.stack_previews.color_jobs.lock().unwrap();
     let job = jobs.get_mut(job_id).unwrap();
     job.state = StackJobState::Failed;
     job.error = Some("could not register the channels".into());
@@ -4423,7 +4482,7 @@ async fn a_first_color_preview_that_failed_is_not_tried_again_by_each_refresh() 
     let state = state_with_project(cache.path());
     let ctx = state.get_database("test").unwrap();
     // The compositions stay queued while the test looks at them.
-    let busy = state.stack_previews.line.reserve_main().await;
+    let busy = state.jobs.stack_previews.line.reserve_main().await;
     let channels = rgb_channels_on_disk(cache.path());
     let refresh = automatic_refresh(&state);
     automatic::reuse_finished_build(&state, &ctx, automatic_blue(&channels), &refresh).await;
@@ -4440,7 +4499,7 @@ async fn a_first_color_preview_that_failed_is_not_tried_again_by_each_refresh() 
     let mut persons = channels[2].clone();
     persons.color_defaults = refresh.color_defaults.clone();
     automatic::compose_colors_after(&state, &ctx, &persons);
-    let retried = state.stack_previews.get_color(&first.job_id).unwrap();
+    let retried = state.jobs.stack_previews.get_color(&first.job_id).unwrap();
     // A small composition takes the quick lane, which the reserved main
     // lane does not hold, so a runner may have started it already.
     assert!(
@@ -4452,7 +4511,7 @@ async fn a_first_color_preview_that_failed_is_not_tried_again_by_each_refresh() 
         retried.state
     );
     assert!(!retried.automatic);
-    state.stack_previews.request_cancel(&first.job_id);
+    state.jobs.stack_previews.request_cancel(&first.job_id);
     drop(busy);
 }
 
@@ -4461,7 +4520,7 @@ async fn a_refresh_tries_again_a_failed_recomposition_of_an_existing_color_previ
     let cache = tempfile::tempdir().unwrap();
     let state = state_with_project(cache.path());
     let ctx = state.get_database("test").unwrap();
-    let busy = state.stack_previews.line.reserve_main().await;
+    let busy = state.jobs.stack_previews.line.reserve_main().await;
     let channels = rgb_channels_on_disk(cache.path());
     let refresh = automatic_refresh(&state);
     automatic::reuse_finished_build(&state, &ctx, automatic_blue(&channels), &refresh).await;
@@ -4481,10 +4540,14 @@ async fn a_refresh_tries_again_a_failed_recomposition_of_an_existing_color_previ
     fail_color_job(&state, &composed.job_id);
 
     automatic::reuse_finished_build(&state, &ctx, automatic_blue(&channels), &refresh).await;
-    let retried = state.stack_previews.get_color(&composed.job_id).unwrap();
+    let retried = state
+        .jobs
+        .stack_previews
+        .get_color(&composed.job_id)
+        .unwrap();
     assert_eq!(retried.state, StackJobState::Queued);
     assert!(retried.automatic);
-    state.stack_previews.request_cancel(&composed.job_id);
+    state.jobs.stack_previews.request_cancel(&composed.job_id);
     drop(busy);
 }
 
@@ -4497,7 +4560,7 @@ async fn an_automatic_render_leaves_a_persons_build_and_its_color_defaults_as_th
     let mut job = stack_on_disk(cache.path(), &job_id, "rev-1");
     job.groups[0].preview_stretch_version = Some("0.2.2".into());
     job.color_defaults = Some(color::StackColorProcessing::default());
-    let busy = state.stack_previews.line.reserve_main().await;
+    let busy = state.jobs.stack_previews.line.reserve_main().await;
     let queued = queue_preview_render(&state, &ctx, &job, true, None).unwrap();
     assert!(!queued.automatic, "a person's build stays theirs");
     assert_eq!(
@@ -4506,10 +4569,11 @@ async fn an_automatic_render_leaves_a_persons_build_and_its_color_defaults_as_th
     );
     // The same build found again while it waits queues nothing more.
     assert!(queue_preview_render(&state, &ctx, &job, false, None).is_none());
-    assert_eq!(state.stack_previews.line_position(&job_id), Some(0));
+    assert_eq!(state.jobs.stack_previews.line_position(&job_id), Some(0));
     drop(busy);
     eventually("the preview renders", || {
         state
+            .jobs
             .stack_previews
             .get(&job_id)
             .is_some_and(|job| job.state == StackJobState::Completed)
@@ -4594,7 +4658,11 @@ mod processing_runs {
     }
 
     fn pending_json(state: &AppState, stretch_id: &str) -> serde_json::Value {
-        serde_json::to_value(stretch::pending_status(stretch_id, &state.stack_previews)).unwrap()
+        serde_json::to_value(stretch::pending_status(
+            stretch_id,
+            &state.jobs.stack_previews,
+        ))
+        .unwrap()
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -4603,8 +4671,8 @@ mod processing_runs {
         let cache = tempfile::tempdir().unwrap();
         let state = test_state();
         // A build holds the worker.
-        assert!(state.stack_previews.insert(running_build("held")));
-        let busy = state.stack_previews.line.reserve_main().await;
+        assert!(state.jobs.stack_previews.insert(running_build("held")));
+        let busy = state.jobs.stack_previews.line.reserve_main().await;
 
         let source = processing_source(cache.path(), "queued-run");
         let outcome = stretch::apply_to_fits(
@@ -4634,7 +4702,7 @@ mod processing_runs {
         assert!(waiting.get("fraction").is_none());
 
         // The header lists it behind the build, in the line.
-        let active = state.stack_previews.active();
+        let active = state.jobs.stack_previews.active();
         assert_eq!(active.len(), 2);
         assert_eq!(active[0].kind, StackActivityKind::Mono);
         let queued = &active[1];
@@ -4657,7 +4725,7 @@ mod processing_runs {
         );
 
         // The build finishes; the run takes the worker and reports progress.
-        state.stack_previews.update("held", |job| {
+        state.jobs.stack_previews.update("held", |job| {
             job.state = StackJobState::Completed;
         });
         drop(busy);
@@ -4668,7 +4736,7 @@ mod processing_runs {
         let running = pending_json(&state, &stretch_id);
         assert_eq!(running["queued"], false);
         assert_eq!(running["stage"], "RC-Astro BlurXTerminator");
-        let entry = state.stack_previews.active().remove(0);
+        let entry = state.jobs.stack_previews.active().remove(0);
         assert_eq!(entry.state, StackJobState::Running);
         assert_eq!(entry.queue_position, None);
         assert_eq!(
@@ -4700,7 +4768,7 @@ mod processing_runs {
         assert_eq!(preview.stretch_id, stretch_id);
         assert_eq!(preview.rc_astro.unwrap().steps.len(), 1);
         eventually("the run leaves the list", || {
-            state.stack_previews.active().is_empty()
+            state.jobs.stack_previews.active().is_empty()
         })
         .await;
         assert_eq!(tool.invocations(), 1);
@@ -4714,7 +4782,7 @@ mod processing_runs {
         let state = test_state();
         // Held at first, so the request answers at once instead of waiting
         // for the result.
-        let busy = state.stack_previews.line.reserve_main().await;
+        let busy = state.jobs.stack_previews.line.reserve_main().await;
         let source = processing_source(cache.path(), "stopped-run");
         let outcome = stretch::apply_to_fits(
             Arc::clone(&state),
@@ -4737,8 +4805,11 @@ mod processing_runs {
         assert!(workdir.is_dir());
 
         // The header's Stop reaches it, as it reaches a build.
-        assert!(!state.stack_previews.processing_unstoppable(&stretch_id));
-        assert!(state.stack_previews.request_cancel(&stretch_id));
+        assert!(!state
+            .jobs
+            .stack_previews
+            .processing_unstoppable(&stretch_id));
+        assert!(state.jobs.stack_previews.request_cancel(&stretch_id));
         let refusal = poll_until_settled(&state, cache.path(), "stopped-run", &["bxt"])
             .await
             .err()
@@ -4756,7 +4827,7 @@ mod processing_runs {
         assert!(!alive, "the tool was killed");
         assert!(!workdir.exists(), "its exchange folder was removed");
         eventually("the run leaves the list", || {
-            state.stack_previews.active().is_empty()
+            state.jobs.stack_previews.active().is_empty()
         })
         .await;
     }
@@ -4767,7 +4838,7 @@ mod processing_runs {
         let cache = tempfile::tempdir().unwrap();
         let state = test_state();
         // Held at first, so both requests answer at once.
-        let busy = state.stack_previews.line.reserve_main().await;
+        let busy = state.jobs.stack_previews.line.reserve_main().await;
         let start = |tools: &'static [&'static str], revision: &'static str, select| {
             let state = Arc::clone(&state);
             let root = cache.path().to_path_buf();
@@ -4804,7 +4875,7 @@ mod processing_runs {
         assert_eq!(state.shutdown.running().len(), 2, "both runs hold the stop");
 
         state.shutdown.begin();
-        state.stack_previews.stop_for_shutdown();
+        state.jobs.stack_previews.stop_for_shutdown();
         // Written before the kill lands: the run in hand is cut off, the one
         // waiting is not.
         let journaled = |entries: Vec<journal::JournaledStackJob>| {
@@ -4822,7 +4893,10 @@ mod processing_runs {
                 .collect::<Vec<_>>()
         };
         let expected = vec![(chain.clone(), true, 0), (behind.clone(), false, 0)];
-        assert_eq!(journaled(state.stack_previews.journal_entries()), expected);
+        assert_eq!(
+            journaled(state.jobs.stack_previews.journal_entries()),
+            expected
+        );
 
         // The stop waits for the kill and the reap, not for the tool.
         tokio::time::timeout(std::time::Duration::from_secs(5), state.shutdown.drained())
@@ -4837,9 +4911,12 @@ mod processing_runs {
         assert!(!alive, "the tool was killed");
         assert!(!workdir.exists(), "its exchange folder was removed");
         assert_eq!(tool.invocations(), 1, "NoiseXTerminator never started");
-        assert!(state.stack_previews.active().is_empty());
+        assert!(state.jobs.stack_previews.active().is_empty());
         // The last journal write still has both, in their order.
-        assert_eq!(journaled(state.stack_previews.journal_entries()), expected);
+        assert_eq!(
+            journaled(state.jobs.stack_previews.journal_entries()),
+            expected
+        );
         // A page still polling hears that the run is pending, not that it
         // failed: it finds the run again after the restart.
         for (revision, tools) in [
@@ -4896,7 +4973,7 @@ mod processing_runs {
         let registry_dir = tempfile::tempdir().unwrap();
         let registry = registry_dir.path().join("reg.json");
         let (before, job_id) = state_with_stack_on_disk(cache.path(), &registry);
-        let busy = before.stack_previews.line.reserve_main().await;
+        let busy = before.jobs.stack_previews.line.reserve_main().await;
         let stretch::StretchApplyOutcome::Pending { stretch_id } =
             apply_on_disk(&before, &job_id, &["bxt", "nxt"], true)
                 .await
@@ -4911,7 +4988,7 @@ mod processing_runs {
         tool.release();
         eventually("NoiseXTerminator runs", || tool.invocations() == 2).await;
         before.shutdown.begin();
-        before.stack_previews.stop_for_shutdown();
+        before.jobs.stack_previews.stop_for_shutdown();
         tokio::time::timeout(std::time::Duration::from_secs(5), before.shutdown.drained())
             .await
             .unwrap();
@@ -4937,7 +5014,7 @@ mod processing_runs {
         ));
         assert_eq!(pending_json(&after, &stretch_id)["pending"], true);
         assert!(matches!(
-            after.stack_previews.journal_entries().as_slice(),
+            after.jobs.stack_previews.journal_entries().as_slice(),
             [journal::JournaledStackJob::Processing { attempts: 1, .. }]
         ));
         // Only the step that was cut runs again.
@@ -4972,10 +5049,10 @@ mod processing_runs {
             Some(stretch_id)
         );
         eventually("the run leaves the list", || {
-            after.stack_previews.active().is_empty()
+            after.jobs.stack_previews.active().is_empty()
         })
         .await;
-        assert!(after.stack_previews.journal_entries().is_empty());
+        assert!(after.jobs.stack_previews.journal_entries().is_empty());
     }
 }
 #[test]
@@ -5179,7 +5256,7 @@ fn a_channel_s_card_keeps_the_frames_it_listed_before_the_stack_began() {
     };
     let mut job = running_build("listed");
     job.groups[0].frames = vec![decision("excluded")];
-    assert!(state.stack_previews.insert(job));
+    assert!(state.jobs.stack_previews.insert(job));
     let root = tempfile::tempdir().unwrap();
     let mut events = mono_build::CardEvents {
         state: &state,
@@ -5205,7 +5282,7 @@ fn a_channel_s_card_keeps_the_frames_it_listed_before_the_stack_began() {
         frames,
     };
     let listed = |state: &AppState| {
-        state.stack_previews.get("listed").unwrap().groups[0]
+        state.jobs.stack_previews.get("listed").unwrap().groups[0]
             .frames
             .iter()
             .map(|frame| frame.disposition.clone())

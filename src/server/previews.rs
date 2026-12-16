@@ -140,7 +140,7 @@ pub async fn stop_route(
     State(state): State<Arc<AppState>>,
     Path((kind, key)): Path<(PreviewKind, String)>,
 ) -> Json<ApiResponse<bool>> {
-    Json(ApiResponse::success(state.previews.stop(kind, &key)))
+    Json(ApiResponse::success(state.jobs.previews.stop(kind, &key)))
 }
 
 #[cfg(test)]

@@ -190,7 +190,7 @@ impl CatalogWork for Duplicates {
 }
 
 fn job(state: &AppState, path: &str) -> Arc<Job> {
-    state.catalog_jobs.duplicates.job(path)
+    state.jobs.catalogs.duplicates.job(path)
 }
 
 /// The running check or repair, and its stop flag.
@@ -357,7 +357,8 @@ fn start(
 ) -> Result<DuplicateJobStatus, AppError> {
     let job = job(state, &ctx.database_path);
     state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .duplicates
         .request(state, &ctx.database_path, |queue| {
             if queue.run_active {

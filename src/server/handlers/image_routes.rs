@@ -502,7 +502,7 @@ pub(super) fn note_grade_changes(
             return;
         }
     };
-    state.auto_stacks.touch_projects(
+    state.jobs.auto_stacks.touch_projects(
         &ctx.id,
         projects,
         crate::server::stack_preview::automatic::RefreshReason::Grade,
@@ -1005,7 +1005,8 @@ pub(super) fn tracked_cache_matches_source(
         return Ok(false);
     }
     if state
-        .preview_queue
+        .image_previews
+        .queue
         .cached_source_matches(cache_path, source_path)
     {
         return Ok(true);
@@ -1019,7 +1020,10 @@ pub(super) fn tracked_cache_matches_source(
             "Cached preview could not be refreshed".to_string(),
         ));
     }
-    state.preview_queue.forget_completed_source(cache_path);
+    state
+        .image_previews
+        .queue
+        .forget_completed_source(cache_path);
     Ok(false)
 }
 

@@ -86,11 +86,14 @@ pub(super) fn run_channel_tools(
                     request,
                 ) {
                     resolved_deconvolutions.insert(source.role, result.clone());
-                    state.stack_previews.update_color(&job.job_id, |current| {
-                        current
-                            .resolved_input_deconvolutions
-                            .insert(source.role, result);
-                    });
+                    state
+                        .jobs
+                        .stack_previews
+                        .update_color(&job.job_id, |current| {
+                            current
+                                .resolved_input_deconvolutions
+                                .insert(source.role, result);
+                        });
                 }
                 progress.advance(StackColorProgressPhase::DeconvolvingInputs, 1);
                 continue;
@@ -131,11 +134,14 @@ pub(super) fn run_channel_tools(
                 result
             };
             resolved_deconvolutions.insert(source.role, result.clone());
-            state.stack_previews.update_color(&job.job_id, |current| {
-                current
-                    .resolved_input_deconvolutions
-                    .insert(source.role, result);
-            });
+            state
+                .jobs
+                .stack_previews
+                .update_color(&job.job_id, |current| {
+                    current
+                        .resolved_input_deconvolutions
+                        .insert(source.role, result);
+                });
             progress.advance(StackColorProgressPhase::DeconvolvingInputs, 1);
         }
         progress.finish(StackColorProgressPhase::DeconvolvingInputs);
@@ -165,7 +171,7 @@ pub(super) fn run_channel_tools(
         let outcome = pool.install(|| {
             crate::color_steps::run_tool_chain(
                 crate::server::workers::rc_astro::RcAstroRunner {
-                    workers: &state.workers,
+                    workers: &state.jobs.workers,
                     person: !job.automatic,
                 },
                 psf_studio_core::tools::chain::ChainSteps {
@@ -210,9 +216,12 @@ pub(super) fn run_channel_tools(
         };
         frame.image = outcome.image;
         resolved_rc_astro.insert(source.role, result.clone());
-        state.stack_previews.update_color(&job.job_id, |current| {
-            current.resolved_input_rc_astro.insert(source.role, result);
-        });
+        state
+            .jobs
+            .stack_previews
+            .update_color(&job.job_id, |current| {
+                current.resolved_input_rc_astro.insert(source.role, result);
+            });
         progress.advance(StackColorProgressPhase::RcAstroInputs, steps);
     }
     progress.finish(StackColorProgressPhase::RcAstroInputs);

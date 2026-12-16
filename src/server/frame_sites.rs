@@ -197,7 +197,7 @@ impl CatalogWork for FrameSites {
 }
 
 fn job(state: &AppState, path: &str) -> Arc<Job> {
-    state.catalog_jobs.frame_sites.job(path)
+    state.jobs.catalogs.frame_sites.job(path)
 }
 
 fn unix_at(at: Instant) -> i64 {
@@ -259,7 +259,8 @@ fn request(state: &Arc<AppState>, path: &str, ask: fn(&mut Queue, Instant)) {
         return;
     }
     state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .frame_sites
         .request(state, path, |queue| ask(queue, Instant::now()));
 }

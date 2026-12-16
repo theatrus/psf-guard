@@ -189,7 +189,7 @@ pub async fn update_settings(
     })
     .await?;
     configure(Some(&settings));
-    state.workers.forget_local_offers();
+    state.jobs.workers.forget_local_offers();
     let probed = Arc::clone(&state);
     let installed = tokio::task::spawn_blocking(move || install_state(&probed))
         .await
@@ -354,7 +354,7 @@ impl NoiseModelDownloads {
             move || {
                 // The step is offered as soon as both parts are in place.
                 if let Some(state) = workers.upgrade() {
-                    state.workers.forget_local_offers();
+                    state.jobs.workers.forget_local_offers();
                 }
             },
         )

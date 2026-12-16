@@ -110,7 +110,7 @@ impl CatalogWork for Pregeneration {
 /// Request pre-generation for every catalog at start and every five minutes,
 /// when the server was started with it on.
 pub fn spawn(state: &Arc<AppState>) {
-    if !state.pregeneration_config.is_enabled() {
+    if !state.image_previews.pregeneration.is_enabled() {
         return;
     }
     tracing::info!("Preview pre-generation is on");
@@ -133,7 +133,7 @@ pub fn request(state: &Arc<AppState>, catalog: &str) {
     if state.shutdown.is_stopping() {
         return;
     }
-    let jobs = &state.catalog_jobs.pregeneration;
+    let jobs = &state.jobs.catalogs.pregeneration;
     if jobs.job(catalog).queue().running() {
         return;
     }
@@ -143,7 +143,8 @@ pub fn request(state: &Arc<AppState>, catalog: &str) {
 /// Where the catalog's pre-generation stands.
 pub fn status(state: &AppState, catalog: &str) -> PregenerationStatus {
     state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .pregeneration
         .existing(catalog)
         .map(|job| job.status())
@@ -297,7 +298,7 @@ fn may_continue(state: &AppState, ctx: &DatabaseContext, job: &Job, stop: &Stop)
 }
 
 fn room_for_previews(state: &AppState, ctx: &DatabaseContext) -> bool {
-    crate::server::cache_budget::room_for_previews(&state.cache_budget, &ctx.cache_dir_path)
+    crate::server::cache_budget::room_for_previews(&state.jobs.cache_budget, &ctx.cache_dir_path)
 }
 
 /// An image with previews to write. Its database row is read again for its
@@ -344,10 +345,10 @@ fn previews_to_write(
     image: &AcquiredImage,
     file_only: &str,
 ) -> anyhow::Result<Vec<(PathBuf, GenKind)>> {
-    let config = &state.pregeneration_config;
-    let encoding = state.preview_encoding();
+    let config = &state.image_previews.pregeneration;
+    let encoding = state.image_previews.encoding();
     // Warm whichever rendition this server serves by default.
-    let color = state.preview_color_default();
+    let color = state.image_previews.color_default();
     let revision = match handlers::rendered_artifact_mapping_revision(ctx, image) {
         Ok(revision) => revision,
         Err(error) => {
@@ -501,7 +502,7 @@ fn render(
             };
         }
     };
-    let encoding = state.preview_encoding();
+    let encoding = state.image_previews.encoding();
     let mut rendered = Rendered::default();
     for (cache_path, kind) in previews {
         // Written to a temporary file and renamed, so a viewer's poll never

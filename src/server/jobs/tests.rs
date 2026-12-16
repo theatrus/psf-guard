@@ -1581,8 +1581,8 @@ async fn the_route_lists_a_queued_wbpp_run_and_each_database() {
     ));
     let db_id = state.all_databases()[0].id.clone();
     // PixInsight is busy, so the run stays queued.
-    let _pixinsight = state.wbpp_queue.try_reserve_pixinsight().unwrap();
-    state.wbpp_queue.push(
+    let _pixinsight = state.jobs.wbpp_queue.try_reserve_pixinsight().unwrap();
+    state.jobs.wbpp_queue.push(
         &state,
         &db_id,
         "project Bubble".into(),

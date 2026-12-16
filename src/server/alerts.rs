@@ -514,7 +514,8 @@ pub fn note_change(state: &Arc<AppState>, database_id: &str) {
         return;
     }
     state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .alerts
         .request(state, database_id, |queue| {
             queue.changes.touch(Instant::now())
@@ -536,7 +537,8 @@ pub fn note_database(state: &Arc<AppState>, database_id: &str) {
         return;
     }
     state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .alerts
         .request(state, database_id, |queue| {
             queue.look_at.get_or_insert_with(Instant::now);

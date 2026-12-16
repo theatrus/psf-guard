@@ -263,7 +263,7 @@ impl AppState {
         // Dedup + claim the slot under the lock. `insert` returns false when
         // the path was already in-flight.
         {
-            let mut inner = self.preview_queue.inner.lock().unwrap();
+            let mut inner = self.image_previews.queue.inner.lock().unwrap();
             if job.cache_path.exists()
                 || inner
                     .recent_errors
@@ -279,7 +279,8 @@ impl AppState {
         }
 
         let sem = self
-            .preview_queue
+            .image_previews
+            .queue
             .semaphore(&self.worker_policy(), &job.fits_path);
         let state = Arc::clone(self);
         tokio::spawn(async move {
@@ -302,7 +303,7 @@ impl AppState {
                 tokio::task::spawn_blocking(move || generate_with_fingerprint(&job, worker_source))
                     .await;
 
-            let mut inner = state.preview_queue.inner.lock().unwrap();
+            let mut inner = state.image_previews.queue.inner.lock().unwrap();
             inner.in_flight.remove(&cache_path);
             match outcome {
                 Ok(Ok(())) => {

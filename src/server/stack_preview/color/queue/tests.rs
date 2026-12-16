@@ -222,7 +222,10 @@ fn the_quick_lane_is_for_a_persons_composition_whose_inputs_no_one_else_prepares
     assert!(!takes_quick_lane(&state, &automatic));
     // Another composition preparing the same inputs sends it to the line,
     // so the two never write them at once.
-    assert!(state.stack_previews.insert_color(automatic.public.clone()));
+    assert!(state
+        .jobs
+        .stack_previews
+        .insert_color(automatic.public.clone()));
     assert!(!takes_quick_lane(&state, &quick));
     // Once those inputs are cached, it only reads them.
     write_cached_inputs(cache.path(), "inputs");
@@ -236,7 +239,10 @@ fn a_composition_that_cannot_be_prepared_at_its_turn_fails_with_why() {
         rusqlite::Connection::open_in_memory().unwrap(),
     ));
     let previewed = prepared_color(cache.path(), &"e".repeat(64), false, false, None);
-    assert!(state.stack_previews.insert_color(previewed.public.clone()));
+    assert!(state
+        .jobs
+        .stack_previews
+        .insert_color(previewed.public.clone()));
     let spec = ColorRequest {
         job_id: previewed.public.job_id.clone(),
         database_id: "removed".into(),
@@ -244,7 +250,7 @@ fn a_composition_that_cannot_be_prepared_at_its_turn_fails_with_why() {
         request: test_request(),
     };
     assert!(prepare_color_at_turn(&spec, &state, &Stop::new()).is_none());
-    let job = state.stack_previews.get_color(&spec.job_id).unwrap();
+    let job = state.jobs.stack_previews.get_color(&spec.job_id).unwrap();
     assert_eq!(job.state, StackJobState::Failed);
     assert_eq!(job.phase, "Could not be prepared");
     assert_eq!(
@@ -264,10 +270,13 @@ async fn a_composition_stopped_while_it_waits_for_the_quick_lane_ends_there() {
         rusqlite::Connection::open_in_memory().unwrap(),
     ));
     // Another composition holds the quick lane.
-    let busy = state.stack_previews.line.try_reserve_quick().unwrap();
+    let busy = state.jobs.stack_previews.line.try_reserve_quick().unwrap();
     let waiting = prepared_color(cache.path(), &"d".repeat(64), false, false, Some("inputs"));
     let job_id = waiting.public.job_id.clone();
-    assert!(state.stack_previews.insert_color(waiting.public.clone()));
+    assert!(state
+        .jobs
+        .stack_previews
+        .insert_color(waiting.public.clone()));
     let origin = crate::server::stack_preview::processing_queue::test_origin("waiting");
     assert!(enqueue_color_job(
         Arc::clone(&state),
@@ -278,19 +287,19 @@ async fn a_composition_stopped_while_it_waits_for_the_quick_lane_ends_there() {
     ));
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     assert_eq!(
-        state.stack_previews.get_color(&job_id).unwrap().state,
+        state.jobs.stack_previews.get_color(&job_id).unwrap().state,
         StackJobState::Queued
     );
-    assert!(state.stack_previews.request_cancel(&job_id));
+    assert!(state.jobs.stack_previews.request_cancel(&job_id));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while state.stack_previews.get_color(&job_id).unwrap().state != StackJobState::Cancelled {
+    while state.jobs.stack_previews.get_color(&job_id).unwrap().state != StackJobState::Cancelled {
         assert!(
             std::time::Instant::now() < deadline,
             "the stop never reached it"
         );
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
-    assert!(!state.stack_previews.is_quick(&job_id));
+    assert!(!state.jobs.stack_previews.is_quick(&job_id));
     drop(busy);
 }
 
@@ -301,11 +310,14 @@ async fn a_quick_composition_runs_while_a_build_holds_the_worker() {
         rusqlite::Connection::open_in_memory().unwrap(),
     ));
     // A build holds the stack worker.
-    let busy = state.stack_previews.line.reserve_main().await;
+    let busy = state.jobs.stack_previews.line.reserve_main().await;
     let quick = prepared_color(cache.path(), &"a".repeat(64), false, false, Some("inputs"));
     let slow = prepared_color(cache.path(), &"b".repeat(64), true, false, Some("other"));
     for prepared in [&quick, &slow] {
-        assert!(state.stack_previews.insert_color(prepared.public.clone()));
+        assert!(state
+            .jobs
+            .stack_previews
+            .insert_color(prepared.public.clone()));
     }
     let origin = |id: &str| crate::server::stack_preview::processing_queue::test_origin(id);
     enqueue_color_job(
@@ -327,6 +339,7 @@ async fn a_quick_composition_runs_while_a_build_holds_the_worker() {
     let quick_id = "a".repeat(64);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while state
+        .jobs
         .stack_previews
         .get_color(&quick_id)
         .is_some_and(|job| job.state == StackJobState::Queued)
@@ -337,14 +350,14 @@ async fn a_quick_composition_runs_while_a_build_holds_the_worker() {
         );
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
-    assert_eq!(state.stack_previews.line_position(&quick_id), None);
+    assert_eq!(state.jobs.stack_previews.line_position(&quick_id), None);
     // The deconvolving one waits in the build line.
     let slow_id = "b".repeat(64);
-    assert_eq!(state.stack_previews.line_position(&slow_id), Some(0));
+    assert_eq!(state.jobs.stack_previews.line_position(&slow_id), Some(0));
     assert_eq!(
-        state.stack_previews.get_color(&slow_id).unwrap().state,
+        state.jobs.stack_previews.get_color(&slow_id).unwrap().state,
         StackJobState::Queued
     );
-    assert!(state.stack_previews.request_cancel(&slow_id));
+    assert!(state.jobs.stack_previews.request_cancel(&slow_id));
     drop(busy);
 }

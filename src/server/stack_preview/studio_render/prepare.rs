@@ -158,7 +158,7 @@ fn waits_for_channels(state: &AppState, preparation: &Preparation) -> bool {
             target_id,
         ));
     }
-    state.stack_previews.line.holds_any(&keys)
+    state.jobs.stack_previews.line.holds_any(&keys)
 }
 
 impl CatalogWork for StudioPrepares {
@@ -182,6 +182,7 @@ impl CatalogWork for StudioPrepares {
             (rank(preparation.priority()), preparation.first())
         });
         let job = state
+            .jobs
             .stack_previews
             .studio_renders
             .prepares
@@ -218,7 +219,7 @@ impl CatalogWork for StudioPrepares {
     }
 
     fn run(state: &Arc<AppState>, _: &str, job: &CatalogJob<Self>, turn: Turn, stop: &Stop) {
-        let line = &state.stack_previews.studio_renders;
+        let line = &state.jobs.stack_previews.studio_renders;
         let halt = Halt {
             stop: stop.clone(),
             superseded: turn.superseded.clone(),
@@ -657,6 +658,7 @@ fn prepare(
     // the request: the sweep and the storage budget leave it while this
     // works on it.
     let _in_use = state
+        .jobs
         .stack_previews
         .studio_renders
         .hold_store(&looked.plan.store);
@@ -703,7 +705,8 @@ fn prepare(
         if !current.wanted_by_anyone {
             return Ok(());
         }
-        let readiness = picture::readiness(&looked.picture.document, &looked.plan, &state.workers);
+        let readiness =
+            picture::readiness(&looked.picture.document, &looked.plan, &state.jobs.workers);
         let Some(late) = readiness.late.into_iter().find(|late| !late.present) else {
             return Ok(());
         };
@@ -853,7 +856,7 @@ fn write_store(
             return Err(halt.reason().to_string());
         }
         let tools = crate::studio_sources::WorkerTools {
-            host: &state.workers,
+            host: &state.jobs.workers,
             cache: &folder,
             cancel: Some(&cancel),
         };
@@ -1045,7 +1048,7 @@ fn run_tool(
     )?;
     pool.install(|| {
         psf_studio_scene::late_tools::run_step(
-            &state.workers,
+            &state.jobs.workers,
             &looked.picture.document,
             &looked.plan.store,
             &files,

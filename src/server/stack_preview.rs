@@ -1782,10 +1782,11 @@ pub(super) fn persist_latest_and_reapply(
     // A page that reads the project's channels meanwhile is told a split is
     // under way, and reads again until this ends.
     let publishing = state
+        .jobs
         .stack_previews
         .osc_splits
         .begin_publishing(&ctx.id, job.project_id);
-    let moved = state.stack_previews.persist_latest(ctx, job)?;
+    let moved = state.jobs.stack_previews.persist_latest(ctx, job)?;
     // A one-shot-color stack's channels follow its cards: this splits a
     // stack the build just made, as the build's last step, and does nothing
     // for a project with no such stack.
@@ -1808,7 +1809,7 @@ pub(super) fn persist_latest_and_reapply(
 /// the person's work. A stopped re-apply waits for its turn again.
 /// Automatic work still waiting stays in line, behind the person's.
 pub(super) fn interrupt_automatic(state: &AppState) {
-    state.stack_previews.line.preempt_automatic(Lane::Main);
+    state.jobs.stack_previews.line.preempt_automatic(Lane::Main);
 }
 
 /// Ask a queued or running stack build to stop. Returns the job as it stands;
@@ -1822,19 +1823,21 @@ pub async fn cancel_stack_preview_job(
 ) -> Result<Json<ApiResponse<StackPreviewJob>>, AppError> {
     validate_job_id(&job_id)?;
     let job = state
+        .jobs
         .stack_previews
         .get(&job_id)
         .ok_or(AppError::NotFound)?;
     if job.database_id != ctx.id || job.project_id != project_id {
         return Err(AppError::NotFound);
     }
-    if !state.stack_previews.request_cancel(&job_id) {
+    if !state.jobs.stack_previews.request_cancel(&job_id) {
         return Err(AppError::BadRequest(
             "This stack build has already finished".into(),
         ));
     }
     Ok(Json(ApiResponse::success(
         state
+            .jobs
             .stack_previews
             .get(&job_id)
             .unwrap_or(job)
@@ -1930,6 +1933,7 @@ pub async fn import_wbpp_stacks(
         )
     };
     let protected = state
+        .jobs
         .wbpp_storage
         .protect(output_dir.parent().unwrap_or(&output_dir));
     let ctx = Arc::clone(&ctx.0);
@@ -1963,7 +1967,7 @@ pub async fn get_osc_channels(
         &ctx,
         project_id,
         &stacks,
-        &state.stack_previews.osc_splits,
+        &state.jobs.stack_previews.osc_splits,
     ))))
 }
 
@@ -2024,7 +2028,7 @@ pub async fn set_osc_mode(
     let view = tokio::task::spawn_blocking(move || {
         osc_bands::save_mode(&ctx, project_id, &filter_name, split)
             .map_err(AppError::BadRequest)?;
-        let splits = &state.stack_previews.osc_splits;
+        let splits = &state.jobs.stack_previews.osc_splits;
         splits.start(&state, &ctx, project_id, &filter_name);
         let stacks = project_cards(&ctx, project_id)?;
         Ok::<_, AppError>(osc_bands::view_with(&ctx, project_id, &stacks, splits))
@@ -2085,7 +2089,7 @@ pub async fn get_stack_preview_job(
     Path((_db_id, project_id, job_id)): Path<(String, i32, String)>,
 ) -> Result<Json<ApiResponse<StackPreviewJob>>, AppError> {
     validate_job_id(&job_id)?;
-    if let Some(job) = state.stack_previews.get(&job_id) {
+    if let Some(job) = state.jobs.stack_previews.get(&job_id) {
         if job.database_id != ctx.id || job.project_id != project_id {
             return Err(AppError::NotFound);
         }
@@ -2098,7 +2102,7 @@ pub async fn get_stack_preview_job(
     if job.database_id != ctx.id || job.project_id != project_id {
         return Err(AppError::NotFound);
     }
-    let _ = state.stack_previews.insert(job.clone());
+    let _ = state.jobs.stack_previews.insert(job.clone());
     Ok(Json(ApiResponse::success(job.for_client())))
 }
 
@@ -2319,7 +2323,7 @@ pub async fn apply_stack_preview_stretch(
         !query.poll,
     )
     .await?;
-    Ok(stretch::apply_response(result, &state.stack_previews))
+    Ok(stretch::apply_response(result, &state.jobs.stack_previews))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -2338,7 +2342,7 @@ pub async fn get_stack_preview_processing(
     let source = stack_processing_source(&state, &ctx, &job_id, group_index)?;
     validate_processing_revision(query.v.as_deref(), &source.revision)?;
     let mut preview = stretch::selected_or_carried(
-        &state.stack_previews,
+        &state.jobs.stack_previews,
         &ctx.stack_root,
         &source.key,
         &source.revision,
@@ -2415,7 +2419,7 @@ fn stack_job(
     job_id: &str,
 ) -> Result<StackPreviewJob, AppError> {
     validate_job_id(job_id)?;
-    let job = if let Some(job) = state.stack_previews.get(job_id) {
+    let job = if let Some(job) = state.jobs.stack_previews.get(job_id) {
         job
     } else {
         let bytes = std::fs::read(manifest_path(&ctx.stack_root, job_id))
@@ -2554,7 +2558,7 @@ fn hex_digest(hasher: Sha256) -> String {
 /// why. Preparation runs on every preview request, so it cannot log them
 /// without repeating itself.
 fn log_excluded_frames(state: &Arc<AppState>, job_id: &str, group_index: usize) {
-    let Some(job) = state.stack_previews.get(job_id) else {
+    let Some(job) = state.jobs.stack_previews.get(job_id) else {
         return;
     };
     let Some(group) = job.groups.get(group_index) else {
@@ -3020,7 +3024,7 @@ fn sweep_database(state: &AppState, ctx: &DatabaseContext) {
             "Dropped the stack indices of projects the catalog no longer has"
         );
     }
-    state.stack_previews.prune_cache(&ctx.stack_root);
+    state.jobs.stack_previews.prune_cache(&ctx.stack_root);
     crate::server::master_cleanup::sweep(state, ctx, std::time::SystemTime::now());
 }
 

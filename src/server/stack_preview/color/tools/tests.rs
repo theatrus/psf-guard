@@ -454,7 +454,7 @@ fn a_palette_without_sii_sends_oiii_twice_and_keeps_one() {
             ..StackColorProcessing::default()
         }),
     );
-    assert!(state.stack_previews.insert_color(job.clone()));
+    assert!(state.jobs.stack_previews.insert_color(job.clone()));
     let schemas =
         crate::server::stack_preview::rc_astro::schemas_for(&Workers::default(), &nxt).unwrap();
     let plan = ColorRcAstroPlan {
@@ -511,7 +511,7 @@ fn a_palette_without_sii_sends_oiii_twice_and_keeps_one() {
     rgb_job.kind = StackColorKind::Rgb;
     rgb_job.palette = None;
     rgb_job.progress = job.progress.clone();
-    assert!(state.stack_previews.insert_color(rgb_job.clone()));
+    assert!(state.jobs.stack_previews.insert_color(rgb_job.clone()));
     let schemas =
         crate::server::stack_preview::rc_astro::schemas_for(&Workers::default(), &nxt).unwrap();
     let plan = ColorRcAstroPlan {

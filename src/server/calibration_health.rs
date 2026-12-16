@@ -312,7 +312,7 @@ pub fn progress(state: &AppState, path: &str) -> HealthProgress {
 
 /// The job of the catalog file at `path`, whichever database context asks.
 fn job(state: &AppState, path: &str) -> Arc<Job> {
-    state.catalog_jobs.calibration_health.job(path)
+    state.jobs.catalogs.calibration_health.job(path)
 }
 
 fn running(state: &AppState, path: &str) -> bool {
@@ -326,7 +326,8 @@ pub fn request(state: &Arc<AppState>, path: &str) {
     // A directory refresh of the catalog then asks this server again.
     state.link_contexts(path);
     state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .calibration_health
         .request(state, path, |queue| queue.pass_requested = true);
 }
@@ -343,7 +344,8 @@ pub fn request_all(state: &Arc<AppState>) {
 /// about is looked at again; the server start asks about each anyway.
 pub fn tree_published(state: &Arc<AppState>, path: &str) {
     if state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .calibration_health
         .existing(path)
         .is_some()

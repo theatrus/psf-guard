@@ -44,7 +44,7 @@ measured on `main` that day.
 | 14 | [A router and handlers for each part of the API](#a-router-and-handlers-for-each-part-of-the-api) | Started (2026-12-15): the routes and `handlers.rs` are split by part; responses are still built with `json!` |
 | 15 | [How the server reaches a database](#how-the-server-reaches-a-database) | Waits (2026-12-16): not to be started yet; needs a design first |
 | 16 | [Typed errors where a caller chooses by the error](#typed-errors-where-a-caller-chooses-by-the-error) | Done (2026-12-16) where PSF Guard's own errors were read as text; texts from Seiza and SQLite are still read |
-| 17 | [Group the server's shared state](#group-the-servers-shared-state) | Started (2026-12-16): seven groups; the job managers and preview settings are still fields of their own |
+| 17 | [Group the server's shared state](#group-the-servers-shared-state) | Done (2026-12-16) |
 | 18 | [Group the browser's components and styles by page](#group-the-browsers-components-and-styles-by-page) | Done (2026-12-15), except dividing the `settings` and `stacks` folders further |
 
 The other items under [Cleanup and structure](#cleanup-and-structure) and
@@ -389,14 +389,16 @@ groups are in `src/server/state/groups.rs`:
 `AppState` keeps `lease_workers`, `begin_named_interactive_job` and
 `wait_for_interactive_work`, which read `work`.
 
-Open:
+Done on 2026-12-16: two more groups. `AppState` has 20 fields, 3 of them
+locks.
 
-- The job managers (`stack_previews`, `workers`, `auto_stacks`,
-  `autoimport`, `backups`, `ts_sync`, `wbpp_queue`, `wbpp_storage`,
-  `catalog_jobs`, `previews`) are each a field. Grouping them changes
-  hundreds of lines for a smaller gain than the groups above.
-- `preview_encoding`, `preview_color_default` and `pregeneration_config`
-  describe previews and could be one group.
+| Field | Has |
+|---|---|
+| `image_previews` | How previews are encoded, whether they default to colour, what pre-generation makes, and the queue that makes them on request |
+| `jobs` | The job managers: stack previews and their automatic refreshes, workers, automatic imports, backups, Target Scheduler imports, the queue of external stacking runs and their storage cleanup, catalog jobs, the previews where the newest request wins, the storage passes' budget and the jobs route's cache |
+
+`catalog_jobs` is `jobs.catalogs` and `jobs_cache` is `jobs.route_cache`;
+the other job managers kept their names.
 
 ### Group the browser's components and styles by page
 

@@ -140,6 +140,7 @@ fn wanted(
                 )));
             }
             state
+                .jobs
                 .stack_previews
                 .studio_renders
                 .draft(database_id, document_id, sha)
@@ -253,6 +254,7 @@ pub async fn render_route(
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let asked = off_the_runtime(move || {
         job_state
+            .jobs
             .stack_previews
             .studio_renders
             .ask(&job_state, &job_ctx, request)
@@ -278,7 +280,7 @@ pub async fn render_status_route(
     let output = Output::Preview(query.size.unwrap_or_default());
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let status = off_the_runtime(move || {
-        job_state.stack_previews.studio_renders.status(
+        job_state.jobs.stack_previews.studio_renders.status(
             &job_state,
             &job_ctx,
             StatusQuery {
@@ -412,7 +414,7 @@ fn batch_status(
             return refused(error, gone);
         }
     };
-    let status = state.stack_previews.studio_renders.status(
+    let status = state.jobs.stack_previews.studio_renders.status(
         state,
         ctx,
         StatusQuery {
@@ -512,7 +514,7 @@ pub async fn render_draft_route(
     let size = body.size.unwrap_or_default();
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let (asked, sha) = off_the_runtime(move || {
-        let line = &job_state.stack_previews.studio_renders;
+        let line = &job_state.jobs.stack_previews.studio_renders;
         // The picture must be there before its draft is kept.
         super::picture::load(&job_state, &job_ctx, &id, &Wanted::Newest)?;
         let draft = line.keep_draft(&job_ctx.id, &id, Draft::new(document));
@@ -600,7 +602,7 @@ pub async fn export_route(
     let by = asked_by(access);
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let status = off_the_runtime(move || {
-        let line = &job_state.stack_previews.studio_renders;
+        let line = &job_state.jobs.stack_previews.studio_renders;
         line.ask(
             &job_state,
             &job_ctx,
@@ -647,7 +649,7 @@ pub async fn export_status_route(
     let output = Output::Export(query.format);
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let status = off_the_runtime(move || {
-        job_state.stack_previews.studio_renders.status(
+        job_state.jobs.stack_previews.studio_renders.status(
             &job_state,
             &job_ctx,
             StatusQuery {

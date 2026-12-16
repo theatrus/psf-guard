@@ -128,7 +128,7 @@ impl CatalogWork for QualityScans {
             Item::AnalysisDone(ctx) => {
                 quality_backfill::finish(&ctx.quality_backfill);
                 // Scores changed under the remembered stacks; refresh them.
-                state.auto_stacks.touch_database(
+                state.jobs.auto_stacks.touch_database(
                     &ctx.id,
                     crate::server::stack_preview::automatic::RefreshReason::Arrival,
                 );
@@ -227,7 +227,8 @@ pub(crate) fn queue_scan(
         false,
     );
     state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .quality_scans
         .request(state, &scanner(ctx), |queue| {
             let same = queue.scans.iter_mut().find(|queued| {
@@ -244,7 +245,8 @@ pub(crate) fn queue_scan(
             }
         });
     state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .quality_scans
         .job(&scanner(ctx))
         .stop_if(|queue| queue.analysis_running);
@@ -256,7 +258,8 @@ pub(crate) fn queue_scan(
 /// finished.
 pub(crate) fn scan_queued(state: &AppState, ctx: &DatabaseContext) -> bool {
     state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .quality_scans
         .existing(&scanner(ctx))
         .is_some_and(|job| !job.queue().scans.is_empty())
@@ -292,7 +295,8 @@ pub(crate) fn queue_analysis(
     };
     let targets = target_ids.len();
     let queued = state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .quality_scans
         .request(state, &scanner(ctx), |queue| {
             if queue.analysis.is_some()

@@ -191,7 +191,7 @@ pub(super) fn compose_rgb(
         })
         .unwrap_or_default();
     job.color_rc_astro_id = color_rc_astro.chain.last().cloned();
-    assert!(state.stack_previews.insert_color(job.clone()));
+    assert!(state.jobs.stack_previews.insert_color(job.clone()));
     let stop = ColorStop {
         cancel: Stop::new(),
     };
@@ -211,7 +211,7 @@ pub(super) fn compose_rgb(
         &stop,
     )
     .unwrap();
-    state.stack_previews.get_color(job_id).unwrap()
+    state.jobs.stack_previews.get_color(job_id).unwrap()
 }
 
 pub(super) fn phase_label(job: &StackColorJob, phase: StackColorProgressPhase) -> String {

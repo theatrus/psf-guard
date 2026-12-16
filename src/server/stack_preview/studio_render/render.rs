@@ -116,7 +116,7 @@ impl CatalogWork for StudioRenders {
     }
 
     fn run(state: &Arc<AppState>, _: &str, job: &CatalogJob<Self>, turn: Turn, stop: &Stop) {
-        let line = &state.stack_previews.studio_renders;
+        let line = &state.jobs.stack_previews.studio_renders;
         let halt = Halt {
             stop: stop.clone(),
             superseded: turn.superseded.clone(),
@@ -428,6 +428,7 @@ fn render(
     // The sweep and the storage budget leave the store while this reads
     // it, and its tools' results with it.
     let _in_use = state
+        .jobs
         .stack_previews
         .studio_renders
         .hold_store(&looked.plan.store);
@@ -467,7 +468,12 @@ fn render(
     };
     // The render's own threads tell how far it has got.
     let progress = {
-        let job = state.stack_previews.studio_renders.renders.job(&ask.ctx.id);
+        let job = state
+            .jobs
+            .stack_previews
+            .studio_renders
+            .renders
+            .job(&ask.ctx.id);
         let job_id = turn.job_id.clone();
         Progress::new(move |share| {
             let percent = percent_of(share);

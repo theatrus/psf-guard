@@ -272,7 +272,7 @@ async fn a_change_refreshes_every_database_when_automatic_previews_are_on() {
     send(&server.app, Method::PUT, &editor, Some(scoring(0.5, None))).await;
     // Every database the server has open, each for all its stacked
     // projects. The test state opens one of its own beside "rig".
-    let scheduled = server.state.auto_stacks.scheduled();
+    let scheduled = server.state.jobs.auto_stacks.scheduled();
     let mut databases = scheduled
         .iter()
         .map(|refresh| refresh.database_id.as_str())
@@ -288,14 +288,14 @@ async fn a_change_refreshes_every_database_when_automatic_previews_are_on() {
     }
 
     // Saving the same values again changes nothing to rebuild.
-    server.state.auto_stacks.clear();
+    server.state.jobs.auto_stacks.clear();
     send(&server.app, Method::PUT, &editor, Some(scoring(0.5, None))).await;
-    assert_eq!(server.state.auto_stacks.pending_count(), 0);
+    assert_eq!(server.state.jobs.auto_stacks.pending_count(), 0);
 
     // With automatic previews off, a change waits for a person's build.
     automatic::configure(AutomationPolicy::default());
     send(&server.app, Method::PUT, &editor, Some(scoring(0.0, None))).await;
-    assert_eq!(server.state.auto_stacks.pending_count(), 0);
+    assert_eq!(server.state.jobs.auto_stacks.pending_count(), 0);
     reset();
 }
 
@@ -336,7 +336,7 @@ async fn the_first_editor_s_copy_wins_and_a_later_copy_takes_it() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["data"]["scoring"], scoring(0.5, None));
     assert_eq!(body["data"]["stored"], true);
-    assert_eq!(server.state.auto_stacks.pending_count(), 0);
+    assert_eq!(server.state.jobs.auto_stacks.pending_count(), 0);
     assert_eq!(scoring_defaults::current().penalty_satellite, 0.5);
 
     // An ordinary save still replaces it.

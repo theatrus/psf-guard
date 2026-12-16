@@ -326,7 +326,7 @@ pub async fn sync_with_peer(
     // A dry run is the page's preview: a newer one from the same database
     // stops it. A sync that writes is a person's work.
     let preview = request.dry_run.then(|| {
-        state.previews.peer_sync.start(
+        state.jobs.previews.peer_sync.start(
             &state,
             context.id.clone(),
             format!("Previewing a sync with {}", peer.name),
@@ -426,7 +426,7 @@ pub async fn sync_with_peer(
         crate::server::director::peer_reached(&state, &peer.id);
     }
     if !request.dry_run && direction == RemoteDirection::Pull {
-        state.auto_stacks.touch_database(
+        state.jobs.auto_stacks.touch_database(
             &context.id,
             crate::server::stack_preview::automatic::RefreshReason::Sync,
         );

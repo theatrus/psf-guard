@@ -233,7 +233,13 @@ pub(in crate::server::stack_preview) fn prepare_color_job_with_mosaic_solve(
     request: &StackColorRequest,
     priority: crate::concurrency::Priority,
 ) -> Result<PreparedColorJob, AppError> {
-    let prepared = prepare_color_job(ctx, &state.astrometry, &state.workers, project_id, request)?;
+    let prepared = prepare_color_job(
+        ctx,
+        &state.astrometry,
+        &state.jobs.workers,
+        project_id,
+        request,
+    )?;
     let calibration = prepared.color_calibration.as_ref().or_else(|| {
         prepared
             .stars_plan
@@ -255,7 +261,13 @@ pub(in crate::server::stack_preview) fn prepare_color_job_with_mosaic_solve(
     };
     let path = super::super::fits_path(&ctx.stack_root, &reference.job_id, reference.group_index);
     match super::super::canvas_astrometry::ensure_in_job(state, &path, priority) {
-        Ok(true) => prepare_color_job(ctx, &state.astrometry, &state.workers, project_id, request),
+        Ok(true) => prepare_color_job(
+            ctx,
+            &state.astrometry,
+            &state.jobs.workers,
+            project_id,
+            request,
+        ),
         Ok(false) => Ok(prepared),
         Err(error) => {
             tracing::warn!(path = %path.display(), %error, "Could not prepare mosaic astrometry for color calibration");

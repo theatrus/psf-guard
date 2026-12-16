@@ -139,7 +139,7 @@ pub async fn stop_route(
     UrlPath(id): UrlPath<String>,
 ) -> Result<Json<ApiResponse<()>>, AppError> {
     require_database_management_allowed(&state)?;
-    state.ts_sync.update(&id, |job| job.stopping = true);
+    state.jobs.ts_sync.update(&id, |job| job.stopping = true);
     Ok(Json(ApiResponse::success(())))
 }
 
@@ -154,6 +154,7 @@ pub async fn status_route(
 /// job, and finished jobs whose catalog is still registered.
 pub(crate) fn listed_jobs(state: &AppState) -> Vec<Job> {
     let mut jobs: Vec<_> = state
+        .jobs
         .ts_sync
         .jobs
         .lock()
@@ -213,11 +214,11 @@ pub async fn import_route(
     }
     let key = format!("import:{}", uuid::Uuid::new_v4());
     let mut job = state
-        .ts_sync
+        .jobs.ts_sync
         .begin(key.clone(), None, request.name.clone(), false)
         .ok_or_else(||AppError::BadRequest("A Target Scheduler import is already running. Wait for it to finish or stop it from the job list.".into()))?;
     job.source_connected = request.connect_source;
-    state.ts_sync.update(&key, |stored| {
+    state.jobs.ts_sync.update(&key, |stored| {
         stored.source_connected = request.connect_source
     });
     let returned = job.clone();
@@ -238,9 +239,10 @@ fn snapshot(state: &AppState, job: &str, source: &Path, destination: &Path) -> R
         destination,
         &crate::backup::sqlite_copy::StepHooks {
             pause: Duration::ZERO,
-            cancelled: &|| state.shutdown.is_stopping() || state.ts_sync.stopped(job),
+            cancelled: &|| state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job),
             before_step: &|| {
                 let automatic = state
+                    .jobs
                     .ts_sync
                     .jobs
                     .lock()
@@ -250,9 +252,10 @@ fn snapshot(state: &AppState, job: &str, source: &Path, destination: &Path) -> R
                 if automatic {
                     state.wait_for_interactive_work_unless(
                         Duration::from_millis(250),
-                        || state.ts_sync.stopped(job),
+                        || state.jobs.ts_sync.stopped(job),
                         |waiting| {
                             state
+                                .jobs
                                 .ts_sync
                                 .update(job, |j| j.waiting_for = waiting.map(str::to_owned))
                         },
@@ -260,7 +263,7 @@ fn snapshot(state: &AppState, job: &str, source: &Path, destination: &Path) -> R
                 }
             },
             progress: &|done, total| {
-                state.ts_sync.update(job, |j| {
+                state.jobs.ts_sync.update(job, |j| {
                     j.pages_done = done;
                     j.pages_total = total;
                 })
@@ -318,6 +321,7 @@ fn import(state: &Arc<AppState>, job: &str, request: ImportRequest) -> Result<()
     let copied = temporary_directory.path().join("catalog.sqlite");
     snapshot(state, job, &source, &copied)?;
     state
+        .jobs
         .ts_sync
         .update(job, |j| j.stage = "initializing".into());
     if request.connect_source {
@@ -327,7 +331,7 @@ fn import(state: &Arc<AppState>, job: &str, request: ImportRequest) -> Result<()
         tx.commit()?;
     }
     let _guard = state.registry.write.blocking_lock();
-    if state.shutdown.is_stopping() || state.ts_sync.stopped(job) {
+    if state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job) {
         return Err(crate::backup::Cancelled.into());
     }
     let mut registry = DbRegistry::load_or_init(&registry_path)?;
@@ -387,7 +391,7 @@ fn import(state: &Arc<AppState>, job: &str, request: ImportRequest) -> Result<()
         }
     };
     state.add_database(context.clone());
-    state.ts_sync.update(job, |j| {
+    state.jobs.ts_sync.update(job, |j| {
         j.catalog_id = Some(entry.id.clone());
         j.name = entry.name.clone();
         j.source_connected = entry.ts_sync.is_some();
@@ -485,7 +489,7 @@ fn queue_due_syncs(state: &Arc<AppState>, observed: &mut HashMap<String, (Stamp,
         if !run {
             continue;
         }
-        if let Some(job) = state.ts_sync.begin(
+        if let Some(job) = state.jobs.ts_sync.begin(
             entry.id.clone(),
             Some(entry.id.clone()),
             entry.name.clone(),
@@ -591,7 +595,7 @@ impl CatalogWork for TsSyncWork {
                 settings,
             } => run_sync(state, &job_id, &entry, &settings, &item.runtime),
         };
-        state.ts_sync.finish(&job_id, result);
+        state.jobs.ts_sync.finish(&job_id, result);
     }
 
     fn has_work(queue: &Queue) -> bool {
@@ -608,7 +612,7 @@ impl CatalogWork for TsSyncWork {
             .chain(queue.pending.take().map(|work| work.job_id().to_string()));
         if let Some(state) = queue.server.upgrade() {
             for job_id in lost {
-                state.ts_sync.finish(
+                state.jobs.ts_sync.finish(
                     &job_id,
                     Err(anyhow::anyhow!(
                         "Target Scheduler sync stopped unexpectedly."
@@ -626,7 +630,7 @@ fn queue_work(state: &Arc<AppState>, runner: &str, work: Work) {
     let job_id = work.job_id().to_string();
     // Each server state has its own runners, so two servers in one
     // process keep apart.
-    state.catalog_jobs.ts_sync.request(state, runner, |queue| {
+    state.jobs.catalogs.ts_sync.request(state, runner, |queue| {
         queue.server = Arc::downgrade(state);
         queue.pending = Some(work);
         queue.runtime = Some(runtime);
@@ -634,6 +638,7 @@ fn queue_work(state: &Arc<AppState>, runner: &str, work: Work) {
     // A stopping server starts no runner: the job ends as stopped.
     if state.shutdown.is_stopping() {
         state
+            .jobs
             .ts_sync
             .finish(&job_id, Err(crate::backup::Cancelled.into()));
     }
@@ -670,9 +675,10 @@ fn run_sync(
     let _hold = state.shutdown.hold(format!("TS sync ({})", entry.name));
     state.wait_for_interactive_work_unless(
         Duration::from_millis(250),
-        || state.ts_sync.stopped(job_id),
+        || state.jobs.ts_sync.stopped(job_id),
         |waiting| {
             state
+                .jobs
                 .ts_sync
                 .update(job_id, |j| j.waiting_for = waiting.map(str::to_owned))
         },
@@ -689,7 +695,7 @@ fn run_sync(
         // already reviewed planning delivery.
         current_settings(state, job_id, &entry.db_path, settings)?;
         let planning = runtime.block_on(super::director::retry_ts_planning(state, &entry.id));
-        if state.shutdown.is_stopping() || state.ts_sync.stopped(job_id) {
+        if state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job_id) {
             return Err(crate::backup::Cancelled.into());
         }
         match (captures, planning) {
@@ -708,7 +714,7 @@ fn current_settings(
     catalog: &str,
     settings: &Settings,
 ) -> Result<Settings> {
-    if state.shutdown.is_stopping() || state.ts_sync.stopped(job) {
+    if state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job) {
         return Err(crate::backup::Cancelled.into());
     }
     let entry = state
@@ -732,14 +738,17 @@ fn synchronize(state: &Arc<AppState>, job: &str, catalog: &str, settings: &Setti
     let temporary = tempfile::tempdir()?;
     let copied = temporary.path().join("source.sqlite");
     snapshot(state, job, Path::new(&settings.source_path), &copied)?;
-    state.ts_sync.update(job, |j| j.stage = "syncing".into());
+    state
+        .jobs
+        .ts_sync
+        .update(job, |j| j.stage = "syncing".into());
     let snapshot = Connection::open_with_flags(copied, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let mut local = super::database_context::open_scheduler_connection(catalog)?;
-    if state.shutdown.is_stopping() || state.ts_sync.stopped(job) {
+    if state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job) {
         return Err(crate::backup::Cancelled.into());
     }
     let _sync_guard = state.transfers.apply_lock.blocking_lock();
-    if state.shutdown.is_stopping() || state.ts_sync.stopped(job) {
+    if state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job) {
         return Err(crate::backup::Cancelled.into());
     }
     let current = current_settings(state, job, catalog, settings)?;
@@ -799,6 +808,7 @@ fn synchronize(state: &Arc<AppState>, job: &str, catalog: &str, settings: &Setti
         if report.inserted > 0 || report.updated > 0 {
             super::quality_arrival::note_arrival(state, job);
             state
+                .jobs
                 .auto_stacks
                 .touch_database(job, super::stack_preview::automatic::RefreshReason::Sync);
             super::flat_measure::queue(
@@ -809,7 +819,7 @@ fn synchronize(state: &Arc<AppState>, job: &str, catalog: &str, settings: &Setti
         }
     }
     let conflicts = report.conflicts;
-    state.ts_sync.update(job, |j| j.report = Some(report));
+    state.jobs.ts_sync.update(job, |j| j.report = Some(report));
     if let Some(error) = write_error {
         anyhow::bail!("Captures were imported, but the TS file could not be opened for grade writeback: {error}");
     }
@@ -827,10 +837,12 @@ mod tests {
             Connection::open_in_memory().unwrap(),
         ));
         let held = state
+            .jobs
             .ts_sync
             .begin("db-a".into(), Some("db-a".into()), "A".into(), true)
             .unwrap();
         let other = state
+            .jobs
             .ts_sync
             .begin("db-b".into(), Some("db-b".into()), "B".into(), true)
             .unwrap();
@@ -840,7 +852,7 @@ mod tests {
             ..Queue::default()
         };
         TsSyncWork::runner_failed(&mut queue, &mut ());
-        let jobs = state.ts_sync.jobs.lock().unwrap();
+        let jobs = state.jobs.ts_sync.jobs.lock().unwrap();
         let held = &jobs[&held.id];
         assert!(!held.running);
         assert_eq!(held.stage, "error");
@@ -933,6 +945,7 @@ mod tests {
         *state.registry.path.write().unwrap() = Some(path.clone());
         assert!(current_settings(&state, "rig", &catalog, &settings).is_ok());
         state
+            .jobs
             .ts_sync
             .begin("rig".into(), Some("rig".into()), "Rig".into(), true)
             .unwrap();
@@ -943,9 +956,11 @@ mod tests {
             .unwrap_err()
             .is::<crate::backup::Cancelled>());
         state
+            .jobs
             .ts_sync
             .finish("rig", Err(crate::backup::Cancelled.into()));
         state
+            .jobs
             .ts_sync
             .begin("rig".into(), Some("rig".into()), "Rig".into(), true)
             .unwrap();
@@ -984,6 +999,7 @@ mod tests {
         );
         state.access.set_database_management(true);
         state
+            .jobs
             .ts_sync
             .begin("removed".into(), Some("removed".into()), "Rig".into(), true)
             .unwrap();
@@ -997,8 +1013,9 @@ mod tests {
         let _ = stop_route(State(state.clone()), UrlPath("removed".into()))
             .await
             .unwrap();
-        assert!(state.ts_sync.stopped("removed"));
+        assert!(state.jobs.ts_sync.stopped("removed"));
         state
+            .jobs
             .ts_sync
             .finish("removed", Err(crate::backup::Cancelled.into()));
         let jobs = status_route(State(state.clone()))

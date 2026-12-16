@@ -63,7 +63,7 @@ static LIMITS: [AtomicU8; 3] = [
 ];
 
 /// What the storage passes keep between passes, for the life of the server
-/// state that owns it ([`AppState::cache_budget`]).
+/// state that owns it (`AppState.jobs.cache_budget`).
 #[derive(Default)]
 pub struct CacheBudget {
     /// Each volume's limit as the last pass worked it out, by device, so
@@ -220,7 +220,7 @@ pub fn spawn(state: &Arc<AppState>) {
             })
             .await
             .unwrap_or_default();
-            record(&state.cache_budget, reports);
+            record(&state.jobs.cache_budget, reports);
         },
     );
 }
@@ -232,6 +232,7 @@ pub fn spawn(state: &Arc<AppState>) {
 pub(crate) fn sweep_studio_when_due(state: &AppState, now: Instant) -> bool {
     {
         let mut swept = state
+            .jobs
             .cache_budget
             .studio_swept
             .lock()
@@ -354,7 +355,7 @@ pub fn pass_after_limit_change(state: &AppState) -> Vec<VolumeReport> {
 }
 
 fn run_pass(state: &AppState, masters: bool) -> Vec<VolumeReport> {
-    let budget = &state.cache_budget;
+    let budget = &state.jobs.cache_budget;
     let _one_at_a_time = budget
         .pass
         .lock()
@@ -378,12 +379,12 @@ fn run_pass(state: &AppState, masters: bool) -> Vec<VolumeReport> {
     // the stack worker is reserved only when a volume needs masters removed.
     let no_build = || {
         masters
-            .then(|| state.stack_previews.try_maintenance_permit())
+            .then(|| state.jobs.stack_previews.try_maintenance_permit())
             .flatten()
     };
     // Read when a volume is over its limit, just before its candidates are
     // listed: the stores a PSF Studio picture's job waits for or works on.
-    let studio_in_use = || state.stack_previews.studio_renders.stores_in_use();
+    let studio_in_use = || state.jobs.stack_previews.studio_renders.stores_in_use();
     volumes
         .into_iter()
         .filter_map(|(device, folders)| {

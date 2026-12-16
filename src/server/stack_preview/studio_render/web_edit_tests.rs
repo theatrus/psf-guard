@@ -512,6 +512,7 @@ async fn an_edit_makes_a_draft_and_says_which_rows_changed() {
     // The draft is the one the render and tree routes take.
     assert!(server
         .state
+        .jobs
         .stack_previews
         .studio_renders
         .draft(&server.ctx.id, &id, &draft)

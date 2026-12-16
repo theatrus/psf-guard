@@ -265,10 +265,11 @@ pub fn stop(state: &AppState, ctx: &DatabaseContext) -> bool {
     }
     if progress.preview {
         return state
+            .jobs
             .previews
             .stop(crate::server::previews::PreviewKind::Import, &ctx.id);
     }
-    match state.catalog_jobs.imports.existing(&ctx.id) {
+    match state.jobs.catalogs.imports.existing(&ctx.id) {
         Some(job) => {
             job.stop(|queue| {
                 // A run its runner has not taken yet never starts.

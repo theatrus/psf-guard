@@ -34,6 +34,7 @@ fn takes_quick_lane(state: &AppState, prepared: &PreparedColorJob) -> bool {
             .as_deref()
             .is_some_and(|input_id| {
                 state
+                    .jobs
                     .stack_previews
                     .color_inputs_in_flight(input_id, &prepared.public.job_id)
             })
@@ -121,7 +122,7 @@ pub(in crate::server::stack_preview) fn start_prepared_color(
     placement: super::super::build_set::Placement,
 ) -> Result<StackColorJob, AppError> {
     let person = !placement.automatic;
-    if let Some(existing) = state.stack_previews.get_color(&prepared.public.job_id) {
+    if let Some(existing) = state.jobs.stack_previews.get_color(&prepared.public.job_id) {
         if matches!(
             existing.state,
             StackJobState::Queued | StackJobState::Running
@@ -129,10 +130,11 @@ pub(in crate::server::stack_preview) fn start_prepared_color(
             // The same composition is already under way for the automatic
             // refresh: it is now the user's, and other automatic work yields.
             if existing.automatic && person {
-                state.stack_previews.adopt(&existing.job_id);
+                state.jobs.stack_previews.adopt(&existing.job_id);
                 super::super::interrupt_automatic(state);
             }
             return Ok(state
+                .jobs
                 .stack_previews
                 .get_color(&existing.job_id)
                 .unwrap_or(existing));
@@ -143,10 +145,11 @@ pub(in crate::server::stack_preview) fn start_prepared_color(
         {
             let existing = mark_color_reused(existing);
             state
+                .jobs
                 .stack_previews
                 .persist_latest_color(&prepared.stack_root, &existing)
                 .map_err(AppError::InternalError)?;
-            let _ = state.stack_previews.insert_color(existing.clone());
+            let _ = state.jobs.stack_previews.insert_color(existing.clone());
             return Ok(existing);
         }
     }
@@ -159,16 +162,17 @@ pub(in crate::server::stack_preview) fn start_prepared_color(
     {
         let existing = mark_color_reused(existing);
         state
+            .jobs
             .stack_previews
             .persist_latest_color(&prepared.stack_root, &existing)
             .map_err(AppError::InternalError)?;
-        let _ = state.stack_previews.insert_color(existing.clone());
+        let _ = state.jobs.stack_previews.insert_color(existing.clone());
         return Ok(existing);
     }
 
     prepared.public.automatic = placement.automatic;
     let response = prepared.public.clone();
-    if !state.stack_previews.insert_color(response.clone()) {
+    if !state.jobs.stack_previews.insert_color(response.clone()) {
         return Err(AppError::BadRequest(format!(
             "At most {MAX_REMEMBERED_JOBS} color preview jobs may be active at once"
         )));
@@ -241,8 +245,9 @@ fn submit_color(
     let job_id = spec.job_id.clone();
     // A composition stops while it waits for the worker, and while it runs
     // at its next channel or step; a running RC-Astro tool is killed.
-    let cancel = state.stack_previews.track_job(&job_id);
+    let cancel = state.jobs.stack_previews.track_job(&job_id);
     state
+        .jobs
         .stack_previews
         .remember_origin(&job_id, origin.clone());
     // A server stop waits for a running composition to reach its next stop
@@ -259,7 +264,7 @@ fn submit_color(
         &spec,
         move |state, composed| {
             if let Err(error) = composed {
-                state.stack_previews.update_color(&failed_job, |job| {
+                state.jobs.stack_previews.update_color(&failed_job, |job| {
                     job.state = StackJobState::Failed;
                     job.phase = "Color worker failed".into();
                     job.error = Some(format!("Color worker failed: {error}"));
@@ -267,7 +272,7 @@ fn submit_color(
             }
         },
         move |state| {
-            state.stack_previews.update_color(&stopped_job, |job| {
+            state.jobs.stack_previews.update_color(&stopped_job, |job| {
                 job.state = StackJobState::Cancelled;
                 job.phase = "Stopped before composing".into();
             });
@@ -281,25 +286,29 @@ fn submit_color(
             .starting_with(move |_| !start_stop.requested())
             .finally(move |state, ending| {
                 if let crate::server::job_line::Ending::Panicked(error) = ending {
-                    state.stack_previews.update_color(&job_id, |job| {
+                    state.jobs.stack_previews.update_color(&job_id, |job| {
                         job.state = StackJobState::Failed;
                         job.phase = "Color worker failed".into();
                         job.error = Some(format!("Color worker panicked: {error}"));
                     });
                 }
-                state.stack_previews.forget_job_of(&job_id, &cancel);
+                state.jobs.stack_previews.forget_job_of(&job_id, &cancel);
                 drop(work);
-                if state.stack_previews.line.take_preempted(&job_id)
+                if state.jobs.stack_previews.line.take_preempted(&job_id)
                     && !state.shutdown.is_stopping()
                     && requeue_stopped_color(state, &job_id)
                 {
                     let (spec, mut origin) = again;
                     // A person may have adopted it while it stopped.
-                    let automatic = state.stack_previews.is_automatic(&job_id);
+                    let automatic = state.jobs.stack_previews.is_automatic(&job_id);
                     origin.set_automatic(automatic);
                     submit_color(Arc::clone(state), spec, lane, origin, automatic, None);
                     if automatic {
-                        state.stack_previews.line.move_ahead_of_automatic(&job_id);
+                        state
+                            .jobs
+                            .stack_previews
+                            .line
+                            .move_ahead_of_automatic(&job_id);
                     }
                 }
             })
@@ -314,11 +323,11 @@ fn submit_color(
             );
         }
         Err(error) => {
-            state.stack_previews.update_color(&job_id, |job| {
+            state.jobs.stack_previews.update_color(&job_id, |job| {
                 job.state = StackJobState::Failed;
                 job.error = Some(error);
             });
-            state.stack_previews.forget_job_of(&job_id, &cancel);
+            state.jobs.stack_previews.forget_job_of(&job_id, &cancel);
         }
     }
 }
@@ -328,7 +337,7 @@ fn submit_color(
 /// reached it: it is not queued again.
 fn requeue_stopped_color(state: &AppState, job_id: &str) -> bool {
     let mut requeued = false;
-    state.stack_previews.update_color(job_id, |job| {
+    state.jobs.stack_previews.update_color(job_id, |job| {
         if job.state != StackJobState::Cancelled {
             return;
         }
@@ -381,7 +390,7 @@ fn prepare_color_at_turn(
     stop: &Stop,
 ) -> Option<PreparedColorJob> {
     let fail = |error: String| {
-        state.stack_previews.update_color(&spec.job_id, |job| {
+        state.jobs.stack_previews.update_color(&spec.job_id, |job| {
             job.state = StackJobState::Failed;
             job.phase = "Could not be prepared".into();
             job.error = Some(error);
@@ -396,7 +405,7 @@ fn prepare_color_at_turn(
         &ctx,
         spec.project_id,
         &spec.request,
-        super::super::job_priority(state.stack_previews.is_automatic(&spec.job_id)),
+        super::super::job_priority(state.jobs.stack_previews.is_automatic(&spec.job_id)),
     ) {
         Ok(prepared) => prepared,
         Err(error) => {
@@ -411,13 +420,13 @@ fn prepare_color_at_turn(
     // composition takes its place. A preempted one goes back in the line
     // as its request.
     if stop.requested() || state.shutdown.is_stopping() {
-        state.stack_previews.update_color(&spec.job_id, |job| {
+        state.jobs.stack_previews.update_color(&spec.job_id, |job| {
             job.state = StackJobState::Cancelled;
             job.phase = "Stopped before composing".into();
         });
         return None;
     }
-    let automatic = state.stack_previews.is_automatic(&spec.job_id);
+    let automatic = state.jobs.stack_previews.is_automatic(&spec.job_id);
     let placement = super::super::build_set::Placement {
         automatic,
         ..Default::default()
@@ -436,7 +445,7 @@ fn prepare_color_at_turn(
                 became = became.job_id,
                 "A queued composition's sources changed while it waited; it runs as a new composition"
             );
-            state.stack_previews.update_color(&spec.job_id, |job| {
+            state.jobs.stack_previews.update_color(&spec.job_id, |job| {
                 job.state = StackJobState::Replaced;
                 job.replaced_by = vec![became.job_id.clone()];
                 job.phase = "Queued".into();
@@ -445,11 +454,12 @@ fn prepare_color_at_turn(
             // next, an automatic one ahead of the other automatic work.
             if automatic {
                 state
+                    .jobs
                     .stack_previews
                     .line
                     .move_ahead_of_automatic(&became.job_id);
             } else {
-                state.stack_previews.move_in_line(&became.job_id, 0);
+                state.jobs.stack_previews.move_in_line(&became.job_id, 0);
             }
         }
         Err(error) => fail(error.message()),

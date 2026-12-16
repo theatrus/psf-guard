@@ -54,8 +54,9 @@ pub(super) fn submit_build(
     slot: Option<&str>,
 ) {
     let job_id = spec.job_id.clone();
-    let cancel = state.stack_previews.track_job(&job_id);
+    let cancel = state.jobs.stack_previews.track_job(&job_id);
     state
+        .jobs
         .stack_previews
         .remember_origin(&job_id, origin.clone());
     // A stop waits for the build to checkpoint, or to leave the line.
@@ -72,14 +73,14 @@ pub(super) fn submit_build(
             Ok(Some(output)) => publish_build(state, output),
             // Prepared at its turn into another build, or failed there.
             Ok(None) => {}
-            Err(error) => state.stack_previews.update(&failed_job, |job| {
+            Err(error) => state.jobs.stack_previews.update(&failed_job, |job| {
                 job.state = StackJobState::Failed;
                 job.error = Some(format!("Stack worker failed: {error}"));
             }),
         },
         move |state| {
             // Stopped while it waited: the work never starts.
-            state.stack_previews.update(&stopped_job, |job| {
+            state.jobs.stack_previews.update(&stopped_job, |job| {
                 cancel_unfinished_groups(job);
                 job.state = StackJobState::Cancelled;
             });
@@ -93,27 +94,31 @@ pub(super) fn submit_build(
             .starting_with(move |_| !start_stop.requested())
             .finally(move |state, ending| {
                 if let crate::server::job_line::Ending::Panicked(error) = ending {
-                    state.stack_previews.update(&job_id, |job| {
+                    state.jobs.stack_previews.update(&job_id, |job| {
                         job.state = StackJobState::Failed;
                         job.error = Some(format!("Stack worker panicked: {error}"));
                     });
                 }
-                state.stack_previews.forget_job_of(&job_id, &cancel);
+                state.jobs.stack_previews.forget_job_of(&job_id, &cancel);
                 drop(work);
                 // Stopped for a person's work: back in the line as its
                 // request, unless the server is stopping, when the journal
                 // keeps it for the next start.
-                if state.stack_previews.line.take_preempted(&job_id)
+                if state.jobs.stack_previews.line.take_preempted(&job_id)
                     && !state.shutdown.is_stopping()
                     && requeue_stopped_build(state, &job_id)
                 {
                     let (spec, holds, mut origin) = again;
                     // A person may have adopted it while it stopped.
-                    let automatic = state.stack_previews.is_automatic(&job_id);
+                    let automatic = state.jobs.stack_previews.is_automatic(&job_id);
                     origin.set_automatic(automatic);
                     submit_build(Arc::clone(state), spec, holds, origin, automatic, None);
                     if automatic {
-                        state.stack_previews.line.move_ahead_of_automatic(&job_id);
+                        state
+                            .jobs
+                            .stack_previews
+                            .line
+                            .move_ahead_of_automatic(&job_id);
                     }
                 }
             })
@@ -127,11 +132,11 @@ pub(super) fn submit_build(
             slot,
         ),
         Err(error) => {
-            state.stack_previews.update(&job_id, |job| {
+            state.jobs.stack_previews.update(&job_id, |job| {
                 job.state = StackJobState::Failed;
                 job.error = Some(error);
             });
-            state.stack_previews.forget_job_of(&job_id, &cancel);
+            state.jobs.stack_previews.forget_job_of(&job_id, &cancel);
         }
     }
 }
@@ -141,7 +146,7 @@ pub(super) fn submit_build(
 /// one that finished before the stop reached it: it is not queued again.
 pub(super) fn requeue_stopped_build(state: &AppState, job_id: &str) -> bool {
     let mut requeued = false;
-    state.stack_previews.update(job_id, |job| {
+    state.jobs.stack_previews.update(job_id, |job| {
         if job.state != StackJobState::Cancelled {
             return;
         }
@@ -183,7 +188,7 @@ pub(super) fn tier_of(automatic: bool) -> Tier {
 pub(super) fn submit_entry(state: &Arc<AppState>, entry: Entry, before: Option<&str>) {
     ensure_dispatching(state);
     let job_id = entry.id().to_string();
-    if let Err(entry) = state.stack_previews.line.submit(entry, before) {
+    if let Err(entry) = state.jobs.stack_previews.line.submit(entry, before) {
         tracing::warn!(
             job_id,
             "The same work is already in line; this copy is dropped"
@@ -197,11 +202,11 @@ pub(super) fn submit_entry(state: &Arc<AppState>, entry: Entry, before: Option<&
 /// work while it runs.
 pub(super) static STACK_LINE: DispatchRules = DispatchRules {
     name: "stack",
-    line: |state| &state.stack_previews.line,
+    line: |state| &state.jobs.stack_previews.line,
     lanes: &[Lane::Main, Lane::Quick],
     turn: |state, id| {
-        let automatic = state.stack_previews.is_automatic(id)
-            || state.stack_previews.is_automatic_processing(id);
+        let automatic = state.jobs.stack_previews.is_automatic(id)
+            || state.jobs.stack_previews.is_automatic_processing(id);
         Turn {
             priority: job_priority(automatic),
             pauses_background_work: !automatic,
@@ -216,6 +221,7 @@ pub(super) static STACK_LINE: DispatchRules = DispatchRules {
 /// Start each lane's dispatcher if it is not running.
 pub(super) fn ensure_dispatching(state: &Arc<AppState>) {
     state
+        .jobs
         .stack_previews
         .line
         .ensure_dispatching(state, &STACK_LINE);
@@ -265,7 +271,7 @@ pub(super) fn prepare_at_turn(
     stop: &Stop,
 ) -> Option<PreparedJob> {
     let fail = |error: String| {
-        state.stack_previews.update(&spec.job_id, |job| {
+        state.jobs.stack_previews.update(&spec.job_id, |job| {
             cancel_unfinished_groups(job);
             job.state = StackJobState::Failed;
             job.error = Some(error);
@@ -276,7 +282,7 @@ pub(super) fn prepare_at_turn(
         return None;
     };
     // It holds the lane from here: listed as running, not as queued.
-    state.stack_previews.update(&spec.job_id, |job| {
+    state.jobs.stack_previews.update(&spec.job_id, |job| {
         job.state = StackJobState::Running;
     });
     let comet_catalog = state.astrometry.minor_body_catalog().ok();
@@ -300,13 +306,13 @@ pub(super) fn prepare_at_turn(
     // server is stopping: no other build takes its place. A preempted build
     // goes back in the line as its request.
     if stop.requested() || state.shutdown.is_stopping() {
-        state.stack_previews.update(&spec.job_id, |job| {
+        state.jobs.stack_previews.update(&spec.job_id, |job| {
             cancel_unfinished_groups(job);
             job.state = StackJobState::Cancelled;
         });
         return None;
     }
-    let automatic = state.stack_previews.is_automatic(&spec.job_id);
+    let automatic = state.jobs.stack_previews.is_automatic(&spec.job_id);
     let placement = build_set::Placement {
         automatic,
         slot: None,
@@ -330,11 +336,15 @@ pub(super) fn prepare_at_turn(
             // A person's build keeps the turn the previewed build had; an
             // automatic one goes ahead of the other automatic work only.
             if automatic {
-                state.stack_previews.line.move_ahead_of_automatic(&became);
+                state
+                    .jobs
+                    .stack_previews
+                    .line
+                    .move_ahead_of_automatic(&became);
             } else {
-                state.stack_previews.move_in_line(&became, 0);
+                state.jobs.stack_previews.move_in_line(&became, 0);
             }
-            state.stack_previews.update(&spec.job_id, |job| {
+            state.jobs.stack_previews.update(&spec.job_id, |job| {
                 job.state = StackJobState::Replaced;
                 job.replaced_by = vec![became.clone()];
             });

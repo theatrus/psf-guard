@@ -189,6 +189,7 @@ async fn a_readers_request_is_never_a_persons_work() {
     // The picture waits, so its row can be read.
     let building = server
         .state
+        .jobs
         .stack_previews
         .line
         .hold_key(super::super::super::channel_key(&server.ctx.id, 1, 7));
@@ -261,6 +262,7 @@ fn a_newer_prepared_request_takes_the_turn_of_one_being_prepared() {
     // No preparation starts while a build of the target's channels waits.
     let building = server
         .state
+        .jobs
         .stack_previews
         .line
         .hold_key(super::super::super::channel_key(&server.ctx.id, 1, 7));
@@ -449,7 +451,7 @@ fn a_request_made_after_stop_is_prepared() {
         row(&server).is_some_and(|row| row.waiting_for.is_some())
     });
     let job_id = row(&server).unwrap().job_id;
-    assert!(server.state.stack_previews.request_cancel(&job_id));
+    assert!(server.state.jobs.stack_previews.request_cancel(&job_id));
     server
         .ask(server.request(&id, PREVIEW, Priority::Viewed))
         .unwrap();
@@ -829,6 +831,7 @@ async fn a_batch_of_statuses_is_answered_in_order_and_queues_nothing() {
     // What the server is doing is in the answer while a picture waits.
     let building = server
         .state
+        .jobs
         .stack_previews
         .line
         .hold_key(super::super::super::channel_key(&server.ctx.id, 1, 7));

@@ -39,8 +39,6 @@ pub struct AppState {
     runtime: std::sync::OnceLock<tokio::runtime::Handle>,
     /// Canonical multi-DB state, keyed by slug.
     pub databases: RwLock<HashMap<String, Arc<DatabaseContext>>>,
-    /// Pre-generation configuration (process-global).
-    pub pregeneration_config: PregenerationConfig,
     /// The server's cache, stack and calibration folders; each database
     /// keeps a slug folder below every one.
     pub storage_roots: crate::server::storage::StorageRoots,
@@ -56,42 +54,12 @@ pub struct AppState {
     /// The worker policy, the worker budgets jobs lease from, and the
     /// interactive jobs running now (see [`groups::Work`]).
     pub(crate) work: groups::Work,
-    /// How generated previews are encoded. PNG unless the TOML `[server]`
-    /// section asks for JPEG.
-    pub preview_encoding: RwLock<crate::preview_format::PreviewEncoding>,
-    /// Whether previews default to colour when a request does not say. Also
-    /// decides which rendition background pre-generation warms, so the warmed
-    /// cache and the default view stay the same artifact.
-    pub preview_color_default: RwLock<bool>,
-    /// Bounded, interactive-priority queue for on-demand preview / annotated
-    /// PNG generation (see `preview_queue`). Process-global so total concurrent
-    /// generation is bounded regardless of how many databases are loaded.
-    pub preview_queue: crate::server::preview_queue::PreviewQueue,
-    /// Process-global, single-flight project stacking preview jobs. Full-frame
-    /// stacking is memory intensive, so groups and databases share one permit.
-    pub stack_previews: crate::server::stack_preview::StackPreviewManager,
-    /// Workers that run tasks for this server, this server's own included,
-    /// and the tasks waiting for one.
-    pub workers: crate::server::workers::Workers,
-    /// Refreshes of remembered stack previews waiting on new frames or grades.
-    pub auto_stacks: crate::server::stack_preview::automatic::AutomaticStackRefresh,
-    /// When each database's automatic import last ran, for the schedule.
-    pub autoimport: crate::server::autoimport::AutoImportScheduler,
-    /// Backups from Settings and on a schedule: the run under way and the
-    /// last one.
-    pub backups: crate::server::backup_job::BackupManager,
-    pub ts_sync: crate::server::ts_sync::Manager,
-    /// WBPP runs waiting for PixInsight, across every database.
-    pub wbpp_queue: crate::server::wbpp_queue::WbppQueue,
-    pub wbpp_storage: crate::server::wbpp_storage::Manager,
-    /// What the storage passes keep between passes.
-    pub cache_budget: crate::server::cache_budget::CacheBudget,
-    /// What the jobs route keeps between polls.
-    pub jobs_cache: crate::server::jobs::JobsCache,
-    /// The catalog jobs of this server, one per catalog of each kind.
-    pub catalog_jobs: crate::server::catalog_jobs::CatalogJobRegistry,
-    /// Previews a person waits for, where the newest request wins.
-    pub previews: crate::server::previews::Previews,
+    /// How previews are encoded and warmed, and the queue that makes them
+    /// on request (see [`groups::ImagePreviews`]).
+    pub image_previews: groups::ImagePreviews,
+    /// The managers of the server's jobs: stacks, workers, imports,
+    /// backups, syncs and catalog jobs (see [`groups::Jobs`]).
+    pub jobs: groups::Jobs,
     /// The registry file and the files beside it.
     pub registry: groups::RegistryFiles,
     /// Who may use the server, and the banner every visitor sees.
@@ -502,28 +470,14 @@ impl AppState {
             api_router: std::sync::OnceLock::new(),
             runtime: std::sync::OnceLock::new(),
             databases: RwLock::new(map),
-            pregeneration_config,
             storage_status: RwLock::new(StorageStatus::defaulting_to(&storage_roots.cache)),
             storage_roots,
             director: None,
             update_notices: crate::server::update_notice::UpdateNoticeManager::default(),
             forecast_client: RwLock::new(crate::server::forecast::ForecastClient::default()),
             work: groups::Work::default(),
-            preview_encoding: RwLock::new(crate::preview_format::PreviewEncoding::default()),
-            preview_color_default: RwLock::new(true),
-            preview_queue: crate::server::preview_queue::PreviewQueue::default(),
-            stack_previews: crate::server::stack_preview::StackPreviewManager::default(),
-            workers: crate::server::workers::Workers::default(),
-            auto_stacks: crate::server::stack_preview::automatic::AutomaticStackRefresh::default(),
-            autoimport: crate::server::autoimport::AutoImportScheduler::default(),
-            backups: crate::server::backup_job::BackupManager::default(),
-            ts_sync: crate::server::ts_sync::Manager::default(),
-            wbpp_queue: crate::server::wbpp_queue::WbppQueue::default(),
-            wbpp_storage: crate::server::wbpp_storage::Manager::default(),
-            cache_budget: crate::server::cache_budget::CacheBudget::default(),
-            jobs_cache: crate::server::jobs::JobsCache::default(),
-            catalog_jobs: crate::server::catalog_jobs::CatalogJobRegistry::default(),
-            previews: crate::server::previews::Previews::default(),
+            image_previews: groups::ImagePreviews::new(pregeneration_config),
+            jobs: groups::Jobs::default(),
             registry: groups::RegistryFiles::default(),
             access: groups::Access::default(),
             installs: groups::Installs::default(),
@@ -568,29 +522,8 @@ impl AppState {
         *self.work.policy.read().unwrap()
     }
 
-    /// Set how generated previews are encoded (from the TOML `[server]`
-    /// config).
-    pub fn set_preview_encoding(&self, encoding: crate::preview_format::PreviewEncoding) {
-        *self.preview_encoding.write().unwrap() = encoding;
-    }
-
-    /// How new previews will be encoded. Artifacts already cached keep the
-    /// format they were written in — see `PreviewFormat::of_path`.
-    pub fn preview_encoding(&self) -> crate::preview_format::PreviewEncoding {
-        *self.preview_encoding.read().unwrap()
-    }
-
     pub fn set_storage_status(&self, status: StorageStatus) {
         *self.storage_status.write().unwrap() = status;
-    }
-
-    pub fn set_preview_color_default(&self, color: bool) {
-        *self.preview_color_default.write().unwrap() = color;
-    }
-
-    /// Whether a request that says nothing about colour gets it.
-    pub fn preview_color_default(&self) -> bool {
-        *self.preview_color_default.read().unwrap()
     }
 
     /// Mark the start of an interactive CPU-heavy job (e.g. an occlusion
@@ -799,28 +732,14 @@ impl AppState {
             api_router: std::sync::OnceLock::new(),
             runtime: std::sync::OnceLock::new(),
             databases: RwLock::new(databases),
-            pregeneration_config: crate::cli::PregenerationConfig::default(),
             storage_roots: crate::server::storage::StorageRoots::single("/tmp/psf-guard-test"),
             storage_status: RwLock::new(StorageStatus::defaulting_to("/tmp/psf-guard-test")),
             director: None,
             update_notices: crate::server::update_notice::UpdateNoticeManager::default(),
             forecast_client: RwLock::new(crate::server::forecast::ForecastClient::default()),
             work: groups::Work::default(),
-            preview_encoding: RwLock::new(crate::preview_format::PreviewEncoding::default()),
-            preview_color_default: RwLock::new(true),
-            preview_queue: crate::server::preview_queue::PreviewQueue::default(),
-            stack_previews: crate::server::stack_preview::StackPreviewManager::default(),
-            workers: crate::server::workers::Workers::default(),
-            auto_stacks: crate::server::stack_preview::automatic::AutomaticStackRefresh::default(),
-            autoimport: crate::server::autoimport::AutoImportScheduler::default(),
-            backups: crate::server::backup_job::BackupManager::default(),
-            ts_sync: crate::server::ts_sync::Manager::default(),
-            wbpp_queue: crate::server::wbpp_queue::WbppQueue::default(),
-            wbpp_storage: crate::server::wbpp_storage::Manager::default(),
-            cache_budget: crate::server::cache_budget::CacheBudget::default(),
-            jobs_cache: crate::server::jobs::JobsCache::default(),
-            catalog_jobs: crate::server::catalog_jobs::CatalogJobRegistry::default(),
-            previews: crate::server::previews::Previews::default(),
+            image_previews: groups::ImagePreviews::new(crate::cli::PregenerationConfig::default()),
+            jobs: groups::Jobs::default(),
             registry: groups::RegistryFiles::default(),
             access: groups::Access::default(),
             installs: groups::Installs::default(),

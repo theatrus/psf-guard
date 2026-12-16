@@ -183,7 +183,9 @@ pub async fn get_autoimport_status(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
 ) -> Result<Json<ApiResponse<crate::server::autoimport::AutoImportStatus>>, AppError> {
-    Ok(Json(ApiResponse::success(state.autoimport.status(&ctx))))
+    Ok(Json(ApiResponse::success(
+        state.jobs.autoimport.status(&ctx),
+    )))
 }
 
 /// `POST /api/db/{db_id}/autoimport/run` — run the automatic import now,
@@ -308,6 +310,7 @@ pub(crate) fn spawn_import_job_with_trigger(
     };
     // The import replaces a preview under way: it was asked for after it.
     state
+        .jobs
         .previews
         .stop(crate::server::previews::PreviewKind::Import, &ctx.id);
     job::set_trigger(&ctx.import_job, claim, trigger);
@@ -327,7 +330,8 @@ pub(crate) fn spawn_import_job_with_trigger(
         automatic: trigger == "automatic",
     };
     state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .imports
         .request(state, &ctx.id, |queue| queue.pending = Some(run));
     true
@@ -348,7 +352,11 @@ fn start_import_preview(
     };
     let label = format!("Previewing an import into {}", ctx.name);
     let Some((claim, run)) = job::try_begin_preview(&ctx.import_job, dirs.clone(), || {
-        state.previews.import.start(state, ctx.id.clone(), label)
+        state
+            .jobs
+            .previews
+            .import
+            .start(state, ctx.id.clone(), label)
     }) else {
         return false;
     };
@@ -368,7 +376,7 @@ fn start_import_preview(
             let dir_paths: Vec<std::path::PathBuf> =
                 dirs.iter().map(std::path::PathBuf::from).collect();
             run_import_blocking(
-                &blocking_state.autoimport,
+                &blocking_state.jobs.autoimport,
                 &blocking_ctx,
                 &dir_paths,
                 &options,
@@ -422,7 +430,7 @@ pub(crate) fn run_import(
     let flats_before = crate::server::flat_measure::rig_state_at(&ctx.database_path);
     let dir_paths: Vec<std::path::PathBuf> = dirs.iter().map(std::path::PathBuf::from).collect();
     let mut outcome = match run_import_blocking(
-        &state.autoimport,
+        &state.jobs.autoimport,
         &ctx,
         &dir_paths,
         &options,
@@ -478,7 +486,7 @@ pub(crate) fn run_import(
     }
     let imported_any = outcome.imported > 0;
     job::complete_import(&job_store, claim, outcome);
-    state.auto_stacks.touch_database(
+    state.jobs.auto_stacks.touch_database(
         &ctx.id,
         crate::server::stack_preview::automatic::RefreshReason::Arrival,
     );

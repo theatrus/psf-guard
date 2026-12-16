@@ -282,7 +282,7 @@ pub(super) fn after_store(
         &picture::document_cache(&ctx.cache_dir_path, document_id),
         Some(store),
         SystemTime::now(),
-        &state.stack_previews.studio_renders.stores_in_use(),
+        &state.jobs.stack_previews.studio_renders.stores_in_use(),
     );
     if let Some(live) = live_documents(state, ctx) {
         prune_deleted(&ctx.cache_dir_path, &live);
@@ -316,7 +316,7 @@ pub(crate) fn sweep_database(state: &AppState, ctx: &DatabaseContext, now: Syste
             .ok()
             .map(|looked| looked.plan.store);
         // Read for each document: a request may have arrived meanwhile.
-        let in_use = state.stack_previews.studio_renders.stores_in_use();
+        let in_use = state.jobs.stack_previews.studio_renders.stores_in_use();
         removed += prune_document(&folder, current.as_deref(), now, &in_use);
     }
     removed

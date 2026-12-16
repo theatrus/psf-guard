@@ -122,7 +122,7 @@ async fn start_license_check(
     Json(request): Json<StartLicenseCheck>,
 ) -> Result<Json<ApiResponse<license::CheckStatus>>, AppError> {
     require_writer(&access)?;
-    let checks = &state.workers.license_checks;
+    let checks = &state.jobs.workers.license_checks;
     let status = match request.worker {
         None => checks.start_local(&state),
         Some(session) => {
@@ -130,6 +130,7 @@ async fn start_license_check(
             // people who run the server.
             require_operator(&state, &access)?;
             let worker = state
+                .jobs
                 .workers
                 .board
                 .license_checkable(&session)
@@ -153,6 +154,7 @@ async fn license_check(
 ) -> Result<Json<ApiResponse<license::CheckStatus>>, AppError> {
     require_writer(&access)?;
     state
+        .jobs
         .workers
         .license_checks
         .status(&key)
@@ -168,7 +170,7 @@ async fn stop_license_check(
 ) -> Result<Json<ApiResponse<bool>>, AppError> {
     require_writer(&access)?;
     Ok(Json(ApiResponse::success(
-        state.workers.license_checks.stop(&key),
+        state.jobs.workers.license_checks.stop(&key),
     )))
 }
 
@@ -203,14 +205,14 @@ fn token(state: &AppState, headers: &HeaderMap) -> Result<String, Response> {
         .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
         .map(|(_, secret)| secret.trim())
         .ok_or_else(denied)?;
-    state.workers.token_id(secret).ok_or_else(denied)
+    state.jobs.workers.token_id(secret).ok_or_else(denied)
 }
 
 /// Check that the request's token registered `session`.
 #[allow(clippy::result_large_err)]
 fn session_of_token(state: &AppState, headers: &HeaderMap, session: &str) -> Result<(), Response> {
     let token = token(state, headers)?;
-    match state.workers.board.token_of(session) {
+    match state.jobs.workers.board.token_of(session) {
         Some(owner) if owner == token => Ok(()),
         _ => Err(Refusal::UnknownSession.into_response()),
     }
@@ -256,7 +258,7 @@ async fn register(
         Err(message) => return refusal(StatusCode::BAD_REQUEST, message),
     };
     let name = registration.name.clone();
-    let board = Arc::clone(&state.workers.board);
+    let board = Arc::clone(&state.jobs.workers.board);
     let session = match tokio::task::spawn_blocking(move || {
         board.register(&token, registration, false)
     })
@@ -267,9 +269,9 @@ async fn register(
     };
     tracing::info!(worker = name, "A worker joined");
     Json(Registered {
-        probe: state.workers.board.probe_of(&session),
+        probe: state.jobs.workers.board.probe_of(&session),
         session,
-        lease_seconds: state.workers.board.lease().as_secs(),
+        lease_seconds: state.jobs.workers.board.lease().as_secs(),
         poll_seconds: POLL.as_secs(),
     })
     .into_response()
@@ -285,7 +287,7 @@ async fn answer_probe(
     if let Err(response) = session_of_token(&state, &headers, &session) {
         return response;
     }
-    let board = Arc::clone(&state.workers.board);
+    let board = Arc::clone(&state.jobs.workers.board);
     match tokio::task::spawn_blocking(move || board.answer_probe(&session, answer)).await {
         Ok(Ok(result)) => Json(result).into_response(),
         Ok(Err(refused)) => refused.into_response(),
@@ -303,7 +305,7 @@ async fn claim(
     if let Err(response) = session_of_token(&state, &headers, &session) {
         return response;
     }
-    match state.workers.board.claim(&session, POLL).await {
+    match state.jobs.workers.board.claim(&session, POLL).await {
         Ok(Some(assignment)) => Json(assignment).into_response(),
         Ok(None) => StatusCode::NO_CONTENT.into_response(),
         Err(refused) => refused.into_response(),
@@ -322,15 +324,15 @@ async fn side_request(
     if let Err(response) = session_of_token(&state, &headers, &session) {
         return response;
     }
-    let Some(worker) = state.workers.board.identity_of(&session) else {
+    let Some(worker) = state.jobs.workers.board.identity_of(&session) else {
         return Refusal::UnknownSession.into_response();
     };
     let deadline = tokio::time::Instant::now() + POLL;
     loop {
-        if let Some(request) = state.workers.license_checks.take_for(&worker) {
+        if let Some(request) = state.jobs.workers.license_checks.take_for(&worker) {
             return Json(request).into_response();
         }
-        if tokio::time::Instant::now() >= deadline || state.workers.board.is_closed() {
+        if tokio::time::Instant::now() >= deadline || state.jobs.workers.board.is_closed() {
             return StatusCode::NO_CONTENT.into_response();
         }
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
@@ -347,10 +349,14 @@ async fn side_answer(
     if let Err(response) = session_of_token(&state, &headers, &session) {
         return response;
     }
-    let Some(worker) = state.workers.board.identity_of(&session) else {
+    let Some(worker) = state.jobs.workers.board.identity_of(&session) else {
         return Refusal::UnknownSession.into_response();
     };
-    state.workers.license_checks.answer(&worker, &id, answer);
+    state
+        .jobs
+        .workers
+        .license_checks
+        .answer(&worker, &id, answer);
     StatusCode::NO_CONTENT.into_response()
 }
 
@@ -363,7 +369,7 @@ async fn leave(
     if let Err(response) = session_of_token(&state, &headers, &session) {
         return response;
     }
-    state.workers.board.leave(&session);
+    state.jobs.workers.board.leave(&session);
     StatusCode::NO_CONTENT.into_response()
 }
 
@@ -382,6 +388,7 @@ async fn progress(
         Err(response) => return response,
     };
     match state
+        .jobs
         .workers
         .board
         .progress(&session, &task, &lease, progress)
@@ -429,6 +436,7 @@ async fn preview(
     }
     let preview = super::TaskPreview { png, frames };
     match state
+        .jobs
         .workers
         .board
         .preview(&session, &task, &lease, preview)
@@ -460,7 +468,12 @@ async fn download_input(
         Ok(lease) => lease,
         Err(response) => return response,
     };
-    let path = match state.workers.board.input(&session, &task, &lease, &name) {
+    let path = match state
+        .jobs
+        .workers
+        .board
+        .input(&session, &task, &lease, &name)
+    {
         Ok(path) => path,
         Err(refused) => return refused.into_response(),
     };
@@ -509,6 +522,7 @@ async fn upload_output(
         return refusal(StatusCode::BAD_REQUEST, "The upload has no digest");
     };
     let path = match state
+        .jobs
         .workers
         .board
         .output_path(&session, &task, &lease, &name)
@@ -537,6 +551,7 @@ async fn upload_output(
     }
     // The lease may have run out while the file arrived.
     if let Err(refused) = state
+        .jobs
         .workers
         .board
         .output_path(&session, &task, &lease, &name)
@@ -592,7 +607,7 @@ async fn complete(
         Ok(lease) => lease,
         Err(response) => return response,
     };
-    let board = Arc::clone(&state.workers.board);
+    let board = Arc::clone(&state.jobs.workers.board);
     // Checking the outputs reads every byte of them.
     match tokio::task::spawn_blocking(move || board.complete(&session, &task, &lease, completion))
         .await
@@ -617,7 +632,7 @@ async fn fail(
         Ok(lease) => lease,
         Err(response) => return response,
     };
-    match state.workers.board.fail(
+    match state.jobs.workers.board.fail(
         &session,
         &task,
         &lease,
@@ -709,7 +724,7 @@ pub fn default_exchange(state: &AppState) -> std::path::PathBuf {
 }
 
 fn summary(state: &AppState) -> WorkersResponse {
-    let (workers, queued) = state.workers.board.summary();
+    let (workers, queued) = state.jobs.workers.board.summary();
     let setting = state
         .registry
         .path
@@ -721,6 +736,7 @@ fn summary(state: &AppState) -> WorkersResponse {
         .and_then(|settings| settings.exchange_folder);
     WorkersResponse {
         tokens: state
+            .jobs
             .workers
             .tokens()
             .into_iter()
@@ -732,13 +748,13 @@ fn summary(state: &AppState) -> WorkersResponse {
             .collect(),
         workers,
         queued,
-        exchange_folder: state.workers.board.exchange().display().to_string(),
+        exchange_folder: state.jobs.workers.board.exchange().display().to_string(),
         exchange_folder_setting: setting,
         default_exchange_folder: default_exchange(state).display().to_string(),
         exchange_subfolder: super::board::EXCHANGE_SUBFOLDER,
         placement: Placement {
-            rc_astro: state.workers.board.placement(TaskKind::RcAstroStep),
-            stack: Some(state.workers.board.placement(TaskKind::StackChannel)),
+            rc_astro: state.jobs.workers.board.placement(TaskKind::RcAstroStep),
+            stack: Some(state.jobs.workers.board.placement(TaskKind::StackChannel)),
         },
     }
 }
@@ -752,7 +768,7 @@ async fn list(
     let listed = Arc::clone(&state);
     let response = tokio::task::spawn_blocking(move || {
         // Lists this server's own worker, probing rc-astro once a minute.
-        listed.workers.refresh_local();
+        listed.jobs.workers.refresh_local();
         summary(&listed)
     })
     .await
@@ -790,7 +806,7 @@ async fn create_token(
         Ok(settings.tokens.clone())
     })
     .await?;
-    state.workers.set_tokens(tokens);
+    state.jobs.workers.set_tokens(tokens);
     tracing::info!(worker = record.name, "A worker token was created");
     Ok(Json(ApiResponse::success(CreatedToken {
         token: secret,
@@ -821,7 +837,7 @@ async fn revoke_token(
         Ok(settings.tokens.clone())
     })
     .await?;
-    state.workers.set_tokens(tokens);
+    state.jobs.workers.set_tokens(tokens);
     Ok(Json(ApiResponse::success(summary(&state))))
 }
 
@@ -861,7 +877,7 @@ async fn set_exchange(
         Ok(())
     })
     .await?;
-    state.workers.board.set_exchange(resolved);
+    state.jobs.workers.board.set_exchange(resolved);
     Ok(Json(ApiResponse::success(summary(&state))))
 }
 
@@ -881,7 +897,7 @@ async fn set_placement(
         Ok(())
     })
     .await?;
-    let board = &state.workers.board;
+    let board = &state.jobs.workers.board;
     board.set_placement(TaskKind::RcAstroStep, placement.rc_astro);
     if let Some(stack) = placement.stack {
         board.set_placement(TaskKind::StackChannel, stack);

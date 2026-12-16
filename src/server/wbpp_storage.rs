@@ -153,7 +153,7 @@ fn index_path(state: &AppState) -> Option<PathBuf> {
 
 /// Record override roots as well, so changing a setting or restarting cannot orphan them.
 pub fn remember_roots(state: &AppState) -> anyhow::Result<()> {
-    let _one = state.wbpp_storage.index.lock().unwrap();
+    let _one = state.jobs.wbpp_storage.index.lock().unwrap();
     let roots = roots_while_locked(state)?;
     if let Some(index) = index_path(state) {
         write_json(&index, &roots)?;
@@ -163,7 +163,7 @@ pub fn remember_roots(state: &AppState) -> anyhow::Result<()> {
 
 pub fn started(state: &AppState, path: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(path)?;
-    let _one = state.wbpp_storage.index.lock().unwrap();
+    let _one = state.jobs.wbpp_storage.index.lock().unwrap();
     if let Some(index) = index_path(state) {
         let mut roots: Vec<PathBuf> = match std::fs::read(&index) {
             Ok(bytes) => serde_json::from_slice(&bytes)?,
@@ -396,7 +396,7 @@ fn expired(at: i64, now: i64, days: u32) -> bool {
 }
 
 fn roots(state: &AppState) -> anyhow::Result<Vec<PathBuf>> {
-    let _one = state.wbpp_storage.index.lock().unwrap();
+    let _one = state.jobs.wbpp_storage.index.lock().unwrap();
     roots_while_locked(state)
 }
 
@@ -462,6 +462,7 @@ fn candidates(
                 continue;
             }
             let active = state
+                .jobs
                 .wbpp_storage
                 .active
                 .lock()
@@ -532,7 +533,7 @@ impl CatalogWork for Cleanup {
     fn run(state: &Arc<AppState>, _: &str, job: &CatalogJob<Self>, _: (), stop: &Stop) {
         let result = cleanup(state, job, stop);
         if let Err(error) = result {
-            state.wbpp_storage.report.lock().unwrap().errors = vec![error.to_string()];
+            state.jobs.wbpp_storage.report.lock().unwrap().errors = vec![error.to_string()];
         }
         job.update(|status| *status = Status::default());
     }
@@ -549,7 +550,7 @@ fn effective_limit(state: &AppState, path: &Path, configured: u8) -> u8 {
     if configured == 100 {
         return 100;
     }
-    super::cache_budget::limit_on_path(&state.cache_budget, path)
+    super::cache_budget::limit_on_path(&state.jobs.cache_budget, path)
         .map_or(configured, |limit| limit.min(configured))
 }
 
@@ -559,7 +560,7 @@ fn cleanup_with_usage(
     stop: &Stop,
     usage_for_path: &UsageProbe<'_>,
 ) -> anyhow::Result<()> {
-    let revision = state.wbpp_storage.revision.load(Ordering::Acquire);
+    let revision = state.jobs.wbpp_storage.revision.load(Ordering::Acquire);
     let policy = super::wbpp_run::configured(state)
         .map_err(|error| anyhow::anyhow!("{error:?}"))?
         .storage;
@@ -614,7 +615,7 @@ fn cleanup_with_usage(
                     continue;
                 }
                 job.update(|s| s.current = Some(format!("Removing {}", file.path.display())));
-                match remove_file(&state.wbpp_storage, revision, &run.path, file) {
+                match remove_file(&state.jobs.wbpp_storage, revision, &run.path, file) {
                     Ok(true) => {
                         report.deleted_files += 1;
                         report.freed_bytes += file.bytes;
@@ -657,12 +658,12 @@ fn cleanup_with_usage(
         // Remove empty directories, without traversing links. A retained master
         // or an error leaves the run and its ownership marker in place.
         if !run.active {
-            prune_empty(&state.wbpp_storage, &run.path);
+            prune_empty(&state.jobs.wbpp_storage, &run.path);
         }
     }
     refresh_run_entries(state, &removed);
     report.runs = runs.iter().filter(|run| run.path.is_dir()).count();
-    *state.wbpp_storage.report.lock().unwrap() = report;
+    *state.jobs.wbpp_storage.report.lock().unwrap() = report;
     Ok(())
 }
 
@@ -721,21 +722,23 @@ fn prune_empty(manager: &Manager, path: &Path) {
 }
 
 pub fn policy_changed(state: &Arc<AppState>) {
-    state.wbpp_storage.policy_changed();
-    let job = state.catalog_jobs.wbpp_storage.job(JOB);
+    state.jobs.wbpp_storage.policy_changed();
+    let job = state.jobs.catalogs.wbpp_storage.job(JOB);
     job.stop(|_| {});
     request(state);
 }
 
 pub fn request(state: &Arc<AppState>) {
     state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .wbpp_storage
         .request(state, JOB, |pending| *pending = true);
 }
 pub fn status(state: &AppState) -> Status {
     state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .wbpp_storage
         .existing(JOB)
         .map(|job| job.status())
@@ -816,7 +819,7 @@ mod tests {
     fn reading_the_roots_index_waits_while_it_is_being_replaced() {
         let (_dir, state) = fixture(WbppStoragePolicy::default());
         remember_roots(&state).unwrap();
-        let held = state.wbpp_storage.index.lock().unwrap();
+        let held = state.jobs.wbpp_storage.index.lock().unwrap();
         let reader = {
             let state = Arc::clone(&state);
             std::thread::spawn(move || roots(&state).unwrap())
@@ -839,7 +842,7 @@ mod tests {
         assert!(!light.exists());
         assert!(master.exists());
         assert!(run.join(MARKER).exists());
-        assert_eq!(state.wbpp_storage.report().freed_bytes, 100);
+        assert_eq!(state.jobs.wbpp_storage.report().freed_bytes, 100);
         write_json(
             &run.join(MARKER),
             &RunRecord {
@@ -875,7 +878,7 @@ mod tests {
         assert!(!light.exists());
         assert!(master.exists());
         assert!(source.exists());
-        assert!(state.wbpp_storage.report().volumes[0].over_limit);
+        assert!(state.jobs.wbpp_storage.report().volumes[0].over_limit);
     }
     #[test]
     fn pressure_removes_oldest_run_first_and_stops_after_reclaiming_space() {
@@ -905,12 +908,12 @@ mod tests {
         make_run(&state, &run, 100);
         let master = run.join("wbpp-out/master/masterLight.xisf");
         file(&master, 100);
-        let guard = state.wbpp_storage.protect(&run);
-        let second = state.wbpp_storage.protect(&run);
+        let guard = state.jobs.wbpp_storage.protect(&run);
+        let second = state.jobs.wbpp_storage.protect(&run);
         drop(guard);
         pass(&state, &|_, _| Some((99.0, 10000)));
         assert!(master.exists());
-        assert_eq!(state.wbpp_storage.report().master_bytes, 100);
+        assert_eq!(state.jobs.wbpp_storage.report().master_bytes, 100);
         drop(second);
         pass(&state, &|_, _| Some((99.0, 10000)));
         assert!(!run.exists());
@@ -1010,7 +1013,7 @@ mod tests {
         file(&young, 2);
         pass(&state, &|_, _| Some((99.0, 10000)));
         assert!(young.exists());
-        assert!(!state.wbpp_storage.report().volumes[0].over_limit);
+        assert!(!state.jobs.wbpp_storage.report().volumes[0].over_limit);
         let old = dir.path().join("runs/old");
         make_run(&state, &old, 100);
         let expired = old.join("wbpp-out/master/old.xisf");
@@ -1024,7 +1027,7 @@ mod tests {
     fn protection_matches_a_path_with_nonexistent_parent_components() {
         let (dir, state) = fixture(WbppStoragePolicy::default());
         let alias = dir.path().join("not-created-yet/../runs/target");
-        let guard = state.wbpp_storage.protect(&alias);
+        let guard = state.jobs.wbpp_storage.protect(&alias);
         make_run(&state, &alias, 100);
         let master = dir.path().join("runs/target/wbpp-out/master/master.xisf");
         file(&master, 100);
@@ -1066,7 +1069,7 @@ mod tests {
         let changed = std::sync::atomic::AtomicBool::new(false);
         pass(&state, &|_, _| {
             if !changed.swap(true, Ordering::SeqCst) {
-                state.wbpp_storage.policy_changed();
+                state.jobs.wbpp_storage.policy_changed();
             }
             Some((99.0, 10000))
         });

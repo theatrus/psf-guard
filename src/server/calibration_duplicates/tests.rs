@@ -184,7 +184,8 @@ async fn a_repair_needs_management_and_the_previewed_plan() {
     );
     fixture
         .state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .flat_measure
         .job(fixture.path())
         .pause();
@@ -222,7 +223,8 @@ async fn a_changed_plan_says_what_changed() {
     assert_eq!(applied.repaired.unwrap().outcome.rows_removed, 1);
     fixture
         .state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .flat_measure
         .job(fixture.path())
         .pause();
@@ -282,6 +284,7 @@ async fn a_repair_waits_for_no_stack_build_but_not_for_another_repair() {
     // repair does not wait for it.
     let _build = fixture
         .state
+        .jobs
         .stack_previews
         .acquire_maintenance_permit()
         .await
@@ -305,7 +308,8 @@ async fn a_repair_waits_for_no_stack_build_but_not_for_another_repair() {
     assert_eq!(applied.repaired.unwrap().outcome.rows_removed, 1);
     fixture
         .state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .flat_measure
         .job(fixture.path())
         .pause();
