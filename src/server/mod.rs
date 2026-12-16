@@ -1294,12 +1294,12 @@ async fn run_server_internal(
     )?;
     let director = director::Service::configured_or_off(director_meta.as_deref());
     if let (Some(path), Some(_)) = (&director_meta, &director) {
-        tracing::info!("🧭 Director meta store: {}", path.display());
+        tracing::info!("Director meta store: {}", path.display());
     }
 
-    tracing::info!("🚀 Starting PSF Guard server");
+    tracing::info!("Starting PSF Guard server");
     tracing::info!(
-        "📊 Databases ({}):{}",
+        "Databases ({}):{}",
         config.databases.len(),
         config
             .databases
@@ -1312,12 +1312,12 @@ async fn run_server_internal(
     if config.pregeneration_config.is_enabled() {
         let enabled_formats = config.pregeneration_config.enabled_formats();
         tracing::info!(
-            "🎨 Background pre-generation enabled for: {} (cache expiry: {})",
+            "Background pre-generation enabled for: {} (cache expiry: {})",
             enabled_formats.join(", "),
             humantime::format_duration(config.pregeneration_config.cache_expiry)
         );
     } else {
-        tracing::info!("🎨 Background pre-generation disabled");
+        tracing::info!("Background pre-generation disabled");
     }
 
     // Settle the storage folders, moving files when a setting changed one,
@@ -1337,21 +1337,18 @@ async fn run_server_internal(
     .await?;
     for note in &startup_storage.notes {
         if note.starts_with("Moved") {
-            tracing::info!("📦 {note}");
+            tracing::info!("{note}");
         } else {
-            tracing::warn!("📦 {note}");
+            tracing::warn!("{note}");
         }
     }
+    tracing::info!("Cache directory: {}", startup_storage.roots.cache.display());
     tracing::info!(
-        "💾 Cache directory: {}",
-        startup_storage.roots.cache.display()
-    );
-    tracing::info!(
-        "💾 Stack directory: {}",
+        "Stack directory: {}",
         startup_storage.roots.stacks.display()
     );
     tracing::info!(
-        "💾 Calibration master directory: {}",
+        "Calibration master directory: {}",
         startup_storage.roots.calibration.display()
     );
     // Read after the storage step, which may have recorded the folders.
@@ -1375,7 +1372,7 @@ async fn run_server_internal(
             if let Some(shutdown) = &config.shutdown {
                 state.shutdown = Arc::clone(shutdown);
             }
-            tracing::info!("✅ Application state initialized successfully");
+            tracing::info!("Application state initialized successfully");
             state.set_registry_path(config.registry_path.clone());
             state
                 .backups
@@ -1403,18 +1400,18 @@ async fn run_server_internal(
             remote_upload::configure_keep_failed_uploads(config.keep_failed_uploads);
             if config.keep_failed_uploads {
                 tracing::info!(
-                    "🧪 keep_failed_uploads is on: a failed remote upload leaves its staged file \
+                    "keep_failed_uploads is on: a failed remote upload leaves its staged file \
                      in the receive directory for inspection"
                 );
             }
             if let Some(banner) = &config.site_banner {
-                tracing::info!("📢 Site banner enabled: {}", banner.title);
+                tracing::info!("Site banner enabled: {}", banner.title);
             }
             if config.auth.is_some() {
-                tracing::info!("🔐 Browser authentication enabled");
+                tracing::info!("Browser authentication enabled");
             } else if !anonymous_access_trusted {
                 tracing::warn!(
-                    "🔐 No user accounts, so {} answers 401 to every API request. Add one \
+                    "No user accounts, so {} answers 401 to every API request. Add one \
                      with `psf-guard users add <name> --role read-write` and restart, or \
                      bind the server to 127.0.0.1 to keep it on this machine. Remote sync \
                      and image upload keys keep working either way.",
@@ -1422,14 +1419,14 @@ async fn run_server_internal(
                 );
             } else if config.allow_anonymous_access && !auth::host_is_loopback(&config.host) {
                 tracing::warn!(
-                    "⚠️ --allow-anonymous-access is ON with no user accounts. Everyone who \
+                    "--allow-anonymous-access is ON with no user accounts. Everyone who \
                      can reach {} gets full editor access to every catalog. Add users and \
                      drop the flag as soon as you can.",
                     config.host
                 );
             } else {
                 tracing::info!(
-                    "🔓 No user accounts; {} is a loopback server and stays open to this machine",
+                    "No user accounts; {} is a loopback server and stays open to this machine",
                     config.host
                 );
             }
@@ -1448,7 +1445,7 @@ async fn run_server_internal(
             }
             let policy = state.worker_policy();
             tracing::info!(
-                "📐 Worker ratios — interactive {:.2}, background {:.2} (of {} logical cores)",
+                "Worker ratios — interactive {:.2}, background {:.2} (of {} logical cores)",
                 policy.interactive_ratio,
                 policy.background_ratio,
                 crate::concurrency::logical_cores()
@@ -1457,25 +1454,25 @@ async fn run_server_internal(
             if config.allow_database_management {
                 if config.auth.is_some() {
                     tracing::warn!(
-                        "⚠️ Database management via HTTP is enabled for authenticated editors."
+                        "Database management via HTTP is enabled for authenticated editors."
                     );
                 } else {
                     tracing::warn!(
-                        "⚠️ Database management via HTTP is ENABLED with no login. Anyone \
+                        "Database management via HTTP is ENABLED with no login. Anyone \
                          who can reach {} can add/edit/remove configured databases.",
                         config.host
                     );
                 }
             } else {
                 tracing::info!(
-                    "🔒 Database management via HTTP is disabled. Pass \
+                    "Database management via HTTP is disabled. Pass \
                      --allow-database-management to the server command to enable."
                 );
             }
             Arc::new(state)
         }
         Err(e) => {
-            tracing::error!("❌ Failed to initialize server: {}", e);
+            tracing::error!("Failed to initialize server: {}", e);
             return Err(e);
         }
     };
@@ -1563,14 +1560,14 @@ async fn run_server_internal(
         match status {
             crate::server::state::RefreshStatus::InProgressWait
             | crate::server::state::RefreshStatus::InProgressServeStale => {
-                tracing::info!("🔄 Cache refresh started at server startup (db={})", ctx.id);
+                tracing::info!("Cache refresh started at server startup (db={})", ctx.id);
             }
             crate::server::state::RefreshStatus::NotNeeded => {
-                tracing::info!("✅ Cache is already available at startup (db={})", ctx.id);
+                tracing::info!("Cache is already available at startup (db={})", ctx.id);
             }
             crate::server::state::RefreshStatus::NeedsRefresh => {
                 tracing::warn!(
-                    "⚠️ Cache refresh needed but not started for db={} - this shouldn't happen",
+                    "Cache refresh needed but not started for db={} - this shouldn't happen",
                     ctx.id
                 );
             }
@@ -1644,16 +1641,12 @@ async fn run_server_internal(
         )?,
     };
 
+    tracing::info!("Server listening on http://{}:{}", config.host, config.port);
     tracing::info!(
-        "🌐 Server listening on http://{}:{}",
-        config.host,
-        config.port
-    );
-    tracing::info!(
-        "🔧 Environment: RUST_LOG={}",
+        "Environment: RUST_LOG={}",
         std::env::var("RUST_LOG").unwrap_or_else(|_| "info".to_string())
     );
-    tracing::info!("🎯 Ready to serve requests!");
+    tracing::info!("Ready to serve requests!");
     if let Some(ready) = ready {
         let _ = ready.send(());
     }
@@ -1662,11 +1655,11 @@ async fn run_server_internal(
     let stopping_state = Arc::clone(&journal_state);
     match shutdown_rx {
         Some(shutdown_rx) => {
-            tracing::info!("🚀 Server started with graceful shutdown support");
+            tracing::info!("Server started with graceful shutdown support");
             axum::serve(listener, app)
                 .with_graceful_shutdown(async move {
                     shutdown_rx.await.ok();
-                    tracing::info!("🛑 Graceful shutdown signal received");
+                    tracing::info!("Graceful shutdown signal received");
                     begin_stop(&stopping_state);
                 })
                 .await?;
@@ -1677,7 +1670,7 @@ async fn run_server_internal(
             axum::serve(listener, app)
                 .with_graceful_shutdown(async move {
                     stop_signal().await;
-                    tracing::info!("🛑 Stop signal received");
+                    tracing::info!("Stop signal received");
                     begin_stop(&stopping_state);
                 })
                 .await?;
@@ -1685,7 +1678,7 @@ async fn run_server_internal(
     }
 
     finish_stop(&journal_state).await;
-    tracing::info!("🛑 Server shutdown completed");
+    tracing::info!("Server shutdown completed");
     Ok(())
 }
 
@@ -1762,7 +1755,7 @@ pub(crate) async fn run_server_on_listener(
 fn report_preview_settings(state: &AppState, config: &ServerConfig) {
     let encoding = config.preview_encoding;
     tracing::info!(
-        "🖼️ Previews: {} ({}), colour {} by default",
+        "Previews: {} ({}), colour {} by default",
         encoding.extension(),
         match encoding.format {
             crate::preview_format::PreviewFormat::Png => "exact".to_string(),
@@ -1783,7 +1776,7 @@ fn report_preview_settings(state: &AppState, config: &ServerConfig) {
         .sum::<u64>();
     if stale > 0 {
         tracing::warn!(
-            "🖼️ {:.1} MiB of cached previews are in the other format and will \
+            "{:.1} MiB of cached previews are in the other format and will \
              not be served or reused. Remove them if the disk matters.",
             stale as f64 / (1024.0 * 1024.0)
         );

@@ -744,7 +744,7 @@ impl DatabaseContext {
         let mut image_dir_paths = Vec::new();
         for dir in &image_dirs {
             if !Path::new(dir).is_dir() {
-                tracing::warn!(db = %id, "📁 Image directory not found, skipping it: {dir}");
+                tracing::warn!(db = %id, "Image directory not found, skipping it: {dir}");
             }
             image_dir_paths.push(PathBuf::from(dir));
         }
@@ -763,7 +763,7 @@ impl DatabaseContext {
             .and_then(|config| match config.validated_image_dir(&image_dirs) {
                 Ok(dir) => Some(dir),
                 Err(error) => {
-                    tracing::warn!(db = %id, "📤 Remote image upload is unavailable: {error:#}");
+                    tracing::warn!(db = %id, "Remote image upload is unavailable: {error:#}");
                     None
                 }
             });
@@ -908,7 +908,7 @@ impl DatabaseContext {
             Ok(value) => Ok(value),
             Err(e) if error_is_corruption(&e) => {
                 tracing::warn!(
-                    "🔁 db={} query hit a corruption-class error ({}); reopening connection and retrying",
+                    "db={} query hit a corruption-class error ({}); reopening connection and retrying",
                     self.id,
                     e
                 );
@@ -963,14 +963,14 @@ impl DatabaseContext {
                 lock_recover(&self.remote_image_verifications).clear();
                 lock_recover(&self.remote_file_verifications).clear();
                 tracing::info!(
-                    "🔁 Database file for db={} was replaced on disk ({}); reopened connection",
+                    "Database file for db={} was replaced on disk ({}); reopened connection",
                     self.id,
                     self.database_path
                 );
             }
             Err(e) => {
                 tracing::error!(
-                    "❌ Failed to reopen replaced database for db={} ({}): {}. Keeping existing connection; will retry.",
+                    "Failed to reopen replaced database for db={} ({}): {}. Keeping existing connection; will retry.",
                     self.id,
                     self.database_path,
                     e
@@ -996,13 +996,13 @@ impl DatabaseContext {
                 lock_recover(&self.remote_image_verifications).clear();
                 lock_recover(&self.remote_file_verifications).clear();
                 tracing::info!(
-                    "🔁 Reopened connection for db={} after a corruption-class error",
+                    "Reopened connection for db={} after a corruption-class error",
                     self.id
                 );
             }
             Err(e) => {
                 tracing::error!(
-                    "❌ Forced reopen of db={} ({}) failed: {}",
+                    "Forced reopen of db={} ({}) failed: {}",
                     self.id,
                     self.database_path,
                     e
@@ -1082,7 +1082,7 @@ impl DatabaseContext {
                 && !tree.is_older_than(Duration::from_secs(300))
             {
                 tracing::debug!(
-                    "🌳 Background directory tree rebuild skipped for db={}; another scan refreshed it",
+                    "Background directory tree rebuild skipped for db={}; another scan refreshed it",
                     self.id
                 );
                 return;
@@ -1091,7 +1091,7 @@ impl DatabaseContext {
 
         if let Err(e) = self.rebuild_directory_tree_internal() {
             tracing::warn!(
-                "⚠️ Background directory tree rebuild failed for db={}: {}",
+                "Background directory tree rebuild failed for db={}: {}",
                 self.id,
                 e
             );
@@ -1104,7 +1104,7 @@ impl DatabaseContext {
 
     fn rebuild_directory_tree_internal(&self) -> Result<Arc<DirectoryTree>> {
         tracing::debug!(
-            "🌳 Building directory tree cache for db={} ({} directories, sync)",
+            "Building directory tree cache for db={} ({} directories, sync)",
             self.id,
             self.image_dirs.len()
         );
@@ -1119,7 +1119,7 @@ impl DatabaseContext {
         let stats = tree.stats();
 
         tracing::debug!(
-            "✅ Directory tree built for db={}: {} files, {} directories across {} roots (age: {})",
+            "Directory tree built for db={}: {} files, {} directories across {} roots (age: {})",
             self.id,
             stats.total_files,
             stats.total_directories,
@@ -1146,21 +1146,18 @@ impl DatabaseContext {
             if let Some(ref tree) = *cache {
                 if !tree.is_older_than(Duration::from_secs(300)) {
                     tracing::debug!(
-                        "🌳 Directory tree cache is fresh for db={}, skipping rebuild",
+                        "Directory tree cache is fresh for db={}, skipping rebuild",
                         self.id
                     );
                     return Ok(Arc::clone(tree));
                 } else {
                     tracing::debug!(
-                        "🌳 Directory tree cache is stale (>5min) for db={}, rebuilding",
+                        "Directory tree cache is stale (>5min) for db={}, rebuilding",
                         self.id
                     );
                 }
             } else {
-                tracing::debug!(
-                    "🌳 Directory tree cache is empty for db={}, building",
-                    self.id
-                );
+                tracing::debug!("Directory tree cache is empty for db={}, building", self.id);
             }
         }
         let _guard = lock_recover(self.tree_build_lock.as_ref());
@@ -1178,7 +1175,7 @@ impl DatabaseContext {
     pub fn clear_directory_tree_cache(&self) {
         let mut cache = self.directory_tree_cache.write().unwrap();
         *cache = None;
-        tracing::info!("🗑️  Directory tree cache cleared for db={}", self.id);
+        tracing::info!("Directory tree cache cleared for db={}", self.id);
     }
 
     pub(crate) fn remote_image_verification_is_current(
@@ -1588,7 +1585,7 @@ impl DatabaseContext {
     ) -> Result<(usize, usize, usize, u128), anyhow::Error> {
         let start_time = std::time::Instant::now();
         let organization_revision = self.file_check_cache.read().unwrap().organization_revision;
-        tracing::info!("🔄 Starting unified cache refresh for db={}", self.id);
+        tracing::info!("Starting unified cache refresh for db={}", self.id);
 
         {
             let mut cache = self.file_check_cache.write().unwrap();
@@ -1601,12 +1598,9 @@ impl DatabaseContext {
         }
 
         if let Err(e) = self.refresh_directory_tree_with_progress().await {
-            tracing::warn!(
-                "⚠️ Directory tree cache refresh failed during refresh: {}",
-                e
-            );
+            tracing::warn!("Directory tree cache refresh failed during refresh: {}", e);
         } else {
-            tracing::debug!("✅ Directory tree cache ready for unified cache refresh");
+            tracing::debug!("Directory tree cache ready for unified cache refresh");
         }
 
         {
@@ -1636,7 +1630,7 @@ impl DatabaseContext {
         }
 
         tracing::debug!(
-            "🔍 Checking {} projects and their targets for file existence",
+            "Checking {} projects and their targets for file existence",
             projects.len()
         );
 
@@ -1658,11 +1652,7 @@ impl DatabaseContext {
                 cache.refresh_progress.process_project(&project.name);
             }
 
-            tracing::debug!(
-                "🔎 Processing project '{}' (ID: {})",
-                project.name,
-                project.id
-            );
+            tracing::debug!("Processing project '{}' (ID: {})", project.name, project.id);
 
             // One query per project; per-target tallies are grouped in memory
             // so the refresh never rescans the whole image table per target.
@@ -1764,7 +1754,7 @@ impl DatabaseContext {
         let total_missing = total_checked - total_found;
 
         tracing::info!(
-            "✅ Unified cache refresh for db={} completed in {:?} - {}/{} projects have files, {}/{} targets have files",
+            "Unified cache refresh for db={} completed in {:?} - {}/{} projects have files, {}/{} targets have files",
             self.id,
             duration,
             projects_with_files,
@@ -1824,7 +1814,7 @@ impl DatabaseContext {
     /// Refresh the file caches, then mark the refresh finished. The caller
     /// marked it started.
     pub(crate) async fn run_cache_refresh(&self) {
-        tracing::info!("🔄 Starting singleton cache refresh for db={}", self.id);
+        tracing::info!("Starting singleton cache refresh for db={}", self.id);
 
         let refresh_result = self.refresh_cache_unified_internal().await;
 
@@ -1836,12 +1826,12 @@ impl DatabaseContext {
         match refresh_result {
             Ok((checked, found, missing, duration_ms)) => {
                 tracing::info!(
-                    "✅ Singleton cache refresh for db={} completed: {} checked, {} found, {} missing in {}ms",
+                    "Singleton cache refresh for db={} completed: {} checked, {} found, {} missing in {}ms",
                     self.id, checked, found, missing, duration_ms
                 );
             }
             Err(e) => {
-                tracing::error!("❌ Cache refresh for db={} failed: {:?}", self.id, e);
+                tracing::error!("Cache refresh for db={} failed: {:?}", self.id, e);
             }
         }
     }
@@ -1860,7 +1850,7 @@ impl DatabaseContext {
             let mut dir_cache = self.directory_tree_cache.write().unwrap();
             *dir_cache = None;
             tracing::info!(
-                "🗑️  Directory tree cache cleared for db={}, forcing refresh",
+                "Directory tree cache cleared for db={}, forcing refresh",
                 self.id
             );
         }
@@ -1869,7 +1859,7 @@ impl DatabaseContext {
             let mut file_cache = self.file_check_cache.write().unwrap();
             file_cache.clear();
             tracing::info!(
-                "🗑️  File cache cleared for db={}, forcing complete refresh",
+                "File cache cleared for db={}, forcing complete refresh",
                 self.id
             );
         }
@@ -1959,13 +1949,13 @@ impl DatabaseContext {
             if let Some(ref tree) = *cache
                 && !tree.is_older_than(Duration::from_secs(300))
             {
-                tracing::debug!("🌳 Directory tree cache is fresh, skipping rebuild");
+                tracing::debug!("Directory tree cache is fresh, skipping rebuild");
                 return Ok(Arc::clone(tree));
             }
         }
 
         tracing::info!(
-            "🌳 Building directory tree cache for db={} ({} directories) with progress tracking",
+            "Building directory tree cache for db={} ({} directories) with progress tracking",
             self.id,
             self.image_dir_paths.len()
         );
@@ -2040,7 +2030,7 @@ impl DatabaseContext {
             }
         } else {
             tracing::debug!(
-                "🌳 Directory tree cache became fresh while refresh waited for db={}",
+                "Directory tree cache became fresh while refresh waited for db={}",
                 self.id
             );
         }
@@ -2050,7 +2040,7 @@ impl DatabaseContext {
         let stats = tree_result.stats();
         if built_tree {
             tracing::info!(
-                "✅ Directory tree built for db={} with progress tracking: {} files, {} directories across {} roots (age: {})",
+                "Directory tree built for db={} with progress tracking: {} files, {} directories across {} roots (age: {})",
                 self.id,
                 stats.total_files,
                 stats.total_directories,
@@ -2059,7 +2049,7 @@ impl DatabaseContext {
             );
         } else {
             tracing::debug!(
-                "🌳 Reusing directory tree for db={}: {} files, {} directories across {} roots (age: {})",
+                "Reusing directory tree for db={}: {} files, {} directories across {} roots (age: {})",
                 self.id,
                 stats.total_files,
                 stats.total_directories,

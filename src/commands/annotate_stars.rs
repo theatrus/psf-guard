@@ -7,12 +7,12 @@ use std::fs::File;
 use std::io::BufWriter;
 use std::path::Path;
 
-use crate::hocus_focus_star_detection::{detect_stars_hocus_focus, HocusFocusParams};
 use crate::image_analysis::FitsImage;
-use crate::nina_star_detection::{
+use seiza_stars::hocus_focus_star_detection::{detect_stars_hocus_focus, HocusFocusParams};
+use seiza_stars::nina_star_detection::{
     detect_stars_with_original, StarDetectionParams, StarSensitivity,
 };
-use crate::psf_fitting::PSFType;
+use seiza_stars::psf_fitting::PSFType;
 use seiza_stretch::{stretch_u16_to_u16, StretchParams};
 
 /// Convert a color name to RGB values
@@ -97,7 +97,7 @@ pub fn annotate_stars(
 
             let params = StarDetectionParams {
                 sensitivity: star_sensitivity,
-                noise_reduction: crate::nina_star_detection::NoiseReduction::None,
+                noise_reduction: seiza_stars::nina_star_detection::NoiseReduction::None,
                 use_roi: false,
                 ..StarDetectionParams::default()
             };

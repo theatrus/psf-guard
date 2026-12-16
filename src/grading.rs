@@ -60,7 +60,7 @@ struct ImageMetadata {
 }
 
 #[derive(Debug)]
-pub struct ImageStatistics {
+pub struct LightStatistics {
     pub id: i32,
     pub target_id: i32,
     pub target_name: String,
@@ -108,7 +108,7 @@ impl StatisticalGrader {
     /// Analyze images and return additional rejections based on statistical analysis
     pub fn analyze_images(
         &self,
-        mut images: Vec<ImageStatistics>,
+        mut images: Vec<LightStatistics>,
     ) -> Result<Vec<StatisticalRejection>> {
         let mut rejections = Vec::new();
 
@@ -139,7 +139,7 @@ impl StatisticalGrader {
             })
             .map(|(key, _)| key)
             .collect();
-        let mut target_filter_groups: HashMap<GroupKey, Vec<&ImageStatistics>> = HashMap::new();
+        let mut target_filter_groups: HashMap<GroupKey, Vec<&LightStatistics>> = HashMap::new();
         for image in &images {
             let instrument = differ
                 .contains(&(image.target_id, image.filter_name.as_str()))
@@ -183,7 +183,7 @@ impl StatisticalGrader {
         Ok(rejections)
     }
 
-    fn calculate_filter_statistics(&self, images: &[&ImageStatistics]) -> FilterStatistics {
+    fn calculate_filter_statistics(&self, images: &[&LightStatistics]) -> FilterStatistics {
         let mut hfr_values: Vec<f64> = images.iter().filter_map(|img| img.hfr).collect();
 
         let mut star_counts: Vec<i32> = images.iter().filter_map(|img| img.star_count).collect();
@@ -273,7 +273,7 @@ impl StatisticalGrader {
 
     fn check_hfr_outliers(
         &self,
-        images: &[&ImageStatistics],
+        images: &[&LightStatistics],
         stats: &FilterStatistics,
     ) -> Vec<StatisticalRejection> {
         let mut rejections = Vec::new();
@@ -304,7 +304,7 @@ impl StatisticalGrader {
 
     fn check_star_count_outliers(
         &self,
-        images: &[&ImageStatistics],
+        images: &[&LightStatistics],
         stats: &FilterStatistics,
     ) -> Vec<StatisticalRejection> {
         let mut rejections = Vec::new();
@@ -339,7 +339,7 @@ impl StatisticalGrader {
 
     fn check_distribution_quality(
         &self,
-        images: &[&ImageStatistics],
+        images: &[&LightStatistics],
         stats: &FilterStatistics,
     ) -> Vec<StatisticalRejection> {
         let mut rejections = Vec::new();
@@ -425,7 +425,7 @@ impl StatisticalGrader {
         rejections
     }
 
-    fn check_cloud_sequence(&self, images: &[&ImageStatistics]) -> Vec<StatisticalRejection> {
+    fn check_cloud_sequence(&self, images: &[&LightStatistics]) -> Vec<StatisticalRejection> {
         let mut rejections = Vec::new();
 
         if images.len() < 3 {
@@ -486,8 +486,8 @@ impl StatisticalGrader {
     /// first hit.
     fn detect_baseline_anomalies(
         &self,
-        images: &[&ImageStatistics],
-        metric: impl Fn(&ImageStatistics) -> Option<f64>,
+        images: &[&LightStatistics],
+        metric: impl Fn(&LightStatistics) -> Option<f64>,
         drop_is_bad: bool,
         reason: &str,
         details: impl Fn(f64, f64, f64) -> String,
@@ -572,10 +572,10 @@ pub fn parse_image_metadata(
     metadata_json: &str,
     filter_name: &str,
     original_status: i32,
-) -> Result<ImageStatistics> {
+) -> Result<LightStatistics> {
     let metadata: ImageMetadata = serde_json::from_str(metadata_json)?;
 
-    Ok(ImageStatistics {
+    Ok(LightStatistics {
         id,
         target_id,
         target_name: target_name.to_string(),
@@ -597,7 +597,7 @@ pub fn parse_image_metadata(
 pub fn light_statistics(
     image: &crate::models::AcquiredImage,
     target_name: &str,
-) -> Result<ImageStatistics> {
+) -> Result<LightStatistics> {
     let mut stats = parse_image_metadata(
         image.id,
         image.target_id,
@@ -614,8 +614,8 @@ pub fn light_statistics(
 mod tests {
     use super::*;
 
-    fn make_stats(id: i32, hfr: Option<f64>, star_count: Option<i32>) -> ImageStatistics {
-        ImageStatistics {
+    fn make_stats(id: i32, hfr: Option<f64>, star_count: Option<i32>) -> LightStatistics {
+        LightStatistics {
             id,
             target_id: 1,
             target_name: "test".to_string(),
@@ -647,13 +647,13 @@ mod tests {
         // the anomalous frame's own value, so only the first frame of a
         // multi-frame cloud/occlusion event was rejected.
         let grader = cloud_grader();
-        let mut images: Vec<ImageStatistics> = (0..5)
+        let mut images: Vec<LightStatistics> = (0..5)
             .map(|i| make_stats(i, Some(2.5), Some(1000)))
             .collect();
         for i in 5..10 {
             images.push(make_stats(i, Some(2.6), Some(300)));
         }
-        let refs: Vec<&ImageStatistics> = images.iter().collect();
+        let refs: Vec<&LightStatistics> = images.iter().collect();
         let rejections = grader.check_cloud_sequence(&refs);
 
         let rejected: std::collections::HashSet<i32> =
@@ -676,14 +676,14 @@ mod tests {
         // sequence. After 2*cloud_baseline_count consecutive anomalous
         // frames the baseline re-seeds and rejection stops.
         let grader = cloud_grader(); // cloud_baseline_count = 3
-        let mut images: Vec<ImageStatistics> = (0..5)
+        let mut images: Vec<LightStatistics> = (0..5)
             .map(|i| make_stats(i, Some(2.5), Some(1000)))
             .collect();
         // Permanent 30% drop for the next 15 frames.
         for i in 5..20 {
             images.push(make_stats(i, Some(2.5), Some(700)));
         }
-        let refs: Vec<&ImageStatistics> = images.iter().collect();
+        let refs: Vec<&LightStatistics> = images.iter().collect();
         let rejections = grader.check_cloud_sequence(&refs);
         let rejected: std::collections::HashSet<i32> =
             rejections.iter().map(|r| r.image_id).collect();
@@ -707,14 +707,14 @@ mod tests {
         // Regression: the old implementation only checked star counts when
         // the HFR pass found nothing at all.
         let grader = cloud_grader();
-        let mut images: Vec<ImageStatistics> = (0..4)
+        let mut images: Vec<LightStatistics> = (0..4)
             .map(|i| make_stats(i, Some(2.5), Some(1000)))
             .collect();
         // Frame 4: HFR spike only. Frame 5: star drop only (HFR normal).
         images.push(make_stats(4, Some(3.5), Some(1000)));
         images.push(make_stats(5, Some(2.5), Some(400)));
 
-        let refs: Vec<&ImageStatistics> = images.iter().collect();
+        let refs: Vec<&LightStatistics> = images.iter().collect();
         let rejections = grader.check_cloud_sequence(&refs);
         let rejected: std::collections::HashSet<i32> =
             rejections.iter().map(|r| r.image_id).collect();
@@ -728,10 +728,10 @@ mod tests {
     #[test]
     fn test_cloud_sequence_clean_run_has_no_rejections() {
         let grader = cloud_grader();
-        let images: Vec<ImageStatistics> = (0..10)
+        let images: Vec<LightStatistics> = (0..10)
             .map(|i| make_stats(i, Some(2.5 + (i % 2) as f64 * 0.1), Some(1000 + i * 10)))
             .collect();
-        let refs: Vec<&ImageStatistics> = images.iter().collect();
+        let refs: Vec<&LightStatistics> = images.iter().collect();
         assert!(grader.check_cloud_sequence(&refs).is_empty());
     }
 
@@ -1063,7 +1063,7 @@ mod tests {
         let config = StatisticalGradingConfig::default();
         let grader = StatisticalGrader::new(config);
         let images = vec![
-            ImageStatistics {
+            LightStatistics {
                 id: 1,
                 target_id: 1,
                 target_name: "Test Target".to_string(),
@@ -1075,7 +1075,7 @@ mod tests {
                 metadata_json: "{}".to_string(),
                 instrument: None,
             },
-            ImageStatistics {
+            LightStatistics {
                 id: 2,
                 target_id: 1,
                 target_name: "Test Target".to_string(),
@@ -1111,7 +1111,7 @@ mod tests {
 
         // First 3 images establish baseline (HFR around 2.5)
         for i in 1..=3 {
-            images.push(ImageStatistics {
+            images.push(LightStatistics {
                 id: i,
                 target_id: 1,
                 target_name: "Test Target".to_string(),
@@ -1126,7 +1126,7 @@ mod tests {
         }
 
         // Image 4: Cloud event - HFR jumps by 30%
-        images.push(ImageStatistics {
+        images.push(LightStatistics {
             id: 4,
             target_id: 1,
             target_name: "Test Target".to_string(),

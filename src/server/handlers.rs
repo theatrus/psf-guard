@@ -2243,7 +2243,7 @@ pub async fn get_quality_backfill_progress(
 pub async fn refresh_file_cache(
     ctx: DbContext,
 ) -> Result<Json<ApiResponse<FileCheckResponse>>, AppError> {
-    tracing::info!("🔄 Manual cache refresh requested");
+    tracing::info!("Manual cache refresh requested");
 
     // Check current refresh status; the refresh is this person's.
     let refresh_status = ctx.request_cache_refresh();
@@ -2252,7 +2252,7 @@ pub async fn refresh_file_cache(
         crate::server::state::RefreshStatus::InProgressWait
         | crate::server::state::RefreshStatus::InProgressServeStale => {
             // A refresh is already in progress - wait for it to complete
-            tracing::info!("🔄 Cache refresh already in progress, waiting for completion...");
+            tracing::info!("Cache refresh already in progress, waiting for completion...");
 
             // Wait for the current refresh to complete by polling
             loop {
@@ -2265,7 +2265,7 @@ pub async fn refresh_file_cache(
         }
         crate::server::state::RefreshStatus::NeedsRefresh => {
             // A refresh was needed and should have been started by ensure_cache_available
-            tracing::info!("🔄 New cache refresh started, waiting for completion...");
+            tracing::info!("New cache refresh started, waiting for completion...");
 
             // Wait for completion
             loop {
@@ -2278,7 +2278,7 @@ pub async fn refresh_file_cache(
         }
         crate::server::state::RefreshStatus::NotNeeded => {
             // Cache is fresh, but user requested refresh - force a new one
-            tracing::info!("🔄 Cache is fresh but forced refresh requested");
+            tracing::info!("Cache is fresh but forced refresh requested");
 
             // Force a refresh by clearing cache and then starting refresh
             {
@@ -2329,7 +2329,7 @@ pub async fn refresh_file_cache(
     };
 
     tracing::info!(
-        "✅ Cache refresh completed - {} items checked, {} with files, {} missing",
+        "Cache refresh completed - {} items checked, {} with files, {} missing",
         total_checked,
         total_found,
         total_missing
@@ -2405,7 +2405,7 @@ pub async fn get_cache_refresh_progress(
 pub async fn refresh_directory_tree_cache(
     ctx: DbContext,
 ) -> Result<Json<ApiResponse<DirectoryTreeResponse>>, AppError> {
-    tracing::info!("🌳 Directory tree cache refresh requested via singleton system");
+    tracing::info!("Directory tree cache refresh requested via singleton system");
 
     // Force directory tree refresh via singleton system (non-blocking)
     let refresh_status = ctx.force_directory_tree_refresh();
@@ -2413,14 +2413,14 @@ pub async fn refresh_directory_tree_cache(
     match refresh_status {
         crate::server::state::RefreshStatus::InProgressWait
         | crate::server::state::RefreshStatus::InProgressServeStale => {
-            tracing::info!("🔄 Directory tree refresh started via singleton system");
+            tracing::info!("Directory tree refresh started via singleton system");
         }
         crate::server::state::RefreshStatus::NeedsRefresh => {
-            tracing::info!("🔄 Directory tree refresh was needed and started");
+            tracing::info!("Directory tree refresh was needed and started");
         }
         crate::server::state::RefreshStatus::NotNeeded => {
             // This shouldn't happen since we cleared the cache, but handle it
-            tracing::info!("🌳 Directory tree refresh not needed (unexpected)");
+            tracing::info!("Directory tree refresh not needed (unexpected)");
         }
     }
 
@@ -2436,7 +2436,7 @@ pub async fn refresh_directory_tree_cache(
     };
 
     tracing::info!(
-        "✅ Directory tree cache refresh initiated (non-blocking) - check progress via /api/cache-progress"
+        "Directory tree cache refresh initiated (non-blocking) - check progress via /api/cache-progress"
     );
 
     Ok(Json(ApiResponse::success(response)))
@@ -2445,7 +2445,7 @@ pub async fn refresh_directory_tree_cache(
 pub async fn list_projects(
     ctx: DbContext,
 ) -> Result<Json<ApiResponse<Vec<ProjectResponse>>>, AppError> {
-    tracing::debug!("📋 Listing projects");
+    tracing::debug!("Listing projects");
 
     // Ensure cache is available (start refresh if needed)
     let refresh_status = ctx.ensure_cache_available();
@@ -2453,18 +2453,18 @@ pub async fn list_projects(
     match refresh_status {
         crate::server::state::RefreshStatus::InProgressWait => {
             // No initial data available, return loading status
-            tracing::debug!("🔄 Cache empty, returning loading status");
+            tracing::debug!("Cache empty, returning loading status");
             return Ok(Json(crate::server::api::ApiResponse::loading()));
         }
         crate::server::state::RefreshStatus::InProgressServeStale => {
-            tracing::debug!("🔄 Serving stale data while refresh in progress");
+            tracing::debug!("Serving stale data while refresh in progress");
         }
         crate::server::state::RefreshStatus::NotNeeded => {
-            tracing::debug!("✅ Cache is fresh");
+            tracing::debug!("Cache is fresh");
         }
         crate::server::state::RefreshStatus::NeedsRefresh => {
             // This shouldn't happen since ensure_cache_available should have started refresh
-            tracing::warn!("⚠️ Unexpected NeedsRefresh status after ensure_cache_available");
+            tracing::warn!("Unexpected NeedsRefresh status after ensure_cache_available");
         }
     }
 
@@ -2520,7 +2520,7 @@ pub async fn list_projects(
         })
         .collect();
 
-    tracing::debug!("📋 Returning {} projects", response.len());
+    tracing::debug!("Returning {} projects", response.len());
 
     // Get current status for response
     let api_status = {
@@ -2535,7 +2535,7 @@ pub async fn list_targets(
     ctx: DbContext,
     Path((_db_id, project_id)): Path<(String, i32)>,
 ) -> Result<Json<ApiResponse<Vec<TargetResponse>>>, AppError> {
-    tracing::debug!("🎯 Listing targets for project {}", project_id);
+    tracing::debug!("Listing targets for project {}", project_id);
 
     // Ensure cache is available (start refresh if needed)
     let refresh_status = ctx.ensure_cache_available();
@@ -2543,18 +2543,18 @@ pub async fn list_targets(
     match refresh_status {
         crate::server::state::RefreshStatus::InProgressWait => {
             // No initial data available, return loading status
-            tracing::debug!("🔄 Target cache empty, returning loading status");
+            tracing::debug!("Target cache empty, returning loading status");
             return Ok(Json(crate::server::api::ApiResponse::loading()));
         }
         crate::server::state::RefreshStatus::InProgressServeStale => {
-            tracing::debug!("🔄 Serving stale target data while refresh in progress");
+            tracing::debug!("Serving stale target data while refresh in progress");
         }
         crate::server::state::RefreshStatus::NotNeeded => {
-            tracing::debug!("✅ Target cache is fresh");
+            tracing::debug!("Target cache is fresh");
         }
         crate::server::state::RefreshStatus::NeedsRefresh => {
             // This shouldn't happen since ensure_cache_available should have started refresh
-            tracing::warn!("⚠️ Unexpected NeedsRefresh status after ensure_cache_available");
+            tracing::warn!("Unexpected NeedsRefresh status after ensure_cache_available");
         }
     }
 
@@ -2590,7 +2590,7 @@ pub async fn list_targets(
         .collect();
 
     tracing::debug!(
-        "🎯 Returning {} targets for project {}",
+        "Returning {} targets for project {}",
         response.len(),
         project_id
     );
@@ -2607,7 +2607,7 @@ pub async fn list_targets(
 pub async fn list_all_targets(
     ctx: DbContext,
 ) -> Result<Json<ApiResponse<Vec<TargetNavigationResponse>>>, AppError> {
-    tracing::debug!("🎯 Listing targets across all projects");
+    tracing::debug!("Listing targets across all projects");
 
     // Start a cache refresh if needed, but do not hide the target rows while
     // the first file scan runs. Navigation itself needs only the target table.
@@ -2696,11 +2696,11 @@ impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let (status, error_message) = match &self {
             AppError::NotFound => {
-                tracing::warn!("🔍 Resource not found");
+                tracing::warn!("Resource not found");
                 (StatusCode::NOT_FOUND, "Resource not found")
             }
             AppError::NotFoundMessage(msg) => {
-                tracing::warn!("🔍 Resource not found: {}", msg);
+                tracing::warn!("Resource not found: {}", msg);
                 return (
                     StatusCode::NOT_FOUND,
                     Json(ApiResponse::<()>::error(msg.clone())),
@@ -2708,7 +2708,7 @@ impl IntoResponse for AppError {
                     .into_response();
             }
             AppError::DatabaseError(msg) => {
-                tracing::error!("💾 Database error: {}", msg);
+                tracing::error!("Database error: {}", msg);
                 return (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(ApiResponse::<()>::error(format!("Database error: {}", msg))),
@@ -2716,7 +2716,7 @@ impl IntoResponse for AppError {
                     .into_response();
             }
             AppError::BadRequest(msg) => {
-                tracing::warn!("❌ Bad request: {}", msg);
+                tracing::warn!("Bad request: {}", msg);
                 return (
                     StatusCode::BAD_REQUEST,
                     Json(ApiResponse::<()>::error(msg.clone())),
@@ -2724,7 +2724,7 @@ impl IntoResponse for AppError {
                     .into_response();
             }
             AppError::Conflict(msg) => {
-                tracing::warn!("⚠️ Conflict: {}", msg);
+                tracing::warn!("Conflict: {}", msg);
                 return (
                     StatusCode::CONFLICT,
                     Json(ApiResponse::<()>::error(msg.clone())),
@@ -2732,7 +2732,7 @@ impl IntoResponse for AppError {
                     .into_response();
             }
             AppError::Forbidden(msg) => {
-                tracing::warn!("🚫 Forbidden: {}", msg);
+                tracing::warn!("Forbidden: {}", msg);
                 return (
                     StatusCode::FORBIDDEN,
                     Json(ApiResponse::<()>::error(msg.clone())),
@@ -2740,7 +2740,7 @@ impl IntoResponse for AppError {
                     .into_response();
             }
             AppError::Gone(msg) => {
-                tracing::warn!("🪦 Gone: {}", msg);
+                tracing::warn!("Gone: {}", msg);
                 return (
                     StatusCode::GONE,
                     Json(ApiResponse::<()>::error(msg.clone())),
@@ -2748,7 +2748,7 @@ impl IntoResponse for AppError {
                     .into_response();
             }
             AppError::InternalError(msg) => {
-                tracing::error!("⚠️  Internal server error: {}", msg);
+                tracing::error!("Internal server error: {}", msg);
                 return (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(ApiResponse::<()>::error(msg.clone())),
@@ -2765,7 +2765,7 @@ impl IntoResponse for AppError {
                     .into_response();
             }
             AppError::NotImplemented => {
-                tracing::debug!("🚧 Not implemented endpoint accessed");
+                tracing::debug!("Not implemented endpoint accessed");
                 (StatusCode::NOT_IMPLEMENTED, "Not implemented yet")
             }
         };

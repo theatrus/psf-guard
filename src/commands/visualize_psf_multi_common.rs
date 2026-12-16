@@ -3,9 +3,9 @@ use image::{ImageBuffer, Rgba};
 use imageproc::drawing::draw_hollow_rect_mut;
 use imageproc::rect::Rect;
 
-use crate::hocus_focus_star_detection::{detect_stars_hocus_focus, HocusFocusParams};
 use crate::image_analysis::FitsImage;
-use crate::psf_fitting::{PSFFitter, PSFType};
+use seiza_stars::hocus_focus_star_detection::{detect_stars_hocus_focus, HocusFocusParams};
+use seiza_stars::psf_fitting::{PSFFitter, PSFType};
 
 use super::visualize_psf::star_selection::{select_stars, SelectionStrategy, SortMetric};
 use super::visualize_psf::text_render::{draw_text, draw_text_with_bg};

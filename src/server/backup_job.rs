@@ -703,7 +703,7 @@ fn run(
     match result {
         Ok((registry, written)) => {
             tracing::info!(
-                "💾 Backup written to {} ({} bytes)",
+                "Backup written to {} ({} bytes)",
                 written.path.display(),
                 written.bytes
             );
@@ -762,14 +762,14 @@ fn run(
             }
         }
         Err(error) if error.downcast_ref::<backup::Cancelled>().is_some() => {
-            tracing::info!("💾 Backup stopped");
+            tracing::info!("Backup stopped");
             last.outcome = Outcome::Stopped;
             if scheduled {
                 manager.remember(|inner| inner.held_since = Some(finished_at));
             }
         }
         Err(error) => {
-            tracing::warn!("💾 Backup failed: {error:#}");
+            tracing::warn!("Backup failed: {error:#}");
             last.outcome = Outcome::Failed;
             last.error = Some(format!("{error:#}"));
             if scheduled {
@@ -826,12 +826,12 @@ pub fn tick(state: &Arc<AppState>, now: DateTime<Utc>) -> bool {
     };
     match start(state, request) {
         Ok(_) => {
-            tracing::info!("💾 Scheduled backup started");
+            tracing::info!("Scheduled backup started");
             true
         }
         Err(StartError::Busy) => false,
         Err(StartError::Invalid(message)) => {
-            tracing::warn!("💾 Scheduled backup could not start: {message}");
+            tracing::warn!("Scheduled backup could not start: {message}");
             state.backups.remember(|inner| {
                 inner.retry_after = Some(now.timestamp() + RETRY_AFTER.as_secs() as i64)
             });

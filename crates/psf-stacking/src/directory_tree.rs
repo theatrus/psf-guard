@@ -43,7 +43,7 @@ impl DirectoryTree {
         }
 
         tracing::info!(
-            "🌳 Building directory tree cache for {} directories: {:?}",
+            "Building directory tree cache for {} directories: {:?}",
             roots.len(),
             roots
         );
@@ -56,7 +56,7 @@ impl DirectoryTree {
 
         // Process directories in order to maintain priority for first-hit preference
         for root in roots {
-            tracing::debug!("📁 Scanning directory tree: {:?}", root);
+            tracing::debug!("Scanning directory tree: {:?}", root);
             Self::scan_directory_with_progress(
                 root,
                 &mut file_map,
@@ -69,7 +69,7 @@ impl DirectoryTree {
 
         let elapsed = start_time.elapsed();
         tracing::info!(
-            "🌳 Directory tree built in {:.2}s: {} files, {} directories across {} roots",
+            "Directory tree built in {:.2}s: {} files, {} directories across {} roots",
             elapsed.as_secs_f64(),
             total_files,
             total_dirs,
@@ -133,7 +133,7 @@ impl DirectoryTree {
         let entries = match fs::read_dir(dir) {
             Ok(entries) => entries,
             Err(e) => {
-                tracing::trace!("⚠️  Cannot read directory {:?}: {}", dir, e);
+                tracing::trace!("Cannot read directory {:?}: {}", dir, e);
                 return Ok(()); // Continue with other directories
             }
         };
@@ -149,7 +149,7 @@ impl DirectoryTree {
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(e) => {
-                    tracing::trace!("⚠️  Error reading entry in {:?}: {}", dir, e);
+                    tracing::trace!("Error reading entry in {:?}: {}", dir, e);
                     continue;
                 }
             };

@@ -25,6 +25,8 @@
 
 pub mod hocus_focus;
 pub mod nina_profile;
+#[cfg(test)]
+mod synthetic_tests;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock, PoisonError, RwLock};
@@ -32,10 +34,32 @@ use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::hocus_focus_star_detection::{classify_pixel_scale, HocusFocusParams, TelescopeClass};
-use crate::nina_star_detection::{MeasurementVersion, StarDetectionParams};
 pub use hocus_focus::HocusFocusKnobs;
 pub use nina_profile::{ProfileSettings, StarDetectorSelection};
+use seiza_stars::hocus_focus_star_detection::{
+    classify_pixel_scale, HocusFocusParams, TelescopeClass,
+};
+use seiza_stars::nina_star_detection::{MeasurementVersion, StarDetectionParams};
+
+/// [`HocusFocusParams::for_frame_headers`] for a frame on disk: reads
+/// FOCALLEN and XPIXSZ through the shared header reader. A missing or
+/// unreadable header falls back to the standard defaults, never an error —
+/// preset selection must not make a frame undetectable.
+pub fn params_for_frame_path(path: &std::path::Path) -> (HocusFocusParams, TelescopeClass) {
+    let (focal, pixel) = seiza_image_io::read_header(path)
+        .map(|header| header.cards)
+        .map(|headers| {
+            let value = |name: &str| {
+                headers
+                    .iter()
+                    .find(|(key, _)| key.eq_ignore_ascii_case(name))
+                    .and_then(|(_, v)| v.as_f64())
+            };
+            (value("FOCALLEN"), value("XPIXSZ"))
+        })
+        .unwrap_or((None, None));
+    HocusFocusParams::for_frame_headers(focal, pixel)
+}
 
 /// Which detector measures a rig's frames.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -240,7 +264,7 @@ impl DetectionSettings {
         else {
             return None;
         };
-        use crate::nina_star_detection as nina;
+        use seiza_stars::nina_star_detection as nina;
         // N.I.N.A. crops only when a ratio is below 1 (RenderedImage.DetectStars).
         let (inner, outer) = profile
             .map(|profile| (profile.inner_crop_ratio, profile.outer_crop_ratio))
@@ -1402,7 +1426,7 @@ mod tests {
         };
         assert_eq!(
             v4.hocus_focus_params(None).unwrap().version,
-            crate::hocus_focus_star_detection::HocusFocusVersion::V4
+            seiza_stars::hocus_focus_star_detection::HocusFocusVersion::V4
         );
         let v3 = DetectionSettings::HocusFocus {
             version: HocusFocusVersion::V3,
@@ -1410,7 +1434,7 @@ mod tests {
         };
         assert_eq!(
             v3.hocus_focus_params(Some(3.5)).unwrap().version,
-            crate::hocus_focus_star_detection::HocusFocusVersion::V3
+            seiza_stars::hocus_focus_star_detection::HocusFocusVersion::V3
         );
     }
 }

@@ -216,7 +216,7 @@ pub(in crate::server::director) async fn look_with(
         }
         tracing::info!(
             rig = %tonight.rig,
-            "🔔 Tonight's plan sent to {sent} of {} destinations",
+            "Tonight's plan sent to {sent} of {} destinations",
             deliveries.len()
         );
         remember(state, rig, tonight.date);

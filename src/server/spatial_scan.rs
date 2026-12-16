@@ -18,10 +18,10 @@ use seiza_stretch::stretch_u16_to_u16;
 use serde::{Deserialize, Serialize};
 
 use crate::image_analysis::FitsImage;
-use crate::nina_star_detection::detect_stars_with_original;
 use crate::photometry::{CatalogStar, FrameCatalog};
 use crate::spatial_analysis::{compute_spatial_metrics, PixelCalibration, SpatialAnalysisConfig};
 use crate::star_detection::{DetectionSettings, FrameFacts, FwhmEvidence};
+use seiza_stars::nina_star_detection::detect_stars_with_original;
 
 /// Persisted per-image spatial metrics.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -335,7 +335,7 @@ pub fn ensure_loaded(store: &RwLock<SpatialMetricsStore>, cache_dir: &Path) {
     match serde_json::from_str::<Vec<StoredSpatialMetrics>>(&contents) {
         Ok(entries) => {
             tracing::info!(
-                "📐 Loaded {} spatial metric entries from {}",
+                "Loaded {} spatial metric entries from {}",
                 entries.len(),
                 path.display()
             );
@@ -343,7 +343,7 @@ pub fn ensure_loaded(store: &RwLock<SpatialMetricsStore>, cache_dir: &Path) {
         }
         Err(e) => {
             tracing::warn!(
-                "📐 Ignoring unreadable spatial metrics file {}: {}",
+                "Ignoring unreadable spatial metrics file {}: {}",
                 path.display(),
                 e
             );
@@ -372,13 +372,13 @@ fn persist(store: &RwLock<SpatialMetricsStore>, cache_dir: &Path) {
     let json = match serde_json::to_string(&entries) {
         Ok(j) => j,
         Err(e) => {
-            tracing::error!("📐 Failed to serialize spatial metrics: {}", e);
+            tracing::error!("Failed to serialize spatial metrics: {}", e);
             return;
         }
     };
     if let Err(e) = std::fs::write(&tmp, json).and_then(|_| std::fs::rename(&tmp, &path)) {
         tracing::error!(
-            "📐 Failed to persist spatial metrics to {}: {}",
+            "Failed to persist spatial metrics to {}: {}",
             path.display(),
             e
         );
@@ -587,7 +587,7 @@ pub fn run_scan(
             }
             Err(e) => {
                 tracing::warn!(
-                    "📐 Spatial scan failed for image {} ({}): {}",
+                    "Spatial scan failed for image {} ({}): {}",
                     item.image_id,
                     item.filename,
                     e
@@ -681,8 +681,8 @@ struct StarPoint {
     flux: f64,
 }
 
-impl From<&crate::nina_star_detection::DetectedStar> for StarPoint {
-    fn from(star: &crate::nina_star_detection::DetectedStar) -> Self {
+impl From<&seiza_stars::nina_star_detection::DetectedStar> for StarPoint {
+    fn from(star: &seiza_stars::nina_star_detection::DetectedStar) -> Self {
         Self {
             position: star.position,
             hfr: star.hfr,
@@ -691,8 +691,8 @@ impl From<&crate::nina_star_detection::DetectedStar> for StarPoint {
     }
 }
 
-impl From<&crate::hocus_focus_star_detection::HocusFocusStar> for StarPoint {
-    fn from(star: &crate::hocus_focus_star_detection::HocusFocusStar) -> Self {
+impl From<&seiza_stars::hocus_focus_star_detection::HocusFocusStar> for StarPoint {
+    fn from(star: &seiza_stars::hocus_focus_star_detection::HocusFocusStar) -> Self {
         Self {
             position: star.position,
             hfr: star.hfr,
@@ -897,7 +897,7 @@ pub fn measure_frame_stars(
     // As the rig's detector, its stars are measured in an aperture for the
     // zero point, as N.I.N.A.'s are. As the stand-in, they are not.
     let hocus_focus_stars =
-        |found: &crate::hocus_focus_star_detection::HocusFocusDetectionResult,
+        |found: &seiza_stars::hocus_focus_star_detection::HocusFocusDetectionResult,
          detector: &'static str| {
             let positions: Vec<(f64, f64)> = found.stars.iter().map(|s| s.position).collect();
             let aperture_fluxes = if detector == PRIMARY_HOCUS_FOCUS_DETECTOR {
@@ -931,7 +931,7 @@ pub fn measure_frame_stars(
     let (detector, star_count, avg_hfr, positions, stars) = if let Some(params) =
         detection.hocus_focus_params(image_scale_arcsec)
     {
-        let found = crate::hocus_focus_star_detection::detect_stars_hocus_focus(
+        let found = seiza_stars::hocus_focus_star_detection::detect_stars_hocus_focus(
             &fits.data,
             fits.width,
             fits.height,
@@ -960,7 +960,7 @@ pub fn measure_frame_stars(
             }
             .hocus_focus_params(image_scale_arcsec)
             .expect("Hocus Focus settings give Hocus Focus parameters");
-            let found = crate::hocus_focus_star_detection::detect_stars_hocus_focus(
+            let found = seiza_stars::hocus_focus_star_detection::detect_stars_hocus_focus(
                 &fits.data,
                 fits.width,
                 fits.height,
@@ -1732,7 +1732,7 @@ mod tests {
     #[test]
     fn saturated_stars_are_not_measured() {
         let fits = frame_with_star(2.0, 50_000.0);
-        let star = |x: f64, y: f64, flux: f64| crate::nina_star_detection::DetectedStar {
+        let star = |x: f64, y: f64, flux: f64| seiza_stars::nina_star_detection::DetectedStar {
             hfr: 2.4,
             position: (x, y),
             average_brightness: 0.0,

@@ -1,4 +1,3 @@
-pub mod accord_imaging;
 pub mod acquisition_context;
 pub mod astrobin;
 pub mod astrometry;
@@ -18,15 +17,12 @@ mod desktop_server;
 pub mod ephemeris;
 pub mod frame_derivatives;
 pub mod grading;
-pub mod hocus_focus_star_detection;
 pub mod image_analysis;
 pub mod imported_copies;
-pub mod nina_star_detection;
 pub mod photometry;
 pub mod pixinsight;
 pub mod preview_format;
 pub mod processing_setups;
-pub mod psf_fitting;
 pub mod remote_work;
 pub mod renamed_lights;
 pub mod satellites;
@@ -35,7 +31,6 @@ pub mod server;
 pub mod sky_map_install;
 pub mod sky_maps;
 pub mod spatial_analysis;
-pub mod star_contours;
 pub mod star_detection;
 pub mod studio_documents;
 pub mod studio_flow;
@@ -59,9 +54,6 @@ mod desktop_worker;
 pub mod tauri_main;
 #[cfg(feature = "tauri")]
 mod worker_tray;
-
-#[cfg(test)]
-mod test_star_detection;
 
 // Re-export commonly used items
 pub use image_analysis::{FitsImage, ImageStatistics};

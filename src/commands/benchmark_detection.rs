@@ -7,11 +7,11 @@
 //! binning, saturated-star policy) are selected by flags so before/after
 //! comparisons run the same code path users run.
 
-use crate::hocus_focus_star_detection::{
-    detect_stars_hocus_focus, HocusFocusParams, StructureRemovalMethod, TelescopeClass,
-};
 use crate::image_analysis::FitsImage;
 use anyhow::{Context, Result};
+use seiza_stars::hocus_focus_star_detection::{
+    detect_stars_hocus_focus, HocusFocusParams, StructureRemovalMethod, TelescopeClass,
+};
 use serde::Deserialize;
 use std::io::Write;
 use std::path::Path;
@@ -78,7 +78,7 @@ pub fn benchmark_detection(
         params.keep_saturated_stars = keep_saturated;
         params.psf_type = psf_type
             .parse()
-            .unwrap_or(crate::psf_fitting::PSFType::None);
+            .unwrap_or(seiza_stars::psf_fitting::PSFType::None);
         if let Some(radius) = noise_reduction {
             params.noise_reduction_radius = radius;
         }
@@ -88,7 +88,7 @@ pub fn benchmark_detection(
         let class = match &preset_mode {
             PresetMode::Fixed => return (apply_flags(HocusFocusParams::default()), "fixed"),
             PresetMode::Class(class) => *class,
-            PresetMode::Auto => crate::hocus_focus_star_detection::params_for_frame_path(path).1,
+            PresetMode::Auto => crate::star_detection::params_for_frame_path(path).1,
         };
         let label = match class {
             TelescopeClass::WideField => "wide",

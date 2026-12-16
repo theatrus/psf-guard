@@ -1,7 +1,7 @@
-use crate::hocus_focus_star_detection::{detect_stars_hocus_focus, HocusFocusParams};
 use crate::image_analysis::FitsImage;
-use crate::psf_fitting::PSFType;
 use anyhow::Result;
+use seiza_stars::hocus_focus_star_detection::{detect_stars_hocus_focus, HocusFocusParams};
+use seiza_stars::psf_fitting::PSFType;
 use std::path::Path;
 use std::time::Instant;
 

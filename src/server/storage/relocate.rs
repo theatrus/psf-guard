@@ -185,12 +185,12 @@ pub fn follow_master_rows(
     match crate::calibration::rewrite_master_paths(&mut connection, from, to) {
         Ok(0) => {}
         Ok(rows) => tracing::info!(
-            "📦 {}: {rows} calibration master records now point at {}",
+            "{}: {rows} calibration master records now point at {}",
             ctx.id,
             to.display()
         ),
         Err(error) => tracing::warn!(
-            "📦 {}: calibration master records still name {}: {error}. Those masters \
+            "{}: calibration master records still name {}: {error}. Those masters \
              will be built again.",
             ctx.id,
             from.display()

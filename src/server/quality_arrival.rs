@@ -140,7 +140,7 @@ fn queue_scan(state: &Arc<AppState>, database_id: &str, job: &Job) {
         for (image_id, _) in &unmeasured {
             queue.tried.entry(*image_id).or_insert(now);
         }
-        tracing::info!(db = %database_id, "📐 Analyzing quality of newly arrived frames");
+        tracing::info!(db = %database_id, "Analyzing quality of newly arrived frames");
     } else {
         retry();
     }

@@ -33,6 +33,20 @@ with them.
 | 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Build measured; not started |
 | 11 | [Starting values measured from the picture](#other-items) | Not started |
 
+The third round, agreed on 2026-12-15, revises PSF Guard's oldest code.
+The sizes under [PSF Guard's oldest code](#psf-guards-oldest-code) were
+measured on `main` that day.
+
+| # | Item | Status |
+|---|---|---|
+| 12 | [Remove leftovers](#remove-leftovers) | Done (2026-12-15); the commands' printed output is not changed |
+| 13 | [One function for each command](#one-function-for-each-command) | Not started |
+| 14 | [A router and handlers for each part of the API](#a-router-and-handlers-for-each-part-of-the-api) | Not started |
+| 15 | [How the server reaches a database](#how-the-server-reaches-a-database) | Not started; needs a design first |
+| 16 | [Typed errors where a caller chooses by the error](#typed-errors-where-a-caller-chooses-by-the-error) | Not started; no pull request of its own |
+| 17 | [Group the server's shared state](#group-the-servers-shared-state) | Not started |
+| 18 | [Group the browser's components and styles by page](#group-the-browsers-components-and-styles-by-page) | Not started |
+
 The other items under [Cleanup and structure](#cleanup-and-structure) and
 in the two feature lists are not ordered yet.
 
@@ -189,6 +203,101 @@ Still open:
 75 functions carry `#[allow(clippy::too_many_arguments)]`. When a file is
 split, group the arguments that travel together into a named struct. No pull
 request of its own.
+
+## PSF Guard's oldest code
+
+The largest files that date from August and September 2025 and still
+change every week are `crates/psf-stacking/src/db.rs`, `src/cli.rs`,
+`src/cli_main.rs`, `src/config.rs`, `src/grading.rs`, and the server's
+`handlers.rs`, `api.rs`, `state.rs`, `database_context.rs` and `mod.rs`.
+
+### Remove leftovers
+
+Done on 2026-12-15:
+
+- Five modules in `src/` each only re-exported a module that had moved to
+  `seiza-stars`. Callers now use the `seiza_stars::` paths, and the five
+  modules are deleted. `params_for_frame_path`, which chooses Hocus Focus
+  settings from a frame's headers, is in `src/star_detection/`.
+- `src/test_star_detection.rs` had seven tests on synthetic frames. The
+  five that had been ignored since 2025 are deleted. The two that run are
+  in `src/star_detection/synthetic_tests.rs`, with the same noise on every
+  run.
+- Log lines no longer start with emoji.
+- `grading.rs` and `image_analysis.rs` each defined an `ImageStatistics`.
+  The grader's row for one light is now `LightStatistics`.
+- PSF Guard's crates declare Rust 1.92, the lowest version that Seiza and
+  ONNX Runtime's bindings accept. PSF Studio's crates declare 1.94, because
+  the crop tool uses a constant that Rust added in 1.94. Clippy reports any
+  standard library item newer than the declared version. The crates are
+  only built and tested with the pinned toolchains, which are newer.
+
+Not changed:
+
+- `src/lib.rs` re-exports the modules of `psf-stacking` and
+  `psf-studio-core` at their old paths. Several thousand callers use those
+  paths, and the contributor guide gives them.
+- The commands print marks such as a warning sign in front of some lines
+  (30 lines in four files). That text is part of the commands' output.
+
+### One function for each command
+
+`main` in `src/cli_main.rs` is one function of 2,305 lines that matches
+about 98 subcommands, and `src/cli.rs` declares their arguments in 2,600
+lines. Give each command a `run` function beside its arguments in
+`src/commands/`, so `main` only chooses the command. No behavior changes.
+
+### A router and handlers for each part of the API
+
+`api_router` in `src/server/mod.rs` is one function of 999 lines that
+registers 293 routes. `src/server/handlers.rs` has 2,785 lines for
+calibration, astrometry, databases and projects together. Give each part
+of the API a function that returns its own router, beside its handlers,
+and nest the routers. About 400 responses in `src/server` are built with
+`json!`; a response that the browser reads gets a struct when its handler
+moves, which [Generate the browser's API types](#generate-the-browsers-api-types)
+can then export.
+
+### How the server reaches a database
+
+Each database has one connection behind a mutex
+(`DatabaseContext::db`), so one request reads at a time. Some handlers,
+such as `get_calibration_library`, lock the connection on the async
+thread. SQL is written in 147 files, and `db.rs` is one type of 2,305
+lines.
+
+Proposed: several read-only connections and one writer for each database,
+reached through one function that runs the work off the async threads,
+and each domain's SQL in a module of its own. Before any change, check
+what Target Scheduler's own use of the same file allows: N.I.N.A. may
+have the database open while PSF Guard runs.
+
+### Typed errors where a caller chooses by the error
+
+531 functions return `Result<_, String>` and 373 call sites turn an error
+into text with `map_err`. Twelve types derive an error. Where a caller or
+the API has to tell one failure from another, as in import, sync and
+jobs, give the module an error type. Do this when a change touches the
+module; do not replace the strings in bulk.
+
+### Group the server's shared state
+
+`AppState` has 37 fields and 19 locks. Group the fields that change
+together, such as the registry, the caches and the jobs, into types with
+their own methods.
+
+### Group the browser's components and styles by page
+
+`static/src/App.css` has 8,444 lines, and 151 components are files in
+`static/src/components/` itself. Move a page's components into a folder
+for the page, and its styles out of `App.css` into a file beside them.
+The theme tokens stay in `App.css`. `client.ts` (4,799 lines) and
+`types.ts` (6,546 lines) split by the same parts of the API as the
+routers.
+
+Left as it is: `chrono` has 216 uses and `jiff` has six, all for the
+local times in tonight's plan. Moving either to the other changes many
+lines for little gain.
 
 ## Features missing in PSF Studio
 

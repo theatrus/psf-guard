@@ -453,9 +453,9 @@ pub async fn get_psf_visualization(
 ) -> Result<impl IntoResponse, AppError> {
     use crate::commands::visualize_psf_multi_common::create_psf_multi_image;
     use crate::image_analysis::FitsImage;
-    use crate::psf_fitting::PSFType;
     use image::codecs::png::{CompressionType, FilterType, PngEncoder};
     use image::{ColorType, ImageEncoder};
+    use seiza_stars::psf_fitting::PSFType;
 
     // Get image metadata from database
     let (image, file_only, target_name) = {

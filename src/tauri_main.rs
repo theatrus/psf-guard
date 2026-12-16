@@ -214,7 +214,7 @@ impl ServerState {
         let Some(mut task) = task else {
             return Ok(());
         };
-        tracing::info!("🛑 Waiting for the server to finish its work before restarting");
+        tracing::info!("Waiting for the server to finish its work before restarting");
         match tokio::time::timeout(wait, &mut task).await {
             Ok(Ok(())) => Ok(()),
             Ok(Err(error)) => {
@@ -788,7 +788,7 @@ async fn restart_server(
     state: tauri::State<'_, ServerState>,
     base: tauri::State<'_, TauriServerConfig>,
 ) -> Result<String, String> {
-    tracing::info!("🔄 Server restart requested");
+    tracing::info!("Server restart requested");
 
     state.restart(base.inner().clone()).await
 }

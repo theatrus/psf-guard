@@ -8,7 +8,7 @@ pub async fn get_projects_overview(
 ) -> Result<Json<ApiResponse<Vec<ProjectOverviewResponse>>>, AppError> {
     const RECENT_IMAGES_PER_PROJECT: usize = 6;
 
-    tracing::debug!("📋 Getting projects overview");
+    tracing::debug!("Getting projects overview");
 
     let conn = ctx.db();
     let conn = conn.lock().map_err(AppError::db)?;
@@ -128,7 +128,7 @@ pub async fn get_projects_overview(
 pub async fn get_targets_overview(
     ctx: DbContext,
 ) -> Result<Json<ApiResponse<Vec<TargetOverviewResponse>>>, AppError> {
-    tracing::debug!("🎯 Getting targets overview");
+    tracing::debug!("Getting targets overview");
 
     // Everything this handler needs from the catalog, then the shared
     // connection goes back. It used to be held for the whole response,
@@ -215,7 +215,7 @@ pub async fn get_targets_overview(
 pub async fn get_overall_stats(
     ctx: DbContext,
 ) -> Result<Json<ApiResponse<OverallStatsResponse>>, AppError> {
-    tracing::debug!("📊 Getting overall statistics");
+    tracing::debug!("Getting overall statistics");
 
     let conn = ctx.db();
     let conn = conn.lock().map_err(AppError::db)?;

@@ -267,7 +267,7 @@ impl Service {
             Ok(service) => service,
             Err(error) => {
                 tracing::error!(
-                    "🧭 Planning is off: its store at {} would not open: {error:#}",
+                    "Planning is off: its store at {} would not open: {error:#}",
                     path.map(|path| path.display().to_string())
                         .unwrap_or_default()
                 );

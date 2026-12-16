@@ -7,7 +7,7 @@ use std::path::Path;
 
 use crate::commands::visualize_psf_multi_common::create_psf_multi_image;
 use crate::image_analysis::FitsImage;
-use crate::psf_fitting::PSFType;
+use seiza_stars::psf_fitting::PSFType;
 
 /// Enhanced PSF visualization showing multiple stars
 #[allow(clippy::too_many_arguments)]

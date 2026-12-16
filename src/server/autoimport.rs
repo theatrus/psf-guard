@@ -277,7 +277,7 @@ pub async fn tick(state: &Arc<AppState>, now: Instant) {
                 ctx.id
             ),
             Err(error) => tracing::warn!(
-                "📥 Automatic import for db={} did not start: {error:#}",
+                "Automatic import for db={} did not start: {error:#}",
                 ctx.id
             ),
         }
@@ -303,7 +303,7 @@ pub fn start(
     }
     if !missing.is_empty() {
         tracing::warn!(
-            "📥 Automatic import for db={} skips missing image directories: {}",
+            "Automatic import for db={} skips missing image directories: {}",
             ctx.id,
             missing.join(", ")
         );
@@ -335,7 +335,7 @@ pub fn start(
     );
     if started {
         tracing::info!(
-            "📥 Automatic import started for db={} ({})",
+            "Automatic import started for db={} ({})",
             ctx.id,
             match reason {
                 Reason::Open => "on open",

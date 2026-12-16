@@ -3,7 +3,7 @@
 //! "fit" returned the seed parameters (sigma = bounding box / 3, theta = 0)
 //! and every eccentricity in the stars endpoint was really box aspect ratio.
 
-use psf_guard::psf_fitting::{PSFFitter, PSFType};
+use seiza_stars::psf_fitting::{PSFFitter, PSFType};
 
 fn rotated_gaussian_frame(
     width: usize,
