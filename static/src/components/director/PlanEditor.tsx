@@ -4,7 +4,7 @@ import { describePlanChanges } from './draftChanges';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { Check, Plus, RefreshCw, Trash2 } from 'lucide-react';
-import NumberInput from '../NumberInput';
+import NumberInput from '../shared/NumberInput';
 import { apiClient } from '../../api/client';
 import { useAccess } from '../../auth/access';
 import type { DirectorContribution, DirectorFrameCounts, DirectorGoal, DirectorObjective, DirectorPlanDraft, DirectorPlanView, DirectorRigProfileSummary, DirectorTemplate } from '../../api/directorTypes';

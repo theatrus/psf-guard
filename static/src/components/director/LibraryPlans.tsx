@@ -5,7 +5,7 @@ import { apiClient } from '../../api/client';
 import type { DirectorIdentity, DirectorPlanLink, DirectorPlanRow } from '../../api/directorTypes';
 import { useAccess } from '../../auth/access';
 import { usePlans } from '../header/useCurrentPlan';
-import type { LibraryShow } from '../libraryShow';
+import type { LibraryShow } from '../library/libraryShow';
 import { matchesSearch } from './planFilters';
 import { linksInScope, shownWaitingPlans, waitingPlans } from './waitingPlans';
 import PlanRow from './PlanRow';
@@ -15,7 +15,7 @@ import { planNameProblem } from './planName';
 import { coordinatorResult } from './collaborationLeaveText';
 import { listNames } from './listNames';
 import { CLOSED_PROJECT_STATE, INACTIVE_PROJECT_STATE } from '../../utils/projectNavigation';
-import '../projectCard.css';
+import '../shared/projectCard.css';
 import './DirectorPage.css';
 
 const message = (error: unknown) => error instanceof Error ? error.message : 'Director request failed';

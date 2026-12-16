@@ -7,12 +7,12 @@ import { server } from '../../../test/msw-server';
 import StacksView from '../StacksView';
 
 // The panel's own requests are its tests'; here it only shows the size it gets.
-vi.mock('../../StackPreviewPanel', () => ({
+vi.mock('../StackPreviewPanel', () => ({
   default: ({ cardSize }: { cardSize: number | null }) => <output data-testid="card-size">{cardSize === null ? 'fit' : cardSize}</output>,
 }));
 vi.mock('../MosaicStacks', () => ({ default: () => null }));
 vi.mock('../WbppStacks', () => ({ default: () => null }));
-vi.mock('../../ProjectExposureGrouping', () => ({ default: () => null }));
+vi.mock('../../shared/ProjectExposureGrouping', () => ({ default: () => null }));
 
 const KEY = 'psf-guard.stacks.card-size';
 function Where() { return <output data-testid="where">{useLocation().search}</output>; }

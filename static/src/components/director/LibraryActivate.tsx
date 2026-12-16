@@ -3,7 +3,7 @@ import { Send } from 'lucide-react';
 import type { DirectorPlanRow } from '../../api/directorTypes';
 import { useAccess } from '../../auth/access';
 import { useDirectorStatus } from '../../hooks/useDirectorStatus';
-import Dialog from '../Dialog';
+import Dialog from '../shared/Dialog';
 import ActivationPanel from './ActivationPanel';
 import { activationDueText } from './planCardModel';
 import './DirectorPage.css';

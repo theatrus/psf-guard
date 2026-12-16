@@ -1,0 +1,114 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
+import { describe, expect, it, vi } from 'vitest';
+import { server } from '../../../test/msw-server';
+import { AccessContext, useAccess } from '../../../auth/access';
+import SyncPluginPanel from '../SyncPluginPanel';
+
+const ok = (data: unknown) => ({ success: true, data, error: null });
+const at = Math.floor(Date.now() / 1000) - 5 * 60;
+const paired = { client_uuid: 'a', name: 'Observatory PC', paired_at: at, last_contact: { at, version: '1.4.0.0', capabilities: ['waiting_profile_v1'], places_new_projects: true } };
+
+type Receiver = Record<string, unknown>;
+function show(receiver: Receiver, { failSaves = false, expiresIn = 3600 } = {}) {
+  let current: Receiver = {
+    enabled: false, sync_enabled: false, token_configured: false, key_configured: false, clients: [], placement: 'flat',
+    directory_template: '%TARGET%/%DATE%/%TYPE%', directory_template_source: 'preset', directory_template_samples: 0, ...receiver,
+  };
+  const saves: Record<string, unknown>[] = [];
+  const revoked: string[] = [];
+  server.use(
+    http.get('/api/databases', () => HttpResponse.json(ok([{ id: 'remote', name: 'Remote', database_path: '/remote.sqlite', image_directories: ['/images/remote', '/images/other'], remote_image_upload: current }]))),
+    http.put('/api/databases/remote', async ({ request }) => {
+      const body = await request.json() as { remote_image_upload: Record<string, unknown> };
+      saves.push(body.remote_image_upload);
+      if (failSaves) return HttpResponse.json({ success: false, data: null, error: 'resolving remote image upload directory' }, { status: 400 });
+      current = { ...current, ...Object.fromEntries(Object.entries(body.remote_image_upload).filter(([, value]) => value !== undefined)) };
+      return HttpResponse.json(ok({ id: 'remote' }));
+    }),
+    http.post('/api/databases/remote/pairing-token', () => HttpResponse.json(ok({ pairing_token: 'psfpt_code', expires_at: Math.floor(Date.now() / 1000) + expiresIn }))),
+    http.delete('/api/databases/remote/clients/:client', ({ params }) => { revoked.push(String(params.client)); return HttpResponse.json(ok(null)); }),
+  );
+  const access = { ...({} as ReturnType<typeof useAccess>), canWrite: true };
+  render(<AccessContext.Provider value={access}>
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <SyncPluginPanel databaseId="remote" />
+    </QueryClientProvider>
+  </AccessContext.Provider>);
+  return { saves, revoked };
+}
+
+describe('Sync plugin panel', () => {
+  it('lists paired plugins with their last contact and points out an older one', async () => {
+    const { revoked } = show({
+      token_configured: true,
+      clients: [paired, { client_uuid: 'b', name: 'Old laptop', paired_at: at, last_contact: { at, capabilities: [], places_new_projects: false } }, { client_uuid: 'c', name: 'Spare', paired_at: at }],
+    });
+    const list = await screen.findByRole('list', { name: 'Paired Sync plugins' });
+    expect(within(list).getByText(/Observatory PC/).closest('li')).toHaveTextContent('last contact 5 min ago, plugin 1.4.0.0');
+    expect(within(list).getByText(/Spare/).closest('li')).toHaveTextContent('no contact recorded');
+    expect(screen.getByRole('note')).toHaveTextContent('Old laptop is running an older Sync plugin.');
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Spare' }));
+    await waitFor(() => expect(revoked).toEqual(['c']));
+  });
+
+  it('lists another PSF Guard and the remote API key elsewhere', async () => {
+    show({
+      token_configured: true, key_configured: true, key_contact: { at, capabilities: [], places_new_projects: false },
+      clients: [paired, { client_uuid: 'p', name: 'home-server', kind: 'peer', paired_at: at, last_contact: { at, capabilities: [], places_new_projects: false } }],
+    });
+    const list = await screen.findByRole('list', { name: 'Paired Sync plugins' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.queryByText(/home-server/)).toBeNull();
+    // Neither a paired server nor the key's last user is an old plugin.
+    expect(screen.queryByRole('note')).toBeNull();
+    expect(screen.queryByTestId('sync-key-state')).toBeNull();
+  });
+
+  it('generates a pairing code with the steps for N.I.N.A.', async () => {
+    show({});
+    expect(await screen.findByText(/Install PSF Guard Sync from the N.I.N.A. plugin repository/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Generate Sync pairing code' }));
+    expect(await screen.findByLabelText('Sync pairing code')).toHaveValue('psfpt_code');
+    expect(screen.getByRole('status')).toHaveTextContent('Pairing turns on scheduler sync.');
+  });
+
+  it('turns scheduler sync on and off at once, keeping the other settings', async () => {
+    const { saves } = show({ token_configured: true, clients: [paired], enabled: true, image_directory: '/images/remote' });
+    const state = await screen.findByTestId('sync-scheduler-state');
+    expect(state).toHaveAttribute('data-on', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on scheduler sync' }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0]).toEqual({ enabled: true, image_directory: '/images/remote', sync_enabled: true, placement: 'flat' });
+    await waitFor(() => expect(screen.getByTestId('sync-scheduler-state')).toHaveAttribute('data-on', 'true'));
+    fireEvent.click(screen.getByRole('button', { name: 'Turn off scheduler sync' }));
+    await waitFor(() => expect(saves).toHaveLength(2));
+    expect(saves[1]).toMatchObject({ sync_enabled: false, enabled: true });
+  });
+
+  it('asks for pairing before scheduler sync can be turned on, and leaves uploads to their own panel', async () => {
+    show({});
+    await screen.findByTestId('sync-scheduler-state');
+    expect(screen.getByText('Pair the plugin first.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Turn on scheduler sync' })).toBeNull();
+    expect(screen.queryByTestId('sync-upload-state')).toBeNull();
+  });
+
+  it('still offers Turn off when sync and uploads stay on after the last plugin is removed', async () => {
+    const { saves } = show({ token_configured: false, sync_enabled: true, enabled: true, image_directory: '/images/remote' });
+    expect(await screen.findByTestId('sync-scheduler-state')).toHaveTextContent('On, but no plugin is paired, so nothing arrives.');
+    expect(screen.queryByRole('button', { name: 'Turn on scheduler sync' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Turn off scheduler sync' }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0]).toMatchObject({ sync_enabled: false });
+  });
+
+  it('drops a pairing code once it expires', async () => {
+    show({}, { expiresIn: 1 });
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate Sync pairing code' }));
+    expect(await screen.findByLabelText('Sync pairing code')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByLabelText('Sync pairing code')).toBeNull(), { timeout: 3_000 });
+  });
+});

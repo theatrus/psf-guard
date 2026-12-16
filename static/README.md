@@ -187,6 +187,31 @@ may only shrink; regenerate it after removing one with
 - **react-hotkeys-hook** for keyboard shortcuts
 - **Playwright** and **Vitest** for browser and component tests
 
+## Where a component goes
+
+Each folder in `src/components/` contains the components of one page or one
+part of the interface, with the page's own styles and helpers. A component's
+tests are in the `__tests__` folder beside it.
+
+| Folder | Contents |
+|---|---|
+| `app` | What `App.tsx` shows around every page: the site banner, update notice, What's New, keyboard help and the PSF Studio connection page |
+| `header`, `toolbar`, `projectSelector` | The header, the view toolbar and the project and target menu |
+| `library` | The Library page, its project cards and the dialogs it opens |
+| `images` | The Images grid, image cards and the comparison view |
+| `detail` | The image detail view and its panels |
+| `sequence` | The Sequence page |
+| `stacks` | The Stacks page, stack and color previews and their processing controls |
+| `studioPicture` | The page for a PSF Studio picture |
+| `calibration` | The Calibration page |
+| `director`, `nights`, `rigs`, `sky` | The planner's pages |
+| `settings` | Settings and each of its sections |
+| `viewer` | The zoomable image frame that several pages use |
+| `shared` | Controls that more than one page uses, such as `Dialog`, `NumberInput` and `PathField` |
+
+Put a new component in the folder of the page that shows it. Move a
+component to `shared` when a second page starts to use it.
+
 ## API Integration
 
 The frontend expects the backend API at `/api`. Vite proxies this to
