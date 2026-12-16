@@ -29,7 +29,8 @@ pub async fn start_quality_backfill_route(
         progress: crate::server::quality_backfill::snapshot(&ctx.quality_backfill),
         analyze_new_frames: ctx.analyze_new_frames.is_on(),
         paused: state
-            .catalog_jobs
+            .jobs
+            .catalogs
             .paused(crate::server::catalog_jobs::PausableJob::Quality, &ctx),
     })))
 }
@@ -69,7 +70,8 @@ pub async fn get_quality_backfill_progress(
         progress,
         analyze_new_frames: ctx.analyze_new_frames.is_on(),
         paused: state
-            .catalog_jobs
+            .jobs
+            .catalogs
             .paused(crate::server::catalog_jobs::PausableJob::Quality, &ctx),
     })))
 }

@@ -405,7 +405,7 @@ async fn receive_image(
     ctx.clear_directory_tree_cache();
     ctx.file_check_cache.write().unwrap().clear();
     let _ = ctx.ensure_cache_available();
-    state.auto_stacks.touch_database(
+    state.jobs.auto_stacks.touch_database(
         &ctx.id,
         crate::server::stack_preview::automatic::RefreshReason::Arrival,
     );

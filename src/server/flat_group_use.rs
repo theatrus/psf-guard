@@ -446,7 +446,7 @@ impl CatalogWork for FlatGroupUse {
 
 /// The job of the catalog at `path`.
 fn job(state: &AppState, path: &str) -> Arc<Job> {
-    state.catalog_jobs.flat_group_use.job(path)
+    state.jobs.catalogs.flat_group_use.job(path)
 }
 
 fn kept(state: &AppState, path: &str) -> Option<Kept> {
@@ -461,7 +461,8 @@ fn failure(state: &AppState, path: &str) -> Option<Failure> {
 /// runs now.
 pub(crate) fn refreshing(state: &AppState, path: &str) -> bool {
     state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .flat_group_use
         .existing(path)
         .is_some_and(|job| job.queue().running())
@@ -511,7 +512,7 @@ fn start_refresh(
     if state.shutdown.is_stopping() {
         return false;
     }
-    let uses = &state.catalog_jobs.flat_group_use;
+    let uses = &state.jobs.catalogs.flat_group_use;
     uses.request(state, &ctx.database_path, |queue| {
         if !queue.refreshing {
             queue.refreshing = true;

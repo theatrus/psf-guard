@@ -416,7 +416,7 @@ pub async fn get_pixinsight_settings(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<ApiResponse<PixInsightSettingsResponse>>, AppError> {
     let settings = configured(&state)?;
-    let storage_report = state.wbpp_storage.report();
+    let storage_report = state.jobs.wbpp_storage.report();
     let response = tokio::task::spawn_blocking(move || settings_response(settings, storage_report))
         .await
         .map_err(|error| AppError::InternalError(format!("settings task: {error}")))?;
@@ -461,7 +461,7 @@ pub async fn update_pixinsight_settings(
     tokio::task::spawn_blocking(move || super::wbpp_storage::policy_changed(&changed_state))
         .await
         .map_err(|error| AppError::InternalError(error.to_string()))?;
-    let storage_report = state.wbpp_storage.report();
+    let storage_report = state.jobs.wbpp_storage.report();
     let response = tokio::task::spawn_blocking(move || settings_response(settings, storage_report))
         .await
         .map_err(|error| AppError::InternalError(format!("settings task: {error}")))?;
@@ -675,7 +675,7 @@ fn status(
     WbppRunStatusResponse {
         started,
         queue_id,
-        queued: state.wbpp_queue.summaries_for(&ctx.id),
+        queued: state.jobs.wbpp_queue.summaries_for(&ctx.id),
         progress: progress_snapshot(&ctx.wbpp_run),
     }
 }
@@ -874,7 +874,7 @@ pub async fn start_wbpp_run(
     let pixinsight = if database_busy(&ctx.wbpp_run) {
         None
     } else {
-        state.wbpp_queue.try_reserve_pixinsight()
+        state.jobs.wbpp_queue.try_reserve_pixinsight()
     };
     // Detection awaits a blocking task. A copy may start on this database
     // meanwhile; the request then joins the line.
@@ -890,7 +890,7 @@ pub async fn start_wbpp_run(
         return Ok(Json(ApiResponse::success(status(&state, &ctx, true, None))));
     }
 
-    if let Some(existing) = state.wbpp_queue.find_same(&ctx.id, &req) {
+    if let Some(existing) = state.jobs.wbpp_queue.find_same(&ctx.id, &req) {
         return Ok(Json(ApiResponse::success(status(
             &state,
             &ctx,
@@ -899,7 +899,7 @@ pub async fn start_wbpp_run(
         ))));
     }
     let scope = scope_of(&req);
-    let (queue_id, position) = state.wbpp_queue.push(
+    let (queue_id, position) = state.jobs.wbpp_queue.push(
         &state,
         &ctx.id,
         scope.clone(),
@@ -971,7 +971,7 @@ pub(crate) fn record_cut_off(
         }
     );
     if let (true, Some(pid)) = (still_running, pid)
-        && let Some(pixinsight) = state.wbpp_queue.try_reserve_pixinsight_now()
+        && let Some(pixinsight) = state.jobs.wbpp_queue.try_reserve_pixinsight_now()
     {
         tokio::spawn(async move {
             while group_alive(pid) {
@@ -991,7 +991,10 @@ pub(crate) fn restore_queue(state: &Arc<AppState>, runs: Vec<(String, StartWbppR
             continue;
         }
         let scope = scope_of(&request);
-        state.wbpp_queue.push(state, &db_id, scope, request, now);
+        state
+            .jobs
+            .wbpp_queue
+            .push(state, &db_id, scope, request, now);
     }
 }
 
@@ -1071,7 +1074,7 @@ async fn prepare(
     let wbpp_options = req.options.clone();
     let extra = req.extra_params.clone();
 
-    let protected = state.wbpp_storage.protect(&work_dir);
+    let protected = state.jobs.wbpp_storage.protect(&work_dir);
     Ok(Some(Box::pin(async move {
         let _protected = protected;
         let storage_path = work_dir.clone();
@@ -1246,8 +1249,8 @@ pub(crate) async fn start_queued(state: Arc<AppState>, next: QueuedRun, stop: St
                 "Queued WBPP run for db={} ({scope}) waits: the database is busy",
                 ctx.id
             );
-            let copying = state.wbpp_queue.hold_database(&ctx.id);
-            state.wbpp_queue.push_front(next);
+            let copying = state.jobs.wbpp_queue.hold_database(&ctx.id);
+            state.jobs.wbpp_queue.push_front(next);
             tokio::spawn(async move {
                 while database_busy(&ctx.wbpp_run) {
                     tokio::time::sleep(Duration::from_secs(1)).await;
@@ -1565,7 +1568,7 @@ pub async fn remove_queued_wbpp_run(
     ctx: DbContext,
     AxumPath((_db_id, queue_id)): AxumPath<(String, String)>,
 ) -> Result<Json<ApiResponse<WbppRunStatusResponse>>, AppError> {
-    if state.wbpp_queue.remove(&ctx.id, &queue_id).is_none() {
+    if state.jobs.wbpp_queue.remove(&ctx.id, &queue_id).is_none() {
         return Err(AppError::NotFoundMessage(
             "that run is no longer waiting; it may have started".into(),
         ));
@@ -1667,6 +1670,7 @@ pub(crate) fn wbpp_activity(state: &AppState) -> WbppActivity {
         })
         .collect();
     let queued = state
+        .jobs
         .wbpp_queue
         .all()
         .into_iter()
@@ -1691,7 +1695,7 @@ pub async fn move_queued_wbpp_run(
     AxumPath(queue_id): AxumPath<String>,
     Json(request): Json<MoveQueuedRunRequest>,
 ) -> Result<Json<ApiResponse<WbppActivity>>, AppError> {
-    if !state.wbpp_queue.move_to(&queue_id, request.position) {
+    if !state.jobs.wbpp_queue.move_to(&queue_id, request.position) {
         return Err(AppError::NotFound);
     }
     Ok(get_wbpp_activity(State(state)).await)
@@ -1737,9 +1741,10 @@ pub async fn publish_wbpp_run(
     let folder = publish_folder_name(&request.folder)?;
     // The database's queued runs wait until the copy ends: a run would
     // replace the copy's progress.
-    let copying = state.wbpp_queue.hold_database(&ctx.id);
+    let copying = state.jobs.wbpp_queue.hold_database(&ctx.id);
     let (output_dir, project_id) = begin_publish(&ctx.wbpp_run, &process_dir, &folder)?;
     let protected = state
+        .jobs
         .wbpp_storage
         .protect(output_dir.parent().unwrap_or(&output_dir));
     let publish_ctx = ctx.0.clone();
@@ -1822,7 +1827,7 @@ pub async fn get_wbpp_run_file(
     if work_dir.is_empty() {
         return Err(AppError::NotFoundMessage("no WBPP run yet".into()));
     }
-    let protected = state.wbpp_storage.protect(Path::new(&work_dir));
+    let protected = state.jobs.wbpp_storage.protect(Path::new(&work_dir));
     let path = file_below(Path::new(&work_dir), &requested)?;
     let name = path
         .file_name()
@@ -1943,7 +1948,7 @@ mod tests {
             let _registry_lock = state.registry.path.write().unwrap();
             let mut context = std::task::Context::from_waker(std::task::Waker::noop());
             assert!(starting.as_mut().poll(&mut context).is_pending());
-            copying = state.wbpp_queue.hold_database(&ctx.id);
+            copying = state.jobs.wbpp_queue.hold_database(&ctx.id);
             begin_publish(&ctx.wbpp_run, dir.path(), "saved").unwrap();
         }
         let response = starting.await.unwrap().0.data.unwrap();
@@ -1955,7 +1960,7 @@ mod tests {
         );
         assert_eq!(response.queued[0].scope, "new run");
         assert_eq!(response.queued[0].project_id, Some(2));
-        let queued = state.wbpp_queue.journal_entries().remove(0);
+        let queued = state.jobs.wbpp_queue.journal_entries().remove(0);
         assert!(queued.request.include_pending);
         assert_eq!(queued.request.extra_params, vec!["maxStars=500"]);
         assert!(publish_running(&ctx.wbpp_run.read().unwrap().progress));
@@ -1967,7 +1972,7 @@ mod tests {
         let (state, ctx) = state_with_management();
         finish(&ctx.wbpp_run, "complete", None);
         // As the publish route starts a copy.
-        let _copying = state.wbpp_queue.hold_database(&ctx.id);
+        let _copying = state.jobs.wbpp_queue.hold_database(&ctx.id);
         begin_publish(&ctx.wbpp_run, Path::new("/process"), "Iris").unwrap();
         update(&ctx.wbpp_run, |p| {
             let copy = p.publish.as_mut().unwrap();
@@ -2003,7 +2008,7 @@ mod tests {
         .unwrap();
         assert!(!queued.started);
         assert!(queued.queue_id.is_some());
-        assert_eq!(state.wbpp_queue.len(), 1);
+        assert_eq!(state.jobs.wbpp_queue.len(), 1);
         assert!(publish_running(&ctx.wbpp_run.read().unwrap().progress));
     }
 
@@ -2011,18 +2016,19 @@ mod tests {
     async fn a_dropped_reservation_frees_pixinsight() {
         let (state, _ctx) = state_with_management();
         let pixinsight = state
+            .jobs
             .wbpp_queue
             .try_reserve_pixinsight()
             .expect("free at first");
         assert!(
-            state.wbpp_queue.try_reserve_pixinsight().is_none(),
+            state.jobs.wbpp_queue.try_reserve_pixinsight().is_none(),
             "one reservation at a time"
         );
         // A request dropped while PixInsight is detected drops its
         // reservation.
         drop(pixinsight);
         assert!(
-            state.wbpp_queue.try_reserve_pixinsight().is_some(),
+            state.jobs.wbpp_queue.try_reserve_pixinsight().is_some(),
             "PixInsight is free again"
         );
     }
@@ -2032,7 +2038,7 @@ mod tests {
         let (state, ctx) = state_with_management();
         // A run has reserved PixInsight but has not marked its database yet:
         // the window two starts used to slip through together.
-        let _pixinsight = state.wbpp_queue.try_reserve_pixinsight().unwrap();
+        let _pixinsight = state.jobs.wbpp_queue.try_reserve_pixinsight().unwrap();
         let queued = start_wbpp_run(
             State(Arc::clone(&state)),
             DbContext(ctx.0.clone()),
@@ -2048,15 +2054,15 @@ mod tests {
 
         // While PixInsight is reserved, the run stays in line.
         tokio::task::yield_now().await;
-        assert_eq!(state.wbpp_queue.len(), 1);
-        assert!(state.wbpp_queue.try_reserve_pixinsight().is_none());
+        assert_eq!(state.jobs.wbpp_queue.len(), 1);
+        assert!(state.jobs.wbpp_queue.try_reserve_pixinsight().is_none());
     }
 
     #[tokio::test]
     async fn a_start_while_pixinsight_is_busy_joins_the_line_once_and_can_leave_it() {
         let (state, ctx) = state_with_management();
         // A run under way on this database, as PixInsight would leave it.
-        let _pixinsight = state.wbpp_queue.try_reserve_pixinsight().unwrap();
+        let _pixinsight = state.jobs.wbpp_queue.try_reserve_pixinsight().unwrap();
         assert!(try_begin(
             &ctx.wbpp_run,
             "Sh2 86".into(),
@@ -2097,7 +2103,7 @@ mod tests {
         .data
         .unwrap();
         assert_eq!(again.queue_id.as_deref(), Some(queue_id.as_str()));
-        assert_eq!(state.wbpp_queue.len(), 1);
+        assert_eq!(state.jobs.wbpp_queue.len(), 1);
 
         // Dismissing is refused while the run is under way.
         assert!(matches!(
@@ -2237,7 +2243,7 @@ mod tests {
         assert!(!state.access.database_management_allowed());
         // Reserve PixInsight, so an accepted start joins the line rather
         // than looking for PixInsight.
-        let _pixinsight = state.wbpp_queue.try_reserve_pixinsight().unwrap();
+        let _pixinsight = state.jobs.wbpp_queue.try_reserve_pixinsight().unwrap();
         let runs = runs_folder(None, ctx.export_dir.as_deref(), &ctx.stack_root);
         let start = |work_root: Option<String>| {
             let state = Arc::clone(&state);

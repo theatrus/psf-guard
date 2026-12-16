@@ -245,13 +245,13 @@ pub async fn tick(state: &Arc<AppState>, now: Instant) {
         .iter()
         .map(|ctx| ctx.id.clone())
         .collect::<Vec<_>>();
-    state.autoimport.retain(&ids);
+    state.jobs.autoimport.retain(&ids);
     for ctx in databases {
         let Some(settings) = ctx.autoimport.clone() else {
             continue;
         };
         let reason = {
-            let records = state.autoimport.records.lock().unwrap();
+            let records = state.jobs.autoimport.records.lock().unwrap();
             due(&settings, records.get(&ctx.id), now)
         };
         let Some(reason) = reason else {
@@ -259,7 +259,7 @@ pub async fn tick(state: &Arc<AppState>, now: Instant) {
             // database turned on later is "first seen" then, so an on-open
             // run follows within a tick of enabling it.
             if settings.enabled {
-                state.autoimport.note_seen(&ctx.id, now);
+                state.jobs.autoimport.note_seen(&ctx.id, now);
             }
             continue;
         };
@@ -343,7 +343,7 @@ pub fn start(
                 Reason::Manual => "run now",
             }
         );
-        state.autoimport.note_started(&ctx.id, now);
+        state.jobs.autoimport.note_started(&ctx.id, now);
     }
     Ok(started)
 }

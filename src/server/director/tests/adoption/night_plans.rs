@@ -342,12 +342,13 @@ async fn a_change_is_never_answered_by_a_computation_that_began_before_it_nor_st
     let mut stopped = false;
     for _ in 0..100 {
         if let Some(run) = state
+            .jobs
             .previews
             .running()
             .into_iter()
             .find(|run| run.kind == crate::server::previews::PreviewKind::NightPlans)
         {
-            stopped = state.previews.stop(run.kind, &run.key);
+            stopped = state.jobs.previews.stop(run.kind, &run.key);
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;

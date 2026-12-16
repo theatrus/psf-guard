@@ -564,7 +564,7 @@ pub(crate) fn plan(
     picture: &Picture,
     stacks: Stacks,
 ) -> Result<Plan, AppError> {
-    let (runs, unavailable) = as_the_server_runs(&picture.document, &state.workers);
+    let (runs, unavailable) = as_the_server_runs(&picture.document, &state.jobs.workers);
     let planned = psf_studio_core::prepare::planned_key(&stacks.prepare, &runs, true)
         .map_err(|error| AppError::BadRequest(format!("{error:#}")))?;
     let catalog = state

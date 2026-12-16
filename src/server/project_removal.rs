@@ -285,7 +285,7 @@ pub async fn remove(
         frames = frames.len(),
         "Deleted a project"
     );
-    state.auto_stacks.touch_database(
+    state.jobs.auto_stacks.touch_database(
         &ctx.id,
         crate::server::stack_preview::automatic::RefreshReason::Sync,
     );

@@ -236,6 +236,7 @@ fn load_mono_group(
     validate_source(source)?;
     let mut project_id = None;
     if let Some(job) = state
+        .jobs
         .stack_previews
         .get(&source.job_id)
         .filter(|j| j.database_id == ctx.id && j.job_id == source.job_id)
@@ -293,6 +294,7 @@ fn load_color_job(
             && job.state == StackJobState::Completed
     };
     if let Some(job) = state
+        .jobs
         .stack_previews
         .get_color(&source.job_id)
         .filter(|j| j.database_id == ctx.id && j.job_id == source.job_id)
@@ -757,7 +759,8 @@ pub(crate) fn master_preview_job(
 
 pub(crate) fn generation_status(state: &Arc<AppState>, job: GenJob) -> GenerationStatus {
     if let Some(status) = state
-        .preview_queue
+        .image_previews
+        .queue
         .status_for_source(&job.cache_path, &job.fits_path)
     {
         return status;

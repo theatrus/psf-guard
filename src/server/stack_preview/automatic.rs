@@ -540,15 +540,15 @@ pub fn spawn(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
 
 async fn tick(state: &Arc<AppState>) {
     // Nothing goes ahead of the builds that waited before a restart.
-    if !state.stack_previews.journal_restored.is_done() {
+    if !state.jobs.stack_previews.journal_restored.is_done() {
         return;
     }
     let now = Instant::now();
-    let due = state.auto_stacks.ordered_due(now);
+    let due = state.jobs.auto_stacks.ordered_due(now);
     if due.is_empty() {
         return;
     }
-    let refreshes = &state.auto_stacks;
+    let refreshes = &state.jobs.auto_stacks;
     // Until each is started or put back, the header still lists it.
     refreshes
         .starting
@@ -581,7 +581,8 @@ async fn tick(state: &Arc<AppState>) {
         // let it finish, and its end touches the database again. A paused
         // analysis rewrites nothing until Resume, so the refresh runs.
         let paused = state
-            .catalog_jobs
+            .jobs
+            .catalogs
             .paused(crate::server::catalog_jobs::PausableJob::Quality, &ctx);
         if crate::server::quality_backfill::snapshot(&ctx.quality_backfill).running && !paused {
             refreshes.hold(key, pending);
@@ -601,6 +602,7 @@ async fn tick(state: &Arc<AppState>) {
                     // the two cannot chase each other. Re-applies of other
                     // projects run on.
                     state
+                        .jobs
                         .stack_previews
                         .yield_automatic_processing(&key.database_id, project_id);
                     // One refresh's builds at a time: the rest of this
@@ -653,7 +655,7 @@ async fn tick(state: &Arc<AppState>) {
 /// run. A re-apply of processing does not hold a refresh off: the refresh
 /// may bring a newer stack, which the re-apply would only be redone for.
 pub(super) fn planning_held(state: &AppState) -> bool {
-    !quiet_for_automatic_work(state) || automatic_builds_in_line(&state.stack_previews)
+    !quiet_for_automatic_work(state) || automatic_builds_in_line(&state.jobs.stack_previews)
 }
 
 /// Whether automatic builds or compositions wait in the line or run.
@@ -838,7 +840,7 @@ async fn refresh_project(
             continue;
         }
         let job_id = prepared.public.job_id.clone();
-        if let Some(existing) = state.stack_previews.get(&job_id)
+        if let Some(existing) = state.jobs.stack_previews.get(&job_id)
             && matches!(
                 existing.state,
                 StackJobState::Queued | StackJobState::Running
@@ -849,6 +851,7 @@ async fn refresh_project(
         // A build of these exact frames already finished; see
         // `reuse_finished_build`.
         let finished = state
+            .jobs
             .stack_previews
             .get(&job_id)
             .filter(|existing| existing.state == StackJobState::Completed)
@@ -865,7 +868,7 @@ async fn refresh_project(
             continue;
         }
         prepared.public.automatic = true;
-        if !state.stack_previews.insert(prepared.public.clone()) {
+        if !state.jobs.stack_previews.insert(prepared.public.clone()) {
             break;
         }
         tracing::info!(
@@ -1028,11 +1031,12 @@ pub(super) fn cached_expected_channels(
 /// on a blocking thread, so the jobs route finds them cached.
 fn warm_expected_channels(state: &Arc<AppState>) {
     let waiting: Vec<ScheduledRefresh> = state
+        .jobs
         .auto_stacks
         .scheduled()
         .into_iter()
         .filter(|refresh| {
-            refresh.waiting && cached_expected_channels(&state.auto_stacks, refresh).is_none()
+            refresh.waiting && cached_expected_channels(&state.jobs.auto_stacks, refresh).is_none()
         })
         .collect();
     if waiting.is_empty() {
@@ -1042,7 +1046,7 @@ fn warm_expected_channels(state: &Arc<AppState>) {
     tokio::task::spawn_blocking(move || {
         for refresh in waiting {
             if let Some(ctx) = state.get_database(&refresh.database_id) {
-                expected_channels(&state.auto_stacks, &ctx, &refresh);
+                expected_channels(&state.jobs.auto_stacks, &ctx, &refresh);
             }
         }
     });
@@ -1413,7 +1417,7 @@ pub(super) fn compose_colors_after(
         .map(|group| group.target_id)
         .collect::<std::collections::BTreeSet<_>>();
     for target_id in targets {
-        if state.stack_previews.target_still_building(
+        if state.jobs.stack_previews.target_still_building(
             &job.database_id,
             job.project_id,
             target_id,
@@ -1485,7 +1489,7 @@ fn enqueue_color_after(
         }
     };
     let color_id = prepared.public.job_id.clone();
-    if let Some(existing) = state.stack_previews.get_color(&color_id)
+    if let Some(existing) = state.jobs.stack_previews.get_color(&color_id)
         && (matches!(
             existing.state,
             StackJobState::Queued | StackJobState::Running | StackJobState::Completed
@@ -1502,7 +1506,11 @@ fn enqueue_color_after(
         return;
     }
     prepared.public.automatic = automatic;
-    if !state.stack_previews.insert_color(prepared.public.clone()) {
+    if !state
+        .jobs
+        .stack_previews
+        .insert_color(prepared.public.clone())
+    {
         tracing::warn!("color preview after a build skipped: too many color jobs are active");
         return;
     }
@@ -1931,16 +1939,18 @@ mod tests {
         // not planned on the person's time, and is listed as waiting.
         let person = state.begin_named_interactive_job("a quality scan");
         state
+            .jobs
             .auto_stacks
             .touch_projects(&ctx.id, [1], RefreshReason::Arrival);
         let key = RefreshKey {
             database_id: ctx.id.clone(),
             project_id: Some(1),
         };
-        assert!(state.auto_stacks.run_now(&key));
+        assert!(state.jobs.auto_stacks.run_now(&key));
         tick(&state).await;
         let automatic_build = || {
             state
+                .jobs
                 .stack_previews
                 .jobs
                 .lock()
@@ -1953,7 +1963,7 @@ mod tests {
             automatic_build().is_none(),
             "it was planned on the person's time"
         );
-        let scheduled = state.auto_stacks.scheduled();
+        let scheduled = state.jobs.auto_stacks.scheduled();
         assert!(scheduled[0].waiting);
         let listed =
             super::super::name_scheduled(&state, scheduled, super::super::RefreshPlanning::Plan);
@@ -1969,8 +1979,8 @@ mod tests {
             build.state,
             StackJobState::Queued | StackJobState::Running
         ));
-        assert!(state.auto_stacks.scheduled().is_empty());
-        assert!(state.auto_stacks.starting.lock().unwrap().is_empty());
+        assert!(state.jobs.auto_stacks.scheduled().is_empty());
+        assert!(state.jobs.auto_stacks.starting.lock().unwrap().is_empty());
         // It carries the default color pipeline, so the target gets its
         // first color preview once its channels are stacked.
         assert_eq!(
@@ -1980,7 +1990,7 @@ mod tests {
             ))
             .unwrap()
         );
-        state.stack_previews.request_cancel(&build.job_id);
+        state.jobs.stack_previews.request_cancel(&build.job_id);
     }
 
     /// A server whose setups file marks a Color setup whose red stretch

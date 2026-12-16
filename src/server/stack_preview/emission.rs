@@ -527,6 +527,7 @@ pub(super) fn apply(
         progress.advance(StackColorProgressPhase::MeasuringContinuum, 1);
         results.push(result);
         state
+            .jobs
             .stack_previews
             .update_color(&job.job_id, |current| current.continuum = results.clone());
     }
@@ -664,6 +665,7 @@ pub(super) fn apply(
         .iter()
         .any(|r| matches!(r.status.as_str(), "applied" | "manual"));
     state
+        .jobs
         .stack_previews
         .update_color(&job.job_id, |current| current.continuum = results);
     if config.mode == ContinuumMode::Off {
@@ -727,6 +729,7 @@ fn artifact_job(
     id: &str,
 ) -> Result<StackColorJob, AppError> {
     let job = state
+        .jobs
         .stack_previews
         .get_color(id)
         .or_else(|| {
@@ -961,7 +964,7 @@ mod tests {
             })
             .collect();
         store_linear(root, job.linear_input_id.as_deref().unwrap(), &images, &[]).unwrap();
-        assert!(state.stack_previews.insert_color(job.clone()));
+        assert!(state.jobs.stack_previews.insert_color(job.clone()));
         (state, job, images)
     }
     fn run(
@@ -998,7 +1001,7 @@ mod tests {
             .unwrap()
             .is_some());
         assert_eq!(images[&StackColorRole::Red].data, before);
-        let first = state.stack_previews.get_color(&job.job_id).unwrap();
+        let first = state.jobs.stack_previews.get_color(&job.job_id).unwrap();
         let line = &first.continuum[0];
         assert_eq!(line.status, "manual");
         assert!(artifacts_exist(root.path(), &first));
@@ -1026,7 +1029,7 @@ mod tests {
             .unwrap()
             .amount = 0.5;
         run(&state, &changed, root.path(), &mut images).unwrap();
-        let second = state.stack_previews.get_color(&job.job_id).unwrap();
+        let second = state.jobs.stack_previews.get_color(&job.job_id).unwrap();
         assert_eq!(line.cache_id, second.continuum[0].cache_id);
         assert_eq!(
             modified,
@@ -1040,7 +1043,7 @@ mod tests {
         assert!(run(&state, &job, root.path(), &mut images)
             .unwrap()
             .is_none());
-        let first = state.stack_previews.get_color(&job.job_id).unwrap();
+        let first = state.jobs.stack_previews.get_color(&job.job_id).unwrap();
         assert_eq!(first.continuum[0].status, "skipped");
         assert!(first.continuum[0].detail.contains("clipping"));
         job.kind = StackColorKind::Narrowband;
@@ -1076,7 +1079,7 @@ mod tests {
         let baseline = run(&state, &job, root.path(), &mut images)
             .unwrap()
             .unwrap();
-        let initial = state.stack_previews.get_color(&job.job_id).unwrap();
+        let initial = state.jobs.stack_previews.get_color(&job.job_id).unwrap();
         let plan = initial.continuum[0].plan.as_ref().unwrap();
         job.processing
             .as_mut()
@@ -1099,7 +1102,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(baseline.data, combined.data);
-        let saved = state.stack_previews.get_color(&job.job_id).unwrap();
+        let saved = state.jobs.stack_previews.get_color(&job.job_id).unwrap();
         assert!(artifacts_exist(root.path(), &saved));
         let line = &saved.continuum[0];
         assert_eq!(line.flux_unit.as_deref(), Some("flux/pixel"));
@@ -1139,6 +1142,7 @@ mod tests {
         let (state, job, mut images) = setup(root.path(), ContinuumMode::Automatic);
         run(&state, &job, root.path(), &mut images).unwrap();
         state
+            .jobs
             .stack_previews
             .update_color(&job.job_id, |job| job.state = StackJobState::Failed);
         let failed = artifact_job(&state, root.path(), &job.database_id, &job.job_id).unwrap();

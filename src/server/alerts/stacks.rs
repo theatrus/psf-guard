@@ -39,7 +39,7 @@ pub(crate) struct StackWork {
 impl StackWork {
     pub(super) fn of(state: &AppState, database_id: &str) -> Self {
         let mut work = Self::default();
-        for refresh in state.auto_stacks.scheduled() {
+        for refresh in state.jobs.auto_stacks.scheduled() {
             if refresh.database_id != database_id {
                 continue;
             }
@@ -50,7 +50,7 @@ impl StackWork {
                 None => work.whole_database = true,
             }
         }
-        for active in state.stack_previews.active() {
+        for active in state.jobs.stack_previews.active() {
             if active.database_id == database_id {
                 work.projects.insert(active.project_id);
             }

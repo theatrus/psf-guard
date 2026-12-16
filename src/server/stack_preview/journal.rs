@@ -395,6 +395,7 @@ pub fn snapshot(state: &AppState) -> Journal {
     }
     wbpp.extend(
         state
+            .jobs
             .wbpp_queue
             .journal_entries()
             .into_iter()
@@ -405,15 +406,15 @@ pub fn snapshot(state: &AppState) -> Journal {
                 pid: None,
             }),
     );
-    let mut automatic = state.auto_stacks.journal_entries();
+    let mut automatic = state.jobs.auto_stacks.journal_entries();
     automatic.sort_by(|left, right| {
         left.due_unix
             .cmp(&right.due_unix)
             .then_with(|| left.database_id.cmp(&right.database_id))
             .then_with(|| left.project_id.cmp(&right.project_id))
     });
-    let mut stack = state.stack_previews.journal_entries();
-    stack.extend(state.stack_previews.deferred_restores.jobs());
+    let mut stack = state.jobs.stack_previews.journal_entries();
+    stack.extend(state.jobs.stack_previews.deferred_restores.jobs());
     Journal {
         schema_version: SCHEMA_VERSION,
         stack,
@@ -603,6 +604,7 @@ pub async fn restore(state: &Arc<AppState>) {
                 Err(NotRestored::Retry(reason)) => {
                     tracing::info!("A queued {noun} will be retried: {reason}");
                     state
+                        .jobs
                         .stack_previews
                         .deferred_restores
                         .push(job, Instant::now());
@@ -613,7 +615,7 @@ pub async fn restore(state: &Arc<AppState>) {
             super::interrupt_automatic(state);
         }
         for refresh in &journal.automatic {
-            state.auto_stacks.restore(refresh);
+            state.jobs.auto_stacks.restore(refresh);
         }
         let mut queued = Vec::new();
         for run in journal.wbpp {
@@ -625,14 +627,14 @@ pub async fn restore(state: &Arc<AppState>) {
         }
         crate::server::wbpp_run::restore_queue(state, queued);
     }
-    state.stack_previews.journal_restored.mark_done();
+    state.jobs.stack_previews.journal_restored.mark_done();
     // Re-applies that were still settling come back from the selections
     // that remember them.
     {
         let state = Arc::clone(state);
         let _ = tokio::task::spawn_blocking(move || super::reapply::recover(&state)).await;
     }
-    if !state.stack_previews.deferred_restores.is_empty() {
+    if !state.jobs.stack_previews.deferred_restores.is_empty() {
         let state = Arc::clone(state);
         tokio::spawn(async move { retry_deferred(state).await });
     }
@@ -644,7 +646,7 @@ async fn retry_deferred(state: Arc<AppState>) {
         if !state.shutdown.sleep(RETRY_EVERY).await {
             return;
         }
-        let pending = state.stack_previews.deferred_restores.take();
+        let pending = state.jobs.stack_previews.deferred_restores.take();
         if pending.is_empty() {
             return;
         }
@@ -659,7 +661,7 @@ async fn retry_deferred(state: Arc<AppState>) {
                     tracing::warn!("Gave up restoring a queued {noun}: {reason}")
                 }
                 Err(NotRestored::Retry(_)) => {
-                    state.stack_previews.deferred_restores.push(job, since)
+                    state.jobs.stack_previews.deferred_restores.push(job, since)
                 }
             }
         }
@@ -685,7 +687,7 @@ async fn restore_stack_job(
                 .get_database(&database_id)
                 .ok_or_else(|| NotRestored::Skip(format!("database {database_id} is gone")))?;
             if let Some(job_id) = &job_id
-                && state.stack_previews.get(job_id).is_some()
+                && state.jobs.stack_previews.get(job_id).is_some()
             {
                 return Err(NotRestored::Skip(format!("{job_id} is already known")));
             }
@@ -718,7 +720,7 @@ async fn restore_stack_job(
                 .get_database(&database_id)
                 .ok_or_else(|| NotRestored::Skip(format!("database {database_id} is gone")))?;
             if let Some(job_id) = &job_id
-                && state.stack_previews.get_color(job_id).is_some()
+                && state.jobs.stack_previews.get_color(job_id).is_some()
             {
                 return Err(NotRestored::Skip(format!("{job_id} is already known")));
             }

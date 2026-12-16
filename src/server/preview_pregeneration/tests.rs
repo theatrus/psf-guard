@@ -63,14 +63,17 @@ fn catalog(temp: &std::path::Path) -> (Arc<AppState>, Arc<DatabaseContext>) {
             .unwrap();
     }
     let mut state = AppState::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
-    state.pregeneration_config.screen_enabled = true;
-    *state.preview_encoding.write().unwrap() = PreviewEncoding {
+    state.image_previews.pregeneration.screen_enabled = true;
+    state.image_previews.set_encoding(PreviewEncoding {
         format: PreviewFormat::Jpeg,
         ..PreviewEncoding::default()
-    };
+    });
     // Pre-generation stops as the cache volume nears its limit; the disk
     // the test runs on may be that full.
-    state.cache_budget.lift_limit_for_test(&ctx.cache_dir_path);
+    state
+        .jobs
+        .cache_budget
+        .lift_limit_for_test(&ctx.cache_dir_path);
     let state = Arc::new(state);
     let ctx = Arc::new(ctx);
     state.add_database(Arc::clone(&ctx));
@@ -176,8 +179,8 @@ fn a_pass_waits_for_a_persons_work_and_a_pause_holds_it_until_resume() {
     });
     assert_eq!(status(&state, &ctx.id).total, 1);
 
-    assert!(state.catalog_jobs.pause(PausableJob::Pregeneration, &ctx));
-    let job = state.catalog_jobs.pregeneration.job(&ctx.id);
+    assert!(state.jobs.catalogs.pause(PausableJob::Pregeneration, &ctx));
+    let job = state.jobs.catalogs.pregeneration.job(&ctx.id);
     wait_until("the runner exits", || !job.queue().has_runner());
     assert_eq!(status(&state, &ctx.id).written, 0);
     assert!(written(&ctx).is_empty());
@@ -188,10 +191,11 @@ fn a_pass_waits_for_a_persons_work_and_a_pause_holds_it_until_resume() {
     assert!(!job.queue().has_runner(), "no pass runs while paused");
 
     assert!(state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .resume(&state, PausableJob::Pregeneration, &ctx));
     wait_until("the pass after Resume writes the preview", || {
         written(&ctx).len() == 1 && !job.queue().has_runner()
     });
-    assert!(!state.catalog_jobs.paused(PausableJob::Pregeneration, &ctx));
+    assert!(!state.jobs.catalogs.paused(PausableJob::Pregeneration, &ctx));
 }

@@ -1049,7 +1049,7 @@ async fn prepare_run(
         Some(config) => Some(
             tokio::task::spawn_blocking({
                 let state = Arc::clone(state);
-                move || super::rc_astro::schemas_for(&state.workers, &config)
+                move || super::rc_astro::schemas_for(&state.jobs.workers, &config)
             })
             .await
             .map_err(|error| AppError::InternalError(format!("RC-Astro probe failed: {error}")))?
@@ -1194,10 +1194,15 @@ pub(super) async fn apply_to_fits(
     }
     // A detached run for this exact request already failed: hand the reason
     // to this poll instead of computing again unasked.
-    if let Some(message) = state.stack_previews.stretch_runs.take_failure(&stretch_id) {
+    if let Some(message) = state
+        .jobs
+        .stack_previews
+        .stretch_runs
+        .take_failure(&stretch_id)
+    {
         return Err(AppError::BadRequest(message));
     }
-    let Some(token) = state.stack_previews.stretch_runs.begin(&stretch_id) else {
+    let Some(token) = state.jobs.stack_previews.stretch_runs.begin(&stretch_id) else {
         // The same request is already computing; the caller polls.
         return Ok(StretchApplyOutcome::Pending { stretch_id });
     };
@@ -1205,7 +1210,7 @@ pub(super) async fn apply_to_fits(
         // A server stop, and a restart until the job journal has put the
         // line back, leave a run between two servers. The page keeps
         // polling and finds it again once it is back.
-        if state.shutdown.is_stopping() || !state.stack_previews.journal_restored.is_done() {
+        if state.shutdown.is_stopping() || !state.jobs.stack_previews.journal_restored.is_done() {
             return Ok(StretchApplyOutcome::Pending { stretch_id });
         }
         return Err(AppError::BadRequest(
@@ -1252,7 +1257,12 @@ pub(super) async fn apply_to_fits(
         Err(_) => Ok(StretchApplyOutcome::Pending { stretch_id }),
         Ok(Ok(Some(response))) => Ok(StretchApplyOutcome::Ready(Box::new(response))),
         Ok(outcome) => {
-            if let Some(message) = state.stack_previews.stretch_runs.take_failure(&stretch_id) {
+            if let Some(message) = state
+                .jobs
+                .stack_previews
+                .stretch_runs
+                .take_failure(&stretch_id)
+            {
                 return Err(AppError::BadRequest(message));
             }
             Err(AppError::InternalError(match outcome {
@@ -1298,7 +1308,7 @@ fn start_run(
     };
     // The run joins the line builds wait in, so the line, not the
     // semaphore, decides when it runs, and a person can move it there.
-    let (cancel, waits) = state.stack_previews.queue_processing(
+    let (cancel, waits) = state.jobs.stack_previews.queue_processing(
         &stretch_id,
         source.scope,
         operation.clone(),
@@ -1312,6 +1322,7 @@ fn start_run(
         .hold(format!("{operation} on {label} (db={database_id})"));
     if waits {
         let wait = state
+            .jobs
             .stack_previews
             .processing_wait(&stretch_id)
             .map(|wait| wait.describe())
@@ -1452,6 +1463,7 @@ async fn restore_processing(
         )));
     }
     let token = state
+        .jobs
         .stack_previews
         .stretch_runs
         .begin(&stretch_id)
@@ -1584,7 +1596,7 @@ pub(super) async fn start_reapply(
         update_carry(&selection_path, |_| ())?;
         return Ok(ReapplyStart::Done);
     }
-    let Some(token) = state.stack_previews.stretch_runs.begin(&stretch_id) else {
+    let Some(token) = state.jobs.stack_previews.stretch_runs.begin(&stretch_id) else {
         // A person's run of this very request is under way: it is the
         // re-apply.
         return Ok(ReapplyStart::Queued(stretch_id));
@@ -1938,7 +1950,10 @@ struct ProcessingRegistration {
 
 impl Drop for ProcessingRegistration {
     fn drop(&mut self) {
-        self.state.stack_previews.finish_processing(&self.run_id);
+        self.state
+            .jobs
+            .stack_previews
+            .finish_processing(&self.run_id);
     }
 }
 
@@ -2019,6 +2034,7 @@ fn submit_stretch_variant(
     let log = RunLog {
         short: short_id(&stretch_id).to_string(),
         summary: state
+            .jobs
             .stack_previews
             .processing_summary(&stretch_id)
             .unwrap_or_else(|| "processing".into()),
@@ -2036,7 +2052,7 @@ fn submit_stretch_variant(
         move |state, outcome| {
             let response = match outcome {
                 Ok(Ok(Processed::Cached(cached))) => {
-                    state.stack_previews.processing_completed(&log.run_id);
+                    state.jobs.stack_previews.processing_completed(&log.run_id);
                     super::reapply::run_finished(
                         state,
                         &log.run_id,
@@ -2050,7 +2066,7 @@ fn submit_stretch_variant(
                         log.short,
                         log.summary
                     );
-                    state.stack_previews.processing_completed(&log.run_id);
+                    state.jobs.stack_previews.processing_completed(&log.run_id);
                     super::reapply::run_finished(
                         state,
                         &log.run_id,
@@ -2094,6 +2110,7 @@ fn submit_stretch_variant(
         // starting.
         submission.starting_with(move |state| {
             let starts = state
+                .jobs
                 .stack_previews
                 .start_processing(&log_start.run_id, &start_stop);
             if starts {
@@ -2109,12 +2126,15 @@ fn submit_stretch_variant(
     });
     match submission {
         Ok(submission) => {
-            let automatic = state.stack_previews.is_automatic_processing(&stretch_id);
+            let automatic = state
+                .jobs
+                .stack_previews
+                .is_automatic_processing(&stretch_id);
             // An automatic re-apply waits for builds of its own target,
             // which may bring a newer stack it would only be redone for. A
             // build still being prepared holds its whole project.
             let blocked_by = automatic
-                .then(|| state.stack_previews.processing_scope(&stretch_id))
+                .then(|| state.jobs.stack_previews.processing_scope(&stretch_id))
                 .flatten()
                 .map(|scope| {
                     vec![
@@ -2171,8 +2191,13 @@ impl RunLog {
             super::reapply::RunOutcome::Interrupted
         } else {
             tracing::warn!("Stack stretch {} failed: {message}", self.run_id);
-            if !state.stack_previews.is_automatic_processing(&self.run_id) {
+            if !state
+                .jobs
+                .stack_previews
+                .is_automatic_processing(&self.run_id)
+            {
                 state
+                    .jobs
                     .stack_previews
                     .stretch_runs
                     .record_failure(&self.run_id, message.clone());
@@ -2377,6 +2402,7 @@ fn render_fits_variant(
         color_calibration_plan,
     } = steps;
     state
+        .jobs
         .stack_previews
         .stretch_runs
         .report_stage(stretch_id, "Reading the stack");
@@ -2444,6 +2470,7 @@ fn render_fits_variant(
         } else {
             stop.check()?;
             state
+                .jobs
                 .stack_previews
                 .stretch_runs
                 .report_stage(stretch_id, "Deconvolution");
@@ -2479,7 +2506,7 @@ fn render_fits_variant(
         rc_astro_outcome = Some(pool.install(|| {
             super::rc_astro::apply_rc_astro(
                 crate::server::workers::rc_astro::RcAstroRunner {
-                    workers: &state.workers,
+                    workers: &state.jobs.workers,
                     person: priority == crate::concurrency::Priority::Interactive,
                 },
                 psf_studio_core::tools::chain::ChainSteps {
@@ -2492,6 +2519,7 @@ fn render_fits_variant(
                 &frame.headers,
                 &mut |stage, fraction| {
                     state
+                        .jobs
                         .stack_previews
                         .stretch_runs
                         .report_progress(stretch_id, stage, fraction)
@@ -2512,6 +2540,7 @@ fn render_fits_variant(
         Some(plan) if source_transfer == StackStretchSourceTransfer::Linear => {
             stop.check()?;
             state
+                .jobs
                 .stack_previews
                 .stretch_runs
                 .report_stage(stretch_id, "Color calibration");
@@ -2542,6 +2571,7 @@ fn render_fits_variant(
     };
     let linear = calibrated.as_ref().unwrap_or(linear);
     state
+        .jobs
         .stack_previews
         .stretch_runs
         .report_stage(stretch_id, "Rendering preview");

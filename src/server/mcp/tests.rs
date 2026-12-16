@@ -767,7 +767,8 @@ async fn a_read_only_token_reads_and_checks_but_does_not_choose() {
     .unwrap();
     assert_eq!(chosen["updated"], 1, "{chosen}");
     state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .flat_measure
         .job(&state.all_databases()[0].database_path)
         .pause();
@@ -804,7 +805,7 @@ fn backup_state(dir: &tempfile::TempDir, management: bool) -> Arc<AppState> {
 
 async fn backup_ends(state: &AppState) {
     let began = std::time::Instant::now();
-    while state.backups.job().is_some() {
+    while state.jobs.backups.job().is_some() {
         assert!(
             began.elapsed() < std::time::Duration::from_secs(60),
             "the backup never ended"
@@ -828,7 +829,7 @@ async fn backups_through_mcp_never_carry_secrets_or_hand_out_an_archive() {
     .await
     .unwrap_err();
     assert_eq!(refused, super::backups::NO_SECRETS);
-    assert!(state.backups.job().is_none() && state.backups.last_run().is_none());
+    assert!(state.jobs.backups.job().is_none() && state.jobs.backups.last_run().is_none());
     // The schedule has no folder to back up to.
     let no_folder = tool(
         &app,
@@ -842,7 +843,7 @@ async fn backups_through_mcp_never_carry_secrets_or_hand_out_an_archive() {
     // An agent that names no scope gets the small one.
     tool(&app, "start_backup", json!({})).await.unwrap();
     backup_ends(&state).await;
-    let last = state.backups.last_run().unwrap();
+    let last = state.jobs.backups.last_run().unwrap();
     assert!(last.error.is_none(), "{:?}", last.error);
     let overview = tool(&app, "get_backups", json!({})).await.unwrap();
     assert_eq!(overview["backups_total"], 1, "{overview}");
@@ -885,7 +886,10 @@ async fn backups_through_mcp_never_carry_secrets_or_hand_out_an_archive() {
             .unwrap_err();
         assert!(refused.contains("read-only"), "{name}: {refused}");
     }
-    assert!(state.backups.job().is_none(), "a viewer started nothing");
+    assert!(
+        state.jobs.backups.job().is_none(),
+        "a viewer started nothing"
+    );
     let refused = tool_as(
         &app,
         Some(&editor),

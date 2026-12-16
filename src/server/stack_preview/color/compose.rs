@@ -147,18 +147,21 @@ pub(super) fn compose_color(
         mut resolved_rc_astro,
         mut registered_transforms,
     ) = if let Some((manifest, reference)) = cached_inputs {
-        state.stack_previews.update_color(&job.job_id, |current| {
-            current.processed_channels = current.total_channels;
-            current.resolved_backgrounds = manifest.resolved_backgrounds.clone();
-            current.background_protection_fallbacks =
-                manifest.background_protection_fallbacks.clone();
-            current.resolved_input_deconvolutions = manifest.resolved_deconvolutions.clone();
-            current.resolved_input_rc_astro = manifest.resolved_rc_astro.clone();
-            for source in &mut current.sources {
-                source.registration_transform =
-                    manifest.registered_transforms.get(&source.role).copied();
-            }
-        });
+        state
+            .jobs
+            .stack_previews
+            .update_color(&job.job_id, |current| {
+                current.processed_channels = current.total_channels;
+                current.resolved_backgrounds = manifest.resolved_backgrounds.clone();
+                current.background_protection_fallbacks =
+                    manifest.background_protection_fallbacks.clone();
+                current.resolved_input_deconvolutions = manifest.resolved_deconvolutions.clone();
+                current.resolved_input_rc_astro = manifest.resolved_rc_astro.clone();
+                for source in &mut current.sources {
+                    source.registration_transform =
+                        manifest.registered_transforms.get(&source.role).copied();
+                }
+            });
         (
             reference,
             manifest.resolved_backgrounds,
@@ -194,15 +197,18 @@ pub(super) fn compose_color(
     registered_transforms
         .entry(reference_role)
         .or_insert(seiza_stacking::SimilarityTransform::IDENTITY);
-    state.stack_previews.update_color(&job.job_id, |current| {
-        if let Some(source) = current
-            .sources
-            .iter_mut()
-            .find(|source| source.role == reference_role)
-        {
-            source.registration_transform = Some(seiza_stacking::SimilarityTransform::IDENTITY);
-        }
-    });
+    state
+        .jobs
+        .stack_previews
+        .update_color(&job.job_id, |current| {
+            if let Some(source) = current
+                .sources
+                .iter_mut()
+                .find(|source| source.role == reference_role)
+            {
+                source.registration_transform = Some(seiza_stacking::SimilarityTransform::IDENTITY);
+            }
+        });
     let pixels = reference.image.pixel_count();
     let memory = color_memory_plan(state, job, stack_root, reused_inputs, plans).estimate(pixels);
     tracing::info!(
@@ -221,7 +227,7 @@ pub(super) fn compose_color(
         crate::concurrency::available_memory_bytes(),
     )?;
 
-    let priority = super::super::job_priority(state.stack_previews.is_automatic(&job.job_id));
+    let priority = super::super::job_priority(state.jobs.stack_previews.is_automatic(&job.job_id));
     let budget = crate::concurrency::plan_workers(None, &policy, priority, Some(pixels));
     let lease = state.lease_workers(priority, budget.workers);
     let pool = crate::concurrency::ComputePool::take("stack-color", lease.workers)
@@ -355,7 +361,7 @@ pub(super) fn compose_color(
                         ),
                         Event::ReferenceReady => {
                             progress.advance(phase, 1);
-                            state.stack_previews.update_color(&job.job_id, |current| {
+                            state.jobs.stack_previews.update_color(&job.job_id, |current| {
                                 current.processed_channels = 1;
                             });
                         }
@@ -378,7 +384,7 @@ pub(super) fn compose_color(
                                 registration.matched_stars
                             );
                             registered_transforms.insert(role, registration.transform);
-                            state.stack_previews.update_color(&job.job_id, |current| {
+                            state.jobs.stack_previews.update_color(&job.job_id, |current| {
                                 if let Some(current_source) = current
                                     .sources
                                     .iter_mut()
@@ -502,7 +508,7 @@ pub(super) fn compose_color(
                         ),
                         Event::Corrected { fit, fallback } => {
                             progress.advance(phase, 1);
-                            state.stack_previews.update_color(&job.job_id, |current| {
+                            state.jobs.stack_previews.update_color(&job.job_id, |current| {
                                 current.resolved_backgrounds.insert(role, fit.clone());
                                 if let Some(reason) = fallback {
                                     current
@@ -688,7 +694,7 @@ pub(super) fn compose_color(
             match processing.color_rc_astro.as_ref() {
                 Some(config) if !color_rc_astro.chain.is_empty() => {
                     let result = run_color_rc_astro(
-                        &state.workers,
+                        &state.jobs.workers,
                         ColorStep {
                             job,
                             stack_root,
@@ -700,9 +706,12 @@ pub(super) fn compose_color(
                         &mut images,
                         &reference_headers,
                     )?;
-                    state.stack_previews.update_color(&job.job_id, |current| {
-                        current.resolved_color_rc_astro = Some(result);
-                    });
+                    state
+                        .jobs
+                        .stack_previews
+                        .update_color(&job.job_id, |current| {
+                            current.resolved_color_rc_astro = Some(result);
+                        });
                 }
                 _ => progress.skip(
                     StackColorProgressPhase::RcAstroColor,
@@ -918,11 +927,14 @@ pub(super) fn compose_color(
                         .iter()
                         .map(|plan| serde_json::to_value(plan).map_err(|error| error.to_string()))
                         .collect::<Result<Vec<_>, _>>()?;
-                    state.stack_previews.update_color(&job.job_id, |current| {
-                        current
-                            .resolved_input_stretches
-                            .insert(source.role, resolved);
-                    });
+                    state
+                        .jobs
+                        .stack_previews
+                        .update_color(&job.job_id, |current| {
+                            current
+                                .resolved_input_stretches
+                                .insert(source.role, resolved);
+                        });
                     images.insert(
                         source.role,
                         LinearImage::new(image.width, image.height, 1, output.data)
@@ -1110,9 +1122,12 @@ pub(super) fn compose_color(
                     "color channel sits off center from the others and bounds the crop"
                 );
             }
-            state.stack_previews.update_color(&job.job_id, |current| {
-                current.crop_report = Some(report.clone());
-            });
+            state
+                .jobs
+                .stack_previews
+                .update_color(&job.job_id, |current| {
+                    current.crop_report = Some(report.clone());
+                });
         }
         progress.finish(StackColorProgressPhase::ComposingColor);
 
@@ -1200,14 +1215,17 @@ pub(super) fn compose_color(
                 .split_at(channel_stages.len().min(stretched.plans.len()));
             let (channel_plans, output_plans) = (channel_plans.to_vec(), output_plans.to_vec());
             let stretched_any = !stretched.plans.is_empty();
-            state.stack_previews.update_color(&job.job_id, |current| {
-                for role in &composed_roles {
-                    current
-                        .resolved_input_stretches
-                        .insert(*role, channel_plans.clone());
-                }
-                current.resolved_output_stretches = output_plans;
-            });
+            state
+                .jobs
+                .stack_previews
+                .update_color(&job.job_id, |current| {
+                    for role in &composed_roles {
+                        current
+                            .resolved_input_stretches
+                            .insert(*role, channel_plans.clone());
+                    }
+                    current.resolved_output_stretches = output_plans;
+                });
             composition = ColorComposition {
                 image: stretched.image,
                 transfer: if stretched_any {
@@ -1259,9 +1277,12 @@ pub(super) fn compose_color(
                     .iter()
                     .map(|plan| serde_json::to_value(plan).map_err(|error| error.to_string()))
                     .collect::<Result<Vec<_>, _>>()?;
-                state.stack_previews.update_color(&job.job_id, |current| {
-                    current.resolved_output_stretches = resolved;
-                });
+                state
+                    .jobs
+                    .stack_previews
+                    .update_color(&job.job_id, |current| {
+                        current.resolved_output_stretches = resolved;
+                    });
                 composition = ColorComposition {
                     image: LinearImage::new(
                         composition.image.width,
@@ -1297,9 +1318,12 @@ pub(super) fn compose_color(
         let temporary = fits_destination.with_extension(format!("{}.tmp.fits", std::process::id()));
         if let Some(outcome) = calibration {
             fits_headers_cards = color_calibration_cards(&outcome);
-            state.stack_previews.update_color(&job.job_id, |current| {
-                current.color_calibration = Some(outcome);
-            });
+            state
+                .jobs
+                .stack_previews
+                .update_color(&job.job_id, |current| {
+                    current.color_calibration = Some(outcome);
+                });
         }
         let mut fits_headers = reference_headers.clone();
         fits_headers.extend(fits_headers_cards);

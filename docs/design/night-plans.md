@@ -640,7 +640,7 @@ refused.
 ### 4.7 Server
 
 - **Kept views** (`night_plans::cache`): each computation runs on the
-  job line, a `night_plans` run of `AppState.previews` the header lists
+  job line, a `night_plans` run of `AppState.jobs.previews` the header lists
   with Stop. One a person waits for holds the interactive guard; the
   server's own refresh runs unattended, as automatic work. A newer request
   for the same edited night stops the one before it.

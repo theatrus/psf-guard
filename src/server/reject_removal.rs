@@ -230,7 +230,7 @@ impl CatalogWork for RejectRemoval {
 }
 
 fn job(state: &AppState, path: &str) -> Arc<Job> {
-    state.catalog_jobs.reject_removal.job(path)
+    state.jobs.catalogs.reject_removal.job(path)
 }
 
 fn progress(job: &Job, stage: Stage, done: usize, total: usize) {
@@ -315,7 +315,8 @@ fn start(
 ) -> Result<RemovalJobStatus, AppError> {
     let job = job(state, &ctx.database_path);
     state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .reject_removal
         .request(state, &ctx.database_path, |queue| {
             if queue.run_active {
@@ -520,7 +521,7 @@ fn remove_run(
     tracing::info!(db = %ctx.id, batch = %report.batch_id, removed = report.removed.len(),
         failed = report.failed.len(), stopped = report.stopped, "Removed rejects");
     if !report.removed.is_empty() {
-        state.auto_stacks.touch_database(
+        state.jobs.auto_stacks.touch_database(
             &ctx.id,
             crate::server::stack_preview::automatic::RefreshReason::Sync,
         );
@@ -595,7 +596,7 @@ fn restore_run(
         report
     };
     if !report.restored.is_empty() {
-        state.auto_stacks.touch_database(
+        state.jobs.auto_stacks.touch_database(
             &ctx.id,
             crate::server::stack_preview::automatic::RefreshReason::Sync,
         );

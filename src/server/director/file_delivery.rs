@@ -490,7 +490,7 @@ async fn send_inner(
         ts_sync: Some(delivery.clone()),
     };
     let send = async {
-        if automatic && (state.shutdown.is_stopping() || state.ts_sync.stopped(&context.id)) {
+        if automatic && (state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(&context.id)) {
             return Err("TS planning delivery was stopped.".into());
         }
         let current = service.clone().query(move |store| Ok(store.activation(waiting.project)?.is_some_and(|a| a.revision == waiting.revision))).await
@@ -610,7 +610,7 @@ pub(super) async fn retry_pending(state: &Arc<AppState>, slug: &str) -> anyhow::
         .map_err(|e| anyhow::anyhow!("Reading pending TS planning deliveries: {e:?}"))?;
     let mut failures = Vec::new();
     for (waiting, delivery) in pending {
-        if state.shutdown.is_stopping() || state.ts_sync.stopped(slug) {
+        if state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(slug) {
             break;
         }
         let push = send_inner(state, &service, &context, waiting, delivery, true).await;

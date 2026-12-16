@@ -63,7 +63,7 @@ fn the_watch_starts_no_runner_for_a_paused_job() {
     nudge(&state, &path);
     assert!(!job(&state, &path).queue().has_runner());
     assert_eq!(status(&state, &path).state, "paused");
-    assert!(state.catalog_jobs.frame_sites.resume(&state, &path));
+    assert!(state.jobs.catalogs.frame_sites.resume(&state, &path));
     wait_until("the pass ran after Resume", || {
         !job(&state, &path).queue().has_runner() && status(&state, &path).last.is_some()
     });

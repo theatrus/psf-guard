@@ -73,7 +73,7 @@ async fn a_queued_scan_shows_as_preparing_and_finishes_when_nothing_needs_comput
         serde_json::to_string(&progress).unwrap()
     );
     assert_eq!(progress.target_id, Some(1));
-    let job = state.catalog_jobs.quality_scans.job(&scanner(&ctx));
+    let job = state.jobs.catalogs.quality_scans.job(&scanner(&ctx));
     until("the runner never exited", || !job.queue().has_runner()).await;
     let (progress, _) = spatial_scan::progress_snapshot(&ctx.spatial_metrics);
     assert!(!progress.running, "no frame needed computing");
@@ -89,7 +89,7 @@ async fn the_analysis_scans_each_target_then_finishes_and_refuses_a_second_meanw
         !queue_analysis(&state, &ctx, vec![1], false, false),
         "an analysis is already queued"
     );
-    let job = state.catalog_jobs.quality_scans.job(&scanner(&ctx));
+    let job = state.jobs.catalogs.quality_scans.job(&scanner(&ctx));
     until("the analysis never finished", || {
         !job.queue().has_runner() && !quality_backfill::snapshot(&ctx.quality_backfill).running
     })
@@ -241,7 +241,7 @@ async fn the_scan_route_queues_and_answers_at_once() {
         serde_json::to_string(&data.progress).unwrap()
     );
     assert_eq!(data.progress.target_id, Some(2));
-    let job = state.catalog_jobs.quality_scans.job(&scanner(&ctx));
+    let job = state.jobs.catalogs.quality_scans.job(&scanner(&ctx));
     until("the runner never exited", || !job.queue().has_runner()).await;
     // While the server shuts down, nothing is queued.
     state.shutdown.begin();
@@ -261,7 +261,7 @@ async fn the_scan_route_queues_and_answers_at_once() {
 async fn a_pause_holds_the_analysis_but_not_a_persons_scan() {
     let directory = tempfile::tempdir().unwrap();
     let (state, ctx) = catalog(directory.path());
-    let jobs = &state.catalog_jobs;
+    let jobs = &state.jobs.catalogs;
     assert!(jobs.pause(crate::server::catalog_jobs::PausableJob::Quality, &ctx));
     assert!(queue_analysis(&state, &ctx, vec![1, 2], false, false));
     let job = jobs.quality_scans.job(&scanner(&ctx));

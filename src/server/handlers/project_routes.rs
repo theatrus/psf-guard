@@ -167,7 +167,7 @@ pub async fn update_target_route(
     })
     .await
     .map_err(|error| AppError::InternalError(format!("target move: {error}")))??;
-    state.auto_stacks.touch_database(
+    state.jobs.auto_stacks.touch_database(
         &ctx.id,
         crate::server::stack_preview::automatic::RefreshReason::Sync,
     );
@@ -209,7 +209,7 @@ pub async fn merge_project_route(
     })
     .await;
     // Targets and frames changed projects: the cards of both are out of date.
-    state.auto_stacks.touch_database(
+    state.jobs.auto_stacks.touch_database(
         &ctx.id,
         crate::server::stack_preview::automatic::RefreshReason::Sync,
     );

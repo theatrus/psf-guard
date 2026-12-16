@@ -186,7 +186,7 @@ pub async fn update_stack_settings(
     .await?;
     automatic::configure(policy);
     if !policy.enabled {
-        state.auto_stacks.clear();
+        state.jobs.auto_stacks.clear();
     }
     if !policy.reapply_processing {
         crate::server::stack_preview::reapply::turned_off(&state);
@@ -315,7 +315,7 @@ pub async fn update_stack_gpu(
     gpu::configure(gpu);
     // The backend of Seiza's models follows the main switch, and with it
     // what this server offers.
-    state.workers.forget_local_offers();
+    state.jobs.workers.forget_local_offers();
     Ok(Json(ApiResponse::success(gpu_response(gpu))))
 }
 

@@ -430,7 +430,7 @@ async fn delete_now(
         .await?;
         match outcome {
             Ok(project_removal::Outcome::Removed { .. } | project_removal::Outcome::Missing) => {
-                state.auto_stacks.touch_database(
+                state.jobs.auto_stacks.touch_database(
                     &context.id,
                     crate::server::stack_preview::automatic::RefreshReason::Sync,
                 );

@@ -151,7 +151,7 @@ pub async fn get_stack_color_job(
     Path((_db_id, project_id, job_id)): Path<(String, i32, String)>,
 ) -> Result<Json<ApiResponse<StackColorJob>>, AppError> {
     super::super::validate_job_id(&job_id)?;
-    if let Some(job) = state.stack_previews.get_color(&job_id) {
+    if let Some(job) = state.jobs.stack_previews.get_color(&job_id) {
         if job.database_id != ctx.id || job.project_id != project_id {
             return Err(AppError::NotFound);
         }
@@ -164,7 +164,7 @@ pub async fn get_stack_color_job(
     if job.database_id != ctx.id || job.project_id != project_id {
         return Err(AppError::NotFound);
     }
-    let _ = state.stack_previews.insert_color(job.clone());
+    let _ = state.jobs.stack_previews.insert_color(job.clone());
     Ok(Json(ApiResponse::success(job)))
 }
 

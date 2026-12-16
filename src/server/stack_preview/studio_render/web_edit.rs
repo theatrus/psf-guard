@@ -395,7 +395,9 @@ fn tool_notes(
 ) -> Result<HashMap<Uuid, String>, AppError> {
     let looked = super::look(state, ctx, document_id, wanted)?;
     let mut notes = HashMap::new();
-    for (step, why) in picture::unavailable_linear_tools(&looked.picture.document, &state.workers) {
+    for (step, why) in
+        picture::unavailable_linear_tools(&looked.picture.document, &state.jobs.workers)
+    {
         notes.insert(
             step,
             format!("Not drawn on the server: it cannot run this tool. {why}"),
@@ -622,6 +624,7 @@ fn kept_draft(
         )));
     }
     state
+        .jobs
         .stack_previews
         .studio_renders
         .draft(database_id, document_id, sha)
@@ -770,6 +773,7 @@ pub async fn edit_route(
             .map_err(|error| AppError::BadRequest(error.to_string()))?;
         let draft =
             state
+                .jobs
                 .stack_previews
                 .studio_renders
                 .keep_draft(&ctx.id, &id, Draft::new(edited));

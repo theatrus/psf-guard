@@ -233,7 +233,7 @@ fn real_mosaic_rgb_is_calibrated_from_its_canvas_solve() {
     job.sources = sources;
     job.processing = Some(processing);
     job.color_calibration_basis = Some(plan.basis.clone());
-    assert!(state.stack_previews.insert_color(job.clone()));
+    assert!(state.jobs.stack_previews.insert_color(job.clone()));
     compose_color(
         &state,
         &job,
@@ -252,7 +252,7 @@ fn real_mosaic_rgb_is_calibrated_from_its_canvas_solve() {
         },
     )
     .unwrap();
-    let completed = state.stack_previews.get_color(&job.job_id).unwrap();
+    let completed = state.jobs.stack_previews.get_color(&job.job_id).unwrap();
     let Some(StackColorCalibrationOutcome::Calibrated(report)) =
         completed.color_calibration.as_ref()
     else {
@@ -404,7 +404,7 @@ fn heart_and_soul_color_combinations_keep_all_four_panels() {
         job.processing = request.processing.clone();
         job.progress = color_progress(sources.len(), job.processing.as_ref());
         job.sources = sources;
-        assert!(state.stack_previews.insert_color(job.clone()));
+        assert!(state.jobs.stack_previews.insert_color(job.clone()));
         compose_color(
             &state,
             &job,
@@ -461,8 +461,10 @@ fn heart_and_soul_color_combinations_keep_all_four_panels() {
             .unwrap();
             std::fs::write(
                 export.join(format!("{name}-report.json")),
-                serde_json::to_vec_pretty(&state.stack_previews.get_color(&job.job_id).unwrap())
-                    .unwrap(),
+                serde_json::to_vec_pretty(
+                    &state.jobs.stack_previews.get_color(&job.job_id).unwrap(),
+                )
+                .unwrap(),
             )
             .unwrap();
         }

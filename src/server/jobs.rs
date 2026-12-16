@@ -2140,7 +2140,7 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
             ))
             .filter(|progress| progress.running),
             pregeneration: crate::server::preview_pregeneration::status(state, &ctx.id),
-            paused: state.catalog_jobs.paused_jobs(ctx),
+            paused: state.jobs.catalogs.paused_jobs(ctx),
         })
         .collect();
     let backups_allowed = manages && crate::server::handlers::require_registry_path(state).is_ok();
@@ -2160,16 +2160,16 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
         } else {
             Vec::new()
         },
-        backup: backups_allowed.then(|| state.backups.job()).flatten(),
+        backup: backups_allowed.then(|| state.jobs.backups.job()).flatten(),
         wbpp_cleanup: crate::server::wbpp_storage::status(state),
         catalog_install: Some(state.installs.catalogs.status().progress),
         noise_model_download: Some(state.installs.models.progress()),
         sky_map_install: Some(state.installs.sky_maps.progress()),
-        license_checks: state.workers.license_checks.running(),
-        previews: state.previews.running(),
-        artifact_searches: state.stack_previews.artifact_searches_under_way(),
-        osc_splits: state.stack_previews.osc_splits_under_way(),
-        studio_pictures: state.stack_previews.studio_rows(),
+        license_checks: state.jobs.workers.license_checks.running(),
+        previews: state.jobs.previews.running(),
+        artifact_searches: state.jobs.stack_previews.artifact_searches_under_way(),
+        osc_splits: state.jobs.stack_previews.osc_splits_under_way(),
+        studio_pictures: state.jobs.stack_previews.studio_rows(),
         planning_pushes: if manages {
             crate::server::director::resends_under_way(state)
         } else {
@@ -2235,7 +2235,8 @@ fn project_lookup(state: &AppState, snapshot: &Snapshot) -> HashMap<(String, i32
         }
     }
     let mut cached = state
-        .jobs_cache
+        .jobs
+        .route_cache
         .target_projects
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -2302,7 +2303,8 @@ pub async fn get_jobs(
     {
         Ok(transfers) => {
             *state
-                .jobs_cache
+                .jobs
+                .route_cache
                 .transfers
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner()) = transfers.clone();
@@ -2311,7 +2313,8 @@ pub async fn get_jobs(
         // The Director's store is busy: the transfer rows of the last
         // poll stand in.
         Err(_) => state
-            .jobs_cache
+            .jobs
+            .route_cache
             .transfers
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

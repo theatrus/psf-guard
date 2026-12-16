@@ -73,7 +73,7 @@ pub struct WbppQueue {
 /// process, so background work on this server keeps running beside it.
 static WBPP_LINE: DispatchRules = DispatchRules {
     name: "WBPP",
-    line: |state| &state.wbpp_queue.line,
+    line: |state| &state.jobs.wbpp_queue.line,
     lanes: &[Lane::Main],
     turn: |_, _| Turn {
         priority: Priority::Interactive,
@@ -267,14 +267,14 @@ impl Task for StartQueuedRun {
         let (state, stop) = (Arc::clone(state), stop.clone());
         let id = std::mem::take(&mut self.id);
         Some(Box::pin(async move {
-            if let Some(run) = state.wbpp_queue.take(&id) {
+            if let Some(run) = state.jobs.wbpp_queue.take(&id) {
                 super::wbpp_run::start_queued(state, run, stop).await;
             }
         }))
     }
 
     fn stopped(self: Box<Self>, state: &Arc<AppState>) {
-        state.wbpp_queue.take(&self.id);
+        state.jobs.wbpp_queue.take(&self.id);
     }
 }
 
@@ -299,8 +299,8 @@ mod tests {
     async fn the_line_is_shared_across_databases_and_positions_are_global() {
         let state = test_state();
         // PixInsight is busy, so nothing starts.
-        let _pixinsight = state.wbpp_queue.try_reserve_pixinsight().unwrap();
-        let queue = &state.wbpp_queue;
+        let _pixinsight = state.jobs.wbpp_queue.try_reserve_pixinsight().unwrap();
+        let queue = &state.jobs.wbpp_queue;
         let (a, first) = queue.push(&state, "alpha", "Sh2 86".into(), request(1), 10);
         let (b, second) = queue.push(&state, "beta", "M31".into(), request(7), 11);
         let (_c, third) = queue.push(&state, "alpha", "NGC 6820".into(), request(2), 12);
@@ -335,8 +335,8 @@ mod tests {
     #[tokio::test]
     async fn a_queued_run_moves_within_the_line() {
         let state = test_state();
-        let _pixinsight = state.wbpp_queue.try_reserve_pixinsight().unwrap();
-        let queue = &state.wbpp_queue;
+        let _pixinsight = state.jobs.wbpp_queue.try_reserve_pixinsight().unwrap();
+        let queue = &state.jobs.wbpp_queue;
         let (first, _) = queue.push(&state, "a", "project 1".into(), request(1), 1);
         let (second, _) = queue.push(&state, "b", "project 2".into(), request(2), 2);
         let (third, _) = queue.push(&state, "a", "project 3".into(), request(3), 3);
@@ -358,7 +358,7 @@ mod tests {
     #[tokio::test]
     async fn pixinsight_is_reserved_once_and_a_run_goes_back_to_the_front() {
         let state = test_state();
-        let queue = &state.wbpp_queue;
+        let queue = &state.jobs.wbpp_queue;
         let pixinsight = queue.try_reserve_pixinsight().unwrap();
         assert!(
             queue.try_reserve_pixinsight().is_none(),
@@ -383,7 +383,7 @@ mod tests {
     #[tokio::test]
     async fn a_database_copying_masters_blocks_only_its_own_runs() {
         let state = test_state();
-        let queue = &state.wbpp_queue;
+        let queue = &state.jobs.wbpp_queue;
         let copying = queue.hold_database("a");
         let pixinsight = queue.try_reserve_pixinsight().unwrap();
         let (blocked, _) = queue.push(&state, "a", "project 1".into(), request(1), 1);

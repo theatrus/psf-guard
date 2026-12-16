@@ -89,7 +89,8 @@ pub fn note_arrival(state: &Arc<AppState>, database_id: &str) {
     crate::server::alerts::note_change(state, database_id);
     // One job per database id.
     state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .arrivals
         .request(state, database_id, |queue| {
             queue.arrivals.touch(Instant::now());

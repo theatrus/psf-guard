@@ -19,7 +19,7 @@ pub async fn get_image_preview(
     let shadow = options.shadow.unwrap_or(-2.8);
     let color = options
         .color
-        .unwrap_or_else(|| state.preview_color_default());
+        .unwrap_or_else(|| state.image_previews.color_default());
 
     let (image, file_only, target_name) = resolve_image_meta(&ctx, image_id)?;
     let mapping_revision = rendered_artifact_mapping_revision(&ctx, &image)?;
@@ -39,7 +39,12 @@ pub async fn get_image_preview(
         ),
         copy.as_ref(),
     );
-    let cache_path = artifact_cache_path(&ctx, "previews", &cache_key, state.preview_encoding())?;
+    let cache_path = artifact_cache_path(
+        &ctx,
+        "previews",
+        &cache_key,
+        state.image_previews.encoding(),
+    )?;
     if let Some(copy) = copy {
         if cache_path.exists() {
             return serve_cached_png(&cache_path, &headers).await;
@@ -53,7 +58,7 @@ pub async fn get_image_preview(
                 max_dimensions: crate::server::preview_queue::max_dimensions_for_size(size),
                 color,
             },
-            encoding: state.preview_encoding(),
+            encoding: state.image_previews.encoding(),
         });
         return Ok(generating_response());
     }
@@ -104,7 +109,7 @@ pub async fn get_image_preview(
             max_dimensions: crate::server::preview_queue::max_dimensions_for_size(size),
             color,
         },
-        encoding: state.preview_encoding(),
+        encoding: state.image_previews.encoding(),
     });
     Ok(generating_response())
 }

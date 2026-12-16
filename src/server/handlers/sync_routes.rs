@@ -602,7 +602,7 @@ pub(crate) async fn execute_scheduler_sync_paths(
         .await;
     }
     if !dry_run {
-        state.auto_stacks.touch_database(
+        state.jobs.auto_stacks.touch_database(
             &destination_id_for_cache,
             crate::server::stack_preview::automatic::RefreshReason::Sync,
         );
@@ -688,6 +688,7 @@ pub async fn preview_sync_database_route(
     // A newer preview from this database's page stops this one.
     let run =
         state
+            .jobs
             .previews
             .sync
             .start(&state, db_id.clone(), sync_preview_label(&state, &request));

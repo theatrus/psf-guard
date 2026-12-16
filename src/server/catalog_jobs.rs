@@ -128,7 +128,7 @@ pub async fn get_paused(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
 ) -> Json<ApiResponse<Vec<PausableJob>>> {
-    Json(ApiResponse::success(state.catalog_jobs.paused_jobs(&ctx)))
+    Json(ApiResponse::success(state.jobs.catalogs.paused_jobs(&ctx)))
 }
 
 /// `POST /api/db/{db}/jobs/{job}/pause`: pause the job for the database
@@ -139,7 +139,7 @@ pub async fn post_pause(
     ctx: DbContext,
     Path((_db_id, job)): Path<(String, PausableJob)>,
 ) -> Json<ApiResponse<bool>> {
-    Json(ApiResponse::success(state.catalog_jobs.pause(job, &ctx)))
+    Json(ApiResponse::success(state.jobs.catalogs.pause(job, &ctx)))
 }
 
 /// `POST /api/db/{db}/jobs/{job}/resume`: end a pause; the work it held
@@ -150,7 +150,7 @@ pub async fn post_resume(
     Path((_db_id, job)): Path<(String, PausableJob)>,
 ) -> Json<ApiResponse<bool>> {
     Json(ApiResponse::success(
-        state.catalog_jobs.resume(&state, job, &ctx),
+        state.jobs.catalogs.resume(&state, job, &ctx),
     ))
 }
 
@@ -180,14 +180,16 @@ mod tests {
     fn each_server_state_has_its_own_catalog_jobs() {
         let first = AppState::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
         let second = AppState::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
-        first.catalog_jobs.calibration_health.job("catalog.sqlite");
+        first.jobs.catalogs.calibration_health.job("catalog.sqlite");
         assert!(first
-            .catalog_jobs
+            .jobs
+            .catalogs
             .calibration_health
             .existing("catalog.sqlite")
             .is_some());
         assert!(second
-            .catalog_jobs
+            .jobs
+            .catalogs
             .calibration_health
             .existing("catalog.sqlite")
             .is_none());

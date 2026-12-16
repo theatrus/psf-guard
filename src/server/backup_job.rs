@@ -425,8 +425,8 @@ pub enum StartError {
 fn locations(state: &AppState, registry: PathBuf) -> Locations {
     Locations {
         registry,
-        server_config: state.backups.server_config.read().unwrap().clone(),
-        director_meta: state.backups.director_meta.read().unwrap().clone(),
+        server_config: state.jobs.backups.server_config.read().unwrap().clone(),
+        director_meta: state.jobs.backups.director_meta.read().unwrap().clone(),
         cache_root: Some(state.storage_roots.cache.clone()),
     }
 }
@@ -495,14 +495,15 @@ pub fn start(state: &Arc<AppState>, request: RunRequest) -> Result<JobStatus, St
         return Err(StartError::Invalid("the server is stopping".into()));
     }
     {
-        let mut inner = state.backups.inner.lock().unwrap();
+        let mut inner = state.jobs.backups.inner.lock().unwrap();
         if inner.job.is_some() {
             return Err(StartError::Busy);
         }
         inner.job = Some(status.clone());
     }
     state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .backups
         .request(state, RUNNER_KEY, |queue| {
             queue.server = Arc::downgrade(state);
@@ -588,7 +589,7 @@ const RUNNER_KEY: &str = "backups";
 /// that ended without recording how it went, as on a panic, is recorded as
 /// failed.
 fn free_slot(state: &AppState) {
-    state.backups.remember(|inner| {
+    state.jobs.backups.remember(|inner| {
         if let Some(job) = inner.job.take()
             && inner
                 .last
@@ -624,7 +625,7 @@ fn run(
     location: Location,
     stop: &Stop,
 ) {
-    let manager = &state.backups;
+    let manager = &state.jobs.backups;
     let _hold = state.shutdown.hold("a backup");
     let started = Utc::now();
     let scheduled = request.trigger == Trigger::Schedule;
@@ -798,7 +799,7 @@ fn tidy_downloads(folder: &Path, keep: Option<&Path>, now_unix: i64) {
 /// Look at the schedule once: start a run when one is due. Returns whether
 /// it started one.
 pub fn tick(state: &Arc<AppState>, now: DateTime<Utc>) -> bool {
-    if state.shutdown.is_stopping() || state.backups.job().is_some() {
+    if state.shutdown.is_stopping() || state.jobs.backups.job().is_some() {
         return false;
     }
     tidy_downloads(&downloads_folder(state), None, now.timestamp());
@@ -812,7 +813,7 @@ pub fn tick(state: &Arc<AppState>, now: DateTime<Utc>) -> bool {
         return false;
     };
     let install = backup::install_id(&registry, &registry_path);
-    let Some(next) = state.backups.next_run_at(&settings, &install, now) else {
+    let Some(next) = state.jobs.backups.next_run_at(&settings, &install, now) else {
         return false;
     };
     if next > now.timestamp() {
@@ -832,7 +833,7 @@ pub fn tick(state: &Arc<AppState>, now: DateTime<Utc>) -> bool {
         Err(StartError::Busy) => false,
         Err(StartError::Invalid(message)) => {
             tracing::warn!("Scheduled backup could not start: {message}");
-            state.backups.remember(|inner| {
+            state.jobs.backups.remember(|inner| {
                 inner.retry_after = Some(now.timestamp() + RETRY_AFTER.as_secs() as i64)
             });
             false
@@ -844,7 +845,7 @@ pub fn tick(state: &Arc<AppState>, now: DateTime<Utc>) -> bool {
 /// tick, so a schedule changed in Settings applies without a restart.
 pub fn spawn(state: Arc<AppState>) {
     if let Ok(registry) = require_registry_path(&state) {
-        state.backups.load_state(&registry);
+        state.jobs.backups.load_state(&registry);
     }
     let sweeping = Arc::clone(&state);
     tokio::task::spawn_blocking(move || {
@@ -949,7 +950,7 @@ fn overview(state: &AppState, registry_path: &Path) -> Result<BackupsOverview, A
     );
     backups.sort_by_key(|backup| std::cmp::Reverse(backup.listing.created_unix));
     Ok(BackupsOverview {
-        next_run_at: state.backups.next_run_at(
+        next_run_at: state.jobs.backups.next_run_at(
             &settings,
             &backup::install_id(&registry, registry_path),
             Utc::now(),
@@ -959,8 +960,8 @@ fn overview(state: &AppState, registry_path: &Path) -> Result<BackupsOverview, A
             .display()
             .to_string(),
         settings,
-        job: state.backups.job(),
-        last_run: state.backups.last_run(),
+        job: state.jobs.backups.job(),
+        last_run: state.jobs.backups.last_run(),
         destination_warnings,
         backups,
         secrets: backup::secrets::summary(&locations),
@@ -993,8 +994,8 @@ pub async fn get_backup_status(
 ) -> Result<Json<ApiResponse<BackupJobView>>, AppError> {
     require_backups(&state)?;
     Ok(Json(ApiResponse::success(BackupJobView {
-        job: state.backups.job(),
-        last_run: state.backups.last_run(),
+        job: state.jobs.backups.job(),
+        last_run: state.jobs.backups.last_run(),
     })))
 }
 
@@ -1063,7 +1064,7 @@ pub async fn update_backup_settings(
     })
     .await?;
     if changed {
-        state.backups.schedule_changed();
+        state.jobs.backups.schedule_changed();
     }
     let view = tokio::task::spawn_blocking(move || overview(&state, &registry_path))
         .await
@@ -1119,7 +1120,7 @@ pub async fn run_backup(
             StatusCode::ACCEPTED,
             Json(ApiResponse::success(BackupJobView {
                 job: Some(job),
-                last_run: state.backups.last_run(),
+                last_run: state.jobs.backups.last_run(),
             })),
         )
             .into_response()),
@@ -1135,10 +1136,10 @@ pub async fn stop_backup(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<ApiResponse<BackupJobView>>, AppError> {
     require_backups(&state)?;
-    state.backups.stop(&state.catalog_jobs.backups);
+    state.jobs.backups.stop(&state.jobs.catalogs.backups);
     Ok(Json(ApiResponse::success(BackupJobView {
-        job: state.backups.job(),
-        last_run: state.backups.last_run(),
+        job: state.jobs.backups.job(),
+        last_run: state.jobs.backups.last_run(),
     })))
 }
 

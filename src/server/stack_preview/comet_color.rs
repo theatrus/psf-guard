@@ -279,7 +279,7 @@ pub(super) fn join_channel(
         ));
     }
     let runner = crate::server::workers::rc_astro::RcAstroRunner {
-        workers: &state.workers,
+        workers: &state.jobs.workers,
         person: !job.automatic,
     };
     let remove_stars = |chain: &[String],

@@ -194,119 +194,140 @@ impl ColorProgressTracker<'_> {
         stage: Option<(usize, usize)>,
     ) {
         let label = label.into();
-        self.state.stack_previews.update_color(self.job_id, |job| {
-            job.phase = label.clone();
-            job.progress.active_phase = Some(phase);
-            job.progress.current_role = role;
-            job.progress.current_stage = stage.map(|(index, _)| index);
-            job.progress.stage_count = stage.map(|(_, count)| count);
-            if let Some(entry) = job
-                .progress
-                .phases
-                .iter_mut()
-                .find(|entry| entry.phase == phase)
-            {
-                entry.label = label;
-                entry.state = StackColorProgressState::Running;
-            }
-        });
+        self.state
+            .jobs
+            .stack_previews
+            .update_color(self.job_id, |job| {
+                job.phase = label.clone();
+                job.progress.active_phase = Some(phase);
+                job.progress.current_role = role;
+                job.progress.current_stage = stage.map(|(index, _)| index);
+                job.progress.stage_count = stage.map(|(_, count)| count);
+                if let Some(entry) = job
+                    .progress
+                    .phases
+                    .iter_mut()
+                    .find(|entry| entry.phase == phase)
+                {
+                    entry.label = label;
+                    entry.state = StackColorProgressState::Running;
+                }
+            });
     }
 
     pub(super) fn advance(&self, phase: StackColorProgressPhase, units: usize) {
-        self.state.stack_previews.update_color(self.job_id, |job| {
-            job.progress.partial_units = 0.0;
-            if let Some(entry) = job
-                .progress
-                .phases
-                .iter_mut()
-                .find(|entry| entry.phase == phase)
-            {
-                let remaining = entry.total_units.saturating_sub(entry.completed_units);
-                let increment = units.min(remaining);
-                entry.completed_units += increment;
-                job.progress.completed_units += increment;
-            }
-        });
+        self.state
+            .jobs
+            .stack_previews
+            .update_color(self.job_id, |job| {
+                job.progress.partial_units = 0.0;
+                if let Some(entry) = job
+                    .progress
+                    .phases
+                    .iter_mut()
+                    .find(|entry| entry.phase == phase)
+                {
+                    let remaining = entry.total_units.saturating_sub(entry.completed_units);
+                    let increment = units.min(remaining);
+                    entry.completed_units += increment;
+                    job.progress.completed_units += increment;
+                }
+            });
     }
 
     pub(super) fn finish(&self, phase: StackColorProgressPhase) {
-        self.state.stack_previews.update_color(self.job_id, |job| {
-            job.progress.partial_units = 0.0;
-            if let Some(entry) = job
-                .progress
-                .phases
-                .iter_mut()
-                .find(|entry| entry.phase == phase)
-            {
-                let remaining = entry.total_units.saturating_sub(entry.completed_units);
-                entry.completed_units = entry.total_units;
-                entry.state = StackColorProgressState::Completed;
-                job.progress.completed_units += remaining;
-            }
-        });
+        self.state
+            .jobs
+            .stack_previews
+            .update_color(self.job_id, |job| {
+                job.progress.partial_units = 0.0;
+                if let Some(entry) = job
+                    .progress
+                    .phases
+                    .iter_mut()
+                    .find(|entry| entry.phase == phase)
+                {
+                    let remaining = entry.total_units.saturating_sub(entry.completed_units);
+                    entry.completed_units = entry.total_units;
+                    entry.state = StackColorProgressState::Completed;
+                    job.progress.completed_units += remaining;
+                }
+            });
     }
 
     pub(super) fn skip(&self, phase: StackColorProgressPhase, label: impl Into<String>) {
         let label = label.into();
-        self.state.stack_previews.update_color(self.job_id, |job| {
-            job.progress.partial_units = 0.0;
-            if let Some(entry) = job
-                .progress
-                .phases
-                .iter_mut()
-                .find(|entry| entry.phase == phase)
-            {
-                let remaining = entry.total_units.saturating_sub(entry.completed_units);
-                entry.label = label.clone();
-                entry.completed_units = entry.total_units;
-                entry.state = StackColorProgressState::Skipped;
-                job.progress.completed_units += remaining;
-            }
-        });
+        self.state
+            .jobs
+            .stack_previews
+            .update_color(self.job_id, |job| {
+                job.progress.partial_units = 0.0;
+                if let Some(entry) = job
+                    .progress
+                    .phases
+                    .iter_mut()
+                    .find(|entry| entry.phase == phase)
+                {
+                    let remaining = entry.total_units.saturating_sub(entry.completed_units);
+                    entry.label = label.clone();
+                    entry.completed_units = entry.total_units;
+                    entry.state = StackColorProgressState::Skipped;
+                    job.progress.completed_units += remaining;
+                }
+            });
     }
 
     pub(super) fn reuse(&self, phase: StackColorProgressPhase, label: impl Into<String>) {
         let label = label.into();
-        self.state.stack_previews.update_color(self.job_id, |job| {
-            job.progress.partial_units = 0.0;
-            if let Some(entry) = job
-                .progress
-                .phases
-                .iter_mut()
-                .find(|entry| entry.phase == phase)
-            {
-                let remaining = entry.total_units.saturating_sub(entry.completed_units);
-                entry.label = label.clone();
-                entry.completed_units = entry.total_units;
-                entry.state = StackColorProgressState::Reused;
-                job.progress.completed_units += remaining;
-            }
-        });
+        self.state
+            .jobs
+            .stack_previews
+            .update_color(self.job_id, |job| {
+                job.progress.partial_units = 0.0;
+                if let Some(entry) = job
+                    .progress
+                    .phases
+                    .iter_mut()
+                    .find(|entry| entry.phase == phase)
+                {
+                    let remaining = entry.total_units.saturating_sub(entry.completed_units);
+                    entry.label = label.clone();
+                    entry.completed_units = entry.total_units;
+                    entry.state = StackColorProgressState::Reused;
+                    job.progress.completed_units += remaining;
+                }
+            });
     }
 
     /// The share of the next `units` units already done, for work that
     /// reports its own progress.
     pub(super) fn partial(&self, units: usize, fraction: f32) {
         let done = f64::from(fraction.clamp(0.0, 1.0)) * units as f64;
-        self.state.stack_previews.update_color(self.job_id, |job| {
-            job.progress.partial_units = done;
-        });
+        self.state
+            .jobs
+            .stack_previews
+            .update_color(self.job_id, |job| {
+                job.progress.partial_units = done;
+            });
     }
 
     pub(super) fn fail_active(&self) {
-        self.state.stack_previews.update_color(self.job_id, |job| {
-            let Some(active) = job.progress.active_phase else {
-                return;
-            };
-            if let Some(entry) = job
-                .progress
-                .phases
-                .iter_mut()
-                .find(|entry| entry.phase == active)
-            {
-                entry.state = StackColorProgressState::Failed;
-            }
-        });
+        self.state
+            .jobs
+            .stack_previews
+            .update_color(self.job_id, |job| {
+                let Some(active) = job.progress.active_phase else {
+                    return;
+                };
+                if let Some(entry) = job
+                    .progress
+                    .phases
+                    .iter_mut()
+                    .find(|entry| entry.phase == active)
+                {
+                    entry.state = StackColorProgressState::Failed;
+                }
+            });
     }
 }
 

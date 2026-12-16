@@ -85,7 +85,7 @@ impl Cadence {
 /// Show the running image at [`path`] on a channel's card.
 fn show(state: &AppState, job_id: &str, group: usize, accepted: u32) {
     let revision = uuid::Uuid::new_v4();
-    state.stack_previews.update(job_id, |job| {
+    state.jobs.stack_previews.update(job_id, |job| {
         job.groups[group].live_preview = Some(LiveStackPreview {
             url: format!(
                 "/api/db/{}/stack-previews/{}/{}/preview?live=true&v={revision}",

@@ -102,7 +102,7 @@ fn capabilities(state: &AppState) -> ProcessingCapabilities {
     // server's tools probed again, so the providers include what it
     // installed.
     let seiza = crate::server::noise_model::install_state(state);
-    let providers = state.workers.providers();
+    let providers = state.jobs.workers.providers();
     let rc_astro: Vec<_> = providers
         .iter()
         .filter(|provider| steps::is_rc_astro(&provider.provider))
@@ -127,7 +127,7 @@ fn capabilities(state: &AppState) -> ProcessingCapabilities {
             .iter()
             .map(|provider| (provider.provider.clone(), provider.workers.clone()))
             .collect(),
-        error: state.workers.local_rc_astro_problem(),
+        error: state.jobs.workers.local_rc_astro_problem(),
         seiza,
         providers,
     }

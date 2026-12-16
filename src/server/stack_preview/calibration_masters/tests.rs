@@ -218,7 +218,7 @@ impl Fixture {
             group_index: Some(0),
             artifact_revision: job.artifact_revision.clone(),
         };
-        assert!(self.state.stack_previews.insert(job.clone()));
+        assert!(self.state.jobs.stack_previews.insert(job.clone()));
         (job, source)
     }
 
@@ -480,7 +480,7 @@ fn a_forced_rebuild_keeps_the_retained_completed_revision_inspectable() {
     job.state = StackJobState::Running;
     job.groups[0].state = StackGroupState::Running;
     job.groups[0].calibration.flat_master = Some(label(CalibrationKind::Flat, 'c'));
-    assert!(fixture.state.stack_previews.insert(job.clone()));
+    assert!(fixture.state.jobs.stack_previews.insert(job.clone()));
     super::super::persist_manifest(&fixture.ctx.cache_dir_path, &job).unwrap();
     let loaded = load_mono_group(&fixture.state, &fixture.ctx, &source).unwrap();
     assert_eq!(
@@ -496,7 +496,7 @@ fn a_forced_rebuild_keeps_the_retained_completed_revision_inspectable() {
     job.state = StackJobState::Completed;
     job.groups[0].state = StackGroupState::Ready;
     super::super::persist_latest_groups(&fixture.ctx.cache_dir_path, &job).unwrap();
-    assert!(fixture.state.stack_previews.insert(job));
+    assert!(fixture.state.jobs.stack_previews.insert(job));
     assert!(matches!(
         load_mono_group(&fixture.state, &fixture.ctx, &source),
         Err(AppError::Conflict(_))
@@ -583,6 +583,7 @@ fn color_fixture(fixture: &Fixture, mono: &MasterSource) -> MasterSource {
     };
     fixture
         .state
+        .jobs
         .stack_previews
         .color_jobs
         .lock()
@@ -724,7 +725,8 @@ async fn wait_for_generation(state: &Arc<AppState>, job: &GenJob) -> GenerationS
     tokio::time::timeout(std::time::Duration::from_secs(10), async {
         loop {
             if let Some(status) = state
-                .preview_queue
+                .image_previews
+                .queue
                 .status_for_source(&job.cache_path, &job.fits_path)
                 && status.state != GenerationState::Generating
             {

@@ -167,7 +167,7 @@ pub async fn merge(
             backup = %backup,
             "removed imported copies of Target Scheduler's lights"
         );
-        state.auto_stacks.touch_database(
+        state.jobs.auto_stacks.touch_database(
             &db_id,
             crate::server::stack_preview::automatic::RefreshReason::Sync,
         );

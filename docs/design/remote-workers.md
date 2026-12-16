@@ -19,7 +19,7 @@ work on this server ──submit──► task board ◄──claim / report / c
 
 - **The task board** (`src/server/workers/board.rs`) holds the tasks waiting
   for a worker, the workers connected, and the lease each running task is
-  under. It lives on `AppState.workers`.
+  under. It lives on `AppState.jobs.workers`.
 - **A task** is a kind, a JSON spec, named input files, named output files
   and what a worker must offer to run it (`TaskNeeds`). The shared types are
   in `src/remote_work/`.

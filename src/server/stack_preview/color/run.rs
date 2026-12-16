@@ -16,7 +16,7 @@ use std::sync::Arc;
 pub(super) fn run_color_job(state: &Arc<AppState>, prepared: PreparedColorJob, cancel: Stop) {
     let stop = ColorStop { cancel };
     let job_id = prepared.public.job_id.clone();
-    state.stack_previews.update_color(&job_id, |job| {
+    state.jobs.stack_previews.update_color(&job_id, |job| {
         job.state = StackJobState::Running;
         job.phase = "Loading channel stacks".into();
     });
@@ -57,7 +57,7 @@ pub(super) fn run_color_job(state: &Arc<AppState>, prepared: PreparedColorJob, c
                 None,
                 None,
             );
-            if let Some(mut completed) = state.stack_previews.get_color(&job_id) {
+            if let Some(mut completed) = state.jobs.stack_previews.get_color(&job_id) {
                 finish_color_job(&mut completed);
                 // A composition that ran beside a build of its own target can
                 // finish after that build replaced one of its channels. The
@@ -81,18 +81,19 @@ pub(super) fn run_color_job(state: &Arc<AppState>, prepared: PreparedColorJob, c
                             Ok(())
                         } else {
                             state
+                                .jobs
                                 .stack_previews
                                 .persist_latest_color(&prepared.stack_root, &completed)
                         }
                     });
                 match persisted {
                     Ok(()) => {
-                        let _ = state.stack_previews.insert_color(completed);
-                        state.stack_previews.prune_cache(&prepared.stack_root);
+                        let _ = state.jobs.stack_previews.insert_color(completed);
+                        state.jobs.stack_previews.prune_cache(&prepared.stack_root);
                     }
                     Err(error) => {
                         tracing::warn!("Failed to publish color preview: {error}");
-                        state.stack_previews.update_color(&job_id, |job| {
+                        state.jobs.stack_previews.update_color(&job_id, |job| {
                             job.state = StackJobState::Failed;
                             job.phase = "Publishing color preview failed".into();
                             job.error = Some(error);
@@ -114,7 +115,7 @@ pub(super) fn run_color_job(state: &Arc<AppState>, prepared: PreparedColorJob, c
             } else {
                 "Stopped"
             };
-            state.stack_previews.update_color(&job_id, |job| {
+            state.jobs.stack_previews.update_color(&job_id, |job| {
                 job.state = StackJobState::Cancelled;
                 job.phase = phase.into();
                 job.progress.active_phase = None;
@@ -123,7 +124,7 @@ pub(super) fn run_color_job(state: &Arc<AppState>, prepared: PreparedColorJob, c
         }
         Ok(Err(error)) => {
             progress.fail_active();
-            state.stack_previews.update_color(&job_id, |job| {
+            state.jobs.stack_previews.update_color(&job_id, |job| {
                 job.state = StackJobState::Failed;
                 job.phase = "Color preview failed".into();
                 job.error = Some(error);
@@ -131,7 +132,7 @@ pub(super) fn run_color_job(state: &Arc<AppState>, prepared: PreparedColorJob, c
         }
         Err(_) => {
             progress.fail_active();
-            state.stack_previews.update_color(&job_id, |job| {
+            state.jobs.stack_previews.update_color(&job_id, |job| {
                 job.state = StackJobState::Failed;
                 job.phase = "Color worker failed".into();
                 job.error = Some("Color worker panicked".into());
@@ -141,7 +142,7 @@ pub(super) fn run_color_job(state: &Arc<AppState>, prepared: PreparedColorJob, c
     // A failed combined build still has fit reports worth inspecting. It
     // must not replace the latest completed preview.
     if prepared.public.combination.is_some()
-        && let Some(job) = state.stack_previews.get_color(&job_id)
+        && let Some(job) = state.jobs.stack_previews.get_color(&job_id)
         && matches!(job.state, StackJobState::Failed | StackJobState::Cancelled)
         && let Err(error) = persist_color_manifest(&prepared.stack_root, &job)
     {
@@ -211,7 +212,7 @@ pub(super) fn color_memory_plan(
                     schemas
                         .iter()
                         .find(|(tool, _)| *tool == step.provider)
-                        .is_some_and(|(_, schema)| state.workers.step_runs_here(schema))
+                        .is_some_and(|(_, schema)| state.jobs.workers.step_runs_here(schema))
                 })
         });
         if runs_here {

@@ -187,6 +187,7 @@ pub async fn update_scoring_defaults(
     if previous != scoring {
         for ctx in state.all_databases() {
             state
+                .jobs
                 .auto_stacks
                 .touch_database(&ctx.id, RefreshReason::Scoring);
         }

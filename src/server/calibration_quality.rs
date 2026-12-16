@@ -125,7 +125,7 @@ impl CatalogWork for CalibrationQuality {
 /// asks: a database edit replaces its context, and two passes over one file
 /// would measure every frame twice.
 fn job(state: &AppState, path: &str) -> Arc<Job> {
-    state.catalog_jobs.calibration_quality.job(path)
+    state.jobs.catalogs.calibration_quality.job(path)
 }
 
 /// Whether a grading pass runs over the catalog at `path`. It commits
@@ -155,7 +155,8 @@ pub fn progress(state: &AppState, path: &str) -> CalibrationQualityProgress {
 /// of its own.
 pub fn request(state: &Arc<AppState>, path: &str) {
     state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .calibration_quality
         .request(state, path, |queue| queue.pass_requested = true);
 }
@@ -175,7 +176,8 @@ pub fn request_all(state: &Arc<AppState>) {
 /// [`UPLOAD_SETTLE`]; each new frame before then pushes it back.
 pub fn note_upload(state: &Arc<AppState>, path: &str) {
     state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .calibration_quality
         .request(state, path, |queue| queue.uploads.touch(Instant::now()));
 }

@@ -210,7 +210,7 @@ pub async fn get_astrobin_export(
     ctx: DbContext,
     Query(query): Query<AstroBinExportQuery>,
 ) -> Result<Json<ApiResponse<AstroBinExport>>, AppError> {
-    let run = state.previews.export.start(
+    let run = state.jobs.previews.export.start(
         &state,
         ctx.id.clone(),
         format!("Previewing an AstroBin export from {}", ctx.name),

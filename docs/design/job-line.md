@@ -468,7 +468,7 @@ same subject stops the one before it. A sync another server pushes here is
 no one's work on this server: it starts without the guard
 (`start_unattended`), so background work keeps running. The older run sees its stop and ends
 early, and its result is dropped (`LatestRun::is_latest`). The registry is
-`AppState.previews`:
+`AppState.jobs.previews`:
 
 | Kind | Keyed by | How a stop ends it |
 |---|---|---|

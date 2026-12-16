@@ -411,7 +411,8 @@ pub async fn start_server_export_route(
         wbpp_options,
     };
     state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .exports
         .request(&state, &ctx.0.id, |queue| queue.pending = Some(run));
 

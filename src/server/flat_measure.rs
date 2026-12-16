@@ -299,7 +299,7 @@ impl CatalogWork for FlatMeasure {
 
 /// One job per catalog file.
 fn job(state: &AppState, path: &str) -> Arc<Job> {
-    state.catalog_jobs.flat_measure.job(path)
+    state.jobs.catalogs.flat_measure.job(path)
 }
 
 fn rig_list(scope: &Scope) -> Vec<String> {
@@ -427,7 +427,8 @@ fn enqueue(state: &Arc<AppState>, path: &str, scope: Scope, trigger: Trigger) {
     // The runner thread sleeps until requests stop arriving. Shutdown waits
     // only while a pass runs.
     state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .flat_measure
         .request(state, path, |queue| {
             queue.add(scope, Instant::now(), trigger)

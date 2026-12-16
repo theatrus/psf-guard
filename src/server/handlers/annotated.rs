@@ -29,7 +29,12 @@ pub async fn get_annotated_image(
         ),
         copy.as_ref(),
     );
-    let cache_path = artifact_cache_path(&ctx, "annotated", &cache_key, state.preview_encoding())?;
+    let cache_path = artifact_cache_path(
+        &ctx,
+        "annotated",
+        &cache_key,
+        state.image_previews.encoding(),
+    )?;
     if let Some(copy) = copy {
         if cache_path.exists() {
             return serve_cached_png(&cache_path, &headers).await;
@@ -41,7 +46,7 @@ pub async fn get_annotated_image(
                 max_stars,
                 size: size.to_string(),
             },
-            encoding: state.preview_encoding(),
+            encoding: state.image_previews.encoding(),
         });
         return Ok(generating_response());
     }
@@ -88,7 +93,7 @@ pub async fn get_annotated_image(
             max_stars,
             size: size.to_string(),
         },
-        encoding: state.preview_encoding(),
+        encoding: state.image_previews.encoding(),
     });
     Ok(generating_response())
 }
@@ -265,8 +270,8 @@ pub(super) fn status_for_item(
     };
     // One read of each, used for both the path this polls and the job it may
     // enqueue, so a setting change mid-request cannot split the two.
-    let encoding = state.preview_encoding();
-    let color_default = state.preview_color_default();
+    let encoding = state.image_previews.encoding();
+    let color_default = state.image_previews.color_default();
 
     let Some(image) = lookup.images.get(&item.image_id) else {
         return err("image not found");
@@ -359,7 +364,7 @@ pub(super) fn status_for_item(
         }
     };
 
-    if let Some(status) = state.preview_queue.status(&cache_path) {
+    if let Some(status) = state.image_previews.queue.status(&cache_path) {
         match status.state {
             GenerationState::Ready
                 if delayed_probe
@@ -395,7 +400,8 @@ pub(super) fn status_for_item(
                     Ok(true) => {
                         if ctx.complete_delayed_file_probe(image.id, &fits_path) {
                             return state
-                                .preview_queue
+                                .image_previews
+                                .queue
                                 .status(&cache_path)
                                 .unwrap_or_else(generating);
                         }
@@ -406,7 +412,8 @@ pub(super) fn status_for_item(
                 }
             }
             if let Some(status) = state
-                .preview_queue
+                .image_previews
+                .queue
                 .status_for_source(&cache_path, &fits_path)
             {
                 if status.state == GenerationState::Error

@@ -68,7 +68,7 @@ fn fixture(frames: usize) -> Fixture {
 
 fn wait_for_the_run(state: &AppState) -> LastRun {
     let began = std::time::Instant::now();
-    while state.backups.job().is_some() {
+    while state.jobs.backups.job().is_some() {
         assert!(
             began.elapsed() < Duration::from_secs(60),
             "the run never ended"
@@ -80,12 +80,13 @@ fn wait_for_the_run(state: &AppState) -> LastRun {
     // waits for that write, so a restarted manager reads the finished run.
     drop(
         state
+            .jobs
             .backups
             .saving
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()),
     );
-    state.backups.last_run().expect("a recorded run")
+    state.jobs.backups.last_run().expect("a recorded run")
 }
 
 fn files_in(folder: &Path) -> Vec<String> {
@@ -135,6 +136,7 @@ fn a_second_run_is_refused_while_one_runs() {
     let fixture = fixture(4000);
     fixture
         .state
+        .jobs
         .backups
         .set_step_pause(Duration::from_millis(30));
     let folder = fixture.root.join("backups");
@@ -149,8 +151,9 @@ fn a_second_run_is_refused_while_one_runs() {
     ));
     fixture
         .state
+        .jobs
         .backups
-        .stop(&fixture.state.catalog_jobs.backups);
+        .stop(&fixture.state.jobs.catalogs.backups);
     wait_for_the_run(&fixture.state);
 }
 
@@ -159,6 +162,7 @@ fn stop_ends_the_run_and_leaves_nothing_behind() {
     let fixture = fixture(4000);
     fixture
         .state
+        .jobs
         .backups
         .set_step_pause(Duration::from_millis(30));
     let folder = fixture.root.join("backups");
@@ -171,6 +175,7 @@ fn stop_ends_the_run_and_leaves_nothing_behind() {
     let began = std::time::Instant::now();
     while fixture
         .state
+        .jobs
         .backups
         .job()
         .is_some_and(|job| job.current.as_deref() != Some("catalog imaging-rig"))
@@ -180,9 +185,10 @@ fn stop_ends_the_run_and_leaves_nothing_behind() {
     }
     assert!(fixture
         .state
+        .jobs
         .backups
-        .stop(&fixture.state.catalog_jobs.backups));
-    assert!(fixture.state.backups.job().unwrap().stopping);
+        .stop(&fixture.state.jobs.catalogs.backups));
+    assert!(fixture.state.jobs.backups.job().unwrap().stopping);
     let last = wait_for_the_run(&fixture.state);
     assert_eq!(last.outcome, Outcome::Stopped);
     assert!(files_in(&folder).is_empty(), "{:?}", files_in(&folder));
@@ -196,6 +202,7 @@ async fn the_servers_stop_ends_a_run_and_waits_for_it() {
     let fixture = fixture(4000);
     fixture
         .state
+        .jobs
         .backups
         .set_step_pause(Duration::from_millis(30));
     let folder = fixture.root.join("backups");
@@ -261,6 +268,7 @@ fn a_due_schedule_runs_once_then_waits_for_its_next_slot() {
         .unwrap();
     let next = fixture
         .state
+        .jobs
         .backups
         .next_run_at(&settings, "test-install", now)
         .unwrap();
@@ -293,6 +301,7 @@ fn a_failed_scheduled_run_waits_an_hour_before_the_next_try() {
     assert!(last.error.is_some());
     let next = fixture
         .state
+        .jobs
         .backups
         .next_run_at(&settings, "test-install", now)
         .unwrap();
@@ -305,6 +314,7 @@ fn a_stopped_scheduled_run_waits_for_the_next_slot() {
     let fixture = fixture(4000);
     fixture
         .state
+        .jobs
         .backups
         .set_step_pause(Duration::from_millis(30));
     let now = Utc::now();
@@ -319,8 +329,9 @@ fn a_stopped_scheduled_run_waits_for_the_next_slot() {
     assert!(tick(&fixture.state, now));
     fixture
         .state
+        .jobs
         .backups
-        .stop(&fixture.state.catalog_jobs.backups);
+        .stop(&fixture.state.jobs.catalogs.backups);
     assert_eq!(wait_for_the_run(&fixture.state).outcome, Outcome::Stopped);
     assert!(
         !tick(&fixture.state, Utc::now()),
@@ -329,6 +340,7 @@ fn a_stopped_scheduled_run_waits_for_the_next_slot() {
     assert!(
         fixture
             .state
+            .jobs
             .backups
             .next_run_at(&settings, "test-install", Utc::now())
             .unwrap()
@@ -391,7 +403,7 @@ async fn backups_need_the_management_gate_and_an_editor() {
             "{method} {path}"
         );
     }
-    assert!(state.backups.job().is_none(), "nothing ran");
+    assert!(state.jobs.backups.job().is_none(), "nothing ran");
 
     // With accounts, a viewer cannot even list them; an editor can.
     state.access.set_database_management(true);
@@ -552,13 +564,14 @@ fn stop_ends_a_scheduled_run_that_waits_for_interactive_work() {
     std::thread::sleep(Duration::from_millis(300));
     assert!(fixture
         .state
+        .jobs
         .backups
-        .stop(&fixture.state.catalog_jobs.backups));
+        .stop(&fixture.state.jobs.catalogs.backups));
     let began = std::time::Instant::now();
-    while fixture.state.backups.job().is_some() && began.elapsed() < Duration::from_secs(3) {
+    while fixture.state.jobs.backups.job().is_some() && began.elapsed() < Duration::from_secs(3) {
         std::thread::sleep(Duration::from_millis(20));
     }
-    let still_running = fixture.state.backups.job().is_some();
+    let still_running = fixture.state.jobs.backups.job().is_some();
     drop(stack_build);
     wait_for_the_run(&fixture.state);
     assert!(!still_running, "Stop waited for the person's work to end");
@@ -623,7 +636,7 @@ async fn an_api_token_cannot_take_secrets_out() {
         .await
         .unwrap();
     let status = response.status();
-    if state.backups.job().is_some() {
+    if state.jobs.backups.job().is_some() {
         tokio::task::block_in_place(|| wait_for_the_run(state));
     }
     assert_eq!(status, StatusCode::FORBIDDEN);
@@ -644,7 +657,7 @@ async fn secrets_are_never_offered_as_a_download() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
-    assert!(fixture.state.backups.job().is_none());
+    assert!(fixture.state.jobs.backups.job().is_none());
     // To a server folder, from the desktop app or a signed-in person: yes.
     let folder = fixture.root.join("private");
     let body = serde_json::json!({
@@ -755,9 +768,10 @@ async fn an_api_token_cannot_download_an_archive_with_secrets_or_schedule_one() 
 #[test]
 fn a_stopped_or_failed_run_is_remembered_across_a_restart() {
     let fixture = fixture(4000);
-    fixture.state.backups.load_state(&fixture.registry);
+    fixture.state.jobs.backups.load_state(&fixture.registry);
     fixture
         .state
+        .jobs
         .backups
         .set_step_pause(Duration::from_millis(30));
     let now = Utc::now();
@@ -772,8 +786,9 @@ fn a_stopped_or_failed_run_is_remembered_across_a_restart() {
     assert!(tick(&fixture.state, now));
     fixture
         .state
+        .jobs
         .backups
-        .stop(&fixture.state.catalog_jobs.backups);
+        .stop(&fixture.state.jobs.catalogs.backups);
     assert_eq!(wait_for_the_run(&fixture.state).outcome, Outcome::Stopped);
     assert!(state_path_for(&fixture.registry).is_file());
     // A new server reads the same registry folder.
@@ -834,7 +849,7 @@ fn remembered_state_is_not_visible_before_its_file_is_saved() {
 #[test]
 fn the_last_backup_is_remembered_across_a_restart() {
     let fixture = fixture(1);
-    fixture.state.backups.load_state(&fixture.registry);
+    fixture.state.jobs.backups.load_state(&fixture.registry);
     let folder = fixture.root.join("now");
     start(&fixture.state, manual(BackupScope::Meta, Some(folder))).unwrap();
     let finished = wait_for_the_run(&fixture.state);
@@ -993,6 +1008,7 @@ fn a_failed_runner_frees_the_slot_and_records_the_run_as_failed() {
     let fixture = fixture(4000);
     fixture
         .state
+        .jobs
         .backups
         .set_step_pause(Duration::from_millis(30));
     let folder = fixture.root.join("backups");
@@ -1001,7 +1017,7 @@ fn a_failed_runner_frees_the_slot_and_records_the_run_as_failed() {
         manual(BackupScope::Full, Some(folder.clone())),
     )
     .unwrap();
-    assert!(fixture.state.backups.job().is_some());
+    assert!(fixture.state.jobs.backups.job().is_some());
     // The runner thread is lost, as on a panic: the slot frees, and the run
     // is recorded as failed.
     let mut queue = Queue {
@@ -1009,8 +1025,8 @@ fn a_failed_runner_frees_the_slot_and_records_the_run_as_failed() {
         ..Queue::default()
     };
     Backups::runner_failed(&mut queue, &mut ());
-    assert!(fixture.state.backups.job().is_none());
-    let last = fixture.state.backups.last_run().unwrap();
+    assert!(fixture.state.jobs.backups.job().is_none());
+    let last = fixture.state.jobs.backups.last_run().unwrap();
     assert_eq!(last.outcome, Outcome::Failed);
     assert_eq!(
         last.error.as_deref(),
@@ -1102,7 +1118,7 @@ fn a_started_backup_returns_its_progress_text() {
     let started = start(&fixture.state, manual(BackupScope::Full, None)).unwrap();
     assert_eq!(started.description, "Preparing");
     assert_eq!(started.stage_label, "Backup: Preparing");
-    if let Some(job) = fixture.state.backups.job() {
+    if let Some(job) = fixture.state.jobs.backups.job() {
         assert_eq!(job.description, job.description());
         assert_eq!(job.stage_label, job.stage_label());
         assert_eq!(job.percent, job.percent());

@@ -496,7 +496,7 @@ fn an_unreadable_session_is_queued_again() {
     assert_eq!(now.state, "queued", "{now:?}");
     assert_eq!(now.rigs, std::slice::from_ref(&library.a));
     assert!(now.retry_at.is_some());
-    state.catalog_jobs.flat_measure.job(&path).pause();
+    state.jobs.catalogs.flat_measure.job(&path).pause();
 }
 
 /// A pause during a pass puts its scope back in line, and the pass after
@@ -580,7 +580,7 @@ async fn forgetting_through_the_route_queues_its_rig() {
     .unwrap();
     let queued = status(&state, &path);
     assert_eq!(queued.rigs, std::slice::from_ref(&library.b), "{queued:?}");
-    state.catalog_jobs.flat_measure.job(&path).pause();
+    state.jobs.catalogs.flat_measure.job(&path).pause();
 }
 
 // ---------------------------------------------------------------------------
@@ -707,7 +707,7 @@ fn a_page_looking_at_a_rig_asks_for_a_check_now_and_then() {
     watch(&state, path, &library.b);
     assert!(job(&state, path).queue().pending.is_empty());
     assert!(watched(&state, path, &library.b));
-    assert!(state.catalog_jobs.flat_measure.resume(&state, path));
+    assert!(state.jobs.catalogs.flat_measure.resume(&state, path));
     // Rig A is idle: one check, then none until WATCH_RECHECK.
     watch(&state, path, &library.a);
     let first = job(&state, path).queue().pending.clone();
@@ -727,7 +727,7 @@ fn a_page_looking_at_a_rig_asks_for_a_check_now_and_then() {
         "a look that queued nothing is not counted"
     );
     drop(queue);
-    state.catalog_jobs.flat_measure.job(path).pause();
+    state.jobs.catalogs.flat_measure.job(path).pause();
 }
 
 #[test]
@@ -752,7 +752,7 @@ fn a_pause_holds_requests_until_resume() {
     let paused = status(&state, path);
     assert_eq!(paused.state, "paused");
     assert_eq!(paused.rigs, ["a"]);
-    assert!(state.catalog_jobs.flat_measure.resume(&state, path));
+    assert!(state.jobs.catalogs.flat_measure.resume(&state, path));
     assert!(job.queue().has_runner());
     assert_eq!(status(&state, path).state, "queued");
     job.pause();
@@ -806,7 +806,7 @@ fn looks_are_pruned() {
     for index in 0..500 {
         watch(&state, path, &format!("rig-{index}"));
     }
-    state.catalog_jobs.flat_measure.job(path).pause();
+    state.jobs.catalogs.flat_measure.job(path).pause();
     let kept = job(&state, path).queue().looks.len();
     assert!(kept < 500, "{kept} looks kept");
 }
@@ -981,7 +981,7 @@ async fn a_keep_out_choice_through_the_route_queues_its_rig() {
     .unwrap();
     let queued = status(&state, &path);
     assert_eq!(queued.rigs, std::slice::from_ref(&library.a), "{queued:?}");
-    state.catalog_jobs.flat_measure.job(&path).pause();
+    state.jobs.catalogs.flat_measure.job(&path).pause();
 }
 
 /// A session's dust is measured with the pedestal taken out: a bias that

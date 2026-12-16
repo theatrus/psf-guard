@@ -502,10 +502,10 @@ fn needs() -> TaskNeeds {
 /// connected.
 pub(super) fn wanted(state: &AppState) -> bool {
     use crate::server::workers::board::WorkPlacement;
-    match state.workers.board.placement(TaskKind::StackChannel) {
+    match state.jobs.workers.board.placement(TaskKind::StackChannel) {
         WorkPlacement::ThisServer => false,
         WorkPlacement::WorkersOnly => true,
-        WorkPlacement::WorkersFirst => state.workers.board.remote_can_run(&needs()),
+        WorkPlacement::WorkersFirst => state.jobs.workers.board.remote_can_run(&needs()),
     }
 }
 
@@ -564,7 +564,7 @@ pub(super) fn run_on_worker(
     events: &mut dyn ChannelEvents,
 ) -> Result<integrate::ChannelOutcome, NotStacked> {
     let failed = NotStacked::Failed;
-    let ticket = state.workers.board.ticket().map_err(failed)?;
+    let ticket = state.jobs.workers.board.ticket().map_err(failed)?;
     let mut inputs: Vec<(String, PathBuf)> = Vec::new();
     let mut group = channel.group.clone();
     for (index, frame) in group.frames.iter_mut().enumerate() {

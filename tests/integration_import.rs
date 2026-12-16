@@ -555,7 +555,7 @@ async fn the_newest_import_request_replaces_a_preview_and_stop_rolls_back() {
 
     assert!(import(true).await);
     assert!(import(true).await, "a newer preview replaces the first");
-    let previews = state.previews.running();
+    let previews = state.jobs.previews.running();
     assert_eq!(previews.len(), 1, "{previews:?}");
     assert!(import(false).await, "an import replaces the preview");
     let (_, body) = json_request(

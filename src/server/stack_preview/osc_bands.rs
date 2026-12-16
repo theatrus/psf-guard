@@ -1230,7 +1230,7 @@ mod tests {
     #[test]
     fn a_split_job_splits_the_stacks_of_its_filter_and_no_other() {
         let (_temp, state, ctx, cards) = fixture();
-        let line = &state.stack_previews.osc_splits;
+        let line = &state.jobs.stack_previews.osc_splits;
         save_mode(&ctx, 1, "L-eXtreme", OscSplit::of(OscMode::Rgb)).unwrap();
 
         let job_id = line.start(&state, &ctx, 1, "L-eXtreme");
@@ -1258,7 +1258,7 @@ mod tests {
     #[test]
     fn a_split_is_followed_in_the_view_and_stop_ends_it() {
         let (_temp, state, ctx, cards) = fixture();
-        let line = &state.stack_previews.osc_splits;
+        let line = &state.jobs.stack_previews.osc_splits;
         save_mode(&ctx, 1, "L-eXtreme", OscSplit::of(OscMode::Rgb)).unwrap();
         let split_of = |name: &str| {
             view_with(&ctx, 1, &cards, line)
@@ -1307,7 +1307,7 @@ mod tests {
     #[test]
     fn a_failed_split_is_shown_with_the_saved_mode_until_the_next_split() {
         let (_temp, state, ctx, cards) = fixture();
-        let line = &state.stack_previews.osc_splits;
+        let line = &state.jobs.stack_previews.osc_splits;
         save_mode(&ctx, 1, "L-eXtreme", OscSplit::of(OscMode::Rgb)).unwrap();
         let stack = super::super::fits_path(&ctx.stack_root, &cards[0].job_id, 0);
         let kept = stack.with_extension("kept");
@@ -1346,7 +1346,7 @@ mod tests {
     #[test]
     fn a_publishing_build_reads_as_a_running_split() {
         let (_temp, state, ctx, cards) = fixture();
-        let line = &state.stack_previews.osc_splits;
+        let line = &state.jobs.stack_previews.osc_splits;
         let publishing = line.begin_publishing(&ctx.id, 1);
         let view = view_with(&ctx, 1, &cards, line);
         assert_eq!(view.filters.len(), 2);
@@ -1469,13 +1469,13 @@ mod tests {
             }
             _ => panic!("a filter with no color stack is refused"),
         }
-        let line = &state.stack_previews.osc_splits;
+        let line = &state.jobs.stack_previews.osc_splits;
         let idle = || line.is_idle(&ctx.id);
         tokio::task::spawn_blocking({
             let (state, ctx) = (Arc::clone(&state), Arc::clone(&ctx));
             move || {
                 wait_until("the split ends", || {
-                    state.stack_previews.osc_splits.is_idle(&ctx.id)
+                    state.jobs.stack_previews.osc_splits.is_idle(&ctx.id)
                 })
             }
         })

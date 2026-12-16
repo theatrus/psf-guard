@@ -240,7 +240,7 @@ pub async fn apply(
     .map_err(|error| AppError::InternalError(format!("organization apply: {error}")))??;
     // Frames moved between targets or projects: the cards of both sides
     // are out of date.
-    state.auto_stacks.touch_database(
+    state.jobs.auto_stacks.touch_database(
         &ctx.id,
         crate::server::stack_preview::automatic::RefreshReason::Sync,
     );

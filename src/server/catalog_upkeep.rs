@@ -165,7 +165,8 @@ pub(crate) fn start(state: &Arc<AppState>, path: &str) {
     // A directory refresh of the catalog then asks this server for pairing.
     state.link_contexts(path);
     state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .catalog_upkeep
         .request(state, path, |queue| {
             queue.indexes = true;
@@ -187,7 +188,7 @@ pub(crate) fn tree_published(
     if !enabled.is_on() {
         return;
     }
-    let upkeep = &state.catalog_jobs.catalog_upkeep;
+    let upkeep = &state.jobs.catalogs.catalog_upkeep;
     if upkeep.existing(path).is_none() {
         return;
     }
@@ -203,7 +204,8 @@ pub(crate) fn tree_published(
 /// Where the upkeep of the catalog at `path` stands.
 pub(crate) fn status(state: &AppState, path: &str) -> UpkeepStatus {
     state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .catalog_upkeep
         .existing(path)
         .map(|job| job.status())
@@ -322,7 +324,7 @@ mod tests {
     }
 
     fn wait_for_runner_to_exit(state: &AppState, path: &str) {
-        let job = state.catalog_jobs.catalog_upkeep.job(path);
+        let job = state.jobs.catalogs.catalog_upkeep.job(path);
         for _ in 0..400 {
             if !job.queue().has_runner() {
                 return;
@@ -371,7 +373,7 @@ mod tests {
             LiveSetting::new(true),
             Arc::clone(&lock),
         );
-        assert!(state.catalog_jobs.catalog_upkeep.existing(&path).is_none());
+        assert!(state.jobs.catalogs.catalog_upkeep.existing(&path).is_none());
 
         start(&state, &path);
         wait_for_runner_to_exit(&state, &path);
@@ -387,7 +389,8 @@ mod tests {
         // Turned off in Settings, a refresh pairs nothing.
         tree_published(&state, &path, tree(), LiveSetting::new(false), lock);
         assert!(state
-            .catalog_jobs
+            .jobs
+            .catalogs
             .catalog_upkeep
             .job(&path)
             .queue()

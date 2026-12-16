@@ -107,7 +107,8 @@ impl CatalogWork for CatalogRefresh {
 /// since it will not run.
 pub(crate) fn request(state: &Arc<AppState>, ctx: &DatabaseContext, refresh: Refresh) {
     state
-        .catalog_jobs
+        .jobs
+        .catalogs
         .catalog_refresh
         .request(state, &ctx.id, |queue| match refresh {
             Refresh::Files => {
@@ -167,7 +168,8 @@ mod tests {
         let _ = ctx.ensure_cache_available();
         assert!(
             state
-                .catalog_jobs
+                .jobs
+                .catalogs
                 .catalog_refresh
                 .existing(&ctx.id)
                 .is_some(),

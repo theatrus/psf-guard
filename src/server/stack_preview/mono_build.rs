@@ -123,7 +123,7 @@ pub(super) fn choose_references(
         if cancel.requested() {
             return;
         }
-        let priority = job_priority(state.stack_previews.is_automatic(job_id));
+        let priority = job_priority(state.jobs.stack_previews.is_automatic(job_id));
         let budget = crate::concurrency::plan_workers(
             None,
             worker_policy,
@@ -141,7 +141,7 @@ pub(super) fn choose_references(
         let index = group.index;
         let Some(scores) =
             reference::scores(&group.frames, stack_root, &pool, cancel, |done, count| {
-                state.stack_previews.update(job_id, |job| {
+                state.jobs.stack_previews.update(job_id, |job| {
                     job.groups[index].phase = format!("Choosing a reference: frame {done}/{count}");
                 });
             })
@@ -166,14 +166,14 @@ pub(super) fn choose_references(
                     )
                 });
                 reference::reorder(&mut group.frames, index_chosen, order);
-                state.stack_previews.update(job_id, |job| {
+                state.jobs.stack_previews.update(job_id, |job| {
                     job.groups[index].reference_image_id = Some(image_id);
                     if let Some(narrowed) = &narrowed {
                         add_note(&mut job.groups[index].resume_note, narrowed);
                     }
                 });
             }
-            None => state.stack_previews.update(job_id, |job| {
+            None => state.jobs.stack_previews.update(job_id, |job| {
                 add_note(
                     &mut job.groups[index].resume_note,
                     "No frame could be scored as a reference; the best-graded frame is the reference",
@@ -226,7 +226,7 @@ pub(super) fn execute_build(prepared: PreparedJob, worker: &Worker<'_>) -> Build
         north_up,
         order,
     } = prepared;
-    state.stack_previews.update(&job_id, |job| {
+    state.jobs.stack_previews.update(&job_id, |job| {
         job.state = StackJobState::Running;
     });
     let worker_policy = state.worker_policy();
@@ -262,36 +262,39 @@ pub(super) fn execute_build(prepared: PreparedJob, worker: &Worker<'_>) -> Build
             if cancel.requested() {
                 return;
             }
-            state.stack_previews.update(&job_id, |job| {
+            state.jobs.stack_previews.update(&job_id, |job| {
                 job.groups[group.index].state = StackGroupState::Running;
                 job.groups[group.index].phase = "calibration".into();
             });
             let anchor = anchors.get(&group.index).copied().flatten();
             let result = run_group(state, &group_job, group.clone(), anchor);
-            state.stack_previews.update(&job_id, |job| {
+            state.jobs.stack_previews.update(&job_id, |job| {
                 // However the channel ended, it is no longer building masters.
                 job.groups[group.index].calibration_progress = None;
                 job.groups[group.index].live_preview = None;
             });
-            state.stack_previews.update(&job_id, |job| match result {
-                Ok(GroupOutcome::Built) => {
-                    job.groups[group.index].state = StackGroupState::Ready;
-                    job.groups[group.index].phase = "ready".into();
-                }
-                Ok(GroupOutcome::Cancelled) => {
-                    job.groups[group.index].state = StackGroupState::Cancelled;
-                    job.groups[group.index].phase = "cancelled".into();
-                }
-                Err(error) => {
-                    job.groups[group.index].state = StackGroupState::Error;
-                    job.groups[group.index].phase = "error".into();
-                    job.groups[group.index].error = Some(error);
-                }
-            });
+            state
+                .jobs
+                .stack_previews
+                .update(&job_id, |job| match result {
+                    Ok(GroupOutcome::Built) => {
+                        job.groups[group.index].state = StackGroupState::Ready;
+                        job.groups[group.index].phase = "ready".into();
+                    }
+                    Ok(GroupOutcome::Cancelled) => {
+                        job.groups[group.index].state = StackGroupState::Cancelled;
+                        job.groups[group.index].phase = "cancelled".into();
+                    }
+                    Err(error) => {
+                        job.groups[group.index].state = StackGroupState::Error;
+                        job.groups[group.index].phase = "error".into();
+                        job.groups[group.index].error = Some(error);
+                    }
+                });
         }
     }));
     let cancelled = cancel.requested();
-    state.stack_previews.update(&job_id, |job| match run {
+    state.jobs.stack_previews.update(&job_id, |job| match run {
         // A stop that lands after the last channel finished took nothing away,
         // so the job completed. Calling it cancelled would also stop the next
         // build from reusing work that is sitting there finished.
@@ -320,7 +323,7 @@ pub(super) fn publish_build(state: &Arc<AppState>, output: BuildOutput) {
         database_id,
         stack_root,
     } = output;
-    if let Some(job) = state.stack_previews.get(&job_id)
+    if let Some(job) = state.jobs.stack_previews.get(&job_id)
         && let Err(error) = persist_manifest(&stack_root, &job)
     {
         tracing::warn!("Failed to persist stack preview manifest: {error}");
@@ -331,7 +334,7 @@ pub(super) fn publish_build(state: &Arc<AppState>, output: BuildOutput) {
     // artifacts for its own next run but leaves the cards alone: a color
     // composition the user queued against the current cards must still
     // find them current when its turn comes.
-    if let Some(job) = state.stack_previews.get(&job_id)
+    if let Some(job) = state.jobs.stack_previews.get(&job_id)
         && (job.state == StackJobState::Completed
             || (job.state == StackJobState::Cancelled && !job.automatic))
         && let Some(ctx) = state.get_database(&database_id)
@@ -351,7 +354,7 @@ pub(super) fn publish_build(state: &Arc<AppState>, output: BuildOutput) {
     // A failed last channel still lets the channels before it reach their
     // color previews. A stopped one does not: Stop all must not start color
     // work, and the next build or a cache hit composes what is due.
-    if let Some(job) = state.stack_previews.get(&job_id)
+    if let Some(job) = state.jobs.stack_previews.get(&job_id)
         && matches!(job.state, StackJobState::Completed | StackJobState::Failed)
         && let Some(ctx) = state.get_database(&database_id)
     {
@@ -360,7 +363,7 @@ pub(super) fn publish_build(state: &Arc<AppState>, output: BuildOutput) {
         // rendered again from the new stacks, as background work.
         super::studio_render::after_stacks_changed(state, &ctx, job.project_id);
     }
-    state.stack_previews.prune_cache(&stack_root);
+    state.jobs.stack_previews.prune_cache(&stack_root);
 }
 
 /// Whether a channel produced an artifact or stopped on request. A failure is
@@ -410,7 +413,7 @@ pub(super) fn run_group(
     } = job;
     // Read for each channel: a build adopted part way takes the person's
     // share from its next channel on.
-    let priority = job_priority(state.stack_previews.is_automatic(job_id));
+    let priority = job_priority(state.jobs.stack_previews.is_automatic(job_id));
     let available_memory = crate::concurrency::available_memory_bytes();
     let reference_path = &group
         .frames
@@ -468,7 +471,7 @@ pub(super) fn run_group(
         let index = group.index;
         crate::calibration::MasterBuildWatch {
             report: Some(Arc::new(move |progress| {
-                state.stack_previews.update(&job_id, |job| {
+                state.jobs.stack_previews.update(&job_id, |job| {
                     job.groups[index].calibration_progress = Some(progress);
                 });
             })),
@@ -508,13 +511,14 @@ pub(super) fn run_group(
     else {
         return Ok(GroupOutcome::Cancelled);
     };
-    state.stack_previews.update(job_id, |job| {
+    state.jobs.stack_previews.update(job_id, |job| {
         let status = &mut job.groups[group.index];
         status.calibration = applied_calibration;
         status.calibration_progress = None;
         status.phase = "stacking".into();
     });
     let (group_target_id, group_filter_name, group_exposure_key) = state
+        .jobs
         .stack_previews
         .get(job_id)
         .map(|job| {
@@ -553,7 +557,7 @@ pub(super) fn run_group(
             filter = %group_filter_name,
             "Full restack: {reason}"
         );
-        state.stack_previews.update(job_id, |job| {
+        state.jobs.stack_previews.update(job_id, |job| {
             add_note(
                 &mut job.groups[group.index].resume_note,
                 &format!("Full restack: {reason}"),
@@ -566,12 +570,12 @@ pub(super) fn run_group(
     // cannot get one fails before it spends its frames.
     let orientation = if group.mosaic {
         // A mosaic plans its own canvas, from no single reference.
-        state.stack_previews.update(job_id, |job| {
+        state.jobs.stack_previews.update(job_id, |job| {
             job.groups[group.index].reference_image_id = None;
         });
         integrate::Orientation::MosaicCanvas
     } else if north_up {
-        state.stack_previews.update(job_id, |job| {
+        state.jobs.stack_previews.update(job_id, |job| {
             job.groups[group.index].phase = "orienting".into();
         });
         let headers = seiza_image_io::read_header(&group.frames[0].path)
@@ -580,7 +584,7 @@ pub(super) fn run_group(
         // On the build's leased pool, as everything this build computes.
         let (wcs, source) =
             pool.install(|| resolve_stack_wcs(state, &ctx, &group.frames[0], &headers))?;
-        state.stack_previews.update(job_id, |job| {
+        state.jobs.stack_previews.update(job_id, |job| {
             job.groups[group.index].phase = "stacking".into();
         });
         integrate::Orientation::NorthUp { wcs, source }
@@ -591,12 +595,12 @@ pub(super) fn run_group(
     // reference frame, placed from its plate solution before any frame is
     // stacked, so a worker stacking the channel receives it with the group.
     if group.comet.is_some() {
-        state.stack_previews.update(job_id, |job| {
+        state.jobs.stack_previews.update(job_id, |job| {
             job.groups[group.index].phase = "placing the comet".into();
         });
         pool.install(|| place_comet(state, &ctx, &mut group))?;
         let placed = group.comet.as_ref().and_then(|comet| comet.placed.clone());
-        state.stack_previews.update(job_id, |job| {
+        state.jobs.stack_previews.update(job_id, |job| {
             let status = &mut job.groups[group.index];
             status.phase = "stacking".into();
             if let (Some(comet), Some(placed)) = (status.comet.as_mut(), placed) {
@@ -618,6 +622,7 @@ pub(super) fn run_group(
     // What the card lists before the stack begins, such as the frames the
     // build left out: a worker, and this server after it, start from it.
     let listed_before = state
+        .jobs
         .stack_previews
         .get(job_id)
         .and_then(|job| {
@@ -695,7 +700,7 @@ pub(super) fn run_group(
             state,
             remote_channel::RemoteChannel {
                 job_id,
-                automatic: state.stack_previews.is_automatic(job_id),
+                automatic: state.jobs.stack_previews.is_automatic(job_id),
                 group: &group,
                 plan: &plan,
                 checkpoint: checkpoint.clone(),
@@ -726,6 +731,7 @@ pub(super) fn run_group(
                 remote_channel::NotStacked::NoWorker(message)
                 | remote_channel::NotStacked::Failed(message),
             ) if state
+                .jobs
                 .workers
                 .board
                 .placement(crate::remote_work::protocol::TaskKind::StackChannel)
@@ -770,7 +776,7 @@ pub(super) fn run_group(
             built.clipped.as_ref(),
         )
     })?;
-    let snr_url = state.stack_previews.get(job_id).and_then(|current| {
+    let snr_url = state.jobs.stack_previews.get(job_id).and_then(|current| {
         publish_snr_artifact(
             &snr_path(stack_root, job_id, group.index),
             &built.progressive,
@@ -788,7 +794,7 @@ pub(super) fn run_group(
         .then(|| seiza_image_io::read_header(&outputs.fits).ok())
         .flatten()
         .and_then(|header| crate::comet::StackedComet::from_cards(&header.cards));
-    state.stack_previews.update(job_id, |job| {
+    state.jobs.stack_previews.update(job_id, |job| {
         let status = &mut job.groups[group.index];
         status.snr = Some(built.progressive);
         status.snr_url = snr_url;
@@ -811,7 +817,7 @@ pub(super) fn run_group(
 
 /// Add a sentence to a channel card's note.
 fn add_note_to(state: &AppState, job_id: &str, index: usize, sentence: &str) {
-    state.stack_previews.update(job_id, |job| {
+    state.jobs.stack_previews.update(job_id, |job| {
         add_note(&mut job.groups[index].resume_note, sentence);
     });
 }
@@ -836,6 +842,7 @@ impl CardEvents<'_> {
     fn update(&self, change: impl FnOnce(&mut StackGroupStatus)) {
         let index = self.index;
         self.state
+            .jobs
             .stack_previews
             .update(self.job_id, |job| change(&mut job.groups[index]));
     }
@@ -872,6 +879,7 @@ impl integrate::ChannelEvents for CardEvents<'_> {
         if self.listed_before.is_none() {
             self.listed_before = Some(
                 self.state
+                    .jobs
                     .stack_previews
                     .get(self.job_id)
                     .and_then(|job| job.groups.get(self.index).map(|group| group.frames.clone()))
@@ -995,6 +1003,7 @@ pub(super) fn render_group_previews(
 ) -> Result<(), String> {
     let calibrated = if image.channels == 3 {
         let status = state
+            .jobs
             .stack_previews
             .get(job_id)
             .and_then(|job| job.groups.get(group_index).cloned());
@@ -1018,7 +1027,7 @@ pub(super) fn render_group_previews(
         let (calibrated, outcome) =
             color_calibration::calibrate_stack(&plan, image, clipped, &open_catalog);
         let basis = source.basis();
-        state.stack_previews.update(job_id, |job| {
+        state.jobs.stack_previews.update(job_id, |job| {
             job.groups[group_index].color_calibration = Some(outcome);
             job.groups[group_index].color_calibration_basis = Some(basis);
         });
@@ -1034,7 +1043,7 @@ pub(super) fn render_group_previews(
         &original_preview_path(stack_root, job_id, group_index),
     )
     .map_err(|error| error.to_string())?;
-    state.stack_previews.update(job_id, |job| {
+    state.jobs.stack_previews.update(job_id, |job| {
         job.groups[group_index].preview_stretch_version =
             Some(stretch::SEIZA_STRETCH_OUTPUT_VERSION.into());
     });

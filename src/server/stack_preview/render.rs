@@ -57,14 +57,17 @@ pub(super) fn queue_preview_render(
         .map(|group| group.index)
         .collect::<Vec<_>>();
     if stale.is_empty()
-        || !state
-            .stack_previews
-            .begin_preview_render(finished, &stale, automatic, color_defaults)
+        || !state.jobs.stack_previews.begin_preview_render(
+            finished,
+            &stale,
+            automatic,
+            color_defaults,
+        )
     {
         return None;
     }
     let job_id = finished.job_id.clone();
-    let cancel = state.stack_previews.track_job(&job_id);
+    let cancel = state.jobs.stack_previews.track_job(&job_id);
     let work = state.shutdown.hold(format!(
         "stack preview render for project {} (db={})",
         finished.project_id, finished.database_id
@@ -93,19 +96,23 @@ pub(super) fn queue_preview_render(
         let (job_id, cancel) = (job_id.clone(), cancel.clone());
         let database_id = ctx.id.clone();
         submission.finally(move |state, _| {
-            state.stack_previews.forget_job_of(&job_id, &cancel);
+            state.jobs.stack_previews.forget_job_of(&job_id, &cancel);
             drop(work);
             // Stopped for a person's work: render what is still out of date
             // again, after it.
-            if state.stack_previews.line.take_preempted(&job_id)
+            if state.jobs.stack_previews.line.take_preempted(&job_id)
                 && !state.shutdown.is_stopping()
-                && let Some(finished) = state.stack_previews.get(&job_id)
+                && let Some(finished) = state.jobs.stack_previews.get(&job_id)
                 && let Some(ctx) = state.get_database(&database_id)
             {
-                let automatic = state.stack_previews.is_automatic(&job_id);
+                let automatic = state.jobs.stack_previews.is_automatic(&job_id);
                 queue_preview_render(state, &ctx, &finished, automatic, None);
                 if automatic {
-                    state.stack_previews.line.move_ahead_of_automatic(&job_id);
+                    state
+                        .jobs
+                        .stack_previews
+                        .line
+                        .move_ahead_of_automatic(&job_id);
                 }
             }
         })
@@ -119,10 +126,10 @@ pub(super) fn queue_preview_render(
         Err(error) => {
             tracing::warn!(job_id, "Stack preview render could not be queued: {error}");
             finish_preview_render(state, ctx, &job_id);
-            state.stack_previews.forget_job_of(&job_id, &cancel);
+            state.jobs.stack_previews.forget_job_of(&job_id, &cancel);
         }
     }
-    state.stack_previews.get(&job_id)
+    state.jobs.stack_previews.get(&job_id)
 }
 
 /// A finished build's card previews rendered again from its FITS.
@@ -167,16 +174,16 @@ pub(super) fn render_stale_previews(
     stale: &[usize],
     cancel: &Stop,
 ) {
-    state.stack_previews.update(job_id, |job| {
+    state.jobs.stack_previews.update(job_id, |job| {
         job.state = StackJobState::Running;
     });
-    let priority = job_priority(state.stack_previews.is_automatic(job_id));
+    let priority = job_priority(state.jobs.stack_previews.is_automatic(job_id));
     let worker_policy = state.worker_policy();
     for &index in stale {
         if cancel.requested() {
             return;
         }
-        state.stack_previews.update(job_id, |job| {
+        state.jobs.stack_previews.update(job_id, |job| {
             job.groups[index].phase = PHASE_RENDERING.into();
         });
         let fits = fits_path(&ctx.stack_root, job_id, index);
@@ -208,7 +215,7 @@ pub(super) fn render_stale_previews(
                 })
             });
         let revision = new_artifact_revision();
-        state.stack_previews.update(job_id, |job| {
+        state.jobs.stack_previews.update(job_id, |job| {
             let group = &mut job.groups[index];
             match &rendered {
                 Ok(()) => {
@@ -246,7 +253,7 @@ pub(super) fn finish_preview_render(
         }
         job.state = StackJobState::Completed;
     };
-    let Some(mut job) = state.stack_previews.get(job_id) else {
+    let Some(mut job) = state.jobs.stack_previews.get(job_id) else {
         return;
     };
     settle(&mut job);
@@ -260,5 +267,5 @@ pub(super) fn finish_preview_render(
     if let Err(error) = persist_latest_and_reapply(state, ctx, &job, !job.automatic) {
         tracing::warn!("Failed to persist latest stack preview index: {error}");
     }
-    state.stack_previews.update(job_id, settle);
+    state.jobs.stack_previews.update(job_id, settle);
 }
