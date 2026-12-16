@@ -57,8 +57,8 @@ async fn import_owns_a_complete_snapshot_and_retains_a_writeback_connection() {
         )
         .unwrap(),
     );
-    state.set_registry_path(Some(registry.clone()));
-    state.set_allow_database_management(true);
+    state.registry.set_path(Some(registry.clone()));
+    state.access.set_database_management(true);
     let app = Router::new()
         .route("/import", post(ts_sync::import_route))
         .route("/jobs", get(ts_sync::status_route))
@@ -255,8 +255,8 @@ async fn legacy_registration_keeps_direct_target_scheduler_access() {
         )
         .unwrap(),
     );
-    state.set_registry_path(Some(registry.clone()));
-    state.set_allow_database_management(true);
+    state.registry.set_path(Some(registry.clone()));
+    state.access.set_database_management(true);
     let app = Router::new()
         .route("/databases", post(handlers::add_database_route))
         .with_state(state.clone());
@@ -309,8 +309,8 @@ async fn run_import_in_fixture(dir: &std::path::Path, body: Value) -> Value {
         AppState::from_databases(vec![], dir.join("cache"), PregenerationConfig::default())
             .unwrap(),
     );
-    state.set_registry_path(Some(registry));
-    state.set_allow_database_management(true);
+    state.registry.set_path(Some(registry));
+    state.access.set_database_management(true);
     let app = Router::new()
         .route("/import", post(ts_sync::import_route))
         .route("/jobs", get(ts_sync::status_route))

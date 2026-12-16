@@ -170,7 +170,7 @@ async fn deleting_needs_database_management() {
         [],
     )
     .unwrap();
-    a.f.state.set_allow_database_management(false);
+    a.f.state.access.set_database_management(false);
     let (status, review) =
         catalog_call(&a.f.state, "GET", "/projects/7/removal", Value::Null).await;
     assert_eq!(status, StatusCode::OK, "{review}");

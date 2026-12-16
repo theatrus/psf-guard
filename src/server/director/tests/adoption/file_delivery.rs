@@ -35,7 +35,7 @@ fn connect(a: &Activated) -> Connection {
     let connected = DatabaseContext::from_entry(entry, a.f.state.storage_roots.clone()).unwrap();
     let path = a.f._dir.path().join("registry.json");
     registry.save(&path).unwrap();
-    a.f.state.set_registry_path(Some(path));
+    a.f.state.registry.set_path(Some(path));
     a.f.state
         .databases
         .write()
@@ -98,7 +98,7 @@ async fn activation_delivers_through_the_saved_ts_connection_with_automatic_grad
     assert_eq!(p["rigs"][0]["push"]["summary"]["project_inserted"], 1);
     assert_eq!(number(&ts, "SELECT count(*) FROM project"), 0);
     assert!(
-        a.f.state.sync_previews.list("rig").unwrap().is_empty(),
+        a.f.state.transfers.previews.list("rig").unwrap().is_empty(),
         "previews do not stage transfers"
     );
     let (status, applied) = apply(&a, &p).await;
@@ -126,7 +126,7 @@ async fn activation_delivers_through_the_saved_ts_connection_with_automatic_grad
         0
     );
     assert_eq!(last(&a).await["pushes"][0]["applied"], true);
-    assert!(a.f.state.sync_previews.list("rig").unwrap().is_empty());
+    assert!(a.f.state.transfers.previews.list("rig").unwrap().is_empty());
 
     // A planning delivery never copies the owned catalog's progress counts.
     ts.execute_batch("UPDATE exposureplan SET acquired=7,accepted=6")
@@ -150,7 +150,7 @@ async fn ts_planning_changed_after_preview_refuses_activation_without_local_writ
     assert_eq!(status, StatusCode::CONFLICT, "{response}");
     assert_eq!(number(&a.db, "SELECT count(*) FROM project"), 0);
     assert_eq!(number(&ts, "SELECT gain FROM exposuretemplate"), 123);
-    assert!(a.f.state.sync_previews.list("rig").unwrap().is_empty());
+    assert!(a.f.state.transfers.previews.list("rig").unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -354,10 +354,11 @@ async fn retry_recovers_a_committed_ts_transfer_whose_receipt_was_interrupted() 
     let id = receipt["pushes"][0]["ts_sync"]["preview_id"]
         .as_str()
         .unwrap();
-    let record = a.f.state.sync_previews.get(id).unwrap().unwrap();
+    let record = a.f.state.transfers.previews.get(id).unwrap().unwrap();
     let source =
         a.f.state
-            .sync_previews
+            .transfers
+            .previews
             .source_snapshot_path(&record)
             .unwrap();
     ts.execute_batch("DROP TRIGGER refuse_planning").unwrap();
@@ -383,7 +384,7 @@ async fn retry_recovers_a_committed_ts_transfer_whose_receipt_was_interrupted() 
         .unwrap();
     assert_eq!(last(&a).await["pushes"][0]["applied"], true);
     assert_eq!(number(&ts, "SELECT count(*) FROM project"), 1);
-    assert!(a.f.state.sync_previews.get(id).unwrap().is_none());
+    assert!(a.f.state.transfers.previews.get(id).unwrap().is_none());
 }
 
 #[tokio::test]
@@ -506,7 +507,7 @@ async fn an_expired_delivery_does_not_block_other_approved_projects() {
         .preview_id
         .as_ref()
         .unwrap();
-    a.f.state.sync_previews.discard(id, "rig").unwrap();
+    a.f.state.transfers.previews.discard(id, "rig").unwrap();
     ts.execute_batch("DROP TRIGGER refuse_planning").unwrap();
     assert!(
         crate::server::director::retry_ts_planning(&a.f.state, "rig")
@@ -592,8 +593,15 @@ async fn refreshing_a_preview_must_not_reapprove_changed_ts_fields() {
         matches!(refreshed, Err(crate::server::handlers::AppError::NotFound)),
         "Activation approvals cannot be refreshed by Sync"
     );
-    assert!(a.f.state.sync_previews.list("rig").unwrap().is_empty());
-    assert!(a.f.state.sync_previews.claim(&id, "rig").unwrap().is_none());
+    assert!(a.f.state.transfers.previews.list("rig").unwrap().is_empty());
+    assert!(a
+        .f
+        .state
+        .transfers
+        .previews
+        .claim(&id, "rig")
+        .unwrap()
+        .is_none());
     assert_eq!(
         number(&ts, "SELECT gain FROM exposuretemplate"),
         321,
@@ -852,7 +860,7 @@ async fn automatic_delivery_waiting_for_sync_lock_respects_shutdown() {
     assert_eq!(status, StatusCode::OK, "{response}");
     assert_eq!(response["data"]["rigs"][0]["push"]["applied"], false);
     ts.execute_batch("DROP TRIGGER refuse_planning").unwrap();
-    let lock = a.f.state.sync_apply_lock.lock().await;
+    let lock = a.f.state.transfers.apply_lock.lock().await;
     let mut retry = Box::pin(crate::server::director::retry_ts_planning(
         &a.f.state, "rig",
     ));

@@ -8,7 +8,7 @@ async fn paired_recovery_confirms_absence_and_retires_only_its_own_quiescent_wor
     let paired = credential(&app, instance, catalog, rig, profile).await;
     let token = paired["token"].as_str().unwrap();
     let client = Uuid::parse_str(paired["client_id"].as_str().unwrap()).unwrap();
-    state.set_anonymous_access_trusted(false);
+    state.access.set_anonymous_trusted(false);
     let path =
         format!("/rigs/{rig}/allocation?coordinator_instance_id={instance}&catalog_id={catalog}");
     let (code, absent) = client_call(&app, "GET", &path, Value::Null, token, Some(profile)).await;
@@ -266,7 +266,9 @@ async fn policy_requires_interactive_editor_not_a_personal_access_token() {
         .unwrap();
     let (pat, record) = AuthTokenRecord::mint("editor", "operator", false, None).unwrap();
     registry.tokens.push(record);
-    state.set_server_auth(auth::ServerAuth::from_sources(None, &registry, 3000).unwrap());
+    state
+        .access
+        .set_server_auth(auth::ServerAuth::from_sources(None, &registry, 3000).unwrap());
     let input = json!({"coordinator_instance_id":instance,"expected_revision":0,"policy":{
         "rig_id":rig,"catalog_id":catalog,"client_id":Uuid::new_v4(),"profile_id":Uuid::new_v4(),
         "profile_revision":1,"configuration_id":"config-1","project_ids":[Uuid::new_v4()],"enabled":true,"revision":1}});

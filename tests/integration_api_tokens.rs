@@ -53,12 +53,12 @@ fn app(directory: &tempfile::TempDir) -> (Router, Arc<AppState>) {
     let state = Arc::new(AppState::new_for_test(
         Connection::open_in_memory().unwrap(),
     ));
-    state.set_server_auth(Some(
+    state.access.set_server_auth(Some(
         ServerAuth::from_sources(Some(&config), &registry, 3000)
             .unwrap()
             .unwrap(),
     ));
-    state.set_registry_path(Some(database_registry_path));
+    state.registry.set_path(Some(database_registry_path));
 
     // The real API, whose router the MCP tools call back through, plus a
     // stand-in route that is only a read and a write.

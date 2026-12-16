@@ -212,7 +212,7 @@ async fn preview_of(
             .as_ref()
             .map(|sync| sync.source_path.clone())
             .filter(|path| !path.is_empty()),
-        allowed: state.database_management_allowed(),
+        allowed: state.access.database_management_allowed(),
     })
 }
 

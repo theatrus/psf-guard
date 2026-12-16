@@ -44,7 +44,7 @@ measured on `main` that day.
 | 14 | [A router and handlers for each part of the API](#a-router-and-handlers-for-each-part-of-the-api) | Started (2026-12-15): the routes and `handlers.rs` are split by part; responses are still built with `json!` |
 | 15 | [How the server reaches a database](#how-the-server-reaches-a-database) | Not started; needs a design first |
 | 16 | [Typed errors where a caller chooses by the error](#typed-errors-where-a-caller-chooses-by-the-error) | Not started; no pull request of its own |
-| 17 | [Group the server's shared state](#group-the-servers-shared-state) | Not started |
+| 17 | [Group the server's shared state](#group-the-servers-shared-state) | Started (2026-12-16): seven groups; the job managers and preview settings are still fields of their own |
 | 18 | [Group the browser's components and styles by page](#group-the-browsers-components-and-styles-by-page) | Not started |
 
 The other items under [Cleanup and structure](#cleanup-and-structure) and
@@ -325,9 +325,34 @@ module; do not replace the strings in bulk.
 
 ### Group the server's shared state
 
-`AppState` has 37 fields and 19 locks. Group the fields that change
+`AppState` had 53 fields, 17 of them locks. Group the fields that change
 together, such as the registry, the caches and the jobs, into types with
 their own methods.
+
+Started on 2026-12-16. `AppState` has 34 fields, 5 of them locks. The
+groups are in `src/server/state/groups.rs`:
+
+| Field | Has |
+|---|---|
+| `registry` | The registry file's path and the locks for it and the files beside it |
+| `access` | Sign-in, trust of callers without a session, database management and the site banner |
+| `installs` | Catalog, model and sky map installs |
+| `studio` | Studio connects, document saves and home folder moves |
+| `transfers` | Transfer previews and the lock that applies one at a time |
+| `remote` | Pairing codes, remote sync exports and preview jobs, the audit log, and what N.I.N.A. Sync reports |
+| `work` | The worker policy, the worker budgets and the interactive jobs running |
+
+`AppState` keeps `lease_workers`, `begin_named_interactive_job` and
+`wait_for_interactive_work`, which read `work`.
+
+Open:
+
+- The job managers (`stack_previews`, `workers`, `auto_stacks`,
+  `autoimport`, `backups`, `ts_sync`, `wbpp_queue`, `wbpp_storage`,
+  `catalog_jobs`, `previews`) are each a field. Grouping them changes
+  hundreds of lines for a smaller gain than the groups above.
+- `preview_encoding`, `preview_color_default` and `pregeneration_config`
+  describe previews and could be one group.
 
 ### Group the browser's components and styles by page
 

@@ -260,7 +260,8 @@ pub(crate) fn forget(cache_dir: &Path, document_id: &str) {
 /// cannot be read: that says nothing of which documents are gone.
 fn live_documents(state: &AppState, ctx: &DatabaseContext) -> Option<HashSet<String>> {
     let _one_at_a_time = state
-        .studio_documents_write
+        .studio
+        .documents_write
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let listed = picture::documents(state, ctx)

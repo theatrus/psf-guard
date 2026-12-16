@@ -707,7 +707,7 @@ fn audit<T>(
         Err(AppError::DatabaseError(_) | AppError::InternalError(_)) => AuditOutcome::Failed,
         Err(_) => AuditOutcome::Refused,
     };
-    state.remote_audit.record(
+    state.remote.audit.record(
         catalog_id,
         action,
         outcome,

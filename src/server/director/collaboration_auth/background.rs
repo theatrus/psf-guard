@@ -63,7 +63,7 @@ pub(crate) fn spawn(state: Arc<AppState>) {
 }
 
 pub(super) async fn sweep(state: &Arc<AppState>) -> Result<(), Failure> {
-    if !state.database_management_allowed() {
+    if !state.access.database_management_allowed() {
         return Ok(());
     }
     let service = writable(state)?;

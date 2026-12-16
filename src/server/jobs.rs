@@ -2162,9 +2162,9 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
         },
         backup: backups_allowed.then(|| state.backups.job()).flatten(),
         wbpp_cleanup: crate::server::wbpp_storage::status(state),
-        catalog_install: Some(state.catalog_install.status().progress),
-        noise_model_download: Some(state.noise_model_downloads.progress()),
-        sky_map_install: Some(state.sky_map_installs.progress()),
+        catalog_install: Some(state.installs.catalogs.status().progress),
+        noise_model_download: Some(state.installs.models.progress()),
+        sky_map_install: Some(state.installs.sky_maps.progress()),
         license_checks: state.workers.license_checks.running(),
         previews: state.previews.running(),
         artifact_searches: state.stack_previews.artifact_searches_under_way(),
@@ -2177,7 +2177,8 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
         },
         studio_moves: if manages {
             state
-                .studio_home_moves
+                .studio
+                .home_moves
                 .running()
                 .into_iter()
                 .map(|(id, running)| {

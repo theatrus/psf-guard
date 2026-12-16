@@ -13,7 +13,9 @@ async fn personal_access_tokens_cannot_accept_equipment_reports() {
         .unwrap();
     let (pat, record) = AuthTokenRecord::mint("editor", "operator", false, None).unwrap();
     registry.tokens.push(record);
-    state.set_server_auth(auth::ServerAuth::from_sources(None, &registry, 3000).unwrap());
+    state
+        .access
+        .set_server_auth(auth::ServerAuth::from_sources(None, &registry, 3000).unwrap());
     let (code, _) = call(&app,"POST",&format!("/rigs/{rig}/equipment-reports/{}/accept",Uuid::new_v4()),
         json!({"coordinator_instance_id":instance,"catalog_id":catalog,"report_id":Uuid::new_v4(),"expected_revision":0}),Some(&pat)).await;
     assert_eq!(code, StatusCode::FORBIDDEN);
@@ -46,7 +48,7 @@ async fn paired_native_reports_apply_automatically_and_preserve_work_permission(
         call(&app, "POST", &path, input.clone(), None).await.0,
         StatusCode::OK
     );
-    state.set_anonymous_access_trusted(false);
+    state.access.set_anonymous_trusted(false);
     for bad in [None, Some(Uuid::new_v4())] {
         assert_eq!(
             client_call(&app, "POST", &path, input.clone(), token, bad)
@@ -113,7 +115,7 @@ async fn paired_native_reports_apply_automatically_and_preserve_work_permission(
             .0,
         StatusCode::FORBIDDEN
     );
-    state.set_anonymous_access_trusted(true);
+    state.access.set_anonymous_trusted(true);
     let (code, listed) = call(&app, "GET", &path, Value::Null, None).await;
     assert_eq!(code, StatusCode::OK);
     assert!(!listed.to_string().contains(token));

@@ -53,13 +53,13 @@ fn app(directory: &tempfile::TempDir, accounts: bool) -> Router {
             secure_cookie: Some(false),
             allow_read_only_compute: false,
         };
-        state.set_server_auth(Some(
+        state.access.set_server_auth(Some(
             ServerAuth::from_sources(Some(&config), &registry, 3000)
                 .unwrap()
                 .unwrap(),
         ));
     }
-    state.set_registry_path(Some(database_registry_path));
+    state.registry.set_path(Some(database_registry_path));
     Router::new().nest("/api", psf_guard::server::api_router(state))
 }
 

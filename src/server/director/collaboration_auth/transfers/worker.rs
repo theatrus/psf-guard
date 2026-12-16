@@ -27,7 +27,7 @@ pub(super) fn spawn(state: Arc<AppState>) {
             move |state| {
                 let (service, next_scan) = (service.clone(), Arc::clone(&next_scan));
                 async move {
-                    if !state.database_management_allowed() {
+                    if !state.access.database_management_allowed() {
                         return;
                     }
                     let _work = state.shutdown.hold("collaboration file transfer");

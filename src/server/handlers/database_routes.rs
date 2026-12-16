@@ -24,7 +24,7 @@ pub(crate) async fn update_registry<T>(
     change: impl FnOnce(&mut crate::db_registry::DbRegistry) -> Result<T, AppError>,
 ) -> Result<T, AppError> {
     let path = require_registry_path(state)?;
-    let _registry_guard = state.registry_write.lock().await;
+    let _registry_guard = state.registry.write.lock().await;
     let mut registry = crate::db_registry::DbRegistry::load_or_init(&path)
         .map_err(|error| AppError::InternalError(error.to_string()))?;
     let value = change(&mut registry)?;
@@ -35,7 +35,7 @@ pub(crate) async fn update_registry<T>(
 }
 
 pub(crate) fn require_registry_path(state: &AppState) -> Result<std::path::PathBuf, AppError> {
-    state.registry_path.read().unwrap().clone().ok_or_else(|| {
+    state.registry.path.read().unwrap().clone().ok_or_else(|| {
         AppError::BadRequest(
             "database registry persistence is not configured for this server".into(),
         )
@@ -54,7 +54,7 @@ pub(crate) fn require_registry_path(state: &AppState) -> Result<std::path::PathB
 pub(in crate::server) fn require_database_management_allowed(
     state: &AppState,
 ) -> Result<(), AppError> {
-    if state.database_management_allowed() {
+    if state.access.database_management_allowed() {
         Ok(())
     } else {
         Err(AppError::Forbidden(
@@ -94,7 +94,7 @@ pub(super) fn summary_of(
         name: ctx.name.clone(),
         database_path: ctx.database_path.clone(),
         image_directories: ctx.image_dirs.clone(),
-        remote_image_upload: remote_image_upload_summary(ctx, &state.sync_contacts),
+        remote_image_upload: remote_image_upload_summary(ctx, &state.remote.sync_contacts),
         export_directory: ctx
             .export_dir
             .as_ref()
@@ -231,8 +231,8 @@ mod studio_folder_rename_tests {
             )
             .unwrap(),
         );
-        state.set_registry_path(Some(registry.clone()));
-        state.set_allow_database_management(true);
+        state.registry.set_path(Some(registry.clone()));
+        state.access.set_database_management(true);
         let studio = crate::studio_home::default_folder(&registry, "old").unwrap();
         std::fs::create_dir_all(studio.join("files")).unwrap();
         std::fs::write(studio.join("files").join("a".repeat(64)), b"pixels").unwrap();
@@ -349,7 +349,7 @@ pub async fn add_database_route(
     require_database_management_allowed(&state)?;
     require_added_image_dirs_exist(&req.image_dirs, &[])?;
     let registry_path = require_registry_path(&state)?;
-    let _registry_guard = state.registry_write.lock().await;
+    let _registry_guard = state.registry.write.lock().await;
     let mut reg = DbRegistry::load_or_init(&registry_path)
         .map_err(|e| AppError::InternalError(format!("loading registry: {}", e)))?;
 
@@ -398,7 +398,7 @@ pub async fn update_database_route(
 
     require_database_management_allowed(&state)?;
     let registry_path = require_registry_path(&state)?;
-    let _registry_guard = state.registry_write.lock().await;
+    let _registry_guard = state.registry.write.lock().await;
     let mut reg = DbRegistry::load_or_init(&registry_path)
         .map_err(|e| AppError::InternalError(format!("loading registry: {}", e)))?;
 
@@ -635,7 +635,7 @@ pub async fn update_database_route(
     {
         // Held while the folder and the database's id change, so a Studio
         // document request reads the folder under one id or the other.
-        let _no_studio_request_under_way = state.studio_documents_write.lock().unwrap();
+        let _no_studio_request_under_way = state.studio.documents_write.lock().unwrap();
         // The default PSF Studio folder is named for the slug, so it
         // follows a new one. It is renamed only now, after the registry
         // was saved with the new slug: a save that failed earlier returned
@@ -897,7 +897,7 @@ pub async fn remove_database_route(
 
     require_database_management_allowed(&state)?;
     let registry_path = require_registry_path(&state)?;
-    let _registry_guard = state.registry_write.lock().await;
+    let _registry_guard = state.registry.write.lock().await;
     // Open work stops the removal while the database is still registered.
     let catalog = state.get_database(&db_id);
     if let Some(catalog) = &catalog
@@ -972,7 +972,7 @@ pub async fn create_database_route(
     }
     let scan_rules = req.scan_rules.as_ref().map(|rules| rules.normalized());
 
-    let _registry_guard = state.registry_write.lock().await;
+    let _registry_guard = state.registry.write.lock().await;
     let mut reg = DbRegistry::load_or_init(&registry_path)
         .map_err(|e| AppError::InternalError(format!("loading registry: {}", e)))?;
 

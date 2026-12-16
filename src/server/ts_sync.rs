@@ -272,7 +272,8 @@ fn snapshot(state: &AppState, job: &str, source: &Path, destination: &Path) -> R
 
 fn import(state: &Arc<AppState>, job: &str, request: ImportRequest) -> Result<()> {
     let registry_path = state
-        .registry_path
+        .registry
+        .path
         .read()
         .unwrap()
         .clone()
@@ -325,7 +326,7 @@ fn import(state: &Arc<AppState>, job: &str, request: ImportRequest) -> Result<()
         crate::ts_sync::initialize(&tx)?;
         tx.commit()?;
     }
-    let _guard = state.registry_write.blocking_lock();
+    let _guard = state.registry.write.blocking_lock();
     if state.shutdown.is_stopping() || state.ts_sync.stopped(job) {
         return Err(crate::backup::Cancelled.into());
     }
@@ -456,7 +457,7 @@ pub fn spawn(state: Arc<AppState>) {
 
 /// Queue a sync for each database whose Target Scheduler connection is due.
 fn queue_due_syncs(state: &Arc<AppState>, observed: &mut HashMap<String, (Stamp, Instant)>) {
-    let Some(path) = state.registry_path.read().unwrap().clone() else {
+    let Some(path) = state.registry.path.read().unwrap().clone() else {
         return;
     };
     let Ok(registry) = DbRegistry::load_or_init(&path) else {
@@ -711,7 +712,8 @@ fn current_settings(
         return Err(crate::backup::Cancelled.into());
     }
     let entry = state
-        .registry_path
+        .registry
+        .path
         .read()
         .unwrap()
         .clone()
@@ -736,7 +738,7 @@ fn synchronize(state: &Arc<AppState>, job: &str, catalog: &str, settings: &Setti
     if state.shutdown.is_stopping() || state.ts_sync.stopped(job) {
         return Err(crate::backup::Cancelled.into());
     }
-    let _sync_guard = state.sync_apply_lock.blocking_lock();
+    let _sync_guard = state.transfers.apply_lock.blocking_lock();
     if state.shutdown.is_stopping() || state.ts_sync.stopped(job) {
         return Err(crate::backup::Cancelled.into());
     }
@@ -907,7 +909,7 @@ mod tests {
             )
             .unwrap(),
         );
-        state.set_allow_database_management(true);
+        state.access.set_database_management(true);
         let catalog = temporary
             .path()
             .join("owned.sqlite")
@@ -928,7 +930,7 @@ mod tests {
         registry.databases[0].ts_sync = Some(settings.clone());
         let path = temporary.path().join("registry.json");
         registry.save(&path).unwrap();
-        *state.registry_path.write().unwrap() = Some(path.clone());
+        *state.registry.path.write().unwrap() = Some(path.clone());
         assert!(current_settings(&state, "rig", &catalog, &settings).is_ok());
         state
             .ts_sync
@@ -980,7 +982,7 @@ mod tests {
             )
             .unwrap(),
         );
-        state.set_allow_database_management(true);
+        state.access.set_database_management(true);
         state
             .ts_sync
             .begin("removed".into(), Some("removed".into()), "Rig".into(), true)

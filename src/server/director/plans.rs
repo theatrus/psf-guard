@@ -1512,7 +1512,7 @@ pub(super) async fn list(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<ApiResponse<PlanList>>, Error> {
     let service = enabled(&state)?;
-    let management = state.database_management_allowed();
+    let management = state.access.database_management_allowed();
     let catalogs: Vec<_> = state
         .databases
         .read()

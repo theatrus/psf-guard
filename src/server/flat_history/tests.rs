@@ -522,7 +522,7 @@ fn http_fixture() -> (tempfile::TempDir, Arc<AppState>, Router) {
     let directory = tempfile::tempdir().unwrap();
     let state = AppState::new_for_test(Connection::open_in_memory().unwrap());
     let mut state = state;
-    state.remote_audit = super::super::remote_audit::RemoteAuditLog::new(directory.path());
+    state.remote.audit = super::super::remote_audit::RemoteAuditLog::new(directory.path());
     let state = Arc::new(state);
     let mut databases = state.databases.write().unwrap();
     databases.clear();
@@ -676,7 +676,7 @@ async fn http_routes_enforce_token_scope_sync_grant_management_and_echo_origin()
     let record_id = page["data"]["records"][0]["record_id"].as_str().unwrap();
     // An editor's row edit: no database-management gate.
     let invalidation = json!({"record_ids":[record_id],"reason":"Flat panel reflection"});
-    assert!(!state.database_management_allowed());
+    assert!(!state.access.database_management_allowed());
     assert_eq!(
         call(
             &router,

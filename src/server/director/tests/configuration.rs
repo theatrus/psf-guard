@@ -327,7 +327,7 @@ async fn configuration_routes_bound_input_sizes_and_stay_open_without_management
     }
     // Configuration lives in the meta store, so it stays open without
     // database management: reads and writes alike.
-    app_state.set_allow_database_management(false);
+    app_state.access.set_database_management(false);
     for path in ["/sites", "/rigs"] {
         assert_eq!(
             call(&app, "GET", path, Value::Null, None).await.0,
@@ -374,7 +374,9 @@ async fn ordinary_authentication_and_read_only_role_protect_every_configuration_
         .unwrap();
     let (reader, record) = AuthTokenRecord::mint("operator", "reader", true, None).unwrap();
     registry.tokens.push(record);
-    app_state.set_server_auth(auth::ServerAuth::from_sources(None, &registry, 3000).unwrap());
+    app_state
+        .access
+        .set_server_auth(auth::ServerAuth::from_sources(None, &registry, 3000).unwrap());
     let app = router(app_state);
     let id = Uuid::new_v4();
     for path in [

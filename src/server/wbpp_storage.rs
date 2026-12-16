@@ -143,7 +143,7 @@ fn write_json(path: &Path, value: &impl Serialize) -> anyhow::Result<()> {
 }
 
 fn index_path(state: &AppState) -> Option<PathBuf> {
-    state.registry_path.read().unwrap().as_ref().map(|path| {
+    state.registry.path.read().unwrap().as_ref().map(|path| {
         path.with_file_name(format!(
             "{}.wbpp-roots.json",
             path.file_name().unwrap_or_default().to_string_lossy()
@@ -773,7 +773,7 @@ mod tests {
         }
         .save(&registry)
         .unwrap();
-        state.set_registry_path(Some(registry));
+        state.registry.set_path(Some(registry));
         (dir, state)
     }
     fn make_run(state: &AppState, path: &Path, days: i64) {
@@ -926,7 +926,9 @@ mod tests {
             rusqlite::Connection::open_in_memory().unwrap(),
         ));
         restarted.databases.write().unwrap().clear();
-        restarted.set_registry_path(state.registry_path.read().unwrap().clone());
+        restarted
+            .registry
+            .set_path(state.registry.path.read().unwrap().clone());
         pass(&restarted, &|_, _| Some((10.0, 0)));
         assert!(!run.exists());
     }

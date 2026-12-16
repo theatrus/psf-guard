@@ -177,7 +177,7 @@ async fn a_plan_with_frames_or_without_management_stays() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
 
     a.db.execute("DELETE FROM acquiredimage", []).unwrap();
-    a.f.state.set_allow_database_management(false);
+    a.f.state.access.set_database_management(false);
     let (_, preview) = call(&a.f.app, "GET", &path, Value::Null, None).await;
     let digest = preview["data"]["databases"][0]["project"]["digest"].clone();
     let (status, _) = call(

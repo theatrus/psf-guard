@@ -53,7 +53,7 @@ impl RequestAccess {
     /// from a server without accounts, where everyone is an editor.
     pub fn manages(access: Option<&Self>, state: &crate::server::state::AppState) -> bool {
         access.is_none_or(|access| access.role == AccessRole::ReadWrite)
-            && state.database_management_allowed()
+            && state.access.database_management_allowed()
     }
 }
 
@@ -633,7 +633,7 @@ pub struct AuthStatus {
 }
 
 pub async fn status(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
-    let auth_status = if let Some(auth) = state.server_auth() {
+    let auth_status = if let Some(auth) = state.access.server_auth() {
         let session = session_from_headers(&auth, &headers);
         AuthStatus {
             authentication_required: true,
@@ -644,7 +644,7 @@ pub async fn status(State(state): State<Arc<AppState>>, headers: HeaderMap) -> R
                 .is_some_and(|session| auth.can_compute(session.role)),
             username: session.map(|session| session.username),
         }
-    } else if state.anonymous_access_trusted() {
+    } else if state.access.anonymous_trusted() {
         AuthStatus {
             authentication_required: false,
             authenticated: true,
@@ -676,8 +676,8 @@ pub async fn login(
     headers: HeaderMap,
     Json(request): Json<LoginRequest>,
 ) -> Response {
-    let Some(auth) = state.server_auth() else {
-        if !state.anonymous_access_trusted() {
+    let Some(auth) = state.access.server_auth() else {
+        if !state.access.anonymous_trusted() {
             return no_accounts_response();
         }
         return Json(ApiResponse::success(AuthStatus {
@@ -746,7 +746,7 @@ pub async fn login(
 }
 
 pub async fn logout(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
-    let Some(auth) = state.server_auth() else {
+    let Some(auth) = state.access.server_auth() else {
         return StatusCode::NO_CONTENT.into_response();
     };
     if let Some(token) = cookie_value(&headers, &auth.session_cookie_name) {
@@ -790,12 +790,12 @@ pub async fn authorize_api(
         return next.run(request).await;
     }
 
-    let Some(auth) = state.server_auth() else {
+    let Some(auth) = state.access.server_auth() else {
         // No user accounts. A loopback server — the desktop app, or a
         // developer's own machine — keeps full access. A routable bind does
         // not: the port is open to the network, so it answers 401 until an
         // operator adds a user.
-        if !state.anonymous_access_trusted() {
+        if !state.access.anonymous_trusted() {
             return no_accounts_response();
         }
         request.extensions_mut().insert(RequestAccess {
@@ -924,8 +924,8 @@ fn session_from_headers(auth: &ServerAuth, headers: &HeaderMap) -> Option<Sessio
 /// Scope one-shot outbound sign-in to the local interactive session. The
 /// trusted account-free desktop has no session cookie and is one local owner.
 pub(super) fn setup_owner(state: &AppState, headers: &HeaderMap) -> Option<String> {
-    match state.server_auth() {
-        None if state.anonymous_access_trusted() => Some("trusted-local".into()),
+    match state.access.server_auth() {
+        None if state.access.anonymous_trusted() => Some("trusted-local".into()),
         None => None,
         Some(auth) => {
             let token = cookie_value(headers, &auth.session_cookie_name)?;

@@ -832,7 +832,7 @@ pub async fn plugin_profile(
         Err(AppError::BadRequest(_) | AppError::Forbidden(_)) => (AuditOutcome::Refused, "refused"),
         Err(_) => (AuditOutcome::Failed, "failed"),
     };
-    state.remote_audit.record(
+    state.remote.audit.record(
         &catalog_id,
         AuditAction::StarDetectionProfile,
         outcome,

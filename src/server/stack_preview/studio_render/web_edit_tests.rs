@@ -70,7 +70,9 @@ impl Server {
         let state = Arc::new(AppState::new_for_test(
             rusqlite::Connection::open_in_memory().unwrap(),
         ));
-        state.set_registry_path(Some(temp.path().join("config.json")));
+        state
+            .registry
+            .set_path(Some(temp.path().join("config.json")));
         let ctx = state.get_database("test").unwrap();
         Self {
             _temp: temp,

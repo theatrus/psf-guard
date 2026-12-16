@@ -486,7 +486,8 @@ pub(super) fn read(path: &Path) -> Option<Journal> {
 
 fn path_for(state: &AppState) -> Option<PathBuf> {
     state
-        .registry_path
+        .registry
+        .path
         .read()
         .unwrap()
         .as_deref()

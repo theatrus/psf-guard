@@ -109,7 +109,7 @@ async fn send_and_record(
     // cannot rewrite the rows while the bundle is read. The outcome is
     // recorded under the same lock: a failed push recorded after a later
     // one that landed would undo it.
-    let _guard = state.sync_apply_lock.lock().await;
+    let _guard = state.transfers.apply_lock.lock().await;
     let instance = service.instance_id;
     let path = context.database_path.clone();
     let peer_id = peer.id.clone();

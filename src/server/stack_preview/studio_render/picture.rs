@@ -266,7 +266,8 @@ pub(crate) fn load(
     // The lock every Studio document request takes, so a folder move
     // switches between two reads, never inside one.
     let _one_at_a_time = state
-        .studio_documents_write
+        .studio
+        .documents_write
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let store = documents(state, ctx)?;

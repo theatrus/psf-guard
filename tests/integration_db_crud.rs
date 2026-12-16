@@ -94,12 +94,14 @@ async fn server_info_exposes_the_configured_site_banner() {
         )
         .unwrap(),
     );
-    state.set_site_banner(Some(psf_guard::config::SiteBannerConfig {
-        title: "Demo site".into(),
-        message: "Sample data; changes may be reset.".into(),
-        link_text: Some("Learn more".into()),
-        link_url: Some("https://psf-guard.com/".into()),
-    }));
+    state
+        .access
+        .set_site_banner(Some(psf_guard::config::SiteBannerConfig {
+            title: "Demo site".into(),
+            message: "Sample data; changes may be reset.".into(),
+            link_text: Some("Learn more".into()),
+            link_url: Some("https://psf-guard.com/".into()),
+        }));
 
     let (status, body) = json_request(build_app(state), "GET", "/api/info", None).await;
     assert_eq!(status, StatusCode::OK);
@@ -131,8 +133,8 @@ async fn crud_lifecycle_adds_uses_and_removes_a_database() {
         )
         .unwrap(),
     );
-    state.set_registry_path(Some(registry_path.clone()));
-    state.set_allow_database_management(true);
+    state.registry.set_path(Some(registry_path.clone()));
+    state.access.set_database_management(true);
 
     // 1) Empty listing.
     let (status, body) =
@@ -330,8 +332,8 @@ async fn add_database_with_invalid_slug_is_rejected() {
         )
         .unwrap(),
     );
-    state.set_registry_path(Some(registry_path));
-    state.set_allow_database_management(true);
+    state.registry.set_path(Some(registry_path));
+    state.access.set_database_management(true);
 
     let (status, _) = json_request(
         build_app(state.clone()),
@@ -371,8 +373,8 @@ async fn cache_dir_is_per_slug_and_follows_rename() {
         )
         .unwrap(),
     );
-    state.set_registry_path(Some(registry_path));
-    state.set_allow_database_management(true);
+    state.registry.set_path(Some(registry_path));
+    state.access.set_database_management(true);
 
     let (_, body) = json_request(
         build_app(state.clone()),
@@ -439,7 +441,7 @@ async fn crud_returns_403_when_management_flag_is_off() {
         )
         .unwrap(),
     );
-    state.set_registry_path(Some(registry_path));
+    state.registry.set_path(Some(registry_path));
     // Note: set_allow_database_management NOT called → defaults to false.
 
     let (status, body) = json_request(
@@ -503,7 +505,7 @@ async fn crud_is_disabled_when_no_registry_path_configured() {
     // Note: state.set_registry_path is NOT called. Also management flag is off.
     // Both gates need to clear; the order doesn't matter — either failing path
     // is acceptable.
-    state.set_allow_database_management(true);
+    state.access.set_database_management(true);
 
     let (status, _) = json_request(
         build_app(state),
