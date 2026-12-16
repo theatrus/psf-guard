@@ -24,10 +24,30 @@ pub(super) const DDL: &str = "CREATE TABLE IF NOT EXISTS psf_guard_collaboration
     PRIMARY KEY(exposureplan_guid,import_id,source_digest));
     CREATE INDEX IF NOT EXISTS psf_guard_collaboration_target ON psf_guard_collaboration_plan(target_guid);";
 
+/// A share imported into a Director project, as the project's page lists
+/// it.
+#[derive(Serialize)]
+pub(super) struct ProjectImport {
+    import_id: Uuid,
+    rig_id: Uuid,
+    rig_name: Option<String>,
+    source_digest: String,
+    night: String,
+    task_id: String,
+    version: u32,
+    demands: Vec<astrocollab::PanelDemand>,
+}
+
+/// `{"imports": …}`: the shares imported into a Director project.
+#[derive(Serialize)]
+pub(super) struct ProjectImports {
+    imports: Vec<ProjectImport>,
+}
+
 pub(super) async fn context(
     State(state): State<Arc<AppState>>,
     Path(id): Path<Uuid>,
-) -> Result<Json<ApiResponse<serde_json::Value>>, Error> {
+) -> Result<Json<ApiResponse<ProjectImports>>, Error> {
     let result = enabled(&state)?
         .query(move |s| {
             s.project(id)?.ok_or(StoreError::NotFound)?;
@@ -39,13 +59,17 @@ pub(super) async fn context(
                     let i = s
                         .collaboration_import(import_id)?
                         .ok_or(StoreError::NotFound)?;
-                    imports.push(serde_json::json!({
-                        "import_id": import_id, "rig_id": i.rig_id,
-                        "rig_name": s.rig(i.rig_id)?.map(|r| r.name),
-                        "source_digest": i.plan.digest(), "night": i.plan.night(),
-                        "task_id": i.plan.share().task_id, "version": i.plan.share().version,
-                        "demands": i.plan.share().demands,
-                    }));
+                    let share = i.plan.share();
+                    imports.push(ProjectImport {
+                        import_id,
+                        rig_id: i.rig_id,
+                        rig_name: s.rig(i.rig_id)?.map(|r| r.name),
+                        source_digest: i.plan.digest().to_owned(),
+                        night: i.plan.night().to_owned(),
+                        task_id: share.task_id.clone(),
+                        version: share.version,
+                        demands: share.demands.clone(),
+                    });
                 }
                 match page.next_after {
                     Some(next) => after = Some(next),
@@ -55,7 +79,7 @@ pub(super) async fn context(
                     return Err(StoreError::InvalidInput);
                 }
             }
-            Ok(serde_json::json!({"imports": imports}))
+            Ok(ProjectImports { imports })
         })
         .await?;
     Ok(Json(ApiResponse::success(result)))

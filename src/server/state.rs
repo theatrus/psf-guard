@@ -1,7 +1,7 @@
 use crate::cli::PregenerationConfig;
 use crate::db_registry::DbEntry;
 use crate::server::database_context::DatabaseContext;
-use crate::server::slug::compute_default_slug;
+use crate::slug::compute_default_slug;
 use anyhow::Result;
 use rusqlite::Connection;
 use std::collections::BTreeMap;

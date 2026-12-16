@@ -3,9 +3,9 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use crate::server::stack_preview::color::{StackColorRole, StackColorSource};
+use crate::server::stack_preview::studio_sources::{RegisteredChannels, Server};
 use crate::server::workers::Workers;
 use crate::studio::Document;
-use crate::studio_sources::{RegisteredChannels, Server};
 
 pub struct StudioSourcesOptions {
     pub server: String,
@@ -300,7 +300,7 @@ fn prepare_store(
     let mut document = psf_studio_core::prepare::picture_document(title, &roles, None, apply)?;
     // A tool's result is kept beside the downloaded stacks.
     let workers = Workers::default();
-    let tools = crate::studio_sources::WorkerTools {
+    let tools = crate::server::stack_preview::studio_sources::WorkerTools {
         host: &workers,
         cache: folder,
         cancel: None,
@@ -636,7 +636,10 @@ pub fn studio(mut options: StudioOptions) -> Result<()> {
 pub fn channel_and_file(file: &str) -> Result<String> {
     let role = psf_studio_core::prepare::channel_of_file(Path::new(file))
         .map_err(|error| anyhow!("{error:#}; give it as --channel CHANNEL={file}"))?;
-    Ok(format!("{}={file}", crate::studio_flow::role_name(role)?))
+    Ok(format!(
+        "{}={file}",
+        crate::server::studio_flow::role_name(role)?
+    ))
 }
 
 #[cfg(test)]

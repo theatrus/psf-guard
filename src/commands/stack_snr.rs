@@ -9,8 +9,8 @@
 //! that takes a folder has none to match against, so what this reads is the
 //! curve of the frames exactly as they were shot.
 
-use crate::server::stack_preview::snr;
 use anyhow::{bail, Context, Result};
+use psf_stacking::stacking::snr;
 use seiza_fits::HeaderValue;
 use std::path::{Path, PathBuf};
 
@@ -20,7 +20,7 @@ pub struct StackSnrOptions {
     pub csv: Option<PathBuf>,
     pub detector_threads: Option<usize>,
     /// How much each admitted frame counts toward the mean.
-    pub weighting: crate::server::stack_preview::StackWeighting,
+    pub weighting: psf_stacking::stacking::StackWeighting,
 }
 
 /// One input frame and what decides where it lands in the order.
@@ -98,7 +98,7 @@ pub fn stack_snr(paths: &[String], options: &StackSnrOptions) -> Result<()> {
 /// ladder. This is the group build's loop with the catalog taken out.
 fn accumulate(
     candidates: &[Candidate],
-    weighting: crate::server::stack_preview::StackWeighting,
+    weighting: psf_stacking::stacking::StackWeighting,
 ) -> Result<(Vec<snr::SnrPoint>, Vec<f64>)> {
     use seiza_stacking::{FrameDisposition, LiveStacker, NormalizationMode, StackOptions};
 

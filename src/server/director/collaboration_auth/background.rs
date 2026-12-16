@@ -205,6 +205,32 @@ pub(super) async fn catalogs(
         .map_err(Into::into)
 }
 
+/// A connection's background work as the browser shows it.
+#[derive(serde::Serialize)]
+struct BackgroundStatus<'a> {
+    policy: &'a Option<BackgroundPolicy>,
+    status: Status,
+    catalogs: Vec<BackgroundCatalog>,
+    projects: Vec<BackgroundProject>,
+    connection_status: &'static str,
+}
+
+/// A catalog of the connection's rig.
+#[derive(serde::Serialize)]
+struct BackgroundCatalog {
+    id: Uuid,
+    slug: String,
+    name: String,
+}
+
+/// A collaboration project and the Director project it imports into.
+#[derive(serde::Serialize)]
+struct BackgroundProject {
+    id: String,
+    name: String,
+    project_id: Uuid,
+}
+
 pub(super) async fn status(
     state: &AppState,
     service: Arc<Service>,
@@ -213,7 +239,11 @@ pub(super) async fn status(
     let catalogs = catalogs(state, service.clone(), b.rig_id)
         .await?
         .into_iter()
-        .map(|(id, c)| json!({"id":id.id,"slug":c.id,"name":c.name}))
+        .map(|(id, c)| BackgroundCatalog {
+            id: id.id,
+            slug: c.id.clone(),
+            name: c.name.clone(),
+        })
         .collect::<Vec<_>>();
     let id = b.id;
     let projects = service
@@ -221,7 +251,11 @@ pub(super) async fn status(
         .query(move |s| s.collaboration_connection_projects(id))
         .await?
         .into_iter()
-        .map(|(id, name, project)| json!({"id":id,"name":name,"project_id":project}))
+        .map(|(id, name, project)| BackgroundProject {
+            id,
+            name,
+            project_id: project,
+        })
         .collect::<Vec<_>>();
     let mut status = service
         .collaboration
@@ -253,9 +287,13 @@ pub(super) async fn status(
             .await?;
     }
     let connection = view(registry(state)?, b.clone()).await?;
-    Ok(
-        json!({"policy":b.background,"status":status,"catalogs":catalogs,"projects":projects,"connection_status":connection["status"]}),
-    )
+    reply(BackgroundStatus {
+        policy: &b.background,
+        status,
+        catalogs,
+        projects,
+        connection_status: connection.status,
+    })
 }
 
 pub(super) async fn configure(

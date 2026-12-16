@@ -382,7 +382,7 @@ pub async fn allow_back(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
     Path((_db, id)): Path<(String, i64)>,
-) -> Result<Json<ApiResponse<serde_json::Value>>, AppError> {
+) -> Result<Json<ApiResponse<AllowedBack>>, AppError> {
     require_database_management_allowed(&state)?;
     let context = ctx.0.clone();
     let allowed = tokio::task::spawn_blocking(move || {
@@ -396,7 +396,12 @@ pub async fn allow_back(
         return Err(AppError::NotFound);
     }
     tracing::info!(db = %ctx.id, id, "Allowed a deleted project back");
-    Ok(Json(ApiResponse::success(
-        serde_json::json!({ "allowed": true }),
-    )))
+    Ok(Json(ApiResponse::success(AllowedBack { allowed: true })))
+}
+
+/// `{"allowed": true}`: a later sync or import may add the deleted project
+/// back.
+#[derive(Debug, serde::Serialize)]
+pub struct AllowedBack {
+    pub allowed: bool,
 }

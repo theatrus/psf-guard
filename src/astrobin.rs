@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::directory_tree::DirectoryTree;
 use crate::models::{AcquiredImage, GradingStatus};
-use crate::server::sky_coverage::{catalog_night_boundary, night_of};
+use psf_stacking::hosted::{catalog_night_boundary, night_of};
 
 /// How much of AstroBin's CSV to fill in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -846,7 +846,7 @@ fn file_stem(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::server::sky_coverage::night_boundary;
+    use psf_stacking::hosted::night_boundary;
 
     fn frame(captured_at: i64, filter: &str, exposure_s: f64) -> AstroBinFrame {
         AstroBinFrame {

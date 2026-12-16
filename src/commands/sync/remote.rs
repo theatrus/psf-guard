@@ -18,7 +18,7 @@ use std::{
 
 use crate::server::database_context::open_scheduler_connection_with_flags;
 use crate::server::remote_sync::{OptionalTables, SyncOperation};
-use crate::sync_client::{local_bundle, materialize, SyncClient};
+use crate::server::sync_client::{local_bundle, materialize, SyncClient};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RemoteDirection {

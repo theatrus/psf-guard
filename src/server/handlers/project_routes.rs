@@ -8,11 +8,9 @@ pub async fn update_project_route(
     ctx: DbContext,
     Path((_db_id, project_id)): Path<(String, i32)>,
     Json(req): Json<UpdateProjectRequest>,
-) -> Result<Json<ApiResponse<serde_json::Value>>, AppError> {
+) -> Result<Json<ApiResponse<Updated>>, AppError> {
     crate::server::scheduler::update_project(ctx, project_id, req)?;
-    Ok(Json(ApiResponse::success(
-        serde_json::json!({ "updated": true }),
-    )))
+    Ok(Json(ApiResponse::success(Updated::YES)))
 }
 
 /// What `GET /api/db/{db_id}/guids` reports: each Target Scheduler table's
@@ -92,7 +90,7 @@ pub async fn update_target_route(
     ctx: DbContext,
     Path((_db_id, target_id)): Path<(String, i32)>,
     Json(req): Json<UpdateTargetRequest>,
-) -> Result<Json<ApiResponse<serde_json::Value>>, AppError> {
+) -> Result<Json<ApiResponse<TargetUpdated>>, AppError> {
     if req.name.is_none()
         && req.project_id.is_none()
         && req.active.is_none()
@@ -156,10 +154,10 @@ pub async fn update_target_route(
         let tx = conn.unchecked_transaction().map_err(AppError::db)?;
         edit(&tx)?;
         tx.commit().map_err(AppError::db)?;
-        return Ok(Json(ApiResponse::success(serde_json::json!({
-            "updated": true,
-            "images_moved": 0,
-        }))));
+        return Ok(Json(ApiResponse::success(TargetUpdated {
+            updated: true,
+            images_moved: 0,
+        })));
     };
     // A move runs the edit, the move's checks and the move in one
     // transaction, so a refused move leaves the name and fields unchanged.
@@ -173,10 +171,18 @@ pub async fn update_target_route(
         &ctx.id,
         crate::server::stack_preview::automatic::RefreshReason::Sync,
     );
-    Ok(Json(ApiResponse::success(serde_json::json!({
-        "updated": true,
-        "images_moved": moved.images_moved,
-    }))))
+    Ok(Json(ApiResponse::success(TargetUpdated {
+        updated: true,
+        images_moved: moved.images_moved,
+    })))
+}
+
+/// What `PUT /api/db/{db_id}/targets/{target_id}` returns: the change was
+/// saved, and how many frames moved with the target to another project.
+#[derive(Debug, Serialize)]
+pub struct TargetUpdated {
+    pub updated: bool,
+    pub images_moved: usize,
 }
 
 /// `POST /api/db/{db_id}/projects/{project_id}/merge` — merge this project's

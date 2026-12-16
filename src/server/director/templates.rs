@@ -72,11 +72,11 @@ async fn remove(
     State(state): State<Arc<AppState>>,
     Path(id): Path<Uuid>,
     Query(query): Query<RemoveQuery>,
-) -> Result<Json<ApiResponse<serde_json::Value>>, Error> {
+) -> Result<Json<ApiResponse<crate::server::api::Deleted>>, Error> {
     enabled(&state)?
         .run(move |store| store.delete_template(id, query.revision))
         .await?;
-    Ok(Json(ApiResponse::success(
-        serde_json::json!({ "deleted": true }),
-    )))
+    Ok(Json(ApiResponse::success(crate::server::api::Deleted {
+        deleted: true,
+    })))
 }

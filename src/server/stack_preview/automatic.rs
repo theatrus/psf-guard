@@ -125,6 +125,34 @@ impl Default for AutomationPolicy {
     }
 }
 
+impl AutomationPolicy {
+    /// The policy a registry's stack settings choose, with the default for
+    /// each choice they leave out.
+    pub fn from_settings(settings: &crate::db_registry::StackAutomationSettings) -> Self {
+        let defaults = Self::default();
+        Self {
+            enabled: settings.automatic_previews.unwrap_or(defaults.enabled),
+            arrival_delay_minutes: settings
+                .arrival_delay_minutes
+                .unwrap_or(defaults.arrival_delay_minutes),
+            grade_delay_minutes: settings
+                .grade_delay_minutes
+                .unwrap_or(defaults.grade_delay_minutes),
+            build_new_channels: settings
+                .build_new_channels
+                .unwrap_or(defaults.build_new_channels),
+            // Clamped, so a hand-edited value cannot block every save.
+            new_channel_window_days: settings
+                .new_channel_window_days
+                .unwrap_or(defaults.new_channel_window_days)
+                .min(MAX_NEW_CHANNEL_WINDOW_DAYS),
+            reapply_processing: settings
+                .reapply_processing
+                .unwrap_or(defaults.reapply_processing),
+        }
+    }
+}
+
 /// Tests share the process-wide policy, re-applying processing included, so
 /// they take turns with it.
 #[cfg(test)]
@@ -166,7 +194,7 @@ pub fn configure_from_registry(settings: Option<&crate::db_registry::StackAutoma
     );
     configure(
         settings
-            .map(|settings| settings.policy())
+            .map(AutomationPolicy::from_settings)
             .unwrap_or_default(),
     );
 }

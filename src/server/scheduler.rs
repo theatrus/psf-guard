@@ -819,7 +819,7 @@ pub async fn update_exposure_plan(
     ctx: DbContext,
     Path((_db_id, plan_id)): Path<(String, i32)>,
     Json(req): Json<UpdateExposurePlanRequest>,
-) -> Result<Json<ApiResponse<serde_json::Value>>, AppError> {
+) -> Result<Json<ApiResponse<crate::server::api::Updated>>, AppError> {
     validate_plan_values(req.exposure, req.desired)?;
     let conn = ctx.db();
     let conn = conn.lock().map_err(AppError::db)?;
@@ -839,9 +839,7 @@ pub async fn update_exposure_plan(
             "exposure plan {plan_id} not found"
         )));
     }
-    Ok(Json(ApiResponse::success(
-        serde_json::json!({ "updated": true }),
-    )))
+    Ok(Json(ApiResponse::success(crate::server::api::Updated::YES)))
 }
 
 /// `GET /api/db/{db_id}/exposure-templates`: every exposure template in

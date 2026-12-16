@@ -240,7 +240,40 @@ async fn change(
         .await
         .map_err(Into::into)
 }
-async fn view(path: PathBuf, b: ConnectionBinding) -> Result<Value, Failure> {
+/// A reply's body as JSON, for the routes whose actions answer with
+/// different shapes.
+fn reply(body: impl serde::Serialize) -> Result<Value, Failure> {
+    serde_json::to_value(body).map_err(|_| invalid())
+}
+
+/// A collaboration connection as the browser lists it: its settings, and
+/// whether this server can use its credential.
+#[derive(serde::Serialize)]
+struct ConnectionView {
+    binding: ConnectionBinding,
+    status: &'static str,
+}
+
+/// A browser sign-in under way: where to sign in, and for how many seconds
+/// that page is good. A poll that finds the sign-in unfinished leaves out
+/// both.
+#[derive(serde::Serialize)]
+struct AwaitingBrowser {
+    status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    expires_in: Option<u64>,
+}
+
+/// Which ways to connect the collaboration server offers.
+#[derive(serde::Serialize)]
+struct Capabilities {
+    signin: bool,
+    pairing: bool,
+}
+
+async fn view(path: PathBuf, b: ConnectionBinding) -> Result<ConnectionView, Failure> {
     let copy = b.clone();
     let status = match file(move || credentials::read(&path, &copy)).await {
         Err(_) => "storage_unavailable",
@@ -251,12 +284,12 @@ async fn view(path: PathBuf, b: ConnectionBinding) -> Result<Value, Failure> {
         Ok(None) if b.state == ConnectionState::OutcomeUnknown => "outcome_unknown",
         Ok(None) => "not_connected",
     };
-    Ok(json!({"binding": b, "status": status}))
+    Ok(ConnectionView { binding: b, status })
 }
 async fn list(
     State(state): State<Arc<AppState>>,
     Path(rig): Path<Uuid>,
-) -> Result<Json<ApiResponse<Vec<Value>>>, Failure> {
+) -> Result<Json<ApiResponse<Vec<ConnectionView>>>, Failure> {
     let service = enabled(&state)?;
     let p = registry(&state)?;
     let entries = service
@@ -275,7 +308,7 @@ async fn list(
             .get(&id)
             .is_some_and(|p| p.expires > Instant::now())
         {
-            row["status"] = json!("awaiting_browser");
+            row.status = "awaiting_browser";
         }
         result.push(row);
     }
@@ -287,7 +320,7 @@ async fn create(
     Extension(access): Extension<RequestAccess>,
     headers: HeaderMap,
     Json(input): Json<Create>,
-) -> Result<Json<ApiResponse<Value>>, Failure> {
+) -> Result<Json<ApiResponse<ConnectionView>>, Failure> {
     operator(&state, &access, &headers)?;
     let service = writable(&state)?;
     let source = Source::new(&input.server_url, "000000000000", input.allow_loopback_http)
@@ -388,7 +421,7 @@ async fn execute(
         return Err(invalid());
     }
     match action {
-        Action::Discover => return remote.discover().await,
+        Action::Discover => return reply(remote.discover().await?),
         Action::Disconnect => {
             pending_remove(&service, id)?;
             b = change(service, b, ConnectionState::Disabled, None).await?;
@@ -454,7 +487,7 @@ async fn execute(
             file(move || credentials::available(&path)).await?;
             let capabilities = remote.discover().await?;
             if matches!(action, Action::Pair) {
-                if capabilities["pairing"] != true {
+                if !capabilities.pairing {
                     return Err(Failure(
                         StatusCode::CONFLICT,
                         "This server does not advertise pairing",
@@ -476,7 +509,7 @@ async fn execute(
                 .await?;
                 b = persist_enrollment(service.clone(), p.clone(), b, &bytes).await?;
             } else {
-                if capabilities["signin"] != true {
+                if !capabilities.signin {
                     return Err(Failure(
                         StatusCode::CONFLICT,
                         "This server does not offer browser sign-in",
@@ -495,9 +528,11 @@ async fn execute(
                         next_poll: Instant::now() + Duration::from_secs(2),
                     },
                 )?;
-                return Ok(
-                    json!({"status":"awaiting_browser", "url":url, "expires_in":login.expires_in}),
-                );
+                return reply(AwaitingBrowser {
+                    status: "awaiting_browser",
+                    url: Some(url),
+                    expires_in: Some(login.expires_in),
+                });
             }
         }
         Action::Poll => {
@@ -544,7 +579,7 @@ async fn execute(
                 }
             };
             match wire::poll(&bytes).map_err(|_| invalid())? {
-                wire::Poll::Pending => { pending.next_poll = Instant::now() + Duration::from_secs(2); pending_insert(&service, id, pending)?; return Ok(json!({"status":"awaiting_browser"})); }
+                wire::Poll::Pending => { pending.next_poll = Instant::now() + Duration::from_secs(2); pending_insert(&service, id, pending)?; return reply(AwaitingBrowser { status: "awaiting_browser", url: None, expires_in: None }); }
                 wire::Poll::Expired | wire::Poll::Claimed => return Err(Failure(StatusCode::CONFLICT, "Sign-in expired or its one-time reply was already claimed; start a new sign-in")),
                 wire::Poll::Done(person) => {
                     b = change(service.clone(), b, ConnectionState::OutcomeUnknown, None).await?;
@@ -554,7 +589,7 @@ async fn execute(
             }
         }
     }
-    view(p, b).await
+    reply(view(p, b).await?)
 }
 async fn request_enrollment(
     remote: &Remote,
@@ -644,7 +679,7 @@ impl Remote {
         }
         Ok(url.to_string())
     }
-    async fn discover(&self) -> Result<Value, Failure> {
+    async fn discover(&self) -> Result<Capabilities, Failure> {
         let health = astrocollab::decode_health(&self.get("health", None, None).await?)
             .map_err(|_| invalid())?;
         let (signin, pairing) = match health.features {
@@ -655,7 +690,7 @@ impl Remote {
                 false,
             ),
         };
-        Ok(json!({"signin":signin,"pairing":pairing}))
+        Ok(Capabilities { signin, pairing })
     }
     async fn get(
         &self,

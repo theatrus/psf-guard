@@ -210,7 +210,7 @@ pub async fn import_route(
         ));
     }
     if let Some(slug) = &request.slug {
-        super::slug::validate_slug(slug).map_err(AppError::BadRequest)?;
+        crate::slug::validate_slug(slug).map_err(AppError::BadRequest)?;
     }
     let key = format!("import:{}", uuid::Uuid::new_v4());
     let mut job = state

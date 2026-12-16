@@ -171,7 +171,7 @@ impl Locations {
             (
                 FileRole::CollaborationCredentials,
                 FileKind::Json,
-                crate::server::director::collaboration_credentials_path(registry),
+                crate::server_files::collaboration_credentials_path(registry),
             ),
             // `desktop_server::Settings::path`, which only the desktop build has.
             (
@@ -184,7 +184,7 @@ impl Locations {
                 FileKind::Sqlite,
                 self.director_meta
                     .clone()
-                    .unwrap_or_else(|| crate::server::director::default_meta_path(registry)),
+                    .unwrap_or_else(|| crate::server_files::director_meta_path(registry)),
             ),
         ];
         if let Some(config) = &self.server_config {
@@ -194,7 +194,7 @@ impl Locations {
             files.push((
                 FileRole::RemoteAudit,
                 FileKind::Text,
-                crate::server::remote_audit::RemoteAuditLog::path_in(cache),
+                crate::server_files::remote_audit_path(cache),
             ));
         }
         files

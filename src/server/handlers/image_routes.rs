@@ -184,6 +184,24 @@ pub async fn get_images(
     Ok(Json(ApiResponse::success(response)))
 }
 
+/// A frame's pixel statistics and the camera's header values, which the
+/// image detail adds to the frame's metadata, with keys capitalized like
+/// the metadata's own.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct FrameStatistics {
+    min: f64,
+    max: f64,
+    mean: f64,
+    median: f64,
+    std_dev: f64,
+    mad: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    temperature: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    camera: Option<String>,
+}
+
 #[axum::debug_handler(state = Arc<AppState>)]
 pub async fn get_image(
     ctx: DbContext,
@@ -324,24 +342,17 @@ pub async fn get_image(
             let temperature = FitsImage::extract_temperature(fits_path);
             let camera_model = FitsImage::extract_camera_model(fits_path);
 
-            let mut stats_json = serde_json::json!({
-                "Min": stats.min,
-                "Max": stats.max,
-                "Mean": stats.mean,
-                "Median": stats.median,
-                "StdDev": stats.std_dev,
-                "Mad": stats.mad
-            });
-
-            // Add temperature if available
-            if let Some(temp) = temperature {
-                stats_json["Temperature"] = serde_json::json!(temp);
-            }
-
-            // Add camera model if available
-            if let Some(camera) = camera_model {
-                stats_json["Camera"] = serde_json::json!(camera);
-            }
+            let stats_json = serde_json::to_value(FrameStatistics {
+                min: stats.min,
+                max: stats.max,
+                mean: stats.mean,
+                median: stats.median,
+                std_dev: stats.std_dev,
+                mad: stats.mad,
+                temperature,
+                camera: camera_model,
+            })
+            .unwrap_or_default();
 
             // Do not publish statistics if the source changed while it was
             // decoded. The next request will use the new fingerprint key.

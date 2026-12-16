@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use crate::server::slug::{compute_default_slug, validate_slug};
+use crate::slug::{compute_default_slug, validate_slug};
 
 /// Current on-disk schema version.
 pub const CURRENT_SCHEMA_VERSION: u32 = 2;
@@ -708,7 +708,7 @@ pub struct DbRegistry {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    pub scoring: Option<crate::server::stack_preview::StackScoringSettings>,
+    pub scoring: Option<psf_stacking::stacking::StackScoringSettings>,
     /// The workers that may join this server, and the folder their task
     /// files go through, edited in Settings › Workers. Additive within
     /// registry v2; absent means no worker may join. A block this version
@@ -728,7 +728,7 @@ pub struct DbRegistry {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    pub noise_model: Option<crate::server::noise_model::NoiseModelSettings>,
+    pub noise_model: Option<NoiseModelSettings>,
     /// Where offline sky maps are kept. A value this version cannot read
     /// reads as absent.
     #[serde(
@@ -736,7 +736,7 @@ pub struct DbRegistry {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    pub sky_maps: Option<crate::server::sky_map_admin::SkyMapsSettings>,
+    pub sky_maps: Option<SkyMapsSettings>,
     /// Night alerts: where messages go and which alerts are on, edited in
     /// Settings › Alerts. Absent means every alert is off. A block this
     /// version cannot read reads as absent.
@@ -745,7 +745,7 @@ pub struct DbRegistry {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    pub alerts: Option<crate::server::alerts::AlertSettings>,
+    pub alerts: Option<crate::alert_settings::AlertSettings>,
 }
 
 /// Who may join this server as a worker, and where task files go.
@@ -923,7 +923,7 @@ where
 /// A folder move waiting for the next start.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StorageMove {
-    pub kind: crate::server::storage::StorageKind,
+    pub kind: crate::config::StorageKind,
     /// Absolute.
     pub from: String,
     /// Absolute.
@@ -988,7 +988,7 @@ pub struct StackAutomationSettings {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    pub method: Option<crate::server::stack_preview::StackMethod>,
+    pub method: Option<psf_stacking::stacking::StackMethod>,
     /// Which of a stack's passes run on the GPU; absent runs every pass
     /// there, Seiza's default.
     #[serde(
@@ -996,7 +996,7 @@ pub struct StackAutomationSettings {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    pub gpu: Option<crate::server::stack_preview::StackGpu>,
+    pub gpu: Option<psf_stacking::stacking::StackGpu>,
     /// Automatic refreshes also stack channels with no stack yet; absent
     /// means only the channels already stacked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1009,32 +1009,6 @@ pub struct StackAutomationSettings {
     /// means on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reapply_processing: Option<bool>,
-}
-
-impl StackAutomationSettings {
-    pub fn policy(&self) -> crate::server::stack_preview::automatic::AutomationPolicy {
-        let defaults = crate::server::stack_preview::automatic::AutomationPolicy::default();
-        crate::server::stack_preview::automatic::AutomationPolicy {
-            enabled: self.automatic_previews.unwrap_or(defaults.enabled),
-            arrival_delay_minutes: self
-                .arrival_delay_minutes
-                .unwrap_or(defaults.arrival_delay_minutes),
-            grade_delay_minutes: self
-                .grade_delay_minutes
-                .unwrap_or(defaults.grade_delay_minutes),
-            build_new_channels: self
-                .build_new_channels
-                .unwrap_or(defaults.build_new_channels),
-            // Clamped, so a hand-edited value cannot block every save.
-            new_channel_window_days: self
-                .new_channel_window_days
-                .unwrap_or(defaults.new_channel_window_days)
-                .min(crate::server::stack_preview::automatic::MAX_NEW_CHANNEL_WINDOW_DAYS),
-            reapply_processing: self
-                .reapply_processing
-                .unwrap_or(defaults.reapply_processing),
-        }
-    }
 }
 
 pub use psf_stacking::calibration::settings::{CalibrationSettings, RigCalibrationSettings};
@@ -1467,6 +1441,27 @@ impl DbRegistry {
         }
         Ok(())
     }
+}
+
+/// The noise model setting the registry stores.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoiseModelSettings {
+    /// An ONNX Runtime a person installed: its library, or the folder that
+    /// contains it. Absent uses the one PSF Guard downloaded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onnxruntime: Option<String>,
+    /// Run a model on Apple's GPU and Neural Engine at once, on a server
+    /// that has both. Off runs it on the backend Seiza picks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub both_engines: bool,
+}
+
+/// The sky map setting the registry stores.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkyMapsSettings {
+    /// The folder offline sky maps are kept in. Absent uses the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
 }
 
 #[cfg(test)]

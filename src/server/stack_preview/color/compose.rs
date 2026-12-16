@@ -346,12 +346,12 @@ pub(super) fn compose_color(
         }
         let phase = StackColorProgressPhase::RegisteringSources;
         pool.install(|| {
-            crate::color_steps::register_channels(
+            crate::server::stack_preview::color_steps::register_channels(
                 (reference_role, &reference.image),
                 &others,
                 &gpu,
                 |role, event| {
-                    use crate::color_steps::RegistrationEvent as Event;
+                    use crate::server::stack_preview::color_steps::RegistrationEvent as Event;
                     match event {
                         Event::PreparingReference => progress.begin(
                             phase,
@@ -465,12 +465,12 @@ pub(super) fn compose_color(
                 channels.push((source.role, image));
             }
             let phase = StackColorProgressPhase::BackgroundPreparation;
-            crate::color_steps::correct_channel_backgrounds(
+            crate::server::stack_preview::color_steps::correct_channel_backgrounds(
                 &mut channels,
                 extraction,
                 |role| background_regions.get(&role).cloned().unwrap_or_default(),
                 |role, event| {
-                    use crate::color_steps::BackgroundEvent as Event;
+                    use crate::server::stack_preview::color_steps::BackgroundEvent as Event;
                     let label = role.label();
                     match event {
                         Event::Fitting => {

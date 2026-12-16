@@ -1,7 +1,6 @@
 //! Tests of composing the picture: registration, backgrounds, cropping and the calibrated mosaic.
 
 use super::*;
-use crate::color_steps::{fit_channel_background, fit_uses_model, refit_channel_background};
 use crate::concurrency::Stop;
 use crate::server::stack_preview::color::prepare::{
     composition_label, plan_color_calibration, select_sources,
@@ -10,6 +9,9 @@ use crate::server::stack_preview::color::progress::color_progress;
 use crate::server::stack_preview::color::storage::role_cache_name;
 use crate::server::stack_preview::color::tests::*;
 use crate::server::stack_preview::color::*;
+use crate::server::stack_preview::color_steps::{
+    fit_channel_background, fit_uses_model, refit_channel_background,
+};
 use crate::server::stack_preview::{LatestStackPreviews, StackSkyOrientation};
 use seiza_background::{BackgroundConfig, CorrectionMode, FittedModel, ModelConfig};
 

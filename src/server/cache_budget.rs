@@ -725,15 +725,9 @@ impl CacheSizes {
             let name = name.to_string_lossy();
             if PREVIEW_CATEGORIES.contains(&name.as_ref()) {
                 self.previews += bytes;
-            } else if StorageKind::Stacks
-                .database_folders()
-                .contains(&name.as_ref())
-            {
+            } else if storage::database_folders(StorageKind::Stacks).contains(&name.as_ref()) {
                 self.stacks += bytes;
-            } else if StorageKind::Calibration
-                .database_folders()
-                .contains(&name.as_ref())
-            {
+            } else if storage::database_folders(StorageKind::Calibration).contains(&name.as_ref()) {
                 self.calibration += bytes;
             } else {
                 self.other += bytes;
@@ -742,22 +736,7 @@ impl CacheSizes {
     }
 }
 
-pub(crate) fn tree_bytes(path: &Path) -> u64 {
-    let Ok(metadata) = std::fs::symlink_metadata(path) else {
-        return 0;
-    };
-    if !metadata.is_dir() {
-        return metadata.len();
-    }
-    std::fs::read_dir(path)
-        .map(|entries| {
-            entries
-                .flatten()
-                .map(|entry| tree_bytes(&entry.path()))
-                .sum()
-        })
-        .unwrap_or(0)
-}
+pub(crate) use psf_stacking::hosted::tree_bytes;
 
 /// The limit already resolved for a volume shared with other managed storage.
 pub(crate) fn limit_on_path(budget: &CacheBudget, path: &Path) -> Option<u8> {

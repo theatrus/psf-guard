@@ -22,18 +22,7 @@ use crate::server::api::ApiResponse;
 use crate::server::handlers::{require_database_management_allowed, update_registry, AppError};
 use crate::server::state::{AppState, InteractiveJobGuard};
 
-/// The setting the registry stores.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NoiseModelSettings {
-    /// An ONNX Runtime a person installed: its library, or the folder that
-    /// contains it. Absent uses the one PSF Guard downloaded.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub onnxruntime: Option<String>,
-    /// Run a model on Apple's GPU and Neural Engine at once, on a server
-    /// that has both. Off runs it on the backend Seiza picks.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub both_engines: bool,
-}
+pub use crate::db_registry::NoiseModelSettings;
 
 /// `PUT /api/settings/noise-model`. An absent `onnxruntime` clears the
 /// path; an absent `both_engines` keeps the saved choice, so a client from

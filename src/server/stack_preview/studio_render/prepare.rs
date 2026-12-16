@@ -855,7 +855,7 @@ fn write_store(
         if halt.requested() {
             return Err(halt.reason().to_string());
         }
-        let tools = crate::studio_sources::WorkerTools {
+        let tools = crate::server::stack_preview::studio_sources::WorkerTools {
             host: &state.jobs.workers,
             cache: &folder,
             cancel: Some(&cancel),

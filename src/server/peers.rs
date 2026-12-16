@@ -144,7 +144,7 @@ pub async fn add_peer(
         .as_deref()
         .map(str::trim)
         .filter(|token| !token.is_empty());
-    let default_id = crate::server::slug::compute_default_slug(&base_url);
+    let default_id = crate::slug::compute_default_slug(&base_url);
     let code = pairing_code(&request);
     // Everything that can refuse the request locally is checked before the
     // code is spent: a refusal after the exchange would leave a credential
@@ -180,7 +180,7 @@ pub async fn add_peer(
             let mut attempt = 1;
             while taken(&id) {
                 attempt += 1;
-                id = crate::server::slug::compute_default_slug(&format!(
+                id = crate::slug::compute_default_slug(&format!(
                     "{base_url} {} {attempt}",
                     paired.catalog_id
                 ));
@@ -275,7 +275,7 @@ pub async fn check_peer(
     Path(peer_id): Path<String>,
 ) -> Result<Json<ApiResponse<PeerCheck>>, AppError> {
     let peer = find_peer(&state, &peer_id)?;
-    let client = match crate::sync_client::SyncClient::new(&peer.base_url, &peer.token) {
+    let client = match crate::server::sync_client::SyncClient::new(&peer.base_url, &peer.token) {
         Ok(client) => client,
         Err(error) => return Ok(Json(ApiResponse::success(unreachable(error)))),
     };
@@ -463,9 +463,12 @@ fn pairing_code(request: &UpsertPeerRequest) -> Option<&str> {
 
 /// Exchange a pairing code at `base_url` for this server's credential
 /// there. The peer lists this server under its host name.
-async fn pair(base_url: &str, code: &str) -> Result<crate::sync_client::RemotePairing, AppError> {
+async fn pair(
+    base_url: &str,
+    code: &str,
+) -> Result<crate::server::sync_client::RemotePairing, AppError> {
     let client_name = crate::commands::worker::machine_name().unwrap_or_else(|| "PSF Guard".into());
-    crate::sync_client::SyncClient::new(base_url, "")
+    crate::server::sync_client::SyncClient::new(base_url, "")
         .map_err(|error| AppError::BadRequest(error.to_string()))?
         .pair(code, &client_name)
         .await

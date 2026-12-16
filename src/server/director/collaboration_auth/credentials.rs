@@ -26,17 +26,7 @@ struct Document {
 }
 
 pub(super) fn path(registry: &Path) -> PathBuf {
-    if registry.file_name().and_then(|n| n.to_str()) == Some("config.json") {
-        registry.with_file_name("collaboration-credentials.json")
-    } else {
-        registry.with_file_name(format!(
-            "{}.collaboration-credentials.json",
-            registry
-                .file_stem()
-                .and_then(|n| n.to_str())
-                .unwrap_or("config")
-        ))
-    }
+    crate::server_files::collaboration_credentials_path(registry)
 }
 fn denied() -> std::io::Error {
     std::io::Error::other(

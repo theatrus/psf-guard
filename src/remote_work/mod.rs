@@ -142,7 +142,7 @@ impl LocalTools {
                 rc_astro,
                 stacking_version: choice
                     .takes_stack()
-                    .then(|| crate::server::stack_preview::SEIZA_STACKING_OUTPUT_VERSION.into()),
+                    .then(|| psf_stacking::hosted::SEIZA_STACKING_OUTPUT_VERSION.into()),
                 stacking_release: choice
                     .takes_stack()
                     .then(|| env!("CARGO_PKG_VERSION").into()),
