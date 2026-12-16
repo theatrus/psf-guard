@@ -6,22 +6,6 @@
 
 ## Changes
 
-- The planner can name a mosaic's panels. Under **Panel names** in the
-  framing's panel list, choose **Numbered** (`Panel 1`, `Panel 2`),
-  **Lettered** (`A`, `B`) or a pattern of your own such as `P{n}`, or choose
-  one panel and type its **Name**. Target Scheduler shows the name after
-  the target's name, as in `M31 Panel 2`. At the next activation a named
-  panel's target is renamed, and the preview lists each rename first.
-  Frames already shot keep their file names, and N.I.N.A. saves later
-  frames under the new name. Panels you do not name keep their ids, such as
-  `r1c2`, and their targets keep the names they have. A plan made from a
-  Target Scheduler project starts with the names its targets already have,
-  so a mosaic made in N.I.N.A.'s framing assistant shows `Panel 1` to
-  `Panel 4`. The Library's mosaic views show the names too. **Rename in
-  order** numbers the panels from the top left again after you add a row
-  or column. After this release opens the planning store, an older PSF
-  Guard cannot open it. See
-  [Name mosaic panels](../DIRECTOR.md#name-mosaic-panels).
 - A plan that follows its Target Scheduler project names later panels as
   the targets are named now. After you rename a mosaic's targets in Target
   Scheduler from `M31 Panel 1` and `M31 Panel 2` to `M31 A` and `M31 B`,
@@ -90,16 +74,6 @@
   alone, and steps that use a model run again after you change it. See
   [Run the models on the GPU and Neural Engine together](../STACKING_PREVIEWS.md#run-the-models-on-the-gpu-and-neural-engine-together).
 
-- A folder import places a new target where N.I.N.A. recorded the object
-  being imaged (`OBJCTRA` and `OBJCTDEC`), not where the mount reported it
-  was pointing (`RA` and `DEC`). A mount centered by offset rather than
-  synced, as on many hosted rigs, can report a position a degree or more
-  away, which made astrometry grading mark frames that were on target as
-  off target. To correct a target imported before this update, open one of
-  its frames and click **Fix target position** in **Sky context**. PSF Guard
-  moves the target to where its solved frames point and returns frames
-  rejected as off target to Pending. See
-  [Fix a target stored in the wrong place](../ASTROMETRY_QUALITY.md#fix-a-target-stored-in-the-wrong-place).
 - Color calibration can measure against Gaia DR4, in PSF Guard's previews
   and in PSF Studio. With a Gaia DR4 sky cell or `gaia-dr4.bin` in the
   catalogs folder, calibration uses stars to G 17 in place of G 13, which
@@ -135,11 +109,6 @@
   [Choose a smaller or a bigger set of Gaia DR4 catalogs](../../studio/README.md#choose-a-smaller-or-a-bigger-set-of-gaia-dr4-catalogs).
 - Images and Sequence scroll more smoothly in Safari and the macOS app,
   most of all with simplified cards.
-- A folder import, in the app or with `psf-guard import`, now adds WBPP
-  master lights it finds as WBPP stacks of their target, for WBPP runs that
-  PSF Guard did not start. PSF Guard reads WBPP's log to find which target
-  each master's lights belong to, and keeps a copy of the log with the stack
-  for download.
 - PSF Studio can make a mask of a dust cloud or a nebula that is nearer or
   farther than a picture's main nebula, so you can process each one
   separately. Click **From depth** in the **Masks** section. Each depth

@@ -1,5 +1,56 @@
 [
   {
+    "version": "0.16.3",
+    "deprecations": [],
+    "upgradeNotes": [],
+    "highlights": [
+      {
+        "title": "WBPP master lights become WBPP stacks",
+        "body": "A folder import, in the app or with psf-guard import, adds the WBPP master lights it finds as WBPP stacks of their target. Import the lights first, or in the same import."
+      },
+      {
+        "title": "Targets found from WBPP's log",
+        "body": "PSF Guard reads WBPP's log to find which target each master's lights belong to. The import preview lists each master, its target and how the target was found, and the stack's card downloads the log."
+      }
+    ]
+  },
+  {
+    "version": "0.16.2",
+    "deprecations": [],
+    "upgradeNotes": [
+      {
+        "title": "Older versions cannot open the planning store afterwards",
+        "body": "Panel names are stored with each plan. Once 0.16.2 has opened the planning store, 0.16.1 and earlier refuse to open it. Catalogs, images and Target Scheduler databases are not affected."
+      }
+    ],
+    "highlights": [
+      {
+        "title": "Name mosaic panels",
+        "body": "In a plan's Framing tab, choose Numbered, Lettered or your own pattern under Panel names, or choose one panel and type its Name. Target Scheduler shows the name after the target's name, as in M31 Panel 2."
+      },
+      {
+        "title": "Names from Target Scheduler and in the Library",
+        "body": "A plan made from a Target Scheduler project starts with the names its targets have, and the Library's mosaic views show panel names in place of ids."
+      }
+    ]
+  },
+  {
+    "version": "0.16.1",
+    "deprecations": [],
+    "upgradeNotes": [
+      {
+        "title": "Fix targets imported in the wrong place",
+        "body": "If every frame of an imported target is marked off target, open a frame with a plate solve, click Fix target position in Sky context, then Move target. Frames rejected as off target return to Pending."
+      }
+    ],
+    "highlights": [
+      {
+        "title": "Imports place targets at the object",
+        "body": "A folder import now places a new target where N.I.N.A. recorded the object being imaged, not where the mount reported it was pointing."
+      }
+    ]
+  },
+  {
     "version": "0.16.0",
     "deprecations": [],
     "upgradeNotes": [
