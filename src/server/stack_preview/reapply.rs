@@ -539,9 +539,11 @@ async fn start_waiting(state: &Arc<AppState>) {
         match stretch::start_reapply(
             state,
             &ctx,
-            &reapply.job_id,
-            reapply.group_index,
-            &reapply.revision,
+            stretch::StackRevision {
+                job_id: &reapply.job_id,
+                group_index: reapply.group_index,
+                revision: &reapply.revision,
+            },
             reapply.request.clone(),
             reapply.personal,
             &still_wanted,
