@@ -20,7 +20,7 @@ use crate::snapshot::{
     TwilightLevel,
 };
 use crate::twilight::{Clock, Twilight};
-use crate::visibility::{clip_meridian_window, seconds, FlipZone, Visibility};
+use crate::visibility::{clip_meridian_window, seconds, FlipZone, SkyTarget, Visibility};
 
 /// Why Target Scheduler set a target aside, in its own words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -561,7 +561,18 @@ impl Planner {
         let clock = self.clock;
         let frame = self.frame(night.noon_ms).clone();
         let horizon = |azimuth: f64| self.horizon_at(project, azimuth);
-        let found = Visibility::new(&frame, clock, night, interval, ra, dec, maximum, &horizon);
+        let found = Visibility::new(
+            &frame,
+            clock,
+            night,
+            interval,
+            SkyTarget {
+                ra_hours: ra,
+                dec_degrees: dec,
+                maximum_altitude: maximum,
+                horizon: &horizon,
+            },
+        );
         self.targets[target]
             .visibility
             .insert(night.noon_ms, found.clone());

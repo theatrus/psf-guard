@@ -539,7 +539,17 @@ fn run_night(
                 }
                 let decision = decide(planner, target, continued);
                 record(
-                    &mut night, planner, target, exposure, slew, dither, at, finish, decision,
+                    &mut night,
+                    planner,
+                    Shot {
+                        target,
+                        exposure,
+                        slew,
+                        dither,
+                        start: at,
+                        finish,
+                    },
+                    decision,
                 );
                 if request.mode == Mode::Preview
                     && let Some(previous) = previous
@@ -739,18 +749,27 @@ fn decide(planner: &Planner, chosen: usize, continued: bool) -> Decision {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn record(
-    night: &mut NightSchedule,
-    planner: &Planner,
-    t: usize,
+/// One exposure the simulation takes: the target and exposure plan
+/// indices, whether a slew or a dither comes first, and when it starts and
+/// finishes.
+struct Shot {
+    target: usize,
     exposure: usize,
     slew: bool,
     dither: bool,
     start: i64,
     finish: i64,
-    decision: Decision,
-) {
+}
+
+fn record(night: &mut NightSchedule, planner: &Planner, shot: Shot, decision: Decision) {
+    let Shot {
+        target: t,
+        exposure,
+        slew,
+        dither,
+        start,
+        finish,
+    } = shot;
     let target = &planner.targets[t];
     let plan = &target.all[exposure];
     let reference = target_ref(planner, t);
