@@ -2,7 +2,7 @@ import type { PropsWithChildren } from 'react';
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, MemoryRouter, RouterProvider, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it } from 'vitest';
-import ThumbnailSizeControl from '../../components/ThumbnailSizeControl';
+import ThumbnailSizeControl from '../../components/shared/ThumbnailSizeControl';
 import { useGridState, useImageOrder } from '../useUrlState';
 import { setDisplayPreferences, useDisplayPreferences } from '../useDisplayPreferences';
 

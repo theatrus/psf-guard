@@ -4,7 +4,7 @@ import { apiClient } from '../../api/client';
 import type { DirectorSurvey } from '../../api/directorTypes';
 import type { SkyMapsView } from '../../api/types';
 import { openSettings } from '../../utils/settingsIntent';
-import { gigabytes, skyMapsKey } from '../skyMapsShared';
+import { gigabytes, skyMapsKey } from '../settings/skyMapsShared';
 
 const ASKED_KEY = 'psf-guard.framing.offlineMapOffer';
 /** The set offered: the whole sky, which every target needs. */

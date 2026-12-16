@@ -1,5 +1,5 @@
 import { RefreshCw, Send } from 'lucide-react';
-import Dialog from '../Dialog';
+import Dialog from '../shared/Dialog';
 import ActivationPanel from './ActivationPanel';
 import { sendLabel, useActivationBar, useActivationState, useSendAgain } from './activationState';
 import type { Drafts } from './pageDraftsState';

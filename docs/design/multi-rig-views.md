@@ -35,7 +35,7 @@ Terms:
 ## 2. Current state
 
 - **Header.** `ProjectTargetSelector`
-  (`static/src/components/ProjectTargetSelector.tsx`) shows a family as one
+  (`static/src/components/projectSelector/ProjectTargetSelector.tsx`) shows a family as one
   "N rigs" row (`projectSelector/ProjectFamilyOption.tsx`) whose entries each
   open one rig. `RigTargetSelect` (`components/header/RigTargetSelect.tsx`)
   offers one `(db, project, target | mosaic)` per option, grouped by rig; no
@@ -43,7 +43,7 @@ Terms:
 - **URL.** `static/src/hooks/useUrlState.ts` holds `db`, `project`, `target`
   and `mosaic=1`. `useScopedDbId` returns `null` on merged routes; `scopeKey`
   drops scoring params when `db` or `project` changes.
-- **Two family rules.** The Library (`components/libraryFamilies.ts`), the
+- **Two family rules.** The Library (`components/library/libraryFamilies.ts`), the
   picker (`utils/projectTargetNavigation.ts`) and `RigTargetSelect` off
   `/plan` use "one project GUID in at least two databases". On `/plan`,
   `RigTargetSelect` uses the plan's links (`header/useCurrentPlan.ts`). A
@@ -245,8 +245,8 @@ switch to `useRigFamily` (§4.1). The scoring split by instrument is done in
 the prerequisite PR.
 
 - *Files:* new `static/src/hooks/useRigFamily.ts`; `RigTargetSelect.tsx`,
-  `utils/projectTargetNavigation.ts`, `components/libraryFamilies.ts`,
-  `components/Overview.tsx`.
+  `utils/projectTargetNavigation.ts`, `components/library/libraryFamilies.ts`,
+  `components/library/Overview.tsx`.
 - *Tests:* a GUID family; a project attached with its own GUID; a lone
   project; Director off; a plan link without `source_row_id`. Extend
   `RigTargetSelect.test.tsx`, `ProjectTargetSelector.family.test.tsx` and
@@ -321,8 +321,8 @@ ships, a raised Seiza `scale_tolerance` with a clear failure message may
 serve as a first step.
 
 - *Files:* `stack_preview/color.rs`, `stack_preview/automatic.rs`,
-  `stack_preview/janitor.rs`, `components/stackColorSources.ts`,
-  `components/StackColorPreviewPanel.tsx`.
+  `stack_preview/janitor.rs`, `components/stacks/stackColorSources.ts`,
+  `components/stacks/StackColorPreviewPanel.tsx`.
 - *Tests:* the job key changes with any input's revision; a missing foreign
   input marks the job out of date; the janitor keeps a job whose inputs live
   in two databases; a mono and a colour channel are refused.
