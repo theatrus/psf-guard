@@ -373,7 +373,9 @@ pub(crate) fn run_on_board(
         .wait(&stopped, progress)
         .map_err(|error| match error {
             WaitError::Stopped => format!("{} was stopped", schema.name),
-            WaitError::NoWorker(message) | WaitError::Failed(message) => message,
+            WaitError::NoWorker(message)
+            | WaitError::Failed(message)
+            | WaitError::Inputs(message) => message,
         })?;
     let result: StepResult = serde_json::from_value(finished.result).map_err(|error| {
         format!(

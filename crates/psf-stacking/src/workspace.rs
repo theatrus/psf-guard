@@ -2702,7 +2702,7 @@ impl ChannelBuild<'_> {
             &mut events,
         );
         let _ = std::fs::remove_dir_all(work.join("scratch"));
-        match integrated? {
+        match integrated.map_err(|error| error.to_string())? {
             integrate::ChannelOutcome::Built(_) => {}
             integrate::ChannelOutcome::Cancelled => return Ok(None),
         }

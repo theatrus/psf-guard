@@ -617,11 +617,15 @@ async fn fail(
         Ok(lease) => lease,
         Err(response) => return response,
     };
-    match state
-        .workers
-        .board
-        .fail(&session, &task, &lease, failure.error)
-    {
+    match state.workers.board.fail(
+        &session,
+        &task,
+        &lease,
+        crate::remote_work::TaskError {
+            message: failure.error,
+            cause: failure.cause,
+        },
+    ) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(refused) => refused.into_response(),
     }

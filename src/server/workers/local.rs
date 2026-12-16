@@ -143,7 +143,7 @@ fn run(board: &Arc<Board>, session: &str, assignment: Assignment, tools: &super:
                             session,
                             &task,
                             &lease,
-                            format!("Reading {}: {error}", path.display()),
+                            format!("Reading {}: {error}", path.display()).into(),
                         );
                         return;
                     }

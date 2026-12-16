@@ -43,7 +43,7 @@ measured on `main` that day.
 | 13 | [One function for each command](#one-function-for-each-command) | Started (2026-12-15): the 26 longest commands have a function; their argument structs are still in `src/cli.rs` |
 | 14 | [A router and handlers for each part of the API](#a-router-and-handlers-for-each-part-of-the-api) | Started (2026-12-15): the routes and `handlers.rs` are split by part; responses are still built with `json!` |
 | 15 | [How the server reaches a database](#how-the-server-reaches-a-database) | Waits (2026-12-16): not to be started yet; needs a design first |
-| 16 | [Typed errors where a caller chooses by the error](#typed-errors-where-a-caller-chooses-by-the-error) | Done (2026-12-16) where PSF Guard's own errors were read as text; three texts from Seiza, a worker and SQLite are still read |
+| 16 | [Typed errors where a caller chooses by the error](#typed-errors-where-a-caller-chooses-by-the-error) | Done (2026-12-16) where PSF Guard's own errors were read as text; texts from Seiza and SQLite are still read |
 | 17 | [Group the server's shared state](#group-the-servers-shared-state) | Started (2026-12-16): seven groups; the job managers and preview settings are still fields of their own |
 | 18 | [Group the browser's components and styles by page](#group-the-browsers-components-and-styles-by-page) | Started (2026-12-15): the components are in folders; `App.css`, `client.ts` and `types.ts` are not split |
 
@@ -339,13 +339,16 @@ Done on 2026-12-16 for every place that chose by PSF Guard's own text:
   since the page read it, `rig_mode` when the rig's mode does not take
   the request. The night overrides tell their two 409 answers apart by it.
 
+- A worker's failure carries a `cause` in the worker protocol:
+  `inputs` when the task's inputs decide it, such as a mosaic whose
+  frames joined from too few panels (`ChannelError::IncompleteMosaic`).
+  This server does not run such a task or stack such a channel itself.
+
 Still read as text, because the text comes from elsewhere:
 
 - Seiza's scratch-folder failures
   (`final_integration::is_scratch_failure`). They need an error variant
   in Seiza.
-- A worker's incomplete-mosaic message (`mosaic::INCOMPLETE` in
-  `mono_build.rs`). It needs a field in the worker protocol.
 - SQLite's "no such table" in `master_records.rs`.
 
 Some pages also match words in a reason that is not an error: removing a

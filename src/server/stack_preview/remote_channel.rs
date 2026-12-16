@@ -24,7 +24,7 @@ use std::collections::BTreeMap;
 use super::integrate::{self, ChannelEvents, RestoredFrames};
 use super::*;
 use crate::remote_work::protocol::TaskKind;
-use crate::remote_work::TaskReport;
+use crate::remote_work::{TaskError, TaskReport};
 use crate::server::workers::{NewTask, TaskNeeds, WaitError, Waiting};
 
 const STACK: &str = "stack.fits";
@@ -365,7 +365,7 @@ pub(crate) fn execute(
     share: usize,
     stop: &Stop,
     report: &mut dyn TaskReport,
-) -> Result<serde_json::Value, String> {
+) -> Result<serde_json::Value, TaskError> {
     let spec: ChannelSpec = serde_json::from_value(spec)
         .map_err(|error| format!("The stack channel could not be read: {error}"))?;
     let input = |name: &FsPath| -> Result<PathBuf, String> {
@@ -390,7 +390,7 @@ pub(crate) fn execute(
             })
         });
         if let Some(problem) = missing {
-            return Err(problem);
+            return Err(problem.into());
         }
         let masters = recipe
             .load(|path| path.to_path_buf())
@@ -469,7 +469,13 @@ pub(crate) fn execute(
     );
     let _ = std::fs::remove_dir_all(&scratch);
     let _ = std::fs::remove_file(&image);
-    let result = match integrated? {
+    let integrated = integrated.map_err(|error| match error {
+        integrate::ChannelError::IncompleteMosaic { .. } => {
+            TaskError::from_inputs(error.to_string())
+        }
+        integrate::ChannelError::Failed(message) => TaskError::from(message),
+    })?;
+    let result = match integrated {
         integrate::ChannelOutcome::Built(built) => ChannelResult {
             built: true,
             progressive: Some(built.progressive),
@@ -479,7 +485,7 @@ pub(crate) fn execute(
             progressive: None,
         },
     };
-    serde_json::to_value(result).map_err(|error| error.to_string())
+    serde_json::to_value(result).map_err(|error| error.to_string().into())
 }
 
 /// The needs of a channel task: a worker that stacks as this server does.
@@ -508,6 +514,9 @@ pub(super) enum NotStacked {
     /// No worker could take it, and this server may stack it instead.
     NoWorker(String),
     Failed(String),
+    /// Its frames made it fail, such as a mosaic whose frames joined from
+    /// too few panels: this server would fail it the same way.
+    Inputs(String),
 }
 
 /// What a channel a worker stacks needs from this server's preparation.
@@ -661,6 +670,7 @@ pub(super) fn run_on_worker(
         Err(WaitError::Stopped) => return Ok(integrate::ChannelOutcome::Cancelled),
         Err(WaitError::NoWorker(message)) => return Err(NotStacked::NoWorker(message)),
         Err(WaitError::Failed(message)) => return Err(failed(message)),
+        Err(WaitError::Inputs(message)) => return Err(NotStacked::Inputs(message)),
     };
     let result: ChannelResult = serde_json::from_value(finished.result).map_err(|error| {
         failed(format!(
@@ -1059,7 +1069,11 @@ pub(crate) mod testing {
         match built {
             Ok(integrate::ChannelOutcome::Built(_)) => {}
             Ok(integrate::ChannelOutcome::Cancelled) => panic!("the worker stopped"),
-            Err(NotStacked::NoWorker(message) | NotStacked::Failed(message)) => panic!("{message}"),
+            Err(
+                NotStacked::NoWorker(message)
+                | NotStacked::Failed(message)
+                | NotStacked::Inputs(message),
+            ) => panic!("{message}"),
         }
         stacked(recorder, &outputs)
     }

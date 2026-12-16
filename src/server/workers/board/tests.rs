@@ -865,6 +865,27 @@ fn a_task_a_worker_fails_falls_back_to_this_server_when_it_can_run_it() {
         noise.wait(&|| false, &mut |_, _| {}).unwrap_err(),
         WaitError::Failed("no licence (on gpu-box)".into())
     );
+
+    // A task its inputs made fail would fail here too: it is not handed
+    // to this server, and the work fails with the inputs as the cause.
+    let mosaic = board.ticket().unwrap();
+    mosaic
+        .submit(task("mosaic", true, needs("bxt", "1")))
+        .unwrap();
+    let claimed = board.try_claim(&remote).unwrap().unwrap();
+    board
+        .fail(
+            &remote,
+            &claimed.task,
+            &claimed.lease,
+            crate::remote_work::TaskError::from_inputs("too few panels".into()),
+        )
+        .unwrap();
+    assert!(board.try_claim(&local).unwrap().is_none());
+    assert_eq!(
+        mosaic.wait(&|| false, &mut |_, _| {}).unwrap_err(),
+        WaitError::Inputs("too few panels (on gpu-box)".into())
+    );
 }
 
 #[test]
