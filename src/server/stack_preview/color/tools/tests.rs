@@ -481,19 +481,21 @@ fn a_palette_without_sii_sends_oiii_twice_and_keeps_one() {
     let before = images.clone();
     run_color_rc_astro(
         &Workers::default(),
-        &job,
-        root,
+        ColorStep {
+            job: &job,
+            stack_root: root,
+            progress: &ColorProgressTracker {
+                state: &state,
+                job_id: &job.job_id,
+            },
+            stop: &ColorStop {
+                cancel: Stop::new(),
+            },
+        },
         &plan,
         &nxt,
         &mut images,
         &[],
-        &ColorProgressTracker {
-            state: &state,
-            job_id: &job.job_id,
-        },
-        &ColorStop {
-            cancel: Stop::new(),
-        },
     )
     .unwrap();
     assert_eq!(images.keys().copied().collect::<Vec<_>>(), [Ha, Oiii]);
@@ -520,19 +522,21 @@ fn a_palette_without_sii_sends_oiii_twice_and_keeps_one() {
     let before = images.clone();
     run_color_rc_astro(
         &Workers::default(),
-        &rgb_job,
-        root,
+        ColorStep {
+            job: &rgb_job,
+            stack_root: root,
+            progress: &ColorProgressTracker {
+                state: &state,
+                job_id: &rgb_job.job_id,
+            },
+            stop: &ColorStop {
+                cancel: Stop::new(),
+            },
+        },
         &plan,
         &nxt,
         &mut images,
         &[],
-        &ColorProgressTracker {
-            state: &state,
-            job_id: &rgb_job.job_id,
-        },
-        &ColorStop {
-            cancel: Stop::new(),
-        },
     )
     .unwrap();
     for role in RGB_ROLES {

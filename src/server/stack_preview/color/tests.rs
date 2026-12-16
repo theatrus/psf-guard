@@ -1,6 +1,6 @@
 //! Helpers the color tests share, and tests of what the module itself holds.
 
-use super::compose::compose_color;
+use super::compose::{compose_color, ColorPlans};
 use super::identity::{channel_tools, color_rc_astro_chain_ids};
 use super::progress::color_progress;
 use super::queue::ColorStop;
@@ -198,14 +198,16 @@ pub(super) fn compose_rgb(
     compose_color(
         state,
         &job,
-        &BTreeMap::new(),
         root,
-        rc_astro_schemas,
-        &tools.rc_astro_chains,
-        &color_rc_astro,
-        None,
-        None,
-        None,
+        ColorPlans {
+            background_regions: &BTreeMap::new(),
+            rc_astro_schemas,
+            rc_astro_chains: &tools.rc_astro_chains,
+            color_rc_astro: &color_rc_astro,
+            color_calibration: None,
+            stars_plan: None,
+            comet_join: None,
+        },
         &stop,
     )
     .unwrap();

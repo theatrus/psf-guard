@@ -2,19 +2,14 @@
 //! ended, and the steps its memory estimate counts.
 
 use super::super::{color_memory, StackJobState};
-use super::compose::compose_color;
+use super::compose::{compose_color, ColorPlans};
 use super::progress::ColorProgressTracker;
 use super::queue::ColorStop;
 use super::sources::{load_latest_stacks, validate_current_color_sources};
 use super::storage::persist_color_manifest;
-use super::{
-    narrowband, ColorRcAstroPlan, PreparedColorJob, StackColorJob, StackColorProgressPhase,
-    StackColorProgressState,
-};
+use super::{PreparedColorJob, StackColorJob, StackColorProgressPhase, StackColorProgressState};
 use crate::concurrency::Stop;
 use crate::server::state::AppState;
-use psf_studio_core::color::StackColorRole;
-use std::collections::BTreeMap;
 use std::path::Path as FsPath;
 use std::sync::Arc;
 
@@ -37,14 +32,16 @@ pub(super) fn run_color_job(state: &Arc<AppState>, prepared: PreparedColorJob, c
         compose_color(
             state,
             &prepared.public,
-            &prepared.background_regions,
             &prepared.stack_root,
-            &prepared.rc_astro_schemas,
-            &prepared.rc_astro_chains,
-            &prepared.color_rc_astro,
-            prepared.color_calibration.as_ref(),
-            prepared.stars_plan.as_ref(),
-            prepared.comet_join.as_ref(),
+            ColorPlans {
+                background_regions: &prepared.background_regions,
+                rc_astro_schemas: &prepared.rc_astro_schemas,
+                rc_astro_chains: &prepared.rc_astro_chains,
+                color_rc_astro: &prepared.color_rc_astro,
+                color_calibration: prepared.color_calibration.as_ref(),
+                stars_plan: prepared.stars_plan.as_ref(),
+                comet_join: prepared.comet_join.as_ref(),
+            },
             &stop,
         )
     }));
@@ -188,18 +185,22 @@ type ToolChain<'a> = (
 /// The steps `job` runs, for its memory estimate. A tool step counts the
 /// RC-Astro process when its result is not cached and this server would
 /// run it.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn color_memory_plan(
     state: &AppState,
     job: &StackColorJob,
     stack_root: &FsPath,
     reused_inputs: bool,
-    calibration: bool,
-    rc_astro_schemas: &BTreeMap<StackColorRole, Vec<(String, seiza_stacking::ExternalToolSchema)>>,
-    rc_astro_chains: &BTreeMap<StackColorRole, Vec<String>>,
-    color_rc_astro: &ColorRcAstroPlan,
-    stars_plan: Option<&narrowband::StarsPlan>,
+    plans: ColorPlans<'_>,
 ) -> color_memory::ColorMemoryPlan {
+    let ColorPlans {
+        rc_astro_schemas,
+        rc_astro_chains,
+        color_rc_astro,
+        color_calibration,
+        stars_plan,
+        ..
+    } = plans;
+    let calibration = color_calibration.is_some();
     use color_memory::ToolRun;
     let processing = job.processing.as_ref();
     let tool = |chains: &[ToolChain<'_>]| {

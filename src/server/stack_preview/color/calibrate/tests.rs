@@ -60,14 +60,20 @@ fn star_free_channels_calibrate_from_their_stacks_as_loaded() {
     let outcome = calibrate_before_star_removal(
         root.path(),
         &sources,
-        StackColorRole::Green,
-        &transforms,
-        &normalized_spans,
+        ChannelGrid {
+            reference_role: StackColorRole::Green,
+            registered_transforms: &transforms,
+            normalized_spans: &normalized_spans,
+        },
         &seiza_stacking::GpuOptions::cpu(),
-        &placement,
-        &StackColorCalibration::default(),
         &mut images,
-        &|| Ok(crate::server::stack_preview::color_calibration::tests::opened(catalog.clone())),
+        CalibrationInputs {
+            placement: &placement,
+            settings: &StackColorCalibration::default(),
+            open_catalog: &|| {
+                Ok(crate::server::stack_preview::color_calibration::tests::opened(catalog.clone()))
+            },
+        },
     );
     let StackColorCalibrationOutcome::Calibrated(report) = outcome else {
         panic!("{outcome:?}");
@@ -183,8 +189,11 @@ fn a_calibration_that_cannot_run_leaves_the_channels_alone() {
     )
     .unwrap();
     let stretched = calibrate_and_stretch_composition(
-        placement,
-        &settings,
+        CalibrationInputs {
+            placement,
+            settings: &settings,
+            open_catalog: &gone,
+        },
         composition.clone(),
         ReferenceRegion {
             x: 0,
@@ -195,7 +204,6 @@ fn a_calibration_that_cannot_run_leaves_the_channels_alone() {
         None,
         std::slice::from_ref(&auto),
         &[],
-        &gone,
     )
     .unwrap();
     assert_eq!(

@@ -6,23 +6,28 @@ use super::identity::color_channel_roles;
 use super::progress::ColorProgressTracker;
 use super::queue::ColorStop;
 use super::{ColorRcAstroPlan, StackColorJob, StackColorProgressPhase, StackColorRcAstroResult};
-use crate::server::state::AppState;
 use psf_studio_core::color::StackColorRole;
 use seiza_stacking::{FitsFrame, LinearImage};
 use std::collections::BTreeMap;
 use std::path::Path as FsPath;
-use std::sync::Arc;
+
+/// What every step of a color job reads: the job, the folder its stacks
+/// are kept in, where it reports progress, and its stop.
+#[derive(Clone, Copy)]
+pub(super) struct ColorStep<'a> {
+    pub(super) job: &'a StackColorJob,
+    pub(super) stack_root: &'a FsPath,
+    pub(super) progress: &'a ColorProgressTracker<'a>,
+    pub(super) stop: &'a ColorStop,
+}
 
 /// Run each channel's deconvolution and RC-Astro tools on its own stack and
 /// put the result in its place. Deconvolution comes from, or goes to, the
 /// cache its channel card uses (`input_deconvolution_ids`); RC-Astro caches
 /// each step under the card's chain ids. A channel without tools is left as
 /// it is.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn run_channel_tools(
-    state: &Arc<AppState>,
-    job: &StackColorJob,
-    stack_root: &FsPath,
+    step: ColorStep<'_>,
     pool: &crate::concurrency::ComputePool,
     frames: &mut BTreeMap<StackColorRole, FitsFrame>,
     rc_astro_schemas: &BTreeMap<StackColorRole, Vec<(String, seiza_stacking::ExternalToolSchema)>>,
@@ -32,9 +37,14 @@ pub(super) fn run_channel_tools(
         super::super::stretch::StackDeconvolutionResult,
     >,
     resolved_rc_astro: &mut BTreeMap<StackColorRole, StackColorRcAstroResult>,
-    progress: &ColorProgressTracker<'_>,
-    stop: &ColorStop,
 ) -> Result<(), String> {
+    let ColorStep {
+        job,
+        stack_root,
+        progress,
+        stop,
+    } = step;
+    let state = progress.state;
     let processing = job.processing.as_ref();
     if job.input_deconvolution_ids.is_empty() {
         progress.skip(
@@ -212,18 +222,20 @@ pub(super) fn run_channel_tools(
 /// Run (or reuse) the RC-Astro chain on the aligned, normalized color
 /// channels as one three-channel image, and put each channel back. Every
 /// step is cached under `plan.chain`, so a stop keeps the finished ones.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn run_color_rc_astro(
     workers: &crate::server::workers::Workers,
-    job: &StackColorJob,
-    stack_root: &FsPath,
+    step: ColorStep<'_>,
     plan: &ColorRcAstroPlan,
     config: &super::super::rc_astro::RcAstroProcessing,
     images: &mut BTreeMap<StackColorRole, LinearImage>,
     reference_headers: &[(String, seiza_fits::HeaderValue)],
-    progress: &ColorProgressTracker<'_>,
-    stop: &ColorStop,
 ) -> Result<StackColorRcAstroResult, String> {
+    let ColorStep {
+        job,
+        stack_root,
+        progress,
+        stop,
+    } = step;
     let roles = color_channel_roles(job.kind, job.palette);
     let channels = roles
         .iter()
