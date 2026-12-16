@@ -1,7 +1,9 @@
 //! Commands that prepare and open PSF Studio pictures.
 
 use super::*;
-use crate::cli::{StudioArgs, StudioFilesArgs, StudioSourcesArgs};
+use crate::cli::{
+    StudioArgs, StudioFilesArgs, StudioPrepareArgs, StudioSourcesArgs, StudioToolArgs,
+};
 
 /// Runs `psf-guard studio-sources`.
 pub(super) fn run_studio_sources(args: StudioSourcesArgs) -> Result<()> {
@@ -124,4 +126,80 @@ pub(super) fn run_studio(args: StudioArgs) -> Result<()> {
         open: !no_open,
     })?;
     Ok(())
+}
+
+/// Runs `psf-guard studio-prepare`.
+pub(super) fn run_studio_prepare(args: StudioPrepareArgs) -> Result<()> {
+    let StudioPrepareArgs {
+        sources,
+        document,
+        apply,
+        output,
+    } = args;
+    crate::commands::studio_sources::studio_prepare(
+        crate::commands::studio_sources::StudioPrepareOptions {
+            sources: sources.into(),
+            apply: apply.map(Into::into),
+            document: document.map(Into::into),
+            output: output.into(),
+        },
+    )
+}
+
+/// Runs `psf-guard studio-tool`.
+pub(super) fn run_studio_tool(args: StudioToolArgs) -> Result<()> {
+    let StudioToolArgs {
+        input,
+        tool,
+        output,
+        stars,
+        cache,
+        shifted,
+    } = args;
+    crate::commands::studio_sources::studio_tool(
+        crate::commands::studio_sources::StudioToolOptions {
+            input: input.into(),
+            tool,
+            output: output.into(),
+            stars: stars.map(Into::into),
+            cache: cache.into(),
+            shifted,
+        },
+    )
+}
+
+/// The API token `psf-guard studio` and `psf-guard studio-sources` send:
+/// `--token` when it is given, else `PSF_GUARD_TOKEN`, which PSF Studio
+/// sets because an argument is visible in `ps`. A token given on the
+/// command line wins, so a variable left set for another server is not
+/// sent in its place.
+fn studio_token(argument: Option<String>, environment: Option<String>) -> Option<String> {
+    let given = |value: Option<String>| {
+        value
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+    };
+    given(argument).or_else(|| given(environment))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::studio_token;
+
+    #[test]
+    fn studio_takes_the_token_argument_before_the_environment() {
+        let some = |value: &str| Some(value.to_string());
+        assert_eq!(
+            studio_token(some(" psfg_arg "), some("psfg_env")),
+            some("psfg_arg")
+        );
+        assert_eq!(
+            studio_token(some("  "), some(" psfg_env ")),
+            some("psfg_env")
+        );
+        assert_eq!(studio_token(None, some("psfg_env")), some("psfg_env"));
+        assert_eq!(studio_token(some("psfg_arg"), some("  ")), some("psfg_arg"));
+        assert_eq!(studio_token(some("psfg_arg"), None), some("psfg_arg"));
+        assert_eq!(studio_token(None, None), None);
+    }
 }

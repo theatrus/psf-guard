@@ -1,7 +1,9 @@
 //! Commands that run the server, workers, backups and calibration tools.
 
 use super::*;
-use crate::cli::{ServerArgs, WorkerArgs, WorkerServiceAction};
+use crate::cli::{
+    BackupArgs, CalibrationCommand, FlatGroupsArgs, ServerArgs, WorkerArgs, WorkerServiceAction,
+};
 
 /// Runs `psf-guard worker`.
 pub(super) fn run_worker(args: WorkerArgs) -> Result<()> {
@@ -273,4 +275,63 @@ pub(super) fn run_server(args: ServerArgs) -> Result<()> {
         .await
     })?;
     Ok(())
+}
+
+/// Runs `psf-guard backup`.
+pub(super) fn run_backup(args: BackupArgs) -> Result<()> {
+    let BackupArgs {
+        destination,
+        scope,
+        include_secrets,
+        dry_run,
+        registry,
+        config,
+        director_meta,
+    } = args;
+    crate::commands::backup::run(crate::commands::backup::BackupArgs {
+        destination: destination.into(),
+        scope,
+        include_secrets,
+        dry_run,
+        registry: registry.map(Into::into),
+        config: config.map(Into::into),
+        director_meta: director_meta.map(Into::into),
+    })
+}
+
+/// Runs `psf-guard calibration`.
+pub(super) fn run_calibration(action: CalibrationCommand) -> Result<()> {
+    match action {
+        CalibrationCommand::RepairDuplicates {
+            db,
+            dry_run,
+            map_prefix,
+        } => crate::commands::calibration_repair::repair_duplicates(
+            Path::new(&db),
+            dry_run,
+            map_prefix.as_deref(),
+        ),
+    }
+}
+
+/// Runs `psf-guard flat-groups`.
+pub(super) fn run_flat_groups(args: FlatGroupsArgs) -> Result<()> {
+    let FlatGroupsArgs {
+        catalog,
+        work,
+        images,
+        map_prefix,
+        report,
+        lights,
+        fresh,
+    } = args;
+    crate::commands::flat_groups::run(
+        Path::new(&catalog),
+        Path::new(&work),
+        &images,
+        &map_prefix,
+        report.as_deref().map(Path::new),
+        lights,
+        fresh,
+    )
 }
