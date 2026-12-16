@@ -254,13 +254,13 @@ commands. A command with four or more options takes them as a struct, such
 as `ExportArgs`, declared in `src/cli.rs`. `main` is 321 lines: it calls
 those functions and still contains the 24 short commands. The code moved
 without changes, and every command's `--help` text is the same as before.
+Each kind of sync (`remote`, `grades`, `pull`, `planning`) has a function
+of its own, and `run_sync` only chooses one.
 
 Open:
 
 - Move each `run_` function and its argument struct beside the command's
   code in `src/commands/`.
-- `run_sync` is one function of about 330 lines that matches each kind of
-  sync. Give each kind a function.
 - The 24 short commands are still written out in `main`.
 
 ### A router and handlers for each part of the API
