@@ -1883,14 +1883,16 @@ pub(super) fn quality_results(
             crate::server::handlers::merge_astrometry_metrics(
                 &mut value,
                 &ctx.cache_dir_path,
-                &image.metadata,
                 &ctx.astrometry_evidence,
-                framing.expected,
-                // A frame shot off the planned rotation is flagged Rotation
-                // skew and left out, as in the Sequence view.
-                framing.planned_rotation,
-                mapped_source.map(|source| source.path.as_path()),
-                mapped_sources.is_invalid(image.id),
+                crate::server::handlers::SolvedLight {
+                    metadata_json: &image.metadata,
+                    expected_target: framing.expected,
+                    // A frame shot off the planned rotation is flagged
+                    // Rotation skew and left out, as in the Sequence view.
+                    planned_rotation_deg: framing.planned_rotation,
+                    mapped_source_path: mapped_source.map(|source| source.path.as_path()),
+                    mapped_source_invalid: mapped_sources.is_invalid(image.id),
+                },
             );
             entries.push(crate::server::handlers::stored_entry_for(
                 &ctx.spatial_metrics,

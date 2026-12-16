@@ -332,17 +332,30 @@ pub(crate) fn merge_spatial_metrics(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// A light whose saved pixel solve is read: its metadata, where its target
+/// and planned rotation are, and the uploaded file mapped to it, if any.
+#[derive(Clone, Copy)]
+pub(crate) struct SolvedLight<'a> {
+    pub(crate) metadata_json: &'a str,
+    pub(crate) expected_target: Option<(f64, f64)>,
+    pub(crate) planned_rotation_deg: Option<f64>,
+    pub(crate) mapped_source_path: Option<&'a std::path::Path>,
+    pub(crate) mapped_source_invalid: bool,
+}
+
 pub(crate) fn merge_astrometry_metrics(
     metrics: &mut crate::sequence_analysis::ImageMetrics,
     cache_dir: &std::path::Path,
-    metadata_json: &str,
     evidence: &crate::astrometry::AstrometryEvidenceCache,
-    expected_target: Option<(f64, f64)>,
-    planned_rotation_deg: Option<f64>,
-    mapped_source_path: Option<&std::path::Path>,
-    mapped_source_invalid: bool,
+    light: SolvedLight<'_>,
 ) {
+    let SolvedLight {
+        metadata_json,
+        expected_target,
+        planned_rotation_deg,
+        mapped_source_path,
+        mapped_source_invalid,
+    } = light;
     let Some(analysis) = matching_pixel_analysis(
         cache_dir,
         metrics.image_id,
