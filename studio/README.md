@@ -6,7 +6,8 @@ and does the color processing as a document of layers. Its program is
 decisions the code follows and the list of what is open.
 
 PSF Studio is its own Cargo workspace. It is not part of the PSF Guard
-build: GPUI is a git dependency on Zed and needs Rust 1.100. The document
+build, because GPUI is a git dependency on Zed. Both workspaces pin the same
+Rust release. The document
 model, the tile store, and frame reading come from `crates/psf-studio-core`,
 and the code that turns a document into the picture that is drawn comes
 from `crates/psf-studio-scene`. Both workspaces build the two crates, so

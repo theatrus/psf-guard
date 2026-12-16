@@ -226,12 +226,13 @@ Done on 2026-12-15:
 - Log lines no longer start with emoji.
 - `grading.rs` and `image_analysis.rs` each defined an `ImageStatistics`.
   The grader's row for one light is now `LightStatistics`.
-- Every crate declares Rust 1.99, the release that the pinned toolchain,
-  the Dockerfile and the workflows build with. The crates declared 1.89
-  or 1.90, which was lower than Seiza accepts, and PSF Studio's crates
-  declared nothing. PSF Guard and PSF Studio are applications, so they
-  declare the Rust they are built with and do not support older ones.
-  The RPM spec requires the same version.
+- Both workspaces, the Dockerfile and the workflows pin Rust 1.100.1. The
+  PSF Guard workspace pinned 1.99.1 and PSF Studio 1.100.0. Every crate
+  declares Rust 1.100, and the RPM spec requires 1.100.0, which Fedora 44
+  ships. The crates declared 1.89 or 1.90, which was lower than Seiza
+  accepts, and PSF Studio's crates declared nothing. PSF Guard and PSF
+  Studio are applications, so they declare the Rust they are built with
+  and do not support older ones.
 
 Not changed:
 
