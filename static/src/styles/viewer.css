@@ -1,0 +1,238 @@
+/* The zoomable image area that the detail and Compare share, and the detail
+ * on a phone.
+ */
+
+/* Zoom container */
+.zoom-container {
+  position: relative;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  outline: none;
+  border: 2px solid transparent;
+  transition: border-color 0.3s ease;
+}
+
+.zoom-container:active {
+  cursor: grabbing;
+}
+
+/* Show border when image is larger than container (indicating scrollable content) */
+.zoom-container.has-overflow {
+  border-color: var(--color-primary-alpha-30);
+  box-shadow: inset 0 0 20px var(--color-primary-alpha-10);
+}
+
+.zoom-container img {
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* Compact Bottom Zoom Controls */
+.zoom-section-bottom {
+  border-top: 1px solid var(--color-bg-tertiary);
+  padding-top: 0.75rem;
+  margin-top: 1rem;
+}
+
+.zoom-info-compact {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 0.5rem;
+}
+
+.zoom-percentage-compact {
+  background: var(--color-bg-elevated);
+  color: var(--color-primary);
+  padding: 0.25rem 0.5rem;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  min-width: 40px;
+  text-align: center;
+}
+
+.zoom-buttons-compact {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr 1fr;
+  gap: 0.25rem;
+}
+
+.zoom-btn-compact {
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-bg-quaternary);
+  color: var(--color-text-primary);
+  padding: 0.25rem;
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 0.7rem;
+  font-weight: 500;
+  transition: all 0.2s;
+  text-align: center;
+  min-height: 24px;
+}
+
+.zoom-btn-compact:hover {
+  background: var(--color-bg-quaternary);
+  border-color: var(--color-bg-input);
+  color: var(--color-primary);
+}
+
+.zoom-btn-compact:active {
+  background: var(--color-bg-input);
+}
+
+.detail-image img {
+  width: auto;
+  height: auto;
+  display: block;
+  transition: opacity 0.2s ease-in-out;
+}
+
+/* For zoom functionality, remove max constraints to allow full zoom */
+.zoom-container img {
+  max-width: none !important;
+  max-height: none !important;
+  object-fit: none !important;
+  /* Use top-left transform origin since we're calculating centering manually */
+  transform-origin: 0 0 !important;
+}
+
+.detail-image-hidden {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
+.comparison-image-hidden {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
+.detail-image-preload {
+  width: 1px !important;
+  height: 1px !important;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Both image viewers' sidebar: narrow, so the image keeps the window. */
+.detail-info {
+  width: 300px;
+  flex: none;
+  padding: 1rem;
+  overflow-y: auto;
+  background: var(--color-bg-surface);
+}
+
+/* Phone layout: the desktop row (image beside a 300px info panel) leaves the
+   image no width at all on a narrow screen. Stack instead: image pinned on
+   top, info scrolling under it. The header wraps and the status banner drops
+   its absolute centering so it cannot sit on the title. */
+@media (max-width: 760px) {
+  .detail-header {
+    flex-wrap: wrap;
+    gap: 0.4rem 0.6rem;
+    padding: 0.6rem 0.75rem;
+  }
+
+  .detail-header h2 {
+    font-size: 1.05rem;
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .detail-header .status-banner {
+    position: static;
+    transform: none;
+    order: 1;
+    padding: 0.25rem 0.75rem;
+    font-size: 0.75rem;
+    min-width: 0;
+  }
+
+  .detail-header .close-button {
+    order: 2;
+  }
+
+  .detail-content {
+    flex-direction: column;
+  }
+
+  /* The frame's own shape: the full width, and as tall as the frame is at
+     the width the zoom fits it to. Across, the 0.5rem padding and the
+     zoom's 10px fit margin a side leave 100vw - 36px for the frame; down,
+     the content height adds the same 20px of fit margin, so the frame has
+     the same border above and below as at the sides.
+     --detail-frame-aspect comes from ImageDetailView. A portrait frame
+     stops at 60% of the height, leaving room for the panels; a very wide
+     one keeps room for the loading message. */
+  .detail-image {
+    flex: none;
+    height: clamp(160px, calc((100vw - 36px) / var(--detail-frame-aspect, 1.5) + 20px), 60vh);
+    padding: 0.5rem;
+  }
+
+  .detail-info {
+    width: auto;
+    flex: 1;
+    padding: 0.85rem;
+  }
+
+  /* Keyboard cheat sheet: those keys do not exist on a touch screen. */
+  .detail-shortcuts {
+    display: none;
+  }
+
+  /* The bar under the panels grades instead. */
+  .detail-info .detail-actions {
+    display: none;
+  }
+
+  .image-detail .detail-phone-bar {
+    display: flex;
+    flex: none;
+    align-items: stretch;
+    gap: 6px;
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--color-border-primary);
+    background: var(--color-bg-secondary);
+  }
+
+  .detail-phone-bar .action-button {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0.5rem 0.25rem;
+  }
+
+  .detail-phone-step {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    padding: 0;
+    border: 1px solid var(--color-border-primary);
+    border-radius: 4px;
+    background: var(--color-bg-tertiary);
+    color: var(--color-text-primary);
+  }
+}
+
+/* Only a phone grades from the bar. */
+.detail-phone-bar {
+  display: none;
+}
+
+.detail-astrometry-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+  transition: opacity 0.2s ease-in-out;
+}

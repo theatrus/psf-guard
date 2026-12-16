@@ -103,7 +103,7 @@ describe('ImageCard preview shape', () => {
 
 describe('ImageCard simplified', () => {
   // The stylesheet decides by the width of the card's slot (`.card-slot` in
-  // App.css); the card carries the class for the cards its view chose. The
+  // styles/images.css); the card carries the class for the cards its view chose. The
   // browser test in image-grid.spec.ts checks the widths.
   it('carries the class for the cards its view chose, and none when off', () => {
     const cardClass = (simplify?: 'off' | 'small' | 'medium' | 'all') =>

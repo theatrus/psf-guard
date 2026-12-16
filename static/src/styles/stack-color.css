@@ -1,0 +1,685 @@
+/* Color previews: setup, comet targets, stretches, processing setups and
+ * build phases.
+ */
+
+.stack-color-section {
+  margin-top: 1rem;
+  padding: 0.8rem;
+  background: color-mix(in srgb, var(--color-bg-primary) 72%, transparent);
+  border: 1px solid var(--color-primary-alpha-20);
+  border-radius: 8px;
+}
+
+.stack-color-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.stack-color-heading h3 {
+  margin: 0.08rem 0 0.15rem;
+  font-size: 1rem;
+}
+
+.stack-color-heading p,
+.stack-color-heading > span {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.74rem;
+}
+
+.stack-color-heading > span {
+  white-space: nowrap;
+}
+
+.stack-color-studio {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.stack-color-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, min(100%, var(--stack-card-size, 550px)));
+  justify-content: center;
+  gap: 1rem;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.stack-color-card {
+  overflow: hidden;
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-bg-tertiary);
+  border-radius: 8px;
+}
+
+.stack-color-card.outdated {
+  border-color: var(--color-warning);
+}
+
+.stack-color-card > header {
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 0.65rem;
+  padding: 0.48rem 0.7rem;
+  /* A narrowband card carries a palette picker the RGB one does not. Two
+     columns of cards leave the row too narrow for both selects, the status
+     badge and three buttons, so let the actions drop to their own line
+     instead of sliding underneath them. */
+  flex-wrap: wrap;
+}
+
+.stack-color-card > header > div:first-child {
+  min-width: 0;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.stack-color-card h3 {
+  overflow: hidden;
+  margin: 0;
+  font-size: 0.9rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stack-color-palette {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.stack-color-palette > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.stack-color-star-policy > span {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip: auto;
+  white-space: nowrap;
+  font-size: 0.68rem;
+  color: var(--color-text-secondary);
+}
+
+.stack-color-palette select {
+  min-width: 0;
+  max-width: 210px;
+  min-height: 27px;
+  padding: 0.2rem 1.6rem 0.2rem 0.45rem;
+  color: var(--color-text-primary);
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-bg-quaternary);
+  border-radius: 4px;
+  font-size: 0.68rem;
+}
+
+.stack-preview-resume-note {
+  padding: 0.3rem 0.65rem;
+  color: var(--color-text-hint);
+  font-size: 0.68rem;
+}
+
+/* Whether the target in scope is also stacked on a comet. */
+.target-comet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.8rem;
+  margin: 0 0 0.75rem;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--color-bg-quaternary);
+  border-radius: 4px;
+  color: var(--color-text-secondary);
+  font-size: 0.78rem;
+}
+
+.target-comet small {
+  color: var(--color-text-muted);
+}
+
+.target-comet-actions {
+  display: inline-flex;
+  gap: 0.6rem;
+}
+
+.target-comet-warning {
+  color: var(--state-attention-fg);
+}
+
+.target-comet-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+  width: 100%;
+}
+
+.target-comet-search input {
+  min-width: 16rem;
+}
+
+.target-comet-search ul {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.target-comet-search li button {
+  width: 100%;
+  padding: 0.25rem 0.4rem;
+  border: 0;
+  background: none;
+  color: var(--color-text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.target-comet-search li button:hover,
+.target-comet-search li button:focus-visible {
+  background: var(--color-bg-hover);
+}
+
+.target-comet-help {
+  width: 100%;
+}
+
+/* The previous stack's processed result, shown while the refreshed stack is
+   processed again. */
+/* What a one-shot-color stack is split into, on its card. */
+.stack-osc-channels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.5rem 0;
+}
+
+.stack-osc-channels p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.stack-preview-carried {
+  margin: 0;
+  padding: 0.3rem 0.65rem;
+  border-left: 3px solid var(--color-primary);
+  color: var(--color-text-secondary);
+  font-size: 0.68rem;
+  overflow-wrap: anywhere;
+}
+
+.stack-preview-carried[data-carried-state='failed'] {
+  border-left-color: var(--color-error);
+  color: var(--color-error-light);
+}
+
+.stack-color-crop {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.stack-color-crop > span {
+  color: var(--color-text-hint);
+  font-size: 0.62rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.stack-color-crop select {
+  min-width: 0;
+  max-width: 210px;
+  min-height: 27px;
+  padding: 0.2rem 1.6rem 0.2rem 0.45rem;
+  color: var(--color-text-primary);
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-bg-quaternary);
+  border-radius: 4px;
+  font-size: 0.68rem;
+}
+
+.stack-color-crop-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.4rem 0.65rem;
+  color: var(--color-text-secondary);
+  border-top: 1px solid var(--color-bg-tertiary);
+  font-size: 0.68rem;
+}
+
+.stack-color-crop-summary strong {
+  color: var(--color-warning);
+  font-weight: 600;
+}
+
+.stack-color-calibration {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  padding: 0.4rem 0.65rem;
+  color: var(--color-text-secondary);
+  border-top: 1px solid var(--color-bg-tertiary);
+  font-size: 0.68rem;
+}
+
+.stack-color-calibration[data-calibration='skipped'],
+.stack-color-calibration[data-calibration='separate'] {
+  color: var(--color-warning);
+}
+
+.stack-color-calibration button {
+  padding: 0.1rem 0.45rem;
+  font-size: 0.66rem;
+}
+
+.stack-color-image {
+  background:
+    linear-gradient(45deg, rgb(255 255 255 / 3%) 25%, transparent 25% 75%, rgb(255 255 255 / 3%) 75%),
+    var(--color-bg-image);
+  background-size: 18px 18px;
+}
+
+.stack-color-sources {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  border-top: 1px solid var(--color-bg-tertiary);
+}
+
+.stack-color-sources > span {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.1rem 0.35rem;
+  align-items: baseline;
+  padding: 0.45rem 0.55rem;
+  color: var(--color-text-muted);
+  border-right: 1px solid var(--color-bg-tertiary);
+  font-size: 0.66rem;
+}
+
+.stack-color-sources strong {
+  color: var(--color-primary);
+}
+
+.stack-color-sources small {
+  grid-column: 2;
+  color: var(--color-text-muted);
+  font-size: 0.58rem;
+  opacity: 0.72;
+}
+
+.stack-color-sources .stack-color-source-total {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  align-items: center;
+  border-right: 0;
+}
+
+.stack-stretch-controls {
+  border-top: 1px solid var(--color-bg-tertiary);
+  background: color-mix(in srgb, var(--color-bg-secondary) 72%, transparent);
+}
+
+.stack-stretch-controls > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.42rem 0.65rem;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  font-size: 0.69rem;
+  font-weight: 700;
+  list-style-position: inside;
+}
+
+.stack-stretch-controls > summary small {
+  color: var(--color-primary);
+  font-size: 0.62rem;
+  font-weight: 650;
+}
+
+.stack-stretch-body {
+  display: grid;
+  gap: 0.48rem;
+  padding: 0.2rem 0.65rem 0.65rem;
+}
+
+.stack-stretch-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(90px, 1fr));
+  gap: 0.42rem;
+}
+
+.stack-stretch-field {
+  min-width: 0;
+  display: grid;
+  gap: 0.18rem;
+  color: var(--color-text-muted);
+  font-size: 0.6rem;
+  font-weight: 650;
+}
+
+.stack-stretch-field input,
+.stack-stretch-field select {
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  box-sizing: border-box;
+  padding: 0.25rem 0.38rem;
+  color: var(--color-text-primary);
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-bg-quaternary);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 0.68rem;
+}
+
+.stack-stretch-field.stack-stretch-check input {
+  width: auto;
+  min-height: 0;
+  justify-self: start;
+  margin: 0.35rem 0 0;
+  accent-color: var(--color-primary);
+}
+
+.stack-stretch-model,
+.stack-stretch-strategy {
+  grid-column: span 1;
+}
+
+.stack-stretch-note,
+.stack-stretch-stats,
+.stack-stretch-error {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.62rem;
+}
+
+/* The help under a stretch's settings spans the editor's columns. */
+.stack-stretch-fields > .stack-stretch-help {
+  grid-column: 1 / -1;
+  line-height: 1.5;
+}
+
+.stack-stretch-error {
+  color: var(--color-error);
+}
+
+.stack-stretch-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.38rem;
+}
+
+/* Named processing setups: one bar shared by the mono view-processing and
+   color processing editors. */
+.processing-setups-bar {
+  display: grid;
+  gap: 0.35rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--color-bg-tertiary);
+}
+
+/* The color editor's copy of each channel card's processing: laid out as the
+   setups bar above it. */
+.processing-channel-bar {
+  display: grid;
+  gap: 0.35rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--color-bg-tertiary);
+}
+
+.processing-setups-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.38rem;
+}
+
+.processing-setups-label {
+  color: var(--color-text-hint);
+  font-size: 0.62rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.processing-setups-row select,
+.processing-setups-row input[type='text'] {
+  min-width: 0;
+  min-height: 28px;
+  flex: 0 1 auto;
+  padding: 0.2rem 0.45rem;
+  color: var(--color-text-primary);
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-bg-quaternary);
+  border-radius: 4px;
+  font-size: 0.68rem;
+}
+
+.processing-setups-row button {
+  min-height: 28px;
+  padding: 0.28rem 0.55rem;
+  color: var(--color-primary);
+  background: transparent;
+  border: 1px solid var(--color-primary-alpha-50);
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.68rem;
+}
+
+.processing-setups-row button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.processing-setups-notice,
+.processing-setups-error {
+  font-size: 0.62rem;
+}
+
+.processing-setups-notice {
+  color: var(--color-text-muted);
+}
+
+.processing-setups-hint {
+  color: var(--color-text-hint);
+  font-size: 0.62rem;
+}
+
+/* Settings → Presets → Processing setups management table. */
+.processing-setups-manager-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: flex-start;
+  gap: 0.4rem;
+}
+
+.processing-setups-manager .processing-setups-notice,
+.processing-setups-manager .processing-setups-error {
+  margin-bottom: 0.6rem;
+  font-size: 0.8rem;
+}
+
+.processing-setups-empty {
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+.processing-setups-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.processing-setups-table th,
+.processing-setups-table td {
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--color-bg-tertiary);
+  text-align: left;
+}
+
+.processing-setups-table th {
+  color: var(--color-text-muted);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.processing-setups-default {
+  margin-left: 0.5rem;
+  padding: 1px 7px;
+  border: 1px solid var(--color-primary);
+  border-radius: 999px;
+  color: var(--color-primary);
+  font-size: 0.68rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.processing-setups-row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  white-space: nowrap;
+}
+
+.processing-setups-error {
+  color: var(--color-error);
+}
+
+.stack-stretch-actions button {
+  min-height: 28px;
+  padding: 0.28rem 0.55rem;
+  color: var(--color-primary);
+  background: transparent;
+  border: 1px solid var(--color-primary-alpha-50);
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.66rem;
+  font-weight: 700;
+}
+
+.stack-stretch-actions button:hover:not(:disabled) {
+  color: var(--color-bg-primary);
+  background: var(--color-primary);
+}
+
+.stack-stretch-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+/* A run in flight says what it waits for or how far it has got; that text
+   is read, so it does not fade like a plain disabled button. */
+.stack-stretch-actions button[aria-busy='true']:disabled {
+  cursor: progress;
+  opacity: 1;
+  color: var(--color-text-secondary);
+  text-align: left;
+}
+
+.stack-color-phase-details,
+.stack-color-processing,
+.stack-color-combination {
+  border-bottom: 1px solid var(--color-bg-tertiary);
+  background: color-mix(in srgb, var(--color-bg-secondary) 72%, transparent);
+}
+
+.stack-color-phase-details > summary,
+.stack-color-processing > summary,
+.stack-color-combination > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.42rem 0.65rem;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  font-size: 0.69rem;
+  font-weight: 700;
+  list-style-position: inside;
+}
+
+.stack-color-processing > summary small {
+  overflow: hidden;
+  color: var(--color-primary);
+  font-size: 0.6rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stack-color-phase-details ol {
+  display: grid;
+  gap: 0.22rem;
+  margin: 0;
+  padding: 0 0.65rem 0.6rem 1.8rem;
+  color: var(--color-text-muted);
+  font-size: 0.64rem;
+}
+
+.stack-color-phase-details li {
+  padding-left: 0.15rem;
+}
+
+.stack-color-phase-details li::marker {
+  color: var(--color-bg-input);
+}
+
+.stack-color-phase-details li[data-phase-state='running'],
+.stack-color-phase-details li[data-phase-state='running']::marker {
+  color: var(--color-primary);
+}
+
+.stack-color-phase-details li[data-phase-state='completed'],
+.stack-color-phase-details li[data-phase-state='completed']::marker {
+  color: var(--color-success);
+}
+
+.stack-color-phase-details li[data-phase-state='failed'],
+.stack-color-phase-details li[data-phase-state='failed']::marker {
+  color: var(--color-error);
+}
+
+.stack-color-phase-details li[data-phase-state='skipped'] {
+  opacity: 0.65;
+}
+
+.stack-color-phase-details li span {
+  display: inline-block;
+  width: calc(100% - 4.5rem);
+}
+
+.stack-color-phase-details li small {
+  float: right;
+  text-transform: capitalize;
+}
+
+.stack-color-processing-body {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0 0.65rem 0.65rem;
+}

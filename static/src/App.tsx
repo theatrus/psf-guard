@@ -40,6 +40,36 @@ import { useAccess } from './auth/access';
 import { useAccountPreferences } from './hooks/useAccountPreferences';
 import { useScoringDefaultsMigration } from './hooks/useScoringDefaultsMigration';
 import './App.css';
+// The rest of the app's styles, in the order their rules must keep: a later
+// file's rule wins over an earlier file's rule of the same weight.
+import './styles/header.css';
+import './styles/images.css';
+import './styles/viewer.css';
+import './styles/detail.css';
+import './styles/shortcut-help.css';
+import './styles/comparison.css';
+import './styles/stats.css';
+import './styles/image-grid.css';
+import './styles/stack-previews.css';
+import './styles/stack-snr.css';
+import './styles/stack-color.css';
+import './styles/stack-processing.css';
+import './styles/stack-color-stages.css';
+import './styles/calibration-masters.css';
+import './styles/stack-artifacts.css';
+import './styles/narrow-screens.css';
+import './styles/grid-controls.css';
+import './styles/image-groups.css';
+import './styles/undo.css';
+import './styles/image-errors.css';
+import './styles/sequence-header.css';
+import './styles/dialogs.css';
+import './styles/sequence.css';
+import './styles/auth.css';
+import './styles/studio-documents.css';
+import './styles/scoring.css';
+import './styles/storage-settings.css';
+import './styles/misc.css';
 
 function AppContent({ zoom }: { zoom?: DesktopZoom }) {
   const navigate = useNavigate();

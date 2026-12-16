@@ -57,7 +57,7 @@ export const TIME_MARKS_LABELS: Record<TimeMarksChoice, string> = {
 /** Which cards in a view show only their preview and one line of facts.
  *  Images and Sequence each keep their own choice. A card's width, not the size setting, decides whether it is
  *  small (narrower than 240px) or medium (narrower than 400px): the
- *  container queries on `.card-slot` in App.css. */
+ *  container queries on `.card-slot` in styles/images.css. */
 export type SimplifyCardsChoice = 'off' | 'small' | 'medium' | 'all';
 export const SIMPLIFY_CARDS_CHOICES: readonly SimplifyCardsChoice[] = ['off', 'small', 'medium', 'all'];
 export const SIMPLIFY_CARDS_LABELS: Record<SimplifyCardsChoice, string> = {

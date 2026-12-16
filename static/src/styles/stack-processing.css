@@ -1,0 +1,468 @@
+/* Stack processing steps, deconvolution and RC-Astro tools. */
+
+/* Color processing follows the image pipeline. Fields keep the same
+   typography and spacing as the channel and stretch editors. */
+.stack-processing-flow {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: processing-step;
+}
+
+.stack-processing-flow > li {
+  position: relative;
+  min-width: 0;
+  padding-left: 1.8rem;
+  counter-increment: processing-step;
+}
+
+.stack-processing-flow > li::before {
+  content: counter(processing-step);
+  position: absolute;
+  top: 0.5rem;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 1.2rem;
+  height: 1.2rem;
+  border: 1px solid var(--color-bg-quaternary);
+  border-radius: 50%;
+  color: var(--color-text-secondary);
+  background: var(--color-bg-tertiary);
+  font-size: 0.62rem;
+  font-weight: 650;
+}
+
+.stack-processing-step {
+  min-width: 0;
+  border: 1px solid var(--color-bg-tertiary);
+  border-radius: 6px;
+  background: var(--color-bg-primary);
+}
+
+.stack-processing-step > summary {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.55rem 1.8rem 0.55rem 0.6rem;
+  position: relative;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  list-style: none;
+}
+
+.stack-processing-step > summary::-webkit-details-marker { display: none; }
+
+.stack-processing-step > summary::after {
+  content: '+';
+  position: absolute;
+  top: 0.55rem;
+  right: 0.6rem;
+  font-size: 0.8rem;
+}
+
+.stack-processing-step > summary[aria-expanded='true'] {
+  border-bottom: 1px solid var(--state-on-border);
+  color: var(--state-on-fg);
+  background: var(--state-on-bg);
+}
+
+.stack-processing-step > summary[aria-expanded='true']::after { content: '−'; }
+
+.stack-processing-step > summary:focus-visible {
+  outline: 2px solid var(--state-focus-border);
+  outline-offset: 2px;
+}
+
+.stack-processing-step > summary strong { font-size: 0.68rem; font-weight: 700; }
+
+.stack-processing-step > summary span {
+  color: var(--color-text-muted);
+  font-size: 0.6rem;
+  line-height: 1.45;
+}
+
+.stack-processing-step-body {
+  display: grid;
+  gap: 0.55rem;
+  min-width: 0;
+  padding: 0.55rem;
+}
+
+.stack-processing-flow .processing-setups-hint,
+.stack-processing-flow .stack-stretch-field > small {
+  display: block;
+  margin: 0;
+  font-size: 0.62rem;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.stack-processing-advanced > summary {
+  padding: 0.35rem 0;
+  color: var(--color-text-secondary);
+  font-size: 0.64rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.stack-processing-advanced > .stack-color-stage-grid { margin-top: 0.4rem; }
+.stack-narrowband-controls { display: grid; gap: 0.5rem; min-width: 0; }
+.stack-narrowband-controls > label:has(input[type='checkbox']) {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+  color: var(--color-text-secondary);
+  font-size: 0.64rem;
+}
+
+.processing-setups-row select,
+.processing-setups-row input[type='text'] { font-family: inherit; }
+
+
+.stack-processing-flow input[type='file']::file-selector-button {
+  padding: 0.25rem 0.4rem;
+  color: var(--color-text-primary);
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-bg-quaternary);
+  border-radius: 4px;
+  font: inherit;
+}
+
+.stack-narrowband-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: 0.42rem;
+}
+
+.stack-narrowband-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  align-items: start;
+  gap: 0.5rem;
+}
+
+.stack-narrowband-controls > ul {
+  margin: 0;
+  padding-left: 1rem;
+  color: var(--color-text-muted);
+  font-size: 0.62rem;
+  line-height: 1.5;
+}
+
+.stack-emission-controls > .stack-processing-advanced > small {
+  display: block;
+  margin-top: 0.4rem;
+  color: var(--color-text-muted);
+  font-size: 0.62rem;
+  line-height: 1.5;
+}
+
+.stack-color-processing .stack-stretch-actions { flex-wrap: wrap; }
+
+.stack-linear-branches {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  align-items: start;
+  gap: 0.6rem;
+}
+
+.stack-linear-branch { display: grid; gap: 0.5rem; min-width: 0; }
+.stack-linear-branch > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  color: var(--color-text-secondary);
+  font-size: 0.68rem;
+}
+.stack-linear-branch > header span { color: var(--color-text-muted); font-size: 0.59rem; }
+
+.stack-background-controls,
+.stack-emission-controls {
+  min-width: 0;
+  padding: 0.55rem;
+  border: 1px solid var(--color-bg-tertiary);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-bg-primary) 88%, var(--color-primary));
+}
+
+.stack-background-controls > header,
+.stack-background-controls > header label {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+}
+
+.stack-background-controls > header,
+.stack-emission-controls > header {
+  justify-content: space-between;
+  color: var(--color-primary);
+  font-size: 0.68rem;
+}
+
+.stack-background-controls > header span,
+.stack-background-controls > p,
+.stack-emission-controls > header span,
+.stack-emission-controls > p {
+  color: var(--color-text-muted);
+  font-size: 0.59rem;
+}
+
+.stack-background-controls > p {
+  margin: 0.35rem 0 0;
+}
+
+.stack-emission-controls > header { display: flex; justify-content: space-between; gap: 0.5rem; }
+.stack-emission-controls > .stack-stretch-field { margin-top: 0.5rem; }
+.stack-emission-lines { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 0.5rem; margin: 0.5rem 0; }
+.stack-emission-line { min-width: 0; padding: 0.5rem; border: 1px solid var(--color-bg-quaternary); border-radius: 5px; }
+.stack-emission-line legend { color: var(--color-text-secondary); font-size: 0.68rem; font-weight: 650; }
+.stack-emission-line label + label { margin-top: 0.5rem; }
+.stack-emission-check { display: flex; align-items: start; gap: 0.35rem; font-size: 0.65rem; color: var(--color-text-secondary); }
+.stack-emission-controls details { margin-top: 0.5rem; font-size: 0.65rem; }
+
+.stack-background-fields {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(80px, 1fr));
+  gap: 0.42rem;
+  margin-top: 0.5rem;
+}
+
+.stack-background-toggle input[type='checkbox'] {
+  width: 18px;
+  min-height: 18px;
+  justify-self: start;
+}
+
+.stack-background-diagnostics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+}
+
+.stack-background-diagnostics span {
+  display: grid;
+  gap: 0.12rem;
+  padding: 0.32rem 0.4rem;
+  color: var(--color-text-secondary);
+  border-left: 2px solid var(--color-success);
+  background: var(--color-bg-secondary);
+  font-size: 0.58rem;
+}
+
+.stack-background-diagnostics strong {
+  color: var(--color-primary);
+}
+
+.stack-background-diagnostics small {
+  color: var(--color-text-muted);
+  font-size: 0.54rem;
+}
+
+.stack-deconvolution-controls {
+  min-width: 0;
+  padding: 0.52rem;
+  border: 1px solid var(--color-bg-tertiary);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-bg-primary) 90%, var(--color-primary));
+}
+
+.stack-deconvolution-controls > header,
+.stack-deconvolution-controls > header label {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+}
+
+.stack-deconvolution-controls > header {
+  justify-content: space-between;
+  color: var(--color-primary);
+  font-size: 0.68rem;
+}
+
+.stack-deconvolution-controls > header span,
+.stack-deconvolution-controls > p {
+  color: var(--color-text-muted);
+  font-size: 0.59rem;
+}
+
+.stack-deconvolution-controls > p {
+  margin: 0.35rem 0 0;
+}
+
+.stack-deconvolution-fields {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(75px, 1fr));
+  gap: 0.42rem;
+  margin-top: 0.5rem;
+}
+
+.stack-deconvolution-diagnostics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+}
+
+.stack-deconvolution-diagnostics span {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.3rem 0.38rem;
+  color: var(--color-text-secondary);
+  border-left: 2px solid var(--color-success);
+  background: var(--color-bg-secondary);
+  font-size: 0.58rem;
+}
+
+.stack-deconvolution-diagnostics small {
+  color: var(--color-text-muted);
+  font-size: 0.54rem;
+}
+
+/* Processing tools card: shares the deconvolution card look. */
+.stack-rc-astro-controls {
+  min-width: 0;
+  padding: 0.52rem;
+  border: 1px solid var(--color-bg-tertiary);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-bg-primary) 90%, var(--color-primary));
+}
+
+.stack-rc-astro-controls > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.42rem;
+  color: var(--color-primary);
+  font-size: 0.68rem;
+}
+
+.stack-rc-astro-controls > header span,
+.stack-rc-astro-controls > p,
+.stack-rc-astro-note {
+  color: var(--color-text-muted);
+  font-size: 0.59rem;
+}
+
+.stack-rc-astro-controls > p,
+.stack-rc-astro-note {
+  margin: 0.35rem 0 0;
+}
+
+.stack-rc-astro-note button {
+  padding: 0.1rem 0.45rem;
+  font-size: 0.59rem;
+}
+
+.stack-rc-astro-tool {
+  min-width: 0;
+  margin-top: 0.45rem;
+}
+
+.stack-rc-astro-tool > label,
+.stack-rc-astro-tool > strong {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+  font-size: 0.64rem;
+}
+
+/* A picker sits at the far edge from its category; a checkbox stays beside
+   its provider's name. */
+.stack-rc-astro-tool > label:has(> select) {
+  justify-content: space-between;
+}
+
+/* The picker takes what the label leaves, never its longest option's
+   width: that width would push the card past a phone's edge. */
+.stack-rc-astro-tool > label select {
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+  max-width: 62%;
+  font-size: 0.64rem;
+}
+
+.stack-rc-astro-tool > label small {
+  color: var(--color-warning);
+  font-size: 0.56rem;
+}
+
+.stack-rc-astro-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+  align-items: start;
+  gap: 0.42rem;
+  margin-top: 0.4rem;
+}
+
+.stack-rc-astro-field-error {
+  color: var(--color-error);
+  font-size: 0.56rem;
+}
+
+.stack-rc-astro-fields input[aria-invalid='true'] {
+  border-color: var(--color-error);
+}
+
+.stack-rc-astro-switch {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.stack-rc-astro-diagnostics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+}
+
+.stack-rc-astro-diagnostics span {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.3rem 0.38rem;
+  color: var(--color-text-secondary);
+  border-left: 2px solid var(--color-success);
+  background: var(--color-bg-secondary);
+  font-size: 0.58rem;
+}
+
+.stack-rc-astro-diagnostics small {
+  color: var(--color-warning);
+  font-size: 0.54rem;
+}
+
+/* Starless / Stars view switch over a star-removed preview */
+.stack-preview-stars-toggle {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 5px;
+  background: var(--color-scrim);
+}
+
+.stack-preview-stars-toggle button,
+.stack-preview-stars-toggle a {
+  padding: 2px 7px;
+  color: var(--color-text-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.6rem;
+  text-decoration: none;
+}
+
+.stack-preview-stars-toggle [aria-pressed='true'] {
+  color: var(--color-text-primary);
+  background: var(--state-on-bg);
+}
