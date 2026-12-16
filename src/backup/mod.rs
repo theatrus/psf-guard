@@ -863,23 +863,25 @@ fn prepare_destination_with(
 /// Whether a rename failed because the file system cannot rename without
 /// replacing, as exFAT, FAT and some network shares cannot.
 fn no_replace_unsupported(error: &std::io::Error) -> bool {
-    if matches!(
+    matches!(
         error.kind(),
         std::io::ErrorKind::Unsupported | std::io::ErrorKind::InvalidInput
-    ) {
-        return true;
-    }
-    #[cfg(unix)]
-    {
-        matches!(
-            error.raw_os_error(),
-            Some(code) if code == libc::ENOTSUP || code == libc::EOPNOTSUPP || code == libc::EINVAL
-        )
-    }
-    #[cfg(not(unix))]
-    {
-        false
-    }
+    ) || os_code_is_unsupported(error)
+}
+
+/// Whether the error carries one of the codes Unix gives for an operation
+/// the file system does not support.
+#[cfg(unix)]
+fn os_code_is_unsupported(error: &std::io::Error) -> bool {
+    matches!(
+        error.raw_os_error(),
+        Some(code) if code == libc::ENOTSUP || code == libc::EOPNOTSUPP || code == libc::EINVAL
+    )
+}
+
+#[cfg(not(unix))]
+fn os_code_is_unsupported(_error: &std::io::Error) -> bool {
+    false
 }
 
 /// The fallback where a no-replace rename is unsupported: claim the name
