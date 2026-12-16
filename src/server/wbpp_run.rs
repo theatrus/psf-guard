@@ -1097,12 +1097,14 @@ async fn prepare(
             job_store.clone(),
             cancel,
             install,
-            display,
-            work_dir,
-            output_dir.clone(),
-            options,
-            wbpp_options,
-            extra,
+            RunSettings {
+                display,
+                work_dir,
+                output_dir: output_dir.clone(),
+                options,
+                wbpp_options,
+                extra,
+            },
         )
         .await;
         // A run asked to save its masters does so before it is reported
@@ -1289,19 +1291,21 @@ struct PlanSummary {
 }
 
 /// The run itself: plan, write, launch, watch. Returns the closing stage.
-#[allow(clippy::too_many_arguments)]
 async fn run(
     ctx: Arc<crate::server::database_context::DatabaseContext>,
     store: SharedWbppRun,
     cancel: Stop,
     install: PixInsightInstall,
-    display: DisplayPlan,
-    work_dir: PathBuf,
-    output_dir: PathBuf,
-    options: ExportOptions,
-    wbpp_options: WbppOptions,
-    extra: Vec<String>,
+    settings: RunSettings,
 ) -> anyhow::Result<&'static str> {
+    let RunSettings {
+        display,
+        work_dir,
+        output_dir,
+        options,
+        wbpp_options,
+        extra,
+    } = settings;
     // Plan on a blocking thread: it queries the catalog and walks the image
     // folders, which can take a while on network storage.
     let plan_ctx = ctx.clone();
@@ -1500,6 +1504,17 @@ async fn run(
         );
     }
     Ok("complete")
+}
+
+/// How a run is shown, where it works and writes, what it exports, and the
+/// options and extra arguments it is started with.
+struct RunSettings {
+    display: DisplayPlan,
+    work_dir: PathBuf,
+    output_dir: PathBuf,
+    options: ExportOptions,
+    wbpp_options: WbppOptions,
+    extra: Vec<String>,
 }
 
 /// `GET /api/db/{db_id}/wbpp/runs/current` — the run's progress and the
