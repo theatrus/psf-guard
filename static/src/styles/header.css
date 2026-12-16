@@ -1,0 +1,701 @@
+/* The header, its banners and notices, and the project and target
+ * selectors.
+ */
+
+/* Header */
+/* Brand, then the views (Library, the scope group, Sky), then the
+   utilities with the jobs chip and the Live chip. One row whenever they
+   fit; otherwise the views take a row of their own (.is-stacked). */
+.app-header {
+  position: relative;
+  z-index: 200;
+  background: var(--color-bg-secondary);
+  padding: 0.6rem 1rem;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "brand nav utilities";
+  align-items: center;
+  border-bottom: 1px solid var(--color-border-primary);
+  column-gap: 0.75rem;
+  row-gap: 0.45rem;
+  min-width: 0;
+}
+
+.app-header.compact {
+  padding: 0.6rem 1rem;
+}
+
+.site-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  flex: 0 0 auto;
+  padding: 0.65rem 1rem;
+  color: #ede9fe;
+  background:
+    linear-gradient(90deg, rgba(109, 40, 217, 0.35), rgba(37, 99, 235, 0.28)),
+    var(--color-bg-surface);
+  border-bottom: 1px solid rgba(196, 181, 253, 0.45);
+  line-height: 1.4;
+}
+
+.site-banner__title {
+  color: #ddd6fe;
+  white-space: nowrap;
+}
+
+.site-banner__message {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.site-banner__link {
+  flex: 0 0 auto;
+  color: #bfdbfe;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+  white-space: nowrap;
+}
+
+.site-banner__link:hover {
+  color: var(--color-text-on-fill);
+}
+
+.update-notice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  flex: 0 0 auto;
+  padding: 0.55rem 1rem;
+  color: var(--color-text-primary);
+  background: color-mix(in srgb, var(--color-blue) 14%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-primary) 35%, transparent);
+  line-height: 1.3;
+}
+
+.update-notice--recommended {
+  background: color-mix(in srgb, var(--color-warning) 14%, transparent);
+  border-bottom-color: var(--color-warning-alpha-40);
+}
+
+.update-notice--required {
+  background: color-mix(in srgb, var(--color-error) 16%, transparent);
+  border-bottom-color: var(--color-error-alpha-20);
+}
+
+.update-notice__copy {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.update-notice__copy > span,
+.update-notice__copy small {
+  color: var(--color-text-secondary);
+}
+
+.update-notice a,
+.update-notice button {
+  flex: 0 0 auto;
+  padding: 0.28rem 0.55rem;
+  border: 1px solid var(--color-primary-alpha-30);
+  border-radius: 4px;
+  color: var(--color-primary);
+  background: var(--color-bg-surface);
+  font: inherit;
+  font-size: 0.78rem;
+  text-decoration: none;
+}
+
+.update-notice button:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.update-notice a:hover,
+.update-notice button:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  background: var(--color-bg-tertiary);
+}
+
+@media (max-width: 760px) {
+  .update-notice {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .update-notice__copy {
+    flex-basis: 100%;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+}
+
+.header-brand {
+  grid-area: brand;
+}
+
+.brand-button {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0.25rem 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: var(--color-primary);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.brand-logo {
+  display: block;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+}
+
+.brand-button:focus-visible,
+.header-button:focus-visible {
+  outline: 2px solid var(--state-focus-border);
+  outline-offset: 2px;
+}
+
+/* The jobs slot sits with the utilities; it grows into whatever the row
+   has left and shrinks to its indicators on a narrow window. */
+.header-view-tabs,
+.header-utilities {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  white-space: nowrap;
+}
+
+.header-view-tabs {
+  grid-area: nav;
+  /* As wide as its buttons: the spare width falls between the views and
+     the utilities, not inside the strip. */
+  justify-self: start;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0.18rem;
+  border: 1px solid var(--color-border-primary);
+  border-radius: 6px;
+  background: var(--color-bg-surface);
+}
+
+.header-utilities {
+  grid-area: utilities;
+  justify-self: end;
+  min-width: 0;
+}
+
+.header-button {
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-bg-quaternary);
+  padding: 0.38rem 0.62rem;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.header-view-tabs .header-button {
+  border-color: transparent;
+  background: transparent;
+}
+
+/* One "you are here" for every view button, in the strip or in the scope. */
+.header-view-tabs .header-button[aria-current='page'] {
+  color: var(--state-on-fill-fg);
+  border-color: var(--state-on-fill);
+  background: var(--state-on-fill);
+}
+
+.header-button:hover {
+  background: var(--color-bg-quaternary);
+  border-color: var(--color-bg-input);
+}
+
+/* Project Target Selector Compact */
+.project-target-selector.compact {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  flex: 1;
+  justify-content: flex-start;
+  min-width: 0;
+}
+
+.selector-group.compact {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.selector-picker {
+  position: relative;
+}
+
+.selector-group.compact label {
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  margin: 0;
+}
+
+.compact-select {
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-bg-quaternary);
+  padding: 0.4rem 0.8rem;
+  border-radius: 4px;
+  font-size: 0.85rem;
+  min-width: 0;
+  max-width: none;
+  width: 100%;
+}
+
+.selector-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  overflow: hidden;
+  cursor: pointer;
+  text-align: left;
+}
+
+/* Stacked like a row inside the picker: the scope, then its database in the
+   same small muted text. */
+.selector-trigger-scope {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* Both lines truncate on their own so a long project name cannot push the
+   database name out of the header. */
+.selector-trigger-scope > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.selector-trigger-scope > small {
+  color: var(--color-text-muted);
+  font-size: 0.69rem;
+}
+
+.compact-select:focus {
+  outline: none;
+  border-color: var(--state-focus-border);
+  box-shadow: var(--state-focus-ring);
+}
+
+.compact-select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.compact-select option:disabled {
+  color: var(--color-text-hint);
+  font-style: italic;
+}
+
+.selector-popover {
+  position: absolute;
+  z-index: 80;
+  top: calc(100% + 8px);
+  left: 0;
+  width: min(430px, calc(100vw - 24px));
+  padding: 8px;
+  border: 1px solid var(--color-border-primary);
+  border-radius: 9px;
+  background: var(--color-bg-secondary);
+  box-shadow: var(--shadow-popover);
+}
+
+.combined-selector-popover {
+  width: min(520px, calc(100vw - 24px));
+}
+
+.selector-search {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 0.84rem;
+}
+
+.selector-search:focus {
+  outline: none;
+  border-color: var(--state-focus-border);
+  box-shadow: var(--state-focus-ring);
+}
+
+.selector-options {
+  max-height: min(62vh, 480px);
+  margin-top: 7px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.selector-option-group {
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid var(--color-border-secondary);
+}
+
+.selector-option-group.is-recent {
+  margin-right: -3px;
+  margin-left: -3px;
+  padding: 7px 3px 3px;
+  border-radius: 6px;
+  background: var(--color-primary-alpha-10);
+}
+
+.selector-group-heading {
+  display: flex;
+  justify-content: space-between;
+  padding: 2px 8px 5px;
+  color: var(--color-text-muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.selector-option {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--color-text-primary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.82rem;
+  text-align: left;
+}
+
+.selector-option:hover,
+.selector-option:focus-visible {
+  background: var(--color-bg-hover);
+  outline: none;
+}
+
+.selector-option[aria-current='true'] {
+  background: var(--state-on-bg);
+  color: var(--state-on-fg);
+}
+
+.selector-option small {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: 0.69rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.selector-option:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.selector-project-tree + .selector-project-tree {
+  margin-top: 2px;
+}
+
+.selector-project-toggle {
+  width: 100%;
+}
+
+.selector-project-title {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  min-width: 0;
+}
+
+.selector-chevron {
+  flex: 0 0 auto;
+  font-size: 0.65rem;
+  transition: transform 120ms ease;
+}
+
+.selector-chevron.expanded {
+  transform: rotate(90deg);
+}
+
+.selector-project-targets {
+  padding: 3px 0 4px 10px;
+  margin: 1px 0 4px 10px;
+  border-left: 1px solid var(--color-border-secondary);
+}
+
+.selector-target-option {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.selector-project-targets .selector-empty {
+  margin: 7px 9px;
+}
+
+/* A project shot by several rigs: one row, a rig count, and inside it one
+   labelled block per database. */
+.selector-family-badge {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 1px 7px;
+  border: 1px solid var(--color-primary);
+  border-radius: 999px;
+  color: var(--color-primary);
+  font-size: 0.64rem;
+  font-weight: 700;
+}
+
+.selector-family-member + .selector-family-member {
+  margin-top: 6px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--color-border-secondary);
+}
+
+.selector-family-member-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 9px 2px;
+  color: var(--color-text-muted);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.selector-family-member-heading > span:last-child {
+  overflow: hidden;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-overflow: ellipsis;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.selector-load-error {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--color-border-secondary);
+  background: var(--color-error-alpha-10);
+  color: var(--color-error);
+  font-size: 0.73rem;
+}
+
+.selector-load-error button {
+  padding: 3px 7px;
+  border: 1px solid currentcolor;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 650;
+}
+
+.selector-archive {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--color-border-secondary);
+}
+
+.selector-archive summary {
+  display: flex;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 5px;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.selector-archive summary:hover {
+  background: var(--color-bg-hover);
+}
+
+.selector-archive summary span {
+  margin-left: auto;
+  color: var(--color-text-muted);
+}
+
+.selector-empty {
+  margin: 12px 8px;
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+}
+
+/* The views take a row of their own only when the brand, the views and the
+   utilities do not fit on one; useHeaderFit measures and sets the class. */
+.app-header.is-stacked {
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    "brand utilities"
+    "nav nav";
+}
+
+.app-header.is-stacked .header-scope {
+  flex: 0 1 auto;
+}
+
+/* On one row nothing in the views shrinks: a strip that does not fit
+   overflows instead, which is what tells the header to stack. */
+@media (min-width: 760.01px) {
+  .app-header:not(.is-stacked) .header-nav > *,
+  .app-header:not(.is-stacked) .header-nav .header-group > * {
+    flex-shrink: 0;
+  }
+}
+
+/* A phone lays the header out in two rows from the first paint, before
+   anything is measured: see header.css. */
+
+@media (max-width: 760px) {
+  .site-banner {
+    align-items: flex-start;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.6rem;
+    padding: 0.55rem 0.75rem;
+    font-size: 0.85rem;
+  }
+
+  .site-banner__title {
+    white-space: normal;
+  }
+
+  .site-banner__message {
+    flex-basis: calc(100% - 7rem);
+  }
+
+  .site-banner__link {
+    margin-left: auto;
+  }
+
+  .selector-group.compact label {
+    display: none;
+  }
+
+  .utility-button {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+  }
+
+  .compact-select {
+    font-size: 0.75rem;
+    padding: 0.32rem 0.4rem;
+  }
+}
+
+@media (max-width: 520px) {
+  .brand-button {
+    font-size: 0.85rem;
+    gap: 0.4rem;
+  }
+
+  .brand-logo {
+    width: 28px;
+    height: 28px;
+    border-radius: 5px;
+  }
+
+  .header-view-tabs,
+  .header-utilities {
+    gap: 0.1rem;
+  }
+
+  .header-button {
+    padding: 0.3rem 0.38rem;
+    font-size: 0.7rem;
+  }
+
+  .project-target-selector.compact {
+    gap: 0.3rem;
+  }
+}
+
+.project-target-selector {
+  display: flex;
+  gap: 2rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.selector-group {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.selector-group label {
+  font-weight: 500;
+}
+
+.selector-group select {
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-bg-quaternary);
+  padding: 0.5rem 1rem;
+  border-radius: 4px;
+  font-size: 1rem;
+  min-width: 200px;
+}
+
+.selector-group select:focus {
+  outline: none;
+  border-color: var(--state-focus-border);
+  box-shadow: var(--state-focus-ring);
+}
+
+.selector-group select option:disabled {
+  color: var(--color-text-hint);
+  font-style: italic;
+}
+
+/* Main Content */
+.app-main {
+  /* The containing block for absolutely positioned content with no other
+     positioned ancestor, such as a visually hidden caption. Without it, that
+     content is placed against the document and can make the document taller
+     than the window. The window then shows a second scrollbar, and the wheel
+     scrolls the whole app, even behind Settings. */
+  position: relative;
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 2rem 2rem 2rem; /* Remove top padding, keep sides and bottom */
+}
+
+.empty-state {
+  text-align: center;
+  color: var(--color-text-hint);
+  font-size: 1.2rem;
+  margin-top: 4rem;
+}

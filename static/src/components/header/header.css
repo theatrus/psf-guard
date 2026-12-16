@@ -1,5 +1,5 @@
 /* The header's two labeled groups, the plan picker and the Live chip. The
-   grid that places them is in App.css. */
+   grid that places them is in styles/header.css. */
 
 .header-group {
   display: flex;

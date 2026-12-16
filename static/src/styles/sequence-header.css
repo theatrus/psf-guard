@@ -1,0 +1,98 @@
+/* The Sequence view's header and target cards. */
+
+/* ============================================ */
+/* Sequence View                                 */
+/* ============================================ */
+.sequence-view {
+  width: 100%;
+  padding: 0;
+}
+
+.sequence-header {
+  padding: 1.5rem;
+}
+
+.sequence-header h2 {
+  margin: 0;
+  color: var(--color-primary);
+  font-size: 1.3rem;
+}
+
+.sequence-target-list {
+  padding: 0 1.5rem 1.5rem;
+}
+
+.sequence-target-list h3 {
+  color: var(--color-primary);
+  margin: 0 0 1rem 0;
+}
+
+.target-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.target-card-btn {
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-bg-quaternary);
+  border-radius: 6px;
+  padding: 0.75rem 1.25rem;
+  cursor: pointer;
+  color: var(--color-text-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  transition: all 0.2s;
+}
+
+.target-card-btn:hover {
+  border-color: var(--color-primary);
+  background: var(--color-bg-elevated);
+}
+
+.target-card-name {
+  font-weight: 500;
+  color: var(--color-primary);
+}
+
+.target-card-count {
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+}
+
+/* Sequence: the selection rule's pill takes the room its rule needs, and
+   stands out while a rule is on. */
+.view-toolbar .sequence-select-rule {
+  max-width: 20rem;
+}
+
+.view-toolbar .toolbar-pill.sequence-select-rule .toolbar-pill-value {
+  max-width: 15rem;
+}
+
+/* The stop button shows only while a rule is on, so it takes the set look. */
+.view-toolbar .sequence-stop-rule {
+  width: var(--toolbar-control-height);
+  padding: 0;
+  border-color: var(--state-set-border);
+  border-radius: 999px;
+  color: var(--state-set-fg);
+}
+
+@media (max-width: 760px) {
+  .view-toolbar .sequence-select-rule {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .view-toolbar .sequence-select-rule .toolbar-pill-label {
+    display: none;
+  }
+
+  .view-toolbar .toolbar-pill.sequence-select-rule .toolbar-pill-value {
+    flex: 1;
+    min-width: 0;
+    max-width: none;
+  }
+}

@@ -1,0 +1,198 @@
+/* Image groups, their headers and the time marks between frames. */
+
+.image-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+  padding-top: 1rem;
+}
+
+.filter-group {
+  background: var(--color-bg-hover);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+/* In a mosaic's scope each panel's first group carries the panel's name. */
+.mosaic-panel-heading {
+  margin: 0;
+  padding: 0.6rem 1.5rem;
+  background: var(--color-bg-elevated);
+  border-left: 4px solid var(--color-primary);
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.filter-header {
+  background: var(--color-bg-secondary);
+  padding: 1rem 1.5rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  transition: background 0.2s;
+}
+
+.filter-header:hover {
+  background: var(--color-bg-elevated);
+}
+
+.filter-toggle {
+  color: var(--color-primary);
+  font-size: 0.9rem;
+  user-select: none;
+}
+
+.filter-header h3 {
+  margin: 0;
+  color: var(--color-primary);
+  font-size: 1.2rem;
+  flex: 1;
+}
+
+.filter-stats {
+  display: flex;
+  gap: 1.5rem;
+  font-size: 0.9rem;
+}
+
+.filter-stats span {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.stat-total {
+  color: var(--color-text-muted);
+}
+
+.stat-accepted {
+  color: var(--color-success);
+}
+
+.stat-rejected {
+  color: var(--color-error);
+}
+
+.stat-pending {
+  color: var(--color-warning);
+}
+
+.filter-images {
+  /* Between columns, and between rows. A night or hour label sits in the
+     row gap, so that one stays tall enough to hold it. */
+  --card-gap: 1rem;
+  --card-row-gap: 1rem;
+  display: grid;
+  gap: var(--card-row-gap) var(--card-gap);
+  padding: 1.5rem;
+  transition: grid-template-columns 0.3s;
+  align-items: start;
+  /* A change inside one group's grid, such as a card coming into view or a
+     preview loading, lays out that grid alone. In Safari and the macOS app
+     this halves the slow frames while scrolling past full cards. */
+  contain: layout style;
+}
+
+/* A phone: a group's name and counts share a line where they fit, and
+   wrap by word rather than letter by letter. */
+@media (max-width: 760px) {
+  .filter-header {
+    gap: 0.35rem 0.75rem;
+    padding: 0.6rem 0.75rem;
+  }
+
+  .filter-header h3 {
+    flex: 0 1 auto;
+    min-width: 0;
+    font-size: 1rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .filter-stats {
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.15rem 0.6rem;
+    font-size: 0.78rem;
+  }
+
+  .filter-stats span {
+    white-space: nowrap;
+  }
+
+  .filter-images {
+    --card-gap: 0.6rem;
+    --card-row-gap: 0.75rem;
+    padding: 0.6rem;
+  }
+}
+
+/* Night and hour marks between cards (TimeBreakMark). Everything is
+   positioned absolutely in the gaps or behind the card, so no card moves
+   for a mark. A line runs down the column gap before the first card of a
+   night or an hour, and its label sits inside the row gap above, clear of
+   the cards. Every other night takes a faint band that fills the gaps
+   around its cards, so a night that wraps across rows still reads as one
+   block; the card, later in the slot, paints over the band's middle. */
+.time-slot {
+  position: relative;
+}
+
+.time-night-band {
+  position: absolute;
+  inset: calc(var(--card-row-gap) / -2) calc(var(--card-gap) / -2);
+  background: var(--color-time-night-band);
+  pointer-events: none;
+}
+
+.time-slot[data-time-break]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--card-gap) / -2 - 1px);
+  width: 2px;
+  border-radius: 1px;
+  pointer-events: none;
+}
+
+.time-slot[data-time-break='night']::before {
+  background: var(--color-time-night-line);
+}
+
+.time-slot[data-time-break='hour']::before {
+  left: calc(var(--card-gap) / -2 - 0.5px);
+  width: 1px;
+  background: var(--color-time-hour-line);
+}
+
+.time-break-label {
+  position: absolute;
+  z-index: 2;
+  bottom: 100%;
+  left: calc(var(--card-gap) / -2 - 1px);
+  /* Inside the row gap with 2px to spare above and below. */
+  margin-bottom: 2px;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  font-size: 0.62rem;
+  line-height: calc(var(--card-row-gap) - 4px);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.time-break-label[data-kind='night'] {
+  color: var(--color-time-night-label);
+  background: var(--color-time-night-label-bg);
+  font-weight: 600;
+}
+
+.time-break-label[data-kind='hour'] {
+  color: var(--color-time-hour-label);
+  background: var(--color-time-hour-label-bg);
+}

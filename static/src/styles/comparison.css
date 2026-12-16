@@ -1,0 +1,353 @@
+/* Compare. */
+
+/* Image Comparison View */
+.comparison-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: stretch;
+  justify-content: stretch;
+  z-index: 2000;
+  padding: 0;
+}
+
+.comparison-container {
+  background: var(--color-bg-primary);
+  border-radius: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.comparison-header {
+  background: var(--color-bg-secondary);
+  padding: 1rem 1.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--color-bg-tertiary);
+  flex-shrink: 0;
+}
+
+.comparison-header h2 {
+  margin: 0;
+  color: var(--color-primary);
+  font-size: 1.3rem;
+}
+
+.comparison-controls {
+  display: flex;
+  gap: 1.5rem;
+  align-items: center;
+}
+
+.comparison-controls label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--color-text-lighter);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.comparison-controls input[type='checkbox'] {
+  cursor: pointer;
+}
+
+.swap-button {
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-bg-quaternary);
+  padding: 0.5rem 1rem;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s;
+  font-size: 0.9rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.swap-button:hover:not(:disabled) {
+  background: var(--color-bg-quaternary);
+  border-color: var(--color-bg-input);
+  color: var(--color-primary);
+}
+
+.swap-button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  background: var(--color-bg-elevated);
+  border-color: var(--color-bg-tertiary);
+}
+
+.comparison-content {
+  flex: 1;
+  display: flex;
+  gap: 1rem;
+  padding: 1rem;
+  overflow: hidden;
+  min-height: 0; /* Important for nested flex containers */
+}
+
+.comparison-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-bg-secondary);
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--color-bg-tertiary);
+  min-height: 0; /* Allow panel to shrink in flex container */
+}
+
+.panel-header {
+  padding: 1rem;
+  background: var(--color-bg-surface);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--color-bg-tertiary);
+  flex-shrink: 0;
+}
+
+.panel-title-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+}
+
+.panel-header h3 {
+  margin: 0;
+  font-size: 1.1rem;
+  color: var(--color-text-primary);
+}
+
+.panel-image {
+  flex: 1;
+  background: var(--color-bg-primary);
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0; /* Important for flexbox to allow shrinking */
+}
+
+.panel-image .zoom-container {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  overflow: hidden;
+  cursor: default;
+  /* Ensure the container can receive mouse events */
+  pointer-events: auto;
+  transition: border-color 0.2s ease;
+  border: 2px solid transparent;
+  box-sizing: border-box;
+}
+
+.panel-image .zoom-container.zoomed {
+  border-color: var(--color-primary);
+}
+
+.panel-image img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  max-height: none;
+  width: auto;
+  height: auto;
+  user-select: none;
+  -webkit-user-drag: none;
+  /* Transform origin should be top-left for proper positioning */
+  transform-origin: top left;
+}
+
+.panel-info {
+  padding: 1rem;
+  background: var(--color-bg-surface);
+  border-top: 1px solid var(--color-bg-tertiary);
+  flex-shrink: 0;
+}
+
+.panel-info .info-row {
+  display: flex;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+  margin-bottom: 0.5rem;
+  color: var(--color-text-lighter);
+}
+
+.panel-info .info-row:last-child {
+  margin-bottom: 0;
+}
+
+.panel-info .info-row strong {
+  color: var(--color-text-muted);
+}
+
+.panel-actions {
+  display: flex;
+  gap: 0.5rem;
+  padding: 1rem;
+  background: var(--color-bg-surface);
+  border-top: 1px solid var(--color-bg-tertiary);
+  flex-shrink: 0;
+}
+
+.panel-actions .action-button {
+  flex: 1;
+  padding: 0.75rem;
+  border: 1px solid var(--color-bg-quaternary);
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-primary);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s;
+  font-size: 0.9rem;
+}
+
+.panel-actions .action-button.accept {
+  border-color: var(--color-success);
+}
+
+.panel-actions .action-button.accept:hover {
+  background: var(--color-success);
+  color: var(--color-text-on-fill);
+}
+
+.panel-actions .action-button.reject {
+  border-color: var(--color-error);
+}
+
+.panel-actions .action-button.reject:hover {
+  background: var(--color-error);
+  color: var(--color-text-on-fill);
+}
+
+.panel-actions .action-button.pending {
+  border-color: var(--color-warning);
+}
+
+.panel-actions .action-button.pending:hover {
+  background: var(--color-warning);
+  color: var(--color-text-on-fill);
+}
+
+.panel-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-hint);
+  padding: 2rem;
+}
+
+.panel-empty p {
+  margin-bottom: 1.5rem;
+  font-size: 1.1rem;
+}
+
+.select-button {
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-bg-quaternary);
+  padding: 0.75rem 1.5rem;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s;
+  font-size: 1rem;
+}
+
+.select-button:hover {
+  background: var(--color-bg-quaternary);
+  border-color: var(--color-bg-input);
+}
+
+.comparison-shortcuts {
+  background: var(--color-bg-surface);
+  padding: 1rem 1.5rem;
+  border-top: 1px solid var(--color-bg-tertiary);
+  display: flex;
+  gap: 3rem;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.shortcut-section {
+  display: flex;
+  gap: 1.5rem;
+  align-items: center;
+}
+
+.shortcut-section h4 {
+  margin: 0;
+  color: var(--color-primary);
+  font-size: 0.9rem;
+}
+
+.shortcut-section span {
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+  font-family: monospace;
+}
+
+/* Phone layout: wrap the header so Swap stays reachable, tighten the panel
+   gutters, and drop the keyboard-shortcut bar — those keys do not exist on a
+   touch screen and the bar costs a full row of image height. */
+@media (max-width: 760px) {
+  .comparison-header {
+    flex-wrap: wrap;
+    gap: 0.4rem 0.75rem;
+    padding: 0.6rem 0.75rem;
+  }
+
+  /* Row one: title and close. Row two: the controls, full width. */
+  .comparison-header h2 {
+    font-size: 1.05rem;
+    flex: 1;
+  }
+
+  .comparison-header .close-button {
+    order: 1;
+  }
+
+  .comparison-controls {
+    order: 2;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.9rem;
+  }
+
+  .comparison-content {
+    gap: 0.5rem;
+    padding: 0.5rem;
+  }
+
+  .comparison-shortcuts {
+    display: none;
+  }
+
+  .panel-actions {
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    padding: 0.5rem;
+  }
+
+  .panel-actions .action-button {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0.45rem 0.5rem;
+    font-size: 0.82rem;
+  }
+}

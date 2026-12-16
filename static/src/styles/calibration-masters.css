@@ -1,0 +1,107 @@
+/* The calibration masters a stack used. */
+
+.calibration-master-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.calibration-master-entry {
+  padding: 0.5rem 0.7rem;
+}
+
+.calibration-master-inspector .detail-header h2,
+.calibration-master-inspector .stack-inspector-loading {
+  overflow-wrap: anywhere;
+}
+
+.calibration-master-inspector .stack-inspector-loading {
+  padding: 1rem;
+  text-align: center;
+}
+
+.calibration-master-controls {
+  margin-bottom: 1rem;
+  color: var(--color-text-secondary);
+  font-size: 0.78rem;
+}
+
+.calibration-master-options {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+}
+
+.calibration-master-selector {
+  display: grid;
+  gap: 0.3rem;
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.calibration-master-selector select {
+  width: 100%;
+  min-width: 0;
+  padding: 0.35rem;
+}
+
+.calibration-master-stretch {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.3rem;
+  flex: 0 1 9rem;
+  min-width: 6rem;
+}
+
+.calibration-master-stretch input {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+}
+
+.calibration-master-provenance {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  margin-top: 0.6rem;
+  overflow-wrap: anywhere;
+}
+
+.calibration-master-provenance > strong {
+  flex-basis: 100%;
+}
+
+/* A stack's master opens in the Calibration page's Masters list. */
+.calibration-master-open {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-primary);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.calibration-master-statistics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  width: 100%;
+  color: var(--color-text-muted);
+}
+
+.calibration-master-note {
+  margin: 0.5rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.calibration-master-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  color: var(--color-error);
+  overflow-wrap: anywhere;
+}

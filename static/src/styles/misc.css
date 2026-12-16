@@ -1,0 +1,157 @@
+/* Rules for several pages that fit no other file: copy buttons in the
+ * detail, the image preview, a mosaic's sequence strip, the unsaved note,
+ * desktop zoom, star detection readings and RC-Astro settings.
+ */
+
+/* Detail: choose the light's own file or one of its calibrated or
+   registered copies. */
+.detail-copy-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 8px 0;
+}
+
+.detail-copy-note {
+  flex-basis: 100%;
+  color: var(--color-text-muted);
+}
+
+/* Grid: other software left copies of this light, or its own file is one. */
+.image-preview .copy-mark {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  padding: 0 4px;
+  border-radius: 3px;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  color: var(--color-text-on-fill);
+  background: var(--color-scrim);
+  pointer-events: auto;
+}
+
+.image-preview .copy-mark-own {
+  background: rgba(120, 80, 0, 0.75);
+}
+
+/* A mosaic's sequence: every panel's frames in capture order. */
+.mosaic-sequence-note {
+  color: var(--color-text-muted);
+  margin: 0.5rem 0;
+}
+
+.mosaic-sequence-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+}
+
+.mosaic-sequence-panels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.mosaic-sequence-frames {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 0.75rem;
+}
+
+.mosaic-sequence-frame {
+  position: relative;
+}
+
+.mosaic-sequence-panel {
+  position: absolute;
+  top: 0.4rem;
+  left: 0.4rem;
+  z-index: 2;
+  padding: 0.1rem 0.45rem;
+  border-radius: 4px;
+  background: var(--color-primary);
+  color: var(--color-text-dark);
+  font-size: 0.8rem;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+/* Beside a Save button whose form holds edits it has not sent. */
+.unsaved-note {
+  align-self: center;
+  color: var(--color-status-caution);
+  font-size: 0.85rem;
+}
+
+.desktop-zoom-error {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  color: var(--color-text-primary);
+  background: var(--color-bg-secondary);
+  border-bottom: 1px solid var(--color-border-primary);
+}
+
+/* Where a star count or HFR came from: N for N.I.N.A., P for PSF Guard. */
+.star-source-mark {
+  margin-left: 0.08em;
+  font-size: 0.65em;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  cursor: help;
+}
+
+.star-readings {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 0.6em;
+}
+
+/* With two readings, the one scoring did not use. */
+.star-reading.is-unused {
+  color: var(--color-text-muted);
+}
+
+/* An RC-Astro license check: the button and the report it gives. */
+.rc-astro-license {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.5rem 0;
+  justify-items: start;
+}
+
+.rc-astro-license-actions {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.rc-astro-license-report {
+  display: grid;
+  gap: 0.25rem;
+  width: 100%;
+  padding: 0.5rem 0.65rem;
+  color: var(--color-text-secondary);
+  border: 1px solid var(--color-bg-tertiary);
+  border-radius: 6px;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.rc-astro-license-report p,
+.rc-astro-license-report ul {
+  margin: 0;
+}
+
+.rc-astro-license-report ul {
+  padding-left: 1.1rem;
+}
+
+.rc-astro-license-report [data-attention] {
+  color: var(--color-warning);
+}
