@@ -100,23 +100,7 @@ impl From<StackOrderArg> for crate::server::stack_preview::snr::StackFrameOrder 
 #[derive(Subcommand)]
 pub enum Commands {
     /// Dump grading results for all images
-    DumpGrading {
-        /// Show only specific grading status (pending, accepted, rejected)
-        #[arg(short, long)]
-        status: Option<String>,
-
-        /// Filter by project name
-        #[arg(short, long)]
-        project: Option<String>,
-
-        /// Filter by target name
-        #[arg(short, long)]
-        target: Option<String>,
-
-        /// Output format (json, csv, table)
-        #[arg(short, long, default_value = "table")]
-        format: String,
-    },
+    DumpGrading(DumpGradingArgs),
 
     /// Create a new Target Scheduler database and import image folders into it.
     ///
@@ -287,33 +271,7 @@ pub enum Commands {
     FilterRejected(FilterRejectedArgs),
 
     /// Regrade images in the database based on statistical analysis
-    Regrade {
-        /// Database file to use
-        database: String,
-
-        /// Perform a dry run (show what would be changed without actually updating)
-        #[arg(long)]
-        dry_run: bool,
-
-        /// Filter by target name
-        #[arg(short, long)]
-        target: Option<String>,
-
-        /// Filter by project name
-        #[arg(short, long)]
-        project: Option<String>,
-
-        /// Number of days to look back (default: 90)
-        #[arg(long, default_value = "90")]
-        days: u32,
-
-        /// Reset mode: automatic, all, or none (default: none)
-        #[arg(long, default_value = "none")]
-        reset: String,
-
-        #[command(flatten)]
-        stat_options: StatisticalOptions,
-    },
+    Regrade(RegradeArgs),
 
     /// Show details for specific images by ID
     ShowImages {
@@ -369,34 +327,7 @@ pub enum Commands {
     /// per depth. Reports the fitted exponent against the −0.5 of perfect
     /// averaging, where the returns flattened, and what more frames would buy.
     /// Frames are stacked raw; calibration lives in the catalog.
-    StackSnr {
-        /// FITS or XISF files, or directories searched all the way down
-        #[arg(required = true)]
-        paths: Vec<String>,
-
-        /// Integration order. `capture` is chronological and asks whether
-        /// another night would help; `quality` puts the frames with the most
-        /// and tightest stars first and asks which ones are worth keeping.
-        #[arg(long, value_enum, default_value = "capture")]
-        order: StackOrderArg,
-
-        /// Write the curve and its reading here as JSON
-        #[arg(long)]
-        json: Option<std::path::PathBuf>,
-
-        /// Write the curve here as CSV
-        #[arg(long)]
-        csv: Option<std::path::PathBuf>,
-
-        /// Worker threads for the star detection a quality order needs
-        #[arg(long)]
-        threads: Option<usize>,
-
-        /// Weight each frame by the inverse of its noise variance, relative
-        /// to the first frame, instead of weighing every frame the same
-        #[arg(long)]
-        weight_by_noise: bool,
-    },
+    StackSnr(StackSnrArgs),
 
     /// Screen FITS frames for occlusion, clouds, pointing and cached satellite risk
     ScreenFits(ScreenFitsArgs),
@@ -407,26 +338,7 @@ pub enum Commands {
 
     /// Prepare a PSF-Studio tile store again from channel stacks that
     /// studio-sources downloaded, without the server
-    StudioPrepare {
-        /// The folder studio-sources downloaded the channel stacks to
-        #[arg(long)]
-        sources: String,
-
-        /// Also write a document that starts as PSF Guard's default color
-        /// flow to this path
-        #[arg(long)]
-        document: Option<String>,
-
-        /// Prepare the store for this PSF-Studio document in place of the
-        /// default flow: its processing tools run on each channel, and its
-        /// background settings are used
-        #[arg(long, conflicts_with = "document")]
-        apply: Option<String>,
-
-        /// Output path of the tile store
-        #[arg(short, long)]
-        output: String,
-    },
+    StudioPrepare(StudioPrepareArgs),
 
     /// Register channel stacks from FITS or XISF files on this computer
     /// and write them as a PSF-Studio tile store. The files are read where
@@ -445,32 +357,7 @@ pub enum Commands {
 
     /// Run one processing tool on an image PSF-Studio rendered, such as a
     /// layer or the picture at a Finish step, and write its result
-    StudioTool {
-        /// The image: a FITS file of one channel or three
-        #[arg(long)]
-        input: String,
-
-        /// The tool, as JSON: {"provider": "nxt", "parameters": {...}}
-        #[arg(long)]
-        tool: String,
-
-        /// Where the result is written, as a 32-bit FITS file
-        #[arg(long)]
-        output: String,
-
-        /// Where the stars a star removal took out are written
-        #[arg(long)]
-        stars: Option<String>,
-
-        /// The folder each run's result is kept in
-        #[arg(long)]
-        cache: String,
-
-        /// Run the tool a second time on the image shifted by half a tile
-        /// and average the two
-        #[arg(long)]
-        shifted: bool,
-    },
+    StudioTool(StudioToolArgs),
 
     /// Write a PSF-Studio tile store from a FITS or XISF frame
     StudioStore {
@@ -488,109 +375,16 @@ pub enum Commands {
     },
 
     /// Convert FITS to PNG with MTF stretch applied
-    StretchToPng {
-        /// Path to FITS file
-        fits_path: String,
-
-        /// Output PNG path (if not provided, uses FITS filename with .png extension)
-        #[arg(short, long)]
-        output: Option<String>,
-
-        /// MTF midtone balance factor (0.0-1.0, default: 0.2)
-        #[arg(long, default_value = "0.2")]
-        midtone_factor: f64,
-
-        /// Shadow clipping in standard deviations (negative value, default: -2.8)
-        #[arg(long, default_value = "-2.8")]
-        shadow_clipping: f64,
-
-        /// Apply logarithmic scaling instead of MTF stretch
-        #[arg(long)]
-        logarithmic: bool,
-
-        /// Invert the image (black stars on white background)
-        #[arg(long)]
-        invert: bool,
-    },
+    StretchToPng(StretchToPngArgs),
 
     /// Create annotated PNG with detected stars marked
-    AnnotateStars {
-        /// Path to FITS file
-        fits_path: String,
-
-        /// Output PNG path (if not provided, uses FITS filename with _annotated.png suffix)
-        #[arg(short, long)]
-        output: Option<String>,
-
-        /// Maximum number of stars to annotate (default: 500)
-        #[arg(long, default_value = "500")]
-        max_stars: usize,
-
-        /// Star detection algorithm to use: nina or hocusfocus
-        #[arg(long, default_value = "hocusfocus")]
-        detector: String,
-
-        /// Star detection sensitivity (normal, high, highest) - only for nina detector
-        #[arg(long, default_value = "normal")]
-        sensitivity: String,
-
-        /// MTF midtone balance factor (0.0-1.0, default: 0.2)
-        #[arg(long, default_value = "0.2")]
-        midtone_factor: f64,
-
-        /// Shadow clipping in standard deviations (negative value, default: -2.8)
-        #[arg(long, default_value = "-2.8")]
-        shadow_clipping: f64,
-
-        /// Color for star annotations (red, green, blue, yellow, cyan, magenta, white)
-        #[arg(long, default_value = "red")]
-        annotation_color: String,
-
-        /// PSF fitting type (none, gaussian, moffat4)
-        #[arg(long, default_value = "none")]
-        psf_type: String,
-
-        /// Enable verbose debug output
-        #[arg(long, short)]
-        verbose: bool,
-    },
+    AnnotateStars(AnnotateStarsArgs),
 
     /// Visualize PSF fit residuals for detected stars
     VisualizePsf(VisualizePsfArgs),
 
     /// Advanced multi-star PSF visualization with flexible layouts
-    VisualizePsfMulti {
-        /// Path to FITS file
-        fits_path: String,
-
-        /// Output PNG path
-        #[arg(short, long)]
-        output: Option<String>,
-
-        /// Number of stars to visualize
-        #[arg(long, default_value = "15")]
-        num_stars: usize,
-
-        /// PSF fitting type (gaussian or moffat4)
-        #[arg(long, default_value = "moffat4")]
-        psf_type: String,
-
-        /// Sort criteria (r2, hfr, brightness)
-        #[arg(long, default_value = "r2")]
-        sort_by: String,
-
-        /// Number of grid columns
-        #[arg(long, default_value = "5")]
-        grid_cols: usize,
-
-        /// Star selection mode (top, regions, quality, corners)
-        #[arg(long, default_value = "corners")]
-        selection_mode: String,
-
-        /// Enable verbose debug output
-        #[arg(long, short)]
-        verbose: bool,
-    },
+    VisualizePsfMulti(VisualizePsfMultiArgs),
 
     /// Benchmark PSF fitting performance
     BenchmarkPsf {
@@ -610,48 +404,7 @@ pub enum Commands {
     /// star count, HFR, and wall time per frame — plus agreement with
     /// N.I.N.A.'s recorded values when the manifest carries them. Used to
     /// validate detector changes against real image corpora.
-    BenchmarkDetection {
-        /// JSON manifest: array of {path, telescope?, target?, filter?,
-        /// grading_status?, nina_stars?, nina_hfr?}
-        manifest: String,
-
-        /// CSV output path
-        #[arg(long, default_value = "benchmark-detection.csv")]
-        output: String,
-
-        /// Structure removal algorithm (filtered, atrous)
-        #[arg(long, default_value = "filtered")]
-        structure: String,
-
-        /// Detection binning factor (1 = off)
-        #[arg(long, default_value = "1")]
-        binning: usize,
-
-        /// Keep saturated stars detected and out of the HFR average
-        #[arg(long)]
-        keep_saturated: bool,
-
-        /// PSF fitting type (none, gaussian, moffat4)
-        #[arg(long, default_value = "none")]
-        psf_type: String,
-
-        /// Detection runs per frame; the median wall time is reported
-        #[arg(long, default_value = "1")]
-        runs: usize,
-
-        /// Noise reduction radius override (default: detector default)
-        #[arg(long)]
-        noise_reduction: Option<usize>,
-
-        /// Telescope-class preset: fixed (none), auto (classify each frame
-        /// from its FOCALLEN/XPIXSZ headers), wide, standard, long
-        #[arg(long, default_value = "fixed")]
-        preset: String,
-
-        /// Enable detector debug output
-        #[arg(long, short)]
-        verbose: bool,
-    },
+    BenchmarkDetection(BenchmarkDetectionArgs),
 
     /// Sync state between two Target Scheduler databases, matched by stable
     /// `guid` fields (TS plugin schema v22+). Three one-way operations: `sync
@@ -673,38 +426,7 @@ pub enum Commands {
     /// collaboration tokens and server tokens are left out unless
     /// `--include-secrets`. See docs/BACKUPS.md, which also explains how to
     /// restore by hand.
-    Backup {
-        /// Folder the archive goes to. Created if missing.
-        destination: String,
-
-        /// What to back up: `meta` for the settings alone, `full` for the
-        /// settings and every catalog.
-        #[arg(long, value_enum, default_value_t = crate::backup::BackupScope::Full)]
-        scope: crate::backup::BackupScope,
-
-        /// Keep peer keys, collaboration tokens and server tokens in the
-        /// archive, in the clear.
-        #[arg(long)]
-        include_secrets: bool,
-
-        /// Show what would be copied and where, without writing anything.
-        #[arg(long)]
-        dry_run: bool,
-
-        /// The database registry (defaults to the platform config
-        /// directory).
-        #[arg(long)]
-        registry: Option<String>,
-
-        /// The server's TOML configuration file, to back it up too.
-        #[arg(short, long)]
-        config: Option<String>,
-
-        /// Director's store, when the server keeps it somewhere other than
-        /// beside the registry.
-        #[arg(long)]
-        director_meta: Option<String>,
-    },
+    Backup(BackupArgs),
 
     /// Manage browser users for server mode.
     Users {
@@ -731,38 +453,7 @@ pub enum Commands {
     ///
     /// The catalog is opened read-only and copied into WORK; responses,
     /// comparisons and the report are written there. Frames are only read.
-    FlatGroups {
-        /// The catalog (.sqlite) to measure.
-        catalog: String,
-
-        /// Folder for the working copy, the response planes and the report.
-        #[arg(long)]
-        work: String,
-
-        /// Image folders that hold the lights, for light evidence and
-        /// `--lights`.
-        #[arg(long = "images", value_name = "DIR")]
-        images: Vec<String>,
-
-        /// Rewrite calibration paths in the copy, as FROM=TO, when the
-        /// catalog was made on another machine. Repeat for more.
-        #[arg(long = "map-prefix", value_name = "FROM=TO")]
-        map_prefix: Vec<String>,
-
-        /// Write the report as JSON here.
-        #[arg(long)]
-        report: Option<String>,
-
-        /// Also show how each light's flats are chosen (reads each light's
-        /// header).
-        #[arg(long)]
-        lights: bool,
-
-        /// Copy the catalog again even when WORK already contains a copy, and
-        /// measure everything again.
-        #[arg(long)]
-        fresh: bool,
-    },
+    FlatGroups(FlatGroupsArgs),
 
     /// Run tasks for a PSF Guard server on this machine.
     ///
@@ -1102,14 +793,14 @@ mod tests {
         ])
         .unwrap();
         match cli.command {
-            Commands::Backup {
+            Commands::Backup(BackupArgs {
                 destination,
                 scope,
                 include_secrets,
                 dry_run,
                 registry,
                 ..
-            } => {
+            }) => {
                 assert_eq!(destination, "/backups");
                 assert_eq!(scope, crate::backup::BackupScope::Meta);
                 assert!(!include_secrets);
@@ -1121,10 +812,10 @@ mod tests {
         let cli = Cli::try_parse_from(["psf-guard", "backup", "/backups"]).unwrap();
         assert!(matches!(
             cli.command,
-            Commands::Backup {
+            Commands::Backup(BackupArgs {
                 scope: crate::backup::BackupScope::Full,
                 ..
-            }
+            })
         ));
     }
 
