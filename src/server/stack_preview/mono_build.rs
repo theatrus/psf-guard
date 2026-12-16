@@ -719,8 +719,9 @@ pub(super) fn run_group(
             Ok(outcome) => outcome,
             // Under workers first, this server stacks a channel no worker
             // could take, or one a worker failed, such as when it ran out
-            // of memory. A mosaic whose frames joined from too few panels
-            // would fail the same way here.
+            // of memory. A channel its frames made fail, such as a mosaic
+            // whose frames joined from too few panels, would fail the same
+            // way here.
             Err(
                 remote_channel::NotStacked::NoWorker(message)
                 | remote_channel::NotStacked::Failed(message),
@@ -728,8 +729,7 @@ pub(super) fn run_group(
                 .workers
                 .board
                 .placement(crate::remote_work::protocol::TaskKind::StackChannel)
-                .allows(true)
-                && !message.starts_with(mosaic::INCOMPLETE) =>
+                .allows(true) =>
             {
                 tracing::warn!(job_id, "{message}; this server stacks the channel");
                 add_note_to(
@@ -738,16 +738,21 @@ pub(super) fn run_group(
                     group.index,
                     &format!("{message}; stacked on this server"),
                 );
-                stack_here(&pool, checkpoint)?
+                stack_here(&pool, checkpoint).map_err(|error| error.to_string())?
             }
             Err(
                 remote_channel::NotStacked::NoWorker(message)
-                | remote_channel::NotStacked::Failed(message),
+                | remote_channel::NotStacked::Failed(message)
+                | remote_channel::NotStacked::Inputs(message),
             ) => return Err(message),
         };
         (integrated, lease, pool)
     } else {
-        (stack_here(&pool, checkpoint)?, lease, pool)
+        (
+            stack_here(&pool, checkpoint).map_err(|error| error.to_string())?,
+            lease,
+            pool,
+        )
     };
     let _held = lease;
     let built = match integrated {

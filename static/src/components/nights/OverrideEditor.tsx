@@ -3,7 +3,7 @@ import { useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, X } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import type { DirectorScheduleGoal, NightOverride, NightOverridesNight, RigNight, RigNights, ScheduledNight } from '../../api/nightPlanTypes';
-import { httpStatus } from '../../utils/httpStatus';
+import { httpStatus, apiErrorCode } from '../../utils/httpStatus';
 import { useDraftSection } from '../director/pageDraftsState';
 import { BROWSER_ZONE, clockOnNight, formatClock, usableZone, windowFor } from './nightsModel';
 import { describeChanges, describeOverride, idlePins, sameOverrides, subjectFromKey, subjectKey, subjectsOf } from './overridesModel';
@@ -49,7 +49,7 @@ function failure(error: unknown): string {
   const message = error instanceof Error ? error.message : '';
   if (httpStatus(error) === 409) {
     // The rig no longer counts as Director's, or someone saved first.
-    return message.includes('Target Scheduler') ? message
+    return apiErrorCode(error) === 'rig_mode' ? message
       : "the night's overrides changed since the edit started. They have been read again; make the change once more.";
   }
   return message || 'the server refused them.';

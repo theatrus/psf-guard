@@ -19,9 +19,11 @@ use std::time::{Duration, Instant, SystemTime};
 
 pub use crate::db_registry::WorkPlacement;
 use crate::remote_work::protocol::{
-    Assignment, Completion, ExchangeProbe, FileAccess, FileMode, InputFile, Offers, OutputFile,
-    ProbeAnswer, ProbeResult, Progress, ProgressReply, Registration, TaskKind, MAX_SLOTS,
+    Assignment, Completion, ExchangeProbe, FailureCause, FileAccess, FileMode, InputFile, Offers,
+    OutputFile, ProbeAnswer, ProbeResult, Progress, ProgressReply, Registration, TaskKind,
+    MAX_SLOTS,
 };
+use crate::remote_work::TaskError;
 
 /// How long a lease lasts without a progress report. A worker reports six
 /// times a lease while a task runs.
@@ -260,7 +262,8 @@ impl Task {
         self.state = if self.attempts >= MAX_ATTEMPTS {
             TaskState::Finished(Err(format!(
                 "The task went back in the queue {MAX_ATTEMPTS} times; the last time {why}"
-            )))
+            )
+            .into()))
         } else {
             TaskState::Queued
         };
@@ -290,7 +293,7 @@ enum TaskState {
     Checking {
         session: String,
     },
-    Finished(Result<Finished, String>),
+    Finished(Result<Finished, TaskError>),
 }
 
 /// What a finished task made. Its output files stay until the ticket is
@@ -1321,7 +1324,7 @@ impl Board {
             )),
         };
         let refused = outcome.as_ref().err().cloned();
-        found.state = TaskState::Finished(outcome);
+        found.state = TaskState::Finished(outcome.map_err(TaskError::from));
         drop(inner);
         self.notify();
         match refused {
@@ -1337,8 +1340,12 @@ impl Board {
         session: &str,
         task: &str,
         lease: &str,
-        error: String,
+        failure: TaskError,
     ) -> Result<(), Refusal> {
+        let TaskError {
+            message: error,
+            cause,
+        } = failure;
         let mut inner = self.lock();
         let worker = inner
             .sessions
@@ -1350,8 +1357,10 @@ impl Board {
         let (needs, kind) = (found.needs.clone(), found.kind);
         // A worker of another machine that fails the task, such as one whose
         // GPU driver or licence broke, hands it to this server when this
-        // server can run it.
-        let fallback = refuser.as_ref().is_some_and(|refuser| !refuser.local)
+        // server can run it. A task its inputs made fail would fail here
+        // too.
+        let fallback = cause == FailureCause::Other
+            && refuser.as_ref().is_some_and(|refuser| !refuser.local)
             && inner.placement(kind).allows(true)
             && inner
                 .sessions
@@ -1381,7 +1390,10 @@ impl Board {
             let old = found.requeue(format!("{worker} could not run it: {error}"));
             inner.trash.extend(old);
         } else {
-            found.state = TaskState::Finished(Err(format!("{error} (on {worker})")));
+            found.state = TaskState::Finished(Err(TaskError {
+                message: format!("{error} (on {worker})"),
+                cause,
+            }));
         }
         if let Some(found) = inner.sessions.get_mut(session) {
             found.release(task);
@@ -1691,14 +1703,23 @@ pub struct Ticket {
 pub enum WaitError {
     /// The work that waited was stopped.
     Stopped,
+    /// No connected worker could take the task within the grace period,
+    /// and why, such as what the task needs.
+    NoWorker(String),
+    /// A worker took the task and it failed, or the task left the board.
     Failed(String),
+    /// A worker took the task and its inputs made it fail: every machine
+    /// would fail it the same way.
+    Inputs(String),
 }
 
 impl std::fmt::Display for WaitError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             WaitError::Stopped => formatter.write_str("Stopped"),
-            WaitError::Failed(message) => formatter.write_str(message),
+            WaitError::NoWorker(message)
+            | WaitError::Failed(message)
+            | WaitError::Inputs(message) => formatter.write_str(message),
         }
     }
 }
@@ -1819,7 +1840,10 @@ impl Ticket {
                     let TaskState::Finished(outcome) = task.state else {
                         unreachable!("the task is finished");
                     };
-                    return outcome.map_err(WaitError::Failed);
+                    return outcome.map_err(|failure| match failure.cause {
+                        FailureCause::Inputs => WaitError::Inputs(failure.message),
+                        FailureCause::Other => WaitError::Failed(failure.message),
+                    });
                 }
                 TaskState::Queued => {
                     let runnable = inner
@@ -1845,7 +1869,7 @@ impl Ticket {
                                 }
                             );
                             inner.tasks.remove(&self.id);
-                            return Err(WaitError::Failed(message));
+                            return Err(WaitError::NoWorker(message));
                         }
                     }
                 }

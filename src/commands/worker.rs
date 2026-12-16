@@ -283,6 +283,8 @@ enum ClientError {
     Stopping,
     /// The server refused the request, or could not be reached.
     Other(String),
+    /// The task failed.
+    Task(crate::remote_work::TaskError),
 }
 
 impl std::fmt::Display for ClientError {
@@ -296,6 +298,7 @@ impl std::fmt::Display for ClientError {
                 "The task was stopped, or went to another worker after this worker's lease ran out",
             ),
             ClientError::Stopping => formatter.write_str("This worker is stopping"),
+            ClientError::Task(failure) => failure.fmt(formatter),
         }
     }
 }
@@ -621,12 +624,15 @@ impl Client {
         &self,
         session: &str,
         assignment: &Assignment,
-        error: String,
+        failure: crate::remote_work::TaskError,
     ) -> Result<(), ClientError> {
         self.send(
             self.task(reqwest::Method::POST, session, assignment, "fail")
                 .timeout(Duration::from_secs(30))
-                .json(&Failure { error }),
+                .json(&Failure {
+                    error: failure.message,
+                    cause: failure.cause,
+                }),
         )
         .await
         .map(drop)
@@ -1084,7 +1090,7 @@ async fn run_task(
     let (client, session) = (&joined.client, joined.session.as_str());
     if let Err(problem) = check_assignment(assignment) {
         tracing::warn!("Refused a task: {problem}");
-        let _ = client.fail(session, assignment, problem).await;
+        let _ = client.fail(session, assignment, problem.into()).await;
         return Ok(());
     }
     tracing::info!(task = assignment.task, "Running {}", assignment.label);
@@ -1117,7 +1123,11 @@ async fn run_task(
                 "{} failed: {error}",
                 assignment.label
             );
-            let _ = client.fail(session, assignment, error.to_string()).await;
+            let failure = match error {
+                ClientError::Task(failure) => failure,
+                other => other.to_string().into(),
+            };
+            let _ = client.fail(session, assignment, failure).await;
             Ok(())
         }
     }
@@ -1455,7 +1465,7 @@ async fn run_task_in(
                 .map_err(|error| {
                     ClientError::Other(format!("The task stopped unexpectedly: {error}"))
                 })?
-                .map_err(ClientError::Other)
+                .map_err(ClientError::Task)
         })
         .await;
     let result = match ran {

@@ -270,6 +270,13 @@ pub struct NoiseModelDownloads {
     /// The stop of the download under way, or of the last one.
     stop: Arc<RwLock<crate::concurrency::Stop>>,
 }
+/// What fetching one part of a download did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fetched {
+    Downloaded,
+    /// The part was installed already, so nothing was fetched.
+    AlreadyInstalled,
+}
 
 impl NoiseModelDownloads {
     pub fn progress(&self) -> DownloadProgress {
@@ -331,10 +338,16 @@ impl NoiseModelDownloads {
                     match part.model() {
                         None => install::download_runtime(&config, force, &report)
                             .await
-                            .map(|_| ()),
+                            .map(|runtime| {
+                                if runtime.already_installed {
+                                    Fetched::AlreadyInstalled
+                                } else {
+                                    Fetched::Downloaded
+                                }
+                            }),
                         Some(model) => install::download_model(&config, model, &report)
                             .await
-                            .map(|_| ()),
+                            .map(|_| Fetched::Downloaded),
                     }
                 }
             },
@@ -362,7 +375,7 @@ impl NoiseModelDownloads {
         G: Send + 'static,
         E: std::future::Future<Output = ()> + Send + 'static,
         F: Fn(Self, DownloadPart) -> Fut + Send + Sync + 'static,
-        Fut: std::future::Future<Output = Result<(), String>> + Send + 'static,
+        Fut: std::future::Future<Output = Result<Fetched, String>> + Send + 'static,
     {
         {
             let mut progress = self
@@ -386,15 +399,16 @@ impl NoiseModelDownloads {
         tokio::spawn(async move {
             let _guard = guard;
             let work = async {
+                let mut last = Fetched::Downloaded;
                 for part in parts {
                     downloads.set(|progress| {
                         progress.part = Some(part);
                         progress.bytes_completed = None;
                         progress.bytes_total = None;
                     });
-                    fetch(downloads.clone(), part).await?;
+                    last = fetch(downloads.clone(), part).await?;
                 }
-                Ok::<(), String>(())
+                Ok::<Fetched, String>(last)
             };
             let ended = tokio::select! {
                 ended = work => ended,
@@ -413,8 +427,8 @@ impl NoiseModelDownloads {
                 match ended {
                     // "Already installed" is the truer last word when nothing
                     // was fetched.
-                    Ok(()) if progress.message.contains("already installed") => {}
-                    Ok(()) => progress.message = "Downloaded".into(),
+                    Ok(Fetched::AlreadyInstalled) => {}
+                    Ok(Fetched::Downloaded) => progress.message = "Downloaded".into(),
                     Err(error) => {
                         if !stop.requested() {
                             tracing::error!("Model download failed: {error}");
@@ -512,7 +526,7 @@ mod tests {
                         }
                         downloads.set(|progress| progress.message = format!("{part:?}"));
                         fetched.lock().unwrap().push(part);
-                        Ok(())
+                        Ok(Fetched::Downloaded)
                     }
                 },
                 move || *ended.lock().unwrap() = Some(watched.progress().running),
@@ -718,6 +732,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_part_installed_already_keeps_its_message_and_a_download_says_downloaded() {
+        for (fetched, said) in [
+            (
+                Fetched::AlreadyInstalled,
+                "ONNX Runtime 1.0 is already installed",
+            ),
+            (Fetched::Downloaded, "Downloaded"),
+        ] {
+            let downloads = NoiseModelDownloads::default();
+            downloads.start_with(
+                vec![DownloadPart::Runtime],
+                (),
+                std::future::pending(),
+                move |downloads, _| async move {
+                    downloads.set(|progress| {
+                        progress.message = "ONNX Runtime 1.0 is already installed".into()
+                    });
+                    Ok(fetched)
+                },
+                || {},
+            );
+            assert_eq!(finished(&downloads).await.message, said);
+        }
+    }
+
+    #[tokio::test]
     async fn the_sharpen_model_is_fetched_after_onnx_runtime_and_the_noise_model() {
         let downloads = NoiseModelDownloads::default();
         let fetched = Arc::new(Mutex::new(Vec::new()));
@@ -728,7 +768,7 @@ mod tests {
             std::future::pending(),
             move |_, part| {
                 seen.lock().unwrap().push(part);
-                async { Ok(()) }
+                async { Ok(Fetched::Downloaded) }
             },
             || {},
         );

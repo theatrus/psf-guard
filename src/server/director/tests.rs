@@ -309,10 +309,9 @@ async fn projects_survive_restart_and_renames_require_expected_revision() {
     let rename = json!({"expected_revision":1,"name":"Andromeda"});
     let (_, changed) = call(&app, "PATCH", &path, rename.clone(), None).await;
     assert_eq!(changed["data"]["revision"], 2);
-    assert_eq!(
-        call(&app, "PATCH", &path, rename, None).await.0,
-        StatusCode::CONFLICT
-    );
+    let (status, stale) = call(&app, "PATCH", &path, rename, None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(stale["code"], "changed");
     let (_, page) = call(&app, "GET", "/projects?limit=1", Value::Null, None).await;
     assert_eq!(page["data"]["items"][0]["id"], id.to_string());
     drop(app);
@@ -737,4 +736,21 @@ async fn the_template_library_is_shared_over_http_with_revisions() {
     );
     let (_, listed) = call(&app, "GET", "/templates", Value::Null, None).await;
     assert_eq!(listed["data"], json!([]));
+}
+
+/// A page tells a rig that is not Director's from a record that changed by
+/// the code, not the message: both answer 409.
+#[tokio::test]
+async fn conflicts_carry_a_code_for_the_kind_of_refusal() {
+    for (error, code) in [
+        (Error::Mode(NOT_DIRECTOR.into()), Some("rig_mode")),
+        (Error::Conflict, Some("changed")),
+        (Error::Changed("Rig A changed".into()), Some("changed")),
+        (Error::Refused("No".into()), None),
+    ] {
+        let response = error.into_response();
+        let bytes = to_bytes(response.into_body(), 10_000).await.unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["code"].as_str(), code, "{body}");
+    }
 }

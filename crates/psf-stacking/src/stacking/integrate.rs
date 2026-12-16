@@ -134,6 +134,37 @@ pub enum ChannelOutcome {
     Cancelled,
 }
 
+/// Why a channel was not integrated.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChannelError {
+    /// A mosaic's frames joined the canvas from too few panels: no frame of
+    /// the `missing` panel targets aligned. The frames decide it, so
+    /// another machine fails the same way.
+    IncompleteMosaic {
+        missing: Vec<i32>,
+    },
+    Failed(String),
+}
+
+impl std::fmt::Display for ChannelError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ChannelError::IncompleteMosaic { missing } => write!(
+                formatter,
+                "Mosaic is incomplete: no frames aligned from panel target(s) {missing:?}. \
+                 Inspect the rejected frames."
+            ),
+            ChannelError::Failed(message) => formatter.write_str(message),
+        }
+    }
+}
+
+impl From<String> for ChannelError {
+    fn from(message: String) -> Self {
+        ChannelError::Failed(message)
+    }
+}
+
 /// Remove a checkpoint's files.
 fn remove_checkpoint(outputs: &ChannelOutputs) {
     let _ = std::fs::remove_file(&outputs.checkpoint_context);
@@ -144,7 +175,7 @@ fn remove_checkpoint(outputs: &ChannelOutputs) {
 pub fn integrate_channel(
     work: ChannelWork<'_>,
     events: &mut (dyn ChannelEvents + Send),
-) -> Result<ChannelOutcome, String> {
+) -> Result<ChannelOutcome, ChannelError> {
     let ChannelWork {
         job_id,
         group,
@@ -599,7 +630,7 @@ pub fn integrate_channel(
             pool.install(|| use_session(&mut stacker, &plan.sessions[session]))
         {
             if group.calibration == crate::calibration::CalibrationMode::On {
-                return Err(error.to_string());
+                return Err(error.to_string().into());
             }
             tracing::warn!(
                 "session {session} masters refused; stacking its frames uncalibrated: {error}"
@@ -817,9 +848,10 @@ pub fn integrate_channel(
                 .filter(|(_, record)| record.admitted())
                 .map(|(frame, _)| frame.target_id)
                 .collect::<HashSet<_>>();
-            let missing = expected.difference(&joined).copied().collect::<Vec<_>>();
+            let mut missing = expected.difference(&joined).copied().collect::<Vec<_>>();
             if !missing.is_empty() {
-                return Err(format!("{}: no frames aligned from panel target(s) {missing:?}. Inspect the rejected frames.", mosaic::INCOMPLETE));
+                missing.sort_unstable();
+                return Err(ChannelError::IncompleteMosaic { missing });
             }
         }
         let reference_headers = stacker.reference_headers().to_vec();
@@ -941,7 +973,9 @@ pub fn integrate_channel(
             let (result, drizzled) = match result {
                 Ok(result) => result,
                 Err(seiza_stacking::Error::Cancelled) => return Ok(ChannelOutcome::Cancelled),
-                Err(error) => return Err(format!("Final transient rejection failed: {error}")),
+                Err(error) => {
+                    return Err(format!("Final transient rejection failed: {error}").into());
+                }
             };
             let maps = measured_maps(job_id, group.index, &result.snapshot);
             let samples = result.snapshot.image.sample_count() as f32;

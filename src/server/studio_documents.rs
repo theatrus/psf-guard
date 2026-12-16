@@ -137,6 +137,7 @@ pub(crate) fn saved_response(saved: Saved) -> Response {
                 )),
                 data: Some(record),
                 status: None,
+                code: Some(crate::server::api::ApiErrorCode::Changed),
             }),
         )
             .into_response(),

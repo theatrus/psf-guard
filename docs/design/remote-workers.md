@@ -143,7 +143,7 @@ All under `/api/workers/v1`, with `Authorization: Bearer psfw_…`:
 | `PUT /sessions/{s}/tasks/{t}/preview` with a PNG and its frame count in `x-psf-frames` | `204` |
 | `PUT /sessions/{s}/tasks/{t}/outputs/{name}` with its digest | `204` |
 | `POST /sessions/{s}/tasks/{t}/complete` with the result and each output's size and digest | `204`, or why the check failed |
-| `POST /sessions/{s}/tasks/{t}/fail` with the error | `204` |
+| `POST /sessions/{s}/tasks/{t}/fail` with the error and its cause | `204` |
 | `POST /sessions/{s}/leave` | `204`; its task goes back in the queue |
 
 `401` means the token is not valid: the worker stops its tasks and exits.
@@ -483,7 +483,10 @@ own work splits where the catalog stops:
   began drops the task, and the server keeps its checkpoint. A stopped task
   goes to no new worker, and a requeued task's events start again from 0.
 - **Failure.** Under workers first, a channel a worker fails is stacked on
-  this server.
+  this server. A failure's `cause` is `inputs` when the task's inputs
+  decide it, so every machine would fail it the same way; this server
+  then neither runs the task itself nor stacks the channel. Any other
+  cause, and a failure from a worker older than the field, is `other`.
 - **Mosaics** go to workers too. The spec carries each frame's panel
   target and the group's panels. The worker writes the panel references
   to its work folder, plans the canvas, and writes the stack on that
@@ -496,8 +499,8 @@ own work splits where the catalog stops:
 - **Mosaic failures.** This server checks the panels
   (`mosaic::panel_references`) before it sends a mosaic, and does not
   fall back on a mosaic that joined from too few panels
-  (`mosaic::INCOMPLETE`), which its frames decide. Other failures fall back
-  as for any channel.
+  (`ChannelError::IncompleteMosaic`, sent with the `inputs` cause), which
+  its frames decide. Other failures fall back as for any channel.
 - **Changed frames.** When a task completes, this server checks each
   frame's fingerprint again, so a frame replaced here while the worker
   stacked its copy fails the channel.

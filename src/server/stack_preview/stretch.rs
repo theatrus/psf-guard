@@ -998,6 +998,29 @@ impl PreparedRun {
 /// Resolve a request against one stack revision and the installed tools.
 /// The same request, sent again or read back from the job journal, comes
 /// out under the same id.
+/// Why a processing run could not be prepared.
+#[derive(Debug)]
+enum PrepareError {
+    /// A step's tool is not on this server or a connected worker now.
+    Unavailable(crate::server::workers::rc_astro::StepUnavailable),
+    Refused(AppError),
+}
+
+impl From<AppError> for PrepareError {
+    fn from(error: AppError) -> Self {
+        PrepareError::Refused(error)
+    }
+}
+
+impl From<PrepareError> for AppError {
+    fn from(error: PrepareError) -> Self {
+        match error {
+            PrepareError::Unavailable(unavailable) => AppError::BadRequest(unavailable.message),
+            PrepareError::Refused(error) => error,
+        }
+    }
+}
+
 async fn prepare_run(
     state: &Arc<AppState>,
     database_id: &str,
@@ -1005,7 +1028,7 @@ async fn prepare_run(
     source_revision: &str,
     calibration_source: Option<&super::color_calibration::StackCalibrationSource>,
     request: StackViewProcessingRequest,
-) -> Result<PreparedRun, AppError> {
+) -> Result<PreparedRun, PrepareError> {
     let config = request.stretch.config();
     // A one-shot-color stack is calibrated unless the request turns it off;
     // a mono stack never is. The settings, the reference frame's solve and
@@ -1030,7 +1053,7 @@ async fn prepare_run(
             })
             .await
             .map_err(|error| AppError::InternalError(format!("RC-Astro probe failed: {error}")))?
-            .map_err(AppError::BadRequest)?,
+            .map_err(PrepareError::Unavailable)?,
         ),
         None => None,
     };
@@ -1404,17 +1427,13 @@ async fn restore_processing(
         *request,
     )
     .await
-    .map_err(|error| match &error {
+    .map_err(|error| match error {
         // A server with no rc-astro or Seiza model of its own waits for its
         // workers, which join again some time after a restart.
-        AppError::BadRequest(message)
-            if message.contains(crate::server::workers::rc_astro::NOT_INSTALLED)
-                || message.contains(crate::remote_work::noise_model::NOT_INSTALLED)
-                || message.contains(crate::remote_work::noise_model::SHARPEN_NOT_INSTALLED) =>
-        {
-            NotRestored::Retry(message.clone())
+        PrepareError::Unavailable(unavailable) if unavailable.a_worker_may_bring_it() => {
+            NotRestored::Retry(unavailable.message)
         }
-        _ => NotRestored::Skip(format!("{error:?}")),
+        error => NotRestored::Skip(format!("{:?}", AppError::from(error))),
     })?;
     let stretch_id = prepared.stretch_id.clone();
     if stretch_id != run_id {
@@ -1539,7 +1558,7 @@ pub(super) async fn start_reapply(
         request,
     )
     .await
-    .map_err(|error| match error {
+    .map_err(|error| match AppError::from(error) {
         AppError::BadRequest(message) | AppError::InternalError(message) => message,
         other => format!("{other:?}"),
     })?;

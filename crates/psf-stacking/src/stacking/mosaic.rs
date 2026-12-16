@@ -30,11 +30,6 @@ pub fn maximum_samples(
     Ok(usize::try_from(samples).unwrap_or(usize::MAX))
 }
 
-/// The start of the error for a mosaic whose frames joined the canvas from
-/// too few panels. The frames decide it, so another machine fails the same
-/// way.
-pub const INCOMPLETE: &str = "Mosaic is incomplete";
-
 /// Each panel's registration reference, by panel target ID, or why the
 /// mosaic cannot be planned from these frames. It reads no pixels, so a
 /// build checks it before it sends a mosaic to a worker.

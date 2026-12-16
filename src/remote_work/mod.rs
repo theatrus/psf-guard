@@ -15,7 +15,45 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use protocol::TaskKind;
+use protocol::{FailureCause, TaskKind};
+
+/// Why a task failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskError {
+    pub message: String,
+    pub cause: FailureCause,
+}
+
+impl TaskError {
+    /// A failure that the task's inputs decide.
+    pub fn from_inputs(message: String) -> Self {
+        Self {
+            message,
+            cause: FailureCause::Inputs,
+        }
+    }
+}
+
+impl std::fmt::Display for TaskError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
+impl From<String> for TaskError {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            cause: FailureCause::Other,
+        }
+    }
+}
+
+impl From<&str> for TaskError {
+    fn from(message: &str) -> Self {
+        message.to_string().into()
+    }
+}
 
 /// The tools installed on a worker.
 #[derive(Clone, Default)]
@@ -256,11 +294,13 @@ pub fn execute(
     spec: serde_json::Value,
     work_dir: &Path,
     context: steps::RunContext<'_>,
-) -> Result<serde_json::Value, String> {
+) -> Result<serde_json::Value, TaskError> {
     match kind {
         // What a server older than providers sends: an RC-Astro step, whose
         // spec is the RC-Astro engine's payload.
-        TaskKind::RcAstroStep => steps::runner(steps::Engine::RcAstro).run(spec, context),
+        TaskKind::RcAstroStep => steps::runner(steps::Engine::RcAstro)
+            .run(spec, context)
+            .map_err(TaskError::from),
         TaskKind::ProcessingStep => {
             let spec: steps::StepSpec = serde_json::from_value(spec)
                 .map_err(|error| format!("The processing step could not be read: {error}"))?;
@@ -270,7 +310,9 @@ pub fn execute(
                     spec.provider
                 )
             })?;
-            steps::runner(provider.engine).run(spec.payload, context)
+            steps::runner(provider.engine)
+                .run(spec.payload, context)
+                .map_err(TaskError::from)
         }
         TaskKind::StackChannel => {
             let steps::RunContext {

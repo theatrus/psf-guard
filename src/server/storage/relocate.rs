@@ -35,7 +35,7 @@ pub struct Relocated {
     /// Kinds whose move finished.
     pub finished: Vec<StorageKind>,
     /// One line per folder moved or kept back, for the log and Settings.
-    pub notes: Vec<String>,
+    pub notes: Vec<super::StorageNote>,
     /// Calibration master folders that moved, per database slug, so their
     /// catalog rows can follow.
     pub calibration_moves: Vec<(String, PathBuf, PathBuf)>,
@@ -92,12 +92,12 @@ pub fn relocate(moves: &[Move], roots: &mut StorageRoots) -> Relocated {
                 result.finished.push(kind);
                 result.calibration_moves.extend(calibration);
                 if !done.is_empty() {
-                    result.notes.push(format!(
+                    result.notes.push(super::StorageNote::Moved(format!(
                         "Moved the {} from {} to {}.",
                         kind.label(),
                         step.from.display(),
                         step.to.display()
-                    ));
+                    )));
                 }
             }
             Err(error) => {
@@ -118,7 +118,7 @@ pub fn relocate(moves: &[Move], roots: &mut StorageRoots) -> Relocated {
                         ));
                     }
                 }
-                result.notes.push(note);
+                result.notes.push(super::StorageNote::Problem(note));
                 roots.set(kind, step.from.clone());
             }
         }
@@ -598,7 +598,7 @@ mod tests {
         assert_eq!(roots.stacks, cache);
         assert!(moved.finished.is_empty());
         assert!(
-            moved.notes[0].starts_with("Kept the stacks"),
+            moved.notes[0].text().starts_with("Kept the stacks"),
             "{:?}",
             moved.notes
         );

@@ -280,6 +280,25 @@ pub struct WrittenOutput {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Failure {
     pub error: String,
+    /// What made the task fail. A worker older than this field sends none.
+    #[serde(default)]
+    pub cause: FailureCause,
+}
+
+/// What made a task fail, which decides whether another machine may run
+/// it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureCause {
+    /// The task's inputs, such as a mosaic whose frames joined the canvas
+    /// from too few panels: every machine fails the task the same way.
+    Inputs,
+    /// The machine or anything else, such as running out of memory or a
+    /// broken GPU driver: another machine may succeed. A cause from a later
+    /// worker that this server does not know is read as this.
+    #[default]
+    #[serde(other)]
+    Other,
 }
 
 /// A FITS header card, for sending headers inside a spec.
@@ -352,6 +371,26 @@ pub fn valid_file_name(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failure_s_cause_is_other_when_a_worker_sends_none_or_one_this_server_does_not_know() {
+        let read = |text: &str| serde_json::from_str::<Failure>(text).unwrap().cause;
+        assert_eq!(read(r#"{"error":"out of memory"}"#), FailureCause::Other);
+        assert_eq!(
+            read(r#"{"error":"x","cause":"a_later_cause"}"#),
+            FailureCause::Other
+        );
+        assert_eq!(
+            read(r#"{"error":"x","cause":"inputs"}"#),
+            FailureCause::Inputs
+        );
+        let sent = serde_json::to_value(Failure {
+            error: "too few panels".into(),
+            cause: FailureCause::Inputs,
+        })
+        .unwrap();
+        assert_eq!(sent["cause"], "inputs");
+    }
 
     #[test]
     fn header_cards_survive_the_trip_through_json() {

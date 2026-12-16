@@ -370,7 +370,7 @@ fn a_task_no_connected_worker_can_run_fails_after_the_grace() {
     let failed = ticket.wait(&|| false, &mut |_, _| {}).unwrap_err();
     assert_eq!(
         failed,
-        WaitError::Failed("No connected worker offers RC-Astro bxt 2".into())
+        WaitError::NoWorker("No connected worker offers RC-Astro bxt 2".into())
     );
     assert!(started.elapsed() >= Duration::from_millis(300));
 }
@@ -656,7 +656,7 @@ fn a_worker_takes_only_the_work_it_advertises() {
     assert!(board.try_claim(&session).unwrap().is_none());
     assert!(matches!(
         ticket.wait(&|| false, &mut |_, _| {}),
-        Err(WaitError::Failed(message)) if message.starts_with("No connected worker offers")
+        Err(WaitError::NoWorker(message)) if message.starts_with("No connected worker offers")
     ));
 }
 
@@ -763,7 +763,7 @@ fn placement_keeps_work_on_workers_or_on_this_server() {
     assert!(board.try_claim(&local).unwrap().is_none());
     let failed = ticket.wait(&|| false, &mut |_, _| {}).unwrap_err();
     assert!(
-        matches!(&failed, WaitError::Failed(message) if message.contains("keeps this work off this server")),
+        matches!(&failed, WaitError::NoWorker(message) if message.contains("keeps this work off this server")),
         "{failed:?}"
     );
 
@@ -864,6 +864,27 @@ fn a_task_a_worker_fails_falls_back_to_this_server_when_it_can_run_it() {
     assert_eq!(
         noise.wait(&|| false, &mut |_, _| {}).unwrap_err(),
         WaitError::Failed("no licence (on gpu-box)".into())
+    );
+
+    // A task its inputs made fail would fail here too: it is not handed
+    // to this server, and the work fails with the inputs as the cause.
+    let mosaic = board.ticket().unwrap();
+    mosaic
+        .submit(task("mosaic", true, needs("bxt", "1")))
+        .unwrap();
+    let claimed = board.try_claim(&remote).unwrap().unwrap();
+    board
+        .fail(
+            &remote,
+            &claimed.task,
+            &claimed.lease,
+            crate::remote_work::TaskError::from_inputs("too few panels".into()),
+        )
+        .unwrap();
+    assert!(board.try_claim(&local).unwrap().is_none());
+    assert_eq!(
+        mosaic.wait(&|| false, &mut |_, _| {}).unwrap_err(),
+        WaitError::Inputs("too few panels (on gpu-box)".into())
     );
 }
 

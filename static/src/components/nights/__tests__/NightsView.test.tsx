@@ -410,7 +410,7 @@ describe('Night overrides', () => {
 
   it('saves against the revision the edit started from, and drops the edit when that is gone', async () => {
     const { detail, edit, state, saves, client } = await openDirectorNight({
-      save: () => HttpResponse.json({ success: false, data: null, error: 'This record changed since it was loaded. Reload, then try again.' }, { status: 409 }),
+      save: () => HttpResponse.json({ success: false, data: null, error: 'This record changed since it was loaded. Reload, then try again.', code: 'changed' }, { status: 409 }),
     });
     fireEvent.click(edit);
     // Someone else saves while this edit is open, and the night is read again.
@@ -426,6 +426,20 @@ describe('Night overrides', () => {
     expect(within(detail).getByRole('button', { name: 'Edit night' })).toBeInTheDocument();
     expect(within(detail).queryByRole('slider', { name: 'Hold the rig from' })).toBeNull();
     await waitFor(() => expect(state.reads).toBeGreaterThan(2));
+  });
+
+  it('shows why a rig that stopped counting as Director\'s refuses the save', async () => {
+    const refusal = 'Overrides are only for Director rigs. For this rig, change its projects under Target Scheduler settings.';
+    const { detail, edit, saves } = await openDirectorNight({
+      save: () => HttpResponse.json({ success: false, data: null, error: refusal, code: 'rig_mode' }, { status: 409 }),
+    });
+    fireEvent.click(edit);
+    fireEvent.keyDown(within(detail).getByRole('slider', { name: 'Hold the rig from' }), { key: 'Home' });
+    const bar = within(detail).getByRole('region', { name: 'Unsaved changes' });
+    fireEvent.click(within(bar).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(await within(detail).findByText(new RegExp(refusal))).toBeInTheDocument();
+    expect(within(detail).queryByText(/changed since the edit started/)).toBeNull();
   });
 
   it('refuses a pin that would share time with another, and keeps the timeline', async () => {
