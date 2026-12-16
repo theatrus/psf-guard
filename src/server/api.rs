@@ -26,6 +26,28 @@ impl From<RefreshStatus> for ApiRefreshStatus {
     }
 }
 
+/// `{"updated": true}`: the change was saved.
+#[derive(Debug, Serialize)]
+pub struct Updated {
+    pub updated: bool,
+}
+
+impl Updated {
+    pub const YES: Self = Self { updated: true };
+}
+
+/// `{"deleted": true}`: the item was deleted.
+#[derive(Debug, Serialize)]
+pub struct Deleted {
+    pub deleted: bool,
+}
+
+/// `{"saved": true}`: the settings were saved.
+#[derive(Debug, Serialize)]
+pub struct Saved {
+    pub saved: bool,
+}
+
 #[derive(Debug, Serialize)]
 pub struct ApiResponse<T> {
     pub success: bool,

@@ -5,6 +5,51 @@ use psf_guard_director_interop::{
     workflow::{self, Night, Settings},
 };
 pub(super) mod evidence;
+
+/// `{"binding": …}`: the connection with the settings just saved.
+#[derive(Serialize)]
+struct Configured {
+    binding: ConnectionBinding,
+}
+
+/// Tonight's shares from a collaboration server. `night` is the night as
+/// the browser sent it, in place of the date the server sent back.
+#[derive(Serialize)]
+struct TonightView {
+    schema_version: u32,
+    source: astrocollab::Source,
+    shares: Vec<astrocollab::Share>,
+    night: Night,
+}
+
+impl TonightView {
+    fn new(plan: astrocollab::Tonight, night: Night) -> Self {
+        Self {
+            schema_version: plan.schema_version,
+            source: plan.source,
+            shares: plan.shares,
+            night,
+        }
+    }
+}
+
+/// What importing a share would change, and the share itself.
+#[derive(Serialize)]
+struct ImportPreviewView {
+    preview: psf_guard_director_meta::collaboration::ImportPreview,
+    plan: collaboration::PreparedImport,
+}
+
+/// What a check-in delivered. `receipts` is left out when there was
+/// nothing to deliver.
+#[derive(Serialize)]
+struct CheckedIn {
+    delivered: usize,
+    accepted: usize,
+    rejected: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    receipts: Option<Vec<psf_guard_director_meta::collaboration::QueuedReport>>,
+}
 pub(super) fn now_ms() -> Result<u64, Failure> {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -287,7 +332,7 @@ async fn execute(
         service
             .run(move |s| s.update_collaboration_connection(&b, &copy))
             .await?;
-        return Ok(json!({"binding":new}));
+        return reply(Configured { binding: new });
     }
     if b.state != ConnectionState::Registered || b.agent_id.is_none() {
         return Err(conflict());
@@ -460,9 +505,7 @@ async fn connected(
         Input::Browse {} => {
             hello(service, b, remote, token).await?;
             let bytes = remote.get("agent/projects", Some(token), None).await?;
-            Ok(json!(
-                astrocollab::decode_projects(&bytes, source).map_err(|_| invalid())?
-            ))
+            reply(astrocollab::decode_projects(&bytes, source).map_err(|_| invalid())?)
         }
         Input::Join { project, night, .. } => {
             if !workflow::valid_remote_id(&project) {
@@ -479,27 +522,25 @@ async fn connected(
             remote
                 .post(&format!("agent/projects/{project}/join"), Some(token), body)
                 .await?;
-            let mut result = json!(astrocollab::decode_tonight(
+            let plan = astrocollab::decode_tonight(
                 &tonight(remote, token, &night).await?,
                 source,
-                &night.night
+                &night.night,
             )
-            .map_err(|_| invalid())?);
-            result["night"] = json!(night);
-            Ok(result)
+            .map_err(|_| invalid())?;
+            reply(TonightView::new(plan, night))
         }
         Input::Tonight { night, .. } => {
             let night = night.ok_or_else(invalid)?;
             night.validate().map_err(|_| invalid())?;
             hello(service, b, remote, token).await?;
-            let mut result = json!(astrocollab::decode_tonight(
+            let plan = astrocollab::decode_tonight(
                 &tonight(remote, token, &night).await?,
                 source,
-                &night.night
+                &night.night,
             )
-            .map_err(|_| invalid())?);
-            result["night"] = json!(night);
-            Ok(result)
+            .map_err(|_| invalid())?;
+            reply(TonightView::new(plan, night))
         }
         Input::Preview { task, night }
         | Input::Apply {
@@ -542,10 +583,11 @@ async fn connected(
                             now_ms().map_err(|_| StoreError::InvalidInput)?,
                         )?;
                     }
-                    Ok(json!({"preview":preview,"plan":plan}))
+                    Ok(ImportPreviewView { preview, plan })
                 })
                 .await
-                .map_err(Into::into)
+                .map_err(Failure::from)
+                .and_then(reply)
         }
         Input::Checkin {} => {
             hello(service.clone(), b, remote, token).await?;
@@ -555,7 +597,12 @@ async fn connected(
                 .query(move |s| s.pending_collaboration_reports(&key, collaboration::MAX_REPORTS))
                 .await?;
             if reports.is_empty() {
-                return Ok(json!({"delivered":0,"accepted":0,"rejected":0}));
+                return reply(CheckedIn {
+                    delivered: 0,
+                    accepted: 0,
+                    rejected: 0,
+                    receipts: None,
+                });
             }
             let ids = reports.iter().map(|r| r.id).collect::<Vec<_>>();
             let reply = remote
@@ -574,9 +621,12 @@ async fn connected(
                 .iter()
                 .filter(|r| r.recorded.as_ref().is_some_and(|v| v.accepted))
                 .count();
-            Ok(
-                json!({"delivered":received.len(),"accepted":accepted,"rejected":received.len()-accepted,"receipts":received}),
-            )
+            super::reply(CheckedIn {
+                delivered: received.len(),
+                accepted,
+                rejected: received.len() - accepted,
+                receipts: Some(received),
+            })
         }
     }
 }
