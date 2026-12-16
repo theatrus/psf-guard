@@ -424,7 +424,7 @@ pub(super) fn apply(
                 .chain(&references)
                 .map(|r| masks.get(r).map(Vec::as_slice))
                 .collect();
-            crate::color_steps::fit_continuum_line(
+            crate::server::stack_preview::color_steps::fit_continuum_line(
                 &raw[&role],
                 &raw_references,
                 &sources,

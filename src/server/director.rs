@@ -89,20 +89,7 @@ mod workload;
 /// The default store sits beside the registry, like `auth.json`, so a test
 /// registry gets its own meta store and nothing lands in the real config dir.
 pub(crate) fn default_meta_path(registry: &FilePath) -> std::path::PathBuf {
-    if registry.file_name().and_then(|name| name.to_str()) == Some("config.json") {
-        return registry.with_file_name("director-meta.sqlite");
-    }
-    let stem = registry
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .unwrap_or("config");
-    registry.with_file_name(format!("{stem}.director-meta.sqlite"))
-}
-
-/// The collaboration credentials file beside a registry, which backups
-/// leave out unless asked to keep secrets.
-pub(crate) fn collaboration_credentials_path(registry: &FilePath) -> std::path::PathBuf {
-    collaboration_auth::credential_path(registry)
+    crate::server_files::director_meta_path(registry)
 }
 
 /// An explicit path always wins. Without one, a server that may manage its

@@ -81,7 +81,7 @@ pub fn relocate(moves: &[Move], roots: &mut StorageRoots) -> Relocated {
                 let staying: Vec<&str> = [StorageKind::Stacks, StorageKind::Calibration]
                     .into_iter()
                     .filter(|other| same_folder(roots.get(*other), &step.from))
-                    .flat_map(|other| other.database_folders().iter().copied())
+                    .flat_map(|other| super::database_folders(other).iter().copied())
                     .collect();
                 move_cache(&step.from, &step.to, &protected, &staying, &mut done)
             }
@@ -237,7 +237,7 @@ fn move_database_folders(
             continue;
         }
         let mut moved_any = false;
-        for name in kind.database_folders() {
+        for name in super::database_folders(kind) {
             let source = database.join(name);
             let target = step.to.join(slug).join(name);
             if merge_move(&source, &target)? {

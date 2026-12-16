@@ -13,6 +13,7 @@ pub mod calibration_masters;
 pub mod color;
 pub mod color_calibration;
 mod color_memory;
+pub mod color_steps;
 mod janitor;
 pub mod journal;
 mod line_work;
@@ -29,6 +30,7 @@ mod render;
 pub mod stack_image;
 pub mod stretch;
 pub mod studio_render;
+pub mod studio_sources;
 pub mod wbpp_stacks;
 
 use crate::concurrency::Stop;

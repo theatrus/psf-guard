@@ -81,7 +81,8 @@ pub async fn get_stack_settings(
         Ok(path) => DbRegistry::load_or_init(&path)
             .map_err(|error| AppError::InternalError(error.to_string()))?
             .stacking
-            .map(|settings| settings.policy())
+            .as_ref()
+            .map(AutomationPolicy::from_settings)
             .unwrap_or_default(),
         Err(_) => automatic::policy(),
     };
@@ -94,7 +95,7 @@ fn requested_policy(
     current: Option<&StackAutomationSettings>,
 ) -> Result<AutomationPolicy, AppError> {
     let current = current
-        .map(|settings| settings.policy())
+        .map(AutomationPolicy::from_settings)
         .unwrap_or_default();
     let policy = AutomationPolicy {
         enabled: request.automatic_previews,
@@ -248,7 +249,7 @@ pub async fn update_stack_method(
         let policy = registry
             .stacking
             .as_ref()
-            .map(|settings| settings.policy())
+            .map(AutomationPolicy::from_settings)
             .unwrap_or_default();
         registry.stacking = stored(policy, method, stored_gpu(registry.stacking.as_ref()));
         Ok(())
@@ -305,7 +306,7 @@ pub async fn update_stack_gpu(
     update_registry(&state, |registry| {
         let current = registry.stacking.as_ref();
         let policy = current
-            .map(|settings| settings.policy())
+            .map(AutomationPolicy::from_settings)
             .unwrap_or_default();
         registry.stacking = stored(policy, stored_method(current), gpu);
         Ok(())
@@ -466,11 +467,9 @@ mod tests {
             Some(false),
             "re-applying is on unless written off"
         );
-        assert_eq!(entry.policy(), chosen);
+        assert_eq!(AutomationPolicy::from_settings(&entry), chosen);
         assert!(
-            StackAutomationSettings::default()
-                .policy()
-                .reapply_processing
+            AutomationPolicy::from_settings(&StackAutomationSettings::default()).reapply_processing
         );
     }
 

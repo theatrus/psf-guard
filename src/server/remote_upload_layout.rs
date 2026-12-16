@@ -11,23 +11,11 @@ use std::path::{Path, PathBuf};
 use crate::directory_tree::DirectoryTree;
 use crate::server::database_context::open_scheduler_connection_with_flags;
 
-pub const MAX_DIRECTORY_TEMPLATE_BYTES: usize = 512;
-const MAX_DIRECTORY_TEMPLATE_COMPONENTS: usize = 16;
 const MAX_LAYOUT_SAMPLES: i64 = 2_000;
 
-pub const DIRECTORY_TEMPLATE_TOKENS: &[&str] = &[
-    "%TARGET%",
-    "%PROJECT%",
-    "%DATE%",
-    "%NIGHT%",
-    "%YEAR%",
-    "%TYPE%",
-    "%FILTER%",
-    "%TELESCOPE%",
-    "%CAMERA%",
-    "%EXPOSURE%",
-    "%GAIN%",
-];
+pub use crate::remote_upload_template::{
+    validate_directory_template, DIRECTORY_TEMPLATE_TOKENS, MAX_DIRECTORY_TEMPLATE_BYTES,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DetectedDirectoryLayout {
@@ -42,55 +30,6 @@ struct CatalogLayoutSample {
     target: String,
     filter: String,
     capture_time: Option<i64>,
-}
-
-/// Validate a relative directory-only template. The uploaded basename is
-/// always appended separately by the server.
-pub fn validate_directory_template(template: &str) -> Result<()> {
-    let template = template.trim();
-    if template.is_empty() {
-        anyhow::bail!("remote upload directory template cannot be empty");
-    }
-    if template.len() > MAX_DIRECTORY_TEMPLATE_BYTES {
-        anyhow::bail!(
-            "remote upload directory template cannot exceed {MAX_DIRECTORY_TEMPLATE_BYTES} bytes"
-        );
-    }
-    if template.starts_with(['/', '\\']) || template.contains(':') {
-        anyhow::bail!("remote upload directory template must be a relative path");
-    }
-
-    let components = template.split(['/', '\\']).collect::<Vec<_>>();
-    if components.len() > MAX_DIRECTORY_TEMPLATE_COMPONENTS
-        || components
-            .iter()
-            .any(|component| component.is_empty() || matches!(*component, "." | ".."))
-    {
-        anyhow::bail!("remote upload directory template contains an invalid path component");
-    }
-    if template.chars().any(char::is_control) {
-        anyhow::bail!("remote upload directory template cannot contain control characters");
-    }
-
-    for component in components {
-        let mut remaining = component;
-        while let Some(start) = remaining.find('%') {
-            let after_start = &remaining[start + 1..];
-            let Some(end) = after_start.find('%') else {
-                anyhow::bail!("remote upload directory template contains an incomplete token");
-            };
-            let token = &remaining[start..start + end + 2];
-            if !DIRECTORY_TEMPLATE_TOKENS.contains(&token) {
-                anyhow::bail!("unknown remote upload directory token {token}");
-            }
-            remaining = &remaining[start + end + 2..];
-        }
-    }
-
-    if !template.contains("%TARGET%") || !template.contains("%TYPE%") {
-        anyhow::bail!("remote upload directory template must include %TARGET% and %TYPE%");
-    }
-    Ok(())
 }
 
 /// Scan the selected receive root and match catalog rows to real files. A

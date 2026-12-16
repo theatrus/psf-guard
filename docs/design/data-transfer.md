@@ -666,7 +666,7 @@ for scheduler timing, duplicate coverage, and recapture eligibility.
 
 ### Speaking the protocol, not only answering it
 
-`server/remote_sync.rs` answers `/api/sync/v1`; `sync_client.rs` speaks it.
+`server/remote_sync.rs` answers `/api/sync/v1`; `server/sync_client.rs` speaks it.
 Without both, a PSF Guard could only ever be the far end of somebody else's
 sync — which left the two-instance arrangement this design is for unreachable
 except through a script.

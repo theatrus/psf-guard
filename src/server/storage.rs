@@ -107,53 +107,16 @@ impl From<&Path> for StorageRoots {
     }
 }
 
-/// Which of the three folders.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StorageKind {
-    Cache,
-    Stacks,
-    Calibration,
-}
+pub use crate::config::{StorageConfig, StorageKind};
 
-impl StorageKind {
-    pub const ALL: [StorageKind; 3] = [
-        StorageKind::Cache,
-        StorageKind::Stacks,
-        StorageKind::Calibration,
-    ];
-
-    /// The folders this kind owns below each database's slug folder. The
-    /// cache owns everything the other two do not.
-    pub fn database_folders(self) -> &'static [&'static str] {
-        match self {
-            StorageKind::Cache => &[],
-            StorageKind::Stacks => &[STACKS, STACK_PROCESSING, WBPP_RUNS],
-            StorageKind::Calibration => &[CALIBRATION_MASTERS],
-        }
+/// The folders `kind` owns below each database's slug folder. The cache
+/// owns everything the other two do not.
+pub fn database_folders(kind: StorageKind) -> &'static [&'static str] {
+    match kind {
+        StorageKind::Cache => &[],
+        StorageKind::Stacks => &[STACKS, STACK_PROCESSING, WBPP_RUNS],
+        StorageKind::Calibration => &[CALIBRATION_MASTERS],
     }
-
-    /// Lower-case, for messages.
-    pub fn label(self) -> &'static str {
-        match self {
-            StorageKind::Cache => "cache",
-            StorageKind::Stacks => "stacks",
-            StorageKind::Calibration => "calibration masters",
-        }
-    }
-}
-
-/// The storage folders the server config file or command line fixes. They
-/// win over Settings; whatever neither names falls back to the cache, and
-/// the cache to `default_cache`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StorageConfig {
-    /// `./cache` for the server, the platform cache folder for the desktop
-    /// app.
-    pub default_cache: PathBuf,
-    pub cache: Option<PathBuf>,
-    pub stacks: Option<PathBuf>,
-    pub calibration: Option<PathBuf>,
 }
 
 /// Where a folder in use came from.

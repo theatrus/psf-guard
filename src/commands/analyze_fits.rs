@@ -755,7 +755,7 @@ pub fn analyze_as_scan(
         let started = std::time::Instant::now();
         let measured = FitsImage::from_file(&frame).map(|fits| {
             let stats = fits.calculate_basic_statistics();
-            crate::server::spatial_scan::measure_frame_stars(
+            crate::frame_stars::measure_frame_stars(
                 &fits,
                 &stats,
                 &detection,

@@ -99,6 +99,15 @@ pub fn night_boundary(captures: impl IntoIterator<Item = i64>) -> i64 {
     ((start * 3_600 + length * 1_800) % 86_400) as i64
 }
 
+/// The civil date a capture's night began on, for a catalog whose nights
+/// split `boundary` seconds after 00:00 UTC: a local evening and the small
+/// hours that follow it share one key.
+pub fn night_of(captured_at: i64, boundary: i64) -> String {
+    chrono::DateTime::from_timestamp(captured_at - boundary, 0)
+        .map(|at| at.format("%Y-%m-%d").to_string())
+        .unwrap_or_else(|| captured_at.to_string())
+}
+
 /// [`night_boundary`] over every light the catalog records.
 pub fn catalog_night_boundary(conn: &rusqlite::Connection) -> rusqlite::Result<i64> {
     let mut statement =
@@ -220,6 +229,26 @@ impl Usage {
         let allowed = usable * percent / 100.0;
         (self.used as f64 - allowed).max(0.0) as u64
     }
+}
+
+/// The bytes the files under `path` take, or the file's size when `path`
+/// is a file. Links are not followed, and what cannot be read counts as
+/// nothing.
+pub fn tree_bytes(path: &Path) -> u64 {
+    let Ok(metadata) = std::fs::symlink_metadata(path) else {
+        return 0;
+    };
+    if !metadata.is_dir() {
+        return metadata.len();
+    }
+    std::fs::read_dir(path)
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|entry| tree_bytes(&entry.path()))
+                .sum()
+        })
+        .unwrap_or(0)
 }
 
 /// Bytes free to this process on the volume holding `path`, when the
