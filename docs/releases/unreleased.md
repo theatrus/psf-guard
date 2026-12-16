@@ -227,3 +227,7 @@
   can hide, dim or adjust one part without the others. All three are off
   to start with. See
   [Keep halos, spikes and galaxies as inputs of their own](../../studio/README.md#keep-halos-spikes-and-galaxies-as-inputs-of-their-own).
+- Images and Sequence act on the frame an arrow key moved to when the next
+  key follows at once. Before, Space, Enter or a grade key pressed while the
+  page was still drawing the move could act on the frame the cursor had just
+  left. A large project made that gap longer.

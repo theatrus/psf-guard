@@ -26,6 +26,7 @@ import {
   useSequenceSelectionRule,
   useUrlParams,
 } from '../../hooks/useUrlState';
+import { useCursorRef } from '../../hooks/useCursorRef';
 import { cardIsOnScreen, useReorderAnchor, viewIsAtRest } from '../../hooks/useReorderAnchor';
 import { useNewFrameIds } from '../../hooks/useNewFrames';
 import { inImageOrder, type ImageOrder } from '../../utils/imageOrder';
@@ -487,7 +488,7 @@ export default function SequenceView() {
     return orderedImages[0].image_id;
   }, [orderedImages, urlCurrentImageId]);
   const activeImageIdRef = useRef(activeImageId);
-  activeImageIdRef.current = activeImageId;
+  useCursorRef(activeImageIdRef, activeImageId, urlCurrentImageId);
   const sequenceStripRef = useRef<HTMLDivElement>(null);
   // The docked chart changing size, as its line rewraps, or docking again
   // can cover the cursor's card: bring it back, if it was in the window.
