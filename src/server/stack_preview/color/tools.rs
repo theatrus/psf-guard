@@ -118,7 +118,9 @@ pub(super) fn run_channel_tools(
                     None,
                 );
                 let (restored, result) = pool
-                    .install(|| crate::color_steps::deconvolve(&frame.image, request))
+                    .install(|| {
+                        crate::server::stack_preview::color_steps::deconvolve(&frame.image, request)
+                    })
                     .map_err(|error| format!("Failed to deconvolve {role_label}: {error}"))?;
                 super::super::stretch::store_deconvolution(
                     stack_root,
@@ -163,7 +165,7 @@ pub(super) fn run_channel_tools(
             .ok_or_else(|| format!("{} source was not loaded", source.role.label()))?;
         let steps = config.steps.len();
         let outcome = pool.install(|| {
-            crate::color_steps::run_tool_chain(
+            crate::server::stack_preview::color_steps::run_tool_chain(
                 crate::server::workers::rc_astro::RcAstroRunner {
                     workers: &state.workers,
                     person: !job.automatic,
@@ -179,7 +181,10 @@ pub(super) fn run_channel_tools(
                 // A stop kills the tool in hand; the steps it finished stay
                 // cached for the next composition and the channel's card.
                 Some(&stop.signal()),
-                |crate::color_steps::ToolEvent::Running { label, fraction }| {
+                |crate::server::stack_preview::color_steps::ToolEvent::Running {
+                     label,
+                     fraction,
+                 }| {
                     let percent = (fraction.clamp(0.0, 1.0) * 100.0).round() as u8;
                     progress.begin(
                         StackColorProgressPhase::RcAstroInputs,

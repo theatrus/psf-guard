@@ -161,13 +161,14 @@ pub fn apply_remote_access(
         access.image_dir = config.image_dir.clone();
         access.placement = config.placement;
         if let Some(template) = config.directory_template.as_deref() {
-            crate::server::remote_upload_layout::validate_directory_template(template)
-                .with_context(|| {
+            crate::remote_upload_template::validate_directory_template(template).with_context(
+                || {
                     format!(
                         "remote upload directory template for database '{}'",
                         config.database
                     )
-                })?;
+                },
+            )?;
             let template = template.trim().replace('\\', "/");
             access.directory_layout = Some(crate::db_registry::RemoteImageUploadDirectoryLayout {
                 template: template.clone(),
@@ -499,6 +500,45 @@ pub struct ImagesConfig {
 /// Settings names one.
 pub const DEFAULT_CACHE_DIRECTORY: &str = "./cache";
 
+/// Which of the three folders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StorageKind {
+    Cache,
+    Stacks,
+    Calibration,
+}
+
+impl StorageKind {
+    pub const ALL: [StorageKind; 3] = [
+        StorageKind::Cache,
+        StorageKind::Stacks,
+        StorageKind::Calibration,
+    ];
+
+    /// Lower-case, for messages.
+    pub fn label(self) -> &'static str {
+        match self {
+            StorageKind::Cache => "cache",
+            StorageKind::Stacks => "stacks",
+            StorageKind::Calibration => "calibration masters",
+        }
+    }
+}
+
+/// The storage folders the server config file or command line fixes. They
+/// win over Settings; whatever neither names falls back to the cache, and
+/// the cache to `default_cache`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StorageConfig {
+    /// `./cache` for the server, the platform cache folder for the desktop
+    /// app.
+    pub default_cache: std::path::PathBuf,
+    pub cache: Option<std::path::PathBuf>,
+    pub stacks: Option<std::path::PathBuf>,
+    pub calibration: Option<std::path::PathBuf>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CacheConfig {
     /// Cache directory path (default: "./cache"). Naming it here fixes it:
@@ -720,7 +760,7 @@ impl Config {
 
     /// The storage folders this file and the command line fix. The rest
     /// come from Settings, else the cache, else `./cache`.
-    pub fn storage_config(&self) -> crate::server::storage::StorageConfig {
+    pub fn storage_config(&self) -> StorageConfig {
         let named = |value: &Option<String>| {
             value
                 .as_deref()
@@ -728,7 +768,7 @@ impl Config {
                 .filter(|value| !value.is_empty())
                 .map(std::path::PathBuf::from)
         };
-        crate::server::storage::StorageConfig {
+        StorageConfig {
             default_cache: DEFAULT_CACHE_DIRECTORY.into(),
             cache: named(&self.cache.directory),
             stacks: named(&self.cache.stack_directory),

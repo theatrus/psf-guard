@@ -254,7 +254,7 @@ fn load_lights(conn: &Connection) -> rusqlite::Result<Vec<LightRow>> {
     rows.collect()
 }
 
-pub use psf_stacking::hosted::{catalog_night_boundary, night_boundary};
+pub use psf_stacking::hosted::{catalog_night_boundary, night_boundary, night_of};
 
 /// [`catalog_night_boundary`], kept until the catalog next changes, so the
 /// stats the Library and Images read for every catalog do not scan each
@@ -321,15 +321,6 @@ pub fn cached_light_nights(
             .insert(view, (revision, rules, std::sync::Arc::clone(&nights)));
     }
     Ok(nights)
-}
-
-/// The civil date a capture's night began on, for a catalog whose nights
-/// split `boundary` seconds after 00:00 UTC: a local evening and the small
-/// hours that follow it share one key.
-pub fn night_of(captured_at: i64, boundary: i64) -> String {
-    chrono::DateTime::from_timestamp(captured_at - boundary, 0)
-        .map(|at| at.format("%Y-%m-%d").to_string())
-        .unwrap_or_else(|| captured_at.to_string())
 }
 
 fn assemble(

@@ -10,7 +10,7 @@
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use uuid::Uuid;
 
 use super::deliver::Delivery;
@@ -26,25 +26,7 @@ const MAX_JPEG: usize = 512 * 1024;
 /// alert sent again unchanged keeps its ID and posts once.
 const EVENT_NAMESPACE: Uuid = Uuid::from_u128(0x5c1e_7a4d_2f0b_4e8a_9d3c_61b2_a7f4_e019);
 
-/// A destination's pairing with a Hub.
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
-pub struct Pairing {
-    /// This PSF Guard's ID on the Hub, kept from pairing to pairing.
-    pub installation_id: Uuid,
-    /// The device credential the Hub returned.
-    pub credential: String,
-    pub device_id: i64,
-}
-
-// The credential stays out of logs.
-impl std::fmt::Debug for Pairing {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Pairing")
-            .field("installation_id", &self.installation_id)
-            .field("device_id", &self.device_id)
-            .finish_non_exhaustive()
-    }
-}
+pub use crate::alert_settings::Pairing;
 
 fn endpoint(hub: &url::Url, path: &str) -> Result<url::Url, String> {
     let mut base = hub.clone();

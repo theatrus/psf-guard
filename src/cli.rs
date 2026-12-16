@@ -78,7 +78,7 @@ pub enum RcAstroAction {
     },
 }
 
-/// CLI spelling of [`crate::server::stack_preview::snr::StackFrameOrder`].
+/// CLI spelling of [`psf_stacking::stacking::snr::StackFrameOrder`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 pub enum StackOrderArg {
     /// Chronological.
@@ -88,7 +88,7 @@ pub enum StackOrderArg {
     Quality,
 }
 
-impl From<StackOrderArg> for crate::server::stack_preview::snr::StackFrameOrder {
+impl From<StackOrderArg> for psf_stacking::stacking::snr::StackFrameOrder {
     fn from(value: StackOrderArg) -> Self {
         match value {
             StackOrderArg::Capture => Self::Capture,

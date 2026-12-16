@@ -283,7 +283,7 @@ pub fn free_bytes(path: &Path) -> Option<u64> {
     while !probe.exists() {
         probe = probe.parent()?;
     }
-    crate::server::cache_budget::available_bytes(probe)
+    psf_stacking::hosted::available_bytes(probe)
 }
 
 /// WBPP's newest log below an output folder, if it has written one yet.

@@ -204,7 +204,7 @@ fn gigabytes(bytes: u64) -> String {
 /// free space cannot be read is let through.
 fn check_room(root: &Path, archive_bytes: u64) -> Result<(), String> {
     let needed = room_needed(archive_bytes);
-    match crate::server::cache_budget::available_bytes(root) {
+    match psf_stacking::hosted::available_bytes(root) {
         Some(free) if free < needed => Err(format!(
             "{} has {} free and this map needs {} while it installs. Free some space, or \
              choose another folder for offline sky maps.",
@@ -508,7 +508,7 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
 
 /// The bytes the files under `dir` take.
 pub fn folder_bytes(dir: &Path) -> u64 {
-    crate::server::cache_budget::tree_bytes(dir)
+    psf_stacking::hosted::tree_bytes(dir)
 }
 
 /// The published set an installed map's folder belongs to.

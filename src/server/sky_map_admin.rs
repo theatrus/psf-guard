@@ -26,13 +26,7 @@ use crate::server::state::AppState;
 use crate::sky_map_install::{self as install, Set, Source};
 use crate::sky_maps;
 
-/// The setting the registry stores.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SkyMapsSettings {
-    /// The folder offline sky maps are kept in. Absent uses the default.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub folder: Option<String>,
-}
+pub use crate::db_registry::SkyMapsSettings;
 
 /// Use `settings` from now on.
 pub fn configure(settings: Option<&SkyMapsSettings>) {

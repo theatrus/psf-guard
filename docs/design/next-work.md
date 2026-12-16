@@ -30,7 +30,7 @@ with them.
 | 7 | Names for stack sets | Done (2026-12-15) for stacks with a recorded exposure length; the rest is under [Other items](#other-items) |
 | 8 | [Group the PSF Studio app's modules](#group-the-psf-studio-apps-modules) | Done (2026-12-15); `studio.rs` is not split |
 | 9 | Panel names for collaboration targets | Done (2026-12-15) |
-| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Build measured; not started |
+| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): the modules below the server no longer import from it, except `commands` and `remote_work` |
 | 11 | [Starting values measured from the picture](#other-items) | Not started |
 
 The third round, agreed on 2026-12-15, revises PSF Guard's oldest code.
@@ -156,6 +156,43 @@ measured, and neither is a release build or a build on Linux or Windows.
 Before starting: `director` and `stack_preview` use `AppState`, and the
 server uses both modules. A crate split needs that dependency made
 one-way first.
+
+Measured on 2026-12-16: the root modules `director` and `stack_preview`
+need come to about 89,000 lines (39 and 37 modules), so a crate for
+either one takes most of the root crate's modules below it. Thirteen of
+those modules imported from `crate::server`, which a lower crate cannot.
+
+Done on 2026-12-16: the first step, so that these modules build on the
+server rather than reaching into it.
+
+- What a lower module used was moved down: the database slug
+  (`crate::slug`), the remote upload template check
+  (`crate::remote_upload_template`), the storage folder kinds and the
+  server config's folders (`crate::config`), the alert, noise model and
+  sky map settings (`crate::alert_settings`, `crate::db_registry`), the
+  paths of files beside the registry and in the cache
+  (`crate::server_files`), how the quality scan measures a frame's stars
+  (`crate::frame_stars`), and the folder size and night helpers
+  (`psf_stacking::hosted`).
+- Where a type already lived in `psf-stacking`, the lower module now
+  imports it from there rather than through `stack_preview`.
+- Four modules that only the server and the command line use moved into
+  the server: `color_steps` and `studio_sources` under `stack_preview`,
+  `studio_flow` and `sync_client` under `server`.
+
+Open:
+
+- `commands` and `remote_work` still import from the server, and the
+  server imports both. The import, export, sync, removal and worker code
+  in `commands` is library code the server runs; the commands that only
+  the command line runs are not. `remote_work` runs a worker's tasks, and
+  a stacking task runs `stack_preview::remote_channel`. Each needs its
+  library part separated from the part that sits above the server.
+- Tests in `renamed_lights` and `commands::worker` build server bundles
+  and a server.
+- `director` and `stack_preview` still use `AppState`. Its groups
+  ([Group the server's shared state](#group-the-servers-shared-state))
+  are the units a crate could take in place of the whole state.
 
 Building the main crate alone without optimization halves the rebuild
 after a one-line change (34 s against 68 s), with the dependencies left

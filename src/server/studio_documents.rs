@@ -191,11 +191,12 @@ pub async fn processing_route(
     .ok_or(AppError::NotFound)?;
     let document = crate::studio::Document::from_json(&text)
         .map_err(|error| AppError::BadRequest(error.to_string()))?;
-    let processing = crate::studio_flow::processing_from_document(&document).map_err(|error| {
-        AppError::BadRequest(format!(
-            "This document cannot be a Color processing setup: {error}"
-        ))
-    })?;
+    let processing =
+        crate::server::studio_flow::processing_from_document(&document).map_err(|error| {
+            AppError::BadRequest(format!(
+                "This document cannot be a Color processing setup: {error}"
+            ))
+        })?;
     Ok(Json(ApiResponse::success(processing)).into_response())
 }
 
