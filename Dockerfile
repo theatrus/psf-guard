@@ -65,18 +65,21 @@ COPY src ./src
 COPY crates ./crates
 COPY static ./static
 
-# Drop the stub crate's fingerprints before building for real.
+# Mark the real sources as newer than the stub build before building for real.
 #
 # COPY preserves the host's mtimes, and cargo decides freshness by mtime. The
-# stub above was written inside the container, so it is *newer* than the real
-# sources that land on top of it: cargo concludes psf-guard is already built,
-# skips build.rs, never runs the frontend build, and the compile dies on
-# include_dir!("static/dist") with "is not a directory". Clearing only this
-# crate's fingerprints, and those of psf-studio-core, psf-studio-scene and
-# psf-stacking, whose stubs were empty, forces them and the build script to run again; every
-# compiled dependency in target/ is left alone, which is the point of the
-# layer above.
-RUN rm -rf target/release/.fingerprint/psf-guard-* target/release/.fingerprint/psf-studio-core-* target/release/.fingerprint/psf-studio-scene-* target/release/.fingerprint/psf-stacking-* && \
+# stubs above were written inside the container, so their build is *newer*
+# than the real sources that land on top of it: cargo concludes every
+# workspace crate is already built, skips build.rs, never runs the frontend
+# build, and the compile fails on the first item an empty stub lacks. Touching
+# the copied sources makes cargo rebuild the workspace crates and run the
+# build script again; every compiled dependency in target/ is left alone,
+# which is the point of the layer above.
+#
+# This step used to delete the crates' fingerprints under
+# target/release/.fingerprint. Cargo 1.100 stores them elsewhere, and touching
+# the sources does not depend on where.
+RUN find build.rs src crates -type f -exec touch {} + && \
     cargo build --release --locked
 
 # Runtime stage - use trixie to match the build stage
