@@ -123,6 +123,16 @@ its value. A chart with a palette of its own, such as the framing's rig
 colours or the visibility chart, declares it as custom properties on the
 chart's root element.
 
+`src/App.css` has the tokens and the page's base rules, and nothing else. A
+component's own rules go in a stylesheet beside it, which the component
+imports. The files in `src/styles/` have the rules that came before
+components had stylesheets of their own, one topic in each: `images.css`,
+`detail.css`, `sequence.css`, `stack-previews.css` and so on. `src/App.tsx`
+imports them in a fixed order. Keep that order: where two rules have the
+same weight, the later file's rule applies. Add a rule for something
+already styled there to its topic's file, and start a stylesheet beside the
+component for anything new.
+
 Interaction states take the `--state-*` tokens:
 
 - **On**: a pressed toggle, an open menu, a chosen tab or row, or the current
@@ -218,13 +228,27 @@ The frontend expects the backend API at `/api`. Vite proxies this to
 `http://localhost:3000` in development. In production, the Rust server serves
 both the API and the embedded frontend.
 
+`apiClient` in `src/api/client.ts` has a method for every request. Each part
+of the API has two files, named as the server's route files in
+`src/server/routes/` are:
+
+- `src/api/endpoints/<part>.ts` has the part's methods. `client.ts` puts them
+  all in `apiClient`, so callers import `apiClient` and nothing else.
+- `src/api/types/<part>.ts` has the types of the part's requests and replies.
+  `src/api/types.ts` re-exports every one, so import a type from
+  `src/api/types`.
+
+Add a method to the file of the part its URL belongs to, and its types to the
+types file of the same name. A type that two parts use goes in
+`src/api/types/common.ts`. `src/api/http.ts` has the connection and the URL
+helpers the endpoint files share.
+
 ## Generated API types
 
 The files under `src/generated/api/` are written from the server's Rust
 response types; do not edit them. `src/api/types.ts` re-exports their types,
 so import them from there as before. The mosaic types and `SkyPreview` are
-generated so far; the other types in `src/api/types.ts` are still written by
-hand.
+generated so far; the types in `src/api/types/` are still written by hand.
 
 To change a generated type, change the Rust type, then rewrite the files from
 the repository root:
@@ -237,9 +261,10 @@ PSF_GUARD_WRITE_API_TYPES=1 cargo test -p psf-guard --lib api_types
 
 To generate another type, derive `ts_rs::TS` on the Rust type and on each
 type its fields use, list them in `src/server/api_types.rs`, and replace the
-hand-written type in `src/api/types.ts` with a re-export. Mark a field that
-the server leaves out when it is empty (`skip_serializing_if`) with
-`#[ts(optional)]`: the generated field is then `name?: T`, never `null`.
+hand-written type in `src/api/types/` with a re-export in `src/api/types.ts`.
+Mark a field that the server leaves out when it is empty
+(`skip_serializing_if`) with `#[ts(optional)]`: the generated field is then
+`name?: T`, never `null`.
 
 ## Step starting values
 

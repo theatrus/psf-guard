@@ -1,0 +1,89 @@
+/* The grouped image grid, its statistics line and its filter input. */
+
+/* Grouped Image Grid */
+.grouped-image-container {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+/* The Images summary: one line on a wide screen, cut short when long;
+   it wraps on a phone. */
+.grid-stats {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 768px) {
+  .grid-stats {
+    white-space: normal;
+  }
+
+  /* With images selected, the status row gives the actions its width. */
+  .view-toolbar-status:has(.selection-action-bar.active) .grid-stats {
+    display: none;
+  }
+
+  /* The scoring note takes a line of its own under the counts. */
+  .view-toolbar-summary:has(> .scoring-changed-note) {
+    flex-wrap: wrap;
+  }
+
+  .size-control.compact input[type='range'] {
+    width: min(150px, 30vw);
+  }
+}
+
+.filter-input-group {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.filter-input-group select {
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-bg-quaternary);
+  padding: 0.3rem 0.6rem;
+  border-radius: 3px;
+  font-size: 0.85rem;
+  transition: all 0.2s;
+}
+
+.filter-input-group select:hover {
+  border-color: var(--color-bg-input);
+}
+
+.filter-input-group select:focus {
+  outline: none;
+  border-color: var(--state-focus-border);
+  box-shadow: var(--state-focus-ring);
+}
+
+/* Enhanced selection indicators */
+.image-card-wrapper {
+  position: relative;
+}
+
+/* Selection shows as an outer ring, checkmark, and inset — the border
+ * itself keeps the accept/reject status color, so a selected card still
+ * reads as accepted or rejected at a glance. */
+.image-card-wrapper.multi-selected .image-card {
+  box-shadow: 0 0 0 2px var(--state-picked);
+  transform: scale(0.98);
+}
+
+.image-card-wrapper.current-selection .image-card {
+  border-color: var(--state-on-border);
+  box-shadow: var(--state-cursor-ring);
+  transform: scale(1.02);
+}
+
+/* Fast smooth scrolling for grid positioning */
+.grouped-image-container, .image-groups {
+  scroll-behavior: smooth;
+  scroll-behavior: auto; /* Override smooth for faster positioning */
+}

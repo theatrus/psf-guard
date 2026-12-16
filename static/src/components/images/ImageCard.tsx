@@ -81,14 +81,14 @@ export interface ImageCardProps {
   isNew?: boolean;
   /** Which cards of this view show only their preview and one line of
    *  facts: the view's Simplify cards choice. The stylesheet measures the
-   *  card's slot (`.card-slot` in App.css). Off unless the view says. */
+   *  card's slot (`.card-slot` in styles/images.css). Off unless the view says. */
   simplify?: SimplifyCardsChoice;
 }
 
 /** The preview's shape: the frame's own, so a square or 4:3 sensor fills
  *  its card as a 3:2 one does, held between a portrait 3:5 and a 5:2 strip
  *  so an odd ROI cannot make a card absurd. Without a size, the 3:2 in
- *  App.css. */
+ *  styles/images.css. */
 function previewShape(image: Image): CSSProperties | undefined {
   const size = image.frame_size;
   if (!size || size.width <= 0 || size.height <= 0) return undefined;
@@ -99,7 +99,7 @@ function previewShape(image: Image): CSSProperties | undefined {
 }
 
 /** The preview's shape for the room an off-screen card holds
- *  (`--card-preview-ratio` in App.css): the same ratio previewShape draws. */
+ *  (`--card-preview-ratio` in styles/images.css): the same ratio previewShape draws. */
 function previewRatio(image: Image): CSSProperties | undefined {
   const shape = previewShape(image);
   return shape?.aspectRatio

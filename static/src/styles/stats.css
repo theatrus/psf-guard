@@ -1,0 +1,172 @@
+/* The statistics dashboard and its tables. */
+
+/* Statistics Dashboard */
+.stats-dashboard {
+  background: var(--color-bg-secondary);
+  border-radius: 8px;
+  padding: 2rem;
+  margin: 2rem 0;
+}
+
+.stats-dashboard h2 {
+  margin: 0 0 2rem 0;
+  color: var(--color-primary);
+  font-size: 1.5rem;
+}
+
+.stats-summary {
+  margin-bottom: 3rem;
+}
+
+.stats-summary h3 {
+  margin: 0 0 1rem 0;
+  color: var(--color-primary);
+  font-size: 1.2rem;
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 1rem;
+}
+
+.stat-card {
+  background: var(--color-bg-hover);
+  border: 2px solid var(--color-bg-tertiary);
+  border-radius: 8px;
+  padding: 1.5rem;
+  text-align: center;
+  transition: all 0.2s;
+}
+
+.stat-card.accepted {
+  border-color: var(--color-success);
+}
+
+.stat-card.rejected {
+  border-color: var(--color-error);
+}
+
+.stat-card.pending {
+  border-color: var(--color-warning);
+}
+
+.stat-value {
+  font-size: 2rem;
+  font-weight: bold;
+  margin-bottom: 0.5rem;
+  color: var(--color-text-primary);
+}
+
+.stat-card.accepted .stat-value {
+  color: var(--color-success);
+}
+
+.stat-card.rejected .stat-value {
+  color: var(--color-error);
+}
+
+.stat-card.pending .stat-value {
+  color: var(--color-warning);
+}
+
+.stat-label {
+  font-size: 0.9rem;
+  color: var(--color-text-muted);
+  font-weight: 500;
+}
+
+.stat-percentage {
+  font-size: 0.8rem;
+  color: var(--color-text-lighter);
+  margin-top: 0.25rem;
+}
+
+.target-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+}
+
+.target-stats h3 {
+  margin: 0 0 1.5rem 0;
+  color: var(--color-primary);
+  font-size: 1.2rem;
+}
+
+.target-section {
+  background: var(--color-bg-hover);
+  border-radius: 8px;
+  padding: 1.5rem;
+  border: 1px solid var(--color-bg-tertiary);
+}
+
+.target-section h4 {
+  margin: 0 0 1rem 0;
+  color: var(--color-primary);
+  font-size: 1.1rem;
+}
+
+.target-summary {
+  display: flex;
+  gap: 2rem;
+  margin-bottom: 1.5rem;
+  flex-wrap: wrap;
+}
+
+.stat-item {
+  font-size: 0.9rem;
+}
+
+.stat-item.accepted {
+  color: var(--color-success);
+}
+
+.stat-item.rejected {
+  color: var(--color-error);
+}
+
+.stat-item.pending {
+  color: var(--color-warning);
+}
+
+.filter-stats h5 {
+  margin: 0 0 1rem 0;
+  color: var(--color-text-muted);
+  font-size: 1rem;
+}
+
+.filter-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.filter-table th,
+.filter-table td {
+  padding: 0.5rem;
+  text-align: left;
+  border-bottom: 1px solid var(--color-bg-tertiary);
+}
+
+.filter-table th {
+  color: var(--color-text-muted);
+  font-weight: 500;
+  background: var(--color-bg-elevated);
+}
+
+.filter-table td {
+  color: var(--color-text-primary);
+}
+
+.filter-table td.accepted {
+  color: var(--color-success);
+}
+
+.filter-table td.rejected {
+  color: var(--color-error);
+}
+
+.filter-table td.pending {
+  color: var(--color-warning);
+}
