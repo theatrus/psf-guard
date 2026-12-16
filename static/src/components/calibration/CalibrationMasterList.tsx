@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../../api/client';
 import type { CalibrationKind, LibraryCalibrationMaster } from '../../api/types';
-import { CalibrationMasterInspector } from '../CalibrationMasterInspector';
+import { CalibrationMasterInspector } from '../stacks/CalibrationMasterInspector';
 import { KIND_LABELS, plural, serverTime } from './calibrationLabels';
 import PillSelect from '../toolbar/PillSelect';
 import ViewToolbar from '../toolbar/ViewToolbar';

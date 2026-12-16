@@ -87,7 +87,7 @@ export const THEME_ALLOWLIST: { colours: ThemeFindings; states: ThemeFindings; i
       ".sequence-image-card.selected (.selected)",
       ".view-toolbar-status:has(.selection-action-bar.active) .grid-stats (.active)"
     ],
-    "components/Overview.css": [
+    "components/library/Overview.css": [
       ".overview .stat-row .active (.active)",
       ".project-card.is-current, .project-archive-item.is-current (.is-current)",
       ".target-state.active (.active)"
@@ -96,7 +96,7 @@ export const THEME_ALLOWLIST: { colours: ThemeFindings; states: ThemeFindings; i
       ".director-rig.is-open .director-rig-title svg (.is-open)",
       ".director-rig.is-open > .director-record (.is-open)"
     ],
-    "components/projectCard.css": [
+    "components/shared/projectCard.css": [
       ".library-pill-progress.is-open (.is-open)"
     ],
     "components/sky/SkyMap.css": [

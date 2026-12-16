@@ -280,5 +280,5 @@ Databases & rigs → Overview**, then choose **Database & files → Edit databas
   holds one background worker lease
   while it compresses, and holds the server's stop until it has cleaned up.
 - CLI: `src/commands/backup.rs`.
-- UI: `static/src/components/BackupSettings.tsx`, and the job line row in
+- UI: `static/src/components/settings/BackupSettings.tsx`, and the job line row in
   `static/src/components/header/activityItems.ts`.

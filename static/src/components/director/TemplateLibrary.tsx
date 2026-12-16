@@ -4,7 +4,7 @@ import { Check, Copy, Moon, Plus, Trash2 } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import { useAccess } from '../../auth/access';
 import type { DirectorLibraryTemplate, DirectorTemplate } from '../../api/directorTypes';
-import NumberInput from '../NumberInput';
+import NumberInput from '../shared/NumberInput';
 import { retryWhenBusy } from './retry';
 import { newId } from './planModel';
 import MoonSettings from './MoonSettings';

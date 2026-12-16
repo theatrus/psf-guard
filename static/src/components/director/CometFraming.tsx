@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../../api/client';
-import NumberInput from '../NumberInput';
+import NumberInput from '../shared/NumberInput';
 import { normaliseAngle, type FramingState } from './framingModel';
 import { movePanel, turnPanel } from './mosaicLayout';
 import { useDebounced } from './useSurveyCutout';

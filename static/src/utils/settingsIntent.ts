@@ -7,7 +7,7 @@
  * making them find it again inside the modal.
  */
 
-import type { SettingsSection } from '../components/settingsSections';
+import type { SettingsSection } from '../components/settings/settingsSections';
 
 /** Section IDs stay stable when navigation labels or groups change. */
 export type SettingsIntent = 'add' | 'create' | SettingsSection;

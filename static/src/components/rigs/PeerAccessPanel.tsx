@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Check, Copy, KeyRound, Power, Save, Trash2 } from 'lucide-react';
-import UnsavedMark from '../UnsavedMark';
+import UnsavedMark from '../shared/UnsavedMark';
 import { apiClient } from '../../api/client';
 import type { RemoteImageUploadSummary } from '../../api/types';
 import { useAccess } from '../../auth/access';
