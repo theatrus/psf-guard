@@ -278,7 +278,7 @@ async fn psf(
     query: PsfQuery,
     headers: &HeaderMap,
 ) -> Result<Response, AppError> {
-    use crate::psf_fitting::PSFType;
+    use seiza_stars::psf_fitting::PSFType;
     let num_stars = query.num_stars.unwrap_or(9).clamp(1, 100);
     let psf_type_name = query.psf_type.unwrap_or_else(|| "moffat".to_string());
     let psf_type: PSFType = psf_type_name.parse().unwrap_or(PSFType::Moffat4);

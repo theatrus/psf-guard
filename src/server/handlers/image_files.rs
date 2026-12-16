@@ -225,7 +225,7 @@ pub(super) fn find_fits_file_inner(
     use crate::commands::filter_rejected::get_possible_paths;
 
     tracing::debug!(
-        "🔍 find_fits_file called for image_id={}, filename={}, target={}, base_dirs={:?}",
+        "find_fits_file called for image_id={}, filename={}, target={}, base_dirs={:?}",
         image.id,
         filename,
         target_name,
@@ -259,7 +259,7 @@ pub(super) fn find_fits_file_inner(
         layout_timestamp.and_then(|timestamp| chrono::DateTime::from_timestamp(timestamp, 0))
     {
         let date_str = acquired_date.format("%Y-%m-%d").to_string();
-        tracing::debug!("📅 Date string for image {}: {}", image.id, date_str);
+        tracing::debug!("Date string for image {}: {}", image.id, date_str);
         for base_dir in &ctx.image_dirs {
             all_possible_paths.extend(get_possible_paths(
                 base_dir,
@@ -276,7 +276,7 @@ pub(super) fn find_fits_file_inner(
     }
 
     tracing::debug!(
-        "🔎 Checking {} possible paths for image {} across {} directories",
+        "Checking {} possible paths for image {} across {} directories",
         all_possible_paths.len(),
         image.id,
         ctx.image_dirs.len()
@@ -284,14 +284,14 @@ pub(super) fn find_fits_file_inner(
 
     // Verify all base directories exist (they were checked during startup)
     for base_dir in &ctx.image_dirs {
-        tracing::debug!("✅ Base directory exists: {}", base_dir);
+        tracing::debug!("Base directory exists: {}", base_dir);
     }
 
     if policy == FileResolutionPolicy::Ordinary {
         for (idx, path) in all_possible_paths.iter().enumerate() {
-            tracing::debug!("  📁 Path {}: {:?}", idx + 1, path);
+            tracing::debug!("  Path {}: {:?}", idx + 1, path);
             if let Some(path) = existing_file_under_configured_root(path, canonical_roots) {
-                tracing::info!("✅ Found file at path {}: {:?}", idx + 1, path);
+                tracing::info!("Found file at path {}: {:?}", idx + 1, path);
                 let path =
                     most_complete_of_listed_copies(ctx, image, filename, path, canonical_roots);
                 ctx.record_resolved_image_file(image, &path);
@@ -331,7 +331,7 @@ pub(super) fn find_fits_file_inner(
     }
 
     tracing::debug!(
-        "❌ File not found in standard paths for image {}, trying directory tree cache lookup",
+        "File not found in standard paths for image {}, trying directory tree cache lookup",
         image.id
     );
 
@@ -348,7 +348,7 @@ pub(super) fn find_fits_file_inner(
     };
     if tree_candidates.is_empty() {
         tracing::debug!(
-            "🔍 No matches in directory tree cache for filename: {}",
+            "No matches in directory tree cache for filename: {}",
             filename
         );
     }
@@ -364,7 +364,7 @@ pub(super) fn find_fits_file_inner(
     };
     if let Some(path) = resolved {
         tracing::info!(
-            "✅ Found file via directory tree cache in {:?}: {:?}",
+            "Found file via directory tree cache in {:?}: {:?}",
             search_start.elapsed(),
             path
         );
@@ -373,7 +373,7 @@ pub(super) fn find_fits_file_inner(
     }
 
     tracing::warn!(
-        "❌ File not found in directory tree cache after {:?} for image {} ({})",
+        "File not found in directory tree cache after {:?} for image {} ({})",
         search_start.elapsed(),
         image.id,
         filename
@@ -857,9 +857,9 @@ pub async fn get_image_stars(
     Path((_db_id, image_id)): Path<(String, i32)>,
     Query(copy_query): Query<CopyQuery>,
 ) -> Result<Json<ApiResponse<StarDetectionResponse>>, AppError> {
-    use crate::hocus_focus_star_detection::detect_stars_hocus_focus;
     use crate::image_analysis::FitsImage;
-    use crate::psf_fitting::PSFType;
+    use seiza_stars::hocus_focus_star_detection::detect_stars_hocus_focus;
+    use seiza_stars::psf_fitting::PSFType;
 
     // Get image metadata from database
     let (image, file_only, target_name) = {
@@ -949,9 +949,8 @@ pub async fn get_image_stars(
 
             // Telescope-class preset from the frame's headers, with the
             // endpoint's PSF fitting on top.
-            let (mut params, _class) = crate::hocus_focus_star_detection::params_for_frame_path(
-                std::path::Path::new(&fits_path_str),
-            );
+            let (mut params, _class) =
+                crate::star_detection::params_for_frame_path(std::path::Path::new(&fits_path_str));
             params.psf_type = PSFType::Moffat4;
 
             let detection_result =

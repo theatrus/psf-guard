@@ -113,7 +113,7 @@ pub fn spawn(state: &Arc<AppState>) {
     if !state.pregeneration_config.is_enabled() {
         return;
     }
-    tracing::info!("🎨 Preview pre-generation is on");
+    tracing::info!("Preview pre-generation is on");
     crate::server::schedule::every(
         state,
         "preview pre-generation",
@@ -176,7 +176,7 @@ fn run_logged(state: &Arc<AppState>, catalog: &str, job: &Job, stop: &Stop) {
             let status = job.status();
             if status.total > 0 {
                 tracing::info!(
-                    "🎨 Pre-generated previews for {} of {} images (db={}): {} written, {} failed{}",
+                    "Pre-generated previews for {} of {} images (db={}): {} written, {} failed{}",
                     status.done,
                     status.total,
                     ctx.id,
@@ -186,10 +186,7 @@ fn run_logged(state: &Arc<AppState>, catalog: &str, job: &Job, stop: &Stop) {
                 );
             }
         }
-        Err(error) => tracing::error!(
-            "🎨 Preview pre-generation failed (db={}): {error:#}",
-            ctx.id
-        ),
+        Err(error) => tracing::error!("Preview pre-generation failed (db={}): {error:#}", ctx.id),
     }
     // Paused: a new pass runs at Resume and skips the previews written.
     if stop.requested() && !state.shutdown.is_stopping() {
@@ -211,7 +208,7 @@ fn run(
     // budget and written again by the next pre-generation pass.
     if !room_for_previews(state, ctx) {
         tracing::debug!(
-            "🎨 Pre-generation skips this pass (db={}): the cache volume is near its limit",
+            "Pre-generation skips this pass (db={}): the cache volume is near its limit",
             ctx.id
         );
         return Ok(());
@@ -231,7 +228,7 @@ fn run(
         frame_pixels,
     );
     tracing::info!(
-        "🎨 Pre-generating previews for {} images (db={}) — {}",
+        "Pre-generating previews for {} images (db={}) — {}",
         pending.len(),
         ctx.id,
         budget.rationale
@@ -355,7 +352,7 @@ fn previews_to_write(
         Ok(revision) => revision,
         Err(error) => {
             tracing::debug!(
-                "🎨 Image {} (db={}) is left out of pre-generation: {error:?}",
+                "Image {} (db={}) is left out of pre-generation: {error:?}",
                 image.id,
                 ctx.id
             );
@@ -478,7 +475,7 @@ fn render(
         Ok(previews) => previews,
         Err(error) => {
             tracing::warn!(
-                "⚠️ Pre-generation could not place the previews of image {} (db={}): {error:#}",
+                "Pre-generation could not place the previews of image {} (db={}): {error:#}",
                 image.image_id,
                 ctx.id
             );
@@ -492,7 +489,7 @@ fn render(
         Ok(path) => path,
         Err(error) => {
             tracing::warn!(
-                "⚠️ Pre-generation found no file for image {} (db={}): {error:?}",
+                "Pre-generation found no file for image {} (db={}): {error:?}",
                 image.image_id,
                 ctx.id
             );
@@ -518,7 +515,7 @@ fn render(
             Err(error) => {
                 rendered.failed += 1;
                 tracing::warn!(
-                    "⚠️ Pre-generation could not write {} for image {} (db={}): {error:#}",
+                    "Pre-generation could not write {} for image {} (db={}): {error:#}",
                     cache_path.display(),
                     image.image_id,
                     ctx.id

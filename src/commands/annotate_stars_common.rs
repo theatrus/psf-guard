@@ -2,8 +2,8 @@ use anyhow::Result;
 use image::{ImageBuffer, Rgb};
 use imageproc::drawing::{draw_filled_circle_mut, draw_hollow_circle_mut};
 
-use crate::hocus_focus_star_detection::{detect_stars_hocus_focus, HocusFocusParams};
 use crate::image_analysis::FitsImage;
+use seiza_stars::hocus_focus_star_detection::{detect_stars_hocus_focus, HocusFocusParams};
 use seiza_stretch::{stretch_u16_to_u16, StretchParams};
 
 /// Create an annotated RGB image from FITS data. `params` selects the
@@ -107,7 +107,7 @@ pub fn create_annotated_image(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hocus_focus_star_detection::StructureRemovalMethod;
+    use seiza_stars::hocus_focus_star_detection::StructureRemovalMethod;
 
     /// A synthetic frame with three Gaussian stars the detector finds.
     fn star_frame() -> FitsImage {
@@ -138,7 +138,7 @@ mod tests {
     #[test]
     fn hfr_labels_add_annotation_pixels_beside_stars() {
         let fits = star_frame();
-        let params = crate::hocus_focus_star_detection::HocusFocusParams {
+        let params = seiza_stars::hocus_focus_star_detection::HocusFocusParams {
             structure_removal: StructureRemovalMethod::Atrous,
             noise_reduction_radius: 0,
             ..Default::default()

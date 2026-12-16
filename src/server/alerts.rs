@@ -469,7 +469,7 @@ impl CatalogWork for Alerts {
                 tracing::info!(
                     db = %database_id,
                     title = %alert.title,
-                    "🔔 Alert sent to {sent} of {} destinations",
+                    "Alert sent to {sent} of {} destinations",
                     deliveries.len()
                 );
             }

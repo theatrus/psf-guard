@@ -2,6 +2,7 @@
 name = "psf-studio-color"
 version = "0.0.0"
 edition.workspace = true
+rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
 description = "PSF-Studio's display transform as a shader step, checked against two color engines."

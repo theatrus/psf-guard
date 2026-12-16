@@ -101,7 +101,7 @@ pub async fn export_archive_route(
                 Ok(bytes) => bytes,
                 Err(e) => {
                     tracing::warn!(
-                        "📦 export db={}: aborting stream, {} unreadable: {}",
+                        "export db={}: aborting stream, {} unreadable: {}",
                         db_id,
                         item.source.display(),
                         e
@@ -111,7 +111,7 @@ pub async fn export_archive_route(
             };
             let entry = ZipEntryBuilder::new(entry_name.into(), Compression::Stored);
             if let Err(e) = zip.write_entry_whole(entry, &bytes).await {
-                tracing::warn!("📦 export db={}: zip write failed: {}", db_id, e);
+                tracing::warn!("export db={}: zip write failed: {}", db_id, e);
                 return;
             }
         }
@@ -126,7 +126,7 @@ pub async fn export_archive_route(
                 Compression::Stored,
             );
             if let Err(e) = zip.write_entry_whole(entry, note.as_bytes()).await {
-                tracing::warn!("📦 export db={}: zip write failed: {}", db_id, e);
+                tracing::warn!("export db={}: zip write failed: {}", db_id, e);
                 return;
             }
         }
@@ -138,7 +138,7 @@ pub async fn export_archive_route(
                 Compression::Stored,
             );
             if let Err(e) = zip.write_entry_whole(entry, note.as_bytes()).await {
-                tracing::warn!("📦 export db={}: zip write failed: {}", db_id, e);
+                tracing::warn!("export db={}: zip write failed: {}", db_id, e);
                 return;
             }
         }
@@ -148,7 +148,7 @@ pub async fn export_archive_route(
                 Compression::Stored,
             );
             if let Err(e) = zip.write_entry_whole(entry, note.as_bytes()).await {
-                tracing::warn!("📦 export db={}: zip write failed: {}", db_id, e);
+                tracing::warn!("export db={}: zip write failed: {}", db_id, e);
                 return;
             }
         }
@@ -174,16 +174,16 @@ pub async fn export_archive_route(
                 let entry =
                     ZipEntryBuilder::new(name.into(), Compression::Stored).unix_permissions(0o755);
                 if let Err(e) = zip.write_entry_whole(entry, body.as_bytes()).await {
-                    tracing::warn!("📦 export db={}: zip write failed: {}", db_id, e);
+                    tracing::warn!("export db={}: zip write failed: {}", db_id, e);
                     return;
                 }
             }
         }
         if let Err(e) = zip.close().await {
-            tracing::warn!("📦 export db={}: zip finalize failed: {}", db_id, e);
+            tracing::warn!("export db={}: zip finalize failed: {}", db_id, e);
         } else {
             tracing::info!(
-                "📦 export db={}: streamed {} file(s){}",
+                "export db={}: streamed {} file(s){}",
                 db_id,
                 total_files,
                 if scripts_only {
@@ -324,7 +324,7 @@ pub async fn export_local_route(
     .map_err(|e| AppError::InternalError(format!("export: {e}")))?;
 
     tracing::info!(
-        "📤 Local export db={}: planned={} copied={} linked={} symlinked={} referenced={} skipped={} missing={} uncalibrated={} without_flats={} errors={}{}",
+        "Local export db={}: planned={} copied={} linked={} symlinked={} referenced={} skipped={} missing={} uncalibrated={} without_flats={} errors={}{}",
         ctx.id,
         summary.planned,
         summary.copied,
@@ -496,7 +496,7 @@ pub(crate) fn run_server_export(
             }
         }
         tracing::info!(
-            "📤 Server export db={}: planned={} reflinked={} copied={} symlinked={} referenced={} skipped={} missing={} uncalibrated={} without_flats={} errors={} -> {}",
+            "Server export db={}: planned={} reflinked={} copied={} symlinked={} referenced={} skipped={} missing={} uncalibrated={} without_flats={} errors={} -> {}",
             job_ctx.id,
             summary.planned,
             summary.reflinked,

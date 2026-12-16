@@ -86,7 +86,7 @@ impl Shutdown {
             let now = Instant::now();
             if now >= next_report {
                 tracing::info!(
-                    "🛑 Waiting for {} to finish ({}s so far): {}",
+                    "Waiting for {} to finish ({}s so far): {}",
                     match running.len() {
                         1 => "1 job".to_string(),
                         count => format!("{count} jobs"),

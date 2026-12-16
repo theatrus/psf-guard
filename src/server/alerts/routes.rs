@@ -152,7 +152,7 @@ pub async fn pair_alert_destination(
         Ok(settings)
     })
     .await?;
-    tracing::info!(destination = %destination.name, "🔗 Alerts destination paired with its Chatstronomy Hub");
+    tracing::info!(destination = %destination.name, "Alerts destination paired with its Chatstronomy Hub");
     Ok(Json(ApiResponse::success(response(saved, true))))
 }
 

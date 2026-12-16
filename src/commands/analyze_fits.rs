@@ -1,12 +1,12 @@
 use crate::directory_tree::DirectoryTree;
-use crate::hocus_focus_star_detection::{detect_stars_hocus_focus, HocusFocusParams};
 use crate::image_analysis::{FitsImage, ImageStatistics as ComputedStats};
-use crate::nina_star_detection::{
-    detect_stars_with_original, NoiseReduction, StarDetectionParams, StarSensitivity,
-};
-use crate::psf_fitting::PSFType;
 use anyhow::Result;
 use rusqlite::Connection;
+use seiza_stars::hocus_focus_star_detection::{detect_stars_hocus_focus, HocusFocusParams};
+use seiza_stars::nina_star_detection::{
+    detect_stars_with_original, NoiseReduction, StarDetectionParams, StarSensitivity,
+};
+use seiza_stars::psf_fitting::PSFType;
 use seiza_stretch::{stretch_u16_to_u16, StretchParams};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};

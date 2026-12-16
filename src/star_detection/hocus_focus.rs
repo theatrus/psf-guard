@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use super::nina_profile::ProfileSettings;
 use super::HocusFocusVersion;
-use crate::hocus_focus_star_detection::{HocusFocusParams, MeasurementAverage};
+use seiza_stars::hocus_focus_star_detection::{HocusFocusParams, MeasurementAverage};
 
 /// How a frame's HFR summarizes its stars.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -334,7 +334,7 @@ impl HocusFocusKnobs {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hocus_focus_star_detection::TelescopeClass;
+    use seiza_stars::hocus_focus_star_detection::TelescopeClass;
     use serde_json::json;
 
     fn profile(options: Value) -> ProfileSettings {

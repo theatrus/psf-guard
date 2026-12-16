@@ -145,7 +145,7 @@ impl CatalogWork for QualityScans {
                 );
                 // New measurements can turn frames bad: check the alerts.
                 crate::server::alerts::note_change(state, &ctx.id);
-                tracing::info!("📐 Database quality work finished for db={}", ctx.id);
+                tracing::info!("Database quality work finished for db={}", ctx.id);
             }
         }
         job.queue().running_ctx = None;
@@ -324,7 +324,7 @@ pub(crate) fn queue_analysis(
         });
     if queued && targets > 0 {
         tracing::info!(
-            "📐 Database quality {} queued for db={} ({targets} targets)",
+            "Database quality {} queued for db={} ({targets} targets)",
             if force { "rescan" } else { "backfill" },
             ctx.id,
         );
@@ -357,7 +357,7 @@ fn run_person_scan(state: &Arc<AppState>, scan: PersonScan, stop: &Stop) {
     );
     if let Err(error) = outcome {
         tracing::warn!(
-            "📐 Quality scan for db={} target={} not run: {error:?}",
+            "Quality scan for db={} target={} not run: {error:?}",
             scan.ctx.id,
             scan.request.target_id
         );
@@ -398,7 +398,7 @@ fn run_analysis_target(
     );
     if let Err(error) = outcome {
         tracing::warn!(
-            "📐 Analysis scan for db={} target={target_id} not run: {error:?}",
+            "Analysis scan for db={} target={target_id} not run: {error:?}",
             ctx.id
         );
     }

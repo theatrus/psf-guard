@@ -20,7 +20,7 @@ URL:            https://github.com/theatrus/psf-guard
 Source0:        %{name}-%{version}.tar.gz
 Source1:        %{name}-%{version}-vendor.tar.xz
 
-BuildRequires:  rust >= 1.89.0
+BuildRequires:  rust >= 1.100.0
 BuildRequires:  cargo
 # libsqlite3-sys is built with the `bundled` feature: it compiles SQLite from C.
 BuildRequires:  gcc

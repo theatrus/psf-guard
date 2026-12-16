@@ -312,7 +312,7 @@ pub(crate) fn spawn_import_job_with_trigger(
         .stop(crate::server::previews::PreviewKind::Import, &ctx.id);
     job::set_trigger(&ctx.import_job, claim, trigger);
     tracing::info!(
-        "📥 Import queued for db={} ({} director{})",
+        "Import queued for db={} ({} director{})",
         ctx.id,
         dirs.len(),
         if dirs.len() == 1 { "y" } else { "ies" }
@@ -416,7 +416,7 @@ pub(crate) fn run_import(
     let _person = (!automatic)
         .then(|| state.begin_named_interactive_job(format!("an import into {}", ctx.name)));
     let _import_guard = ctx.image_import_mutex.blocking_lock();
-    tracing::info!("📥 Import started for db={}", ctx.id);
+    tracing::info!("Import started for db={}", ctx.id);
     // The calibration frames before, so flat measuring is asked only for
     // the rigs this import touched.
     let flats_before = crate::server::flat_measure::rig_state_at(&ctx.database_path);
@@ -432,14 +432,14 @@ pub(crate) fn run_import(
     ) {
         Ok(outcome) => outcome,
         Err(error) => {
-            tracing::warn!("📥 Import for db={} failed: {:#}", ctx.id, error);
+            tracing::warn!("Import for db={} failed: {:#}", ctx.id, error);
             job::finish(&job_store, claim, Some(format!("{error:#}")));
             return;
         }
     };
 
     tracing::info!(
-        "📥 Import for db={} done: {} imported, {} projects, {} targets",
+        "Import for db={} done: {} imported, {} projects, {} targets",
         ctx.id,
         outcome.imported,
         outcome.projects_created,
@@ -471,7 +471,7 @@ pub(crate) fn run_import(
             .count();
         if added > 0 {
             tracing::info!(
-                "📥 Import for db={} added {added} WBPP master(s) as stacks",
+                "Import for db={} added {added} WBPP master(s) as stacks",
                 ctx.id
             );
         }
@@ -705,7 +705,7 @@ pub(super) fn fill_missing_star_metadata(
         match crate::server::database_context::open_scheduler_connection(&ctx.database_path) {
             Ok(conn) => conn,
             Err(e) => {
-                tracing::warn!("📐 Star-metadata fill skipped for db={}: {}", ctx.id, e);
+                tracing::warn!("Star-metadata fill skipped for db={}: {}", ctx.id, e);
                 return 0;
             }
         };
@@ -716,7 +716,7 @@ pub(super) fn fill_missing_star_metadata(
     {
         Ok(transaction) => transaction,
         Err(e) => {
-            tracing::warn!("📐 Star-metadata fill skipped for db={}: {}", ctx.id, e);
+            tracing::warn!("Star-metadata fill skipped for db={}: {}", ctx.id, e);
             return 0;
         }
     };
@@ -727,7 +727,7 @@ pub(super) fn fill_missing_star_metadata(
     let images = match Database::new(&transaction).get_images_by_ids(&image_ids) {
         Ok(images) => images,
         Err(e) => {
-            tracing::warn!("📐 Star-metadata fill skipped for db={}: {}", ctx.id, e);
+            tracing::warn!("Star-metadata fill skipped for db={}: {}", ctx.id, e);
             return 0;
         }
     };
@@ -739,7 +739,7 @@ pub(super) fn fill_missing_star_metadata(
         Ok(sources) => sources,
         Err(e) => {
             tracing::warn!(
-                "📐 Star-metadata provenance check skipped for db={}: {:?}",
+                "Star-metadata provenance check skipped for db={}: {:?}",
                 ctx.id,
                 e
             );
@@ -757,23 +757,19 @@ pub(super) fn fill_missing_star_metadata(
                 Ok(true) => filled += 1,
                 Ok(false) => {} // concurrent writer wins; skip quietly
                 Err(e) => {
-                    tracing::warn!("📐 Star-metadata fill failed for image {}: {}", image_id, e)
+                    tracing::warn!("Star-metadata fill failed for image {}: {}", image_id, e)
                 }
             }
         }
         filled
     };
     if let Err(e) = transaction.commit() {
-        tracing::warn!(
-            "📐 Star-metadata fill commit failed for db={}: {}",
-            ctx.id,
-            e
-        );
+        tracing::warn!("Star-metadata fill commit failed for db={}: {}", ctx.id, e);
         return 0;
     }
     if filled > 0 {
         tracing::info!(
-            "📐 Filled measured star metrics into {} imported image(s) (db={})",
+            "Filled measured star metrics into {} imported image(s) (db={})",
             filled,
             ctx.id
         );

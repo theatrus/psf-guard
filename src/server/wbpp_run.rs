@@ -907,7 +907,7 @@ pub async fn start_wbpp_run(
         chrono::Utc::now().timestamp(),
     );
     tracing::info!(
-        "🔭 WBPP run for db={} ({scope}) queued at position {position}",
+        "WBPP run for db={} ({scope}) queued at position {position}",
         ctx.id
     );
     Ok(Json(ApiResponse::success(status(
@@ -962,7 +962,7 @@ pub(crate) fn record_cut_off(
         },
     );
     tracing::info!(
-        "🔭 WBPP run for db={db_id} ({}) was cut off by a restart{}",
+        "WBPP run for db={db_id} ({}) was cut off by a restart{}",
         scope_of(request),
         if still_running {
             "; its PixInsight is still running"
@@ -1179,7 +1179,7 @@ async fn prepare(
             let stacks = match taken {
                 Ok(outcome) => {
                     tracing::info!(
-                        "🔭 WBPP masters taken in as stacks for db={} project={project_id}: {} new, {} skipped",
+                        "WBPP masters taken in as stacks for db={} project={project_id}: {} new, {} skipped",
                         job_ctx.id,
                         outcome.imported.len(),
                         outcome.skipped.len()
@@ -1193,7 +1193,7 @@ async fn prepare(
                 }
                 Err(reason) => {
                     tracing::info!(
-                        "🔭 WBPP masters for db={} project={project_id} not taken in as stacks: {reason}",
+                        "WBPP masters for db={} project={project_id} not taken in as stacks: {reason}",
                         job_ctx.id
                     );
                     StacksTakenIn {
@@ -1223,7 +1223,7 @@ async fn prepare(
 pub(crate) async fn start_queued(state: Arc<AppState>, next: QueuedRun, stop: Stop) {
     let Some(ctx) = state.get_database(&next.db_id) else {
         tracing::info!(
-            "🔭 Queued WBPP run {} dropped: database {} is gone",
+            "Queued WBPP run {} dropped: database {} is gone",
             next.scope,
             next.db_id
         );
@@ -1233,7 +1233,7 @@ pub(crate) async fn start_queued(state: Arc<AppState>, next: QueuedRun, stop: St
     let project_id = next.project_id;
     match prepare(Arc::clone(&state), ctx.clone(), next.request.clone(), stop).await {
         Ok(Some(run)) => {
-            tracing::info!("🔭 Queued WBPP run for db={} ({scope}) started", ctx.id);
+            tracing::info!("Queued WBPP run for db={} ({scope}) started", ctx.id);
             run.await;
         }
         Ok(None) => {
@@ -1241,7 +1241,7 @@ pub(crate) async fn start_queued(state: Arc<AppState>, next: QueuedRun, stop: St
             // The run goes back to the front of the line, blocked until the
             // copy ends.
             tracing::info!(
-                "🔭 Queued WBPP run for db={} ({scope}) waits: the database is busy",
+                "Queued WBPP run for db={} ({scope}) waits: the database is busy",
                 ctx.id
             );
             let copying = state.wbpp_queue.hold_database(&ctx.id);
@@ -1267,7 +1267,7 @@ pub(crate) async fn start_queued(state: Arc<AppState>, next: QueuedRun, stop: St
                 AppError::NotImplemented => "not implemented".to_string(),
             };
             tracing::warn!(
-                "🔭 Queued WBPP run for db={} ({scope}) could not start: {message}",
+                "Queued WBPP run for db={} ({scope}) could not start: {message}",
                 ctx.id
             );
             record_failed_launch(&ctx.wbpp_run, scope, project_id, message);
@@ -1408,7 +1408,7 @@ async fn run(
         }
     }
     tracing::info!(
-        "🔭 WBPP run db={} started pid={:?}: {}",
+        "WBPP run db={} started pid={:?}: {}",
         ctx.id,
         pid,
         command.display_line
@@ -1468,7 +1468,7 @@ async fn run(
     });
     let masters = outputs.iter().filter(|file| file.kind == "master").count();
     tracing::info!(
-        "🔭 WBPP run db={} exited code={:?} masters={} cancelled={}",
+        "WBPP run db={} exited code={:?} masters={} cancelled={}",
         ctx.id,
         exit_code,
         masters,

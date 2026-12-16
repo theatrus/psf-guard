@@ -11,11 +11,7 @@
 //! (spatial) and sequence-relative (temporal) signals contribute. Prints a
 //! per-frame verdict: OK / WARN / REJECT.
 
-use crate::hocus_focus_star_detection::{detect_stars_hocus_focus, HocusFocusParams};
 use crate::image_analysis::FitsImage;
-use crate::nina_star_detection::{
-    detect_stars_with_original, NoiseReduction, StarDetectionParams, StarSensitivity,
-};
 use crate::photometry::{
     sequence_screening_signals, split_sessions, CatalogStar, FrameCatalog, FrameInputs,
     PhotometryConfig,
@@ -26,6 +22,10 @@ use crate::sequence_analysis::{
 };
 use crate::spatial_analysis::{compute_spatial_metrics, PixelCalibration, SpatialAnalysisConfig};
 use anyhow::Result;
+use seiza_stars::hocus_focus_star_detection::{detect_stars_hocus_focus, HocusFocusParams};
+use seiza_stars::nina_star_detection::{
+    detect_stars_with_original, NoiseReduction, StarDetectionParams, StarSensitivity,
+};
 use seiza_stretch::{stretch_u16_to_u16, StretchParams};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};

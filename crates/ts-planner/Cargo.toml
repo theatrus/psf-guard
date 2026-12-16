@@ -2,7 +2,7 @@
 name = "psf-guard-ts-planner"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.100"
 # Follows Target Scheduler's planner closely, so it keeps Target Scheduler's
 # licence, file by file. See README.md.
 license = "MPL-2.0"

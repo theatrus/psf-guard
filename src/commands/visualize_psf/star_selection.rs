@@ -1,5 +1,5 @@
 /// Star selection strategies for PSF visualization
-use crate::hocus_focus_star_detection::HocusFocusStar;
+use seiza_stars::hocus_focus_star_detection::HocusFocusStar;
 
 #[allow(dead_code)]
 pub enum SelectionStrategy {

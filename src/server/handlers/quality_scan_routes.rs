@@ -794,7 +794,7 @@ pub(crate) fn scan_target(
     );
 
     tracing::info!(
-        "📐 Quality scan started for db={} target={} ({} images, {} spatial cached)",
+        "Quality scan started for db={} target={} ({} images, {} spatial cached)",
         ctx.id,
         req.target_id,
         work.len(),
@@ -942,7 +942,7 @@ pub(crate) fn scan_target(
             };
             if !spatial_items.is_empty() {
                 tracing::info!(
-                    "📐 Spatial scan concurrency: {} worker(s) — {}; {}",
+                    "Spatial scan concurrency: {} worker(s) — {}; {}",
                     lease.workers,
                     budget.rationale,
                     lease.summary()
@@ -974,7 +974,7 @@ pub(crate) fn scan_target(
                 // spatial stage; Seiza's own threads stay inside it too.
                 let workers = lease.workers.min(astrometry_items.len());
                 tracing::info!(
-                    "📐 Astrometry concurrency: {workers} worker(s) — {}; {}",
+                    "Astrometry concurrency: {workers} worker(s) — {}; {}",
                     budget.rationale,
                     lease.summary()
                 );
@@ -1081,14 +1081,14 @@ pub(crate) fn scan_target(
         }));
         if scan_body.is_err() {
             tracing::error!(
-                "📐 Spatial scan panicked for db={} target={}; finalizing progress",
+                "Spatial scan panicked for db={} target={}; finalizing progress",
                 ctx_arc.id,
                 target_id
             );
             crate::server::spatial_scan::finalize_scan(&ctx_arc.spatial_metrics);
         } else {
             tracing::info!(
-                "📐 Quality scan finished for db={} target={}",
+                "Quality scan finished for db={} target={}",
                 ctx_arc.id,
                 target_id
             );

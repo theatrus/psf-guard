@@ -2,7 +2,7 @@
 name = "psf-video-encoder"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.100"
 license = "MIT OR Apache-2.0"
 publish = false
 description = "Writes a video file with the computer's own encoder: AVFoundation on macOS, Media Foundation on Windows"

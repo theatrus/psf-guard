@@ -216,8 +216,8 @@ fn score_frames(candidates: &mut [Candidate], threads: Option<usize>) -> Result<
             let Ok(image) = crate::image_analysis::FitsImage::from_file(&candidate.path) else {
                 return;
             };
-            let params = crate::hocus_focus_star_detection::HocusFocusParams::default();
-            let result = crate::hocus_focus_star_detection::detect_stars_hocus_focus(
+            let params = seiza_stars::hocus_focus_star_detection::HocusFocusParams::default();
+            let result = seiza_stars::hocus_focus_star_detection::detect_stars_hocus_focus(
                 &image.data,
                 image.width,
                 image.height,

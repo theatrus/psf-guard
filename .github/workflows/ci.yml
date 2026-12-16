@@ -77,7 +77,7 @@ jobs:
       shell: bash
 
     - name: Install Rust
-      uses: dtolnay/rust-toolchain@1.99.1
+      uses: dtolnay/rust-toolchain@1.100.1
       with:
         toolchain: ${{ steps.rust-toolchain.outputs.channel }}
         components: rustfmt, clippy
@@ -345,7 +345,7 @@ jobs:
       shell: bash
 
     - name: Install Rust
-      uses: dtolnay/rust-toolchain@1.99.1
+      uses: dtolnay/rust-toolchain@1.100.1
       with:
         toolchain: ${{ steps.rust-toolchain.outputs.channel }}
         components: rustfmt, clippy

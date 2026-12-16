@@ -486,7 +486,7 @@ fn report_volume(
         }
         if culled_files > 0 {
             tracing::info!(
-                "🧹 Volume of {} at {:.1}% (limit {limit}%): culled {culled_files} files, {} MiB",
+                "Volume of {} at {:.1}% (limit {limit}%): culled {culled_files} files, {} MiB",
                 first.display(),
                 usage.percent(),
                 freed_bytes / (1 << 20)
