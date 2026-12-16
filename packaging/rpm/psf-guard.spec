@@ -8,7 +8,7 @@
 %global rustflags_debuginfo 0
 
 Name:           psf-guard
-Version:        0.16.2
+Version:        0.16.3
 Release:        1%{?dist}
 Summary:        Astronomical image analysis and quality assessment tool for N.I.N.A.
 
@@ -105,6 +105,11 @@ install -Dpm0600 packaging/rpm/systemd/psf-guard-worker.conf \
 %config(noreplace) %attr(0600,root,root) %{_sysconfdir}/%{name}/worker.conf
 
 %changelog
+* Tue Dec 15 2026 Yann Ramin <github@theatr.us> - 0.16.3-1
+- Add WBPP master lights from folder imports as WBPP stacks of their target
+- List each master, its target and how the target was found in the import preview
+- Keep a copy of the WBPP log with each stack for download
+
 * Mon Dec 14 2026 Yann Ramin <github@theatr.us> - 0.16.2-1
 - Name mosaic panels in the planner by a pattern or by hand
 - Read panel names from Target Scheduler targets and show them in the Library
