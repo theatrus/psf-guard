@@ -10,6 +10,7 @@ import { useGrading } from '../hooks/useGrading';
 import { useSpatialScan } from '../hooks/useSpatialScan';
 import { useStableScrollAnchor } from '../hooks/useStableScrollAnchor';
 import { useDbProjectTarget, useGridState, useFilters, useImageOrder, useLatestSearchParams, useUrlParams } from '../hooks/useUrlState';
+import { useCursorRef } from '../hooks/useCursorRef';
 import { cardIsOnScreen, useReorderAnchor, viewIsAtRest } from '../hooks/useReorderAnchor';
 import type { ImageOrder } from '../utils/imageOrder';
 import { useNewFrameIds } from '../hooks/useNewFrames';
@@ -391,7 +392,7 @@ export default function GroupedImageGrid({ useLazyImages = false }: GroupedImage
     return selectedId ?? flatImages[0]?.id ?? null;
   }, [flatImages, lastSelectedImageId, selectedImages, urlCurrentImageId]);
   const activeImageIdRef = useRef(activeImageId);
-  activeImageIdRef.current = activeImageId;
+  useCursorRef(activeImageIdRef, activeImageId, urlCurrentImageId);
 
   // Whether the person has moved the cursor in this scope, by keys or a
   // click. Until then the view is as it opened.
