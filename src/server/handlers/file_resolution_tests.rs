@@ -2,6 +2,7 @@ use super::{
     canonical_image_roots, fill_missing_star_metadata, find_fits_file, find_fits_file_cached,
     mapped_file_sha256, metadata_suffix_candidates, preview_cache_key, quality_scan_source,
     resolve_copy, resolve_mapped_remote_image_with, with_copy, AppError, DatabaseContext,
+    PreviewLook,
 };
 use crate::commands::sync::ChangedAcquiredImage;
 use crate::models::AcquiredImage;
@@ -157,11 +158,13 @@ fn a_copy_renders_under_its_own_key_and_only_for_its_light() {
     let own = preview_cache_key(
         &light,
         "frame_0115.fits",
-        "screen",
-        true,
-        0.2,
-        -2.8,
-        false,
+        PreviewLook {
+            size: "screen",
+            stretch: true,
+            midtone: 0.2,
+            shadow: -2.8,
+            color: false,
+        },
         None,
     );
     let keyed = with_copy(own.clone(), Some(&copy));

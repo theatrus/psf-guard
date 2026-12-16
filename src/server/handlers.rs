@@ -32,11 +32,11 @@ use image_routes::image_file_identity_cache_token;
 pub(crate) use image_routes::{
     annotated_cache_key, artifact_cache_path, generating_response, preview_cache_key,
     rendered_artifact_mapping_revision, resolve_copy, resolve_image_meta, serve_cached_png,
-    source_file_cache_token, with_copy, ResolvedCopy,
+    source_file_cache_token, with_copy, PreviewLook, ResolvedCopy,
 };
 use image_routes::{
     apply_grades, psf_multi_cache_key, resolve_copy_async, star_detection_cache_key,
-    tracked_cache_matches_source, write_cache_atomic,
+    tracked_cache_matches_source, write_cache_atomic, PsfGridLook,
 };
 pub use image_routes::{batch_update_image_grades, get_image, get_images, update_image_grade};
 use import_routes::{fill_missing_star_metadata, sanitize_file_stem, unique_db_file};

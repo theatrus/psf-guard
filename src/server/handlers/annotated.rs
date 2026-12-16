@@ -331,11 +331,13 @@ pub(super) fn status_for_item(
                 preview_cache_key(
                     image,
                     &file_only,
-                    &size,
-                    stretch,
-                    midtone,
-                    shadow,
-                    color,
+                    PreviewLook {
+                        size: &size,
+                        stretch,
+                        midtone,
+                        shadow,
+                        color,
+                    },
                     mapping_revision.as_deref(),
                 ),
                 copy.as_ref(),
@@ -520,11 +522,13 @@ pub async fn get_psf_visualization(
     let cache_key = psf_multi_cache_key(
         &image,
         &file_only,
-        num_stars,
-        &psf_type_str,
-        &sort_by,
-        &selection,
-        grid_cols,
+        PsfGridLook {
+            num_stars,
+            psf_type: &psf_type_str,
+            sort_by: &sort_by,
+            selection: &selection,
+            grid_cols,
+        },
         &source_token,
     );
     let cache_manager = ctx.cache();
