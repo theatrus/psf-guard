@@ -24,6 +24,7 @@ function rig(extra: Partial<RigSettings> = {}): RigSettings {
     name: 'RASA 8 · QHY600M',
     detail: '9600×6422 · bin 1×1',
     databases: ['Observatory'],
+    database_ids: ['observatory'],
     frames: 40,
     rules: {},
     camera: 'QHY600M',

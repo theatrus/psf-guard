@@ -158,7 +158,8 @@ pub struct ProjectOverviewResponse {
     pub guid: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "Target")]
 pub struct TargetResponse {
     pub id: i32,
     pub name: String,
@@ -330,10 +331,13 @@ pub struct UpdateGradeRequest {
 
 /// One grade assignment inside a batch. Entries may carry different
 /// statuses so an undo can restore a mixed selection in one request.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, ts_rs::TS)]
 pub struct BatchGradeEntry {
     pub image_id: i32,
+    #[ts(type = "'pending' | 'accepted' | 'rejected'")]
     pub status: String, // "accepted", "rejected", "pending"
+    /// Absent in a request: no reason.
+    #[ts(optional = nullable)]
     pub reason: Option<String>,
 }
 
@@ -344,7 +348,7 @@ pub struct BatchGradeRequest {
 
 /// The grades the batch replaced, so a client can record undo state
 /// without fetching every image first.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, ts_rs::TS)]
 pub struct BatchGradeResponse {
     pub updated: usize,
     pub previous: Vec<BatchGradeEntry>,

@@ -18,7 +18,8 @@ use axum::{extract::State, Json};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "StorageSettings")]
 pub struct StorageSettingsResponse {
     /// The cache's limit, which stacks and masters share unless they have
     /// their own.
@@ -39,7 +40,8 @@ pub struct StorageSettingsResponse {
     pub can_choose_folders: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "StorageFolder")]
 pub struct StorageFolderResponse {
     pub kind: StorageKind,
     /// In use now.
@@ -119,7 +121,9 @@ pub async fn get_storage_settings(
     Json(ApiResponse::success(response(&state)))
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, ts_rs::TS)]
+#[ts(optional_fields)]
+#[ts(rename = "StorageLimitsUpdate")]
 pub struct UpdateStorageSettingsRequest {
     /// The cache's limit; 100 turns culling off. Absent or null keeps it.
     /// Wider than a percent so a wrong number gets the range message.
@@ -197,7 +201,9 @@ pub async fn update_storage_settings(
     Ok(Json(ApiResponse::success(response(&state))))
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, ts_rs::TS)]
+#[ts(optional_fields)]
+#[ts(rename = "StorageFoldersUpdate")]
 pub struct UpdateStorageFoldersRequest {
     /// Absent or empty goes back to the default for each.
     #[serde(default)]

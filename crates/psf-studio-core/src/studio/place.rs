@@ -626,6 +626,8 @@ pub fn panes(split: Split, selected: &Place, document: &Document) -> Vec<Place> 
 
 /// A part of the tree. The parts are on screen in this order, top first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "StudioTreeSection"))]
 #[serde(rename_all = "snake_case")]
 pub enum TreeSection {
     /// The final picture, the steps on the combined picture and the layers

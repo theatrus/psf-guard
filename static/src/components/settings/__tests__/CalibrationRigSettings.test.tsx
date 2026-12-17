@@ -22,7 +22,7 @@ const ASKAR = '5a1e0000-0000-5000-8000-0000000000a1';
 const REDCAT = '5a1e0000-0000-5000-8000-0000000000b2';
 
 function rig(uuid: string, name: string, rules: RigSettings['rules'] = {}): RigSettings {
-  return { rig_uuid: uuid, name, detail: '6248×4176 · bin 1×1', databases: ['Observatory'], frames: 40, rules };
+  return { rig_uuid: uuid, name, detail: '6248×4176 · bin 1×1', databases: ['Observatory'], database_ids: ['observatory'], frames: 40, rules };
 }
 
 const current = (rigs: RigSettings[], global: Record<string, unknown> = { thin_master_frames: 4 }) => ({

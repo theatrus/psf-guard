@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 
 /// What a step does. The order here is the order a chain runs them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ProcessingCategory"))]
 #[serde(rename_all = "snake_case")]
 pub enum Category {
     /// Taking the sky's background out: first, so every later tool works

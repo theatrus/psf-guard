@@ -18,12 +18,14 @@ use crate::server::{
     state::AppState,
 };
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "ExportSettings")]
 pub struct ExportSettingsResponse {
     /// The layout the export dialog starts from. Never absent: an
     /// unconfigured registry resolves to the standard layout.
     pub default_layout: ExportLayout,
-    /// The WBPP settings an export or an in-app run starts from. Never
+    /// The stacking program settings an export or an in-app run starts
+    /// from. Never
     /// absent: an unconfigured registry resolves to the defaults.
     pub wbpp: WbppOptions,
 }

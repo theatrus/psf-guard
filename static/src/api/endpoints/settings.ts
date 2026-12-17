@@ -35,6 +35,7 @@ import type {
   ProcessingSetup,
   ProcessingSetupKind,
   ProcessingSetupsDocument,
+  ProcessingSetupsFile,
   ProcessingSetupsImportResult,
 } from '../types';
 import { getApi } from '../http';
@@ -513,7 +514,8 @@ export const settingsApi = {
     const { data } = await apiInstance.get<ApiResponse<ProcessingSetupsDocument>>(
       '/processing-setups'
     );
-    return data.data ?? { schema_version: 1, setups: [] };
+    if (!data.data) throw new Error(data.error || 'Failed to load the processing setups');
+    return data.data;
   },
 
   saveProcessingSetup: async (
@@ -550,7 +552,7 @@ export const settingsApi = {
   },
 
   importProcessingSetups: async (
-    document: ProcessingSetupsDocument
+    document: ProcessingSetupsFile
   ): Promise<ProcessingSetupsImportResult> => {
     const apiInstance = await getApi();
     const { data } = await apiInstance.post<ApiResponse<ProcessingSetupsImportResult>>(

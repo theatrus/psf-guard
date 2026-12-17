@@ -124,9 +124,11 @@ fn default_black_clipping() -> f64 {
 /// one snapshot, as N.I.N.A. held them while it took the frame. Stored in
 /// the registry, so a field this build does not know is ignored there; a
 /// plugin's request is held to the known fields by [`strict_settings`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "ProfileSettingsSnapshot")]
 pub struct ProfileSettings {
     #[serde(default)]
+    #[ts(type = "string")]
     pub star_detector: StarDetectorSelection,
     #[serde(default)]
     pub star_sensitivity: Sensitivity,
@@ -151,12 +153,15 @@ pub struct ProfileSettings {
     #[serde(default)]
     pub autofocus_brightest_stars: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub focal_length_mm: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub pixel_size_um: Option<f64>,
     /// Hocus Focus's stored options among [`HOCUS_FOCUS_KEYS`], by its own
     /// names. A key absent here takes Hocus Focus's default.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, type = "Record<string, boolean | number | string>")]
     pub hocus_focus: BTreeMap<String, serde_json::Value>,
 }
 

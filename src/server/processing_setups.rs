@@ -30,7 +30,8 @@ use crate::server::{
     state::AppState,
 };
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "ProcessingSetupsDocument")]
 pub struct ProcessingSetupsResponse {
     pub schema_version: u32,
     pub setups: Vec<ProcessingSetupRecord>,
@@ -39,6 +40,7 @@ pub struct ProcessingSetupsResponse {
     pub default_color: Option<String>,
     /// The pipeline new color previews start from, with a stretch for every
     /// channel: the marked setup's, or the built-in one.
+    #[ts(type = "import('../../api/types/common').StackColorProcessing")]
     pub default_color_processing: StackColorProcessing,
 }
 
@@ -82,7 +84,8 @@ pub struct ImportedSetup {
     pub updated_unix_seconds: Option<i64>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "ProcessingSetupsImportResult")]
 pub struct ImportSetupsResponse {
     pub imported: usize,
     pub replaced: usize,

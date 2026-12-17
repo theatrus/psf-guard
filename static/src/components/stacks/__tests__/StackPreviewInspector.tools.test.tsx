@@ -1,9 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { OverlaySolution } from '@seiza/astro-overlay';
 import { apiClient } from '../../../api/client';
-import type { AstrometryAnalysis } from '../../../api/types';
+import type { AstrometryAnalysis, AstrometrySolutionResponse } from '../../../api/types';
 import { setMeasureOption } from '../../../hooks/useMeasureOptions';
 import { setSkyOverlay } from '../../../hooks/useSkyOverlay';
 import type { PixelRect, PixelWindow } from '../../../utils/pixelWindow';
@@ -22,19 +21,25 @@ function stackWindow(rect: PixelRect): PixelWindow {
 }
 
 // North up, east left, 1"/px, with the given RA and Dec at pixel (50, 50).
-function solutionAt(ra: number, dec: number): OverlaySolution {
+function solutionAt(ra: number, dec: number): AstrometrySolutionResponse {
   return {
     image_width: 100,
     image_height: 100,
     center_ra_deg: ra,
     center_dec_deg: dec,
     pixel_scale_arcsec_per_pixel: 1,
-    wcs: { crval: [ra, dec], crpix: [50, 50], cd: [[-1 / 3600, 0], [0, 1 / 3600]] },
+    matched_stars: 0,
+    rms_arcsec: 0,
+    wcs: {
+      crval: [ra, dec], crpix: [50, 50], cd: [[-1 / 3600, 0], [0, 1 / 3600]],
+      ctype: ['RA---TAN', 'DEC--TAN'], cunit: ['deg', 'deg'], radesys: 'ICRS', equinox: 2000,
+    },
+    footprint: [],
     objects: [],
-  } as OverlaySolution;
+  };
 }
 
-function analysis(solution?: OverlaySolution): AstrometryAnalysis {
+function analysis(solution?: AstrometrySolutionResponse): AstrometryAnalysis {
   return {
     image_id: 0,
     status: solution ? 'solved' : 'catalog_only',

@@ -37,6 +37,11 @@ const found: Settings = {
   ready: true,
   runs_dir: null,
   runs_dir_free_bytes: null,
+  storage: { max_volume_percent: 80, intermediate_days: 7, master_days: 30 },
+  storage_report: {
+    checked_at: null, runs: 0, intermediate_bytes: 0, master_bytes: 0, deleted_files: 0,
+    freed_bytes: 0, volumes: [], errors: [],
+  },
 };
 
 const missing: Settings = {
@@ -46,6 +51,11 @@ const missing: Settings = {
   ready: false,
   runs_dir: null,
   runs_dir_free_bytes: null,
+  storage: { max_volume_percent: 80, intermediate_days: 7, master_days: 30 },
+  storage_report: {
+    checked_at: null, runs: 0, intermediate_bytes: 0, master_bytes: 0, deleted_files: 0,
+    freed_bytes: 0, volumes: [], errors: [],
+  },
 };
 
 const ok = (data: Settings) => ({ success: true, data, error: null });

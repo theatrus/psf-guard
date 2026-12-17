@@ -18,7 +18,8 @@ use super::HocusFocusVersion;
 use seiza_stars::hocus_focus_star_detection::{HocusFocusParams, MeasurementAverage};
 
 /// How a frame's HFR summarizes its stars.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "HocusFocusAverage")]
 #[serde(rename_all = "snake_case")]
 pub enum Average {
     #[default]
@@ -29,7 +30,7 @@ pub enum Average {
 /// Every Hocus Focus setting that changes a measurement, resolved from a
 /// profile. Two frames measured with equal knobs are measured alike, so the
 /// knobs are part of the scan's cache key.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct HocusFocusKnobs {
     pub hotpixel_filtering: bool,
     /// Off, hot-pixel filtering replaces every pixel by its 3 × 3 median.

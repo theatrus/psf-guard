@@ -17,6 +17,7 @@ pub const LOCAL_TILE_SIZE: usize = 256;
 
 /// How frame backgrounds are matched to the reference.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum StackNormalization {
     /// One gain per channel and a smoothed grid of background offsets, so
@@ -32,6 +33,7 @@ pub enum StackNormalization {
 
 /// How much each admitted frame counts toward the mean.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum StackWeighting {
     /// Seiza's inverse-noise-variance weights: each frame's noise is
@@ -45,6 +47,7 @@ pub enum StackWeighting {
 
 /// The transform registration fits from reference to frame.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum StackRegistration {
     /// A quadratic polynomial, which follows lens distortion across a
@@ -59,6 +62,7 @@ pub enum StackRegistration {
 
 /// How registration resamples each frame onto the reference grid.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum StackInterpolation {
     /// Lanczos-3, clamped against ringing: sharper stars, slower.
@@ -70,6 +74,7 @@ pub enum StackInterpolation {
 /// Which frame sets the stack's grid and, under local background
 /// normalization, the background every frame is matched to.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum StackReference {
     /// Seiza's score from the frame's own stars and sky noise, preferring
@@ -82,6 +87,7 @@ pub enum StackReference {
 
 /// What follows the live pass.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum StackFinalPass {
     /// Read every admitted frame three more times and integrate them with
@@ -111,6 +117,7 @@ pub const MAX_DRIZZLE_SCALE: u32 = seiza_stacking::MAX_DRIZZLE_SCALE;
 /// onto a grid `scale` times finer than the reference, so nothing is
 /// interpolated. It pays when frames are dithered by several pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(default)]
 pub struct StackDrizzle {
     /// Output pixels per reference pixel along each axis, 1 to
@@ -121,6 +128,7 @@ pub struct StackDrizzle {
     /// monochrome frame, [`seiza_stacking::BAYER_DROP_SHRINK`] for a Bayer
     /// frame.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub drop_shrink: Option<f32>,
 }
 
@@ -145,6 +153,7 @@ impl StackDrizzle {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(default)]
 pub struct StackMethod {
     pub normalization: StackNormalization,
@@ -161,6 +170,7 @@ pub struct StackMethod {
     pub reference_rotation_margin_degrees: f64,
     /// A drizzle in the final pass; `None` publishes the integration.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub drizzle: Option<StackDrizzle>,
 }
 

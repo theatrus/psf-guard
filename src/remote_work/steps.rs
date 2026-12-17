@@ -92,7 +92,8 @@ pub fn held_threads() -> usize {
 }
 
 /// What fixes a provider no machine offers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "ProcessingRemedy")]
 #[serde(rename_all = "snake_case")]
 pub enum Remedy {
     /// Install RC-Astro's `rc-astro` CLI.

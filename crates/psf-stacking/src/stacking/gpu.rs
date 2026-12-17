@@ -27,6 +27,7 @@ pub const DEFAULT_GPU_CONCURRENCY: u32 = 3;
 pub const MAX_GPU_CONCURRENCY: u32 = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(default)]
 pub struct StackGpu {
     /// `false` keeps every pass on the CPU and never opens the device.

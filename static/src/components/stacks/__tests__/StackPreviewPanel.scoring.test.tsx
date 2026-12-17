@@ -129,6 +129,8 @@ describe('StackPreviewPanel scoring provenance', () => {
       penalty_satellite: 1,
       penalty_pointing: 1,
       penalty_temporal: 1,
+      penalty_hfr_rise: 1,
+      penalty_star_loss: 1,
       hfr_reject_above: null,
       star_count_reject_below: null,
     });

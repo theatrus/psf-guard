@@ -207,6 +207,8 @@ pub const FOLDER_VARIABLE: &str = "PSF_GUARD_NOISE_MODEL_DIR";
 /// be asked for. They are the defaults and the ranges of the step's
 /// settings, and the card's hash covers them.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "SharpenModelCard"))]
 pub struct SharpenCard {
     /// The share of its width each star is brought to when a step leaves
     /// the setting out.
@@ -221,6 +223,8 @@ pub struct SharpenCard {
 /// What a star removal model's card gives a run: the share of the halos it
 /// keeps in the starless image when a step leaves the setting out.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "StarlessModelCard"))]
 pub struct StarlessCard {
     /// The share of the bright stars' halos left in the starless image,
     /// from 0 to 1. The rest leaves with the stars.
@@ -232,6 +236,8 @@ pub struct StarlessCard {
 /// the backend and the graph's precision. A worker offers it, a task
 /// demands it, and a result's cache identity includes it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "NoiseModelIdentity"))]
 pub struct Identity {
     /// The model's name, such as `noise-v1-d33` or `sharpen-v1-s102`.
     pub model: String,
@@ -250,16 +256,19 @@ pub struct Identity {
     /// What the card of a sharpen model gives a run. Absent for the other
     /// models.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub sharpen: Option<SharpenCard>,
     /// What the card of a star removal model gives a run. Absent for the
     /// other models. An identity with neither card is the noise model's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub starless: Option<StarlessCard>,
     /// The star catalog and the object catalog a star removal reads, each
     /// by its file's name, size and the time it was written, or `none`.
     /// A run lists the image's stars and galaxies from them, so another
     /// catalog, or none, gives other pixels. Absent for the other models.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub catalogs: Option<String>,
 }
 
@@ -965,15 +974,20 @@ pub fn default_folder() -> PathBuf {
 
 /// One model on this machine.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "NoiseModelState"))]
 pub struct ModelState {
     /// The installed model's name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub model: Option<String>,
     /// Why there is no usable model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub problem: Option<String>,
     /// What the next run uses, when the model and ONNX Runtime are usable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub identity: Option<Identity>,
 }
 
@@ -981,24 +995,32 @@ pub struct ModelState {
 /// The noise model's state is in `model`, `model_problem` and `identity`,
 /// where it was before there was a second model.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "NoiseModelInstalled"))]
 pub struct Installed {
     /// ONNX Runtime's library, when one is on disk.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub runtime_path: Option<String>,
     /// The version the library reports, once it is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub runtime_version: Option<String>,
     /// Why there is no usable ONNX Runtime.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub runtime_problem: Option<String>,
     /// The installed noise model's name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub model: Option<String>,
     /// Why there is no usable noise model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub model_problem: Option<String>,
     /// What the next noise model run uses, when both are usable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub identity: Option<Identity>,
     /// The sharpen model on this machine.
     #[serde(default)]
@@ -1008,11 +1030,13 @@ pub struct Installed {
     pub starless: ModelState,
     /// Each backend Seiza knows, and why it cannot run here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<_>"))]
     pub backends: Vec<BackendLine>,
     /// Whether this machine can run a model on the GPU and the Neural
     /// Engine at once, so Settings can offer it. Known once ONNX Runtime
     /// is open.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<_>"))]
     pub both_engines_available: bool,
     /// The folder the downloads go to.
     pub folder: String,
@@ -1046,10 +1070,13 @@ impl Installed {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "NoiseModelBackend"))]
 pub struct BackendLine {
     pub backend: String,
     /// Why it cannot run here; absent when it can.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub unavailable: Option<String>,
     /// Whether PSF Guard picks it. Seiza picks only backends it has
     /// measured on this kind of hardware.
@@ -1057,6 +1084,7 @@ pub struct BackendLine {
     /// Whether it runs only when the settings ask for it:
     /// [`Config::both_engines`].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<_>"))]
     pub by_setting: bool,
 }
 

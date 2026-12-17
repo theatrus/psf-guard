@@ -1,111 +1,9 @@
 // Types that more than one part of the API uses.
 
-import type { OverlaySolution } from '@seiza/astro-overlay';
 import type { ExportPlacement, WbppOptions } from '../../generated/api/transfer';
 import type { AutoImportSettings } from '../../generated/api/import';
-
-export interface Target {
-  id: number;
-  name: string;
-  ra: number;
-  dec: number;
-  active: boolean;
-  image_count: number;
-  accepted_count: number;
-  rejected_count: number;
-  has_files: boolean;
-}
-
-export interface ExposureGroup {
-  key: string;
-  label: string;
-  min_seconds: number | null;
-  max_seconds: number | null;
-}
-
-export type AstrometryAnalysisStatus = 'unavailable' | 'catalog_only' | 'solved' | 'failed';
-
-export type AstrometrySolveMode = 'embedded_wcs' | 'hinted' | 'blind';
-
-export type AstrometryCatalogScope =
-  | 'embedded_footprint'
-  | 'solved_footprint'
-  | 'estimated_field'
-  | 'nearby_target';
-
-export interface AstrometryCoordinateSource {
-  ra_deg: number;
-  dec_deg: number;
-  source: string;
-  header_keywords?: string[];
-}
-
-export interface CatalogHit {
-  stable_id: string;
-  source: string;
-  aliases: string[];
-  parent_ids: string[];
-  alternate_ids: string[];
-  alternate_sources: string[];
-  name: string;
-  common_name: string;
-  kind: string;
-  mag: number | null;
-  major_arcmin: number | null;
-  minor_arcmin: number | null;
-  position_angle_deg: number | null;
-  ra_deg: number;
-  dec_deg: number;
-  center_inside: boolean;
-  extent_only: boolean;
-  distance_from_center_deg: number;
-  predicted_prominence: number;
-}
-
-export interface PointingResult {
-  expected_ra_deg: number;
-  expected_dec_deg: number;
-  east_offset_arcsec?: number;
-  north_offset_arcsec?: number;
-  separation_arcsec: number;
-  target_in_frame: boolean;
-  target_edge_margin_px?: number;
-}
-
-export interface AstrometryAnalysis {
-  image_id: number;
-  status: AstrometryAnalysisStatus;
-  mode?: AstrometrySolveMode;
-  hint_source?: AstrometryCoordinateSource;
-  expected_source?: AstrometryCoordinateSource;
-  solution?: OverlaySolution;
-  catalog_hits: CatalogHit[];
-  catalog_scope?: AstrometryCatalogScope;
-  catalog_radius_deg?: number;
-  pointing?: PointingResult;
-  solver_provenance?: {
-    seiza_version: string;
-    detection_backend: string;
-    star_catalog: { name: string; path: string; format: string; size_bytes: number };
-    blind_index?: { name: string; path: string; format: string; size_bytes: number };
-  };
-  solve_attempt?: {
-    outcome: 'solved' | 'no_match' | 'insufficient_stars' | 'decode_error' | 'unsupported_image' | 'resource_unavailable' | 'cancelled' | 'internal_error';
-    modes_attempted: AstrometrySolveMode[];
-    detected_stars?: number;
-    duration_ms: number;
-    image_quality_evidence: boolean;
-    cacheable: boolean;
-  };
-  source_fingerprint: {
-    canonical_path: string;
-    size_bytes: number;
-    modified_unix_seconds: number;
-    modified_subsec_nanos?: number;
-  };
-  computed_at: number;
-  error?: string;
-}
+import type { ProcessingCategory } from '../../generated/api/tools';
+import type { ExportLayout, StarSource } from '../../generated/api/stacking';
 
 export interface ApiResponse<T> {
   success: boolean;
@@ -113,24 +11,6 @@ export interface ApiResponse<T> {
   error?: string;
   status?: 'ready' | 'loading' | 'refreshing';
 }
-
-/** One grade assignment inside a batch; entries may carry different
- * statuses so an undo can restore a mixed selection in one request. */
-export interface BatchGradeEntry {
-  image_id: number;
-  status: 'pending' | 'accepted' | 'rejected';
-  reason?: string | null;
-}
-
-export interface BatchGradeResponse {
-  updated: number;
-  /** The grades the batch replaced, for undo state. */
-  previous: BatchGradeEntry[];
-}
-
-// Readiness of an on-demand preview/annotated artifact (the server generates
-// it asynchronously on a bounded interactive queue; the frontend batch-polls).
-export type GenerationState = 'ready' | 'generating' | 'error';
 
 /** What the server is doing for a PSF Studio picture that is not rendered
  *  yet. */
@@ -209,15 +89,6 @@ export interface CalibrationFrameSpan {
  * `source_frame` stack keeps its reference frame's rotation, turned half a
  * turn where the reference sits on the far side of a meridian flip.
  */
-/**
- * How an export arranges its files.
- *
- * `standard` groups by target, PSF Guard's own tree. `wbpp` gives each frame
- * type its own root for WeightedBatchPreprocessing, and folds dark flats in
- * with the darks because WBPP has no dark-flat type of its own.
- */
-export type ExportLayout = 'standard' | 'wbpp';
-
 /** The choices the export dialog collects for one export. */
 export interface ExportChoice {
   layout: ExportLayout;
@@ -233,58 +104,6 @@ export interface ExportChoice {
   remote_root?: string;
   /** The WBPP settings the runner passes; meaningful for the WBPP layout. */
   wbpp?: WbppOptions;
-}
-
-/**
- * How a stack weighs its admitted frames. `noise` (default) weighs each by
- * the inverse of its noise variance; `equal` counts every frame the same.
- */
-export type StackWeighting = 'noise' | 'equal';
-
-/**
- * How a stack integrates its frames. One server-wide choice, edited on the
- * Stacking settings page; every job and artifact records the one it used.
- */
-export interface StackMethod {
-  normalization: 'local_background' | 'global' | 'local';
-  weighting: StackWeighting;
-  registration: 'quadratic' | 'affine' | 'similarity';
-  interpolation: 'lanczos3' | 'bilinear';
-  /** Integrate a Bayer frame's photosites rather than demosaiced pixels. */
-  bayer_drizzle: boolean;
-  /** `auto` is Seiza's choice from each frame's stars and sky. */
-  reference: 'auto' | 'best_graded';
-  /** `draft` publishes the live stack without the final rejection pass. */
-  final_pass: 'reintegrate' | 'draft';
-  /**
-   * With an automatic reference, degrees a frame's plate-solved rotation
-   * must sit inside Seiza's 10° limit to count toward an orientation group.
-   */
-  reference_rotation_margin_degrees: number;
-  /**
-   * A drizzle in the final pass: `scale` output pixels per reference pixel,
-   * 1 to 4, and each drop's side in source pixels. Absent: no drizzle.
-   */
-  drizzle?: StackDrizzle | null;
-}
-
-export interface StackDrizzle {
-  scale: number;
-  /** Absent: Seiza's size for the frame type. */
-  drop_shrink?: number | null;
-}
-
-export interface StackScoringSettings {
-  penalty_satellite: number;
-  penalty_pointing: number;
-  penalty_temporal: number;
-  /** Absent on an artifact recorded before these scales existed: 1. */
-  penalty_hfr_rise?: number;
-  penalty_star_loss?: number;
-  hfr_reject_above: number | null;
-  star_count_reject_below: number | null;
-  /** Absent at the default, PSF Guard's scan. */
-  star_source?: StarSource;
 }
 
 export type StackStretchColorStrategy = 'linked' | 'unlinked' | 'luminance-preserving';
@@ -380,120 +199,6 @@ export type StackStretchModel =
 export interface StackStretchRequest {
   model: StackStretchModel;
   color_strategy: StackStretchColorStrategy;
-}
-
-/** The kinds of processing step, in the order a chain runs them. */
-export type ProcessingCategory = 'background' | 'sharpen' | 'denoise' | 'star_removal';
-
-/** What this server has installed for Seiza's models: the noise model, in
- *  `model` and `model_problem`, the sharpen model and ONNX Runtime. */
-export interface NoiseModelInstalled {
-  /** ONNX Runtime's library; sent to people who manage the server. */
-  runtime_path?: string;
-  runtime_version?: string;
-  runtime_problem?: string;
-  /** The installed noise model's name, such as `noise-v1-d33`. */
-  model?: string;
-  model_problem?: string;
-  /** The sharpen model: its name, such as `sharpen-v1-s102`, or why there
-   *  is none. Absent from a server older than the sharpen model. */
-  sharpen?: { model?: string; problem?: string };
-  backends?: Array<{ backend: string; unavailable?: string; automatic: boolean }>;
-  /** Whether this server can run a model on Apple's GPU and Neural Engine
-   *  at once. Known once ONNX Runtime is installed. */
-  both_engines_available?: boolean;
-  /** The folder the downloads go to; empty for a viewer. */
-  folder: string;
-}
-
-/** An offline sky map install's state. */
-export interface SkyMapInstallProgress {
-  running: boolean;
-  /** The set being installed, or the last one. */
-  set?: string;
-  message: string;
-  bytes_completed?: number;
-  bytes_total?: number;
-  error?: string;
-  started_at?: number;
-  finished_at?: number;
-}
-
-/** One set N.I.N.A. publishes. */
-export interface SkyMapSet {
-  key: string;
-  name: string;
-  covers: string;
-  licence?: string;
-  /** The download's size. */
-  bytes: number;
-  /** The free space an install needs while it runs. */
-  room_needed: number;
-  installed: boolean;
-}
-
-/** One installed offline sky map. */
-export interface InstalledSkyMap {
-  /** The survey layer's id in Framing. */
-  id: string;
-  /** The map's folder name, which removes or moves it. */
-  folder: string;
-  name: string;
-  attribution: string;
-  tiles: number;
-  bytes: number;
-  /** The published set it is, when it is one. */
-  set?: string;
-  /** Still under the cache folder, where earlier versions installed maps. */
-  in_cache: boolean;
-}
-
-/** What Settings › Offline sky maps shows. */
-export interface SkyMapsView {
-  /** Server paths; absent for someone who may not manage the server. */
-  folder?: string;
-  default_folder?: string;
-  /** A folder is chosen in Settings. */
-  chosen: boolean;
-  free_bytes?: number;
-  sets: SkyMapSet[];
-  installed: InstalledSkyMap[];
-  /** Survey pictures fetched online and kept under the cache. */
-  cutouts_bytes: number;
-  install: SkyMapInstallProgress;
-}
-
-/** What a download fetches: ONNX Runtime, the noise model (`model`) or the
- *  sharpen model. */
-export type NoiseModelDownloadPart = 'runtime' | 'model' | 'sharpen_model';
-
-export interface NoiseModelDownloadProgress {
-  running: boolean;
-  part?: NoiseModelDownloadPart;
-  message: string;
-  bytes_completed?: number;
-  bytes_total?: number;
-  error?: string;
-  started_at?: number;
-  finished_at?: number;
-}
-
-/** Seiza's models on this server: what is installed and the download under
- *  way. */
-export interface SeizaNoiseModel {
-  installed: NoiseModelInstalled;
-  /** The ONNX Runtime path a person set. */
-  onnxruntime?: string;
-  /** The ONNX Runtime release PSF Guard can download for this server;
-   *  absent when it has none for this kind of computer. */
-  runtime_download?: string;
-  /** Whether ONNX Runtime is inside the macOS app this server runs from.
-   *  The app then uses that library and no other. */
-  runtime_in_app?: boolean;
-  /** The saved choice to run a model on the GPU and the Neural Engine at
-   *  once. */
-  both_engines?: boolean;
-  download: NoiseModelDownloadProgress;
 }
 
 export type RcAstroParameterValue = number | boolean;
@@ -758,7 +463,3 @@ export interface PenaltyScaleParams {
   /** Which measurement of stars and HFR scoring prefers. Absent: scan. */
   star_source?: StarSource;
 }
-
-/** Where a star count or HFR came from: PSF Guard's quality scan, or what
- *  the capture software (N.I.N.A.) recorded. */
-export type StarSource = 'scan' | 'capture';

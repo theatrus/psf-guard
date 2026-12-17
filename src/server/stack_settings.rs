@@ -14,7 +14,8 @@ use axum::{extract::State, Json};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "StackAutomationSettings")]
 pub struct StackSettingsResponse {
     /// Remembered stack previews rebuild on their own when frames arrive, a
     /// sync lands, or grades change.
@@ -194,7 +195,8 @@ pub async fn update_stack_settings(
     Ok(Json(ApiResponse::success(response(policy))))
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "StackMethodSettings")]
 pub struct StackMethodResponse {
     /// What new stacks use now.
     pub method: StackMethod,
@@ -259,7 +261,8 @@ pub async fn update_stack_method(
     Ok(Json(ApiResponse::success(method_response(method))))
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "StackGpuSettings")]
 pub struct StackGpuResponse {
     /// What builds starting now use.
     pub gpu: StackGpu,
@@ -320,7 +323,8 @@ pub async fn update_stack_gpu(
 }
 
 /// How much of the processor background work may take.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "WorkerSettings")]
 pub struct WorkerSettingsResponse {
     /// In effect now, 0.05–1.
     pub interactive_ratio: f64,

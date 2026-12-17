@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../api/client';
-import type { ProcessingSetup, ProcessingSetupsDocument } from '../../api/types';
+import type { ProcessingSetup, ProcessingSetupsFile } from '../../api/types';
 import { setupExportFilename } from '../stacks/processingSetups';
 import { PROCESSING_SETUPS_QUERY_KEY, processingSetupsQuery } from '../stacks/defaultColorSetup';
 import { useAccess } from '../../auth/access';
@@ -64,7 +64,7 @@ export default function ProcessingSetupsManager() {
     onError: (cause) => fail(cause, 'Marking the default setup failed'),
   });
   const importSetups = useMutation({
-    mutationFn: (document: ProcessingSetupsDocument) =>
+    mutationFn: (document: ProcessingSetupsFile) =>
       apiClient.importProcessingSetups(document),
     onSuccess: (result) => {
       refresh();
@@ -75,7 +75,7 @@ export default function ProcessingSetupsManager() {
     onError: (cause) => fail(cause, 'Importing setups failed'),
   });
 
-  const download = (document_: ProcessingSetupsDocument, filename: string) => {
+  const download = (document_: ProcessingSetupsFile, filename: string) => {
     const blob = new Blob([`${JSON.stringify(document_, null, 2)}\n`], {
       type: 'application/json',
     });
@@ -107,11 +107,11 @@ export default function ProcessingSetupsManager() {
       const parsed: unknown = JSON.parse(await file.text());
       if (
         typeof parsed !== 'object' || parsed === null ||
-        !Array.isArray((parsed as ProcessingSetupsDocument).setups)
+        !Array.isArray((parsed as ProcessingSetupsFile).setups)
       ) {
         throw new Error('This file is not a processing setups export');
       }
-      importSetups.mutate(parsed as ProcessingSetupsDocument);
+      importSetups.mutate(parsed as ProcessingSetupsFile);
     } catch (cause) {
       fail(cause, 'Importing setups failed');
     }

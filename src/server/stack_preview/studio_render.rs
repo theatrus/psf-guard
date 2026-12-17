@@ -378,10 +378,12 @@ pub(crate) struct StatusQuery<'a> {
 }
 
 /// Where a request stands, for the status route.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "StudioRenderStatus")]
 pub struct RenderStatus {
     pub state: crate::server::preview_queue::GenerationState,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub error: Option<String>,
     /// What the document asks for that the rendered picture does not have,
     /// by name. Empty while the picture is not rendered.
@@ -391,20 +393,30 @@ pub struct RenderStatus {
     /// What the server is doing for the request: `queued`,
     /// `waiting_for_channels`, `preparing`, `running_tools` or `rendering`.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(
+        optional,
+        type = "'queued' | 'waiting_for_channels' | 'preparing' | 'running_tools' | 'rendering'"
+    )]
     pub stage: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub detail: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub percent: Option<u32>,
     /// The revision the request renders; none for a draft.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub revision: Option<u32>,
     /// The rendered file's key, once it is rendered.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub key: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub width: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub height: Option<usize>,
 }
 

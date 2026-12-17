@@ -276,13 +276,14 @@ pub fn progress_snapshot(store: &RwLock<WbppRunStore>) -> WbppRunProgress {
 // PixInsight settings
 // ----------------------------------------------------------------------------
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "PixInsightSettings")]
 pub struct PixInsightSettingsResponse {
     /// The executable the settings name, if any.
     pub binary: Option<String>,
     pub detection: Detection,
     pub display: DisplayPlan,
-    /// Whether a run could start now: PixInsight found and a display
+    /// Whether a run could start now: the program found and a display
     /// available.
     pub ready: bool,
     /// The runs folder the settings name, if any. Absent means each

@@ -941,6 +941,7 @@ pub fn calibrate_roles(
 
 /// A TAN solution as PSF Guard's API and a kept solve write it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct WcsResponse {
     pub crval: [f64; 2],
     pub crpix: [f64; 2],

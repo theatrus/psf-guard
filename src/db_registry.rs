@@ -1039,8 +1039,9 @@ pub struct ExportSettings {
     pub wbpp: Option<crate::commands::export::wbpp::WbppOptions>,
 }
 
-/// Cleanup of PSF Guard's WBPP work folders. Zero master days keeps masters forever.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Cleanup of the external stacking program's work folders. Zero master
+/// days keeps masters forever.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(default)]
 pub struct WbppStoragePolicy {
     pub max_volume_percent: u8,

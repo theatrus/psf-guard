@@ -83,24 +83,29 @@ pub fn config() -> Config {
 
 /// What this server has installed for Seiza's models, and the download
 /// under way: one part of `GET /api/tools/processing`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "SeizaNoiseModel")]
 pub struct SeizaInstall {
     /// ONNX Runtime, the noise model and the sharpen model on this server.
     pub installed: Installed,
     /// The ONNX Runtime path a person set, when one is set.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub onnxruntime: Option<String>,
     /// The ONNX Runtime release PSF Guard downloads for this server, or
     /// absent when it has none for this kind of computer.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub runtime_download: Option<String>,
     /// Whether ONNX Runtime is inside the macOS app this server runs from.
     /// The app then uses that library and no other.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<_>")]
     pub runtime_in_app: bool,
     /// The saved choice to run a model on the GPU and the Neural Engine at
     /// once. `installed.both_engines_available` is whether this server can.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<_>")]
     pub both_engines: bool,
     pub download: DownloadProgress,
 }
@@ -187,7 +192,8 @@ pub async fn update_settings(
 }
 
 /// What a download fetches.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "NoiseModelDownloadPart")]
 #[serde(rename_all = "snake_case")]
 pub enum DownloadPart {
     /// ONNX Runtime: Microsoft's release archive, from the first of
@@ -233,22 +239,29 @@ pub struct DownloadRequest {
 }
 
 /// A download's state, for Settings and the job line.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(rename = "NoiseModelDownloadProgress")]
 pub struct DownloadProgress {
     pub running: bool,
     /// The part being fetched now.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub part: Option<DownloadPart>,
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub bytes_completed: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub bytes_total: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub started_at: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub finished_at: Option<u64>,
 }
 

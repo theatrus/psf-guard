@@ -72,7 +72,7 @@ pub struct GenJob {
 }
 
 /// Readiness of a cache artifact, as reported to the polling frontend.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 pub enum GenerationState {
     Ready,

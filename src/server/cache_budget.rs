@@ -161,7 +161,8 @@ pub fn last_reports(budget: &CacheBudget) -> Vec<VolumeReport> {
 }
 
 /// One volume holding storage folders, as the last pass found it.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "CacheVolumeReport")]
 pub struct VolumeReport {
     /// The folder holding every storage folder on the volume, for people to
     /// find it by: the cache folder, not one database's folder inside it.
@@ -177,7 +178,8 @@ pub struct VolumeReport {
     pub max_percent: u8,
     /// Image previews, annotated previews and star lists.
     pub preview_bytes: u64,
-    /// Stacks, color previews, WBPP stacks and their checkpoints.
+    /// Stacks, color previews, stacks from the external program and their
+    /// checkpoints.
     pub stack_bytes: u64,
     pub calibration_bytes: u64,
     pub other_bytes: u64,

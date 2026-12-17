@@ -26,15 +26,19 @@ const NARROWBAND_SETTING: &str = "narrowband_filters";
 
 /// The LRGB filters and the narrowband filters, each when it is known.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct FilterSets {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub lrgb: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub narrowband: Option<String>,
 }
 
 /// The sets a person can choose from, without "none".
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct FilterChoices {
     pub lrgb: Vec<Choice>,
     pub narrowband: Vec<Choice>,

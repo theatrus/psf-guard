@@ -30,7 +30,8 @@ use crate::server::{
     state::AppState,
 };
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "AstroBinSettings")]
 pub struct AstroBinSettingsResponse {
     /// Filter name to AstroBin equipment id. Never absent: an unconfigured
     /// registry has an empty map.
