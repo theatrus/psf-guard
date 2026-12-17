@@ -76,7 +76,8 @@ pub struct RemovedQuery {
     pub batch: Option<String>,
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, ts_rs::TS)]
+#[ts(rename = "RemovedRejects")]
 pub struct RemovedView {
     pub batches: Vec<RemovedBatch>,
     /// The frames of the requested batch; empty when no batch was requested.
@@ -118,25 +119,32 @@ impl Action {
 }
 
 /// What the last Remove, Restore or Empty trash did, and its run.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, ts_rs::TS)]
+#[ts(rename = "RejectRemovalOutcome")]
 pub struct RemovalOutcome {
     pub run: u64,
     pub finished_at: i64,
     /// `remove`, `restore` or `empty_trash`.
+    #[ts(type = "'remove' | 'restore' | 'empty_trash'")]
     pub action: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub removed: Option<ApplyReport>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub restored: Option<RestoreReport>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub emptied: Option<TrashReport>,
 }
 
 /// Where a catalog's reject removal job stands.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, ts_rs::TS)]
+#[ts(rename = "RejectRemovalStatus")]
 pub struct RemovalJobStatus {
     /// `idle` before the first run, `running`, then `done`, `stopped` or
     /// `failed`.
+    #[ts(type = "'idle' | 'running' | 'done' | 'stopped' | 'failed'")]
     pub state: String,
     /// What the run is, as pages and the header name it, such as
     /// `Removing rejects`.
@@ -147,9 +155,11 @@ pub struct RemovalJobStatus {
     pub percent: Option<f64>,
     /// `preview`, `remove`, `restore` or `empty_trash`: what runs, or ran
     /// last.
+    #[ts(type = "'preview' | 'remove' | 'restore' | 'empty_trash' | null")]
     pub action: Option<String>,
     /// `indexing`, `checking`, `moving`, `restoring` or `deleting`, while it
     /// runs.
+    #[ts(type = "'indexing' | 'checking' | 'moving' | 'restoring' | 'deleting' | null")]
     pub stage: Option<String>,
     pub done: usize,
     pub total: usize,

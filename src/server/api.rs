@@ -114,7 +114,8 @@ impl<T> ApiResponse<T> {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "Project")]
 pub struct ProjectResponse {
     pub id: i32,
     pub profile_id: String,
@@ -130,7 +131,8 @@ pub struct ProjectResponse {
     pub guid: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "ProjectOverview")]
 pub struct ProjectOverviewResponse {
     pub id: i32,
     pub profile_id: String,
@@ -169,7 +171,8 @@ pub struct TargetResponse {
     pub has_files: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "TargetNavigation")]
 pub struct TargetNavigationResponse {
     pub id: i32,
     pub project_id: i32,
@@ -178,7 +181,8 @@ pub struct TargetNavigationResponse {
     pub has_files: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "TargetOverview")]
 pub struct TargetOverviewResponse {
     pub id: i32,
     pub name: String,
@@ -200,14 +204,15 @@ pub struct TargetOverviewResponse {
     pub coordinates_display: Option<String>, // Human-readable RA/Dec
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct DateRange {
     pub earliest: Option<i64>,
     pub latest: Option<i64>,
     pub span_days: Option<i32>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "OverallStats")]
 pub struct OverallStatsResponse {
     pub total_projects: i32,
     pub active_projects: i32, // Projects with images
@@ -229,7 +234,7 @@ pub struct OverallStatsResponse {
     pub night_boundary_seconds: i64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct RecentActivity {
     pub date: i64,
     pub images_added: i32,
@@ -927,7 +932,8 @@ pub struct CreateDatabaseResponse {
 
 /// Body of `POST /api/db/{db_id}/import` — import FITS folders into an
 /// existing database as a background job.
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Default, ts_rs::TS)]
+#[ts(optional_fields)]
 pub struct ImportRequest {
     /// Directories to scan; defaults to the database's configured image_dirs.
     #[serde(default)]
@@ -939,6 +945,7 @@ pub struct ImportRequest {
     /// Plan + count without writing (the transaction is rolled back). No
     /// quality job is queued afterwards.
     #[serde(default)]
+    #[ts(optional, as = "Option<_>")]
     pub dry_run: bool,
     /// Queue the separate database quality job after import (default false).
     #[serde(default)]
@@ -955,8 +962,8 @@ pub struct ImportRequest {
     /// `calibration`.
     #[serde(default)]
     pub scope: Option<crate::commands::import::ImportScope>,
-    /// Leave processing artifacts (integration masters, PixInsight
-    /// intermediates) out of the catalog (default false).
+    /// Leave processing artifacts (integration masters and intermediate
+    /// files) out of the catalog (default false).
     #[serde(default)]
     pub skip_processed: Option<bool>,
     /// Take lights from a rig the catalog has not recorded (default false:
@@ -969,7 +976,8 @@ pub struct ImportRequest {
 }
 
 /// Status returned by both the import-start and import-progress endpoints.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "ImportStatus")]
 pub struct ImportStatusResponse {
     /// POST: whether this request started a new job. GET: whether a job is
     /// currently running.
@@ -1135,14 +1143,16 @@ pub struct ServerExportRequest {
 /// Response of both methods on `/api/db/{db_id}/export/server`. On POST,
 /// `started` says whether THIS request began the job; on GET it mirrors
 /// `progress.running`.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "ExportStatus")]
 pub struct ExportStatusResponse {
     pub started: bool,
     pub progress: crate::server::export_job::ExportJobProgress,
 }
 
 /// Body of `PUT /api/db/{db_id}/projects/{project_id}`.
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Default, ts_rs::TS)]
+#[ts(rename = "ProjectSchedulerUpdate", optional_fields)]
 pub struct UpdateProjectRequest {
     #[serde(default)]
     pub name: Option<String>,
@@ -1180,7 +1190,8 @@ pub struct UpdateProjectRequest {
 
 /// Body of `PUT /api/db/{db_id}/targets/{target_id}` — rename and/or move a
 /// target to another project (same profile).
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Default, ts_rs::TS)]
+#[ts(rename = "TargetSchedulerUpdate", optional_fields)]
 pub struct UpdateTargetRequest {
     #[serde(default)]
     pub name: Option<String>,

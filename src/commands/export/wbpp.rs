@@ -73,7 +73,7 @@ pub enum WbppFiles {
 /// How hard WBPP works at local normalization, as its own Presets dialog
 /// puts it. A headless run starts from WBPP's defaults, which are the
 /// maximum, so this mostly buys time back on a run that can afford less.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum WbppQuality {
     /// Local normalization on, PSF type Auto, every star WBPP will take.
@@ -88,7 +88,7 @@ pub enum WbppQuality {
 /// Whether light groups integrate the fast, in-memory way. WBPP switches
 /// any group of 150 frames or more to it on its own, which a person running
 /// headless would never see happen.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum WbppFastIntegration {
     /// Never: every group takes the full weighted integration.
@@ -102,7 +102,7 @@ pub enum WbppFastIntegration {
 
 /// Drizzle integration of the light groups, with WBPP's default drop shrink
 /// and kernel and its fast overlap tables.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 pub enum WbppDrizzle {
     #[default]
     #[serde(rename = "off")]
@@ -124,7 +124,7 @@ impl WbppDrizzle {
 }
 
 /// The pixel rejection algorithm for the light integration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum WbppRejection {
     PercentileClip,
@@ -161,7 +161,7 @@ impl WbppRejection {
 }
 
 /// What a run asks of WBPP beyond the frames.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct WbppOptions {
     #[serde(default)]
     pub quality: WbppQuality,
@@ -172,10 +172,12 @@ pub struct WbppOptions {
     /// Crop the integrated masters to the area every frame covers. Absent
     /// leaves WBPP's default (on).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub autocrop: Option<bool>,
     /// The light integration's rejection algorithm. Absent leaves WBPP's
     /// default (automatic).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub rejection: Option<WbppRejection>,
 }
 

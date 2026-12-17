@@ -12,7 +12,7 @@ const ha: ExposureTemplateDetails = {
   id: 7, profile_id: 'p', name: 'Ha 300', filter_name: 'Ha', gain: -1, offset: -1, bin: 1, readout_mode: -1,
   twilight_level: 0, moon_avoidance_enabled: false, moon_avoidance_separation: 60, moon_avoidance_width: 7,
   maximum_humidity: 0, default_exposure: 300, moon_relax_scale: 0, moon_relax_max_altitude: 5,
-  moon_relax_min_altitude: -15, moon_down_enabled: false, dither_every: -1, minutes_offset: 0, plan_count: 3,
+  moon_relax_min_altitude: -15, moon_down_enabled: false, dither_every: -1, minutes_offset: 0, plan_count: 3, syncable: true,
 };
 
 function fixture(first: ExposureTemplateDetails = ha) {

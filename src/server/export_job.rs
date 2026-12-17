@@ -19,7 +19,7 @@ use std::sync::{Arc, RwLock};
 use std::time::Instant;
 
 /// Progress of the (singleton per-DB) export job.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, ts_rs::TS)]
 pub struct ExportJobProgress {
     pub running: bool,
     /// `planning`, `placing`, `scripts`, `complete`, or `error`.

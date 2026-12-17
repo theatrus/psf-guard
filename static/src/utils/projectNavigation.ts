@@ -21,7 +21,7 @@ export interface NavigableProject {
   name: string;
   state: number;
   latest_image_date?: number | null;
-  date_range?: { latest?: number };
+  date_range?: { latest?: number | null };
   total_images?: number;
 }
 

@@ -6,8 +6,8 @@ import type {
   StackScoringSettings,
   StackColorProcessing,
   CalibrationRuleValue,
-  WbppOptions,
 } from './common';
+import type { WbppOptions } from '../../generated/api/transfer';
 
 /** One path of a settings value set to one JSON value; see utils/choices. */
 export interface ChoiceSetting {

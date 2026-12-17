@@ -23,7 +23,8 @@ use super::database_context::DatabaseContext;
 use super::extract::DbContext;
 use super::handlers::AppError;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "SkyCoverage")]
 pub struct SkyCoverageResponse {
     pub targets: Vec<SkyTarget>,
     /// One row per night, target, and filter, in capture order.
@@ -33,7 +34,7 @@ pub struct SkyCoverageResponse {
     pub totals: SkyTotals,
 }
 
-#[derive(Debug, Clone, Serialize, Default)]
+#[derive(Debug, Clone, Serialize, Default, ts_rs::TS)]
 pub struct SkyTotals {
     pub frames: i64,
     pub accepted_frames: i64,
@@ -47,7 +48,7 @@ pub struct SkyTotals {
     pub night_starts_utc_seconds: i64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct SkyTarget {
     pub id: i32,
     pub name: String,
@@ -59,6 +60,7 @@ pub struct SkyTarget {
     pub rotation_deg: Option<f64>,
     pub footprint: Option<SkyFootprint>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub preview: Option<SkyPreview>,
     pub frames: i64,
     pub accepted_frames: i64,
@@ -70,7 +72,7 @@ pub struct SkyTarget {
     pub filters: Vec<SkyFilterTotal>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct SkyFilterTotal {
     pub filter: String,
     pub frames: i64,
@@ -79,7 +81,7 @@ pub struct SkyFilterTotal {
     pub accepted_seconds: f64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct SkyFootprint {
     pub width_deg: f64,
     pub height_deg: f64,
@@ -89,9 +91,11 @@ pub struct SkyFootprint {
     /// Sky per pixel, arcseconds, when the geometry is known.
     pub pixel_scale_arcsec: Option<f64>,
     /// `solved` from a plate solution, `header` from a frame's FITS geometry.
+    #[ts(type = "'solved' | 'header'")]
     pub source: &'static str,
     /// ICRS vertices in boundary order, for a solved footprint.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub vertices: Option<Vec<[f64; 2]>>,
 }
 
@@ -134,7 +138,7 @@ pub struct SkyTanWcs {
     pub cd22: f64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct SkyNight {
     /// The civil date the night began on, `YYYY-MM-DD`.
     pub night: String,

@@ -92,7 +92,8 @@ pub async fn update_astrobin_settings(
     })))
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "AstroBinFilterMap")]
 pub struct AstroBinFilterMapResponse {
     /// The catalog's own filter map, oldest entry first.
     pub entries: Vec<AstroBinFilterEntry>,

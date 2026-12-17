@@ -1317,7 +1317,8 @@ pub fn set_source_tail(conn: &Connection, uuid: &str, path: &std::path::Path) ->
 }
 
 /// How many copies a catalog has paired, for Settings.
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(rename = "CalibratedCopyCounts")]
 pub struct PairingCounts {
     pub calibrated: usize,
     pub registered: usize,

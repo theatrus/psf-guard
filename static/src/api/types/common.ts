@@ -1,7 +1,7 @@
 // Types that more than one part of the API uses.
 
 import type { OverlaySolution } from '@seiza/astro-overlay';
-import type { ExportPlacement } from './transfer';
+import type { ExportPlacement, WbppOptions } from '../../generated/api/transfer';
 import type { AutoImportSettings } from '../../generated/api/import';
 
 export interface Target {
@@ -644,33 +644,6 @@ export interface CalibrationGradeLimits {
 }
 
 export type CalibrationRuleValue = number | boolean | string | CalibrationGradeLimits;
-
-/** How hard WBPP works at local normalization: its own presets. */
-export type WbppQuality = 'maximum' | 'good' | 'fast';
-
-/** Fast Integration of the light groups; WBPP switches groups of 150+ frames to it on its own unless told off. */
-export type WbppFastIntegration = 'off' | 'auto' | 'on';
-
-export type WbppDrizzle = 'off' | '2x' | '3x';
-
-export type WbppRejection =
-  | 'percentile_clip'
-  | 'winsorized_sigma'
-  | 'linear_fit'
-  | 'esd'
-  | 'rcr'
-  | 'auto';
-
-/** What a WBPP run is asked for beyond the frames. */
-export interface WbppOptions {
-  quality: WbppQuality;
-  fast_integration: WbppFastIntegration;
-  drizzle: WbppDrizzle;
-  /** Absent leaves WBPP's default (on). */
-  autocrop?: boolean;
-  /** Absent leaves WBPP's default (automatic). */
-  rejection?: WbppRejection;
-}
 
 export const DEFAULT_WBPP_OPTIONS: WbppOptions = {
   quality: 'maximum',

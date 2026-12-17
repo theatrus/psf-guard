@@ -14,7 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::server::state::InteractiveJobGuard;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum CatalogInstallPreset {
     SolverLite,
@@ -185,7 +185,7 @@ pub fn gaia_dr4_cells(cells: &[u16]) -> Result<&[u16], String> {
 
 /// What can be installed to calibrate a picture against Gaia DR4, as the
 /// preview card shows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum GaiaDr4Offer {
     /// These files of the picture's sky cell are not installed.
@@ -244,7 +244,7 @@ impl Files {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum CatalogInstallPhase {
     Idle,
@@ -255,32 +255,42 @@ pub enum CatalogInstallPhase {
     Error,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct CatalogInstallProgress {
     pub running: bool,
     pub phase: CatalogInstallPhase,
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub preset: Option<CatalogInstallPreset>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub output_dir: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub file_name: Option<String>,
     pub files_completed: usize,
     pub files_total: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub bytes_completed: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub bytes_total: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub written_bytes: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub installed_version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub started_at: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub finished_at: Option<u64>,
 }
 
@@ -306,7 +316,7 @@ impl Default for CatalogInstallProgress {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct CatalogInstallStatus {
     pub started: bool,
     pub progress: CatalogInstallProgress,

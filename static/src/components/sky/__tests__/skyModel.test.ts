@@ -27,7 +27,7 @@ function coverage(db_id: string, db_name: string): WithDb<SkyCoverage> {
         ra_deg: 10.68,
         dec_deg: 41.27,
         rotation_deg: 0,
-        footprint: { width_deg: 2, height_deg: 1.5, source: 'header', pixel_scale_arcsec: 2 },
+        footprint: { width_deg: 2, height_deg: 1.5, rotation_deg: null, source: 'header', pixel_scale_arcsec: 2 },
         frames: 4,
         accepted_frames: 3,
         seconds: 1500,

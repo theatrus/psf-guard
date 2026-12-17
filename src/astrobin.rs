@@ -24,7 +24,7 @@ use crate::models::{AcquiredImage, GradingStatus};
 use psf_stacking::hosted::{catalog_night_boundary, night_of};
 
 /// How much of AstroBin's CSV to fill in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 pub enum AstroBinDetail {
     /// Date, filter, number and duration.
@@ -119,9 +119,11 @@ fn binning_of(metadata: &serde_json::Value) -> Option<u32> {
 /// rig, and when. AstroBin knows a filter by its equipment-database id, and
 /// a catalog's "G" says nothing about which G; a rig also swaps filters
 /// over the years, so an entry can be bounded by nights.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 pub struct AstroBinFilterEntry {
+    /// The entry's row; absent on a new entry the browser sends.
     #[serde(default)]
+    #[ts(optional, as = "Option<_>")]
     pub id: i64,
     /// The filter name as the catalog spells it.
     pub filter_name: String,
@@ -129,13 +131,16 @@ pub struct AstroBinFilterEntry {
     pub astrobin_id: u32,
     /// What the filter is, for the person ("Antlia V-Pro G 36mm").
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub label: Option<String>,
     /// First night the entry applies to, `YYYY-MM-DD`; absent means from
     /// the start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub from_night: Option<String>,
     /// Last night the entry applies to, `YYYY-MM-DD`; absent means onward.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub to_night: Option<String>,
 }
 
@@ -263,7 +268,8 @@ pub fn save_filter_entries(
 
 /// A filter name the catalog's lights carry and the nights it spans, so the
 /// filter map can offer the name instead of asking the person to type it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "AstroBinSeenFilter")]
 pub struct SeenFilter {
     pub filter_name: String,
     /// Lights under the name, rejects aside.
@@ -403,7 +409,7 @@ pub type NightFilterExtrasMap = HashMap<(String, String), NightFilterExtras>;
 
 /// One row of the CSV: the frames of one night, filter and exposure length
 /// (and, in full detail, one binning and gain).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct AstroBinRow {
     /// The night the frames belong to, as `YYYY-MM-DD`.
     pub date: String,
@@ -413,6 +419,7 @@ pub struct AstroBinRow {
     pub filter_id: Option<u32>,
     /// What the catalog's filter map calls that filter, when it says.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub filter_label: Option<String>,
     pub number: usize,
     /// Seconds, to four decimals.
@@ -593,7 +600,7 @@ pub struct AstroBinExportRequest {
 
 /// The export: the rows, the CSV they render to, and what to tell the
 /// person about it.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct AstroBinExport {
     /// A file name for the download, from the scope's name.
     pub filename: String,

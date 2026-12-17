@@ -18,13 +18,14 @@ const SPLIT_EXPOSURE_GROUPS_DEFAULT: bool = true;
 
 type ExposureStream = Vec<(i32, Option<f64>)>;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectProcessingSettings {
     pub split_exposure_groups: bool,
     /// The folder below the database's process directory this project's
     /// masters are saved to, as last used. Absent until a save.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub process_folder: Option<String>,
 }
 

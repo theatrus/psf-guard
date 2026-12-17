@@ -250,6 +250,8 @@ request and response types; do not edit them. `src/api/types.ts` re-exports
 their types, so import them from there as before. These areas are generated
 so far:
 
+- `astrometry.ts`: Seiza's catalogs and their installs, comets, and
+  RC-Astro license checks.
 - `auth.ts`: signing in, users, access tokens and a user's preferences.
 - `catalog.ts`: file checks, the directory cache, moving frames and
   targets, GUIDs, and lights catalogued twice.
@@ -258,13 +260,21 @@ so far:
 - `import.ts`: an import's progress and result, and automatic import
   settings.
 - `mosaic.ts`: a project's mosaic and `SkyPreview`.
+- `projects.ts`: projects, targets, exposure plans and templates, sky
+  coverage, a target's position, deleting a project, and a catalog's
+  statistics.
+- `rejects.ts`: removing rejected frames and restoring them.
 - `status.ts`: the server's version and banner, the job list, and the
   update notice.
+- `transfer.ts`: imports and exports, AstroBin exports, and runs of the
+  external stacking program.
 - `workers.ts`: remote workers and their tokens.
 
 The other types in `src/api/types/` are still written by hand.
 `OrganizationOperation` stays hand-written on purpose: it says which
 destination fields go together, which the Rust struct does not.
+`ExternalToolSchema`, RC-Astro's tool schema, is a Seiza type, so it and
+the processing capabilities that use it stay hand-written too.
 
 To change a generated type, change the Rust type, then rewrite the files from
 the repository root:

@@ -60,7 +60,7 @@ pub struct AutoImportScheduler {
 }
 
 /// What `GET /api/db/{db_id}/autoimport` reports.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct AutoImportStatus {
     pub settings: Option<AutoImportSettings>,
     /// Unix seconds of the last automatic run's start, if any this process.

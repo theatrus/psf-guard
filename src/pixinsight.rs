@@ -407,13 +407,15 @@ pub fn summarize_log(text: &str, tail: usize) -> (Vec<String>, LogSummary) {
 }
 
 /// One file WBPP wrote.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(rename = "WbppOutputFile")]
 pub struct OutputFile {
     /// Below the output folder, with forward slashes.
     pub path: String,
     pub size_bytes: u64,
     /// `master`, `calibrated`, `registered`, `log`, or `other`, from the
     /// folder WBPP put it in.
+    #[ts(type = "'master' | 'calibrated' | 'registered' | 'log' | 'other'")]
     pub kind: String,
 }
 

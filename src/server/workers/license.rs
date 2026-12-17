@@ -36,7 +36,8 @@ const KEPT: usize = 32;
 /// A check's state, for the page that started it. It holds the RC-Astro
 /// account's address, so it goes only to accounts that may write, and
 /// never into the job line.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "RcAstroLicenseCheckStatus")]
 pub struct CheckStatus {
     /// What the page polls with.
     pub key: String,
@@ -46,10 +47,12 @@ pub struct CheckStatus {
     pub started_at: u64,
     /// The report, once the check has ended with one.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub check: Option<LicenseCheck>,
     /// Why there is no check to show: the worker did not answer, or
     /// rc-astro was not found.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub problem: Option<String>,
 }
 

@@ -32,6 +32,12 @@ const running: WbppRunProgress = {
   frames: 40,
   lights: 30,
   missing_files: 0,
+  kept_out_frames: 0,
+  uncalibrated_lights: 0,
+  lights_without_flats: 0,
+  calibration_settings: [],
+  flat_changes: [],
+  flat_warnings: 0,
   command: null,
   pid: 4242,
   started_at: 1_705_352_400,
@@ -46,6 +52,7 @@ const running: WbppRunProgress = {
   outputs: [],
   error: null,
   project_id: 1,
+  target_id: null,
   publish: null,
 };
 

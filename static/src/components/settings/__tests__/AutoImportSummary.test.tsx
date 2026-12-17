@@ -200,7 +200,7 @@ describe('autoimport words', () => {
     expect(
       describeAutoImport(
         { ...settings, on_open: false, interval_minutes: 1440, scope: 'calibration' },
-        { settings, next_run_at: now / 1000 + 3600 * 3 },
+        { settings, last_started_at: null, next_run_at: now / 1000 + 3600 * 3, progress: null },
         now
       )
     ).toBe('Auto import every day, calibration frames · next in 3 h');

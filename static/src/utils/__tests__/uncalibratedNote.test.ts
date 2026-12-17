@@ -5,12 +5,22 @@ import { flatWarningNote, uncalibratedNote, withoutFlatsNote } from '../uncalibr
 
 const summary: ExportSummary = {
   planned: 4,
+  stopped: false,
   copied: 4,
   linked: 0,
+  reflinked: 0,
+  symlinked: 0,
+  referenced: 0,
   skipped_existing: 0,
   missing: 0,
   errors: 0,
   bytes: 0,
+  uncalibrated: 0,
+  uncalibrated_example: null,
+  without_flats: 0,
+  without_flats_example: null,
+  flat_warnings: 0,
+  flat_warning_example: null,
 };
 
 describe('uncalibratedNote', () => {

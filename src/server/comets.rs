@@ -23,7 +23,8 @@ use super::{api::ApiResponse, extract::DbContext, handlers::AppError, state::App
 const TABLE: &str = "psf_guard_comet_target";
 
 /// What makes a target a comet, or not.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "TargetCometSource")]
 #[serde(rename_all = "snake_case")]
 pub enum CometSource {
     /// Someone marked the target as this comet.
@@ -35,22 +36,26 @@ pub enum CometSource {
 }
 
 /// A target's comet, as the Stacks page and the build read it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct TargetComet {
     /// The comet's name as the minor-body catalog has it; absent when the
     /// target is not a comet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub comet: Option<String>,
     /// Why the target is, or is not, a comet. Absent for a target nothing
     /// marks and whose name is no comet's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub source: Option<CometSource>,
     /// The comet the target's name gives, even when a mark overrides it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub named_comet: Option<String>,
     /// Why the minor-body catalog could not be read, when it could not.
     /// Without it no name matches, and a marked comet cannot be stacked on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub catalog_error: Option<String>,
 }
 
@@ -285,17 +290,20 @@ pub struct CometSearch {
 }
 
 /// One comet a search found.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct CometMatch {
     pub name: String,
     /// Where the comet is at the asked time, seen from Earth's centre, in
     /// ICRS degrees. Absent when its orbit cannot be propagated then.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub ra_degrees: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub dec_degrees: Option<f64>,
     /// The brightness the catalog's magnitude model predicts then.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub magnitude: Option<f64>,
 }
 

@@ -21,7 +21,7 @@ pub(super) fn dirs_within_roots(requested: &[String], roots: &[String]) -> bool 
 }
 
 /// One directory in the import folder listing.
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, ts_rs::TS)]
 pub struct ImportFolder {
     pub path: String,
     pub name: String,
