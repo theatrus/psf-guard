@@ -221,6 +221,7 @@ impl StackSkyOrientation {
 /// Unlike the request overrides, every penalty has a value and disabled
 /// absolute limits are explicit, making persisted artifacts comparable.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(default)]
 pub struct StackScoringSettings {
     pub penalty_satellite: f64,
@@ -233,6 +234,7 @@ pub struct StackScoringSettings {
     /// Left out at its default, so settings recorded before it existed read
     /// and compare the same.
     #[serde(skip_serializing_if = "StarSource::is_default")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<_>"))]
     pub star_source: StarSource,
 }
 
@@ -566,6 +568,7 @@ pub fn accepted_exposures(ledger: &[resume::ResumeFrame]) -> Vec<f64> {
 /// capture software (N.I.N.A.) recorded, or what PSF Guard's quality scan
 /// measured. The two use different detectors, so their values differ.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
 pub enum StarSource {
     /// PSF Guard's quality scan.

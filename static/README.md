@@ -266,6 +266,8 @@ so far:
   coverage, a target's position, deleting a project, and a catalog's
   statistics.
 - `rejects.ts`: removing rejected frames and restoring them.
+- `stacking.ts`: how a stack registers, normalizes, weights and scores
+  its frames, and how an export lays out its files.
 - `status.ts`: the server's version and banner, the job list, and the
   update notice.
 - `tools.ts`: sky maps, Seiza's models and their download, and the

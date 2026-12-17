@@ -1,13 +1,8 @@
 // Types for server settings and processing setups.
 
-import type {
-  ExportLayout,
-  StackMethod,
-  StackScoringSettings,
-  StackColorProcessing,
-  CalibrationRuleValue,
-} from './common';
+import type { StackColorProcessing, CalibrationRuleValue } from './common';
 import type { WbppOptions } from '../../generated/api/transfer';
+import type { ExportLayout, StackMethod, StackScoringSettings } from '../../generated/api/stacking';
 
 /** One path of a settings value set to one JSON value; see utils/choices. */
 export interface ChoiceSetting {

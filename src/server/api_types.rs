@@ -195,6 +195,22 @@ const FILES: &[(&str, &[Declaration])] = &[
         ],
     ),
     (
+        "stacking.ts",
+        &[
+            declaration::<psf_stacking::hosted::ExportLayout>,
+            declaration::<psf_stacking::stacking::method::StackWeighting>,
+            declaration::<psf_stacking::stacking::method::StackNormalization>,
+            declaration::<psf_stacking::stacking::method::StackRegistration>,
+            declaration::<psf_stacking::stacking::method::StackInterpolation>,
+            declaration::<psf_stacking::stacking::method::StackReference>,
+            declaration::<psf_stacking::stacking::method::StackFinalPass>,
+            declaration::<psf_stacking::stacking::method::StackDrizzle>,
+            declaration::<psf_stacking::stacking::method::StackMethod>,
+            declaration::<psf_stacking::stacking::StackScoringSettings>,
+            declaration::<psf_stacking::stacking::StarSource>,
+        ],
+    ),
+    (
         "status.ts",
         &[
             declaration::<crate::config::SiteBannerConfig>,

@@ -120,6 +120,7 @@ pub fn catalog_night_boundary(conn: &rusqlite::Connection) -> rusqlite::Result<i
 
 /// How an export arranges its files under the destination root.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum ExportLayout {
     /// PSF Guard's own tree, grouped by target first:

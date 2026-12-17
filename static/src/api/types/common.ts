@@ -3,6 +3,7 @@
 import type { ExportPlacement, WbppOptions } from '../../generated/api/transfer';
 import type { AutoImportSettings } from '../../generated/api/import';
 import type { ProcessingCategory } from '../../generated/api/tools';
+import type { ExportLayout, StarSource } from '../../generated/api/stacking';
 
 export interface ApiResponse<T> {
   success: boolean;
@@ -88,15 +89,6 @@ export interface CalibrationFrameSpan {
  * `source_frame` stack keeps its reference frame's rotation, turned half a
  * turn where the reference sits on the far side of a meridian flip.
  */
-/**
- * How an export arranges its files.
- *
- * `standard` groups by target, PSF Guard's own tree. `wbpp` gives each frame
- * type its own root for WeightedBatchPreprocessing, and folds dark flats in
- * with the darks because WBPP has no dark-flat type of its own.
- */
-export type ExportLayout = 'standard' | 'wbpp';
-
 /** The choices the export dialog collects for one export. */
 export interface ExportChoice {
   layout: ExportLayout;
@@ -112,58 +104,6 @@ export interface ExportChoice {
   remote_root?: string;
   /** The WBPP settings the runner passes; meaningful for the WBPP layout. */
   wbpp?: WbppOptions;
-}
-
-/**
- * How a stack weighs its admitted frames. `noise` (default) weighs each by
- * the inverse of its noise variance; `equal` counts every frame the same.
- */
-export type StackWeighting = 'noise' | 'equal';
-
-/**
- * How a stack integrates its frames. One server-wide choice, edited on the
- * Stacking settings page; every job and artifact records the one it used.
- */
-export interface StackMethod {
-  normalization: 'local_background' | 'global' | 'local';
-  weighting: StackWeighting;
-  registration: 'quadratic' | 'affine' | 'similarity';
-  interpolation: 'lanczos3' | 'bilinear';
-  /** Integrate a Bayer frame's photosites rather than demosaiced pixels. */
-  bayer_drizzle: boolean;
-  /** `auto` is Seiza's choice from each frame's stars and sky. */
-  reference: 'auto' | 'best_graded';
-  /** `draft` publishes the live stack without the final rejection pass. */
-  final_pass: 'reintegrate' | 'draft';
-  /**
-   * With an automatic reference, degrees a frame's plate-solved rotation
-   * must sit inside Seiza's 10° limit to count toward an orientation group.
-   */
-  reference_rotation_margin_degrees: number;
-  /**
-   * A drizzle in the final pass: `scale` output pixels per reference pixel,
-   * 1 to 4, and each drop's side in source pixels. Absent: no drizzle.
-   */
-  drizzle?: StackDrizzle | null;
-}
-
-export interface StackDrizzle {
-  scale: number;
-  /** Absent: Seiza's size for the frame type. */
-  drop_shrink?: number | null;
-}
-
-export interface StackScoringSettings {
-  penalty_satellite: number;
-  penalty_pointing: number;
-  penalty_temporal: number;
-  /** Absent on an artifact recorded before these scales existed: 1. */
-  penalty_hfr_rise?: number;
-  penalty_star_loss?: number;
-  hfr_reject_above: number | null;
-  star_count_reject_below: number | null;
-  /** Absent at the default, PSF Guard's scan. */
-  star_source?: StarSource;
 }
 
 export type StackStretchColorStrategy = 'linked' | 'unlinked' | 'luminance-preserving';
@@ -523,7 +463,3 @@ export interface PenaltyScaleParams {
   /** Which measurement of stars and HFR scoring prefers. Absent: scan. */
   star_source?: StarSource;
 }
-
-/** Where a star count or HFR came from: PSF Guard's quality scan, or what
- *  the capture software (N.I.N.A.) recorded. */
-export type StarSource = 'scan' | 'capture';

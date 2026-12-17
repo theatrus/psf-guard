@@ -21,6 +21,7 @@ export * from '../generated/api/import';
 export * from '../generated/api/mosaic';
 export * from '../generated/api/projects';
 export * from '../generated/api/rejects';
+export * from '../generated/api/stacking';
 export * from '../generated/api/status';
 export * from '../generated/api/tools';
 export * from '../generated/api/transfer';
