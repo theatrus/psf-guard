@@ -21,6 +21,8 @@ const project: ProjectOverview & { db_id: string } = {
   profile_name: 'Default',
   name: 'Flaming Star',
   display_name: 'Flaming Star',
+  description: null,
+  guid: null,
   has_files: true,
   state: 1,
   target_count: 1,
@@ -31,7 +33,7 @@ const project: ProjectOverview & { db_id: string } = {
   total_desired: 20,
   files_found: 12,
   files_missing: 0,
-  date_range: { earliest: 100, latest: 200 },
+  date_range: { earliest: 100, latest: 200, span_days: null },
   filters_used: ['Ha'],
   recent_images: [],
 };
@@ -42,6 +44,9 @@ const target: TargetOverview & { db_id: string } = {
   project_id: 7,
   project_name: 'Flaming Star',
   name: 'IC 405',
+  ra: null,
+  dec: null,
+  coordinates_display: null,
   active: true,
   image_count: 12,
   accepted_count: 8,
@@ -51,7 +56,7 @@ const target: TargetOverview & { db_id: string } = {
   files_found: 12,
   files_missing: 0,
   has_files: true,
-  date_range: { earliest: 100, latest: 200 },
+  date_range: { earliest: 100, latest: 200, span_days: null },
   filters_used: ['Ha'],
 };
 
@@ -104,7 +109,7 @@ describe('project recency markers', () => {
       id: 11,
       name: 'IC 410',
       image_count: 5,
-      date_range: { earliest: 100, latest: 180 },
+      date_range: { earliest: 100, latest: 180, span_days: null },
     };
     const seen = {
       [projectSeenKey(project.db_id, project.id)]: {
@@ -204,9 +209,9 @@ describe('new frames in Images and Sequence', () => {
     const grown = {
       ...project,
       total_images: 15,
-      date_range: { earliest: 100, latest: 260 },
+      date_range: { earliest: 100, latest: 260, span_days: null },
     };
-    const grownTarget = { ...target, image_count: 15, date_range: { earliest: 100, latest: 260 } };
+    const grownTarget = { ...target, image_count: 15, date_range: { earliest: 100, latest: 260, span_days: null } };
     expect(newImageCount(grown, before, [grownTarget])).toBe(3);
 
     // Opening the project clears its badge...
@@ -234,7 +239,7 @@ describe('new frames in Images and Sequence', () => {
 
   it('opens one target the same way', () => {
     const before = markerForProject(project, [target]);
-    const grownTarget = { ...target, image_count: 13, date_range: { earliest: 100, latest: 240 } };
+    const grownTarget = { ...target, image_count: 13, date_range: { earliest: 100, latest: 240, span_days: null } };
     const marker = revisitTarget(before, grownTarget);
     expect(marker).toEqual({ latestImage: 240, totalImages: 13, newSince: 200 });
     const seen = { [key]: { ...before, targets: { [String(target.id)]: marker } } };
@@ -248,8 +253,8 @@ describe('new frames in Images and Sequence', () => {
     const visit = {
       [key]: revisitProject(markerForProject(project, [target]), {
         ...project,
-        date_range: { earliest: 100, latest: 260 },
-      }, [{ ...target, date_range: { earliest: 100, latest: 260 } }]),
+        date_range: { earliest: 100, latest: 260, span_days: null },
+      }, [{ ...target, date_range: { earliest: 100, latest: 260, span_days: null } }]),
     };
     saveProjectSeenState(visit, storage);
     expect(isNewFrame(loadProjectSeenState(storage), project.db_id, frame(230))).toBe(true);

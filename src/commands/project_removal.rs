@@ -146,7 +146,8 @@ pub fn project_removed_since(conn: &Connection, project_id: i64, since: i64) -> 
 }
 
 /// A deleted project, as the Library lists it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(rename = "DeletedProject")]
 pub struct Deletion {
     pub id: i64,
     pub project_id: i64,
@@ -615,7 +616,8 @@ pub fn deleted_project_frames_named(
 }
 
 /// Frames by grade.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(rename = "ProjectFrameCounts")]
 pub struct FrameCounts {
     pub total: usize,
     pub accepted: usize,
@@ -624,7 +626,8 @@ pub struct FrameCounts {
 }
 
 /// What a removal would delete, as the preview shows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(rename = "ProjectRemovalPlan")]
 pub struct RemovalPlan {
     pub project_id: i64,
     pub name: String,

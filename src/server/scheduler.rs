@@ -15,7 +15,8 @@ use crate::server::extract::DbContext;
 use crate::server::handlers::AppError;
 use crate::server::state::AppState;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "ProjectSchedulerDetails")]
 pub struct ProjectSchedulerResponse {
     pub id: i32,
     pub profile_id: String,
@@ -46,7 +47,8 @@ pub struct ProjectSchedulerResponse {
     pub targets: Vec<SchedulerTargetResponse>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "ExposureTemplateDetails")]
 pub struct ExposureTemplateResponse {
     pub id: i32,
     pub profile_id: String,
@@ -74,7 +76,8 @@ pub struct ExposureTemplateResponse {
     pub syncable: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "SchedulerTargetDetails")]
 pub struct SchedulerTargetResponse {
     pub id: i32,
     pub name: String,
@@ -87,7 +90,8 @@ pub struct SchedulerTargetResponse {
     pub exposure_plans: Vec<ExposurePlanResponse>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "ExposurePlanDetails")]
 pub struct ExposurePlanResponse {
     pub id: i32,
     pub exposure_template_id: i32,
@@ -104,7 +108,8 @@ pub struct ExposurePlanResponse {
     pub enabled: bool,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ts_rs::TS)]
+#[ts(optional_fields)]
 pub struct CreateExposurePlanRequest {
     /// Reuse this exact profile-scoped template. When absent, the settings
     /// below match an existing template or create a new one.
@@ -125,6 +130,7 @@ pub struct CreateExposurePlanRequest {
     pub exposure: f64,
     pub desired: i32,
     #[serde(default = "default_true")]
+    #[ts(optional, as = "Option<_>")]
     pub enabled: bool,
 }
 
@@ -137,7 +143,7 @@ pub struct UpdateExposurePlanRequest {
 
 /// Every setting of an exposure template a person may change. The filter
 /// stays: exposure plans and frames already captured depend on it.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateExposureTemplateRequest {
     pub name: String,
@@ -929,7 +935,8 @@ pub async fn update_exposure_template(
     Ok(Json(ApiResponse::success(template)))
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "DeletedExposureTemplate")]
 pub struct DeleteExposureTemplateResponse {
     pub id: i64,
     pub name: String,

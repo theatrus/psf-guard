@@ -88,6 +88,8 @@ pub struct ProjectOverviewStats {
 
 /// Small image record for project overview thumbnails.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ProjectRecentImage"))]
 pub struct RecentImageSummary {
     pub id: i32,
     pub project_id: i32,

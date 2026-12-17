@@ -165,7 +165,9 @@ export function useMergedOverallStats() {
       return { data: undefined, isLoading };
     }
 
-    const summed: OverallStats = {
+    // Each catalog splits its nights at its own time, so a sum has no
+    // night boundary.
+    const summed: Omit<OverallStats, 'night_boundary_seconds'> = {
       total_projects: 0,
       active_projects: 0,
       total_targets: 0,
@@ -178,7 +180,7 @@ export function useMergedOverallStats() {
       files_found: 0,
       files_missing: 0,
       unique_filters: [],
-      date_range: {},
+      date_range: { earliest: null, latest: null, span_days: null },
       recent_activity: [],
     };
 

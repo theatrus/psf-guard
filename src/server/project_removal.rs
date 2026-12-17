@@ -24,7 +24,8 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 /// The plan that links the project, as the preview shows it.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "ProjectLinkedPlan")]
 pub struct LinkedPlan {
     pub name: String,
     /// Databases the plan links, this one included.
@@ -44,7 +45,8 @@ impl From<SourcePlan> for LinkedPlan {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "ProjectRemovalPreview")]
 pub struct RemovalPreview {
     #[serde(flatten)]
     pub plan: project_removal::RemovalPlan,
@@ -61,7 +63,8 @@ pub struct RemovalRequest {
     pub digest: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "ProjectRemovalOutcome")]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum RemovalOutcome {
     Removed {

@@ -260,6 +260,9 @@ so far:
 - `import.ts`: an import's progress and result, and automatic import
   settings.
 - `mosaic.ts`: a project's mosaic and `SkyPreview`.
+- `projects.ts`: projects, targets, exposure plans and templates, sky
+  coverage, a target's position, deleting a project, and a catalog's
+  statistics.
 - `rejects.ts`: removing rejected frames and restoring them.
 - `status.ts`: the server's version and banner, the job list, and the
   update notice.

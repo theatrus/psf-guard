@@ -114,7 +114,8 @@ impl<T> ApiResponse<T> {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "Project")]
 pub struct ProjectResponse {
     pub id: i32,
     pub profile_id: String,
@@ -130,7 +131,8 @@ pub struct ProjectResponse {
     pub guid: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "ProjectOverview")]
 pub struct ProjectOverviewResponse {
     pub id: i32,
     pub profile_id: String,
@@ -169,7 +171,8 @@ pub struct TargetResponse {
     pub has_files: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "TargetNavigation")]
 pub struct TargetNavigationResponse {
     pub id: i32,
     pub project_id: i32,
@@ -178,7 +181,8 @@ pub struct TargetNavigationResponse {
     pub has_files: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "TargetOverview")]
 pub struct TargetOverviewResponse {
     pub id: i32,
     pub name: String,
@@ -200,14 +204,15 @@ pub struct TargetOverviewResponse {
     pub coordinates_display: Option<String>, // Human-readable RA/Dec
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct DateRange {
     pub earliest: Option<i64>,
     pub latest: Option<i64>,
     pub span_days: Option<i32>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "OverallStats")]
 pub struct OverallStatsResponse {
     pub total_projects: i32,
     pub active_projects: i32, // Projects with images
@@ -229,7 +234,7 @@ pub struct OverallStatsResponse {
     pub night_boundary_seconds: i64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct RecentActivity {
     pub date: i64,
     pub images_added: i32,
@@ -1146,7 +1151,8 @@ pub struct ExportStatusResponse {
 }
 
 /// Body of `PUT /api/db/{db_id}/projects/{project_id}`.
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Default, ts_rs::TS)]
+#[ts(rename = "ProjectSchedulerUpdate", optional_fields)]
 pub struct UpdateProjectRequest {
     #[serde(default)]
     pub name: Option<String>,
@@ -1184,7 +1190,8 @@ pub struct UpdateProjectRequest {
 
 /// Body of `PUT /api/db/{db_id}/targets/{target_id}` — rename and/or move a
 /// target to another project (same profile).
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Default, ts_rs::TS)]
+#[ts(rename = "TargetSchedulerUpdate", optional_fields)]
 pub struct UpdateTargetRequest {
     #[serde(default)]
     pub name: Option<String>,

@@ -41,7 +41,7 @@ const SMALLEST_MOVE_FIELDS: f64 = 0.1;
 /// before a move is refused as out of date.
 const PREVIEW_TOLERANCE_ARCSEC: f64 = 1.0;
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct SkyPosition {
     pub ra_deg: f64,
     pub dec_deg: f64,
@@ -68,7 +68,8 @@ pub struct Agreement {
     pub short_side_arcsec: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "TargetPositionStatus")]
 #[serde(rename_all = "snake_case")]
 pub enum RepairStatus {
     /// The frames agree on a center away from the stored target.
@@ -81,7 +82,7 @@ pub enum RepairStatus {
     AlreadyThere,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct TargetPositionPreview {
     pub target_id: i32,
     pub target_name: String,
@@ -120,7 +121,8 @@ pub struct MoveRequest {
     pub to: SkyPosition,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "TargetPositionOutcome")]
 #[serde(tag = "result", rename_all = "snake_case")]
 pub enum MoveOutcome {
     Moved {
