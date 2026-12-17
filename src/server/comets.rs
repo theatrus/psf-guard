@@ -285,17 +285,20 @@ pub struct CometSearch {
 }
 
 /// One comet a search found.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct CometMatch {
     pub name: String,
     /// Where the comet is at the asked time, seen from Earth's centre, in
     /// ICRS degrees. Absent when its orbit cannot be propagated then.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub ra_degrees: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub dec_degrees: Option<f64>,
     /// The brightness the catalog's magnitude model predicts then.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub magnitude: Option<f64>,
 }
 

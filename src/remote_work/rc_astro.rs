@@ -105,7 +105,8 @@ pub const LICENSE_CHECK_LIMIT: std::time::Duration = std::time::Duration::from_s
 const LICENSE_COMMAND_SCHEMA: u64 = 5;
 
 /// One product's line of RC-Astro's license table.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "RcAstroLicenseProduct")]
 pub struct LicenseProduct {
     /// The product's key, such as `nxt`.
     pub product: String,
@@ -116,32 +117,41 @@ pub struct LicenseProduct {
     pub message: String,
     /// The command that resolves this state, when one does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub command: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub days_left: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub ml_version: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub used: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub limit: Option<i64>,
     /// The address this product is registered to, on a computer with
     /// licenses under more than one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub email: Option<String>,
 }
 
 /// A step RC-Astro needs a person to take at a terminal.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "RcAstroLicenseAttention")]
 pub struct LicenseAttention {
     pub reason: String,
     pub message: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub command: Option<String>,
 }
 
 /// RC-Astro's account status report.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "RcAstroLicenseReport")]
 pub struct LicenseReport {
     /// The computer the report is about, as `user@computer`: the account
     /// rc-astro ran under.
@@ -149,33 +159,41 @@ pub struct LicenseReport {
     /// The RC-Astro account this computer is registered to. `None` means
     /// it is registered to none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub account_email: Option<String>,
     /// Where a person gets an activation code.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub activation_url: Option<String>,
     pub products: Vec<LicenseProduct>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub attention: Option<LicenseAttention>,
 }
 
 /// What one run of `rc-astro license --json` gave: the report, an error, or
 /// both, since a refusal sends its report first.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "RcAstroLicenseCheck")]
 pub struct LicenseCheck {
     /// The rc-astro that ran.
     pub executable: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub cli_version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub report: Option<LicenseReport>,
     /// What RC-Astro itself reported as an error, in its words: a refusal,
     /// or that it could not reach its server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub error: Option<String>,
     /// Why PSF Guard got no answer from rc-astro, in PSF Guard's words:
     /// it could not be started, it ended without a report, it took too
     /// long, or it is too old to have the check.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub failure: Option<String>,
 }
 

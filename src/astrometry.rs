@@ -176,7 +176,7 @@ impl AstrometryConfig {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum AstrometryResourceStatus {
     NotConfigured,
@@ -185,21 +185,27 @@ pub enum AstrometryResourceStatus {
     Invalid,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct AstrometryResourceCapability {
     pub name: String,
     pub status: AstrometryResourceStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub format: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub size_bytes: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub modified_unix_seconds: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub modified_subsec_nanos: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub error: Option<String>,
 }
 
@@ -209,7 +215,7 @@ impl AstrometryResourceCapability {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct AstrometryResources {
     pub objects: AstrometryResourceCapability,
     pub stars: AstrometryResourceCapability,
@@ -222,10 +228,11 @@ pub struct AstrometryResources {
     /// and sensor curves predicts stars from. Absent from a server older
     /// than it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub gaia_spectra: Option<AstrometryResourceCapability>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct AstrometryFeatures {
     pub object_association: bool,
     pub object_name_search: bool,
@@ -239,28 +246,31 @@ pub struct AstrometryFeatures {
     pub color_calibration: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct AstrometryCapabilities {
     pub seiza_version: String,
     pub seiza_fits_version: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub data_dir: Option<String>,
     pub resources: AstrometryResources,
     pub features: AstrometryFeatures,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct AstrometryResourceValidation {
     pub name: String,
     pub status: AstrometryResourceStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub path: Option<String>,
     pub validated: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub error: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct AstrometryValidationReport {
     pub all_configured_valid: bool,
     pub resources: Vec<AstrometryResourceValidation>,

@@ -8,17 +8,18 @@ export * from './types/astrometry';
 export * from './types/catalog';
 export * from './types/projects';
 export * from './types/images';
-export * from './types/rejects';
 export * from './types/calibrations';
 export * from './types/stackPreviews';
 export * from './types/studio';
 
 // Generated from the server's Rust types; see `src/generated/api/`.
+export * from '../generated/api/astrometry';
 export * from '../generated/api/auth';
 export * from '../generated/api/catalog';
 export * from '../generated/api/databases';
 export * from '../generated/api/import';
 export * from '../generated/api/mosaic';
+export * from '../generated/api/rejects';
 export * from '../generated/api/status';
 export * from '../generated/api/transfer';
 export * from '../generated/api/workers';

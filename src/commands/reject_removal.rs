@@ -276,14 +276,16 @@ pub fn removed_reject_capture_times(
 }
 
 /// Which frames a run may take: one project, one target, or the database.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "RejectRemovalScope")]
 pub struct Scope {
     pub project_id: Option<i64>,
     pub target_id: Option<i64>,
 }
 
 /// What a removed file was to its frame.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "RejectRemovalFileKind")]
 #[serde(rename_all = "snake_case")]
 pub enum FileKind {
     /// The light itself, where it is or in the reject archive.
@@ -294,7 +296,8 @@ pub enum FileKind {
     Copy,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "RejectRemovalFile")]
 pub struct PlannedFile {
     pub kind: FileKind,
     pub path: PathBuf,
@@ -302,7 +305,8 @@ pub struct PlannedFile {
 }
 
 /// A frame the plan takes, and its files.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "RejectRemovalFrame")]
 pub struct PlannedFrame {
     pub image_id: i64,
     pub guid: String,
@@ -318,7 +322,8 @@ pub struct PlannedFrame {
 }
 
 /// A rejected frame the plan leaves out, and why.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "RejectRemovalSkip")]
 pub struct SkippedFrame {
     pub image_id: i64,
     pub guid: Option<String>,
@@ -327,7 +332,8 @@ pub struct SkippedFrame {
     pub reason: String,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "RejectRemovalPlan")]
 pub struct RemovalPlan {
     pub scope: Scope,
     pub min_age_days: u32,
@@ -685,7 +691,8 @@ pub struct TrashedFile {
     pub bytes: u64,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "RemovedRejectFrame")]
 pub struct RemovedFrame {
     pub image_id: i64,
     pub guid: String,
@@ -693,7 +700,8 @@ pub struct RemovedFrame {
     pub target_id: Option<i64>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "RejectRemovalReport")]
 pub struct ApplyReport {
     pub batch_id: String,
     pub removed: Vec<RemovedFrame>,
@@ -1143,7 +1151,8 @@ pub fn forget_image_caches(cache_dir: &Path, frames: &[RemovedFrame]) -> usize {
 }
 
 /// One removal batch, as the list of removals shows it./// One removal batch, as the list of removals shows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "RemovedRejectBatch")]
 pub struct RemovedBatch {
     pub batch_id: String,
     pub removed_at: i64,
@@ -1157,7 +1166,8 @@ pub struct RemovedBatch {
 }
 
 /// A removed frame, as the list of removals shows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "RemovedReject")]
 pub struct RemovedEntry {
     pub guid: String,
     pub image_id: i64,
@@ -1240,7 +1250,8 @@ pub struct RestoreSelection {
     pub guids: Vec<String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "RestoredReject")]
 pub struct RestoredFrame {
     pub guid: String,
     /// The frame's row Id now: its old one when that was still free.
@@ -1249,7 +1260,8 @@ pub struct RestoredFrame {
     pub target_id: Option<i64>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "RejectRestoreReport")]
 pub struct RestoreReport {
     pub restored: Vec<RestoredFrame>,
     pub failed: Vec<SkippedFrame>,
@@ -1585,7 +1597,8 @@ pub fn restore_with(
     Ok(report)
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "RejectPurgeReport")]
 pub struct PurgeReport {
     pub frames: usize,
     /// Bytes of saved rows and file lists dropped from the database.
@@ -1622,7 +1635,8 @@ pub fn purge(conn: &Connection, batch_id: Option<&str>, now: i64) -> Result<Purg
     Ok(report)
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "RejectTrashReport")]
 pub struct TrashReport {
     pub frames: usize,
     pub files_deleted: usize,
