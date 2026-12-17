@@ -2,37 +2,7 @@
 
 import axios from 'axios';
 import type { OverlaySolution } from '@seiza/astro-overlay';
-import type {
-  StackColorInputSources,
-  StackMasterSource,
-  StackCalibrationMasters,
-  ApiResponse,
-  PenaltyScaleParams,
-  AstrometryAnalysis,
-  StackPreviewJob,
-  StackMaps,
-  CalibrationMode,
-  StackFrameOrder,
-  StackMethod,
-  WbppStackImport,
-  OscChannels,
-  OscMode,
-  ArtifactSearchJob,
-  ReferenceRegion,
-  LatestStackPreviews,
-  StackActivity,
-  StackColorCatalog,
-  StackColorCrop,
-  StackColorJob,
-  StackColorKind,
-  StackColorRole,
-  StackColorCombination,
-  StackColorProcessing,
-  StackNarrowbandPalette,
-  StackStretchPreview,
-  StackViewProcessingRequest,
-  StackStretchPendingProgress,
-} from '../types';
+import type {StackColorInputSources, StackMasterSource, StackCalibrationMasters, ApiResponse, PenaltyScaleParams, AstrometryAnalysis, StackPreviewJob, StackMaps, CalibrationMode, StackFrameOrder, StackMethod, WbppStackImport, OscChannels, OscMode, ArtifactSearchJob, ReferenceRegion, LatestStackPreviews, StackActivity, StackColorCatalog, StackColorCrop, StackColorJob, StackColorKind, StackColorRole, StackCombinedColorRecipe, StackColorProcessing, StackNarrowbandPalette, StackStretchPreview, StackViewProcessingRequest, StackStretchPendingProgress} from '../types';
 import { RENDERED_ARTIFACT_URL_VERSION, dbPath, fitsSiblingPath, getApi, getCachedServerUrl, withServerUrl } from '../http';
 
 /** As `fitsSiblingPath`, as a URL an `<img>` loads, with more query parameters. */
@@ -575,7 +545,7 @@ export const stackPreviewsApi = {
     request: {
       target_id: number;
       kind: StackColorKind;
-      combination?: StackColorCombination;
+      combination?: StackCombinedColorRecipe;
       palette?: StackNarrowbandPalette;
       automatic_palette?: boolean;
       stars?: 'automatic' | 'rgb' | 'narrowband' | 'none';

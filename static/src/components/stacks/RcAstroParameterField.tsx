@@ -1,5 +1,5 @@
 import { rangeProblem } from './rcAstroSchema';
-import type { ExternalToolParameter, RcAstroParameterValue } from '../../api/types';
+import type { ExternalToolParameter, ExternalParameterValue } from '../../api/types';
 
 /** One parameter of a processing step, drawn from its schema. */
 export default function ParameterField({
@@ -9,9 +9,9 @@ export default function ParameterField({
   onChange,
 }: {
   parameter: ExternalToolParameter;
-  value: RcAstroParameterValue | undefined;
+  value: ExternalParameterValue | undefined;
   disabled: boolean;
-  onChange: (value: RcAstroParameterValue) => void;
+  onChange: (value: ExternalParameterValue) => void;
 }) {
   const { kind } = parameter;
   if (kind.type === 'bool') {

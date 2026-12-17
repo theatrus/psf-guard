@@ -100,7 +100,6 @@ pub struct ArtifactSearchJob {
     pub source_kind: String,
     pub group_index: Option<usize>,
     pub artifact_revision: String,
-    #[ts(type = "import('../../api/types/stackPreviews').ReferenceRegion")]
     pub region: ReferenceRegion,
     pub state: ArtifactSearchState,
     pub phase: String,

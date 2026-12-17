@@ -2,11 +2,142 @@
 // Do not edit: change the Rust type, then run
 //   PSF_GUARD_WRITE_API_TYPES=1 cargo test -p psf-guard --lib api_types
 
-import type { CalibrationFrameSpan, CalibrationHealthLevel, CalibrationHealthCode } from './calibrations';
+import type { FlatFamilyNote, CalibrationKind, ChoiceNote, FlatBasis, RuleNote, CalibrationFrameSpan, CalibrationHealthLevel, CalibrationHealthCode } from './calibrations';
 
-import type { ExposureGroup, WcsResponse, AstrometrySourceFingerprint } from './common';
+import type { ExposureGroup, WcsResponse, AstrometrySourceFingerprint, GenerationState } from './common';
 
 import type { StarSource } from './stacking';
+
+/**
+ * Scoring overrides (penalty scales and absolute reject limits) for
+ * endpoints that score without the full sequence query (the per-image
+ * quality context). Same semantics as the matching fields on
+ * [`SequenceAnalysisQuery`], which converts into this via
+ * [`SequenceAnalysisQuery::scoring_overrides`] so both endpoints apply
+ * overrides through one method.
+ */
+export type PenaltyScaleParams = {
+  penalty_satellite?: number;
+  penalty_pointing?: number;
+  penalty_temporal?: number;
+  penalty_hfr_rise?: number;
+  penalty_star_loss?: number;
+  hfr_reject_above?: number;
+  star_count_reject_below?: number;
+  star_source?: StarSource;
+};
+
+/**
+ * Status payload for one artifact (batch-status response element).
+ */
+export type GenerationStatus = {
+  state: GenerationState;
+  error?: string;
+};
+
+export type SequenceAnalysisRequest = {
+  /**
+   * Analyze one target. Exactly one scope must be supplied.
+   */
+  target_id?: number;
+  /**
+   * Analyze every target with images in one project. This lets grid views
+   * load quality results in one request instead of one request per card.
+   */
+  project_id?: number;
+  /**
+   * Analyze every target/filter group in this database. Scores remain
+   * relative to their own target/filter sequence; this does not start a
+   * FITS quality scan.
+   */
+  all_projects?: boolean;
+  filter_name?: string;
+  session_gap_minutes?: number;
+  weight_star_count?: number;
+  weight_hfr?: number;
+  weight_eccentricity?: number;
+  weight_snr?: number;
+  weight_background?: number;
+  weight_spatial?: number;
+  weight_pointing?: number;
+  /**
+   * How hard event evidence hits the score, as a multiplier on the
+   * built-in penalty: 0 ignores it, 1 (default) keeps the calibrated
+   * behavior, up to 2 deepens it.
+   */
+  penalty_satellite?: number;
+  penalty_pointing?: number;
+  penalty_temporal?: number;
+  /**
+   * How hard an HFR above, or a star count below, the sequence's good
+   * frames marks a frame down: 0 not at all, 1 (default) the calibrated
+   * tolerance band, up to 2 a band half as wide.
+   */
+  penalty_hfr_rise?: number;
+  penalty_star_loss?: number;
+  /**
+   * Absolute reject limits: recommend rejection when measured HFR
+   * exceeds this value or the star count falls below it. Absent (the
+   * default) or non-positive disables the check.
+   */
+  hfr_reject_above?: number;
+  star_count_reject_below?: number;
+  /**
+   * Which measurement of stars and HFR to prefer: `scan` (PSF Guard's
+   * quality scan, the default) or `capture` (N.I.N.A.'s recorded values).
+   */
+  star_source?: StarSource;
+};
+
+export type PixelPoint = {
+  x: number;
+  y: number;
+};
+
+export type PixelSegment = {
+  start: PixelPoint;
+  end: PixelPoint;
+};
+
+/**
+ * Whether the predicted path was tested and supported by image pixels.
+ */
+export type PixelTrailAlignmentStatus = "detected" | "not_detected" | "not_evaluated";
+
+/**
+ * Why a prediction could not be evaluated for pixel evidence.
+ */
+export type PixelTrailNotEvaluatedReason = "empty_path" | "too_short" | "insufficient_coverage";
+
+/**
+ * Qualitative interpretation of the generic bright-trail heuristic.
+ */
+export type BrightTrailRiskLevel = "low" | "possible" | "high";
+
+/**
+ * Pixel evidence associated with one predicted satellite track.
+ *
+ * `aligned_segments` deliberately preserves the prediction's polyline
+ * structure. It is populated only for a detection; the original prediction
+ * remains unchanged.
+ */
+export type PixelTrailAlignment = {
+  status: PixelTrailAlignmentStatus;
+  not_evaluated_reason?: PixelTrailNotEvaluatedReason;
+  aligned_segments?: Array<PixelSegment>;
+  start_normal_offset_px: number;
+  end_normal_offset_px: number;
+  mean_normal_offset_px: number;
+  angle_delta_deg: number;
+  contrast_adu: number;
+  contrast_sigma: number;
+  continuity: number;
+  /**
+   * Fraction of the sampled predicted path used by the fitted score.
+   */
+  coverage: number;
+  search_radius_px: number;
+};
 
 /**
  * The source a set's frames are compared on, chosen for star counts and
@@ -339,7 +470,7 @@ export type TiltCell = {
  * One corner's median HFR. `corner` is kebab-case: "top-left" et al.
  */
 export type TiltCorner = {
-  corner: string;
+  corner: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
   hfr: number | null;
 };
 
@@ -383,12 +514,12 @@ export type SatelliteTrackPrediction = {
    * apparent magnitude and does not claim a pixel detection.
    */
   bright_trail_risk: number;
-  risk_level: import('../../api/types/images').BrightTrailRiskLevel;
+  risk_level: BrightTrailRiskLevel;
   /**
    * Pixel evidence fitted inside a bounded corridor around this orbital
    * prediction. The predicted segments above remain unchanged.
    */
-  pixel_alignment?: import('../../api/types/images').PixelTrailAlignment;
+  pixel_alignment?: PixelTrailAlignment;
 };
 
 export type SatelliteAnalysis = {
@@ -484,7 +615,7 @@ export type LightCalibrationFinding = {
    * The kinds of calibration frame it is about, so a view of one light
    * can point at them. Every kind when nothing matches the light.
    */
-  kinds?: Array<import('../../api/types/common').CalibrationKind>;
+  kinds?: Array<CalibrationKind>;
 };
 
 export type CalibrationNightFrames = {
@@ -513,7 +644,7 @@ export type CalibrationKindExplanation = {
   /**
    * `bias`, `dark` or `flat`.
    */
-  kind: import('../../api/types/common').CalibrationKind;
+  kind: CalibrationKind;
   /**
    * The frames a master would take, in sum: how many, their sensor
    * temperatures and their nights, to set against the light's.
@@ -556,13 +687,13 @@ export type CalibrationKindExplanation = {
   /**
    * Flats only: the choice itself, for the panel to mark.
    */
-  basis?: import('../../api/types/images').FlatBasis;
+  basis?: FlatBasis;
   /**
    * Flats only: the response family they come from, when measured
    * grouping chose one at another angle than the light's or by its own
    * pixels.
    */
-  family?: import('../../api/types/images').FlatFamilyNote;
+  family?: FlatFamilyNote;
   /**
    * Flats only: when the master mixes nights measured alike, the largest
    * difference between them, fractions of the background.
@@ -571,7 +702,7 @@ export type CalibrationKindExplanation = {
   /**
    * Flats only: a person's choices for this light, in force or orphaned.
    */
-  choices?: Array<import('../../api/types/images').FlatChoiceNote>;
+  choices?: Array<ChoiceNote>;
   /**
    * Flats only, with measured grouping: the changes a person could put
    * this light on a side of, and the groups it could take.
@@ -688,7 +819,7 @@ export type LightCalibrationRules = {
    * Whether the rig has settings of its own.
    */
   rig_has_settings: boolean;
-  notes: Array<import('../../api/types/images').CalibrationRuleNote>;
+  notes: Array<RuleNote>;
 };
 
 export type SequenceAnalysisResponse = {

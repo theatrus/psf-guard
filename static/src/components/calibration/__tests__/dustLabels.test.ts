@@ -19,9 +19,9 @@ describe('dust labels', () => {
   });
 
   it('names a feature by shape, depth and distance', () => {
-    const disk = { x: 0, y: 0, left: 0, top: 0, right: 0, bottom: 0, pixels: 1, depth: 0.0033, shape: 'disk' as const, distance_mm: 10.9 };
+    const disk = { x: 0, y: 0, left: 0, top: 0, right: 0, bottom: 0, pixels: 1, depth: 0.0033, shape: 'disk' as const, radius: 0, distance_mm: 10.9 };
     expect(featureLabel(disk)).toBe('disk 0.33% · ~11 mm, filter/window');
-    expect(featureLabel({ ...disk, shape: undefined, distance_mm: undefined, depth: 0.12 })).toBe('spot 12.00%');
+    expect(featureLabel({ ...disk, shape: 'compact', distance_mm: undefined, depth: 0.12 })).toBe('spot 12.00%');
   });
 
   it('says what became of a spot between two sessions', () => {

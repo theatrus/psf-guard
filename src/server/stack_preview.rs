@@ -384,10 +384,7 @@ pub struct StackGroupStatus {
     /// What color calibration did for a one-shot-color stack's preview.
     /// The stack's FITS stays as integrated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(
-        optional,
-        type = "import('../../api/types/stackPreviews').StackColorCalibrationOutcome"
-    )]
+    #[ts(optional)]
     pub color_calibration: Option<color_calibration::StackColorCalibrationOutcome>,
     /// The solve and Gaia catalog that calibration rested on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -489,10 +486,7 @@ pub struct StackPreviewJob {
     pub error: Option<String>,
     /// See [`StackPreviewRequest::color_defaults`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(
-        optional,
-        type = "import('../../api/types/common').StackColorProcessing"
-    )]
+    #[ts(optional)]
     pub color_defaults: Option<color::StackColorProcessing>,
     /// Built by the automatic refresh rather than asked for. Such a build
     /// steps aside for one the user starts.

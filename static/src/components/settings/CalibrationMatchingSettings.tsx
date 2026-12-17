@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../api/client';
-import type { CalibrationRuleField, CalibrationRuleValue, CalibrationRuleValues } from '../../api/types';
+import type { FieldSpec, RuleValue } from '../../api/types';
 import {
   RULE_GROUPS,
   describeRuleValue,
@@ -17,7 +17,7 @@ import { invalidateNightSplitViews } from '../../hooks/useNightSplit';
 import UnsavedMark from '../shared/UnsavedMark';
 
 /** What each group's settings change, said once above them. */
-const GROUP_NOTES: Record<CalibrationRuleField['group'], string> = {
+const GROUP_NOTES: Record<FieldSpec['group'], string> = {
   matching: 'Choose which frames PSF Guard uses to calibrate lights. Changes rebuild affected masters.',
   darks: 'Choose which dark frames PSF Guard uses to build masters. Changes rebuild affected masters.',
   flat_groups: 'Choose which nights to combine in a flat master. Changes rebuild affected masters.',
@@ -28,17 +28,17 @@ const GROUP_NOTES: Record<CalibrationRuleField['group'], string> = {
 };
 
 /** What a global field shows: an unset number is empty, so its placeholder names the default. */
-function globalDraft(field: CalibrationRuleField, value: CalibrationRuleValue | undefined): RuleDraft {
+function globalDraft(field: FieldSpec, value: RuleValue | undefined): RuleDraft {
   if ((field.kind.type === 'number' || field.kind.type === 'count') && value === undefined) return '';
   return draftOf(field, value ?? field.default);
 }
 
 /** The value a save writes: `null` for the default, which is not written down. */
-function wanted(field: CalibrationRuleField, value: CalibrationRuleValue | null): CalibrationRuleValue | null {
+function wanted(field: FieldSpec, value: RuleValue | null): RuleValue | null {
   return value === null || sameRuleValue(value, field.default) ? null : value;
 }
 
-function defaultNote(field: CalibrationRuleField): string {
+function defaultNote(field: FieldSpec): string {
   const text = describeRuleValue(field, field.default);
   return field.kind.type === 'number' || field.kind.type === 'count'
     ? `When blank, uses ${text}.`
@@ -75,7 +75,7 @@ export default function CalibrationMatchingSettings({ focusField = null }: { foc
   }, [drawn, focusField]);
 
   const fields = useMemo(() => settings.data?.fields ?? [], [settings.data]);
-  const rules: CalibrationRuleValues = useMemo(() => settings.data?.rules ?? {}, [settings.data]);
+  const rules: Record<string, RuleValue> = useMemo(() => settings.data?.rules ?? {}, [settings.data]);
   // Only what the person edited. A field not here shows the saved value, so
   // the settings read afresh (another tab's save, a rig's save) reach every
   // field nobody is editing, and a save sends only what was edited: what
@@ -122,7 +122,7 @@ export default function CalibrationMatchingSettings({ focusField = null }: { foc
   const invalid = [...parsed.values()].some((result) => !result.ok);
   // What the save sends: each edited value that differs from the saved one,
   // `null` to go back to the default.
-  const edits: Record<string, CalibrationRuleValue | null> = {};
+  const edits: Record<string, RuleValue | null> = {};
   for (const field of fields) {
     const result = parsed.get(field.key);
     if (!result?.ok) continue;
@@ -137,7 +137,7 @@ export default function CalibrationMatchingSettings({ focusField = null }: { foc
   if (exclude !== savedExclude) update.exclude_uncalibrated = exclude;
   const dirty = Object.keys(update).length > 0;
 
-  const row = (field: CalibrationRuleField) => {
+  const row = (field: FieldSpec) => {
     const result = parsed.get(field.key);
     const error = result && !result.ok ? result.error : null;
     return (
@@ -161,10 +161,10 @@ export default function CalibrationMatchingSettings({ focusField = null }: { foc
       </div>
     );
   };
-  const group = (name: CalibrationRuleField['group']) => fields.filter((field) => field.group === name);
-  const legend = (name: CalibrationRuleField['group']) =>
+  const group = (name: FieldSpec['group']) => fields.filter((field) => field.group === name);
+  const legend = (name: FieldSpec['group']) =>
     RULE_GROUPS.find((entry) => entry.group === name)?.legend ?? name;
-  const fieldset = (name: CalibrationRuleField['group']) =>
+  const fieldset = (name: FieldSpec['group']) =>
     group(name).length > 0 && (
       <fieldset key={name} className="calibration-settings-group calibration-matching-group" disabled={save.isPending}>
         <legend>{legend(name)}</legend>

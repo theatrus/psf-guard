@@ -38,7 +38,8 @@ const STATISTIC_SAMPLES: usize = 1 << 20;
 const MEDIAN_MAGIC: &[u8; 8] = b"PSFGMED1";
 
 /// What a preview shows.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "CalibrationFrameView")]
 #[serde(rename_all = "snake_case")]
 pub enum FrameView {
     /// The frame itself.
@@ -49,7 +50,8 @@ pub enum FrameView {
 }
 
 /// How wide a window of values the grey scale spans.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "CalibrationFrameStretch")]
 #[serde(rename_all = "snake_case")]
 pub enum FrameStretch {
     Wide,
@@ -59,7 +61,8 @@ pub enum FrameStretch {
 }
 
 /// How large a preview is drawn.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "CalibrationFrameSize")]
 #[serde(rename_all = "snake_case")]
 pub enum FrameSize {
     /// For a strip of frames.

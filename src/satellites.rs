@@ -261,15 +261,11 @@ pub struct SatelliteTrackPrediction {
     /// Heuristic 0..1 chance of a visible trail. This is deliberately not an
     /// apparent magnitude and does not claim a pixel detection.
     pub bright_trail_risk: f64,
-    #[ts(type = "import('../../api/types/images').BrightTrailRiskLevel")]
     pub risk_level: BrightTrailRiskLevel,
     /// Pixel evidence fitted inside a bounded corridor around this orbital
     /// prediction. The predicted segments above remain unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(
-        optional,
-        type = "import('../../api/types/images').PixelTrailAlignment"
-    )]
+    #[ts(optional)]
     pub pixel_alignment: Option<PixelTrailAlignment>,
 }
 

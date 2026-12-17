@@ -1,39 +1,7 @@
 // Light frames: lists, previews, grades and analysis.
 
 import type { PixelRect, PixelWindow } from '../../utils/pixelWindow';
-import type {
-  StackMasterSource,
-  ApiResponse,
-  Image,
-  ImageQuery,
-  BatchGradeEntry,
-  BatchGradeResponse,
-  UpdateGradeRequest,
-  StarDetectionResponse,
-  PreviewOptions,
-  StudioRenderBatchStatus,
-  StudioRenderPreviewDescriptor,
-  SequenceAnalysisRequest,
-  ProjectSequenceAnalysisRequest,
-  DatabaseSequenceAnalysisRequest,
-  SequenceAnalysisResponse,
-  ImageQualityResponse,
-  PenaltyScaleParams,
-  SpatialScanRequest,
-  SpatialScanStatus,
-  SpatialScanStatusRequest,
-  QualityBackfillRequest,
-  QualityBackfillStatus,
-  PreviewDescriptor,
-  ImagePreviewDescriptor,
-  CalibrationMasterPreviewDescriptor,
-  CalibrationFramePreviewDescriptor,
-  FlatRatioPreviewDescriptor,
-  GenerationStatus,
-  AstrometryAnalysis,
-  SatelliteAnalysis,
-  SatelliteAnalysisStatus,
-} from '../types';
+import type {StackMasterSource, ApiResponse, Image, ImageQuery, BatchGradeEntry, BatchGradeResponse, UpdateGradeRequest, StarDetectionResponse, PreviewOptions, StudioRenderBatchStatus, StudioRenderPreviewDescriptor, SequenceAnalysisRequest, SequenceAnalysisResponse, ImageQualityResponse, PenaltyScaleParams, SpatialScanRequest, SpatialScanStatus, SpatialScanStatusRequest, QualityBackfillRequest, QualityBackfillStatus, PreviewDescriptor, ImagePreviewDescriptor, CalibrationMasterPreviewDescriptor, CalibrationFramePreviewDescriptor, FlatRatioPreviewDescriptor, GenerationStatus, PreviewStatus, AstrometryAnalysis, SatelliteAnalysis, SatelliteAnalysisStatus} from '../types';
 import { RENDERED_ARTIFACT_URL_VERSION, dbPath, getApi, getCachedServerUrl } from '../http';
 
 /** Lights per request when a view reads every light of a catalog. */
@@ -193,7 +161,7 @@ export const imagesApi = {
   getGenerationStatus: async (
     dbId: string,
     requests: PreviewDescriptor[]
-  ): Promise<GenerationStatus[]> => {
+  ): Promise<PreviewStatus[]> => {
     const apiInstance = await getApi();
     // Four endpoints answer: light previews, a stack's masters, the
     // calibration library's frames and masters, and a PSF Studio picture's
@@ -267,7 +235,7 @@ export const imagesApi = {
         place: d.place,
         size: d.size,
       })),
-    }).then(({ data }) => (data.data?.statuses ?? []).map((status): GenerationStatus => ({
+    }).then(({ data }) => (data.data?.statuses ?? []).map((status): PreviewStatus => ({
       state: status.state,
       error: status.error,
       ...(status.refused !== undefined ? { refused: status.refused } : {}),
@@ -361,7 +329,7 @@ export const imagesApi = {
 
   analyzeSequence: async (
     dbId: string,
-    request: SequenceAnalysisRequest | ProjectSequenceAnalysisRequest | DatabaseSequenceAnalysisRequest
+    request: SequenceAnalysisRequest | SequenceAnalysisRequest | SequenceAnalysisRequest
   ): Promise<SequenceAnalysisResponse> => {
     const apiInstance = await getApi();
     const { data } = await apiInstance.get<ApiResponse<SequenceAnalysisResponse>>(

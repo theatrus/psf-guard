@@ -1,11 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../api/client';
-import type {
-  ImageQualityResult,
-  DatabaseSequenceAnalysisRequest,
-  ProjectSequenceAnalysisRequest,
-  SequenceAnalysisRequest,
-} from '../api/types';
+import type {ImageQualityResult, SequenceAnalysisRequest} from '../api/types';
 import { useMemo } from 'react';
 import type { BasisScores, QualityScoreScope } from '../utils/qualityScore';
 import {
@@ -98,8 +93,8 @@ export function useScopedQuality(
   const penaltyParams = penaltyParamsOf(penalties);
   const request:
     | SequenceAnalysisRequest
-    | ProjectSequenceAnalysisRequest
-    | DatabaseSequenceAnalysisRequest = targetId != null
+    | SequenceAnalysisRequest
+    | SequenceAnalysisRequest = targetId != null
       ? { target_id: targetId, filter_name: filterName, ...penaltyParams }
       : projectId != null
         ? { project_id: projectId, filter_name: filterName, ...penaltyParams }

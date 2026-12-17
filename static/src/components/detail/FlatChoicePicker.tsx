@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { CalibrationKindExplanation, FlatChoiceNote } from '../../api/types';
+import type { CalibrationKindExplanation, ChoiceNote } from '../../api/types';
 import { windowLabel } from '../calibration/flatGroupLabels';
 import { useFlatChoiceAccess, useFlatLightChoice } from '../calibration/useFlatGroupChoices';
 import { useRigClocks } from '../calibration/useRigClocks';
@@ -16,7 +16,7 @@ const PLACED_BY: Record<string, string> = {
 };
 
 /** A choice in a few words. */
-function choiceText(choice: FlatChoiceNote): string {
+function choiceText(choice: ChoiceNote): string {
   return choice.choice === 'group' ? `Uses ${choice.label}` : `Assigned ${choice.label}`;
 }
 
@@ -61,7 +61,7 @@ function LightFlatChoices({ dbId, imageId, kind, rig }: FlatChoicePickerProps) {
 
   const send = (request: Omit<Parameters<typeof choose.mutate>[0], 'image_ids' | 'whole_session'>) =>
     choose.mutate({ ...request, image_ids: [imageId], whole_session: wholeSession });
-  const reset = (choice: FlatChoiceNote) =>
+  const reset = (choice: ChoiceNote) =>
     send({ choice: 'reset', change_key: choice.change_key ?? 'group' });
   const groups = options?.groups ?? [];
   const chosenGroup = groups.find((option) => option.chosen)?.response_key ?? '';

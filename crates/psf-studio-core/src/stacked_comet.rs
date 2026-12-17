@@ -33,6 +33,7 @@ pub struct StackedComet {
     /// moment the stack holds it (the reference frame's mid-exposure, as a
     /// Julian date in UTC). Absent from a stack Seiza made on its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub motion: Option<CometMotion>,
 }
 

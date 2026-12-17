@@ -38,8 +38,26 @@ pub const RC_ASTRO_CACHE_VERSION: u32 = 3;
 /// written beside `provider` for a release older than providers that reads
 /// the same file.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(as = "WrittenStep"))]
 pub struct ProcessingStep {
     pub provider: String,
+    pub parameters: BTreeMap<String, ExternalParameterValue>,
+}
+
+/// A [`ProcessingStep`] as the browser reads and writes it. The server
+/// writes the provider's key as both `provider` and `tool`, with the
+/// provider's category when it knows it, and reads a step with either key.
+#[cfg(feature = "ts")]
+#[derive(ts_rs::TS)]
+#[ts(rename = "ProcessingStep")]
+pub struct WrittenStep {
+    /// The provider's key.
+    pub tool: String,
+    #[ts(optional)]
+    pub provider: Option<String>,
+    #[ts(optional)]
+    pub category: Option<Category>,
     pub parameters: BTreeMap<String, ExternalParameterValue>,
 }
 
@@ -123,6 +141,7 @@ impl<'de> Deserialize<'de> for ProcessingStep {
 
 /// The requested chain: at most one step in each category.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ProcessingChain {
     pub steps: Vec<ProcessingStep>,
 }

@@ -1,11 +1,11 @@
-import type { CalibrationRuleField } from '../api/types';
+import type { FieldSpec } from '../api/types';
 
 /**
  * The tunable calibration checks as `GET /api/settings/calibration` sends
  * them, for component tests. Copied from the server's
  * `calibration::rules::fields`; the server is the authority.
  */
-export const CALIBRATION_RULE_FIELDS: CalibrationRuleField[] = [
+export const CALIBRATION_RULE_FIELDS: FieldSpec[] = [
   {
     "key": "rotation_tolerance_deg",
     "group": "matching",

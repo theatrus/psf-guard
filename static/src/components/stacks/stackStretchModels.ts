@@ -3,9 +3,9 @@ import {
   startingStretchKind,
   startingStretchModel,
 } from '../../api/stepDefaults';
-import type { StackStretchModel, StackStretchRequest } from '../../api/types';
+import type { StretchModel, StackStretchRequest } from '../../api/types';
 
-export type StretchModelType = StackStretchModel['type'];
+export type StretchModelType = StretchModel['type'];
 
 export const stretchModelLabels: Record<StretchModelType, string> = {
   identity: 'Identity',
@@ -18,7 +18,24 @@ export const stretchModelLabels: Record<StretchModelType, string> = {
   'median-anchor': 'Median anchor',
   layered: 'Layered',
   'layered-hdr': 'Layered, HDR',
+  ht: 'Histogram transformation',
+  masked: 'Masked stretch',
 };
+
+/** The kinds a stage can be changed to here, in menu order. A stage of
+ *  another kind, set in PSF Studio, keeps its kind and shows its label. */
+export const offeredStretchModels: StretchModelType[] = [
+  'identity',
+  'linear',
+  'asinh',
+  'percentile-asinh',
+  'mtf',
+  'ghs',
+  'auto-mtf',
+  'median-anchor',
+  'layered',
+  'layered-hdr',
+];
 
 /** Whether a stretch is one of the layered kinds. A layered stretch carries
  *  color by luminance, so it has no color strategy to choose and Seiza
@@ -29,7 +46,7 @@ export function isLayeredStretch(type: StretchModelType): boolean {
 
 /** The model a new stretch of this kind starts with: the same values PSF
  *  Studio starts it with. */
-export function defaultStretchModel(type: StretchModelType): StackStretchModel {
+export function defaultStretchModel(type: StretchModelType): StretchModel {
   return startingStretchModel(type);
 }
 

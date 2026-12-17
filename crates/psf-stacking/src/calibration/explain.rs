@@ -49,10 +49,6 @@ pub struct ExplainedRules {
     pub rig_name: String,
     /// Whether the rig has settings of its own.
     pub rig_has_settings: bool,
-    #[cfg_attr(
-        feature = "ts",
-        ts(type = "Array<import('../../api/types/images').CalibrationRuleNote>")
-    )]
     pub notes: Vec<RuleNote>,
 }
 
@@ -80,10 +76,7 @@ pub struct ExplainedLight {
 #[cfg_attr(feature = "ts", ts(rename = "CalibrationKindExplanation"))]
 pub struct KindExplanation {
     /// `bias`, `dark` or `flat`.
-    #[cfg_attr(
-        feature = "ts",
-        ts(type = "import('../../api/types/common').CalibrationKind")
-    )]
+    #[cfg_attr(feature = "ts", ts(as = "CalibrationKind"))]
     pub kind: String,
     /// The frames a master would take, in sum: how many, their sensor
     /// temperatures and their nights, to set against the light's.
@@ -110,19 +103,13 @@ pub struct KindExplanation {
     pub chosen_by: Option<String>,
     /// Flats only: the choice itself, for the panel to mark.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "ts",
-        ts(optional, type = "import('../../api/types/images').FlatBasis")
-    )]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub basis: Option<flat_groups::FlatBasis>,
     /// Flats only: the response family they come from, when measured
     /// grouping chose one at another angle than the light's or by its own
     /// pixels.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "ts",
-        ts(optional, type = "import('../../api/types/images').FlatFamilyNote")
-    )]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub family: Option<flat_groups::FlatFamily>,
     /// Flats only: when the master mixes nights measured alike, the largest
     /// difference between them, fractions of the background.
@@ -131,13 +118,7 @@ pub struct KindExplanation {
     pub alike: Option<MeasuredAlike>,
     /// Flats only: a person's choices for this light, in force or orphaned.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(
-        feature = "ts",
-        ts(
-            optional,
-            type = "Array<import('../../api/types/images').FlatChoiceNote>"
-        )
-    )]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<_>"))]
     pub choices: Vec<flat_groups::ChoiceNote>,
     /// Flats only, with measured grouping: the changes a person could put
     /// this light on a side of, and the groups it could take.

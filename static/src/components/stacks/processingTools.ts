@@ -1,11 +1,4 @@
-import type {
-  ExternalToolSchema,
-  ProcessingCapabilities,
-  ProcessingCategory,
-  ProcessingProvider,
-  RcAstroCapabilities,
-  RcAstroProcessing,
-} from '../../api/types';
+import type {ExternalToolSchema, ProcessingCapabilities, ProcessingCategory, ProcessingProvider, ProcessingChain} from '../../api/types';
 
 /** The query every view shares for the server's processing providers. */
 export const processingCapabilitiesKey = ['rc-astro-capabilities'] as const;
@@ -53,9 +46,9 @@ function categoryRank(category: ProcessingCategory | undefined): number {
 /** A chain's steps in run order: extract the background, sharpen, denoise,
  *  then remove stars. */
 export function orderedSteps(
-  steps: RcAstroProcessing['steps'],
+  steps: ProcessingChain['steps'],
   providers: readonly ProcessingProvider[] = [],
-): RcAstroProcessing['steps'] {
+): ProcessingChain['steps'] {
   return [...steps].sort((left, right) =>
     categoryRank(categoryOf(left.tool, providers)) - categoryRank(categoryOf(right.tool, providers))
   );
@@ -66,7 +59,7 @@ export function orderedSteps(
  * the provider list sends `tools` alone: each becomes a provider, ready when
  * it is licensed. A tool with no known category is left out.
  */
-export function normalizeCapabilities(raw: RcAstroCapabilities): ProcessingCapabilities {
+export function normalizeCapabilities(raw: ProcessingCapabilities): ProcessingCapabilities {
   const tools = raw.tools ?? [];
   const providers: ProcessingProvider[] = raw.providers
     ? raw.providers.map((provider) => ({

@@ -10,21 +10,11 @@
  * `PSF_GUARD_WRITE_STEP_DEFAULTS=1 cargo test -p psf-guard --lib web_step_defaults`.
  */
 import generated from '../generated/stepDefaults.json';
-import type {
-  StackBackgroundConfig,
-  StackBackgroundExtraction,
-  StackColorCalibration,
-  StackColorProcessing,
-  StackColorRole,
-  StackDeconvolutionConfig,
-  StackEmissionProcessing,
-  StackStretchColorStrategy,
-  StackStretchModel,
-} from './types';
+import type {BackgroundConfig, StackBackgroundExtraction, StackColorCalibration, StackColorProcessing, StackColorRole, DeconvolutionConfig, EmissionProcessing, ColorStrategy, StretchModel} from './types';
 
-export type StretchModelType = StackStretchModel['type'];
-export type BackgroundModelKind = StackBackgroundConfig['model']['kind'];
-export type EmissionLineSettings = NonNullable<StackEmissionProcessing['lines'][StackColorRole]>;
+export type StretchModelType = StretchModel['type'];
+export type BackgroundModelKind = BackgroundConfig['model']['kind'];
+export type EmissionLineSettings = NonNullable<EmissionProcessing['lines'][StackColorRole]>;
 export type NarrowbandBalance =
   NonNullable<NonNullable<StackColorProcessing['narrowband']>['balance']>;
 
@@ -33,16 +23,16 @@ export type NarrowbandBalance =
 interface StepDefaultsFile {
   stretch: {
     starting_kind: string;
-    color_strategy: StackStretchColorStrategy;
-    models: Partial<Record<string, StackStretchModel>>;
+    color_strategy: ColorStrategy;
+    models: Partial<Record<string, StretchModel>>;
   };
-  deconvolution: StackDeconvolutionConfig;
+  deconvolution: DeconvolutionConfig;
   star_stretch: { amount: number };
-  emission: Pick<StackEmissionProcessing, 'mode' | 'positive_contribution' | 'broadband_amount'> & {
+  emission: Pick<EmissionProcessing, 'mode' | 'positive_contribution' | 'broadband_amount'> & {
     lines: Partial<Record<string, EmissionLineSettings>>;
   };
   background_extraction: StackBackgroundExtraction;
-  background_models: Partial<Record<string, StackBackgroundConfig['model']>>;
+  background_models: Partial<Record<string, BackgroundConfig['model']>>;
   color_calibration: StackColorCalibration;
   narrowband_balance: NarrowbandBalance;
 }
@@ -61,7 +51,7 @@ function starting<T>(value: T | undefined, description: string): T {
 }
 
 /** The model a new stretch of this kind starts with. */
-export function startingStretchModel(type: StretchModelType): StackStretchModel {
+export function startingStretchModel(type: StretchModelType): StretchModel {
   const model = starting(file.stretch.models[type], `starting model for the "${type}" stretch`);
   if (model.type !== type) {
     throw new Error(`stepDefaults.json has a "${model.type}" model for the "${type}" stretch.`);
@@ -77,12 +67,12 @@ export function startingStretchKind(): StretchModelType {
 }
 
 /** How a new stretch treats color. */
-export function startingStretchColorStrategy(): StackStretchColorStrategy {
+export function startingStretchColorStrategy(): ColorStrategy {
   return starting(file.stretch.color_strategy, 'stretch color strategy');
 }
 
 /** The settings deconvolution starts with when a person turns it on. */
-export function startingDeconvolution(): StackDeconvolutionConfig {
+export function startingDeconvolution(): DeconvolutionConfig {
   return starting(file.deconvolution, 'deconvolution settings');
 }
 
@@ -93,7 +83,7 @@ export function startingStarStretchAmount(): number {
 
 /** The continuum subtraction settings the web UI writes, without the lines. */
 export function startingEmission(): Pick<
-  StackEmissionProcessing, 'mode' | 'positive_contribution' | 'broadband_amount'
+  EmissionProcessing, 'mode' | 'positive_contribution' | 'broadband_amount'
 > {
   const emission = starting(file.emission, 'continuum subtraction settings');
   return {
@@ -114,7 +104,7 @@ export function startingBackgroundExtraction(): StackBackgroundExtraction {
 }
 
 /** The settings a background model of this kind starts with. */
-export function startingBackgroundModel(kind: BackgroundModelKind): StackBackgroundConfig['model'] {
+export function startingBackgroundModel(kind: BackgroundModelKind): BackgroundConfig['model'] {
   const model = starting(file.background_models[kind], `"${kind}" background model`);
   if (model.kind !== kind) {
     throw new Error(`stepDefaults.json has a "${model.kind}" model for the "${kind}" background.`);

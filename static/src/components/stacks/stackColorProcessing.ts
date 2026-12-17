@@ -1,12 +1,4 @@
-import type {
-  StackBackgroundConfig,
-  StackBackgroundExtraction,
-  StackColorCalibration,
-  StackColorCombination,
-  StackColorJob,
-  StackColorProcessing,
-  StackColorRole,
-} from '../../api/types';
+import type {BackgroundConfig, StackBackgroundExtraction, StackColorCalibration, StackCombinedColorRecipe, StackColorJob, StackColorProcessing, StackColorRole} from '../../api/types';
 import {
   startingBackgroundExtraction,
   startingBackgroundModel,
@@ -29,8 +21,8 @@ export const ALL_COLOR_ROLES: StackColorRole[] = [
 // read from `../api/stepDefaults`; do not write a starting value here.
 
 export function defaultBackgroundModel(
-  kind: StackBackgroundConfig['model']['kind'] = 'automatic'
-): StackBackgroundConfig['model'] {
+  kind: BackgroundConfig['model']['kind'] = 'automatic'
+): BackgroundConfig['model'] {
   return startingBackgroundModel(kind);
 }
 
@@ -140,7 +132,7 @@ export function processingForColorBuild(
 }
 
 /** Combined recipes opt into continuum processing; ordinary saved recipes keep their settings. */
-export function combinedColorProcessing(processing: StackColorProcessing, combination: StackColorCombination | undefined, roles: StackColorRole[]): StackColorProcessing {
+export function combinedColorProcessing(processing: StackColorProcessing, combination: StackCombinedColorRecipe | undefined, roles: StackColorRole[]): StackColorProcessing {
   if (!combination) {
     const next = { ...processing }; delete next.emission; return next;
   }

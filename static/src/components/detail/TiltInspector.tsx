@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../../api/client';
 import type {
   StarDetectionResponse,
-  TiltCornerName,
+  TiltCorner,
   TiltSummaryInfo,
 } from '../../api/types';
 import { useColorPreview } from '../../hooks/useColorPreview';
@@ -40,14 +40,14 @@ function hfrColor(hfr: number | null, bestHfr: number | null): string {
 }
 
 /** Where each corner's vertex points, on the unit square's diagonals. */
-const CORNER_DIRECTIONS: Record<TiltCornerName, [number, number]> = {
+const CORNER_DIRECTIONS: Record<TiltCorner['corner'], [number, number]> = {
   'top-left': [-1, -1],
   'top-right': [1, -1],
   'bottom-left': [-1, 1],
   'bottom-right': [1, 1],
 };
 /** Draw order that walks the quadrilateral's perimeter, not its diagonals. */
-const CORNER_PERIMETER: TiltCornerName[] = [
+const CORNER_PERIMETER: TiltCorner['corner'][] = [
   'top-left',
   'top-right',
   'bottom-right',
@@ -69,7 +69,7 @@ function TiltDiagram({ tilt }: { tilt: TiltSummaryInfo }) {
   // Half-diagonal of the reference square in viewBox units; vertices scale
   // by hfr/mean around it, clamped so an extreme corner stays in frame.
   const base = 52;
-  const point = (name: TiltCornerName, hfr: number): [number, number] => {
+  const point = (name: TiltCorner['corner'], hfr: number): [number, number] => {
     const [dx, dy] = CORNER_DIRECTIONS[name];
     const radius = base * Math.min(1.6, Math.max(0.4, hfr / mean));
     return [dx * radius, dy * radius];

@@ -1,18 +1,18 @@
-import type { RcAstroProcessing, StackLinearStarSeparation } from '../../api/types';
+import type { ProcessingChain, StackLinearStarSeparation } from '../../api/types';
 import StackRcAstroControls from './StackRcAstroControls';
 import StackFitsDownload from './StackFitsDownload';
 
-const defaultSeparation: RcAstroProcessing = { steps: [{ tool: 'sxt', parameters: {} }] };
+const defaultSeparation: ProcessingChain = { steps: [{ tool: 'sxt', parameters: {} }] };
 const separationCategories = ['star_removal'] as const;
 const outputParameters = ['stars', 'difference', 'unscreen'] as const;
 
 /** Managed linear SXT: parameters are editable; the Stars policy controls its use. */
 export default function StackStarSeparationControls({ label, config, result, disabled, onChange }: {
   label: string;
-  config: RcAstroProcessing | null | undefined;
+  config: ProcessingChain | null | undefined;
   result?: StackLinearStarSeparation | null;
   disabled: boolean;
-  onChange: (config: RcAstroProcessing | null) => void;
+  onChange: (config: ProcessingChain | null) => void;
 }) {
   return <section className="stack-color-channel-tools">
     <StackRcAstroControls label={`${label} separation`} heading="Star separation" required

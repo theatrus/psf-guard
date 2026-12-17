@@ -34,6 +34,7 @@ use std::path::{Path, PathBuf};
 /// What a color request asks of calibration. RGB and LRGB requests without
 /// this get the defaults: calibrated, sky neutral, white like the Sun.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StackColorCalibration {
     #[serde(default = "enabled")]
     pub enabled: bool,
@@ -46,6 +47,7 @@ pub struct StackColorCalibration {
     /// the calibration predicts each star's colors through the filters and
     /// the sensor; with none, it fits the stars' colors with no curves.
     #[serde(default, skip_serializing_if = "CalibrationFilters::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<_>"))]
     pub filters: CalibrationFilters,
     /// The narrowband filters H-alpha, OIII and SII were taken through,
     /// which may be another maker's than the LRGB filters. Chosen, the
@@ -54,9 +56,11 @@ pub struct StackColorCalibration {
     /// the narrowband filters of the LRGB filters' maker, as before the two
     /// were chosen apart ([`Self::line_filters`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub narrowband_filters: Option<NarrowbandFilters>,
     /// The camera's sensor, for the filters' calibration.
     #[serde(default, skip_serializing_if = "CalibrationSensor::is_default")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<_>"))]
     pub sensor: CalibrationSensor,
     /// Calibrate H-alpha, OIII and SII too, so that lines of equal flux
     /// come out equal: the setting from before narrowband filters were
@@ -64,6 +68,7 @@ pub struct StackColorCalibration {
     /// default: narrowband palettes are false color, and a field needs many
     /// bright stars to measure them through 3 nm filters.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<_>"))]
     pub narrowband: bool,
 }
 
@@ -87,6 +92,7 @@ impl Default for StackColorCalibration {
 
 /// The narrowband filters a calibration predicts the lines through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum NarrowbandFilters {
     /// The lines are not calibrated.
     #[serde(rename = "none")]
@@ -160,6 +166,7 @@ impl NarrowbandFilters {
 
 /// The filters a calibration predicts star colors through.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum CalibrationFilters {
     /// No curves: the stars' colors are fitted against Gaia BP-RP.
@@ -583,12 +590,14 @@ pub fn in_space(options: &mut ColorCalibrationOptions, space: WorkingSpace) {
 
 /// The star color rendered white.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum StackColorWhiteReference {
     /// A G2V star like the Sun.
     #[default]
     Solar,
     /// A Gaia BP-RP color.
+    #[cfg_attr(feature = "ts", ts(rename = "bp_rp"))]
     BpRp(f32),
 }
 
@@ -604,6 +613,7 @@ impl StackColorWhiteReference {
 
 /// Why a picture was not color calibrated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum StackColorCalibrationSkipReason {
     /// The reference frame has no fresh pixel solve.
@@ -619,12 +629,14 @@ pub enum StackColorCalibrationSkipReason {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StackColorCalibrationSkip {
     pub reason: StackColorCalibrationSkipReason,
     pub detail: String,
     /// The Gaia DR4 sky cells the picture touches
     /// ([`StackColorCalibrationOutcome::touching`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<_>"))]
     pub gaia_dr4_cells: Vec<u16>,
 }
 
@@ -664,6 +676,7 @@ impl From<seiza_compose::ColorFit> for StackColorFit {
 
 /// The gains and offsets a calibration applied, and the evidence for them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StackColorCalibrationReport {
     /// Multipliers for R, G, B on the normalized channels; green's is 1.
     pub gains: [f32; 3],
@@ -675,6 +688,7 @@ pub struct StackColorCalibrationReport {
     /// How the gains were found: by fits against BP-RP, or through the
     /// filters' and sensor's curves, whose fits hold only an offset.
     #[serde(default, skip_serializing_if = "is_photometric")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<_>"))]
     pub model: seiza_compose::ColorCalibrationModel,
     /// `-2.5 log10(R / G)` against BP-RP.
     pub red_fit: StackColorFit,
@@ -690,39 +704,47 @@ pub struct StackColorCalibrationReport {
     /// one after calibration, which pulls each toward its own median and
     /// undoes most of the balance.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<_>"))]
     pub stretched_separately: bool,
     /// The gains were measured on the stacks as loaded, with their stars,
     /// because a star removal ran on the channels before calibration.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<_>"))]
     pub measured_before_star_removal: bool,
     /// Why the filters' and sensor's curves were not used: no filter set
     /// was chosen, or the sensor is not known. The stars' colors were then
     /// fitted without them, and red, green and blue stay in the camera's
     /// colors.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub without_curves: Option<String>,
     /// Measured stars whose colors their fetched Gaia XP spectra predicted,
     /// rather than black bodies.
     #[serde(default, skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<_>"))]
     pub stars_with_spectra: usize,
     /// The Gaia release whose catalog the stars were measured against. A
     /// report written before DR4 catalogs could be installed has none, and
     /// reads as DR3.
     #[serde(default, skip_serializing_if = "GaiaRelease::is_dr3")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<_>"))]
     pub gaia_release: GaiaRelease,
     /// The Gaia DR4 sky cells the picture touches
     /// ([`StackColorCalibrationOutcome::touching`]). A calibration against
     /// DR4 records none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<_>"))]
     pub gaia_dr4_cells: Vec<u16>,
     /// The space the calibrated channels were carried into from the
     /// camera's, through the filters' and sensor's curves ([`in_space`]).
     /// `None` leaves them as the camera saw them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub space: Option<WorkingSpace>,
     /// What carried them there, by rows, after the gains: from the
     /// camera's channels to linear light in [`Self::space`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub matrix: Option<[[f32; 3]; 3]>,
 }
 
@@ -736,6 +758,7 @@ fn is_photometric(model: &seiza_compose::ColorCalibrationModel) -> bool {
 
 /// What color calibration did for one picture.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum StackColorCalibrationOutcome {
     Calibrated(StackColorCalibrationReport),

@@ -3,19 +3,7 @@ import { formatIntegration, totalIntegration } from '../../utils/integrationTime
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../api/client';
 import { httpStatus } from '../../utils/httpStatus';
-import type {
-  StackColorSource,
-  StackColorCrop,
-  StackColorJob,
-  StackColorKind,
-  StackColorCombination,
-  StackColorStars,
-  StackColorProcessing,
-  StackColorRole,
-  StackColorInputSources,
-  StackColorTargetAvailability,
-  StackNarrowbandPalette,
-} from '../../api/types';
+import type {StackColorSource, StackColorCrop, StackColorJob, StackColorKind, StackCombinedColorRecipe, StackColorStars, StackColorProcessing, StackColorRole, StackColorInputSources, StackColorTargetAvailability, StackNarrowbandPalette} from '../../api/types';
 import StackPreviewInspector, { type FitsDownload } from './StackPreviewInspector';
 import { stackSolutionNote } from '../viewer/useViewerReadout';
 import CalibrationMasterButton from './CalibrationMasterInspector';
@@ -70,7 +58,7 @@ interface ColorOperation {
   projectId: number;
   targetId: number;
   kind: StackColorKind;
-  combination?: StackColorCombination;
+  combination?: StackCombinedColorRecipe;
   palette?: StackNarrowbandPalette;
   force: boolean;
   operationKey: string;
@@ -187,7 +175,7 @@ function jobMatches(
   kind: StackColorKind,
   palette?: StackNarrowbandPalette,
   automaticPalette = false,
-  combination?: StackColorCombination,
+  combination?: StackCombinedColorRecipe,
 ) {
   return (job.combination ?? undefined) === combination && job.target_id === targetId && job.kind === kind && (automaticPalette
     ? job.automatic_palette === true : job.palette === (palette ?? null));
@@ -257,7 +245,7 @@ function ColorCard({
   channelSources: StackColorSource[];
   target: StackColorTargetAvailability;
   kind: StackColorKind;
-  combination?: StackColorCombination;
+  combination?: StackCombinedColorRecipe;
   palette?: StackNarrowbandPalette;
   automaticPalette?: boolean;
   stars?: StarsSelection;
@@ -873,7 +861,7 @@ export default function StackColorPreviewPanel({
     palette?: StackNarrowbandPalette,
     matchesFamily: (job: StackColorJob) => boolean = () => true,
     automaticPalette = false,
-    combination?: StackColorCombination,
+    combination?: StackCombinedColorRecipe,
   ) => {
     const mine = watchedJobs.filter((job) => jobMatches(job, targetId, kind, palette, automaticPalette, combination) && matchesFamily(job));
     return mine[mine.length - 1];
@@ -885,7 +873,7 @@ export default function StackColorPreviewPanel({
     palette?: StackNarrowbandPalette,
     exposureSet?: ExposureCardSet,
     automaticPalette = false,
-    combination?: StackColorCombination,
+    combination?: StackCombinedColorRecipe,
   ) => {
     const key = dbId + ':' + projectId + ':' + operationKey(target.target_id, kind, automaticPalette ? 'automatic' : palette)
       + (exposureSet ? `:exposure:${exposureSet.key}` : '') + (combination ? `:${combination}` : '');
@@ -1002,7 +990,7 @@ export default function StackColorPreviewPanel({
     paletteStateKey?: string,
     custom = false,
     automaticPalette = false,
-    combination?: StackColorCombination,
+    combination?: StackCombinedColorRecipe,
   ) => {
     const sources = sourceSelection(target, kind, palette, exposureSet, automaticPalette, combination);
     const watched = newestWatched(target.target_id, kind, palette, sources.matchesFamily, automaticPalette, combination);

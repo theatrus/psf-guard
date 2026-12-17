@@ -112,13 +112,7 @@ pub struct LightFinding {
     /// The kinds of calibration frame it is about, so a view of one light
     /// can point at them. Every kind when nothing matches the light.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(
-        feature = "ts",
-        ts(
-            optional,
-            type = "Array<import('../../api/types/common').CalibrationKind>"
-        )
-    )]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<_>"))]
     pub kinds: Vec<CalibrationKind>,
 }
 

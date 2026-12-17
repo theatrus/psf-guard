@@ -293,7 +293,8 @@ fn run_pass(
     Ok((measured, graded))
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "CalibrationQualityStatus")]
 pub struct CalibrationQualityResponse {
     pub progress: CalibrationQualityProgress,
     pub counts: crate::calibration::QualityCounts,

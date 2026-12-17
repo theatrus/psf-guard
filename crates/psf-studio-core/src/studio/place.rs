@@ -36,6 +36,8 @@ use uuid::Uuid;
 
 /// A row of the tree: what a person selects and edits.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "StudioRow"))]
 #[serde(rename_all = "snake_case")]
 pub enum Row {
     /// An input as the layers receive it: after every step of its own that
@@ -75,6 +77,8 @@ pub enum Row {
 
 /// What a canvas pane shows: the result up to and including a row.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "StudioPlace"))]
 #[serde(rename_all = "snake_case")]
 pub enum Place {
     /// One input in gray, after `after` and the steps before it. `None` is

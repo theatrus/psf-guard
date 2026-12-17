@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import generated from '../../generated/stepDefaults.json';
-import { stretchModelLabels, type StretchModelType } from '../../components/stacks/stackStretchModels';
+import { offeredStretchModels, type StretchModelType } from '../../components/stacks/stackStretchModels';
 import {
   startingBackgroundExtraction,
   startingBackgroundModel,
@@ -16,7 +16,7 @@ import {
   type BackgroundModelKind,
 } from '../stepDefaults';
 
-const offeredStretches = Object.keys(stretchModelLabels) as StretchModelType[];
+const offeredStretches = offeredStretchModels;
 const offeredBackgrounds: BackgroundModelKind[] = [
   'automatic', 'polynomial', 'radial_basis', 'multiscale',
 ];
@@ -54,8 +54,8 @@ describe('step starting values', () => {
 
   it('has the settings each stretch editor shows', () => {
     // The fields the editor reads for each kind. A field Seiza renames would
-    // leave its control empty.
-    const fields: Record<StretchModelType, string[]> = {
+    // leave its control empty. Kinds the UI does not offer have no entry.
+    const fields: Partial<Record<StretchModelType, string[]>> = {
       identity: [],
       linear: ['black', 'white'],
       asinh: ['black', 'white', 'strength'],
@@ -79,8 +79,10 @@ describe('step starting values', () => {
       ],
     };
     for (const type of offeredStretches) {
+      const expected = fields[type];
+      expect(expected, type).toBeDefined();
       expect(Object.keys(startingStretchModel(type))).toEqual(
-        expect.arrayContaining(['type', ...fields[type]])
+        expect.arrayContaining(['type', ...(expected ?? [])])
       );
     }
   });

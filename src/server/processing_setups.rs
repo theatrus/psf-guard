@@ -40,7 +40,6 @@ pub struct ProcessingSetupsResponse {
     pub default_color: Option<String>,
     /// The pipeline new color previews start from, with a stretch for every
     /// channel: the marked setup's, or the built-in one.
-    #[ts(type = "import('../../api/types/common').StackColorProcessing")]
     pub default_color_processing: StackColorProcessing,
 }
 

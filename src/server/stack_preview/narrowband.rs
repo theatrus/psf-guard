@@ -18,30 +18,37 @@ pub enum ColorStars {
     None,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ts_rs::TS)]
 pub struct NarrowbandProcessing {
     #[serde(default)]
     pub shared_stretch: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
     pub balance: Option<seiza_compose::NarrowbandBalanceOptions>,
     /// Optional sharpening/denoising on linear RGB before calibration and SXT.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
     pub rgb_star_processing: Option<super::super::rc_astro::RcAstroProcessing>,
     /// SXT-only settings for each linear branch. Absent keeps the original
     /// managed separation defaults; the star policy controls whether it runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
     pub nebula_star_separation: Option<super::super::rc_astro::RcAstroProcessing>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
     pub rgb_star_separation: Option<super::super::rc_astro::RcAstroProcessing>,
     /// Independent SetiAstro-style linear star residual stretch [0,8].
     /// None preserves the legacy paired RGB Auto MTF transfer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
     pub rgb_star_stretch: Option<f64>,
     /// Aesthetic green excess reduction on mapped display nebula, before RGB stars.
     #[serde(default)]
+    #[ts(optional, as = "Option<_>")]
     pub green_reduction: f64,
     /// Linked display-star erosion after RGB extraction; zero preserves stars.
     #[serde(default, skip_serializing_if = "stars_unreduced")]
+    #[ts(optional, as = "Option<_>")]
     pub star_reduction: f64,
 }
 
@@ -95,7 +102,8 @@ impl NarrowbandProcessing {
 }
 
 /// Exact cached linear SXT outputs used by this final composition.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "StackLinearStarSeparation")]
 pub struct LinearStarSeparationResult {
     pub cache_id: String,
     pub processing: super::super::rc_astro::RcAstroProcessing,
@@ -112,24 +120,16 @@ pub struct NarrowbandResolution {
     #[serde(default)]
     pub rc_astro_ids: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(
-        optional,
-        type = "import('../../api/types/stackPreviews').StackColorCalibrationOutcome"
-    )]
+    #[ts(optional)]
     pub color_calibration: Option<StackColorCalibrationOutcome>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub rgb_star_processing: Option<StackColorRcAstroResult>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(
-        optional,
-        type = "import('../../api/types/stackPreviews').StackLinearStarSeparation"
-    )]
+    #[ts(optional)]
     pub nebula_star_separation: Option<LinearStarSeparationResult>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(
-        optional,
-        type = "import('../../api/types/stackPreviews').StackLinearStarSeparation"
-    )]
+    #[ts(optional)]
     pub rgb_star_separation: Option<LinearStarSeparationResult>,
 }
 

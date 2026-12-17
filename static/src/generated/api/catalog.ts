@@ -2,6 +2,27 @@
 // Do not edit: change the Rust type, then run
 //   PSF_GUARD_WRITE_API_TYPES=1 cargo test -p psf-guard --lib api_types
 
+export type OrganizationDestination = {
+  target_id?: number;
+  project_id?: number;
+  new_project_name?: string;
+  new_target_name?: string;
+};
+
+/**
+ * Where a moved target goes: an existing project of any profile, or a new
+ * project in the target's own profile. Exactly one field is set.
+ */
+export type TargetMoveDestination = {
+  project_id?: number;
+  new_project_name?: string;
+};
+
+export type OrganizationOperation =
+  | { "kind": "merge_targets", source_target_id: number, destination_target_id: number, }
+  | { "kind": "move_images", image_ids: Array<number>, destination: OrganizationDestination, }
+  | { "kind": "move_target", target_id: number, destination: TargetMoveDestination, };
+
 export type OrganizationProfileChange = {
   from_profile_id: string;
   to_profile_id: string;
