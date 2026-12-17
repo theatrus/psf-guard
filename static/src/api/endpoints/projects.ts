@@ -18,6 +18,8 @@ import type {
   SkyPosition,
   TargetPositionOutcome,
   TargetPositionPreview,
+  TargetPositionsMoveTarget,
+  TargetPositionsStatus,
   ProjectSchedulerUpdate,
   TargetSchedulerUpdate,
   CreateExposurePlanRequest,
@@ -97,6 +99,39 @@ export const projectsApi = {
       { from, to }
     );
     if (!data.data) throw new Error(data.error || 'Failed to move the target');
+    return data.data;
+  },
+
+  /** Where the catalog's target position check or move stands, with the latest check. */
+  getTargetPositions: async (dbId: string): Promise<TargetPositionsStatus> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.get<ApiResponse<TargetPositionsStatus>>(dbPath(dbId, '/target-positions'));
+    if (!data.data) throw new Error(data.error || 'Failed to read the target position check');
+    return data.data;
+  },
+
+  /** Measure every target with lights from its frames' plate solves. */
+  checkTargetPositions: async (dbId: string): Promise<TargetPositionsStatus> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.post<ApiResponse<TargetPositionsStatus>>(dbPath(dbId, '/target-positions/check'));
+    if (!data.data) throw new Error(data.error || 'Failed to check target positions');
+    return data.data;
+  },
+
+  /** Move the targets the check listed to where their frames point. */
+  moveTargetPositions: async (dbId: string, targets: TargetPositionsMoveTarget[]): Promise<TargetPositionsStatus> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.post<ApiResponse<TargetPositionsStatus>>(
+      dbPath(dbId, '/target-positions/move'), { targets });
+    if (!data.data) throw new Error(data.error || 'Failed to move the targets');
+    return data.data;
+  },
+
+  /** Stop the target position check or move. */
+  stopTargetPositions: async (dbId: string): Promise<TargetPositionsStatus> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.post<ApiResponse<TargetPositionsStatus>>(dbPath(dbId, '/target-positions/stop'));
+    if (!data.data) throw new Error(data.error || 'Failed to stop the target position check');
     return data.data;
   },
 

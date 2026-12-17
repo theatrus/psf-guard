@@ -134,6 +134,31 @@ When N.I.N.A. uses the database, Target Scheduler points at the new position
 the next time it schedules the target. A plan in **Planning** keeps its own
 framing; check its center on **Framing**.
 
+### Fix every target's position at once
+
+A catalog imported from a folder of older frames can store many targets in
+the wrong place. You can fix them all from Settings instead of opening a
+frame of each target.
+
+1. Open **Settings › Databases**. Each database lists **Target positions**
+   below its repairs; it shows only for accounts that can edit.
+2. Click **Check target positions**. PSF Guard measures every target that
+   has lights from its frames' plate solves, by the rules in
+   [Fix a target stored in the wrong place](#fix-a-target-stored-in-the-wrong-place).
+   The header's job line shows the check's progress, and **Stop** ends it.
+3. Review the list. Each target shows how far it would move, how many of its
+   solved frames agree, and how many off-target rejects return to Pending.
+   The note below the list counts the targets that stay: those already in
+   place, those with no frame solved from its pixels, and those whose frames
+   point at several places.
+4. Click **Move *N* targets**, where *N* is the length of the list. PSF
+   Guard measures each target again before it moves it. A target whose position or frames changed
+   since the check stays where it is, and the result lists it; click
+   **Check target positions** again to review it.
+
+Frames that a quality scan has not solved yet do not count. Run a quality
+scan first when many targets show no solved frames.
+
 ## Review and apply recommendations
 
 Use **Select Off Target**, **Select Unsolved**, or **Select Recommended**.

@@ -58,6 +58,7 @@ import { PurgeRejectsButton } from './RejectRemovalControls';
 import MissingGuidRepair from './MissingGuidRepair';
 import ImportedCopiesRepair from './ImportedCopiesRepair';
 import RenamedLightsRepair from './RenamedLightsRepair';
+import TargetPositionsRepair from './TargetPositionsRepair';
 import DatabaseImportSettings from './DatabaseImportSettings';
 import ScanRulesEditor from './ScanRulesEditor';
 import RemotePeerSync from './RemotePeerSync';
@@ -1619,6 +1620,7 @@ export default function TauriSettings({
                       <MissingGuidRepair dbId={entry.id} dbName={entry.name} canManage={canEdit} />
                       <RenamedLightsRepair dbId={entry.id} dbName={entry.name} canManage={canEdit} />
                       <ImportedCopiesRepair dbId={entry.id} dbName={entry.name} canManage={canEdit} />
+                      <TargetPositionsRepair dbId={entry.id} dbName={entry.name} canManage={canEdit} />
                     </div>
                   </div>
                   {isEditing && <div id={editorId}>{renderDatabaseForm(entry)}</div>}
