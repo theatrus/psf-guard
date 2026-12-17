@@ -19,9 +19,10 @@ permissions:
 jobs:
   build:
     name: Build release on ${{ matrix.os }}
-    # macOS builds on our own Apple silicon runner (m6mini); the label set
-    # is the one ci.yml uses. Tags and dry runs come only from this repo.
-    runs-on: ${{ matrix.os == 'macos-latest' && fromJSON('["self-hosted","macos","arm64","ghr-macos-arm64"]') || matrix.os }}
+    # Every build runs on our own runners: macOS on the Apple silicon VMs on
+    # m6mini, Windows and Ubuntu 22.04 on the VMs on drpl. The label sets are
+    # the ones ci.yml uses. Tags and dry runs come only from this repo.
+    runs-on: ${{ matrix.os == 'macos-latest' && fromJSON('["self-hosted","macos","arm64","ghr-macos-arm64"]') || matrix.os == 'windows-latest' && fromJSON('["self-hosted","windows","x64","ghr-windows-local"]') || matrix.os == 'ubuntu-22.04' && fromJSON('["self-hosted","linux","x64","ghr-linux-local"]') || matrix.os }}
     # The Entra federated credential is bound to the subject
     # `repo:theatrus/psf-guard:environment:release`, so this job must run in the
     # `release` environment or the OIDC token will not match and azure/login
@@ -58,7 +59,7 @@ jobs:
     # from an earlier version could be the one published. Start with none.
     - name: Remove installers from earlier builds (self-hosted)
       if: runner.environment == 'self-hosted'
-      run: rm -rf target/release/bundle target/release/studio-bundle target/release/studio-dmg
+      run: rm -rf target/release/bundle target/release/studio-bundle target/release/studio-dmg target/release/studio-linux
 
     - name: Install system dependencies (Ubuntu)
       if: matrix.os == 'ubuntu-22.04'
@@ -78,7 +79,8 @@ jobs:
           libxcb1-dev \
           libvulkan-dev \
           libfontconfig-dev \
-          libfreetype-dev
+          libfreetype-dev \
+          jq
 
     - name: Import Apple Developer Certificate (macOS)
       if: matrix.os == 'macos-latest'
@@ -711,6 +713,17 @@ jobs:
         security list-keychains -d user -s "$HOME/Library/Keychains/login.keychain-db"
         security default-keychain -d user -s "$HOME/Library/Keychains/login.keychain-db"
         rm -f certificate.p12 AuthKey_*.p8
+
+    # azure/login leaves the Azure CLI signed in, in the runner user's
+    # profile, which the next job on this VM shares. The between-jobs cleanup
+    # does not touch it, so sign out here.
+    - name: Sign out of Azure (self-hosted Windows)
+      if: always() && runner.environment == 'self-hosted' && matrix.os == 'windows-latest'
+      shell: bash
+      run: |
+        az logout 2>/dev/null || true
+        az account clear 2>/dev/null || true
+        rm -rf "$HOME/.azure"
 
   publish-update-feeds:
     name: Publish updater and server notice feeds
