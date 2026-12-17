@@ -14,7 +14,8 @@ pub(super) struct Record {
     reports_cursor: Option<workflows::evidence::AutomaticCursor>,
 }
 
-#[derive(Clone, Default, Serialize)]
+#[derive(Clone, Default, Serialize, ts_rs::TS)]
+#[ts(rename = "CollaborationBackgroundStatus")]
 pub(super) struct Status {
     running: bool,
     last_started_ms: Option<u64>,
@@ -27,7 +28,8 @@ pub(super) struct Status {
     rejected_reports: Vec<RejectedReport>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "CollaborationRejectedReport")]
 struct RejectedReport {
     id: Uuid,
     night: String,
@@ -37,7 +39,8 @@ struct RejectedReport {
     summary: Option<String>,
 }
 
-#[derive(Clone, Default, Serialize)]
+#[derive(Clone, Default, Serialize, ts_rs::TS)]
+#[ts(rename = "CollaborationPullResult")]
 pub(super) struct PullResult {
     night: String,
     imported: usize,
@@ -206,17 +209,22 @@ pub(super) async fn catalogs(
 }
 
 /// A connection's background work as the browser shows it.
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, ts_rs::TS)]
+#[ts(rename = "CollaborationBackgroundReply")]
 struct BackgroundStatus<'a> {
     policy: &'a Option<BackgroundPolicy>,
     status: Status,
     catalogs: Vec<BackgroundCatalog>,
     projects: Vec<BackgroundProject>,
+    #[ts(
+        type = "'not_connected' | 'registered' | 'disconnected' | 'credential_missing' | 'reauth_required' | 'storage_unavailable' | 'outcome_unknown'"
+    )]
     connection_status: &'static str,
 }
 
 /// A catalog of the connection's rig.
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, ts_rs::TS)]
+#[ts(rename = "CollaborationBackgroundCatalog")]
 struct BackgroundCatalog {
     id: Uuid,
     slug: String,
@@ -224,12 +232,26 @@ struct BackgroundCatalog {
 }
 
 /// A collaboration project and the Director project it imports into.
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, ts_rs::TS)]
+#[ts(rename = "CollaborationBackgroundProject")]
 struct BackgroundProject {
     id: String,
     name: String,
     project_id: Uuid,
 }
+
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<BackgroundStatus<'static>>(),
+        declaration::<Status>(),
+        declaration::<PullResult>(),
+        declaration::<RejectedReport>(),
+        declaration::<BackgroundCatalog>(),
+        declaration::<BackgroundProject>(),
+    ]
+};
 
 pub(super) async fn status(
     state: &AppState,

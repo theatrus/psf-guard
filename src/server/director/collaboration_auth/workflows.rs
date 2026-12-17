@@ -7,14 +7,16 @@ use psf_guard_director_interop::{
 pub(super) mod evidence;
 
 /// `{"binding": …}`: the connection with the settings just saved.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "CollaborationConfigured")]
 struct Configured {
     binding: ConnectionBinding,
 }
 
 /// Tonight's shares from a collaboration server. `night` is the night as
 /// the browser sent it, in place of the date the server sent back.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "CollaborationTonight")]
 struct TonightView {
     schema_version: u32,
     source: astrocollab::Source,
@@ -34,7 +36,8 @@ impl TonightView {
 }
 
 /// What importing a share would change, and the share itself.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "CollaborationImportPreview")]
 struct ImportPreviewView {
     preview: psf_guard_director_meta::collaboration::ImportPreview,
     plan: collaboration::PreparedImport,
@@ -42,7 +45,8 @@ struct ImportPreviewView {
 
 /// What a check-in delivered. `receipts` is left out when there was
 /// nothing to deliver.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "CollaborationCheckedIn")]
 struct CheckedIn {
     delivered: usize,
     accepted: usize,
@@ -94,6 +98,8 @@ pub(super) async fn checkin(
 
 #[derive(Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "CollaborationWorkInput")]
 enum Input {
     BackgroundStatus {},
     BackgroundConfigure {
@@ -114,10 +120,12 @@ enum Input {
     TransferControl {
         id: Uuid,
         revision: u64,
+        #[ts(type = "'approve' | 'pause' | 'resume' | 'retry' | 'cancel'")]
         action: String,
     },
     TransferPolicy {
         automatic: bool,
+        #[ts(type = "'raw' | 'psf_guard'")]
         mode: String,
     },
     TransferManifest {
@@ -128,6 +136,7 @@ enum Input {
         import_id: Uuid,
         catalog: String,
         #[serde(default)]
+        #[ts(optional = nullable)]
         observing_night: Option<String>,
     },
     Configure {
@@ -137,14 +146,18 @@ enum Input {
     Join {
         project: String,
         #[serde(default)]
+        #[ts(optional = nullable)]
         night: Option<Night>,
         #[serde(default)]
+        #[ts(optional = nullable)]
         observing_date: Option<String>,
     },
     Tonight {
         #[serde(default)]
+        #[ts(optional = nullable)]
         night: Option<Night>,
         #[serde(default)]
+        #[ts(optional = nullable)]
         observing_date: Option<String>,
     },
     Preview {
@@ -165,6 +178,19 @@ enum Input {
         review_digest: String,
     },
 }
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<Input>(),
+        declaration::<Configured>(),
+        declaration::<TonightView>(),
+        declaration::<ImportPreviewView>(),
+        declaration::<CheckedIn>(),
+        declaration::<astrocollab::Projects>(),
+    ]
+};
+
 pub(super) fn routes() -> Router<Arc<AppState>> {
     Router::new().route("/collaboration/{id}/work", axum::routing::post(action))
 }

@@ -2,6 +2,8 @@
 // Do not edit: change the Rust type, then run
 //   PSF_GUARD_WRITE_API_TYPES=1 cargo test -p psf-guard --lib api_types
 
+import type { CollaborationVisit, DirectorPlanCollaboration, DirectorCoordinatorOutcome } from './collaboration';
+
 import type { NightRuntime, DirectorIdentity, DirectorSite, DirectorSkyPosition, NightDate, MeridianExclusion, NightAvailabilityView } from './nightPlans';
 
 import type { SkyPreview } from './mosaic';
@@ -1470,7 +1472,7 @@ export type DirectorWorkPolicy = {
 
 export type DirectorActivationApply = {
   preview_digest: string;
-  collaboration?: Array<Visit>;
+  collaboration?: Array<CollaborationVisit>;
 };
 
 export type DirectorLastActivation = {
@@ -1744,114 +1746,6 @@ export type Contacts = {
   program_pull: DirectorContact | null;
   check_in: DirectorContact | null;
   status: DirectorContact | null;
-};
-
-export type DirectorCollaborationLeft = {
-  "state": "left";
-  name: string;
-  collaboration: DirectorPlanCollaboration;
-  /**
-   * Open assignments ended in the rig databases.
-   */
-  assignments_ended: number;
-  /**
-   * Linked databases whose assignments could not be ended.
-   */
-  warnings: Array<string>;
-  coordinator: DirectorCoordinatorOutcome;
-};
-
-export type DirectorCollaborationLeave = {
-  name: string;
-  /**
-   * `None` for a plan of its own.
-   */
-  collaboration: DirectorPlanCollaboration | null;
-  /**
-   * Linked databases leaving cannot reach: their assignments stay open.
-   */
-  warnings: Array<string>;
-  /**
-   * Why the plan cannot leave, or `None` when it can.
-   */
-  refusal: string | null;
-};
-
-/**
- * The collaboration a plan came from, as the leave and delete dialogs
- * show it.
- */
-export type DirectorPlanCollaboration = {
-  /**
-   * The collaboration server's host, such as `collab.example.com`.
-   */
-  host: string;
-  base_url: string;
-  remote_project_id: string;
-  remote_project_name: string | null;
-  /**
-   * Nightly assignments imported for the plan.
-   */
-  imports: number;
-  /**
-   * Reports not yet acknowledged by the coordinator.
-   */
-  unsent_reports: number;
-  /**
-   * Reports the coordinator acknowledged.
-   */
-  sent_reports: number;
-  /**
-   * Frames queued for or sent in a report.
-   */
-  reported_frames: number;
-  /**
-   * File transfers for the imports that have not finished.
-   */
-  transfers: number;
-  /**
-   * Connections whose nightly intake lists the remote project.
-   */
-  nightly_intake: Array<string>;
-  /**
-   * Assignments still open in the rig databases.
-   */
-  open_assignments: number;
-  /**
-   * Every task's rig has a registered connection with a saved sign-in,
-   * so leaving can decline the tasks at the coordinator.
-   */
-  coordinator_reachable: boolean;
-  /**
-   * Rigs signed in to the coordinator, whose tasks leaving declines.
-   */
-  signed_in: Array<string>;
-  /**
-   * Rigs that are not, whose tasks the person must decline there.
-   */
-  not_signed_in: Array<string>;
-};
-
-/**
- * What telling the coordinator did.
- */
-export type DirectorCoordinatorOutcome = {
-  /**
-   * The collaboration server's host.
-   */
-  host: string;
-  /**
-   * Tasks there were to decline.
-   */
-  tasks: number;
-  /**
-   * Tasks the coordinator declined.
-   */
-  declined: Array<string>;
-  /**
-   * Why a task could not be declined, one sentence each.
-   */
-  problems: Array<string>;
 };
 
 export type DirectorFeasibilityRequest = {
@@ -3171,11 +3065,6 @@ export type VisibleSkyLimits = {
 export type Preview = {
   path: string;
   revision: string | null;
-};
-
-export type Visit = {
-  import_id: string;
-  source_digest: string;
 };
 
 export type DirectorPluginView = {

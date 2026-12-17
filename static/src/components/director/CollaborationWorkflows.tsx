@@ -3,19 +3,28 @@ import { useMutation } from '@tanstack/react-query';
 import { Download, Link2, RefreshCw, Save, Upload } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { apiClient } from '../../api/client';
-import type { CollaborationConnection, CollaborationWork, CollaborationWorkInput } from '../../api/collaborationTypes';
+import type { CollaborationConnection, CollaborationImportPreview, CollaborationNight, CollaborationWorkInput, RemoteProject, RemoteShare } from '../../api/types';
 import CollaborationReports from './CollaborationReports';
 import CollaborationBackground from './CollaborationBackground';
 import CollaborationCaptureSettings from './CollaborationCaptureSettings';
 import WorkspaceTabs from './WorkspaceTabs';
 import { workspacePanel } from './workspacePanel';
 import { collaborationPanelNumber } from './collaborationPanels';
+import { workReply } from './collaborationUi';
 
 const TABS = [
   { id: 'tonight', label: 'Tonight' }, { id: 'automation', label: 'Automation' },
   { id: 'capture', label: 'Capture' }, { id: 'reports', label: 'Reports' }, { id: 'connection', label: 'Connection' },
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
+
+/** The work requests shown so far: the remote projects from a browse, and
+ *  the night and its shares from the latest pull or join. */
+interface WorkRequests {
+  projects?: RemoteProject[];
+  night?: CollaborationNight;
+  shares?: RemoteShare[];
+}
 
 export default function CollaborationWorkflows({ connection, canWrite, refresh, connectionControls, active = true }: { connection: CollaborationConnection; canWrite: boolean; refresh: () => void; connectionControls?: ReactNode; active?: boolean }) {
   const initial = connection.binding.settings;
@@ -26,8 +35,8 @@ export default function CollaborationWorkflows({ connection, canWrite, refresh, 
   const tabs = TABS.filter(t => connected || t.id === 'connection' || (t.id === 'automation' && connection.binding.background));
   const current = tabs.some(t => t.id === tab) ? tab : tabs[0].id;
   const [night, setNight] = useState('');
-  const [work, setWork] = useState<CollaborationWork | null>(null);
-  const [preview, setPreview] = useState<{ result: CollaborationWork; input: { task: string; night: { night: string; moon: number; moon_up: number } } } | null>(null);
+  const [work, setWork] = useState<WorkRequests | null>(null);
+  const [preview, setPreview] = useState<{ result: CollaborationImportPreview; input: { task: string; night: CollaborationNight } } | null>(null);
   const [notice, setNotice] = useState('');
   const mutation = useMutation({
     retry: false,
@@ -35,12 +44,16 @@ export default function CollaborationWorkflows({ connection, canWrite, refresh, 
     onMutate: () => { setNotice(''); setPreview(null); },
     onSuccess: (result, input) => {
       if (input.operation === 'configure') { setNotice('Rig profile saved'); refresh(); }
-      else if (input.operation === 'preview') setPreview({ result, input: { task: input.task, night: input.night } });
+      else if (input.operation === 'preview') setPreview({ result: workReply('preview', result), input: { task: input.task, night: input.night } });
       else if (input.operation === 'apply') { setNotice('Imported as an inactive project draft'); refresh(); }
-      else if (input.operation === 'checkin') setNotice(`${result.delivered ?? 0} reports delivered; ${result.accepted ?? 0} accepted; ${result.rejected ?? 0} rejected`);
-      else setWork(previous => {
-        const projects = result.projects ?? previous?.projects;
-        return { ...result, projects: input.operation === 'join'
+      else if (input.operation === 'checkin') {
+        const checkin = workReply('checkin', result);
+        setNotice(`${checkin.delivered} reports delivered; ${checkin.accepted} accepted; ${checkin.rejected} rejected`);
+      } else setWork(previous => {
+        const projects = input.operation === 'browse' ? workReply('browse', result).projects : previous?.projects;
+        const pulled = input.operation === 'tonight' || input.operation === 'join' ? workReply(input.operation, result) : null;
+        const tonight = pulled ? { night: pulled.night, shares: pulled.shares } : {};
+        return { ...tonight, projects: input.operation === 'join'
           ? projects?.map(project => project.project_id === input.project ? { ...project, joined: true } : project)
           : projects };
       });

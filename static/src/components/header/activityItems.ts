@@ -1,5 +1,5 @@
 import type { JobControl, JobLink, JobRow, PausableJob, PreviewKind } from '../../api/types';
-import type { TransferJob } from '../../api/transferTypes';
+import type { TransferJob } from '../../api/types';
 
 /** The route a row's Stop and move buttons call. */
 export type ActivityControl =

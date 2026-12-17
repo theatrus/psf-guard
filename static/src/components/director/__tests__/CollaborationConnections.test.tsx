@@ -6,7 +6,7 @@ import { http, HttpResponse } from 'msw';
 import { server } from '../../../test/msw-server';
 import { AccessContext } from '../../../auth/access';
 import CollaborationConnections from '../CollaborationConnections';
-import type { CollaborationConnection } from '../../../api/collaborationTypes';
+import type { CollaborationConnection } from '../../../api/types';
 
 const rig = '00000000-0000-4000-8000-000000000001';
 const id = '00000000-0000-4000-8000-000000000002';

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { ArrowRight, Check } from 'lucide-react';
 import { apiClient } from '../../api/client';
-import type { CollaborationConnection } from '../../api/collaborationTypes';
+import type { CollaborationConnection } from '../../api/types';
 import Dialog from '../shared/Dialog';
 import CollaborationAuthorization from './CollaborationAuthorization';
 import CollaborationCaptureSettings from './CollaborationCaptureSettings';

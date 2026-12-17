@@ -5,11 +5,11 @@ import type {
   CollaborationAction,
   CollaborationConnection,
   CollaborationReply,
-  CollaborationWork,
+  CollaborationWorkReply,
   CollaborationWorkInput,
   CollaborationBackgroundInput,
   CollaborationBackgroundReply,
-} from '../collaborationTypes';
+} from '../types';
 import type {
   NightMarkEdit,
   NightMarks,
@@ -70,9 +70,9 @@ import type { ApiResponse } from '../types';
 import { getApi } from '../http';
 
 export const directorApi = {
-  getTransfers: async (): Promise<import('../transferTypes').TransferActivity> => {
+  getTransfers: async (): Promise<import('../types').TransferActivity> => {
     const api = await getApi();
-    const result = await api.get<ApiResponse<import('../transferTypes').TransferActivity>>('/director/v1/transfers');
+    const result = await api.get<ApiResponse<import('../types').TransferActivity>>('/director/v1/transfers');
     if (!result.data.data) throw new Error(result.data.error || 'Could not load transfers');
     return result.data.data;
   },
@@ -82,9 +82,9 @@ export const directorApi = {
     if (!result.data.data) throw new Error(result.data.error || 'Could not load collaboration connections');
     return result.data.data;
   },
-  collaborationWork: async (id: string, input: CollaborationWorkInput): Promise<CollaborationWork> => {
+  collaborationWork: async <I extends CollaborationWorkInput>(id: string, input: I): Promise<CollaborationWorkReply<I['operation']>> => {
     const api = await getApi();
-    const result = await api.post<ApiResponse<CollaborationWork>>(`/director/v1/collaboration/${encodeURIComponent(id)}/work`, input);
+    const result = await api.post<ApiResponse<CollaborationWorkReply<I['operation']>>>(`/director/v1/collaboration/${encodeURIComponent(id)}/work`, input);
     if (!result.data.data) throw new Error(result.data.error || 'Collaboration request failed');
     return result.data.data;
   },
@@ -452,21 +452,21 @@ export const directorApi = {
     return data.data;
   },
 
-  getCollaborationActivation: async (projectId: string): Promise<import('../collaborationTypes').CollaborationActivationContext> => {
+  getCollaborationActivation: async (projectId: string): Promise<import('../types').CollaborationActivationContext> => {
     const api = await getApi();
-    const { data } = await api.get<ApiResponse<import('../collaborationTypes').CollaborationActivationContext>>(`/director/v1/projects/${encodeURIComponent(projectId)}/activation/collaboration`);
+    const { data } = await api.get<ApiResponse<import('../types').CollaborationActivationContext>>(`/director/v1/projects/${encodeURIComponent(projectId)}/activation/collaboration`);
     if (!data.data) throw new Error(data.error || 'Failed to load collaboration assignments');
     return data.data;
   },
 
-  previewDirectorActivation: async (projectId: string, collaboration?: import('../collaborationTypes').CollaborationVisit[]): Promise<DirectorActivationReport> => {
+  previewDirectorActivation: async (projectId: string, collaboration?: import('../types').CollaborationVisit[]): Promise<DirectorActivationReport> => {
     const api = await getApi();
     const { data } = await api.post<ApiResponse<DirectorActivationReport>>(`/director/v1/projects/${encodeURIComponent(projectId)}/activation/preview`, collaboration?.length ? { collaboration } : {});
     if (!data.data) throw new Error(data.error || 'Failed to preview activation');
     return data.data;
   },
 
-  applyDirectorActivation: async (projectId: string, preview_digest: string, collaboration?: import('../collaborationTypes').CollaborationVisit[]): Promise<DirectorActivationReport> => {
+  applyDirectorActivation: async (projectId: string, preview_digest: string, collaboration?: import('../types').CollaborationVisit[]): Promise<DirectorActivationReport> => {
     const api = await getApi();
     const { data } = await api.post<ApiResponse<DirectorActivationReport>>(`/director/v1/projects/${encodeURIComponent(projectId)}/activation/apply`, { preview_digest, ...(collaboration?.length ? { collaboration } : {}) });
     if (!data.data) throw new Error(data.error || 'Failed to apply activation');

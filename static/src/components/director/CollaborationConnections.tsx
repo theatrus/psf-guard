@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link2, Plus, RefreshCw, Unplug } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import { useAccess } from '../../auth/access';
-import type { CollaborationConnection } from '../../api/collaborationTypes';
+import type { CollaborationConnection } from '../../api/types';
 import CollaborationWorkflows from './CollaborationWorkflows';
 import CollaborationWizard from './CollaborationWizard';
 import EarlyBeta, { COLLABORATION_BETA } from './EarlyBeta';

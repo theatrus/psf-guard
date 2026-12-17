@@ -8,7 +8,8 @@ pub(in crate::server::director::collaboration_auth) struct AutomaticCursor {
     cohort: usize,
 }
 
-#[derive(Clone, Default, Serialize)]
+#[derive(Clone, Default, Serialize, ts_rs::TS)]
+#[ts(rename = "CollaborationAutomaticReports")]
 pub(in crate::server::director::collaboration_auth) struct AutomaticResult {
     queued: usize,
     delivered: usize,

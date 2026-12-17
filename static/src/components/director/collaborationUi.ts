@@ -1,5 +1,11 @@
 import { isAxiosError } from 'axios';
-import type { CollaborationConnection } from '../../api/collaborationTypes';
+import type { CollaborationConnection, CollaborationOperation, CollaborationWorkReply } from '../../api/types';
+
+/** A work route reply, typed by the operation that was sent. The server
+ *  answers each operation with the shape `CollaborationWorkReplies` lists,
+ *  which TypeScript cannot follow through a mutation's input. */
+export const workReply = <O extends CollaborationOperation>(_operation: O, result: CollaborationWorkReply) =>
+  result as CollaborationWorkReply<O>;
 
 export const collaborationMessage = (error: unknown) => isAxiosError(error)
   ? error.response?.data?.error || 'Collaboration request failed'

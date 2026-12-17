@@ -60,6 +60,18 @@ mod night_overrides;
 mod night_plans;
 #[cfg(test)]
 pub(in crate::server) use night_plans::API_TYPES as NIGHT_PLAN_API_TYPES;
+/// The collaboration types for the browser, module by module.
+#[cfg(test)]
+pub(in crate::server) const COLLABORATION_API_TYPES:
+    &[&[crate::server::api_types::Declaration]] = &[
+    collaboration_auth::API_TYPES,
+    collaboration_auth::WORK_API_TYPES,
+    collaboration_auth::REPORT_API_TYPES,
+    collaboration_auth::TRANSFER_API_TYPES,
+    collaboration_auth::BACKGROUND_API_TYPES,
+    collaboration_activation::API_TYPES,
+    collaboration_leave::API_TYPES,
+];
 /// The planner's types for the browser, module by module.
 #[cfg(test)]
 pub(in crate::server) const PLANNER_API_TYPES: &[&[crate::server::api_types::Declaration]] = &[
@@ -69,7 +81,6 @@ pub(in crate::server) const PLANNER_API_TYPES: &[&[crate::server::api_types::Dec
     catalog_discovery::API_TYPES,
     catalog_rig::API_TYPES,
     checkin::API_TYPES,
-    collaboration_leave::API_TYPES,
     feasibility::API_TYPES,
     framing::API_TYPES,
     mosaic::API_TYPES,
@@ -91,7 +102,6 @@ pub(in crate::server) const PLANNER_API_TYPES: &[&[crate::server::api_types::Dec
     ts_levers::API_TYPES,
     visible_sky::API_TYPES,
     file_delivery::API_TYPES,
-    collaboration_activation::API_TYPES,
     plugin_view::API_TYPES,
 ];
 mod night_sky;

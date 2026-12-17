@@ -8,6 +8,7 @@ export * from './constants';
 
 // Generated from the server's Rust types; see `src/generated/api/`.
 export * from '../generated/api/alerts';
+export * from '../generated/api/collaboration';
 export * from '../generated/api/astrometry';
 export * from '../generated/api/auth';
 export * from '../generated/api/backups';

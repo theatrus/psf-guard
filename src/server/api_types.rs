@@ -421,6 +421,10 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
     ),
     ("planner.ts", crate::server::director::PLANNER_API_TYPES),
     (
+        "collaboration.ts",
+        crate::server::director::COLLABORATION_API_TYPES,
+    ),
+    (
         "nightPlans.ts",
         &[crate::server::director::NIGHT_PLAN_API_TYPES],
     ),
