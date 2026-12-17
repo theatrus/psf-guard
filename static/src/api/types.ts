@@ -3073,6 +3073,7 @@ export type JobControl =
   | { kind: 'stack'; job_id: string }
   | { kind: 'duplicates'; db_id: string }
   | { kind: 'rejects'; db_id: string }
+  | { kind: 'target-positions'; db_id: string }
   | { kind: 'backup' }
   | { kind: 'ts-sync'; job_id: string }
   | { kind: 'wbpp-running'; db_id: string }
@@ -3116,7 +3117,7 @@ export interface JobLink {
 /** One job in the header's list, as `GET /api/jobs` returns it. */
 export interface JobRow {
   key: string;
-  kind: 'refresh' | 'quality' | 'flats' | 'sites' | 'duplicates' | 'rejects' | 'stack' | 'processing' | 'wbpp' | 'transfer' | 'backup' | 'catalog' | 'grading' | 'health' | 'headers' | 'flat_use' | 'upkeep' | 'preview' | 'import' | 'export' | 'artifact_search' | 'planning_push' | 'pregeneration' | 'wbpp_cleanup' | 'studio_files';
+  kind: 'refresh' | 'quality' | 'flats' | 'sites' | 'duplicates' | 'rejects' | 'target_positions' | 'stack' | 'processing' | 'wbpp' | 'transfer' | 'backup' | 'catalog' | 'grading' | 'health' | 'headers' | 'flat_use' | 'upkeep' | 'preview' | 'import' | 'export' | 'artifact_search' | 'planning_push' | 'pregeneration' | 'wbpp_cleanup' | 'studio_files';
   title: string;
   scope: string;
   detail: string;
@@ -5073,6 +5074,72 @@ export interface TargetPositionPreview {
   /** Frames rejected as off target that point elsewhere or have no current
    *  pixel solve. They keep their grade. */
   off_target_kept: number;
+}
+
+/** Where a catalog's target position check or move stands. */
+export interface TargetPositionsStatus {
+  /** `idle` before the first run, `running`, then `done`, `stopped` or `failed`. */
+  state: 'idle' | 'running' | 'done' | 'stopped' | 'failed';
+  /** What the run is, as pages and the header show it: `Checking target
+   *  positions` or `Moving targets`. */
+  title: string;
+  /** The run's count, such as `Checking targets 37 of 203`. */
+  label: string;
+  /** 0–100, or null before the run's size is known. */
+  percent: number | null;
+  /** `check` or `move`: what runs, or ran last. */
+  action: 'check' | 'move' | null;
+  done: number;
+  total: number;
+  /** Counts up with each run, so a page knows which result is its own. */
+  run: number;
+  started_at: number | null;
+  finished_at: number | null;
+  /** The latest check. A move takes the targets it moved off the list. */
+  report: TargetPositionsReport | null;
+  /** When that check ran, Unix seconds. */
+  checked_at: number | null;
+  /** What the last move did. */
+  moved: TargetPositionsMoved | null;
+  error: string | null;
+}
+
+/** What a check found. */
+export interface TargetPositionsReport {
+  /** Targets with lights that the check measured. */
+  targets: number;
+  /** Targets whose solved frames agree on a position away from the stored
+   *  one, farthest move first. */
+  misplaced: TargetPositionPreview[];
+  /** Targets already within a tenth of a field of where their frames agree. */
+  in_place: number;
+  /** Targets with no light solved from its pixels. */
+  no_solves: number;
+  /** Targets whose solved frames point at places too far apart to name one
+   *  position, such as mosaic panels recorded under one target. */
+  frames_disagree: number;
+}
+
+/** What a move did. */
+export interface TargetPositionsMoved {
+  run: number;
+  finished_at: number;
+  /** Targets moved to where their frames agree. */
+  moved: number;
+  /** Frames rejected as off target that returned to Pending. */
+  returned_to_pending: number;
+  /** Targets left where they are because their position or frames changed
+   *  since the check, by name. Check again to review them. */
+  changed: string[];
+}
+
+/** One target the check listed, with the positions it showed. */
+export interface TargetPositionsMoveTarget {
+  target_id: number;
+  /** The stored position the check showed. */
+  from: SkyPosition | null;
+  /** The position the check measured. */
+  to: SkyPosition;
 }
 
 export type TargetPositionOutcome =

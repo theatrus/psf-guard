@@ -87,6 +87,7 @@ pub mod studio_home;
 pub mod sync_preview;
 pub mod sync_sequence;
 pub mod target_position;
+pub mod target_positions;
 pub mod ts_sync;
 pub mod update_notice;
 pub mod user_admin;
@@ -527,6 +528,22 @@ pub fn api_router(state: Arc<AppState>) -> Router {
         .route(
             "/targets/{target_id}/position-from-frames",
             get(target_position::get_preview).post(target_position::move_target),
+        )
+        .route(
+            "/target-positions",
+            get(target_positions::get_target_positions),
+        )
+        .route(
+            "/target-positions/check",
+            post(target_positions::check_target_positions),
+        )
+        .route(
+            "/target-positions/move",
+            post(target_positions::move_target_positions),
+        )
+        .route(
+            "/target-positions/stop",
+            post(target_positions::stop_target_positions),
         )
         .route(
             "/targets/{target_id}/exposure-plans",

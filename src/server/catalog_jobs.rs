@@ -21,6 +21,7 @@ pub struct CatalogJobRegistry {
     pub(crate) frame_sites: CatalogJobs<crate::server::frame_sites::FrameSites>,
     pub(crate) duplicates: CatalogJobs<crate::server::calibration_duplicates::Duplicates>,
     pub(crate) reject_removal: CatalogJobs<crate::server::reject_removal::RejectRemoval>,
+    pub(crate) target_positions: CatalogJobs<crate::server::target_positions::TargetPositions>,
     pub(crate) quality_scans: CatalogJobs<crate::server::quality_scans::QualityScans>,
     pub(crate) calibration_quality:
         CatalogJobs<crate::server::calibration_quality::CalibrationQuality>,
