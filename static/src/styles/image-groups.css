@@ -196,3 +196,14 @@
   color: var(--color-time-hour-label);
   background: var(--color-time-hour-label-bg);
 }
+
+/* A block of rows in a large group's grid (CardWindow). It spans the
+   group's columns and lays its cards out in them, so its rows line up with
+   the rest of the grid. A block left out keeps its height with no cards. */
+.card-window-block {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  row-gap: var(--card-row-gap);
+  align-items: start;
+}

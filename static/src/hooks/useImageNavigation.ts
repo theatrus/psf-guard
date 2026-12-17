@@ -68,10 +68,9 @@ export function useImageNavigation(currentImageId?: number) {
   const { data: allImages = [] } = useQuery({
     queryKey: ['db', dbId, 'all-images', projectId, targetId, nightSplit.queryKey],
     queryFn: () =>
-      apiClient.getImages(dbId!, {
+      apiClient.getAllImages(dbId!, {
         project_id: projectId!,
         target_id: targetId || undefined,
-        limit: 10000,
         nights: nightSplit.override ?? undefined,
       }),
     enabled: !!dbId && !!projectId,

@@ -4,6 +4,9 @@ import type { PixelRect, PixelWindow } from '../../utils/pixelWindow';
 import type {StackMasterSource, ApiResponse, Image, ImageQuery, BatchGradeEntry, BatchGradeResponse, UpdateGradeRequest, StarDetectionResponse, PreviewOptions, StudioRenderBatchStatus, StudioRenderPreviewDescriptor, SequenceAnalysisRequest, SequenceAnalysisResponse, ImageQualityResponse, PenaltyScaleParams, SpatialScanRequest, SpatialScanStatus, SpatialScanStatusRequest, QualityBackfillRequest, QualityBackfillStatus, PreviewDescriptor, ImagePreviewDescriptor, CalibrationMasterPreviewDescriptor, CalibrationFramePreviewDescriptor, FlatRatioPreviewDescriptor, GenerationStatus, PreviewStatus, AstrometryAnalysis, SatelliteAnalysis, SatelliteAnalysisStatus} from '../types';
 import { RENDERED_ARTIFACT_URL_VERSION, dbPath, getApi, getCachedServerUrl } from '../http';
 
+/** Lights per request when a view reads every light of a catalog. */
+export const IMAGE_PAGE_SIZE = 5000;
+
 export const imagesApi = {
   /** Which frames calibrate one light, and what the health check finds. */
   getImageCalibration: async (
@@ -45,6 +48,28 @@ export const imagesApi = {
       params: query,
     });
     return data.data || [];
+  },
+
+  /** Every light the query matches, read a page at a time so no answer
+   *  grows with the catalog. A light that arrives between two pages can
+   *  move another onto the next page; it is kept once. */
+  getAllImages: async (
+    dbId: string,
+    query: Omit<ImageQuery, 'limit' | 'offset'>,
+    pageSize = IMAGE_PAGE_SIZE,
+  ): Promise<Image[]> => {
+    const images: Image[] = [];
+    const seen = new Set<number>();
+    for (let offset = 0; ; offset += pageSize) {
+      const page = await imagesApi.getImages(dbId, { ...query, limit: pageSize, offset });
+      for (const image of page) {
+        if (!seen.has(image.id)) {
+          seen.add(image.id);
+          images.push(image);
+        }
+      }
+      if (page.length < pageSize) return images;
+    }
   },
 
   getImage: async (dbId: string, imageId: number): Promise<Image> => {
