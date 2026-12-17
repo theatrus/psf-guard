@@ -91,6 +91,7 @@ pub mod sync_client;
 pub mod sync_preview;
 pub mod sync_sequence;
 pub mod target_position;
+pub mod target_positions;
 pub mod ts_sync;
 pub mod update_notice;
 pub mod user_admin;

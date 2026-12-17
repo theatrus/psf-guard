@@ -6,6 +6,7 @@ export type ActivityControl =
   | { kind: 'stack'; jobId: string }
   | { kind: 'duplicates'; dbId: string }
   | { kind: 'rejects'; dbId: string }
+  | { kind: 'target-positions'; dbId: string }
   | { kind: 'backup' }
   | { kind: 'ts-sync'; jobId: string }
   | { kind: 'wbpp-running'; dbId: string }
