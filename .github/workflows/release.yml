@@ -60,6 +60,8 @@ jobs:
     - name: Remove installers from earlier builds (self-hosted)
       if: runner.environment == 'self-hosted'
       run: rm -rf target/release/bundle target/release/studio-bundle target/release/studio-dmg target/release/studio-linux
+      # Windows' default shell is PowerShell, whose rm takes no -rf.
+      shell: bash
 
     - name: Install system dependencies (Ubuntu)
       if: matrix.os == 'ubuntu-22.04'
