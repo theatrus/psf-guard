@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { masterBuildLabel, stackGroupPercent } from '../stackProgress';
 
-const group = { state: 'running' as const, eligible_frames: 10, processed_frames: 4, final_pass: null };
+const group = { state: 'running' as const, eligible_frames: 10, processed_frames: 4 };
 
 describe('stack progress', () => {
   it('counts the final pass reads, so the bar keeps moving after the frames', () => {
@@ -20,7 +20,7 @@ describe('stack progress', () => {
     // The first build at 0.6 fills 0.3 of the share: 3 of 50 units.
     expect(stackGroupPercent(building, undefined)).toBeCloseTo(6, 5);
     expect(masterBuildLabel(dark)).toBe('master dark · integrating frame 5/20');
-    expect(masterBuildLabel({ kind: 'flat', filter: 'Ha', stage: 'combine', done: 2, total: 8, fraction: 0.8 }))
+    expect(masterBuildLabel({ kind: 'flat', filter: 'Ha', stage: 'combine', done: 2, total: 8, fraction: 0.8, build: 1 }))
       .toBe('master flat Ha · combining tile 3/8');
     // A later build starts from where the earlier ones left the share.
     const next = { ...building, calibration_progress: { ...dark, build: 2, stage: 'read' as const, done: 0, fraction: 0 } };

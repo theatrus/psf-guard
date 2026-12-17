@@ -28,14 +28,14 @@ use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-/// Where a WBPP stack came from.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// Where a stack made by the external stacking program came from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct WbppStackSource {
-    /// The master's file name, as WBPP wrote it.
+    /// The master's file name, as the external program wrote it.
     pub master_file: String,
-    /// The WBPP output folder it was taken from.
+    /// The external program's output folder it was taken from.
     pub output_dir: String,
-    /// Sub-exposure length WBPP put in the name, in seconds.
+    /// Sub-exposure length the external program put in the name, in seconds.
     pub exposure_seconds: Option<f64>,
     pub drizzle: bool,
     pub autocrop: bool,
@@ -165,7 +165,8 @@ pub fn run_target(
 }
 
 /// What one import did.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, ts_rs::TS)]
+#[ts(rename = "WbppStackImport")]
 pub struct WbppImport {
     pub imported: Vec<String>,
     pub skipped: Vec<String>,

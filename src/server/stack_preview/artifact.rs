@@ -49,7 +49,7 @@ pub struct ArtifactSearchRequest {
     pub region: ReferenceRegion,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum ArtifactSearchState {
     Queued,
@@ -58,7 +58,7 @@ pub enum ArtifactSearchState {
     Failed,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum ArtifactMorphology {
     Ring,
@@ -70,7 +70,7 @@ pub enum ArtifactMorphology {
     Unclassified,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct ArtifactSearchResult {
     pub image_id: i32,
     pub filter_name: String,
@@ -81,22 +81,26 @@ pub struct ArtifactSearchResult {
     pub bright_fraction: f32,
     pub dark_fraction: f32,
     pub coverage_fraction: f32,
+    #[ts(type = "'strong' | 'possible' | 'low'")]
     pub evidence: String,
+    #[ts(type = "'bright' | 'dark' | 'mixed'")]
     pub direction: String,
     #[serde(default)]
     pub morphology: ArtifactMorphology,
     pub crop_url: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct ArtifactSearchJob {
     pub schema_version: u32,
     pub search_id: String,
     pub database_id: String,
     pub source_job_id: String,
+    #[ts(type = "'mono' | 'color'")]
     pub source_kind: String,
     pub group_index: Option<usize>,
     pub artifact_revision: String,
+    #[ts(type = "import('../../api/types/stackPreviews').ReferenceRegion")]
     pub region: ReferenceRegion,
     pub state: ArtifactSearchState,
     pub phase: String,

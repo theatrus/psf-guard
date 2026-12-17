@@ -23,6 +23,7 @@ const FILES_VERSION: u32 = 1;
 /// What the three planes of a one-shot-color stack are split into. It is
 /// chosen per filter: a frame set's FILTER value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum OscMode {
     /// Red, green and blue: no filter, or a broadband one.

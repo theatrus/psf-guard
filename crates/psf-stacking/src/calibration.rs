@@ -342,6 +342,7 @@ impl CalibrationChoiceCounts {
 /// no bias or dark master). `On` applies whatever can be built, including the
 /// combinations `Auto` refuses. `Off` stacks the raw lights.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum CalibrationMode {
     #[default]
@@ -361,6 +362,7 @@ impl CalibrationMode {
 }
 
 #[derive(Debug, Clone, Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AppliedCalibration {
     /// The mode the resolution ran under. Recorded so consumers that must
     /// reproduce a build — the source-frame search — resolve the same way,
@@ -368,6 +370,10 @@ pub struct AppliedCalibration {
     /// Artifacts recorded before this field existed were built in `Auto`.
     #[serde(default)]
     pub mode: CalibrationMode,
+    #[cfg_attr(
+        feature = "ts",
+        ts(type = "'none' | 'matching' | 'incomplete' | 'applied' | 'off'")
+    )]
     pub state: String,
     pub bias_frames: usize,
     pub dark_frames: usize,
@@ -404,6 +410,7 @@ pub struct AppliedCalibration {
 
 /// One calibration session of a stack group, as recorded on the artifact.
 #[derive(Debug, Clone, Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CalibrationSessionDetail {
     /// The session's selection fingerprint.
     pub fingerprint: String,

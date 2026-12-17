@@ -5,6 +5,7 @@ import type { AutoImportSettings } from '../../generated/api/import';
 import type { ProcessingCategory } from '../../generated/api/tools';
 import type { ExportLayout, StarSource } from '../../generated/api/stacking';
 import type { CalibrationFrameSpan } from '../../generated/api/calibrations';
+import type { StackColorRole } from '../../generated/api/stackPreviews';
 
 export interface ApiResponse<T> {
   success: boolean;
@@ -214,8 +215,6 @@ export interface StackDeconvolutionConfig {
   noise_fraction: number;
   max_correction: number;
 }
-
-export type StackColorRole = 'luminance' | 'red' | 'green' | 'blue' | 'ha' | 'oiii' | 'sii';
 
 /** Where a color build's inputs take their deconvolution and RC-Astro steps
  *  from: what each channel card applied, or the build's own settings.

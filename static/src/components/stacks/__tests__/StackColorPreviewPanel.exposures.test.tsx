@@ -24,7 +24,7 @@ const roles: StackColorRole[] = ['red', 'green', 'blue'];
 const candidates: StackColorSource[] = roles.flatMap((role, index) => [30, 300].map((seconds) => ({
   role, filter_name: role, label: `${role} (${seconds} s)`,
   exposure_group: { key: `${role}-${seconds}`, label: `${seconds} s`, min_seconds: seconds, max_seconds: seconds },
-  job_id: `${role}-${seconds}`, group_index: index, artifact_revision: 'rev', accepted_frames: 4,
+  job_id: `${role}-${seconds}`, group_index: index, artifact_revision: 'rev', accepted_frames: 4, total_exposure_seconds: null,
   reference_image_id: 1, sky_orientation: null, registration_transform: null,
 })));
 const atSeconds = (seconds: number) => candidates.filter((source) => source.exposure_group?.min_seconds === seconds);
@@ -38,9 +38,10 @@ function job(sources: StackColorSource[], overrides: Partial<StackColorJob> = {}
     target_id: 42, target_name: 'M31', kind: 'rgb', palette: null, label: 'RGB',
     state: 'completed', phase: 'Ready', sources, source_family_key: sources.map((source) => source.job_id).join(':'),
     created_unix_seconds: 1, artifact_revision: 'color-rev', processed_channels: 3, total_channels: 3,
-    progress: { completed_units: 3, total_units: 3, active_phase: null, current_role: null, current_stage: null, stage_count: null, phases: [] },
+    progress: { completed_units: 3, total_units: 3, active_phase: null, current_role: null, current_stage: null, stage_count: null, partial_units: 0, phases: [] },
     cache_version: 12, stacking_version: 'test', compose_version: 'test', background_version: 'test', deconvolution_version: '',
     linear_input_id: null, crop: 'none', crop_report: null, processing: null,
+    automatic: false, resolved_input_rc_astro: {}, input_rc_astro_ids: {}, color_calibration_basis: null, color_calibration: null,
     resolved_input_stretches: {}, resolved_input_deconvolutions: {}, resolved_output_stretches: [],
     resolved_backgrounds: {}, resolved_background_protection: {}, background_protection_fallbacks: {},
     preview_url: '/preview', fits_url: '/fits', outdated: false, outdated_reason: null, error: null,
@@ -109,7 +110,7 @@ const selector = (role: StackColorRole) => screen.getByRole('combobox', {
 
 const masters: StackColorSource[] = roles.map((role, index) => ({
   role, filter_name: role, label: `${role} (WBPP)`, exposure_group: null, wbpp: true,
-  job_id: `wbpp-${role}`, group_index: index, artifact_revision: 'rev', accepted_frames: 1,
+  job_id: `wbpp-${role}`, group_index: index, artifact_revision: 'rev', accepted_frames: 1, total_exposure_seconds: null,
   reference_image_id: null, sky_orientation: null, registration_transform: null,
 }));
 

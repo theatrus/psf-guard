@@ -219,6 +219,7 @@ pub fn project_calibration_gaps(
 #[cfg_attr(feature = "ts", ts(rename = "CalibrationExternalMaster"))]
 pub struct ExternalMasterNote {
     /// `bias`, `dark` or `flat`.
+    #[cfg_attr(feature = "ts", ts(type = "'bias' | 'dark' | 'flat'"))]
     pub kind: String,
     pub file: String,
     /// It matches these lights.

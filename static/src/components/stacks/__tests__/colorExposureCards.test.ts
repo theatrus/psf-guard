@@ -9,7 +9,7 @@ function source(role: StackColorRole, seconds: number, key = `${role}-${seconds}
   return {
     role, filter_name: role, label: `${role} (${seconds} s)`,
     exposure_group: { key, label: `${seconds} s`, min_seconds: seconds, max_seconds: seconds },
-    job_id: `${role}-${key}`, group_index: 0, artifact_revision: 'current', accepted_frames: 2,
+    job_id: `${role}-${key}`, group_index: 0, artifact_revision: 'current', accepted_frames: 2, total_exposure_seconds: null,
     reference_image_id: null, sky_orientation: null, registration_transform: null,
   };
 }

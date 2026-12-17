@@ -23,7 +23,8 @@ use super::tools::ColorStep;
 use super::*;
 
 /// What a color build joins for a comet picture.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(rename = "StackColorComet")]
 pub struct ColorComet {
     /// The comet, as the minor-body catalog names it.
     pub name: String,
@@ -36,7 +37,8 @@ pub struct ColorComet {
 }
 
 /// A channel's stack made on the comet, and where the comet lies in it.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(rename = "StackColorCometStack")]
 pub struct ColorCometStack {
     #[serde(flatten)]
     pub source: StackColorSource,

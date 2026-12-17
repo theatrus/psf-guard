@@ -212,6 +212,7 @@ impl CalibrationFilters {
 
 /// The sensor a calibration predicts star colors through.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum CalibrationSensor {
     /// The sensor of the camera the reference frame names, when PSF Guard
@@ -639,6 +640,7 @@ impl StackColorCalibrationSkip {
 
 /// A straight-line fit of an instrumental color against Gaia BP-RP.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StackColorFit {
     /// Instrumental color, in magnitudes, at BP-RP = 0.
     pub intercept: f64,

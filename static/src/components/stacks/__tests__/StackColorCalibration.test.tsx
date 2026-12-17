@@ -324,7 +324,7 @@ describe('an out-of-date color stack calibration', () => {
     expect(calibrationOutdated(group, { color_calibration_outdated: reapply })).toBe(reapply);
     // Fresh processing hides a stale build preview: the card shows the
     // processing.
-    expect(calibrationOutdated(group, { color_calibration_outdated: null })).toBeNull();
+    expect(calibrationOutdated(group, { color_calibration_outdated: undefined })).toBeNull();
   });
 
   it('never applies to a mono stack', () => {

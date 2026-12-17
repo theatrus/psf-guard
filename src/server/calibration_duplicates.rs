@@ -72,6 +72,7 @@ const CHANGE_NAMES: usize = 20;
 pub struct DuplicateJobStatus {
     /// `idle` before the first run, `running`, then `done`, `stopped` or
     /// `failed`.
+    #[ts(type = "'idle' | 'running' | 'done' | 'stopped' | 'failed'")]
     pub state: String,
     /// What the run is, as pages and the header name it: `Checking for
     /// duplicates` or `Repairing duplicates`.
@@ -81,6 +82,7 @@ pub struct DuplicateJobStatus {
     /// 0–100 for the run's stage, or `None` before its size is known.
     pub percent: Option<f64>,
     /// `check` or `repair`: what runs, or ran last.
+    #[ts(type = "'check' | 'repair' | null")]
     pub action: Option<String>,
     /// [`STAGE_FILES`], [`STAGE_COPIES`] or [`STAGE_MERGING`], while it runs.
     pub stage: Option<String>,
@@ -102,6 +104,7 @@ pub struct DuplicateJobStatus {
     pub changed: Option<PlanChange>,
     pub error: Option<String>,
     /// `interactive` or `background`, while it runs.
+    #[ts(type = "'interactive' | 'background' | null")]
     pub priority: Option<String>,
     /// What a person started that a background check waits for, while it
     /// does.

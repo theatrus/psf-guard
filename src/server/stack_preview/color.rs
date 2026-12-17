@@ -15,11 +15,11 @@
 //! `storage` read and write a composition's files.
 
 #[path = "comet_color.rs"]
-pub(super) mod comet;
+pub(crate) mod comet;
 #[path = "emission.rs"]
-mod emission;
+pub(crate) mod emission;
 #[path = "narrowband.rs"]
-mod narrowband;
+pub(crate) mod narrowband;
 
 mod after_build;
 mod calibrate;
@@ -100,7 +100,7 @@ const SEIZA_BACKGROUND_VERSION: &str = env!("PSF_GUARD_SEIZA_BACKGROUND_VERSION"
 /// Registering one filter stack onto another leaves blank edges where a source
 /// frame did not reach. Previews default to keeping them, which is the shape
 /// every earlier release produced.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "kebab-case")]
 pub enum StackColorCrop {
     /// Keep the whole reference grid, blank edges included.
@@ -123,7 +123,7 @@ impl StackColorCrop {
 }
 
 /// What a crop kept, and which channel is most likely to have bounded it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct StackColorCropReport {
     /// Width of the shared input grid.
     pub grid_width: usize,
@@ -175,7 +175,7 @@ impl StackColorCropReport {
 }
 
 /// What one channel covered of the shared grid.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct StackColorChannelCoverage {
     pub role: Option<StackColorRole>,
     /// Channel name as `seiza-stacking` reported it, for example `OIII`.
@@ -189,7 +189,7 @@ pub struct StackColorChannelCoverage {
     pub off_center: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum StackColorKind {
     Rgb,
@@ -197,7 +197,7 @@ pub enum StackColorKind {
     Narrowband,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "kebab-case")]
 pub enum StackNarrowbandPalette {
     Sho,
@@ -288,7 +288,8 @@ pub struct StackColorRequest {
     pub comet: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "StackColorSourceReference")]
 pub struct StackColorSourceRef {
     pub job_id: String,
     pub group_index: usize,
@@ -371,7 +372,7 @@ fn is_zero(value: &u32) -> bool {
     *value == 0
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum StackColorProgressState {
     Pending,
@@ -382,7 +383,7 @@ pub enum StackColorProgressState {
     Failed,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum StackColorProgressPhase {
     LoadingSources,
@@ -412,7 +413,7 @@ pub enum StackColorProgressPhase {
     PublishingArtifacts,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct StackColorPhaseProgress {
     pub phase: StackColorProgressPhase,
     pub label: String,
@@ -421,7 +422,7 @@ pub struct StackColorPhaseProgress {
     pub total_units: usize,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ts_rs::TS)]
 pub struct StackColorProgress {
     pub completed_units: usize,
     pub total_units: usize,
@@ -436,7 +437,7 @@ pub struct StackColorProgress {
     pub phases: Vec<StackColorPhaseProgress>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
 pub struct StackColorSource {
     pub role: StackColorRole,
     pub filter_name: String,
@@ -448,8 +449,10 @@ pub struct StackColorSource {
     pub group_index: usize,
     pub artifact_revision: String,
     pub accepted_frames: usize,
-    /// WBPP made this channel's stack; it records no frame count.
+    /// The external stacking program made this channel's stack; it records
+    /// no frame count.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<_>")]
     pub wbpp: bool,
     /// Integrated exposure of the channel stack, in seconds. `None` on a
     /// color artifact composed before the total was recorded.
@@ -460,10 +463,11 @@ pub struct StackColorSource {
     #[serde(default)]
     pub sky_orientation: Option<super::StackSkyOrientation>,
     #[serde(default)]
+    #[ts(type = "import('../../api/types/stackPreviews').SimilarityTransform | null")]
     pub registration_transform: Option<seiza_stacking::SimilarityTransform>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
 pub struct StackBackgroundProtection {
     pub reference_image_id: i32,
     #[serde(default)]
@@ -482,20 +486,29 @@ struct ResolvedBackgroundProtection {
     regions: Vec<ProtectedRegion>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct StackColorJob {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<_>")]
     pub automatic_palette: bool,
     /// What a comet picture joins: each channel's stack made on the comet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub comet: Option<comet::ColorComet>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub stars: Option<narrowband::ColorStars>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub narrowband_resolution: Option<narrowband::NarrowbandResolution>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(
+        optional,
+        type = "import('../../api/types/stackPreviews').StackNarrowbandBalance"
+    )]
     pub narrowband_balance: Option<seiza_compose::NarrowbandBalanceReport>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub continuum: Vec<emission::ContinuumLineResult>,
     pub schema_version: u32,
     /// Built by the automatic refresh rather than asked for.
@@ -508,6 +521,7 @@ pub struct StackColorJob {
     pub target_name: String,
     pub kind: StackColorKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub combination: Option<emission::CombinedColorRecipe>,
     pub palette: Option<StackNarrowbandPalette>,
     pub label: String,
@@ -542,8 +556,10 @@ pub struct StackColorJob {
     #[serde(default)]
     pub crop_report: Option<StackColorCropReport>,
     #[serde(default)]
+    #[ts(type = "import('../../api/types/common').StackColorProcessing | null")]
     pub processing: Option<StackColorProcessing>,
     #[serde(default)]
+    #[ts(type = "Partial<Record<StackColorRole, unknown[]>>")]
     pub resolved_input_stretches: BTreeMap<StackColorRole, Vec<serde_json::Value>>,
     #[serde(default)]
     pub resolved_input_deconvolutions:
@@ -555,26 +571,38 @@ pub struct StackColorJob {
     /// Each input's deconvolution in the cache its channel card uses, so the
     /// janitor keeps it while the build is kept.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub input_deconvolution_ids: BTreeMap<StackColorRole, String>,
     /// Where the build ran its deconvolution and RC-Astro tools: see
     /// `COLOR_CHANNEL_TOOLS_VERSION`. 0 for a build without tools, and for
     /// one from before tools ran on the channel stacks.
     #[serde(default, skip_serializing_if = "is_zero")]
+    #[ts(optional, as = "Option<_>")]
     pub channel_tools_version: u32,
     /// For a build that follows the channel cards: what each card had
     /// applied, one entry per input, including inputs whose card had
     /// nothing. A card that has changed since makes the build out of date.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(
+        optional,
+        type = "Partial<Record<StackColorRole, import('../../api/types/stackPreviews').StackFollowedChannelProcessing>>"
+    )]
     pub followed_channel_processing: BTreeMap<StackColorRole, FollowedChannelProcessing>,
     /// The RC-Astro result on the color channels together, in the RC-Astro
     /// cache, so the janitor keeps it while the build is kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub color_rc_astro_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub resolved_color_rc_astro: Option<StackColorRcAstroResult>,
     #[serde(default)]
+    #[ts(type = "unknown[]")]
     pub resolved_output_stretches: Vec<serde_json::Value>,
     #[serde(default)]
+    #[ts(
+        type = "Partial<Record<StackColorRole, import('../../api/types/stackPreviews').StackBackgroundFit>>"
+    )]
     pub resolved_backgrounds: BTreeMap<StackColorRole, BackgroundFit>,
     /// Fresh pixel-solve catalog regions used to keep real extended emission
     /// out of the background samples. These are part of the cache identity.
@@ -590,6 +618,7 @@ pub struct StackColorJob {
     pub color_calibration_basis: Option<StackColorCalibrationBasis>,
     /// What color calibration did, once the composition has run.
     #[serde(default)]
+    #[ts(type = "import('../../api/types/stackPreviews').StackColorCalibrationOutcome | null")]
     pub color_calibration: Option<StackColorCalibrationOutcome>,
     pub preview_url: String,
     pub fits_url: String,
@@ -600,13 +629,15 @@ pub struct StackColorJob {
     pub outdated_reason: Option<String>,
     /// While its request is prepared: what was asked for, in a few words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub preparing: Option<String>,
     /// The composition a request being prepared became.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub replaced_by: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct StackColorRcAstroResult {
     #[serde(flatten)]
     pub result: super::rc_astro::StackRcAstroResult,
@@ -614,13 +645,13 @@ pub struct StackColorRcAstroResult {
     pub stars_fits_url: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct StackColorAvailableRole {
     pub role: StackColorRole,
     pub filter_name: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct StackColorTargetAvailability {
     pub target_id: i32,
     pub target_name: String,
@@ -634,12 +665,14 @@ pub struct StackColorTargetAvailability {
     /// The comet whose stacks the target has, when its channels were also
     /// stacked on one: a color build can then join them with the stars.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub comet: Option<String>,
     /// The channel stacks made on the comet, apart from `source_candidates`:
     /// a stack of trailed stars cannot be registered on its stars, so a
     /// reader that does not know them must not take them as stacks of their
     /// own. PSF Studio places each by its channel's star stack.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub comet_candidates: Vec<comet::ColorCometStack>,
 }
 
@@ -692,7 +725,7 @@ fn stars_removed_from_rgb(resolved: &BTreeMap<StackColorRole, StackColorRcAstroR
         .any(|(role, rc_astro)| RGB_ROLES.contains(role) && rc_astro.result.removed_stars())
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct StackColorCatalog {
     pub schema_version: u32,
     pub database_id: String,

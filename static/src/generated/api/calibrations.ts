@@ -1040,7 +1040,7 @@ export type CalibrationDuplicateStatus = {
    * `idle` before the first run, `running`, then `done`, `stopped` or
    * `failed`.
    */
-  state: string;
+  state: 'idle' | 'running' | 'done' | 'stopped' | 'failed';
   /**
    * What the run is, as pages and the header name it: `Checking for
    * duplicates` or `Repairing duplicates`.
@@ -1057,7 +1057,7 @@ export type CalibrationDuplicateStatus = {
   /**
    * `check` or `repair`: what runs, or ran last.
    */
-  action: string | null;
+  action: 'check' | 'repair' | null;
   /**
    * [`STAGE_FILES`], [`STAGE_COPIES`] or [`STAGE_MERGING`], while it runs.
    */
@@ -1092,7 +1092,7 @@ export type CalibrationDuplicateStatus = {
   /**
    * `interactive` or `background`, while it runs.
    */
-  priority: string | null;
+  priority: 'interactive' | 'background' | null;
   /**
    * What a person started that a background check waits for, while it
    * does.
@@ -1297,7 +1297,7 @@ export type CalibrationExternalMaster = {
   /**
    * `bias`, `dark` or `flat`.
    */
-  kind: string;
+  kind: 'bias' | 'dark' | 'flat';
   file: string;
   /**
    * It matches these lights.
@@ -1854,7 +1854,7 @@ export type FrameSitesStatus = {
    * `idle`; `queued` while requests settle or a retry waits; `running`;
    * or `paused` while a person paused the job.
    */
-  state: string;
+  state: 'idle' | 'queued' | 'running' | 'paused';
   /**
    * The pass's progress in words, such as `Reading frame sites · 812 of
    * 1,867 frames`, as pages and the header show it.
@@ -1897,7 +1897,7 @@ export type FlatMeasureStatus = {
    * `idle`; `queued` while requests settle, grading runs or a retry
    * waits; `running`; or `paused` while a person paused the job.
    */
-  state: string;
+  state: 'idle' | 'queued' | 'running' | 'paused';
   /**
    * The pass's step in words, such as `Measuring flats · 12 of 40
    * sessions`, as pages and the header show it.
@@ -1940,7 +1940,7 @@ export type FlatMeasureStatus = {
   /**
    * `background` or `viewed`, while running.
    */
-  priority: string | null;
+  priority: 'background' | 'viewed' | null;
   /**
    * What a person started that the pass waits for, while it does: the
    * job line lists it as waiting.

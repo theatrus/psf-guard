@@ -111,55 +111,72 @@ pub struct PointingQuality {
     #[serde(default)]
     pub flags: Vec<IssueCategory>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub east_offset_arcsec: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub north_offset_arcsec: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub separation_arcsec: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub field_fraction_offset: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub reference_offset_arcsec: Option<f64>,
     /// Residual from the segment's own robust center as a fraction of the
     /// short field axis. For stable-offset segments this, not the absolute
     /// target offset, is what pointing scoring uses.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub reference_field_fraction: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub drift_rate_arcsec_per_hour: Option<f64>,
     /// Direction of celestial north from image up, degrees, positive toward
     /// image right, from the fresh solve's CD matrix.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub field_rotation_deg: Option<f64>,
     /// East and west swap sides compared with the sky.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub field_mirrored: Option<bool>,
     /// This frame's rotation against the robust rotation of its framing
     /// segment, modulo a half turn, in (-90, 90] degrees.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub rotation_skew_deg: Option<f64>,
     /// The rotation the scheduler planned for the target, as recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub planned_rotation_deg: Option<f64>,
     /// Solved minus planned rotation, modulo a half turn so a meridian flip
     /// matches the plan, sign-corrected for a mirrored field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub planned_rotation_offset_deg: Option<f64>,
     /// The solved rotation sits more than `PLANNED_ROTATION_MIN_DEG` from
     /// the planned rotation, so the frame is flagged Rotation skew.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<_>")]
     pub rotation_off_plan: bool,
     /// Set when the field turned away from the target's usual framing while
     /// the rotator reported no matching turn: how far the solved rotation
     /// sits from the reported angle beyond this rig's usual offset, modulo a
     /// half turn. A slip, a lost sync, or a camera turned by hand.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub rotator_skew_deg: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub matched_stars: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub rms_arcsec: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub error: Option<String>,
 }
 

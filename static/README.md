@@ -274,6 +274,9 @@ so far:
 - `settings.ts`: the Settings pages: stacking, star detection,
   calibration, storage, workers, processing setups and the external
   stacking program.
+- `stackPreviews.ts`: stack builds and their frames, the stacking queue,
+  color and narrowband previews, continuum subtraction, stretch previews
+  and artifact searches.
 - `stacking.ts`: how a stack registers, normalizes, weights and scores
   its frames, and how an export lays out its files.
 - `status.ts`: the server's version and banner, the job list, and the

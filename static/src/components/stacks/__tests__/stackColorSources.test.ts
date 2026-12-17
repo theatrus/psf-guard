@@ -5,7 +5,7 @@ import { buildColorExposureSets, colorSourceKey, colorSourcesLabel, completedCol
 const source = (key: string, revision = 'revision'): StackColorSource => ({
   role: 'red', filter_name: 'R', job_id: key, group_index: 0, artifact_revision: revision,
   label: `R (${key})`, exposure_group: { key, label: key, min_seconds: 30, max_seconds: 30 },
-  accepted_frames: 10, reference_image_id: 1, sky_orientation: null, registration_transform: null,
+  accepted_frames: 10, total_exposure_seconds: null, reference_image_id: 1, sky_orientation: null, registration_transform: null,
 });
 
 const rgb: StackColorRole[] = ['red', 'green', 'blue'];

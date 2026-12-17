@@ -51,22 +51,29 @@ pub struct SatelliteCatalogProvenance {
     pub provider: Option<OrbitalCatalogProvider>,
     pub state: SatelliteCatalogState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub cache_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub size_bytes: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub modified_unix_seconds: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub retrieved_at: Option<String>,
     /// Epoch requested from a historical catalog service. This is distinct
     /// from the time at which the response was downloaded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub query_epoch: Option<String>,
     /// Exact identity of the orbital-element payload, independent of its
     /// filename or retrieval timestamp.
     #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub content_sha256: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub warning: Option<String>,
 }
 
@@ -284,6 +291,9 @@ pub struct SatelliteRiskSummary {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct SatelliteAnalysis {
     pub image_id: i32,
+    #[ts(
+        type = "'predicted_not_pixel_detected' | 'predicted_pixel_checked' | 'predicted_with_pixel_alignment'"
+    )]
     pub association: String,
     pub seiza_version: String,
     pub seiza_satellites_version: String,

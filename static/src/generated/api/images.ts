@@ -109,41 +109,41 @@ export type PointingQuality = {
    */
   expected_target: boolean;
   flags: Array<IssueCategory>;
-  east_offset_arcsec?: number | null;
-  north_offset_arcsec?: number | null;
-  separation_arcsec?: number | null;
-  field_fraction_offset?: number | null;
-  reference_offset_arcsec?: number | null;
+  east_offset_arcsec?: number;
+  north_offset_arcsec?: number;
+  separation_arcsec?: number;
+  field_fraction_offset?: number;
+  reference_offset_arcsec?: number;
   /**
    * Residual from the segment's own robust center as a fraction of the
    * short field axis. For stable-offset segments this, not the absolute
    * target offset, is what pointing scoring uses.
    */
-  reference_field_fraction?: number | null;
-  drift_rate_arcsec_per_hour?: number | null;
+  reference_field_fraction?: number;
+  drift_rate_arcsec_per_hour?: number;
   /**
    * Direction of celestial north from image up, degrees, positive toward
    * image right, from the fresh solve's CD matrix.
    */
-  field_rotation_deg?: number | null;
+  field_rotation_deg?: number;
   /**
    * East and west swap sides compared with the sky.
    */
-  field_mirrored?: boolean | null;
+  field_mirrored?: boolean;
   /**
    * This frame's rotation against the robust rotation of its framing
    * segment, modulo a half turn, in (-90, 90] degrees.
    */
-  rotation_skew_deg?: number | null;
+  rotation_skew_deg?: number;
   /**
    * The rotation the scheduler planned for the target, as recorded.
    */
-  planned_rotation_deg?: number | null;
+  planned_rotation_deg?: number;
   /**
    * Solved minus planned rotation, modulo a half turn so a meridian flip
    * matches the plan, sign-corrected for a mirrored field.
    */
-  planned_rotation_offset_deg?: number | null;
+  planned_rotation_offset_deg?: number;
   /**
    * The solved rotation sits more than `PLANNED_ROTATION_MIN_DEG` from
    * the planned rotation, so the frame is flagged Rotation skew.
@@ -155,10 +155,10 @@ export type PointingQuality = {
    * sits from the reported angle beyond this rig's usual offset, modulo a
    * half turn. A slip, a lost sync, or a camera turned by hand.
    */
-  rotator_skew_deg?: number | null;
-  matched_stars?: number | null;
-  rms_arcsec?: number | null;
-  error?: string | null;
+  rotator_skew_deg?: number;
+  matched_stars?: number;
+  rms_arcsec?: number;
+  error?: string;
 };
 
 export type SatelliteFrameMetrics = {
@@ -179,21 +179,21 @@ export type SatelliteCatalogProvenance = {
   source: string;
   provider?: 'celes_trak_active' | 'seiza_mirror' | 'iau_sat_checker';
   state: SatelliteCatalogState;
-  cache_path?: string | null;
-  size_bytes?: number | null;
-  modified_unix_seconds?: number | null;
-  retrieved_at?: string | null;
+  cache_path?: string;
+  size_bytes?: number;
+  modified_unix_seconds?: number;
+  retrieved_at?: string;
   /**
    * Epoch requested from a historical catalog service. This is distinct
    * from the time at which the response was downloaded.
    */
-  query_epoch?: string | null;
+  query_epoch?: string;
   /**
    * Exact identity of the orbital-element payload, independent of its
    * filename or retrieval timestamp.
    */
   content_sha256?: string;
-  warning?: string | null;
+  warning?: string;
 };
 
 export type SatelliteExposureContext = {
@@ -393,7 +393,7 @@ export type SatelliteTrackPrediction = {
 
 export type SatelliteAnalysis = {
   image_id: number;
-  association: string;
+  association: 'predicted_not_pixel_detected' | 'predicted_pixel_checked' | 'predicted_with_pixel_alignment';
   seiza_version: string;
   seiza_satellites_version: string;
   pixel_alignment_version: number;

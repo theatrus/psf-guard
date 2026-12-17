@@ -24,6 +24,7 @@ export * from '../generated/api/mosaic';
 export * from '../generated/api/projects';
 export * from '../generated/api/rejects';
 export * from '../generated/api/settings';
+export * from '../generated/api/stackPreviews';
 export * from '../generated/api/stacking';
 export * from '../generated/api/status';
 export * from '../generated/api/studio';
