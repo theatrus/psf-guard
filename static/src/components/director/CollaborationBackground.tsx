@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { RefreshCw, Save, Undo2 } from 'lucide-react';
 import { apiClient } from '../../api/client';
-import type { CollaborationBackgroundInput, CollaborationBackgroundPolicy, CollaborationConnection, RemoteProject } from '../../api/collaborationTypes';
+import type { CollaborationBackgroundInput, CollaborationBackgroundPolicy, CollaborationConnection, RemoteProject } from '../../api/types';
 import { connectionStates } from './collaborationUi';
 import { collaborationPanelNumber } from './collaborationPanels';
 

@@ -326,22 +326,17 @@ async fn automatic(state: &Arc<AppState>, service: Arc<Service>) -> Result<(), F
         policies.rotate_left(offset);
     }
     let mut remaining = 8usize;
-    for policy in policies.into_iter().filter(|p| p["automatic"] == true) {
+    for policy in policies.into_iter().filter(|p| p.automatic) {
         if remaining == 0 || state.shutdown.is_stopping() {
             break;
         }
-        let id = policy["connection_id"]
-            .as_str()
-            .and_then(|s| Uuid::parse_str(s).ok())
-            .ok_or_else(invalid)?;
+        let id = policy.connection_id;
         let b = binding(service.clone(), id).await?;
         if b.state != ConnectionState::Registered {
             continue;
         }
         let catalogs = background::catalogs(state, service.clone(), b.rig_id).await?;
-        if catalogs.len() != 1
-            || catalogs[0].0.id.to_string() != policy["catalog_id"].as_str().unwrap_or("")
-        {
+        if catalogs.len() != 1 || catalogs[0].0.id != policy.catalog_id {
             continue;
         }
         let rig = b.rig_id;
@@ -386,7 +381,7 @@ async fn automatic(state: &Arc<AppState>, service: Arc<Service>) -> Result<(), F
                     break;
                 }
                 let mut source_versions = std::collections::BTreeMap::new();
-                if policy["mode"] == "raw" {
+                if policy.mode == "raw" {
                     source_versions = blocking({
                         let catalog = catalogs[0].1.clone();
                         let selection = selection.clone();
@@ -419,7 +414,7 @@ async fn automatic(state: &Arc<AppState>, service: Arc<Service>) -> Result<(), F
                         .collect::<std::collections::BTreeSet<_>>();
                     source_versions.retain(|id, _| selected.contains(id));
                 }
-                let output = if policy["mode"] == "psf_guard" {
+                let output = if policy.mode == "psf_guard" {
                     let (catalog, plan) = match prepare::context(
                         state,
                         service.clone(),
@@ -444,12 +439,15 @@ async fn automatic(state: &Arc<AppState>, service: Arc<Service>) -> Result<(), F
                             continue;
                         }
                     };
-                    available["outputs"].as_array().and_then(|all|all.iter().find(|o|o["wbpp"]==false && o["matches_selection"]==true))
-                        .and_then(|o|serde_json::from_value::<Output>(json!({"job_id":o["job_id"],"group_index":o["group_index"],"revision":o["revision"]})).ok())
+                    available
+                        .outputs
+                        .into_iter()
+                        .find(|o| !o.wbpp && o.matches_selection)
+                        .map(OutputChoice::key)
                 } else {
                     None
                 };
-                if policy["mode"] == "psf_guard" && output.is_none() {
+                if policy.mode == "psf_guard" && output.is_none() {
                     continue;
                 }
                 let request = Request {

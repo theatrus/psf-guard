@@ -77,6 +77,8 @@ pub struct Imported {
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CollaborationImportAction"))]
 pub enum ImportAction {
     Create,
     Update,
@@ -84,6 +86,8 @@ pub enum ImportAction {
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CollaborationImportChanges"))]
 pub struct ImportPreview {
     pub import_id: Uuid,
     pub project_id: Uuid,
@@ -554,12 +558,16 @@ fn read_import_revision(
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CollaborationQueuedReport"))]
 pub struct QueuedReport {
     pub id: Uuid,
     pub import_id: Uuid,
     pub panel_index: u32,
     pub filter: String,
     pub integration_ms: u64,
+    /// The report as the collaboration server receives it.
+    #[cfg_attr(feature = "ts", ts(type = "unknown"))]
     pub payload: serde_json::Value,
     pub captures: Vec<Uuid>,
     pub images: Vec<Uuid>,

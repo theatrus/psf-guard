@@ -25,10 +25,10 @@ import {
 import { JOBS_QUERY_KEY, useHeaderActivity, type ScanErrorNote } from './useHeaderActivity';
 import './header.css';
 import { TransferControls } from '../director/CollaborationTransfers';
-import { TRANSFER_QUERY_KEY } from '../../api/transferTypes';
+import { TRANSFER_QUERY_KEY } from '../../api/types';
 import { TS_SYNC_QUERY_KEY } from '../../api/types';
 import { BACKUP_STATUS_QUERY_KEY } from '../../api/types';
-import type { TransferJob, TransferAction } from '../../api/transferTypes';
+import type { TransferJob, TransferAction } from '../../api/types';
 
 /** How long the list stays after the pointer leaves, so it can be reached. */
 const HOVER_CLOSE_MS = 200;

@@ -42,3 +42,6 @@ export const TS_SYNC_QUERY_KEY = ['ts-sync'] as const;
 
 export const BACKUPS_QUERY_KEY = ['backups'] as const;
 export const BACKUP_STATUS_QUERY_KEY = ['backups', 'status'] as const;
+
+/** The query key of the transfer job list. */
+export const TRANSFER_QUERY_KEY = ['transfers'] as const;

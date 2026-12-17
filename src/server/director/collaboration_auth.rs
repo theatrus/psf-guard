@@ -46,20 +46,28 @@ struct Pending {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "CollaborationCreate")]
 struct Create {
     id: Uuid,
     server_url: String,
     name: String,
     #[serde(default)]
+    #[ts(as = "Option<bool>", optional)]
     allow_loopback_http: bool,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "CollaborationActionInput")]
 struct Input {
+    #[ts(optional = nullable)]
     code: Option<String>,
 }
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(ts_rs::TS)]
+#[ts(rename = "CollaborationAction")]
 enum Action {
     Discover,
     Pair,
@@ -248,30 +256,84 @@ fn reply(body: impl serde::Serialize) -> Result<Value, Failure> {
 
 /// A collaboration connection as the browser lists it: its settings, and
 /// whether this server can use its credential.
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, ts_rs::TS)]
+#[ts(rename = "CollaborationConnection")]
 struct ConnectionView {
     binding: ConnectionBinding,
+    /// `awaiting_browser` while a browser sign-in is under way.
+    #[ts(
+        type = "'not_connected' | 'registered' | 'disconnected' | 'credential_missing' | 'reauth_required' | 'storage_unavailable' | 'outcome_unknown' | 'awaiting_browser'"
+    )]
     status: &'static str,
 }
 
 /// A browser sign-in under way: where to sign in, and for how many seconds
 /// that page is good. A poll that finds the sign-in unfinished leaves out
 /// both.
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, ts_rs::TS)]
+#[ts(rename = "CollaborationAwaitingBrowser")]
 struct AwaitingBrowser {
+    #[ts(type = "'awaiting_browser'")]
     status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     expires_in: Option<u64>,
 }
 
 /// Which ways to connect the collaboration server offers.
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, ts_rs::TS)]
+#[ts(rename = "CollaborationCapabilities")]
 struct Capabilities {
     signin: bool,
     pairing: bool,
 }
+
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<ConnectionView>(),
+        declaration::<AwaitingBrowser>(),
+        declaration::<Capabilities>(),
+        declaration::<Create>(),
+        declaration::<Input>(),
+        declaration::<Action>(),
+        declaration::<psf_guard_director_meta::collaboration_connection::ConnectionBinding>(),
+        declaration::<psf_guard_director_meta::collaboration_connection::ConnectionState>(),
+        declaration::<psf_guard_director_meta::collaboration_connection::BackgroundPolicy>(),
+        declaration::<psf_guard_director_meta::collaboration::ImportAction>(),
+        declaration::<psf_guard_director_meta::collaboration::ImportPreview>(),
+        declaration::<psf_guard_director_meta::collaboration::QueuedReport>(),
+        declaration::<psf_guard_director_meta::transfer::TransferPolicy>(),
+        declaration::<psf_guard_director_meta::transfer::State>(),
+        declaration::<psf_guard_director_interop::workflow::Settings>(),
+        declaration::<psf_guard_director_interop::workflow::FilterSetup>(),
+        declaration::<psf_guard_director_interop::workflow::Night>(),
+        declaration::<astrocollab::Source>(),
+        declaration::<astrocollab::Share>(),
+        declaration::<astrocollab::Project>(),
+        declaration::<astrocollab::Requirements>(),
+        declaration::<astrocollab::Region>(),
+        declaration::<astrocollab::Cell>(),
+        declaration::<astrocollab::Kind>(),
+        declaration::<astrocollab::State>(),
+        declaration::<astrocollab::ReviewReason>(),
+        declaration::<astrocollab::PanelDemand>(),
+        declaration::<psf_guard_director_interop::collaboration::PreparedImport>(),
+        declaration::<psf_guard_director_interop::collaboration::ContributionReport>(),
+        declaration::<psf_guard_director_interop::collaboration::MeasuredFootprint>(),
+        declaration::<psf_guard_director_interop::collaboration::Recorded>(),
+        declaration::<psf_guard_director_interop::collaboration::Verdict>(),
+    ]
+};
+#[cfg(test)]
+pub(in crate::server) use {
+    background::API_TYPES as BACKGROUND_API_TYPES, transfers::API_TYPES as TRANSFER_API_TYPES,
+    workflows::evidence::API_TYPES as REPORT_API_TYPES, workflows::API_TYPES as WORK_API_TYPES,
+};
 
 async fn view(path: PathBuf, b: ConnectionBinding) -> Result<ConnectionView, Failure> {
     let copy = b.clone();

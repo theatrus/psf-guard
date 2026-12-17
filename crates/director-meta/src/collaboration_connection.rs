@@ -4,6 +4,8 @@ use psf_guard_director_interop::astrocollab::Source;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CollaborationBinding"))]
 pub struct ConnectionBinding {
     pub id: Uuid,
     pub rig_id: Uuid,
@@ -22,6 +24,8 @@ pub struct ConnectionBinding {
 /// It never enrolls an agent, joins a remote project or starts equipment.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CollaborationBackgroundPolicy"))]
 pub struct BackgroundPolicy {
     pub enabled: bool,
     pub catalog_id: Uuid,
@@ -165,6 +169,8 @@ impl MetaStore {
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CollaborationConnectionState"))]
 pub enum ConnectionState {
     New,
     OutcomeUnknown,

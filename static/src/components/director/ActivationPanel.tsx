@@ -12,7 +12,7 @@ import { objectiveName } from './planModel';
 import './ActivationPanel.css';
 import CollaborationActivation from './CollaborationActivation';
 import { useAutoPreview } from './useAutoPreview';
-import type { CollaborationVisit } from '../../api/collaborationTypes';
+import type { CollaborationVisit } from '../../api/types';
 
 const message = (error: unknown) => isAxiosError(error) ? error.response?.data?.error || error.message
   : error instanceof Error ? error.message : 'The request failed';

@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../test/msw-server';
 import CollaborationWorkflows from '../CollaborationWorkflows';
-import type { CollaborationConnection } from '../../../api/collaborationTypes';
+import type { CollaborationConnection } from '../../../api/types';
 
 const connection: CollaborationConnection = {
   status: 'registered', binding: { id: 'connection', rig_id: 'rig', name: 'Rig', base_url: 'https://collab.example/', agent_id: '000000000001', allow_loopback_http: false, state: 'registered',

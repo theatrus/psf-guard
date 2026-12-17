@@ -2,6 +2,8 @@
 // Do not edit: change the Rust type, then run
 //   PSF_GUARD_WRITE_API_TYPES=1 cargo test -p psf-guard --lib api_types
 
+import type { TransferJob } from './collaboration';
+
 /**
  * Plain-text site notice configured by the server administrator.
  *
@@ -175,7 +177,7 @@ export type JobRow = {
   /**
    * The transfer job, as the transfers route lists it, for its controls.
    */
-  transfer?: import('../../api/transferTypes').TransferJob;
+  transfer?: TransferJob;
   link?: JobLink;
   /**
    * When a running processing run started, Unix seconds. The client

@@ -4,7 +4,8 @@ import { Check, RefreshCw, Upload } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import CollaborationTransfers from './CollaborationTransfers';
 import { collaborationPanelNumber } from './collaborationPanels';
-import type { CollaborationWork, CollaborationWorkInput, ContributionSelection } from '../../api/collaborationTypes';
+import type { CollaborationReportReview, CollaborationWorkInput, ContributionSelection } from '../../api/types';
+import { workReply } from './collaborationUi';
 
 export default function CollaborationReports({ connection, canWrite, embedded = false, active = true }: { connection: string; canWrite: boolean; embedded?: boolean; active?: boolean }) {
   const [expanded, setExpanded] = useState(false);
@@ -18,14 +19,14 @@ export default function CollaborationReports({ connection, canWrite, embedded = 
   const [revision, setRevision] = useState('');
   const [observingNight, setObservingNight] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
-  const [preview, setPreview] = useState<{ result: CollaborationWork; selection: ContributionSelection } | null>(null);
+  const [preview, setPreview] = useState<{ result: CollaborationReportReview; selection: ContributionSelection } | null>(null);
   const [notice, setNotice] = useState('');
   const candidates = useQuery({ queryKey: ['db', catalog, 'collaborationReportCandidates', connection, importId, observingNight], enabled: active && show && canWrite && !!importId && !!catalog && !!observingNight, retry: false, refetchInterval: 30_000,
     queryFn: () => apiClient.collaborationWork(connection, { operation: 'report_candidates', import_id: importId, catalog, observing_night: observingNight }) });
   const operation = useMutation({ retry: false, mutationFn: (input: CollaborationWorkInput) => apiClient.collaborationWork(connection, input),
     onMutate: () => { setPreview(null); setNotice(''); },
     onSuccess: (result, input) => {
-      if (input.operation === 'preview_report') setPreview({ result, selection: input.selection });
+      if (input.operation === 'preview_report') setPreview({ result: workReply('preview_report', result), selection: input.selection });
       if (input.operation === 'queue_report') { setSelected([]); setNotice('Contribution queued for check-in'); }
     } });
   const reset = () => { setSelected([]); setPreview(null); setNotice(''); };
@@ -80,7 +81,7 @@ export default function CollaborationReports({ connection, canWrite, embedded = 
           <div><dt>Camera</dt><dd>{reviewed.result.report.colour == null ? 'Unknown' : reviewed.result.report.colour ? 'Color' : 'Mono'}</dd></div>
         </dl>
         <p>Measured shared coverage: {reviewed.result.report.footprint.width.toFixed(3)} x {reviewed.result.report.footprint.height.toFixed(3)} degrees</p>
-        <button type="button" disabled={busy || candidates.isFetching} onClick={() => operation.mutate({ operation: 'queue_report', selection: reviewed.selection, review_digest: reviewed.result.review_digest! })}><Upload size={16} />Queue finalized contribution</button>
+        <button type="button" disabled={busy || candidates.isFetching} onClick={() => operation.mutate({ operation: 'queue_report', selection: reviewed.selection, review_digest: reviewed.result.review_digest })}><Upload size={16} />Queue finalized contribution</button>
       </section>}
     </>}
   </section>;

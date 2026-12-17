@@ -174,8 +174,8 @@ fn automatic_policy_is_explicit_and_database_bound() {
     drop(store);
     let store = MetaStore::open(&dir.path().join("meta.sqlite")).unwrap();
     let policy = store.transfer_policies().unwrap().pop().unwrap();
-    assert_eq!(policy["catalog_id"], catalog.to_string());
-    assert_eq!(policy["automatic"], true);
+    assert_eq!(policy.catalog_id, catalog);
+    assert!(policy.automatic);
 }
 
 #[test]

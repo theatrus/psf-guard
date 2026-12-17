@@ -260,6 +260,9 @@ so far:
 - `calibrations.ts`: the calibration library, its frames, sessions and
   masters, calibration health and reports, duplicate frames, and flat
   groups.
+- `collaboration.ts`: collaboration servers, their connections and
+  sign-in, shared work requests, contribution reports, file transfers, and
+  background refresh.
 - `common.ts`: a target, an image's astrometry analysis, batch grading,
   and a preview's state.
 - `catalog.ts`: file checks, the directory cache, moving frames and
@@ -302,9 +305,7 @@ so far:
 Seiza's types, such as the calibration rules, the stretch models and the
 continuum fit, are generated too: Seiza derives them with its `ts` feature,
 which PSF Guard turns on. So are the planner's crates, through their own
-`ts` features. The collaboration and transfer types in
-`src/api/collaborationTypes.ts` and `src/api/transferTypes.ts` are still
-written by hand.
+`ts` features.
 
 To change a generated type, change the Rust type, then rewrite the files from
 the repository root:

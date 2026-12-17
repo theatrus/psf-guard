@@ -34,6 +34,8 @@ pub(crate) fn validate_delivery_table(conn: &Connection) -> Result<(), Error> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "TransferState"))]
 pub enum State {
     Preparing,
     Review,
@@ -44,6 +46,19 @@ pub enum State {
     NeedsReview,
     Complete,
     Cancelled,
+}
+
+/// Whether a connection sends finished frames on its own, and from which
+/// catalog.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct TransferPolicy {
+    pub connection_id: Uuid,
+    pub catalog_id: Uuid,
+    pub automatic: bool,
+    /// `raw` sends the frames; `psf_guard` sends a PSF Guard stack of them.
+    #[cfg_attr(feature = "ts", ts(type = "'raw' | 'psf_guard'"))]
+    pub mode: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -205,7 +220,7 @@ impl MetaStore {
         })
         .transpose()
     }
-    pub fn transfer_policies(&self) -> Result<Vec<Value>, Error> {
+    pub fn transfer_policies(&self) -> Result<Vec<TransferPolicy>, Error> {
         let mut stmt = self
             .connection
             .prepare("SELECT payload FROM collaboration_transfer_policy ORDER BY connection_id")?;
@@ -228,7 +243,13 @@ impl MetaStore {
         {
             return Err(Error::InvalidInput);
         }
-        let payload = serde_json::json!({"connection_id":connection,"catalog_id":catalog,"automatic":automatic,"mode":mode});
+        let payload = serde_json::to_value(TransferPolicy {
+            connection_id: connection,
+            catalog_id: catalog,
+            automatic,
+            mode: mode.to_owned(),
+        })
+        .map_err(|_| Error::InvalidInput)?;
         self.connection.execute("INSERT INTO collaboration_transfer_policy VALUES(?1,?2) ON CONFLICT(connection_id) DO UPDATE SET payload=excluded.payload",
             params![connection.to_string(),payload.to_string()])?;
         Ok(())
