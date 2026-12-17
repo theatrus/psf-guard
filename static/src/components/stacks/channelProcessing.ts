@@ -1,11 +1,4 @@
-import type {
-  RcAstroProcessing,
-  StackColorProcessing,
-  StackColorRole,
-  StackColorSource,
-  StackDeconvolutionConfig,
-  StackStretchPreview,
-} from '../../api/types';
+import type {StackColorProcessing, StackColorRole, StackColorSource, StackStretchPreview, StackFollowedChannelProcessing} from '../../api/types';
 
 /** The query holding the processing a channel card shows for one exact stack
  *  revision. The stacks panel and the color cards share it, so a color card
@@ -31,10 +24,9 @@ export function colorCatalogQueryPrefix(dbId: string, projectId: number) {
 
 /** The pixel processing a channel card shows: its deconvolution and its
  *  RC-Astro steps. Stretches stay with the card; a color input has its own. */
-export interface ChannelPixelProcessing {
-  deconvolution?: StackDeconvolutionConfig;
-  rc_astro?: RcAstroProcessing;
-}
+/** One channel's deconvolution and RC-Astro step, as a color build follows
+ *  them. */
+export type ChannelPixelProcessing = StackFollowedChannelProcessing;
 
 export type ChannelProcessing = Partial<Record<StackColorRole, ChannelPixelProcessing>>;
 

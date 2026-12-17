@@ -65,6 +65,7 @@ export function runProgress(entry: StackActivityEntry): StackStretchPendingProgr
   }
   return {
     pending: true,
+    queued: false,
     stage: processing?.stage ?? undefined,
     fraction: processing?.fraction ?? undefined,
   };

@@ -1,14 +1,14 @@
 import { startingDeconvolution } from '../../api/stepDefaults';
-import type { StackDeconvolutionConfig } from '../../api/types';
+import type { DeconvolutionConfig } from '../../api/types';
 
 /** The settings deconvolution starts with when a person turns it on: the
  *  same values PSF Studio starts it with. */
-export function defaultDeconvolutionConfig(): StackDeconvolutionConfig {
+export function defaultDeconvolutionConfig(): DeconvolutionConfig {
   return startingDeconvolution();
 }
 
 export function validateDeconvolution(
-  config: StackDeconvolutionConfig | null | undefined
+  config: DeconvolutionConfig | null | undefined
 ): string | null {
   if (!config) return null;
   if (!Number.isFinite(config.psf_fwhm_pixels) ||

@@ -158,7 +158,8 @@ struct RecordedMaster {
     usages: Vec<MasterUsage>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "StackCalibrationMaster")]
 pub struct MasterEntry {
     id: String,
     kind: CalibrationKind,
@@ -178,14 +179,17 @@ pub struct MasterEntry {
     /// The source frames still in the library: how many, the sensor
     /// temperatures and the nights they were shot.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     sources: Option<crate::calibration::FrameSpan>,
     /// The library's record of this master, which the Calibration page's
     /// Masters list opens; absent when the library no longer records it.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     library_id: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "StackCalibrationMasters")]
 pub struct MasterCatalog {
     masters: Vec<MasterEntry>,
     notes: Vec<String>,

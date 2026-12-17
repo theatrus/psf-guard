@@ -298,7 +298,7 @@ pub struct StackColorSourceRef {
 
 /// Where a color build's inputs take their deconvolution and RC-Astro steps
 /// from.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum ColorInputProcessing {
     /// The build's own `input_deconvolutions` and `input_rc_astro`. Processing
@@ -320,23 +320,29 @@ impl ColorInputProcessing {
 
 /// What one channel card had applied when a build that follows the cards was
 /// prepared: the settings its input ran with.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "StackFollowedChannelProcessing")]
 pub struct FollowedChannelProcessing {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
     pub deconvolution: Option<seiza_deconvolution::DeconvolutionConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
     pub rc_astro: Option<super::rc_astro::RcAstroProcessing>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ts_rs::TS)]
 pub struct StackColorProcessing {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
     pub emission: Option<emission::EmissionProcessing>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
     pub narrowband: Option<narrowband::NarrowbandProcessing>,
     /// Whether the inputs' deconvolution and RC-Astro steps are the build's
     /// own or follow each channel's card.
     #[serde(default, skip_serializing_if = "ColorInputProcessing::is_own")]
+    #[ts(optional, as = "Option<_>")]
     pub input_processing: ColorInputProcessing,
     /// Optional smooth background correction applied to each linear channel
     /// independently before cross-channel registration.
@@ -346,13 +352,16 @@ pub struct StackColorProcessing {
     /// before display normalization. Empty by default: color previews never
     /// restore pixels unless the user explicitly enables a role.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub input_deconvolutions: BTreeMap<StackColorRole, seiza_deconvolution::DeconvolutionConfig>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub input_rc_astro: BTreeMap<StackColorRole, super::rc_astro::RcAstroProcessing>,
     /// BlurXTerminator and NoiseXTerminator on the color channels together:
     /// the aligned, normalized linear channels as one three-channel image,
     /// before calibration and any stretch. See `color_channel_roles`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
     pub color_rc_astro: Option<super::rc_astro::RcAstroProcessing>,
     /// Ordered display stretches applied independently after registration and
     /// robust normalization of each physical input channel.
@@ -365,6 +374,7 @@ pub struct StackColorProcessing {
     /// channels before any stretch. RGB and LRGB requests without it get the
     /// defaults; narrowband palettes never calibrate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
     pub color_calibration: Option<StackColorCalibration>,
 }
 
@@ -463,7 +473,6 @@ pub struct StackColorSource {
     #[serde(default)]
     pub sky_orientation: Option<super::StackSkyOrientation>,
     #[serde(default)]
-    #[ts(type = "import('../../api/types/stackPreviews').SimilarityTransform | null")]
     pub registration_transform: Option<seiza_stacking::SimilarityTransform>,
 }
 
@@ -502,10 +511,7 @@ pub struct StackColorJob {
     #[ts(optional)]
     pub narrowband_resolution: Option<narrowband::NarrowbandResolution>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(
-        optional,
-        type = "import('../../api/types/stackPreviews').StackNarrowbandBalance"
-    )]
+    #[ts(optional)]
     pub narrowband_balance: Option<seiza_compose::NarrowbandBalanceReport>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<_>")]
@@ -556,7 +562,6 @@ pub struct StackColorJob {
     #[serde(default)]
     pub crop_report: Option<StackColorCropReport>,
     #[serde(default)]
-    #[ts(type = "import('../../api/types/common').StackColorProcessing | null")]
     pub processing: Option<StackColorProcessing>,
     #[serde(default)]
     #[ts(type = "Partial<Record<StackColorRole, unknown[]>>")]
@@ -583,10 +588,7 @@ pub struct StackColorJob {
     /// applied, one entry per input, including inputs whose card had
     /// nothing. A card that has changed since makes the build out of date.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    #[ts(
-        optional,
-        type = "Partial<Record<StackColorRole, import('../../api/types/stackPreviews').StackFollowedChannelProcessing>>"
-    )]
+    #[ts(optional, as = "Option<_>")]
     pub followed_channel_processing: BTreeMap<StackColorRole, FollowedChannelProcessing>,
     /// The RC-Astro result on the color channels together, in the RC-Astro
     /// cache, so the janitor keeps it while the build is kept.
@@ -600,9 +602,6 @@ pub struct StackColorJob {
     #[ts(type = "unknown[]")]
     pub resolved_output_stretches: Vec<serde_json::Value>,
     #[serde(default)]
-    #[ts(
-        type = "Partial<Record<StackColorRole, import('../../api/types/stackPreviews').StackBackgroundFit>>"
-    )]
     pub resolved_backgrounds: BTreeMap<StackColorRole, BackgroundFit>,
     /// Fresh pixel-solve catalog regions used to keep real extended emission
     /// out of the background samples. These are part of the cache identity.
@@ -618,7 +617,6 @@ pub struct StackColorJob {
     pub color_calibration_basis: Option<StackColorCalibrationBasis>,
     /// What color calibration did, once the composition has run.
     #[serde(default)]
-    #[ts(type = "import('../../api/types/stackPreviews').StackColorCalibrationOutcome | null")]
     pub color_calibration: Option<StackColorCalibrationOutcome>,
     pub preview_url: String,
     pub fits_url: String,

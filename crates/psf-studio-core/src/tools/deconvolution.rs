@@ -21,17 +21,7 @@ pub const DECONVOLUTION_CACHE_VERSION: u32 = 1;
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StackDeconvolutionResult {
-    #[cfg_attr(
-        feature = "ts",
-        ts(type = "import('../../api/types/common').StackDeconvolutionConfig")
-    )]
     pub config: DeconvolutionConfig,
-    #[cfg_attr(
-        feature = "ts",
-        ts(
-            type = "Array<import('../../api/types/stackPreviews').StackDeconvolutionChannelDiagnostics>"
-        )
-    )]
     pub channels: Vec<ChannelDiagnostics>,
 }
 

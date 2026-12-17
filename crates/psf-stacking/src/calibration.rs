@@ -101,9 +101,9 @@ pub use matching::{
 };
 pub use quality::{
     describe_finding, grade_library, measure_and_grade, measure_frame, measure_frames,
-    pending_measurements, quality_counts, set_overrides, FrameGrade, FrameMeasurement,
-    GradeOutcome, MeasureOutcome, PendingFrame, QualityCounts, QualityOverride, StoredMeasurement,
-    THIN_MASTER_FRAMES,
+    pending_measurements, quality_counts, set_overrides, FlatSetVerdict, FrameGrade,
+    FrameMeasurement, GradeOutcome, MeasureOutcome, PendingFrame, QualityCounts, QualityOverride,
+    StoredMeasurement, THIN_MASTER_FRAMES,
 };
 pub use report::{
     catalog_night_boundary, project_calibration_gaps, project_calibration_report,
@@ -231,10 +231,6 @@ pub struct CalibrationLibrarySummary {
 pub struct CalibrationFrameSummary {
     pub frame_uuid: String,
     pub rig_uuid: String,
-    #[cfg_attr(
-        feature = "ts",
-        ts(type = "import('../../api/types/common').CalibrationKind")
-    )]
     pub kind: CalibrationKind,
     pub source_path: String,
     pub source_exists: bool,
@@ -257,10 +253,6 @@ pub struct CalibrationFrameSummary {
     /// Rotator angle in degrees at capture, when the rig recorded one.
     pub rotation: Option<f64>,
     /// User-set validity boundary; absent means both directions.
-    #[cfg_attr(
-        feature = "ts",
-        ts(type = "import('../../api/types/common').CalibrationValidDirection | null")
-    )]
     pub valid_direction: Option<ValidDirection>,
     /// Median level of a raw dark or dark-flat, once measured.
     pub dark_level: Option<f64>,

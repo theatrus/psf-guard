@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { RcAstroProcessing, StackColorProcessing } from '../../../api/types';
+import type { ProcessingChain, StackColorProcessing } from '../../../api/types';
 import {
   builtinColorSetups,
   builtinViewSetups,
@@ -28,7 +28,7 @@ function shoSetup(): StackColorProcessing {
 describe('colorSetupForRoles', () => {
   it('keeps ordered RC-Astro steps only on channels named by the setup', () => {
     const setup = shoSetup();
-    const chain: RcAstroProcessing = { steps: [
+    const chain: ProcessingChain = { steps: [
       { tool: 'bxt', parameters: { ss: 0.3 } },
       { tool: 'sxt', parameters: { stars: true } },
     ] };
@@ -39,7 +39,7 @@ describe('colorSetupForRoles', () => {
 
   it('carries the RC-Astro steps on the color channels together', () => {
     const setup = shoSetup();
-    const tools: RcAstroProcessing = { steps: [{ tool: 'nxt', parameters: {} }] };
+    const tools: ProcessingChain = { steps: [{ tool: 'nxt', parameters: {} }] };
     setup.color_rc_astro = tools;
     expect(colorSetupForRoles(setup, ['ha', 'oiii']).color_rc_astro).toEqual(tools);
     expect(colorSetupForRoles(shoSetup(), ['ha', 'oiii'])).not.toHaveProperty('color_rc_astro');
@@ -48,11 +48,11 @@ describe('colorSetupForRoles', () => {
     const mapped = colorSetupForRoles(shoSetup(), ['red', 'green', 'blue', 'ha']);
     // ha matches by name and keeps its stages and deconvolution.
     expect(mapped.input_stretches.ha).toEqual(shoSetup().input_stretches.ha);
-    expect(mapped.input_deconvolutions.ha).toBeDefined();
+    expect(mapped.input_deconvolutions?.ha).toBeDefined();
     // The setup treats its channels differently, so foreign channels get the
     // standing default rather than a guessed mapping.
     expect(mapped.input_stretches.red).toEqual([defaultStretchRequest('auto-mtf')]);
-    expect(mapped.input_deconvolutions.red).toBeUndefined();
+    expect(mapped.input_deconvolutions?.red).toBeUndefined();
     // Channels absent from the target card do not come along.
     expect(mapped.input_stretches.oiii).toBeUndefined();
   });
@@ -97,7 +97,7 @@ describe('colorSetupForRoles', () => {
     } as StackColorProcessing;
     const mapped = colorSetupForRoles(empty, ['red', 'green', 'blue']);
     expect(mapped.input_stretches.red).toEqual([defaultStretchRequest('auto-mtf')]);
-    expect(Object.keys(mapped.input_deconvolutions)).toHaveLength(0);
+    expect(Object.keys(mapped.input_deconvolutions ?? {})).toHaveLength(0);
   });
 });
 

@@ -2,6 +2,8 @@
 // Do not edit: change the Rust type, then run
 //   PSF_GUARD_WRITE_API_TYPES=1 cargo test -p psf-guard --lib api_types
 
+import type { ExternalToolSchema } from './common';
+
 /**
  * An install's state, for Settings and the job line.
  */
@@ -362,7 +364,7 @@ export type ProcessingProvider = {
   /**
    * The schema the next run would use.
    */
-  schema?: import('../../api/types/astrometry').ExternalToolSchema;
+  schema?: ExternalToolSchema;
   /**
    * Whether this server has it.
    */
@@ -390,7 +392,7 @@ export type ProcessingCapabilities = {
   /**
    * The schema of each provider a machine has.
    */
-  tools: Array<import('../../api/types/astrometry').ExternalToolSchema>;
+  tools: Array<ExternalToolSchema>;
   /**
    * Whether this server has rc-astro.
    */

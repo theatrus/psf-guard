@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../test/msw-server';
 import ProcessingToolsSettings from '../ProcessingToolsSettings';
-import type { RcAstroCapabilities, SeizaNoiseModel } from '../../../api/types';
+import type { ProcessingCapabilities, SeizaNoiseModel } from '../../../api/types';
 import { OPEN_SETTINGS_EVENT } from '../../../utils/settingsIntent';
 
 function ok(data: unknown) {
@@ -49,7 +49,7 @@ const seizaReady: SeizaNoiseModel = {
   download: { running: false, message: '' },
 };
 
-const rcAstro: RcAstroCapabilities['providers'] = [
+const rcAstro: ProcessingCapabilities['providers'] = [
   { category: 'sharpen', provider: 'bxt', name: 'RC-Astro BlurXTerminator', state: 'ready',
     version: '2.6.6', this_server: true, workers: ['studio'] },
   { category: 'denoise', provider: 'nxt', name: 'RC-Astro NoiseXTerminator', state: 'not_licensed',
@@ -60,7 +60,7 @@ const rcAstro: RcAstroCapabilities['providers'] = [
     remedy: 'install_rc_astro', this_server: false, workers: [] },
 ];
 
-function answer(seiza: SeizaNoiseModel, ready = false): RcAstroCapabilities {
+function answer(seiza: SeizaNoiseModel, ready = false): ProcessingCapabilities {
   return {
     available: true,
     executable: '/usr/local/bin/rc-astro',
@@ -343,7 +343,7 @@ describe('ProcessingToolsSettings', () => {
       provider: typeof sharpenMissing | typeof sharpenReady,
       sharpen: { model?: string; problem?: string },
       download = seizaReady.download,
-    ): RcAstroCapabilities => {
+    ): ProcessingCapabilities => {
       const base = answer({
         ...seizaReady,
         installed: { ...seizaReady.installed, sharpen },
@@ -407,7 +407,7 @@ describe('ProcessingToolsSettings', () => {
         : { reason: 'GraXpert with a background model is not installed on this server or on a connected worker.',
           remedy: 'install_graxpert' as const, this_server: false, workers: [] }),
     });
-    const listed = (state: 'ready' | 'not_installed'): RcAstroCapabilities => {
+    const listed = (state: 'ready' | 'not_installed'): ProcessingCapabilities => {
       const all = answer(seizaReady, true);
       return { ...all, providers: [...all.providers!, graxpert(state)] };
     };

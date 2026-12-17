@@ -45,7 +45,14 @@ downloads = [
 workspace = ["dep:tar"]
 # Derive `ts_rs::TS` on the types PSF Guard's API returns, so the browser's
 # types are generated from them.
-ts = ["dep:ts-rs"]
+ts = [
+    "dep:ts-rs",
+    "seiza-background/ts",
+    "seiza-compose/ts",
+    "seiza-deconvolution/ts",
+    "seiza-stacking/ts",
+    "seiza-stretch/ts",
+]
 
 [dependencies]
 ts-rs = { workspace = true, optional = true }

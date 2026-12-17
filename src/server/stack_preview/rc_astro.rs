@@ -81,7 +81,6 @@ pub struct ProcessingCapabilities {
     #[ts(optional)]
     pub executable: Option<String>,
     /// The schema of each provider a machine has.
-    #[ts(type = "Array<import('../../api/types/astrometry').ExternalToolSchema>")]
     pub tools: Vec<ExternalToolSchema>,
     /// Whether this server has rc-astro.
     pub this_server: bool,

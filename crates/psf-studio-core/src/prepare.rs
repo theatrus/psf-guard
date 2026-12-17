@@ -111,6 +111,7 @@ pub enum Calibration {
 
 /// The Gaia data release a catalog holds.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum GaiaRelease {
     #[default]

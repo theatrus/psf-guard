@@ -175,6 +175,7 @@ pub struct StackFrameComet {
     /// reference's was: how far the comet's track missed. Absent when
     /// either nucleus could not be measured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub nucleus_offset: Option<(f64, f64)>,
 }
 
@@ -192,7 +193,6 @@ pub struct StackSkyOrientation {
     pub source: String,
     pub output_width: usize,
     pub output_height: usize,
-    #[cfg_attr(feature = "ts", ts(type = "unknown"))]
     pub source_to_output: seiza_stacking::AffineTransform,
 }
 

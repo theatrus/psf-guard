@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { apiClient } from '../../api/client';
-import type { PeerCheck, RemoteSyncDirection, RemoteSyncResult } from '../../api/types';
+import type { PeerCheck, SchedulerSyncKind, RemoteSyncResult } from '../../api/types';
 import type { DbEntry } from '../../utils/tauri';
 
 interface RemotePeerSyncProps {
@@ -10,7 +10,7 @@ interface RemotePeerSyncProps {
   localDatabaseId?: string;
 }
 
-const DIRECTIONS: Array<{ value: RemoteSyncDirection; label: string; note: string }> = [
+const DIRECTIONS: Array<{ value: SchedulerSyncKind; label: string; note: string }> = [
   {
     value: 'pull',
     label: 'Pull from peer',
@@ -49,7 +49,7 @@ export default function RemotePeerSync({ databases, disabled, localDatabaseId }:
 
   const [peerId, setPeerId] = useState('');
   const [localDbId, setLocalDbId] = useState('');
-  const [direction, setDirection] = useState<RemoteSyncDirection>('pull');
+  const [direction, setDirection] = useState<SchedulerSyncKind>('pull');
   const [allGrades, setAllGrades] = useState(false);
   const [check, setCheck] = useState<PeerCheck | null>(null);
   const [preview, setPreview] = useState<RemoteSyncResult | null>(null);

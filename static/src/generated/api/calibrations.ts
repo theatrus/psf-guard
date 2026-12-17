@@ -3,6 +3,776 @@
 //   PSF_GUARD_WRITE_API_TYPES=1 cargo test -p psf-guard --lib api_types
 
 /**
+ * Library-wide counts for the job's route.
+ */
+export type QualityCounts = {
+  /**
+   * Raw frames in the library.
+   */
+  frames: number;
+  /**
+   * Raw frames with a current measurement.
+   */
+  measured: number;
+  /**
+   * Frames graded ok, with suspect frames a person chose to use anyway.
+   */
+  ok: number;
+  /**
+   * Frames graded suspect that no one chose to use anyway.
+   */
+  suspect: number;
+  poor: number;
+  /**
+   * Frames a person chose to keep out.
+   */
+  kept_out_by_hand: number;
+  /**
+   * Poor or suspect frames a person chose to use anyway.
+   */
+  used_anyway: number;
+};
+
+export type CalibrationFrameSort = "newest" | "oldest" | "file" | "grade" | "night";
+
+/**
+ * What a preview shows.
+ */
+export type CalibrationFrameView = "frame" | "session";
+
+/**
+ * How large a preview is drawn.
+ */
+export type CalibrationFrameSize = "thumb" | "screen" | "original";
+
+/**
+ * How wide a window of values the grey scale spans.
+ */
+export type CalibrationFrameStretch = "wide" | "normal" | "tight";
+
+/**
+ * The filters, sort and page of a frame or session list.
+ */
+export type CalibrationListFilters = {
+  rig?: string;
+  kind?: CalibrationKind;
+  filter?: string;
+  exposure?: number;
+  temp_min?: number;
+  temp_max?: number;
+  night_from?: string;
+  night_to?: string;
+  grade?: CalibrationGradeFilter;
+  kept_out?: boolean;
+  /**
+   * Keep only frames shot at this rotator angle, in degrees.
+   */
+  rotation?: number;
+  /**
+   * Keep only frames whose file is not on disk. Each file is checked, so
+   * this is slow on a large library over a network share.
+   */
+  missing?: boolean;
+  session?: string;
+  /**
+   * Keep only what this project's lights use: the sessions holding the
+   * frames they match ([`crate::calibration::project_scope`]).
+   */
+  project?: number;
+  sort?: CalibrationFrameSort;
+  page?: number;
+  per_page?: number;
+  /**
+   * Sessions only: list the page holding this session instead of
+   * `page`, and say whether the filters keep it.
+   */
+  locate?: string;
+  /**
+   * Frames only: keep a flat group's flats, the group named by its key
+   * or one of its sessions, as the Calibration page names it. Unless
+   * asked otherwise they come night by night, up to
+   * [`MAX_GROUP_FRAMES`] a page.
+   */
+  group?: string;
+};
+
+export type CalibrationGradeFilter = "ok" | "suspect" | "poor" | "ungraded";
+
+export type CalibrationQualityStatus = {
+  progress: CalibrationQualityProgress;
+  counts: QualityCounts;
+};
+
+/**
+ * A family's [`model::AlikeRange`] as a light's account names it.
+ */
+export type AlikeRangeNote = {
+  /**
+   * The angle of the flats the light's master is built from.
+   */
+  flats_angle: number;
+  low: number;
+  high: number;
+  /**
+   * "101.9–102.2° and 104.2°": the angles at its two ends.
+   */
+  label: string;
+  pairs: number;
+  nights: number;
+  /**
+   * Its pairs were all measured in other groups of the family than the
+   * flats', across camera-side dust changes only.
+   */
+  carried: boolean;
+};
+
+/**
+ * How a light's rotator angle takes part in matching it to flats.
+ *
+ * A recorded angle is the rotator's own reading. It is usually right, and
+ * it is what [`MatchTolerances::rotation_deg`] compares by default. It can
+ * also be wrong for the question a flat asks: a rotator re-homed or a
+ * camera re-seated reads the same angle for a different position, and two
+ * angles far apart can describe one light path when nothing ahead of the
+ * rotator casts a shadow that turns. A host that measured which flats a
+ * light's pixels follow — by plate solving it, or by fitting its sky
+ * background against each candidate flat set — passes what it measured
+ * here, so the stacker's gate follows that measurement rather than
+ * refusing the flats it chose on the light's recorded angle.
+ *
+ * Serialized as `{"basis": "recorded"}`, `{"basis": "measured",
+ * "degrees": 82.2}` or `{"basis": "unknown"}`.
+ */
+export type LightRotation =
+  | { "basis": "recorded" }
+  | { "basis": "measured", degrees: number, }
+  | { "basis": "unknown" };
+
+/**
+ * The response family a light's flats come from, when grouping measured
+ * it: which family, how it was chosen, and the gate a stack holds the
+ * light to for it.
+ */
+export type FlatFamilyNote = {
+  /**
+   * The family's key (`model::Family::key`).
+   */
+  key: string;
+  /**
+   * Its filter, as the flats name it, and measured angle range: "Ha at
+   * 72.6° & 82.2°".
+   */
+  label: string;
+  /**
+   * The family its lights pointed to, when that move was not confirmed
+   * (`disputed`).
+   */
+  pointed?: string;
+  /**
+   * Whether the family has flats at the light's recorded angle.
+   */
+  at_recorded: boolean;
+  /**
+   * The light's recorded angle, and how far the rotator's epochs turn
+   * it into the family's nearest session.
+   */
+  light_angle: number;
+  shift: number;
+  /**
+   * The candidates within the angle prior, nearest first, as labels.
+   */
+  candidates: Array<string>;
+  /**
+   * How the stacker's gate reads the light's angle: as recorded, or as
+   * the angle of the flats its master is built from when measurement
+   * gave it flats at another angle (seiza-calibration's
+   * `LightRotation`).
+   */
+  light_rotation: LightRotation;
+  /**
+   * When those flats lie at another angle inside a span the family's
+   * flats measure alike across: the span and its evidence.
+   */
+  alike_range?: AlikeRangeNote;
+} & (
+  | { "by": "angle" }
+  | { "by": "pixels", lights: number, targets: Array<string>, moved: boolean, corroborated?: string, }
+  | { "by": "nearest", undecided: boolean, }
+  | { "by": "disputed", lights: number, targets: Array<string>, }
+  | { "by": "person" }
+);
+
+/**
+ * How a light was put on one side of an event.
+ */
+export type Placement =
+  | { "by": "time", side: Side, }
+  | { "by": "session", side: Side, start: number, end: number, }
+  | { "by": "pixels", side: Side, targets: Array<string>, filters: Array<string>, lights: number, }
+  | { "by": "undetermined", session: [number, number] | null, pixels: string | null, }
+  | { "by": "person", side: Side, };
+
+/**
+ * One measurement that crossed a limit, with the numbers behind it.
+ */
+export type Finding = {
+  /**
+   * What was measured.
+   */
+  code: FindingCode;
+  /**
+   * [`Grade::Suspect`] or [`Grade::Poor`].
+   */
+  grade: Grade;
+  /**
+   * The measured value, in the unit [`Self::code`] names.
+   */
+  value: number;
+  /**
+   * The limit it reached.
+   */
+  limit: number;
+};
+
+/**
+ * A coarse map of how light falls across a flat: vignetting, gradients, and
+ * broad shadows.
+ */
+export type IlluminationProfile = {
+  /**
+   * Cells across.
+   */
+  columns: number;
+  /**
+   * Cells down.
+   */
+  rows: number;
+  /**
+   * Row-major median of each cell, divided by the median cell so a typical
+   * cell reads 1. A cell with no finite samples reads 0.
+   */
+  response: Array<number>;
+};
+
+/**
+ * The light cone at the sensor, to size dust shadows and say where the dust
+ * sits.
+ */
+export type Optics = {
+  /**
+   * Focal ratio at the sensor, with any reducer or extender.
+   */
+  focal_ratio: number;
+  /**
+   * Sensor pixel size in micrometres (before binning).
+   */
+  pixel_size_um: number;
+  /**
+   * Central obstruction as a fraction of the aperture's diameter; 0 for
+   * a refractor.
+   */
+  obstruction: number;
+};
+
+/**
+ * Which side of a change something stands on.
+ */
+export type Side = "before" | "after";
+
+/**
+ * How much a rig's flats depend on the rotator angle: same-filter sessions
+ * at different angles shot within one flat session window.
+ */
+export type AngleTerm = {
+  pairs: number;
+  dust: number;
+  broad: number;
+};
+
+/**
+ * What [`measure_dark`] found in one bias or dark frame. Values are in the
+ * frame's own sample units.
+ */
+export type DarkMeasurement = {
+  /**
+   * [`super::FRAME_QUALITY_ALGORITHM_VERSION`] when this was measured.
+   */
+  algorithm_version: number;
+  /**
+   * Image width in pixels.
+   */
+  width: number;
+  /**
+   * Image height in pixels.
+   */
+  height: number;
+  /**
+   * Median of every sixteenth sample: the estimator
+   * `seiza_stacking::DarkLevel` uses.
+   */
+  level: number;
+  /**
+   * Normal-equivalent median absolute deviation of those samples around
+   * the level. It includes glow and pattern as well as noise.
+   */
+  sigma: number;
+  /**
+   * Pixel-scale noise from second differences, along whichever axis is
+   * quieter so banding does not inflate it. Outliers are clipped, and the
+   * rest give a root mean square, which moves smoothly even on integer
+   * samples.
+   */
+  noise: number;
+  /**
+   * Robust spread of row means once a slow trend is removed.
+   */
+  row_banding: number;
+  /**
+   * Robust spread of column means once a slow trend is removed.
+   */
+  column_banding: number;
+  /**
+   * Samples above [`Self::hot_threshold`].
+   */
+  hot_pixels: number;
+  /**
+   * The level plus [`DarkMeasureOptions::hot_sigma`] times the noise.
+   */
+  hot_threshold: number;
+};
+
+/**
+ * A change as a light's account names it.
+ */
+export type EventNote = {
+  key: string;
+  /**
+   * The window it happened in, Unix seconds.
+   */
+  start: number;
+  end: number;
+  /**
+   * Fractions of the background.
+   */
+  dust: number;
+  broad: number;
+  camera_side: boolean;
+  filters: Array<string>;
+  /**
+   * "new dust: 2 shadows near (1,460, 3,570)".
+   */
+  what: string;
+  /**
+   * A split a person made where the flats measure alike, not a
+   * measured change.
+   */
+  by_hand?: boolean;
+};
+
+/**
+ * What a finding measured. The name is stable and machine-readable; each
+ * variant says what [`Finding::value`] holds.
+ */
+export type FindingCode = "clipped" | "bright" | "dim" | "illumination" | "features" | "changing_features" | "carried_features" | "level" | "level_excess" | "noise" | "row_banding" | "column_banding" | "hot_pixels";
+
+/**
+ * The correction a light's flat master takes: the flats at its angle,
+ * from the other side of a change, carried across it by the change's map.
+ */
+export type FlatCorrection = {
+  event: string;
+  /**
+   * The before and after sessions the map is measured from.
+   */
+  before_response: string;
+  after_response: string;
+  /**
+   * The side the light is on: `before` divides the flats by the map,
+   * `after` multiplies.
+   */
+  light_side: Side;
+  /**
+   * Key of the correction, for master and stack identities.
+   */
+  key: string;
+};
+
+/**
+ * A flat's measurement, with the light cone its header recorded so its
+ * session's dust, found later on the stack, can be placed too. Stored as
+ * the measurement's own fields plus `optics`.
+ */
+export type FlatRecord = {
+  optics?: Optics;
+  /**
+   * [`FLAT_QUALITY_ALGORITHM_VERSION`] when this was measured; 1 when
+   * stored without one.
+   */
+  algorithm_version: number;
+  /**
+   * Image width in pixels.
+   */
+  width: number;
+  /**
+   * Image height in pixels.
+   */
+  height: number;
+  /**
+   * The full-scale value the frame was measured against.
+   */
+  full_scale: number;
+  /**
+   * Median sample.
+   */
+  level: number;
+  /**
+   * Median of each channel: one entry for mono, three for RGB, and four
+   * for a CFA frame, one per site of the 2x2 pattern in the order top
+   * left, top right, bottom left, bottom right.
+   */
+  channel_levels: Array<number>;
+  /**
+   * Share of finite samples within 0.1% of full scale.
+   */
+  clipped_fraction: number;
+  /**
+   * Pixel-scale noise of the response, as a fraction of it. A CFA frame
+   * is measured on its 2x2 sums.
+   */
+  noise: number;
+  /**
+   * How deep a dip had to be to count as a feature in this frame: the
+   * larger of the configured depth and the configured multiple of the
+   * smoothed noise.
+   */
+  detection_depth: number;
+  /**
+   * Coarse illumination map.
+   */
+  illumination: IlluminationProfile;
+  /**
+   * Features found, including any beyond the kept list.
+   */
+  feature_count: number;
+  /**
+   * Large features (disks, donuts, patches) first, deepest first, then
+   * compact and irregular dips, deepest first; at most 100,000.
+   */
+  features: Array<DustFeature>;
+  /**
+   * Shadows hanging from the border that are not the image circle's own
+   * fall-off: an off-axis guider's prism, a filter holder.
+   */
+  vignetting: Array<Vignetting>;
+};
+
+/**
+ * One frame's result: its worst grade and every limit it crossed.
+ */
+export type FrameVerdict = {
+  /**
+   * The worst grade among the findings; [`Grade::Ok`] when there are none.
+   */
+  grade: Grade;
+  /**
+   * Every limit crossed, in the order the checks ran.
+   */
+  findings: Array<Finding>;
+};
+
+/**
+ * How a frame came out of screening, from best to worst.
+ */
+export type Grade = "ok" | "suspect" | "poor";
+
+/**
+ * A frame grade's two limits as a setting stores them, `null` for never.
+ */
+export type GradeLimits = {
+  suspect: number | null;
+  poor: number | null;
+};
+
+/**
+ * A group of one family, as a light's account names it.
+ */
+export type GroupNote = {
+  /**
+   * The family's label: "R at 104.0°".
+   */
+  family: string;
+  first_night: string;
+  last_night: string;
+  sessions: number;
+};
+
+/**
+ * Which side of a change, or which group, a person put a light on.
+ */
+export type LightChoice = "before" | "after" | "group";
+
+/**
+ * Which layer a value came from.
+ */
+export type RuleSource = "default" | "global" | "rig";
+
+/**
+ * In how many flats of a session a feature shows.
+ */
+export type SeenIn = {
+  /**
+   * Flats it shows in.
+   */
+  frames: number;
+  /**
+   * Flats looked at.
+   */
+  of: number;
+};
+
+/**
+ * What a set of flats would carry into a master built from them, as the
+ * master's record stores it under `frame_quality`. The verdict and the
+ * feature counts are there only when at least three of the flats are
+ * measured, since the set check needs peers.
+ */
+export type CalibrationFlatSetVerdict = {
+  measured_frames: number;
+  frames: number;
+  /**
+   * Seiza's verdict on a master built from every measured flat.
+   */
+  master?: FrameVerdict;
+  steady_features?: number;
+  changing_features?: number;
+  carried_features?: number;
+};
+
+/**
+ * A limit the frame crossed, with the numbers behind it.
+ */
+export type CalibrationFinding = {
+  /**
+   * In plain words, with its number.
+   */
+  text: string;
+  /**
+   * What was measured.
+   */
+  code: FindingCode;
+  /**
+   * [`Grade::Suspect`] or [`Grade::Poor`].
+   */
+  grade: Grade;
+  /**
+   * The measured value, in the unit [`Self::code`] names.
+   */
+  value: number;
+  /**
+   * The limit it reached.
+   */
+  limit: number;
+};
+
+export type CalibrationKind = "bias" | "dark" | "dark_flat" | "flat";
+
+export type QualityOverride = "use" | "exclude";
+
+/**
+ * Which lights a calibration frame may serve, relative to its own capture
+ * time: marked around an optical change, so a frame never serves imaging
+ * on the other side of it.
+ */
+export type ValidDirection = "forward" | "backward";
+
+/**
+ * What was measured on one frame, as stored.
+ */
+export type StoredMeasurement =
+  | { "type": "dark" } & DarkMeasurement
+  | { "type": "flat" } & FlatRecord;
+
+/**
+ * One dust shadow. Positions and sizes are in sensor pixels.
+ *
+ * Construct with [`Default::default`] and set what is known; more fields may
+ * be added without a major version.
+ */
+export type DustFeature = {
+  /**
+   * Centre column: the centroid of a compact dip, the rim's centre of a
+   * disk or donut.
+   */
+  x: number;
+  /**
+   * Centre row.
+   */
+  y: number;
+  /**
+   * First column the shadow covers.
+   */
+  left: number;
+  /**
+   * First row the shadow covers.
+   */
+  top: number;
+  /**
+   * Last column the shadow covers.
+   */
+  right: number;
+  /**
+   * Last row the shadow covers.
+   */
+  bottom: number;
+  /**
+   * Sensor pixels the shadow covers.
+   */
+  pixels: number;
+  /**
+   * How much light it takes, as a fraction of the response around it:
+   * 0.1 means a tenth less light. A compact dip's deepest point; a disk's
+   * or donut's ring, never its bright centre.
+   */
+  depth: number;
+  /**
+   * What it looks like.
+   */
+  shape: DustShape;
+  /**
+   * Radius: a disk's or donut's rim; for a compact dip, that of a disc of
+   * the same area. 0 in measurements made before shapes were reported.
+   */
+  radius: number;
+  /**
+   * A donut's hole: the radius of its bright centre as a fraction of
+   * [`Self::radius`].
+   */
+  hole?: number;
+  /**
+   * How far in front of the sensor the dust sits, in millimetres, from
+   * the shadow's diameter and the [`Optics`]; only for disks and donuts
+   * measured with optics.
+   */
+  distance_mm?: number;
+  /**
+   * In how many of a session's flats it shows, where it was found on the
+   * session's stack ([`find_session_dust`]). Dust holds still across
+   * flats shot a minute apart; noise does not.
+   */
+  seen_in?: SeenIn;
+};
+
+/**
+ * What a dust feature looks like.
+ */
+export type DustShape = "compact" | "irregular" | "disk" | "donut" | "patch";
+
+/**
+ * Which part of the border a vignetting shadow hangs from.
+ */
+export type Edge = "top" | "bottom" | "left" | "right" | "top_left" | "top_right" | "bottom_left" | "bottom_right";
+
+/**
+ * A large, smooth shadow anchored to the border: an off-axis guider's
+ * prism, a filter holder, a dew shield. Not dust.
+ */
+export type Vignetting = {
+  /**
+   * The edge or corner it hangs from.
+   */
+  edge: Edge;
+  /**
+   * Centroid column, sensor pixels.
+   */
+  x: number;
+  /**
+   * Centroid row.
+   */
+  y: number;
+  /**
+   * Sensor pixels it covers below the vignetting depth.
+   */
+  area: number;
+  /**
+   * Its deepest point after smoothing, as a fraction of the response.
+   */
+  depth: number;
+};
+
+/**
+ * A person's choice for a light, as its account shows it.
+ */
+export type ChoiceNote = {
+  choice: LightChoice;
+  /**
+   * The change it is about, as recorded; none for a group.
+   */
+  change_key?: string;
+  /**
+   * What it was about, in words.
+   */
+  label: string;
+  chosen_at: number;
+  /**
+   * Why it does not apply, when it finds nothing to apply to. It stays
+   * recorded until a person resets it.
+   */
+  orphaned?: string;
+};
+
+/**
+ * Why a light's flats are the ones they are.
+ */
+export type FlatBasis =
+  | { "basis": "nearest" }
+  | { "basis": "same_side", event: EventNote, placement: Placement,
+    /**
+     * Matching flats left out for being on the other side.
+     */
+    left_out: number, }
+  | { "basis": "other_angle", event: EventNote, placement: Placement, rotation: number | null, angle_term: AngleTerm,
+    /**
+     * The rotation tolerance the stacker must hold this light to so
+     * those flats pass: the angle between them and the light, plus the
+     * rig's own tolerance. Absent when either angle is unknown.
+     */
+    rotation_tolerance_deg: number | null, }
+  | { "basis": "corrected", event: EventNote, placement: Placement, correction: FlatCorrection, }
+  | { "basis": "no_same_side", event: EventNote, placement: Placement, }
+  | { "basis": "undetermined", event: EventNote, placement: Placement,
+    /**
+     * What another change it does stand clear of chose, such as
+     * another angle's flats or a correction: its flats and gate are
+     * that one's, and the light keeps its Check for this one.
+     */
+    then?: FlatBasis, }
+  | { "basis": "group", group: GroupNote, };
+
+/**
+ * One setting that differs from its default for a light, and who set it.
+ */
+export type RuleNote = {
+  /**
+   * The setting's name, such as `dark_choice` or `check_old_flats`.
+   */
+  key: string;
+  label: string;
+  value: RuleValue;
+  /**
+   * The value in words.
+   */
+  text: string;
+  source: RuleSource;
+};
+
+/**
+ * A setting's value as TypeScript describes it: a number, an on or off
+ * toggle, a choice's or a check's text, or a grade's two limits. The
+ * values themselves stay JSON; this type only declares their shape.
+ */
+export type RuleValue = number | boolean | string | GradeLimits;
+
+/**
  * One change some of the lights were shot during.
  */
 export type FlatBulkChangeOption = {
@@ -245,13 +1015,13 @@ export type CalibrationFrameGrade = {
   /**
    * A person's choice: `use` or `exclude`.
    */
-  quality_override: import('../../api/types/common').CalibrationQualityOverride | null;
+  quality_override: QualityOverride | null;
 };
 
 export type CalibrationFrameSummary = {
   frame_uuid: string;
   rig_uuid: string;
-  kind: import('../../api/types/common').CalibrationKind;
+  kind: CalibrationKind;
   source_path: string;
   source_exists: boolean;
   captured_at: number | null;
@@ -277,7 +1047,7 @@ export type CalibrationFrameSummary = {
   /**
    * User-set validity boundary; absent means both directions.
    */
-  valid_direction: import('../../api/types/common').CalibrationValidDirection | null;
+  valid_direction: ValidDirection | null;
   /**
    * Median level of a raw dark or dark-flat, once measured.
    */
@@ -309,7 +1079,7 @@ export type CalibrationFrameSummary = {
   /**
    * A person's choice: `use` or `exclude`.
    */
-  quality_override: import('../../api/types/common').CalibrationQualityOverride | null;
+  quality_override: QualityOverride | null;
 };
 
 /**
@@ -365,7 +1135,7 @@ export type CalibrationMutationOutcome = {
  */
 export type LibraryCalibrationMaster = {
   id: string;
-  kind: import('../../api/types/common').CalibrationKind;
+  kind: CalibrationKind;
   /**
    * Its file name.
    */
@@ -404,7 +1174,7 @@ export type LibraryCalibrationMaster = {
   /**
    * Seiza's verdict on a flat master's set, as recorded.
    */
-  flat_set: import('../../api/types/calibrations').CalibrationFlatSetVerdict | null;
+  flat_set: CalibrationFlatSetVerdict | null;
   /**
    * What the flat-set check said, when it said something.
    */
@@ -442,7 +1212,7 @@ export type BrowsedCalibrationFrame = {
   compare: boolean;
   frame_uuid: string;
   rig_uuid: string;
-  kind: import('../../api/types/common').CalibrationKind;
+  kind: CalibrationKind;
   source_path: string;
   source_exists: boolean;
   captured_at: number | null;
@@ -468,7 +1238,7 @@ export type BrowsedCalibrationFrame = {
   /**
    * User-set validity boundary; absent means both directions.
    */
-  valid_direction: import('../../api/types/common').CalibrationValidDirection | null;
+  valid_direction: ValidDirection | null;
   /**
    * Median level of a raw dark or dark-flat, once measured.
    */
@@ -500,7 +1270,7 @@ export type BrowsedCalibrationFrame = {
   /**
    * A person's choice: `use` or `exclude`.
    */
-  quality_override: import('../../api/types/common').CalibrationQualityOverride | null;
+  quality_override: QualityOverride | null;
 };
 
 /**
@@ -521,7 +1291,7 @@ export type CalibrationFramePage = {
  */
 export type CalibrationSession = {
   id: string;
-  kind: import('../../api/types/common').CalibrationKind;
+  kind: CalibrationKind;
   night: string | null;
   rig_uuid: string;
   rig_name: string | null;
@@ -669,8 +1439,8 @@ export type CalibrationSessionDust = {
   /**
    * Each with `seen_in`: in how many of the flats it shows.
    */
-  features: Array<import('../../api/types/calibrations').CalibrationFlatFeature>;
-  vignetting: Array<import('../../api/types/calibrations').CalibrationVignetting>;
+  features: Array<DustFeature>;
+  vignetting: Array<Vignetting>;
   /**
    * Indices into `features` this flat shows.
    */
@@ -678,7 +1448,7 @@ export type CalibrationSessionDust = {
   /**
    * What this flat holds that the stack does not: not dust.
    */
-  transients: Array<import('../../api/types/calibrations').CalibrationFlatFeature>;
+  transients: Array<DustFeature>;
 };
 
 /**
@@ -688,12 +1458,12 @@ export type CalibrationFrameDetail = {
   /**
    * What was measured, as stored; a flat keeps its deepest features.
    */
-  measurement: import('../../api/types/calibrations').CalibrationMeasurement | null;
+  measurement: StoredMeasurement | null;
   /**
    * Why the frame could not be measured, when it could not.
    */
   measure_error: string | null;
-  findings: Array<import('../../api/types/calibrations').CalibrationFinding>;
+  findings: Array<CalibrationFinding>;
   metrics: Array<CalibrationFrameMetric>;
   /**
    * Frames in its session, and how many of them were measured.
@@ -723,7 +1493,7 @@ export type CalibrationFrameDetail = {
   compare: boolean;
   frame_uuid: string;
   rig_uuid: string;
-  kind: import('../../api/types/common').CalibrationKind;
+  kind: CalibrationKind;
   source_path: string;
   source_exists: boolean;
   captured_at: number | null;
@@ -749,7 +1519,7 @@ export type CalibrationFrameDetail = {
   /**
    * User-set validity boundary; absent means both directions.
    */
-  valid_direction: import('../../api/types/common').CalibrationValidDirection | null;
+  valid_direction: ValidDirection | null;
   /**
    * Median level of a raw dark or dark-flat, once measured.
    */
@@ -781,7 +1551,7 @@ export type CalibrationFrameDetail = {
   /**
    * A person's choice: `use` or `exclude`.
    */
-  quality_override: import('../../api/types/common').CalibrationQualityOverride | null;
+  quality_override: QualityOverride | null;
 };
 
 /**
@@ -917,7 +1687,7 @@ export type CalibrationTwinMember = {
  * Rows that record one exposure, and what the repair makes of them.
  */
 export type CalibrationTwinGroup = {
-  kind: import('../../api/types/common').CalibrationKind;
+  kind: CalibrationKind;
   captured_at: number | null;
   file_name: string;
   rig_uuid: string;
@@ -1489,7 +2259,7 @@ export type FlatSpot = {
   /**
    * `compact`, `irregular`, `disk`, `donut` or `patch`.
    */
-  shape: import('../../api/types/calibrations').DustShape;
+  shape: DustShape;
   /**
    * A donut's hole, as a fraction of `radius`.
    */
@@ -1510,7 +2280,7 @@ export type FlatSpot = {
  * A change of vignetting between two sessions: where, and how deep.
  */
 export type FlatVignettingChange = {
-  edge: import('../../api/types/calibrations').VignettingEdge;
+  edge: Edge;
   darker: boolean;
   x: number;
   y: number;

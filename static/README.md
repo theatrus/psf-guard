@@ -234,14 +234,16 @@ of the API has two files, named as the server's route files in
 
 - `src/api/endpoints/<part>.ts` has the part's methods. `client.ts` puts them
   all in `apiClient`, so callers import `apiClient` and nothing else.
-- `src/api/types/<part>.ts` has the types of the part's requests and replies.
-  `src/api/types.ts` re-exports every one, so import a type from
-  `src/api/types`.
+- `src/generated/api/<part>.ts` has the types of the part's requests and
+  replies, written from the server's Rust types (see
+  [Generated API types](#generated-api-types)). `src/api/types.ts`
+  re-exports every one, so import a type from `src/api/types`.
 
-Add a method to the file of the part its URL belongs to, and its types to the
-types file of the same name. A type that two parts use goes in
-`src/api/types/common.ts`. `src/api/http.ts` has the connection and the URL
-helpers the endpoint files share.
+Add a method to the file of the part its URL belongs to. `src/api/http.ts`
+has the connection and the URL helpers the endpoint files share.
+`src/api/browserTypes.ts` has the few shapes the browser keeps for itself,
+such as a preview's descriptor, and `src/api/constants.ts` has the default
+values the forms start with.
 
 ## Generated API types
 
@@ -289,14 +291,10 @@ so far:
   external stacking program.
 - `workers.ts`: remote workers and their tokens.
 
-The other types in `src/api/types/` are still written by hand.
-`OrganizationOperation` stays hand-written on purpose: it says which
-destination fields go together, which the Rust struct does not.
-`ExternalToolSchema`, RC-Astro's tool schema, is a Seiza type, so it
-stays hand-written too, as do Seiza's calibration rules and their fields,
-a place in a Studio picture's tree, and the edits the web page sends. A Rust field of a type that cannot derive one, such
-as a Seiza type, names the hand-written type with
-`#[ts(type = "import('../../api/types/astrometry').ExternalToolSchema")]`.
+Seiza's types, such as the calibration rules, the stretch models and the
+continuum fit, are generated too: Seiza derives them with its `ts` feature,
+which PSF Guard turns on. The planner's types in `src/api/directorTypes.ts`
+and the files beside it are still written by hand.
 
 To change a generated type, change the Rust type, then rewrite the files from
 the repository root:
@@ -316,8 +314,8 @@ To generate another type:
    does not.
 2. List the types in `src/server/api_types.rs`, in the file for their part
    of the API. A generated file imports the types it uses from the others.
-3. Delete the hand-written type in `src/api/types/`. `src/api/types.ts`
-   re-exports each generated file.
+3. Delete the hand-written type. `src/api/types.ts` re-exports each
+   generated file.
 4. Run `npx tsc -b` and fix what it reports, usually a test's sample object
    that lacks a field the server always sends. The builders in
    `src/test/importFixtures.ts` give an import result with every field.
@@ -327,10 +325,15 @@ Mark the fields so the TypeScript says what the server sends or reads:
 - A field the server leaves out (`skip_serializing_if`) gets
   `#[ts(optional)]`, or `#[ts(optional, as = "Option<_>")]` when it is not
   an `Option`. The generated field is then `name?: T`, never `null`. An
-  `Option` the server always sends is `name: T | null`.
+  `Option` the server always sends is `name: T | null`. A field inside an
+  enum's variant needs the same mark.
 - In a request, a field the server fills in when it is missing
   (`#[serde(default)]`) is optional in the same way. `#[ts(optional_fields)]`
-  on the struct marks all its `Option` fields at once.
+  on the struct marks all its `Option` fields at once. An `Option` the
+  browser sends as `null` gets `#[ts(optional = nullable)]`, which gives
+  `name?: T | null`.
+- A type with its own `Serialize` impl gets `#[ts(as = "Shape")]`, where
+  `Shape` is a struct with the fields the JSON has.
 - Keep the browser's name for a type with `#[ts(rename = "Name")]` when the
   Rust name is too general for one list of names, such as `ProjectSummary`.
 - A string the server reads as one of a few values can say so with
@@ -338,8 +341,8 @@ Mark the fields so the TypeScript says what the server sends or reads:
   same values.
 - A field the server sends as untyped JSON (`serde_json::Value`) needs
   `#[ts(type = "…")]`. It may name a browser type with `import('…').Name`.
-- Keep a request hand-written when its type says more than the Rust struct,
-  such as which fields go together.
+- Two types may not share a TypeScript name: a test fails when they do.
+  Rename one with `#[ts(rename = "Name")]`.
 
 ## Step starting values
 

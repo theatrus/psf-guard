@@ -1,11 +1,4 @@
-import type {
-  CalibrationFinding,
-  CalibrationFrameSummary,
-  CalibrationKind,
-  CalibrationSession,
-  CalibrationValidDirection,
-  FlatClockRun,
-} from '../../api/types';
+import type {CalibrationFinding, CalibrationFrameSummary, CalibrationKind, CalibrationSession, ValidDirection, FlatClockRun} from '../../api/types';
 import { timeLabel } from './flatGroupLabels';
 
 export const KIND_LABELS: Record<CalibrationKind, string> = {
@@ -53,12 +46,12 @@ export function suspectOverruled(frame: Pick<CalibrationFrameSummary, 'grade' | 
   return frame.grade === 'suspect' && frame.quality_override === 'use';
 }
 
-export const VALIDITY_LABELS: Record<CalibrationValidDirection, string> = {
+export const VALIDITY_LABELS: Record<ValidDirection, string> = {
   forward: '▸ after only',
   backward: '◂ before only',
 };
 
-export const VALIDITY_TITLES: Record<CalibrationValidDirection, string> = {
+export const VALIDITY_TITLES: Record<ValidDirection, string> = {
   forward: 'Serves only lights shot after it.',
   backward: 'Serves only lights shot before it.',
 };

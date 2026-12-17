@@ -39,6 +39,8 @@ pub const EDITOR_ONLY: [&str; 9] = [
 
 /// One edit of a document that needs no canvas tool.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "StudioEditCommand"))]
 #[serde(tag = "command", rename_all = "snake_case")]
 pub enum EditCommand {
     /// Sets one setting of a step: the control at `path`
@@ -46,6 +48,7 @@ pub enum EditCommand {
     SetStepSetting {
         step: Uuid,
         path: String,
+        #[cfg_attr(feature = "ts", ts(type = "number | string | boolean"))]
         value: Value,
     },
     /// Turns a step on or off.
@@ -66,8 +69,10 @@ pub enum EditCommand {
     AddPictureStep {
         operation: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
         step: Option<Uuid>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
         layer: Option<Uuid>,
     },
     /// Removes a step of the whole picture: an adjustment layer's step.
@@ -91,10 +96,13 @@ pub enum EditCommand {
     SetRangeMask {
         of: Uuid,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
         from: Option<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
         to: Option<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
         softness: Option<f64>,
     },
     /// Writes one of the canned expressions into a Pixel math step: one

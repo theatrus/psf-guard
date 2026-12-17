@@ -2,9 +2,1060 @@
 // Do not edit: change the Rust type, then run
 //   PSF_GUARD_WRITE_API_TYPES=1 cargo test -p psf-guard --lib api_types
 
-import type { ExposureGroup, AstrometryCatalogFileSignature } from './common';
+import type { CalibrationKind, CalibrationFrameSpan, CalibrationMasterUsage } from './calibrations';
+
+import type { ProcessingChain, StackColorCalibration, StackColorProcessing, DeconvolutionConfig, ExposureGroup, AstrometryCatalogFileSignature } from './common';
 
 import type { StackMethod, StackScoringSettings } from './stacking';
+
+export type StackCombinedColorRecipe = "emission" | "broadband_structure";
+
+export type StackCalibrationMaster = {
+  id: string;
+  kind: CalibrationKind;
+  label: string;
+  available: boolean;
+  unavailable_reason: string | null;
+  usages: Array<CalibrationMasterUsage>;
+  preview_url: string | null;
+  original_preview_url: string | null;
+  fits_url: string | null;
+  source_count: number | null;
+  rejection_method: string | null;
+  masked_samples: number | null;
+  rejected_samples: number | null;
+  minimum_clean_samples: number | null;
+  maximum_clean_samples: number | null;
+  /**
+   * The source frames still in the library: how many, the sensor
+   * temperatures and the nights they were shot.
+   */
+  sources?: CalibrationFrameSpan;
+  /**
+   * The library's record of this master, which the Calibration page's
+   * Masters list opens; absent when the library no longer records it.
+   */
+  library_id?: string;
+};
+
+export type StackCalibrationMasters = {
+  masters: Array<StackCalibrationMaster>;
+  notes: Array<string>;
+};
+
+/**
+ * What a 202 poll answer carries: where the run stands. While it waits for
+ * the stack worker, `queued` is true, `stage` says what it waits for and
+ * there is no `fraction`; once it runs, `stage` and `fraction` are its live
+ * progress. Clients that read only `stage` and `fraction` keep working.
+ */
+export type StackStretchPendingProgress = {
+  /**
+   * Always true: it tells a pending answer from a finished one.
+   */
+  pending: true;
+  stage?: string;
+  fraction?: number;
+  /**
+   * Waiting in the line for the stack worker.
+   */
+  queued: boolean;
+  /**
+   * What holds the worker while the run waits, such as
+   * `the stack build of M44 · Ha`.
+   */
+  waiting_for?: string;
+  /**
+   * Place in the line, 0 next.
+   */
+  queue_position?: number;
+};
+
+/**
+ * Where a source's clipping mask came from.
+ *
+ * The stacker's record of which samples came from clipped raw pixels is
+ * exact. A mask measured from the finished stack's stars is an estimate:
+ * flat-fielding moves a clipped core below the stack's top, and seeing and
+ * dithering round its flat top. A measured mask lets the fit leave the
+ * stars it marks out, but it does not stand in for the stacker's record or
+ * a physical ceiling where Seiza needs every clipped sample, as automatic
+ * PSF matching does.
+ */
+export type ContinuumClippingOrigin = "producer" | "measured";
+
+/**
+ * The sample transfer of one prepared input, declared by its producer.
+ */
+export type ContinuumTransfer = "linear" | "display";
+
+/**
+ * One surface considered by automatic model selection.
+ */
+export type ModelCandidateDiagnostics = {
+  model: string;
+  /**
+   * Median absolute held-out residual, normalized per channel.
+   */
+  validation_error: number;
+};
+
+/**
+ * How a calibration found its gains.
+ */
+export type ColorCalibrationModel = "photometric" | "spectral";
+
+/**
+ * Identity and physical saturation level of the exact prepared samples.
+ */
+export type ContinuumSource = {
+  name: string;
+  /**
+   * Changes when pixels, scale, background, registration or masks change.
+   */
+  revision: string;
+  transfer: ContinuumTransfer;
+  /**
+   * Saturation in these samples' units, never an observed image maximum.
+   */
+  saturation?: number;
+  /**
+   * Exact clipping-mask revision when the source has a clipping mask.
+   */
+  clippingRevision?: string;
+  /**
+   * Where the clipping mask came from: the stacker unless it was
+   * measured from the finished stack. Applies only with a clipping
+   * revision.
+   */
+  clippingOrigin?: ContinuumClippingOrigin;
+};
+
+/**
+ * What a continuum plan will be subtracted from.
+ *
+ * The pixel check refuses a fit whose held-out stars would keep cores or
+ * halos after subtraction. Stars that are no longer in the image leave no
+ * such residual, so for a starless target the check is advisory and the
+ * photometric checks alone decide. The weights are fitted on the images
+ * with their stars either way.
+ */
+export type ContinuumTarget = "with_stars" | "starless";
+
+/**
+ * The Gaia data release a catalog holds.
+ */
+export type GaiaRelease = "dr3" | "dr4";
+
+/**
+ * Parameters for a deterministic Generalized Hyperbolic Stretch (GHS).
+ *
+ * These follow the usual parameterization of the Generalized Hyperbolic
+ * Stretch. Black and white provide an explicit input range; the remaining
+ * values describe the normalized GHS transfer curve.
+ */
+export type GhsParams = {
+  /**
+   * Logarithmic stretch factor `S = ln(D + 1)`, in `[0, 20]`.
+   */
+  stretch_factor: number;
+  /**
+   * Local stretch intensity `b`, in `[-5, 15]`.
+   */
+  local_intensity: number;
+  /**
+   * Symmetry point, in `[0, 1]`.
+   */
+  symmetry_point: number;
+  /**
+   * Linear shadow-protection boundary, in `[0, symmetry_point]`.
+   */
+  protect_shadows: number;
+  /**
+   * Linear highlight-protection boundary, in `[symmetry_point, 1]`.
+   */
+  protect_highlights: number;
+  /**
+   * Explicit input black point.
+   */
+  black: number;
+  /**
+   * Explicit input white point.
+   */
+  white: number;
+  /**
+   * Where the curve leaves its SDR shape for an HDR picture's headroom:
+   * an input between black and white, in `[0, 1]` like the symmetry
+   * point, so 1 is the white point. Up to that input the curve is the
+   * one the settings above describe; above it, the curve continues with
+   * the same value and slope into the headroom, as [`HdrTail`] describes.
+   * A start where the curve's output is below 0.01 is moved up to the
+   * input that gives 0.01.
+   *
+   * `None` (the default) leaves the choice to the host:
+   * [`HdrTail::resolve`] then starts the tail at
+   * [`HdrTailParams::knee`], the picture's own knee. A value here takes
+   * that knee's place; the two never both apply.
+   *
+   * It acts only where a host draws the curve into a headroom, through
+   * [`HdrTail::resolve`]. A [`StretchPlan`] gives values from 0 to 1 and
+   * is the same with or without it.
+   */
+  headroom_start?: number;
+  /**
+   * How far into the picture's headroom the brightest sample
+   * ([`HdrTailParams::white`]) goes, in `[0, 1]`: the share of
+   * [`HdrTailParams::headroom`], in stops, that it reaches. At 1 (the
+   * default) the brightest sample reaches the picture's peak; at 0 it
+   * ends at SDR white and nothing is brighter than white; at 0.5 in a
+   * picture with 2 stops of headroom it ends 1 stop above white. The
+   * range between the start and the brightest sample is spread as
+   * [`HdrTail`] spreads it: with the curve's slope at the start, turning
+   * toward a constant slope in stops per stop of input.
+   *
+   * Like `headroom_start` it acts only through [`HdrTail::resolve`].
+   */
+  headroom_strength?: number;
+};
+
+/**
+ * Parameters for the HDR layered stretch: the layered stretch's, and what
+ * HDR adds. The layered stretch's dynamic range compression of star cores
+ * is not used: the core compression takes its place.
+ */
+export type LayeredHdrParams = {
+  /**
+   * Where the background median lands, in `(0, 1)` (default 0.15).
+   */
+  target_background: number;
+  /**
+   * How close the black point sits to the median, in `[0, 1]` (default
+   * 0.5): 6 robust sigmas below it at 0, 1.5 at 1.
+   */
+  aggressiveness: number;
+  /**
+   * How far star cores are compressed, in `[0, 1]` (default 0).
+   */
+  dynamic_range_compression: number;
+  /**
+   * Size in pixels that splits large structure from detail, from 8
+   * through 1024 (default 256).
+   */
+  scale_separation: number;
+  /**
+   * How much of the background's slope detail on bright structure keeps,
+   * in `[0, 1]` (default 0).
+   */
+  contrast_recovery: number;
+  /**
+   * The stretched level, from 0 to 0.5, that becomes black, with the
+   * range above it stretched to fill again up to the brightest value
+   * (default 0, none). Sky a background model could not flatten, such
+   * as faint blobs left in narrowband, goes to black with it.
+   */
+  sky_floor: number;
+  /**
+   * How far the background is read from the image's sky instead of its
+   * median, in `[0, 1]` (default 0). Where nebulosity fills an image,
+   * the median lies in the nebulosity and the samples below it spread
+   * with the nebulosity's structure, so the stretch takes structure for
+   * noise and draws faint light dark. An image that is mostly sky
+   * changes little. A stretch of a whole image measures the sky
+   * ([`sky_level`]); a host that resolves one from samples gives it with
+   * [`crate::StretchAnalysis::with_sky`], and without it this does
+   * nothing.
+   */
+  faint_light: number;
+  /**
+   * Saturation lift, in `[0, 1]` (default 0).
+   */
+  saturation_amount: number;
+  /**
+   * How much the lift favours weakly coloured pixels, in `[0, 1]`
+   * (default 0.5).
+   */
+  saturation_boost: number;
+  /**
+   * Scale the saturation lift by each pixel's value, so dark noise gains
+   * little colour (default on).
+   */
+  lightness_mask: boolean;
+  /**
+   * How far above SDR white the brightest structure reaches, in stops,
+   * from 0 through 4 (default 2). At 0 the curve rolls off to white.
+   */
+  headroom: number;
+  /**
+   * The curve's output where it starts to continue into the headroom,
+   * from 0.3 through 0.95 (default 0.75).
+   */
+  knee: number;
+  /**
+   * How much of bright structure's large-scale range in the log of
+   * luminance is taken out, in `[0, 1]` (default 0.7). 0 compresses
+   * nothing.
+   */
+  core_compression: number;
+  /**
+   * Where compression starts, in robust sigmas of luminance above the
+   * background (default 100).
+   */
+  core_threshold: number;
+  /**
+   * The size of the large-scale structure that is compressed, as a blur
+   * in pixels, from 1 through 256 (default 12). About a third of the
+   * bright object's radius.
+   */
+  core_scale: number;
+};
+
+/**
+ * Parameters for the layered stretch.
+ *
+ * Luminance `L` takes the median anchor curve `S`, its black point
+ * `6 − 4.5·aggressiveness` robust sigmas below the median. A blur of
+ * `scale_separation / 4` pixels splits `L` into a large-scale layer `B`.
+ * Contrast recovery `c` gives detail on bright structure more of the
+ * background's slope: `Y = S(B) + (S(L) − S(B))·g`, with
+ * `g = min(4, (S'(m) / S'(min(L, B)))^(c/2))` for the median `m`. Dynamic
+ * range compression pulls star cores, found in a 2-pixel detail layer,
+ * toward a soft-knee highlight curve. Colour follows luminance, and an
+ * optional saturation lift leaves hue and value alone.
+ *
+ * In JSON every field may be left out and takes its default.
+ */
+export type LayeredParams = {
+  /**
+   * Where the background median lands, in `(0, 1)` (default 0.15).
+   */
+  target_background: number;
+  /**
+   * How close the black point sits to the median, in `[0, 1]` (default
+   * 0.5): 6 robust sigmas below it at 0, 1.5 at 1.
+   */
+  aggressiveness: number;
+  /**
+   * How far star cores are compressed, in `[0, 1]` (default 0).
+   */
+  dynamic_range_compression: number;
+  /**
+   * Size in pixels that splits large structure from detail, from 8
+   * through 1024 (default 256).
+   */
+  scale_separation: number;
+  /**
+   * How much of the background's slope detail on bright structure keeps,
+   * in `[0, 1]` (default 0).
+   */
+  contrast_recovery: number;
+  /**
+   * The stretched level, from 0 to 0.5, that becomes black, with the
+   * range above it stretched to fill again up to the brightest value
+   * (default 0, none). Sky a background model could not flatten, such
+   * as faint blobs left in narrowband, goes to black with it.
+   */
+  sky_floor: number;
+  /**
+   * How far the background is read from the image's sky instead of its
+   * median, in `[0, 1]` (default 0). Where nebulosity fills an image,
+   * the median lies in the nebulosity and the samples below it spread
+   * with the nebulosity's structure, so the stretch takes structure for
+   * noise and draws faint light dark. An image that is mostly sky
+   * changes little. A stretch of a whole image measures the sky
+   * ([`sky_level`]); a host that resolves one from samples gives it with
+   * [`crate::StretchAnalysis::with_sky`], and without it this does
+   * nothing.
+   */
+  faint_light: number;
+  /**
+   * Saturation lift, in `[0, 1]` (default 0).
+   */
+  saturation_amount: number;
+  /**
+   * How much the lift favours weakly coloured pixels, in `[0, 1]`
+   * (default 0.5).
+   */
+  saturation_boost: number;
+  /**
+   * Scale the saturation lift by each pixel's value, so dark noise gains
+   * little colour (default on).
+   */
+  lightness_mask: boolean;
+};
+
+/**
+ * Settings of the masked stretch; see [`crate::StretchModel::Masked`].
+ *
+ * The samples are on 0 to 1. In JSON every field may be left out and takes
+ * its default.
+ */
+export type MaskedParams = {
+  /**
+   * The level the background is brought to, above 0 and below 1
+   * (default 0.125). The background ends just under it: within 0.0005
+   * with 100 passes.
+   */
+  target_background: number;
+  /**
+   * The least number of passes, from 1 through
+   * [`MASKED_MAX_ITERATIONS`] (default 100). More passes hold bright
+   * structure back more evenly.
+   *
+   * The stretch runs more passes than this when the background is so
+   * dark that the curve would otherwise fall where it should rise: the
+   * fewest with which it rises everywhere, and at most
+   * [`MASKED_MAX_ITERATIONS`]. With a target of 0.125, 100 passes are
+   * enough down to a background of about 0.000065 of white once the
+   * black point is taken off, and 1,000 down to about 0.000006.
+   * [`ResolvedMasked::iterations`] is the number that runs.
+   */
+  iterations: number;
+  /**
+   * Share of the samples that the black point clips, counted past those
+   * at or below zero; at least 0 and below 1 (default 0.0005). 0 leaves
+   * the black point at 0.
+   */
+  clipping_fraction: number;
+  /**
+   * The background is the median of the samples above this level and
+   * below `background_high`, once the black point is taken off (default
+   * 0).
+   */
+  background_low: number;
+  /**
+   * Upper limit of the samples read as background, above
+   * `background_low` and at most 1 (default 0.05).
+   */
+  background_high: number;
+};
+
+/**
+ * Parameters for the median anchor stretch: a closed-form midtones-family curve
+ * that places the background median exactly on a target.
+ *
+ * The black point sits `black_point_sigma` robust sigmas below the median,
+ * the noise taken from the lower half of the distribution so stars cannot
+ * inflate it (`None` uses the image minimum and clips no black). Samples are
+ * rescaled so the black point maps to 0 and 1 stays at 1, then
+ * `S(r) = (M - 1)·T·r / (M·(T + r - 1) - T·r)` maps the rescaled median `M`
+ * to the target `T` exactly, with `S(0) = 0` and `S(1) = 1`. Optional
+ * steps follow in order: a curves boost that lifts the tones above the
+ * target, a soft-knee highlight compression, and a rescale so the brightest
+ * analysed sample reaches 1.
+ *
+ * In JSON every field may be left out and takes its default; an explicit
+ * `"black_point_sigma": null` uses the image minimum.
+ */
+export type MedianAnchorParams = {
+  /**
+   * Where the background median lands, in `(0, 1)` (default 0.25).
+   */
+  target_median: number;
+  /**
+   * Black point in robust sigmas below the median, above 0 (default
+   * 2.7); `None` uses the image minimum, as does a background with no
+   * measurable noise.
+   */
+  black_point_sigma: number | null;
+  /**
+   * Curves boost strength in `[0, 0.9]`: lifts the quarter tones above
+   * the target while black, the target and white stay put (default 0).
+   */
+  curves_boost: number;
+  /**
+   * Highlight compression in `[0, 1]` above `hdr_knee` (default 0).
+   */
+  hdr_amount: number;
+  /**
+   * Where highlight compression starts, in `(0, 1)` (default 0.75).
+   */
+  hdr_knee: number;
+  /**
+   * Rescale so the brightest analysed sample reaches 1 (default off).
+   */
+  normalize: boolean;
+};
+
+/**
+ * Held-out errors and the selected surface from automatic model selection.
+ */
+export type ModelSelectionDiagnostics = {
+  selected: string;
+  candidates: Array<ModelCandidateDiagnostics>;
+};
+
+/**
+ * Why a candidate sample was retained or rejected.
+ */
+export type SampleStatus = "accepted" | "rejected_noise" | "rejected_residual";
+
+/**
+ * Why a picture was not color calibrated.
+ */
+export type StackColorCalibrationSkipReason = "no_plate_solve" | "no_mosaic_solve" | "no_gaia_catalog" | "too_few_stars" | "failed";
+
+/**
+ * Parameters for the existing median/MAD Auto-MTF model.
+ */
+export type StretchParams = {
+  /**
+   * Where the median should land in the output (N.I.N.A. default 0.2).
+   */
+  target_median: number;
+  /**
+   * Shadow clipping point in MADs relative to the median (default -2.8).
+   */
+  shadows_clip: number;
+};
+
+/**
+ * The primaries a picture's red, green and blue are.
+ *
+ * Spelled `srgb`, `display_p3` and `rec2020` ([`std::str::FromStr`],
+ * [`std::fmt::Display`] and serde).
+ */
+export type WorkingSpace = "srgb" | "display_p3" | "rec2020";
+
+/**
+ * One measured background window, useful for diagnostics and overlays.
+ */
+export type BackgroundSample = {
+  /**
+   * Zero-indexed sample center in the input image.
+   */
+  x: number;
+  y: number;
+  /**
+   * Per-channel robust median of the sample window.
+   */
+  values: Array<number>;
+  /**
+   * Mean normal-equivalent per-channel MAD in the sample window.
+   */
+  dispersion: number;
+  /**
+   * Weight used by the final least-squares fit.
+   */
+  weight: number;
+  status: SampleStatus;
+};
+
+/**
+ * How one or more channels share analysis and transfer curves.
+ */
+export type ColorStrategy = "linked" | "unlinked" | "luminance-preserving";
+
+/**
+ * How the coefficients were obtained. Manual plans have no fit diagnostics.
+ */
+export type ContinuumOrigin = "fitted" | "single_reference_fallback" | "manual";
+
+/**
+ * Noise-adjusted profile errors on held-out stars. Fractions use each
+ * star's NB aperture flux; core and halo are signed and cannot cancel in L1.
+ */
+export type ContinuumPixelValidation = {
+  expectedStars: number;
+  stars: number;
+  p90AbsoluteFraction: number;
+  maximumAbsoluteFraction: number;
+  clippedStars: number;
+  clippedProfiles: number;
+  clippedMaxAbsoluteFraction: number | null;
+  medianCoreFraction: number;
+  medianHaloFraction: number;
+  limit: number;
+  accepted: boolean;
+  /**
+   * The target the profiles were checked for. For
+   * [`ContinuumTarget::Starless`], `accepted: false` did not refuse the
+   * fit.
+   */
+  target: ContinuumTarget;
+};
+
+/**
+ * The exact deterministic preparation replayed when applying a fitted plan.
+ */
+export type ContinuumPsfMatch = {
+  measuredStars: number;
+  measuredFwhm: Array<number>;
+  targetFwhm: number;
+  kernelSigma: Array<number>;
+  kernelRadius: Array<number>;
+  preparedSources: ContinuumSources;
+};
+
+/**
+ * A rejected stellar measurement or an automatic-fit skip, not an error.
+ */
+export type ContinuumSkipReason = "no_stars" | "unknown_saturation" | "too_few_stars" | "invalid_measurement" | "saturated" | "too_faint" | "not_isolated" | "missing_coverage" | "psf_mismatch" | "registration_mismatch" | "rank_deficient" | "unstable_sampling" | "poor_fit" | "outlier" | "spatial_residual" | "brightness_trend" | "pixel_residual";
+
+/**
+ * Common grid and concrete sources. Reference order defines coefficient order.
+ */
+export type ContinuumSources = {
+  width: number;
+  height: number;
+  narrowband: ContinuumSource;
+  references: Array<ContinuumSource>;
+};
+
+/**
+ * Resolved stellar residuals for inspection; validation stars are held out.
+ */
+export type ContinuumStarDiagnostic = {
+  x: number;
+  y: number;
+  flux: number;
+  used: boolean;
+  validation: boolean;
+  fractionalResidual: number | null;
+  rejection: ContinuumSkipReason | null;
+};
+
+/**
+ * Counts and resolved parameters from background fitting.
+ */
+export type FitDiagnostics = {
+  candidate_samples: number;
+  accepted_samples: number;
+  rejected_noise: number;
+  rejected_residual: number;
+  rejection_iterations: number;
+  sample_radius: number;
+  protected_regions: number;
+  /**
+   * Candidate validation scores when automatic model selection was used.
+   */
+  model_selection?: ModelSelectionDiagnostics;
+  /**
+   * For a fit against a reference image, the factor per channel that
+   * brings the reference's brightness to the image's.
+   */
+  reference_scale?: Array<number>;
+};
+
+/**
+ * A compact surface fitted independently for each channel.
+ */
+export type FittedModel =
+  | { "kind": "polynomial", degree: number,
+    /**
+     * One coefficient vector per channel. Terms are ordered by increasing
+     * total degree, then decreasing x exponent within each degree.
+     */
+    coefficients: Array<Array<number>>, }
+  | { "kind": "radial_basis", smoothing: number,
+    /**
+     * Control points in normalized image coordinates.
+     */
+    centers: Array<[number, number]>,
+    /**
+     * One coefficient vector per channel. Radial weights come first,
+     * followed by the constant, x, and y affine terms.
+     */
+    coefficients: Array<Array<number>>, }
+  | { "kind": "grid", columns: number, rows: number,
+    /**
+     * One value per node and channel, row by row:
+     * `values[channel][row * columns + column]`.
+     */
+    values: Array<Array<number>>, };
+
+/**
+ * Statistics and the applied curve for one physical emission channel.
+ */
+export type NarrowbandChannelBalance = {
+  /**
+   * Physical filter, independent of the eventual RGB palette.
+   */
+  channel: string;
+  /**
+   * `reference`, `applied`, `identity`, or `skipped`.
+   */
+  status: string;
+  /**
+   * Why a curve could not be measured or applied.
+   */
+  reason: string | null;
+  samples: number;
+  median: number | null;
+  background: number | null;
+  positiveDeviation: number | null;
+  midtone: number | null;
+};
+
+/**
+ * The gains and offsets a calibration applied, and the evidence for them.
+ */
+export type StackColorCalibrationReport = {
+  /**
+   * Multipliers for R, G, B on the normalized channels; green's is 1.
+   */
+  gains: [number, number, number];
+  /**
+   * Offsets added after the gains to neutralize the sky; zero without it.
+   */
+  offsets: [number, number, number];
+  /**
+   * Each channel's sky median before calibration.
+   */
+  background: [number, number, number];
+  white_bp_rp: number;
+  /**
+   * How the gains were found: by fits against BP-RP, or through the
+   * filters' and sensor's curves, whose fits hold only an offset.
+   */
+  model?: ColorCalibrationModel;
+  /**
+   * `-2.5 log10(R / G)` against BP-RP.
+   */
+  red_fit: StackColorFit;
+  /**
+   * `-2.5 log10(B / G)` against BP-RP.
+   */
+  blue_fit: StackColorFit;
+  aperture_radius: number;
+  /**
+   * Gaia stars on the image, and those measured cleanly in all channels.
+   */
+  stars_offered: number;
+  stars_measured: number;
+  /**
+   * Stars behind the weaker of the two fits.
+   */
+  stars_used: number;
+  /**
+   * The channels had stretches of their own and were stretched one by
+   * one after calibration, which pulls each toward its own median and
+   * undoes most of the balance.
+   */
+  stretched_separately?: boolean;
+  /**
+   * The gains were measured on the stacks as loaded, with their stars,
+   * because a star removal ran on the channels before calibration.
+   */
+  measured_before_star_removal?: boolean;
+  /**
+   * Why the filters' and sensor's curves were not used: no filter set
+   * was chosen, or the sensor is not known. The stars' colors were then
+   * fitted without them, and red, green and blue stay in the camera's
+   * colors.
+   */
+  without_curves?: string;
+  /**
+   * Measured stars whose colors their fetched Gaia XP spectra predicted,
+   * rather than black bodies.
+   */
+  stars_with_spectra?: number;
+  /**
+   * The Gaia release whose catalog the stars were measured against. A
+   * report written before DR4 catalogs could be installed has none, and
+   * reads as DR3.
+   */
+  gaia_release?: GaiaRelease;
+  /**
+   * The Gaia DR4 sky cells the picture touches
+   * ([`StackColorCalibrationOutcome::touching`]). A calibration against
+   * DR4 records none.
+   */
+  gaia_dr4_cells?: Array<number>;
+  /**
+   * The space the calibrated channels were carried into from the
+   * camera's, through the filters' and sensor's curves ([`in_space`]).
+   * `None` leaves them as the camera saw them.
+   */
+  space?: WorkingSpace;
+  /**
+   * What carried them there, by rows, after the gains: from the
+   * camera's channels to linear light in [`Self::space`].
+   */
+  matrix?: [[number, number, number], [number, number, number], [number, number, number]];
+};
+
+export type StackColorCalibrationSkip = {
+  reason: StackColorCalibrationSkipReason;
+  detail: string;
+  /**
+   * The Gaia DR4 sky cells the picture touches
+   * ([`StackColorCalibrationOutcome::touching`]).
+   */
+  gaia_dr4_cells?: Array<number>;
+};
+
+/**
+ * A parameterized stretch request, before image-dependent values are resolved.
+ */
+export type StretchModel =
+  | { "type": "identity" }
+  | { "type": "linear", black: number, white: number, }
+  | { "type": "asinh", black: number, white: number, strength: number, }
+  | { "type": "percentile-asinh", black_percentile: number, white_percentile: number, strength: number, }
+  | { "type": "mtf", shadows: number, midtone: number, highlights: number, }
+  | { "type": "ht",
+    /**
+     * Input level that maps to 0; samples below it clip.
+     */
+    shadows: number,
+    /**
+     * Midtones balance, at least 0 and below 1: the rescaled level that
+     * maps to 0.5.
+     */
+    midtone: number,
+    /**
+     * Input level that maps to 1; samples above it clip.
+     */
+    highlights: number, }
+  | { "type": "ghs" } & GhsParams
+  | { "type": "auto-mtf" } & StretchParams
+  | { "type": "median-anchor" } & MedianAnchorParams
+  | { "type": "masked" } & MaskedParams
+  | { "type": "layered" } & LayeredParams
+  | { "type": "layered-hdr" } & LayeredHdrParams;
+
+/**
+ * A source-to-reference affine mapping. Unlike [`SimilarityTransform`], this
+ * can represent a parity flip or unequal axis scales, which are needed when
+ * a solved image is resampled onto a canonical sky grid.
+ */
+export type AffineTransform = {
+  /**
+   * Linear source-to-reference coordinate transform.
+   */
+  matrix: [[number, number], [number, number]];
+  /**
+   * Horizontal translation in reference pixels.
+   */
+  translation_x: number;
+  /**
+   * Vertical translation in reference pixels.
+   */
+  translation_y: number;
+};
+
+/**
+ * A source-to-reference mapping combining uniform scale, rotation, and
+ * translation.
+ */
+export type SimilarityTransform = {
+  /**
+   * Uniform scale factor.
+   */
+  scale: number;
+  /**
+   * Rotation angle in radians.
+   */
+  rotation_radians: number;
+  /**
+   * Horizontal translation in pixels.
+   */
+  translation_x: number;
+  /**
+   * Vertical translation in pixels.
+   */
+  translation_y: number;
+};
+
+/**
+ * A rectangular region on the reference image's pixel grid.
+ */
+export type ReferenceRegion = {
+  /**
+   * Horizontal origin in reference pixels.
+   */
+  x: number;
+  /**
+   * Vertical origin in reference pixels.
+   */
+  y: number;
+  /**
+   * Region width in pixels.
+   */
+  width: number;
+  /**
+   * Region height in pixels.
+   */
+  height: number;
+};
+
+/**
+ * A fitted background, small enough to retain without a full image-sized map.
+ */
+export type BackgroundFit = {
+  width: number;
+  height: number;
+  channels: number;
+  model: FittedModel;
+  /**
+   * Robust per-channel background level retained by correction operations.
+   */
+  reference: Array<number>;
+  samples: Array<BackgroundSample>;
+  diagnostics: FitDiagnostics;
+};
+
+/**
+ * One channel's light and peak before and after restoration.
+ */
+export type ChannelDiagnostics = {
+  input_flux: number;
+  output_flux: number;
+  input_peak: number;
+  output_peak: number;
+};
+
+/**
+ * Fit quality on stars, with separate errors for the fitted and the held-out
+ * stars.
+ */
+export type ContinuumDiagnostics = {
+  candidateStars: number;
+  measuredStars: number;
+  /**
+   * Common stars passing saturation, signal, alignment and PSF checks.
+   */
+  eligibleStars: number;
+  /**
+   * Eligible stars retained across the flux range for the bounded fit.
+   */
+  sampledStars: number;
+  /**
+   * RMS prediction difference between the bounded and full eligible fits.
+   */
+  samplingStabilityRms: number | null;
+  /**
+   * Median reference stellar flux ratios, normalized to the first reference.
+   */
+  referenceFluxRatios: Array<number>;
+  usedStars: number;
+  validationStars: number;
+  rejected: { [key in ContinuumSkipReason]?: number };
+  fractionalRms: number | null;
+  validationFractionalRms: number | null;
+  conditionNumber: number | null;
+  /**
+   * Median fractional residual by quadrant: top-left, top-right,
+   * bottom-left, bottom-right. Quadrants with fewer than three stars are null.
+   */
+  spatialResiduals: Array<number | null>;
+  /**
+   * Median faint-star residual minus median bright-star residual.
+   */
+  brightnessResidualDifference: number | null;
+  stars: Array<ContinuumStarDiagnostic>;
+  /**
+   * Independent held-out profile validation, absent for premeasured fits.
+   */
+  pixelValidation?: ContinuumPixelValidation;
+  psfMatching?: ContinuumPsfMatch;
+};
+
+/**
+ * A linear model tied to exact prepared source identities and scales.
+ */
+export type ContinuumPlan = {
+  schemaVersion: number;
+  sources: ContinuumSources;
+  coefficients: Array<number>;
+  /**
+   * Empirical stellar reference ratios for scale-covariant emission projection.
+   */
+  referenceFluxRatios?: Array<number>;
+  origin: ContinuumOrigin;
+  diagnostics: ContinuumDiagnostics | null;
+  psfMatching?: ContinuumPsfMatch;
+};
+
+/**
+ * Resolved display curves; a skipped channel is left unchanged.
+ */
+export type NarrowbandBalanceReport = {
+  channels: Array<NarrowbandChannelBalance>;
+  masked_pixels: number;
+  detected_stars: number;
+};
+
+/**
+ * Robust statistics estimated from the bounded analysis sample.
+ */
+export type RobustStatistics = {
+  min: number;
+  max: number;
+  median: number;
+  mad: number;
+  count: number;
+};
+
+/**
+ * Complete pipeline request for analysis and stretch resolution.
+ */
+export type StretchConfig = {
+  model: StretchModel;
+  color_strategy: ColorStrategy;
+  /**
+   * Maximum pooled scalar samples retained; auxiliary channel and
+   * luminance distributions reuse the same sampled pixels.
+   */
+  max_analysis_samples: number;
+};
+
+/**
+ * What one channel card had applied when a build that follows the cards was
+ * prepared: the settings its input ran with.
+ */
+export type StackFollowedChannelProcessing = {
+  deconvolution?: DeconvolutionConfig | null;
+  rc_astro?: ProcessingChain | null;
+};
+
+export type StackViewProcessingRequest = {
+  /**
+   * Optional linear-light restoration. Omitted by default so existing and
+   * newly created previews retain their original pixels unless requested.
+   */
+  deconvolution?: DeconvolutionConfig | null;
+  /**
+   * Optional RC-Astro tool chain (BXT, NXT, SXT) applied to the linear
+   * data after deconvolution and before the stretch. Star removal stores
+   * the stars image beside the starless result.
+   */
+  rc_astro?: ProcessingChain | null;
+  /**
+   * Photometric color calibration of a one-shot-color stack against Gaia,
+   * before the stretch. A color stack without it is calibrated with the
+   * defaults; a mono stack never is.
+   */
+  color_calibration?: StackColorCalibration | null;
+  model: StretchModel;
+  color_strategy: ColorStrategy;
+};
+
+/**
+ * Exact cached linear SXT outputs used by this final composition.
+ */
+export type StackLinearStarSeparation = {
+  cache_id: string;
+  processing: ProcessingChain;
+  fits_url: string;
+  stars_fits_url: string | null;
+  /**
+   * The rc-astro CLI's version; empty when no RC-Astro tool ran.
+   */
+  cli_version: string;
+  steps: Array<RcAstroStepResult>;
+  /**
+   * Whether a stars image was produced and stored beside the result.
+   */
+  has_stars: boolean;
+};
+
+/**
+ * What color calibration did for one picture.
+ */
+export type StackColorCalibrationOutcome =
+  | { "status": "calibrated" } & StackColorCalibrationReport
+  | { "status": "skipped" } & StackColorCalibrationSkip;
 
 export type StackJobState = "queued" | "running" | "completed" | "failed" | "cancelled" | "preparing" | "replaced";
 
@@ -66,7 +1117,7 @@ export type StackFrameComet = {
    * reference's was: how far the comet's track missed. Absent when
    * either nucleus could not be measured.
    */
-  nucleus_offset?: [number, number] | null;
+  nucleus_offset?: [number, number];
 };
 
 /**
@@ -121,7 +1172,7 @@ export type StackedComet = {
    * moment the stack holds it (the reference frame's mid-exposure, as a
    * Julian date in UTC). Absent from a stack Seiza made on its own.
    */
-  motion?: CometMotion | null;
+  motion?: CometMotion;
 };
 
 /**
@@ -166,7 +1217,7 @@ export type StackColorCometStack = {
   total_exposure_seconds: number | null;
   reference_image_id: number | null;
   sky_orientation: StackSkyOrientation | null;
-  registration_transform: import('../../api/types/stackPreviews').SimilarityTransform | null;
+  registration_transform: SimilarityTransform | null;
 };
 
 export type StackColorStars = "automatic" | "rgb" | "narrowband" | "none";
@@ -176,13 +1227,11 @@ export type StackNarrowbandResolution = {
   detail: string;
   available_sources: string;
   rc_astro_ids: Array<string>;
-  color_calibration?: import('../../api/types/stackPreviews').StackColorCalibrationOutcome;
-  rgb_star_processing?: StackColorRcAstroResult | null;
-  nebula_star_separation?: import('../../api/types/stackPreviews').StackLinearStarSeparation;
-  rgb_star_separation?: import('../../api/types/stackPreviews').StackLinearStarSeparation;
+  color_calibration?: StackColorCalibrationOutcome;
+  rgb_star_processing?: StackColorRcAstroResult;
+  nebula_star_separation?: StackLinearStarSeparation;
+  rgb_star_separation?: StackLinearStarSeparation;
 };
-
-export type StackCombinedColorRecipe = "emission" | "broadband_structure";
 
 export type LiveStackPreview = {
   url: string;
@@ -224,7 +1273,7 @@ export type StackColorCalibrationBasis = {
   /**
    * Available solver resources while an unsolved mosaic is awaiting a retry.
    */
-  mosaic_retry_fingerprint?: string | null;
+  mosaic_retry_fingerprint?: string;
   /**
    * The acquired reference frame; absent for a generated mosaic canvas.
    */
@@ -247,13 +1296,13 @@ export type StackColorCalibrationBasis = {
    * The sensor whose curve predicts the stars' colors, once an automatic
    * sensor is found from the camera; absent without a filter set.
    */
-  sensor?: CalibrationSensor | null;
+  sensor?: CalibrationSensor;
   /**
    * The installed Gaia XP spectra catalog, by file name, size and
    * modification time, when the calibration predicts through curves:
    * installing or replacing it makes the calibration out of date.
    */
-  gaia_spectra?: string | null;
+  gaia_spectra?: string;
   /**
    * The space a calibration through curves carried red, green and blue
    * into, [`PREVIEW_SPACE`]. Absent in a record from before PSF Guard
@@ -266,7 +1315,7 @@ export type StackColorCalibrationBasis = {
    * file is installed, so a record or a key made before DR4 catalogs
    * stays the same, and absent when the plate solve records no date.
    */
-  observation_epoch?: number | null;
+  observation_epoch?: number;
 };
 
 /**
@@ -356,7 +1405,7 @@ export type ArtifactSearchJob = {
   source_kind: 'mono' | 'color';
   group_index: number | null;
   artifact_revision: string;
-  region: import('../../api/types/stackPreviews').ReferenceRegion;
+  region: ReferenceRegion;
   state: ArtifactSearchState;
   phase: string;
   total_work_units: number;
@@ -378,7 +1427,7 @@ export type StackSkyOrientation = {
   source: string;
   output_width: number;
   output_height: number;
-  source_to_output: unknown;
+  source_to_output: AffineTransform;
 };
 
 /**
@@ -542,7 +1591,7 @@ export type FinalPassProgress = {
  * step count, and how far through the whole build that puts it.
  */
 export type MasterBuildProgress = {
-  kind: import('../../api/types/common').CalibrationKind;
+  kind: CalibrationKind;
   filter?: string;
   stage: MasterBuildStage;
   /**
@@ -602,7 +1651,7 @@ export type StackGroupStatus = {
    * What color calibration did for a one-shot-color stack's preview.
    * The stack's FITS stays as integrated.
    */
-  color_calibration?: import('../../api/types/stackPreviews').StackColorCalibrationOutcome;
+  color_calibration?: StackColorCalibrationOutcome;
   /**
    * The solve and Gaia catalog that calibration rested on.
    */
@@ -826,7 +1875,7 @@ export type StackPreviewJob = {
   /**
    * See [`StackPreviewRequest::color_defaults`].
    */
-  color_defaults?: import('../../api/types/common').StackColorProcessing;
+  color_defaults?: StackColorProcessing;
   /**
    * Built by the automatic refresh rather than asked for. Such a build
    * steps aside for one the user starts.
@@ -1206,8 +2255,8 @@ export type StackRcAstroResult = {
  * each channel.
  */
 export type StackDeconvolutionResult = {
-  config: import('../../api/types/common').StackDeconvolutionConfig;
-  channels: Array<import('../../api/types/stackPreviews').StackDeconvolutionChannelDiagnostics>;
+  config: DeconvolutionConfig;
+  channels: Array<ChannelDiagnostics>;
 };
 
 export type StackStretchPreview = {
@@ -1216,21 +2265,21 @@ export type StackStretchPreview = {
   stretch_version: string;
   deconvolution_version: string | null;
   deconvolution_id: string | null;
-  config: import('../../api/types/common').StackStretchRequest & { max_analysis_samples: number };
-  request: import('../../api/types/stackPreviews').StackViewProcessingRequest | null;
+  config: StretchConfig;
+  request: StackViewProcessingRequest | null;
   resolved_plan: unknown;
   source_transfer: StackStretchSourceTransfer;
   input_range: StackStretchInputRange | null;
-  linked_statistics: import('../../api/types/stackPreviews').StackStretchStatistics;
-  channel_statistics: Array<import('../../api/types/stackPreviews').StackStretchStatistics | null>;
-  luminance_statistics: import('../../api/types/stackPreviews').StackStretchStatistics | null;
+  linked_statistics: RobustStatistics;
+  channel_statistics: Array<RobustStatistics | null>;
+  luminance_statistics: RobustStatistics | null;
   deconvolution: StackDeconvolutionResult | null;
   rc_astro: StackRcAstroResult | null;
   rc_astro_id: string | null;
   /**
    * What color calibration did for a one-shot-color stack.
    */
-  color_calibration?: import('../../api/types/stackPreviews').StackColorCalibrationOutcome;
+  color_calibration?: StackColorCalibrationOutcome;
   /**
    * The solve and Gaia catalog that calibration rested on.
    */
@@ -1292,7 +2341,7 @@ export type StackColorSource = {
   total_exposure_seconds: number | null;
   reference_image_id: number | null;
   sky_orientation: StackSkyOrientation | null;
-  registration_transform: import('../../api/types/stackPreviews').SimilarityTransform | null;
+  registration_transform: SimilarityTransform | null;
 };
 
 export type StackColorSourceReference = {
@@ -1310,8 +2359,8 @@ export type StackContinuumResult = {
   references: Array<StackColorRole>;
   status: 'applied' | 'manual' | 'skipped' | 'disabled';
   detail: string;
-  plan: import('../../api/types/stackPreviews').StackContinuumPlan | null;
-  diagnostics: import('../../api/types/stackPreviews').StackContinuumDiagnostics | null;
+  plan: ContinuumPlan | null;
+  diagnostics: ContinuumDiagnostics | null;
   residual_fits_url: string | null;
   residual_preview_url: string | null;
   clipping_maps: boolean;
@@ -1458,7 +2507,7 @@ export type StackColorJob = {
   comet?: StackColorComet;
   stars?: StackColorStars;
   narrowband_resolution?: StackNarrowbandResolution;
-  narrowband_balance?: import('../../api/types/stackPreviews').StackNarrowbandBalance;
+  narrowband_balance?: NarrowbandBalanceReport;
   continuum?: Array<StackContinuumResult>;
   schema_version: number;
   /**
@@ -1502,7 +2551,7 @@ export type StackColorJob = {
    * is queued, and for an uncropped preview, which measures no coverage.
    */
   crop_report: StackColorCropReport | null;
-  processing: import('../../api/types/common').StackColorProcessing | null;
+  processing: StackColorProcessing | null;
   resolved_input_stretches: Partial<Record<StackColorRole, unknown[]>>;
   resolved_input_deconvolutions: { [key in StackColorRole]?: StackDeconvolutionResult };
   resolved_input_rc_astro: { [key in StackColorRole]?: StackColorRcAstroResult };
@@ -1523,7 +2572,7 @@ export type StackColorJob = {
    * applied, one entry per input, including inputs whose card had
    * nothing. A card that has changed since makes the build out of date.
    */
-  followed_channel_processing?: Partial<Record<StackColorRole, import('../../api/types/stackPreviews').StackFollowedChannelProcessing>>;
+  followed_channel_processing?: { [key in StackColorRole]?: StackFollowedChannelProcessing };
   /**
    * The RC-Astro result on the color channels together, in the RC-Astro
    * cache, so the janitor keeps it while the build is kept.
@@ -1531,7 +2580,7 @@ export type StackColorJob = {
   color_rc_astro_id?: string;
   resolved_color_rc_astro?: StackColorRcAstroResult;
   resolved_output_stretches: unknown[];
-  resolved_backgrounds: Partial<Record<StackColorRole, import('../../api/types/stackPreviews').StackBackgroundFit>>;
+  resolved_backgrounds: { [key in StackColorRole]?: BackgroundFit };
   /**
    * Fresh pixel-solve catalog regions used to keep real extended emission
    * out of the background samples. These are part of the cache identity.
@@ -1550,7 +2599,7 @@ export type StackColorJob = {
   /**
    * What color calibration did, once the composition has run.
    */
-  color_calibration: import('../../api/types/stackPreviews').StackColorCalibrationOutcome | null;
+  color_calibration: StackColorCalibrationOutcome | null;
   preview_url: string;
   fits_url: string;
   error: string | null;

@@ -1,4 +1,4 @@
-import type { CalibrationFrameDetail, CalibrationValidDirection, FlatClockRun } from '../../api/types';
+import type { CalibrationFrameDetail, ValidDirection, FlatClockRun } from '../../api/types';
 import {
   KIND_LABELS,
   VALIDITY_LABELS,
@@ -31,7 +31,7 @@ interface CalibrationFramePanelProps {
   clock?: FlatClockRun[];
 }
 
-const VALIDITY: { value: CalibrationValidDirection | 'both'; label: string; title: string }[] = [
+const VALIDITY: { value: ValidDirection | 'both'; label: string; title: string }[] = [
   { value: 'backward', label: '◂ Before only', title: VALIDITY_TITLES.backward },
   { value: 'both', label: 'Both', title: 'Serves lights on either side of it.' },
   { value: 'forward', label: 'After only ▸', title: VALIDITY_TITLES.forward },
@@ -120,7 +120,7 @@ export default function CalibrationFramePanel({
               const large = metric.key === 'features'
                 ? detail.metrics.find((other) => other.key === 'large_dust')
                 : undefined;
-              const shapes = (detail.measurement?.features ?? [])
+              const shapes = (detail.measurement?.type === 'flat' ? detail.measurement.features ?? [] : [])
                 .map((feature) => feature.shape ?? 'compact')
                 .filter(isLarge);
               return (

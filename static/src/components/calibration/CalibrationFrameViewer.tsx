@@ -1,13 +1,6 @@
 import { useRef, useState } from 'react';
 import { apiClient } from '../../api/client';
-import type {
-  CalibrationFlatFeature,
-  CalibrationFrameStretch,
-  CalibrationFrameView,
-  CalibrationKind,
-  CalibrationSessionDust,
-  CalibrationVignetting,
-} from '../../api/types';
+import type {DustFeature, CalibrationFrameStretch, CalibrationFrameView, CalibrationKind, CalibrationSessionDust, Vignetting} from '../../api/types';
 import { useAsyncImage } from '../../hooks/useAsyncImage';
 import { useImageZoom } from '../../hooks/useImageZoom';
 import DustOverlay from './DustOverlay';
@@ -43,8 +36,8 @@ interface CalibrationFrameViewerProps {
   spots?: {
     width: number;
     height: number;
-    features: CalibrationFlatFeature[];
-    vignetting?: CalibrationVignetting[];
+    features: DustFeature[];
+    vignetting?: Vignetting[];
   };
   /** The session's dust, found on its stack: drawn against the session. */
   sessionDust?: CalibrationSessionDust;
@@ -123,7 +116,7 @@ export default function CalibrationFrameViewer({
   const marks: DustMark[] = [];
   const shadows: VignettingMark[] = [];
   if (spots && showSpots) {
-    const keep = (feature: CalibrationFlatFeature) => showDust || !isLarge(feature.shape);
+    const keep = (feature: DustFeature) => showDust || !isLarge(feature.shape);
     if (againstSession) {
       sessionDust!.features.forEach((feature, index) => {
         if (keep(feature)) {

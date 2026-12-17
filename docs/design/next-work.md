@@ -17,7 +17,7 @@ Agreed on 2026-12-14. Each item is one pull request unless it says otherwise.
 | 1 | [Write each dependency version once](#write-each-dependency-version-once) | Done (2026-12-15) |
 | 2 | [Seiza's star removal in PSF Studio](#seizas-star-removal) | Done (2026-12-15) |
 | 3 | [Split `calibration.rs` and `color.rs`](#split-the-largest-files) | Done (2026-12-15) |
-| 4 | [Generate the browser's API types](#generate-the-browsers-api-types) | Started (2026-12-15): nineteen areas are generated |
+| 4 | [Generate the browser's API types](#generate-the-browsers-api-types) | Done (2026-12-16) for every type in `src/api/types/`; the planner's types are item 19 |
 | 5 | [Rejection and coverage maps](#rejection-and-coverage-maps) | Done (2026-12-15) |
 | 6 | [Trim the PSF Studio design record](#trim-the-psf-studio-design-record) | Done (2026-12-15); the guide is not split |
 
@@ -46,6 +46,16 @@ measured on `main` that day.
 | 16 | [Typed errors where a caller chooses by the error](#typed-errors-where-a-caller-chooses-by-the-error) | Done (2026-12-16) where PSF Guard's own errors were read as text; texts from Seiza and SQLite are still read |
 | 17 | [Group the server's shared state](#group-the-servers-shared-state) | Done (2026-12-16) |
 | 18 | [Group the browser's components and styles by page](#group-the-browsers-components-and-styles-by-page) | Done (2026-12-15), except dividing the `settings` and `stacks` folders further |
+
+The fourth round, added on 2026-12-16 after the browser's API types were
+generated.
+
+| # | Item | Status |
+|---|---|---|
+| 19 | [Generate the planner's API types](#generate-the-planners-api-types) | Not started |
+| 20 | [Fix every target's position at once](#fix-every-targets-position-at-once) ([#1219](https://github.com/theatrus/psf-guard/issues/1219)) | Not started |
+| 21 | [Calibration limits that suit the frame's level](#calibration-limits-that-suit-the-frames-level) ([#1288](https://github.com/theatrus/psf-guard/issues/1288)) | Not started |
+| 22 | [Very large libraries](#very-large-libraries) ([#1290](https://github.com/theatrus/psf-guard/issues/1290)) | Not started |
 
 The other items under [Cleanup and structure](#cleanup-and-structure) and
 in the two feature lists are not ordered yet.
@@ -108,7 +118,7 @@ tests laid out the same way.
 ### Generate the browser's API types
 
 The types in `static/src/api/types/` (about 6,500 lines) and the methods in
-`static/src/api/endpoints/` (about 4,800 lines) are written by hand to match
+`static/src/api/endpoints/` (about 4,800 lines) were written by hand to match
 the server's response types. A
 field added on the server must be added again in TypeScript, and nothing
 fails when the two differ.
@@ -144,11 +154,24 @@ PSF Studio's build does not change. The generated types also have the
 fields the hand-written ones lacked, such as an import's paired
 calibrated copies (`derivatives`) and its renamed files.
 
-Open: the other areas, about 100 hand-written types. The largest are
-`common` and `images`. A type the browser
-alone uses, or a request whose type says more than the Rust struct, stays
-hand-written. So do the color processing settings for now: most of their
-fields are Seiza types, and a processing step's JSON is written by hand.
+Done on 2026-12-16: the last 100 types, among them `common` and `images`,
+the color processing settings, and the Seiza types they use. Seiza derives
+its types with a new `ts` feature, which PSF Guard turns on; a processing
+step, whose JSON is written by hand, is generated from a struct with the
+same fields. `static/src/api/types/` is gone. The browser keeps a few
+shapes of its own, such as a preview's descriptor, in
+`static/src/api/browserTypes.ts`, and the forms' default values in
+`static/src/api/constants.ts`. A test fails when two Rust types would
+share a TypeScript name.
+
+### Generate the planner's API types
+
+`static/src/api/directorTypes.ts`, `nightPlanTypes.ts` and the files beside
+them (`alertTypes.ts`, `backupTypes.ts`, `collaborationTypes.ts`,
+`transferTypes.ts` and `weatherTypes.ts`, about 240 types) are still written
+by hand. Most mirror the `director-*` crates. Generate them the same way:
+derive `ts_rs::TS` behind a `ts` feature in each crate, list them in
+`src/server/api_types.rs`, and delete the hand-written files.
 
 ### Move the planner and stack previews into their own crates
 
@@ -489,10 +512,11 @@ Also done on 2026-12-15:
   its place and the built files are byte for byte the same.
   [Styling](../../static/README.md#styling) explains where a new rule goes.
 - `client.ts` (4,799 lines, 393 methods) is a file for each part of the API
-  in `static/src/api/endpoints/`, named as the server's route files are, and
-  `types.ts` (6,546 lines, 537 declarations) is a file for each part in
-  `static/src/api/types/`. `apiClient` and `src/api/types` are imported as
-  before. [API Integration](../../static/README.md#api-integration) explains
+  in `static/src/api/endpoints/`, named as the server's route files are.
+  `types.ts` (6,546 lines, 537 declarations) was split the same way, and
+  its types are now generated (see
+  [Generate the browser's API types](#generate-the-browsers-api-types)).
+  `apiClient` and `src/api/types` are imported as before. [API Integration](../../static/README.md#api-integration) explains
   where a new method and its types go.
 
 Open:
@@ -584,15 +608,49 @@ See [Rejection maps from PSF Guard](psf-studio.md#rejection-maps-from-psf-guard)
 
 - **Marking a defect on frames.** A dust shadow that moves between frames is
   marked on the affected frames, and the stack rejects it there.
-- **Open issues:**
-  [#1219](https://github.com/theatrus/psf-guard/issues/1219), where “Target
-  outside frame” looks wrong. Wanted (2026-12-16): a button in each
-  database's Settings that fixes every target's position at once, as
-  **Fix target position** does for one target (see
-  [Fix a target stored in the wrong place](../ASTROMETRY_QUALITY.md#fix-a-target-stored-in-the-wrong-place));
+- **Open issues:** [#1219](https://github.com/theatrus/psf-guard/issues/1219),
+  [#1288](https://github.com/theatrus/psf-guard/issues/1288) and
+  [#1290](https://github.com/theatrus/psf-guard/issues/1290) are items 20
+  to 22 in the [order of work](#order-of-work);
   [#1047](https://github.com/theatrus/psf-guard/issues/1047), a generalized
   mosaic stacker; and
   [#945](https://github.com/theatrus/psf-guard/issues/945), a frame query
   language.
 - **Stacking each night apart.** Draft pull request
   [#1040](https://github.com/theatrus/psf-guard/pull/1040).
+
+### Fix every target's position at once
+
+[#1219](https://github.com/theatrus/psf-guard/issues/1219): a catalog built
+from existing frames can store targets in the wrong place, so frames that
+solve on their target are marked “Target outside frame”. **Fix target
+position** corrects one target (see
+[Fix a target stored in the wrong place](../ASTROMETRY_QUALITY.md#fix-a-target-stored-in-the-wrong-place)).
+On 2026-12-16 the reporter asked for a way to fix them all, because they
+imported a whole library and have many projects. Wanted: a button in each
+database's Settings that fixes every target's position at once, with a
+preview of the targets it would move before it changes any.
+
+### Calibration limits that suit the frame's level
+
+[#1288](https://github.com/theatrus/psf-guard/issues/1288): a dark is
+graded poor for noise 6.00 ADU while the frame panel's Session column shows
+5.51 ADU, so the limit looks like half an ADU. The checks are not fractions
+of the level. A dark's level is measured in the quietest peer's spread, and
+its noise is compared with the median of the peers without stray light,
+which can come from other nights. In that case the median was about
+3.95 ADU, and the Session column showed a night whose darks mostly sat
+above the quietest one. Make each finding give the number it was compared
+with, in Seiza's finding text, so the panel shows the comparison the grade
+made. If darks then still read as too strict, look at limits in ADU near
+the sample step.
+
+### Very large libraries
+
+[#1290](https://github.com/theatrus/psf-guard/issues/1290): with no project
+selected, Images loads at most 10,000 lights, though the catalog has more
+than 18,000. Showing them all at once would make the browser and the
+server slow or run out of memory. Load the Images list in pages, or as the
+user scrolls, and check that the server builds each answer without reading
+the whole catalog into memory. Check Sequence, the Library and the quality
+summaries on a catalog of this size as well.
