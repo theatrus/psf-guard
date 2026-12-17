@@ -33,10 +33,10 @@ env:
 jobs:
   test:
     name: Test on ${{ matrix.os }}
-    # macOS and Windows jobs run on our self-hosted runners (Apple silicon VMs
-    # on m6mini, Windows VMs on drpl), except for pull requests from forks,
-    # which stay on GitHub's runners.
-    runs-on: ${{ !github.event.pull_request.head.repo.fork && (matrix.os == 'macos-latest' && fromJSON('["self-hosted","macos","arm64","ghr-macos-arm64"]') || matrix.os == 'windows-latest' && fromJSON('["self-hosted","windows","x64","ghr-windows-local"]')) || matrix.os }}
+    # Jobs run on our self-hosted runners (Apple silicon VMs on m6mini,
+    # Windows and Ubuntu 22.04 VMs on drpl), except for pull requests from
+    # forks, which stay on GitHub's runners.
+    runs-on: ${{ !github.event.pull_request.head.repo.fork && (matrix.os == 'macos-latest' && fromJSON('["self-hosted","macos","arm64","ghr-macos-arm64"]') || matrix.os == 'windows-latest' && fromJSON('["self-hosted","windows","x64","ghr-windows-local"]') || matrix.os == 'ubuntu-22.04' && fromJSON('["self-hosted","linux","x64","ghr-linux-local"]')) || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -178,7 +178,7 @@ jobs:
   # requires, and the steps' `matrix.os` tests.
   test-linux:
     name: Test on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ !github.event.pull_request.head.repo.fork && fromJSON('["self-hosted","linux","x64","ghr-linux-local"]') || matrix.os }}
     strategy:
       matrix:
         os: [ubuntu-22.04]
@@ -186,7 +186,7 @@ jobs:
 
   e2e:
     name: Playwright end-to-end (Linux)
-    runs-on: ubuntu-22.04
+    runs-on: ${{ !github.event.pull_request.head.repo.fork && fromJSON('["self-hosted","linux","x64","ghr-linux-local"]') || 'ubuntu-22.04' }}
     needs: test-linux
     steps:
     - uses: actions/checkout@v7
@@ -271,14 +271,14 @@ jobs:
 
   test-tauri:
     name: Test Tauri Build on ${{ matrix.os }}
-    # macOS and Windows jobs run on our self-hosted runners (Apple silicon VMs
-    # on m6mini, Windows VMs on drpl), except for pull requests from forks,
-    # which stay on GitHub's runners. The runner's VM outlives a job, so
+    # Jobs run on our self-hosted runners (Apple silicon VMs on m6mini,
+    # Windows and Ubuntu 22.04 VMs on drpl), except for pull requests from
+    # forks, which stay on GitHub's runners. The runner's VM outlives a job, so
     # before and after each job it empties the workspace (but for target/)
     # and drops imported certificates (macOS: every keychain but the login
     # keychain): the certificate the signing steps import does not stay
     # behind.
-    runs-on: ${{ !github.event.pull_request.head.repo.fork && (matrix.os == 'macos-latest' && fromJSON('["self-hosted","macos","arm64","ghr-macos-arm64"]') || matrix.os == 'windows-latest' && fromJSON('["self-hosted","windows","x64","ghr-windows-local"]')) || matrix.os }}
+    runs-on: ${{ !github.event.pull_request.head.repo.fork && (matrix.os == 'macos-latest' && fromJSON('["self-hosted","macos","arm64","ghr-macos-arm64"]') || matrix.os == 'windows-latest' && fromJSON('["self-hosted","windows","x64","ghr-windows-local"]') || matrix.os == 'ubuntu-22.04' && fromJSON('["self-hosted","linux","x64","ghr-linux-local"]')) || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -297,6 +297,14 @@ jobs:
         cache: 'npm'
         cache-dependency-path: static/package-lock.json
 
+    # The self-hosted runner keeps target/ between jobs. If an earlier job
+    # stopped before the last step, its installers are still in the bundle
+    # directory, and the upload globs below would pick them up too.
+    - name: Remove bundles from earlier builds (self-hosted)
+      if: runner.environment == 'self-hosted'
+      run: rm -rf target/release/bundle
+      shell: bash
+
     - name: Install system dependencies (Ubuntu)
       if: matrix.os == 'ubuntu-22.04'
       run: |
@@ -307,7 +315,6 @@ jobs:
           librsvg2-dev \
           libpng-dev \
           patchelf
-
 
     - name: Import Apple Developer Certificate (macOS)
       if: matrix.os == 'macos-latest' && github.event_name != 'pull_request'
