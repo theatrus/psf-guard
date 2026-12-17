@@ -98,11 +98,10 @@ export default function StacksView() {
   const { data: images = [], isLoading } = useQuery({
     queryKey: ['db', dbId, 'all-images', projectId, targetId, ...(mosaicScope ? ['mosaic'] : []), nightSplit.queryKey],
     queryFn: () =>
-      apiClient.getImages(dbId!, {
+      apiClient.getAllImages(dbId!, {
         project_id: projectId || undefined,
         mosaic: mosaicScope || undefined,
         target_id: targetId || undefined,
-        limit: 10000,
         nights: nightSplit.override ?? undefined,
       }),
     enabled: !!dbId && projectId != null,
