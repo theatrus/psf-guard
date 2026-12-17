@@ -15,6 +15,8 @@ import type { ImageOrder } from '../utils/imageOrder';
 import { useNewFrameIds } from '../hooks/useNewFrames';
 import ImageCard from './ImageCard';
 import LazyImageCard from './LazyImageCard';
+import CardWindow from './CardWindow';
+import { WINDOWED_CARD_THRESHOLD } from './cardWindowLayout';
 import FilterControls, { type FilterOptions } from './FilterControls';
 import { imageFilterCount } from '../utils/imageFilterCount';
 import ViewToolbar from './toolbar/ViewToolbar';
@@ -373,6 +375,10 @@ export default function GroupedImageGrid({ useLazyImages = false }: GroupedImage
     });
     return result;
   }, [imageGroups, visibleExpandedGroups]);
+
+  // A view of thousands of cards draws only those near the visible part of
+  // the page, so the browser does not hold every card at once.
+  const windowed = flatImages.length > WINDOWED_CARD_THRESHOLD;
 
   // Resolve the keyboard cursor by image ID. Selection is separate so arrow
   // movement can preserve a set built with the Space key.
@@ -1230,14 +1236,8 @@ export default function GroupedImageGrid({ useLazyImages = false }: GroupedImage
                   </div>
                 </div>
                 
-                {isExpanded && (
-                  <div 
-                    className="filter-images"
-                    style={{
-                      gridTemplateColumns: thumbnailGridColumns(imageSize),
-                    }}
-                  >
-                    {group.images.map((image, index) => {
+                {isExpanded && (() => {
+                    const renderCard = (image: Image, index: number) => {
                       const CardComponent = useLazyImages ? LazyImageCard : ImageCard;
                       const marks = groupTimeMarks.get(groupKey) ?? null;
                       const slot = timeSlotAttributes(marks, index);
@@ -1277,9 +1277,27 @@ export default function GroupedImageGrid({ useLazyImages = false }: GroupedImage
                           />
                         </div>
                       );
-                    })}
-                  </div>
-                )}
+                    };
+                    const gridStyle = { gridTemplateColumns: thumbnailGridColumns(imageSize) };
+                    if (windowed) {
+                      const keep = activeImageId === null ? -1
+                        : group.images.findIndex(image => image.id === activeImageId);
+                      return (
+                        <CardWindow
+                          className="filter-images"
+                          style={gridStyle}
+                          count={group.images.length}
+                          keep={keep === -1 ? null : keep}
+                          renderCard={(index) => renderCard(group.images[index], index)}
+                        />
+                      );
+                    }
+                    return (
+                      <div className="filter-images" style={gridStyle}>
+                        {group.images.map(renderCard)}
+                      </div>
+                    );
+                  })()}
               </div>
             );
           })}
