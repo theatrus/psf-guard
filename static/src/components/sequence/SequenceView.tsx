@@ -224,10 +224,9 @@ export default function SequenceView() {
   const { data: images = [], isFetched: imagesFetched } = useQuery({
     queryKey: ['db', dbId, 'all-images', projectId, targetId, nightSplit.queryKey],
     queryFn: () =>
-      apiClient.getImages(dbId!, {
+      apiClient.getAllImages(dbId!, {
         project_id: projectId || undefined,
         target_id: targetId || undefined,
-        limit: 10000,
         nights: nightSplit.override ?? undefined,
       }),
     enabled: !!dbId && projectId !== undefined,

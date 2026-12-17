@@ -159,16 +159,16 @@ export default function GroupedImageGrid({ useLazyImages = false }: GroupedImage
     navigateNow(`/compare/${leftId}/${rightId}?${params}`);
   }, [latestParams, navigateNow]);
   
-  // Fetch ALL images (no pagination for grouping) with periodic refresh
-  // Nights as the view splits them, the server's setting or the link's.
+  // Every light in scope, since grouping needs them all, refreshed
+  // periodically. Nights as the view splits them, the server's setting or
+  // the link's.
   const nightSplit = useNightSplit();
   const { data: allImages = [], isLoading: imagesLoading } = useQuery({
     queryKey: ['db', dbId, 'all-images', projectId, targetId, nightSplit.queryKey],
     queryFn: () =>
-      apiClient.getImages(dbId!, {
+      apiClient.getAllImages(dbId!, {
         project_id: projectId || undefined, // null becomes undefined for API
         target_id: targetId || undefined,
-        limit: 10000, // Get all images
         nights: nightSplit.override ?? undefined,
       }),
     enabled: !!dbId && projectId !== undefined, // Need dbId and a project (or null=all-in-this-db)
