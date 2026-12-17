@@ -22,3 +22,9 @@
   clicked **Fix target position** one at a time. See
   [Fix every target's position at once](../ASTROMETRY_QUALITY.md#fix-every-targets-position-at-once).
   ([#1219](https://github.com/theatrus/psf-guard/issues/1219))
+- The calibration guide explains what a dark's noise and hot pixels are
+  compared with: the median of its peers without stray light, which can
+  come from other nights. A dark whose noise looks close to the frame
+  panel's Session column can still be graded noisy. See
+  [What is judged](../CALIBRATION_LIBRARY.md#what-is-judged).
+  ([#1288](https://github.com/theatrus/psf-guard/issues/1288))
