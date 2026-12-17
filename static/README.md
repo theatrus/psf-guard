@@ -253,6 +253,9 @@ so far:
 - `astrometry.ts`: Seiza's catalogs and their installs, comets, and
   RC-Astro license checks.
 - `auth.ts`: signing in, users, access tokens and a user's preferences.
+- `calibrations.ts`: the calibration library, its frames, sessions and
+  masters, calibration health and reports, duplicate frames, and flat
+  groups.
 - `common.ts`: a target, an image's astrometry analysis, batch grading,
   and a preview's state.
 - `catalog.ts`: file checks, the directory cache, moving frames and

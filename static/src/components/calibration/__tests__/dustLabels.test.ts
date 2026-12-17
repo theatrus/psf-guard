@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { flatSpot } from '../../../test/flatGroupFixtures';
 import { featureLabel, featureMark, isLarge, isRound, spotWords, spotsSummary, whereDust } from '../dustLabels';
 
 describe('dust labels', () => {
@@ -24,7 +25,7 @@ describe('dust labels', () => {
   });
 
   it('says what became of a spot between two sessions', () => {
-    const spot = { kind: 'new' as const, darker: true, x: 0, y: 0, radius: 300, peak_pct: 0.3 };
+    const spot = flatSpot({ kind: 'new', darker: true, x: 0, y: 0, radius: 300, peak_pct: 0.3 });
     expect(spotWords(spot)).toBe('New');
     expect(spotWords({ ...spot, shape: 'disk' })).toBe('New disk');
     expect(spotWords({ ...spot, kind: 'moved', shape: 'donut', within_tolerance: true })).toBe('Moved donut within focus travel');

@@ -67,7 +67,8 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(30);
 const CHANGE_NAMES: usize = 20;
 
 /// Where a catalog's duplicate check or repair stands.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, ts_rs::TS)]
+#[ts(rename = "CalibrationDuplicateStatus")]
 pub struct DuplicateJobStatus {
     /// `idle` before the first run, `running`, then `done`, `stopped` or
     /// `failed`.
@@ -113,7 +114,8 @@ pub struct DuplicateJobStatus {
     revision: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, ts_rs::TS)]
+#[ts(rename = "CalibrationRepaired")]
 pub struct Repaired {
     pub run: u64,
     pub finished_at: i64,
@@ -121,7 +123,8 @@ pub struct Repaired {
 }
 
 /// How the plan a repair found differs from the one previewed.
-#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, PartialEq, ts_rs::TS)]
+#[ts(rename = "CalibrationPlanChange")]
 pub struct PlanChange {
     pub groups_before: usize,
     pub groups_after: usize,

@@ -45,7 +45,7 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 const YIELD_POLL: Duration = Duration::from_millis(250);
 
 /// Where a catalog's grading stands, for the progress route.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, ts_rs::TS)]
 pub struct CalibrationQualityProgress {
     pub running: bool,
     /// `measuring`, `waiting` while interactive work runs, or `grading`.

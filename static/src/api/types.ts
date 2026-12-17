@@ -14,6 +14,7 @@ export * from './types/studio';
 // Generated from the server's Rust types; see `src/generated/api/`.
 export * from '../generated/api/astrometry';
 export * from '../generated/api/auth';
+export * from '../generated/api/calibrations';
 export * from '../generated/api/catalog';
 export * from '../generated/api/common';
 export * from '../generated/api/databases';

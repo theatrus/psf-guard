@@ -3,12 +3,13 @@ import { configure, fireEvent, render, screen, waitFor, within } from '@testing-
 import { http, HttpResponse } from 'msw';
 import { createMemoryRouter, RouterProvider, useLocation } from 'react-router-dom';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { CalibrationSession, FlatGroupsRig, FlatGroupUseView, FlatSession } from '../../../api/types';
+import type { CalibrationSession, FlatGroupUseView, FlatSession } from '../../../api/types';
 import { server } from '../../../test/msw-server';
 import { OPEN_SETTINGS_EVENT, type OpenSettingsDetail } from '../../../utils/settingsIntent';
 import CalibrationPage from '../CalibrationPage';
 import { browseGroups, groupName } from '../flatGroupBrowse';
 import { timeLabel } from '../flatGroupLabels';
+import { flatSpot, flatGroup, flatSplit, flatEvent, flatFamily, flatRig } from '../../../test/flatGroupFixtures';
 
 const ok = (data: unknown) => HttpResponse.json({ success: true, data, error: null });
 
@@ -23,29 +24,29 @@ function response(key: string, night: string, sessions: string[], frames = 10): 
   };
 }
 
-const spots = [{ kind: 'new' as const, darker: true, x: 1418, y: 3540, radius: 40, peak_pct: 1.6 }];
+const spots = [flatSpot({ kind: 'new', darker: true, x: 1418, y: 3540, radius: 40, peak_pct: 1.6 })];
 
 /** R: group 1 (09-07, 09-16) and group 2 (09-20), split at new dust seen
  *  in R and G; R 09-14 has too few flats to measure. G: 09-10 and 09-13,
  *  split at a changed vignette. */
-const RIG: FlatGroupsRig = {
-  rig_uuid: 'rig', name: 'UltraCat', measured: true,
+const RIG = flatRig({
+  rig_uuid: 'rig', name: 'Scope 1', measured: true,
   dust_limit_pct: 1, pattern_limit_pct: 2, own_limits: [],
   angle_term: null, angle_pairs: 0,
-  events: [{
+  events: [flatEvent({
     key: 'e1', start: at('09-16', 2), end: at('09-20'), what: 'new dust: 1 shadow near (1418, 3540)',
     dust_pct: 1.6, broad_pct: 0.2, camera_side: true, filters: ['R', 'G'], rotations: [3],
     spots, before_response: 'r-0916', after_response: 'r-0920',
-  }, {
+  }), flatEvent({
     key: 'e2', start: at('09-10', 2), end: at('09-13'), what: 'the light pattern changed by 2.6%',
     dust_pct: 0.1, broad_pct: 2.6, camera_side: false, filters: ['G'], rotations: [3],
     spots: [], before_response: 'g-0910', after_response: 'g-0913',
-  }],
-  families: [{
+  })],
+  families: [flatFamily({
     key: 'R:3', filter: 'R', rotation: 3,
     groups: [
-      { key: 's-r0920', first_night: '2026-09-20', last_night: '2026-09-20', frames: 10, sessions: [response('r-0920', '2026-09-20', ['s-r0920'])], pairs: [] },
-      {
+      flatGroup({ key: 's-r0920', first_night: '2026-09-20', last_night: '2026-09-20', frames: 10, sessions: [response('r-0920', '2026-09-20', ['s-r0920'])], pairs: [] }),
+      flatGroup({
         key: 's-r0907', first_night: '2026-09-07', last_night: '2026-09-16', frames: 20,
         sessions: [
           response('r-0916', '2026-09-16', ['s-r0916']),
@@ -56,36 +57,36 @@ const RIG: FlatGroupsRig = {
           dust_pct: 0.46, broad_pct: 1.05,
         }],
         widest: { dust_pct: 0.46, broad_pct: 1.05, compared: 1 },
-      },
+      }),
     ],
-    splits: [{
+    splits: [flatSplit({
       before_response: 'r-0916', after_response: 'r-0920', before_night: '2026-09-16', after_night: '2026-09-20',
       start: at('09-16', 2), end: at('09-20'), dust_pct: 1.6, broad_pct: 0.2,
       reason: 'new dust: 1 shadow near (1418, 3540), 1.6% of the background (limit 1%)', event_key: 'e1', spots,
-    }],
-  }, {
+    })],
+  }), flatFamily({
     key: 'G:3', filter: 'G', rotation: 3.2,
     groups: [
-      { key: 's-g0913', first_night: '2026-09-13', last_night: '2026-09-13', frames: 10, sessions: [response('g-0913', '2026-09-13', ['s-g0913'])], pairs: [] },
-      { key: 's-g0910', first_night: '2026-09-10', last_night: '2026-09-10', frames: 10, sessions: [response('g-0910', '2026-09-10', ['s-g0910'])], pairs: [] },
+      flatGroup({ key: 's-g0913', first_night: '2026-09-13', last_night: '2026-09-13', frames: 10, sessions: [response('g-0913', '2026-09-13', ['s-g0913'])], pairs: [] }),
+      flatGroup({ key: 's-g0910', first_night: '2026-09-10', last_night: '2026-09-10', frames: 10, sessions: [response('g-0910', '2026-09-10', ['s-g0910'])], pairs: [] }),
     ],
-    splits: [{
+    splits: [flatSplit({
       before_response: 'g-0910', after_response: 'g-0913', before_night: '2026-09-10', after_night: '2026-09-13',
       start: at('09-10', 2), end: at('09-13'), dust_pct: 0.1, broad_pct: 2.6,
       reason: 'the light pattern changed by 2.6% (limit 2%)', event_key: 'e2', spots: [],
-    }],
-  }],
+    })],
+  })],
   unmeasured: [{ night: '2026-09-14', filter: 'r', rotation: 3.4, frames: 2, reason: 'needs 3 flats', sessions: ['s-r0914'] }],
-};
+});
 
 const USE: FlatGroupUseView = {
   groups: [{
     key: 's-r0907',
     masters: [{ id: 'm1', label: 'flat-R-0907.fits', created_at: 1, sources: 20, in_group: 20 }],
-    lights: { total: 14, own: 10, other_angle: 1, corrected: 0, undetermined: 3, no_same_side: 0 },
+    lights: { total: 14, own: 10, other_angle: 1, corrected: 0, undetermined: 3, no_same_side: 0, chosen: 0 },
     projects: [
-      { project_id: 7, name: 'M 44', lights: { total: 12, own: 8, other_angle: 1, corrected: 0, undetermined: 3, no_same_side: 0 } },
-      { project_id: 8, name: 'Heart', lights: { total: 2, own: 2, other_angle: 0, corrected: 0, undetermined: 0, no_same_side: 0 } },
+      { project_id: 7, name: 'M 44', lights: { total: 12, own: 8, other_angle: 1, corrected: 0, undetermined: 3, no_same_side: 0, chosen: 0 } },
+      { project_id: 8, name: 'M 81', lights: { total: 2, own: 2, other_angle: 0, corrected: 0, undetermined: 0, no_same_side: 0, chosen: 0 } },
     ],
   }],
   computed: true, lights: 20, pending: 4, unread: 2, refreshing: false,
@@ -93,7 +94,7 @@ const USE: FlatGroupUseView = {
 
 function listed(id: string, night: string, filter: string, overrides: Partial<CalibrationSession> = {}): CalibrationSession {
   return {
-    id, kind: 'flat', night: `2026-${night}`, rig_uuid: 'rig', rig_name: 'UltraCat', is_master: false,
+    id, kind: 'flat', night: `2026-${night}`, rig_uuid: 'rig', rig_name: 'Scope 1', is_master: false,
     filter, exposure_min_s: 2, exposure_max_s: 2, temp_min_c: -10, temp_max_c: -10, gain: 100, offset: 20,
     readout: null, binning: '1x1', width: 6240, height: 4160, rotation: 3, first_at: at(night), last_at: at(night, 2),
     frames: 10, ok: 10, suspect: 0, poor: 0, ungraded: 0, kept_out: 0, ...overrides,
@@ -128,11 +129,11 @@ function serve(): Seen {
     ])),
     http.get('/api/db/demo/calibrations', () => ok({
       schema_version: 9, frame_count: 70, master_count: 1,
-      rigs: [{ rig_uuid: 'rig', name: 'UltraCat', frame_count: 70, bias: 0, dark: 10, dark_flat: 0, flat: 60 }],
+      rigs: [{ rig_uuid: 'rig', name: 'Scope 1', frame_count: 70, bias: 0, dark: 10, dark_flat: 0, flat: 60 }],
     })),
     http.get('/api/db/demo/calibrations/project-scope', () => ok({
       project_id: 7, lights: 12, unread: 0, sessions: ['s-r0920'], frames: 10, masters: [],
-      rigs: [{ rig_uuid: 'rig', name: 'UltraCat' }], pending: 0, revision: 'r7', refreshing: false,
+      rigs: [{ rig_uuid: 'rig', name: 'Scope 1' }], pending: 0, revision: 'r7', refreshing: false,
     })),
     http.get('/api/db/demo/calibrations/sessions', ({ request }) => {
       const params = new URL(request.url).searchParams;
@@ -352,7 +353,7 @@ describe('browsing flat groups', () => {
     expect(within(feeds).getByTestId('flat-group-lights')).toHaveTextContent(
       '14 lights use this flat group: 10 on their own side, 3 undetermined, 1 from another angle.');
     const links = within(feeds).getAllByTestId('flat-group-lights-link');
-    expect(links.map((link) => link.textContent)).toEqual(['M 44: 12 lights', 'Heart: 2 lights']);
+    expect(links.map((link) => link.textContent)).toEqual(['M 44: 12 lights', 'M 81: 2 lights']);
     const href = new URL(links[0].getAttribute('href')!, 'http://x');
     expect(href.pathname).toBe('/grid');
     expect(href.searchParams.get('project')).toBe('7');
@@ -481,7 +482,7 @@ describe('browsing flat groups', () => {
     server.use(
       http.get('/api/db/demo/calibrations/project-scope', () => ok({
         project_id: 7, lights: 12, unread: 0, sessions: ['s-r0907', 's-g0913'], frames: 20, masters: [],
-        rigs: [{ rig_uuid: 'rig', name: 'UltraCat' }], pending: 0, revision: 'r7', refreshing: false,
+        rigs: [{ rig_uuid: 'rig', name: 'Scope 1' }], pending: 0, revision: 'r7', refreshing: false,
       })),
       http.get('/api/db/demo/calibrations/flat-groups/use', () => ok({ ...USE, pending: 0, unread: 0 })),
     );
@@ -498,7 +499,7 @@ describe('browsing flat groups', () => {
     server.use(
       http.get('/api/db/demo/calibrations/project-scope', () => ok({
         project_id: 7, lights: 12, unread: 0, sessions: ['s-r0907', 's-g0913'], frames: 20, masters: [],
-        rigs: [{ rig_uuid: 'rig', name: 'UltraCat' }], pending: 0, revision: 'r7', refreshing: false,
+        rigs: [{ rig_uuid: 'rig', name: 'Scope 1' }], pending: 0, revision: 'r7', refreshing: false,
       })),
       http.get('/api/db/demo/calibrations/flat-groups/use', () => ok({ ...USE, pending: 0, unread: 3 })),
     );

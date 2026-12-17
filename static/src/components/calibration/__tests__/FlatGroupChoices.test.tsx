@@ -6,6 +6,7 @@ import { browseGroups } from '../flatGroupBrowse';
 import { windowLabel } from '../flatGroupLabels';
 import FlatGroupDetail, { type GroupEditing } from '../FlatGroupDetail';
 import FlatGroupList from '../FlatGroupList';
+import { flatGroup, flatSplit, flatFamily, flatRig } from '../../../test/flatGroupFixtures';
 
 const session = (night: string, response: string): FlatSession => ({
   response_key: response,
@@ -22,7 +23,7 @@ const session = (night: string, response: string): FlatSession => ({
   sessions: [`s-${response}`],
 });
 
-const handSplit: FlatSplit = {
+const handSplit = flatSplit({
   before_response: 'r2',
   after_response: 'r3',
   before_night: '2026-09-12',
@@ -39,9 +40,9 @@ const handSplit: FlatSplit = {
     choice: 'split', label: 'HA at 0.0°, 2026-09-20 starts a group', chosen_at: 1_789_000_000,
     anchor_frame: 'flat-r3', agrees: false, orphaned: null, conflict: null,
   },
-};
+});
 
-const joined: FlatSplit = {
+const joined = flatSplit({
   before_response: 'r1',
   after_response: 'r2',
   before_night: '2026-09-10',
@@ -59,11 +60,11 @@ const joined: FlatSplit = {
     anchor_frame: 'flat-r2', agrees: false, orphaned: null,
     conflict: { key: 'c-1', start: 1, end: 2, what: 'new dust: 1 shadow near (1423, 3545)', filters: ['HA', 'OIII'] },
   },
-};
+});
 
-const rig: FlatGroupsRig = {
+const rig = flatRig({
   rig_uuid: 'rig',
-  name: 'C925',
+  name: 'Scope 9',
   measured: true,
   dust_limit_pct: 1,
   pattern_limit_pct: 2,
@@ -75,21 +76,21 @@ const rig: FlatGroupsRig = {
     choice: 'split', label: 'HA, 2026-08-01 starts a group', chosen_at: 1, anchor_frame: 'gone',
     agrees: null, orphaned: 'the flats it was made at are gone', conflict: null,
   }],
-  families: [{
+  families: [flatFamily({
     key: 'fam',
     filter: 'HA',
     rotation: 0,
     groups: [
-      { key: 'g2', first_night: '2026-09-20', last_night: '2026-09-20', frames: 10, sessions: [session('2026-09-20', 'r3')] },
-      {
+      flatGroup({ key: 'g2', first_night: '2026-09-20', last_night: '2026-09-20', frames: 10, sessions: [session('2026-09-20', 'r3')] }),
+      flatGroup({
         key: 'g1', first_night: '2026-09-10', last_night: '2026-09-12', frames: 20,
         sessions: [session('2026-09-12', 'r2'), session('2026-09-10', 'r1')],
-      },
+      }),
     ],
     splits: [handSplit],
     joins: [joined],
-  }],
-};
+  })],
+});
 
 function detail(key: string, edit?: GroupEditing) {
   const entry = browseGroups([rig]).find(key)!;
@@ -139,7 +140,7 @@ describe('splits and joins by hand', () => {
 
   it('joins at a measured split from the list, and marks a group that holds a join', () => {
     const measured: FlatSplit = { ...handSplit, reason: 'new dust: 1 shadow near (1, 1), 1.6% of the background (limit 1%)', dust_pct: 1.6, by_hand: null, choice: null };
-    const view: FlatGroupsRig = { ...rig, families: [{ ...rig.families[0], splits: [measured] }] };
+    const view: FlatGroupsRig = { ...rig, families: [flatFamily({ ...rig.families[0], splits: [measured] })] };
     const edit = editing();
     const browse = browseGroups([view]);
     render(<FlatGroupList families={browse.families} selected={undefined} showRig={false} onSelect={() => {}} edit={edit} />);

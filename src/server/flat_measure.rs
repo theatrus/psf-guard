@@ -87,7 +87,7 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 const EVERY_RIG: &str = "*";
 
 /// Where a catalog's flat measuring stands, for the job line and the page.
-#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, PartialEq, ts_rs::TS)]
 pub struct FlatMeasureStatus {
     /// `idle`; `queued` while requests settle, grading runs or a retry
     /// waits; `running`; or `paused` while a person paused the job.

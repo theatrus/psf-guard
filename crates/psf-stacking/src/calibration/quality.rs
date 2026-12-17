@@ -230,6 +230,8 @@ pub enum FrameMeasurement {
 
 /// What one measuring pass did.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationMeasureOutcome"))]
 pub struct MeasureOutcome {
     /// Frames that needed measuring when the pass began.
     pub pending: usize,
@@ -240,6 +242,8 @@ pub struct MeasureOutcome {
 
 /// What one grading pass found.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationGradeOutcome"))]
 pub struct GradeOutcome {
     pub graded: usize,
     pub ok: usize,
@@ -899,6 +903,8 @@ pub(super) fn carry_choice(
 
 /// How a frame came out, for the library listing.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationFrameGrade"))]
 pub struct FrameGrade {
     /// `ok`, `suspect` or `poor`; absent until graded.
     pub grade: Option<String>,
@@ -907,6 +913,10 @@ pub struct FrameGrade {
     /// The main finding in plain words, with its number.
     pub grade_reason: Option<String>,
     /// A person's choice: `use` or `exclude`.
+    #[cfg_attr(
+        feature = "ts",
+        ts(type = "import('../../api/types/common').CalibrationQualityOverride | null")
+    )]
     pub quality_override: Option<QualityOverride>,
 }
 

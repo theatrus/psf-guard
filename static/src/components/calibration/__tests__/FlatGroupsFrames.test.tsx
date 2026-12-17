@@ -9,6 +9,7 @@ import { OPEN_SETTINGS_EVENT, type OpenSettingsDetail } from '../../../utils/set
 import { AccessContext, type AccessContextValue } from '../../../auth/access';
 import CalibrationPage from '../CalibrationPage';
 import { FLAT_POLL_MS } from '../useFlatGroups';
+import { flatSpot, flatGroup, flatSplit, flatEvent, flatFamily, flatRig } from '../../../test/flatGroupFixtures';
 
 const ok = (data: unknown) => HttpResponse.json({ success: true, data, error: null });
 
@@ -25,62 +26,62 @@ function response(key: string, night: string, sessions: string[], previous: Flat
 }
 
 const spots = [
-  { kind: 'new' as const, darker: true, x: 1418, y: 3540, radius: 40, peak_pct: 1.6 },
-  { kind: 'gone' as const, darker: false, x: 3000, y: 1200, radius: 30, peak_pct: 0.4 },
+  flatSpot({ kind: 'new', darker: true, x: 1418, y: 3540, radius: 40, peak_pct: 1.6 }),
+  flatSpot({ kind: 'gone', darker: false, x: 3000, y: 1200, radius: 30, peak_pct: 0.4 }),
 ];
 
-const RIG: FlatGroupsRig = {
-  rig_uuid: 'rig', name: 'UltraCat · ASI6200', measured: true,
+const RIG = flatRig({
+  rig_uuid: 'rig', name: 'Scope 1 · ASI6200', measured: true,
   dust_limit_pct: 1, pattern_limit_pct: 2, own_limits: [],
   angle_term: { dust_pct: 0.3, broad_pct: 0.7 }, angle_pairs: 12,
   // The rig computer keeps Central Daylight Time.
   clock: [{ from: 0, offset_seconds: -5 * 3600 }],
-  events: [{
+  events: [flatEvent({
     key: 'e1', start: at('09-16', 2), end: at('09-20'), what: 'new dust: 2 shadows near (1418, 3540)',
     dust_pct: 1.6, broad_pct: 0.2, camera_side: true, filters: ['R', 'G'], rotations: [3, 54],
     spots, before_response: 'r-0916', after_response: 'r-0920',
-  }, {
+  }), flatEvent({
     key: 'e2', start: at('09-10', 2), end: at('09-13'), what: 'the light pattern changed',
     dust_pct: 0.1, broad_pct: 2.6, camera_side: false, filters: ['G'], rotations: [3],
     spots: [], before_response: 'g-0910', after_response: 'g-0913',
-  }],
-  families: [{
+  })],
+  families: [flatFamily({
     key: 'R:3', filter: 'R', rotation: 3,
     groups: [
-      { key: 's-r0920', first_night: '2026-09-20', last_night: '2026-09-20', frames: 10, sessions: [response('r-0920', '2026-09-20', ['s-r0920'])] },
-      {
+      flatGroup({ key: 's-r0920', first_night: '2026-09-20', last_night: '2026-09-20', frames: 10, sessions: [response('r-0920', '2026-09-20', ['s-r0920'])] }),
+      flatGroup({
         key: 's-r0907', first_night: '2026-09-07', last_night: '2026-09-16', frames: 20,
         sessions: [
           response('r-0916', '2026-09-16', ['s-r0916'], { dust_pct: 0.09, broad_pct: 0.01 }),
           response('r-0907', '2026-09-07', ['s-r0907']),
         ],
-      },
+      }),
     ],
-    splits: [{
+    splits: [flatSplit({
       before_response: 'r-0916', after_response: 'r-0920', before_night: '2026-09-16', after_night: '2026-09-20',
       start: at('09-16', 2), end: at('09-20'), dust_pct: 1.6, broad_pct: 0.2,
       reason: 'new dust: 1 shadow near (1418, 3540), 1.6% of the background (limit 1%)', event_key: 'e1', spots,
-    }],
-  }, {
+    })],
+  }), flatFamily({
     key: 'G:3', filter: 'G', rotation: 3,
     groups: [
-      { key: 's-g0913', first_night: '2026-09-13', last_night: '2026-09-13', frames: 10, sessions: [response('g-0913', '2026-09-13', ['s-g0913'])] },
-      { key: 's-g0910', first_night: '2026-09-10', last_night: '2026-09-10', frames: 10, sessions: [response('g-0910', '2026-09-10', ['s-g0910'])] },
+      flatGroup({ key: 's-g0913', first_night: '2026-09-13', last_night: '2026-09-13', frames: 10, sessions: [response('g-0913', '2026-09-13', ['s-g0913'])] }),
+      flatGroup({ key: 's-g0910', first_night: '2026-09-10', last_night: '2026-09-10', frames: 10, sessions: [response('g-0910', '2026-09-10', ['s-g0910'])] }),
     ],
-    splits: [{
+    splits: [flatSplit({
       before_response: 'g-0910', after_response: 'g-0913', before_night: '2026-09-10', after_night: '2026-09-13',
       start: at('09-10', 2), end: at('09-13'), dust_pct: 0.1, broad_pct: 2.6,
       reason: 'the light pattern changed by 2.6% (limit 2%)', event_key: 'e2', spots: [],
-    }],
-  }],
+    })],
+  })],
   unmeasured: [{ night: '2026-09-14', filter: 'R', rotation: 3, frames: 2, reason: 'needs 3 flats', sessions: ['s-r0914'] }],
-};
+});
 
 const VIEW: FlatGroupsView = { available: true, rigs: [RIG] };
 
 function listed(id: string, night: string, filter: string, overrides: Partial<CalibrationSession> = {}): CalibrationSession {
   return {
-    id, kind: 'flat', night: `2026-${night}`, rig_uuid: 'rig', rig_name: 'UltraCat · ASI6200', is_master: false,
+    id, kind: 'flat', night: `2026-${night}`, rig_uuid: 'rig', rig_name: 'Scope 1 · ASI6200', is_master: false,
     filter, exposure_min_s: 2, exposure_max_s: 2, temp_min_c: -10, temp_max_c: -10, gain: 100, offset: 20,
     readout: null, binning: '1x1', width: 6240, height: 4160, rotation: 3, first_at: at(night), last_at: at(night, 2),
     frames: 10, ok: 10, suspect: 0, poor: 0, ungraded: 0, kept_out: 0, ...overrides,
@@ -124,7 +125,7 @@ function serve(view: FlatGroupsView = VIEW, progress: Record<string, unknown> = 
     ])),
     http.get('/api/db/demo/calibrations', () => ok({
       schema_version: 9, frame_count: 70, master_count: 0,
-      rigs: [{ rig_uuid: 'rig', name: 'UltraCat · ASI6200', frame_count: 70, bias: 0, dark: 10, dark_flat: 0, flat: 60 }],
+      rigs: [{ rig_uuid: 'rig', name: 'Scope 1 · ASI6200', frame_count: 70, bias: 0, dark: 10, dark_flat: 0, flat: 60 }],
     })),
     http.get('/api/db/demo/calibrations/sessions', ({ request }) => {
       const params = new URL(request.url).searchParams;
@@ -229,7 +230,7 @@ describe('Flat groups in Frames', () => {
     expect([tone('s-r0920'), tone('s-r0916'), tone('s-r0907')]).toEqual(['2', '1', '1']);
 
     const event = screen.getByTestId('flat-change-event');
-    expect(event).toHaveAccessibleName('Change in UltraCat · ASI6200: new dust: 2 shadows near (1418, 3540)');
+    expect(event).toHaveAccessibleName('Change in Scope 1 · ASI6200: new dust: 2 shadows near (1418, 3540)');
     expect(event).toHaveTextContent('Change · All filters and angles: camera side');
     expect(event).toHaveTextContent('dust 1.6% · pattern 0.20% · seen in R, G at 3°, 54°');
     // On the rig's clock: 14:00 UTC is 09:00 there.
@@ -327,11 +328,11 @@ describe('Flat groups in Frames', () => {
 
   it('draws disks, donuts and vignetting that changed at their shape, by what happened, under Spots', async () => {
     const changed = [
-      { kind: 'new' as const, darker: true, x: 3080, y: 2970, radius: 295, peak_pct: 0.33, shape: 'disk' as const,
-        bounds: [2785, 2675, 3375, 3265] as [number, number, number, number], within_tolerance: false },
-      { kind: 'moved' as const, darker: true, x: 520, y: 2060, radius: 120, peak_pct: 0.3, shape: 'donut' as const,
-        hole: 0.12, within_tolerance: true, offset_px: 18 },
-      { kind: 'gone' as const, darker: false, x: 3000, y: 1200, radius: 30, peak_pct: 0.4 },
+      flatSpot({ kind: 'new', darker: true, x: 3080, y: 2970, radius: 295, peak_pct: 0.33, shape: 'disk',
+        bounds: [2785, 2675, 3375, 3265], within_tolerance: false }),
+      flatSpot({ kind: 'moved', darker: true, x: 520, y: 2060, radius: 120, peak_pct: 0.3, shape: 'donut',
+        hole: 0.12, within_tolerance: true, offset_px: 18 }),
+      flatSpot({ kind: 'gone', darker: false, x: 3000, y: 1200, radius: 30, peak_pct: 0.4 }),
     ];
     const vignetting = [{ edge: 'bottom_left' as const, darker: true, x: 170, y: 3940, area: 180000, depth_pct: 2.39 }];
     const families = RIG.families.map((family) => ({
@@ -427,20 +428,20 @@ describe('Flat groups in Frames', () => {
 
   it('sums up each rig of several, and keeps to the rig chosen', async () => {
     const other: FlatGroupsRig = {
-      ...RIG, rig_uuid: 'redcat', name: 'RedCat · ASI2600', events: [], families: [], unmeasured: [],
+      ...RIG, rig_uuid: 'rig-2', name: 'Scope 2 · ASI2600', events: [], families: [], unmeasured: [],
       angle_term: null, angle_pairs: 0, dust_limit_pct: 1.5,
     };
     serve({ available: true, rigs: [RIG, other] });
     const first = renderPage('/calibration?db=demo&calKind=flat');
     await waitFor(() => expect(screen.getAllByTestId('flat-rig-summary')).toHaveLength(2));
     expect(screen.getAllByTestId('flat-rig-summary').map((line) => line.querySelector('strong')?.textContent))
-      .toEqual(['UltraCat · ASI6200: ', 'RedCat · ASI2600: ']);
+      .toEqual(['Scope 1 · ASI6200: ', 'Scope 2 · ASI2600: ']);
     expect(screen.getAllByTestId('flat-rig-summary')[1])
       .toHaveTextContent('Splits at 1.5% dust, 2% light pattern · no flats measured yet');
     first.unmount();
 
     serve({ available: true, rigs: [RIG, other] });
-    renderPage('/calibration?db=demo&calKind=flat&calRig=redcat');
+    renderPage('/calibration?db=demo&calKind=flat&calRig=rig-2');
     const lines = await screen.findAllByTestId('flat-rig-summary');
     expect(lines).toHaveLength(1);
     // One rig in view: its name goes without saying.
@@ -489,16 +490,16 @@ describe('Flat groups in Frames', () => {
     try {
       serve();
       const first = renderPage('/calibration?db=demo&calKind=flat');
-      fireEvent.click(await screen.findByRole('button', { name: 'Edit limits for UltraCat · ASI6200' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit limits for Scope 1 · ASI6200' }));
       expect(asked.at(-1)).toEqual({ intent: 'calibration', field: 'flat_split_dust_pct' });
       first.unmount();
 
       serve({ available: true, rigs: [{ ...RIG, own_limits: ['flat_split_pattern_pct'] }] });
       const second = renderPage('/calibration?db=demo&calKind=flat');
-      fireEvent.click(await screen.findByRole('button', { name: 'Edit limits for UltraCat · ASI6200' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit limits for Scope 1 · ASI6200' }));
       expect(asked.at(-1)).toEqual({
         intent: 'calibration',
-        rig: { uuid: 'rig', name: 'UltraCat · ASI6200' },
+        rig: { uuid: 'rig', name: 'Scope 1 · ASI6200' },
         field: 'flat_split_pattern_pct',
       });
       second.unmount();
@@ -506,7 +507,7 @@ describe('Flat groups in Frames', () => {
       // Grouped by time: Group flats is the setting that decides.
       serve({ available: true, rigs: [{ ...RIG, measured: false }] });
       renderPage('/calibration?db=demo&calKind=flat');
-      fireEvent.click(await screen.findByRole('button', { name: 'Edit limits for UltraCat · ASI6200' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit limits for Scope 1 · ASI6200' }));
       expect(asked.at(-1)).toEqual({ intent: 'calibration', field: 'flat_grouping' });
     } finally {
       window.removeEventListener(OPEN_SETTINGS_EVENT, listen);
@@ -543,7 +544,7 @@ describe('Flat groups in Frames', () => {
     const poll = { ...FLAT_POLL_MS };
     FLAT_POLL_MS.running = 50;
     try {
-      const running = { state: 'running', active: true, rig_uuid: 'rig', rig_name: 'UltraCat · ASI6200', priority: 'background' };
+      const running = { state: 'running', active: true, rig_uuid: 'rig', rig_name: 'Scope 1 · ASI6200', priority: 'background' };
       let progress: Record<string, unknown> = { ...running, stage: 'measuring flat sessions', done: 12, total: 40, label: 'Measuring flats · 12 of 40 sessions' };
       server.use(http.get('/api/db/demo/calibrations/flat-measure', () => {
         seen.quality += 1;
@@ -579,7 +580,7 @@ describe('Flat groups in Frames', () => {
   });
 
   it('tells the server which rig the page shows, and leaves out another rig\'s pass', async () => {
-    const other = { state: 'running', active: true, rig_uuid: 'redcat', rig_name: 'RedCat', stage: 'measuring flat sessions', done: 2, total: 5, label: 'Measuring flats · 2 of 5 sessions' };
+    const other = { state: 'running', active: true, rig_uuid: 'rig-2', rig_name: 'Scope 2', stage: 'measuring flat sessions', done: 2, total: 5, label: 'Measuring flats · 2 of 5 sessions' };
     const seen = serve(VIEW, other);
     renderPage('/calibration?db=demo&calKind=flat&calRig=rig');
     await waitFor(() => expect(seen.groups).toBe(1));
@@ -597,7 +598,7 @@ describe('Flat groups in Frames', () => {
 
   it('lifts no rig when every rig is in view, and still shows the pass', async () => {
     const seen = serve(VIEW, {
-      state: 'running', active: true, rig_uuid: 'rig', rig_name: 'UltraCat · ASI6200',
+      state: 'running', active: true, rig_uuid: 'rig', rig_name: 'Scope 1 · ASI6200',
       stage: 'measuring flat sessions', done: 12, total: 40, priority: 'background',
       label: 'Measuring flats · 12 of 40 sessions',
     });

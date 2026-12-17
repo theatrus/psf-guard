@@ -195,6 +195,7 @@ pub struct CalibrationImportOutcome {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CalibrationRigSummary {
     pub rig_uuid: String,
     pub name: String,
@@ -217,6 +218,7 @@ pub struct CalibrationRigSummary {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CalibrationLibrarySummary {
     pub schema_version: i64,
     pub frame_count: usize,
@@ -225,9 +227,14 @@ pub struct CalibrationLibrarySummary {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CalibrationFrameSummary {
     pub frame_uuid: String,
     pub rig_uuid: String,
+    #[cfg_attr(
+        feature = "ts",
+        ts(type = "import('../../api/types/common').CalibrationKind")
+    )]
     pub kind: CalibrationKind,
     pub source_path: String,
     pub source_exists: bool,
@@ -250,6 +257,10 @@ pub struct CalibrationFrameSummary {
     /// Rotator angle in degrees at capture, when the rig recorded one.
     pub rotation: Option<f64>,
     /// User-set validity boundary; absent means both directions.
+    #[cfg_attr(
+        feature = "ts",
+        ts(type = "import('../../api/types/common').CalibrationValidDirection | null")
+    )]
     pub valid_direction: Option<ValidDirection>,
     /// Median level of a raw dark or dark-flat, once measured.
     pub dark_level: Option<f64>,
@@ -274,6 +285,7 @@ pub struct CalibrationLibraryDetails {
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CalibrationMutationOutcome {
     pub frames_removed: usize,
     pub masters_removed: usize,

@@ -39,6 +39,8 @@ const COMPARE_ROUNDS: usize = 3;
 
 /// What one pass did.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "FlatGroupPassOutcome"))]
 pub struct PassOutcome {
     pub sessions: usize,
     pub measured: usize,

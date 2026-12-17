@@ -60,6 +60,8 @@ pub const FLAT_CHECK_AGE_DAYS: f64 = super::rules::DEFAULT_FLAT_CHECK_AGE_DAYS;
 
 /// How serious a finding is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationHealthLevel"))]
 #[serde(rename_all = "snake_case")]
 pub enum HealthLevel {
     /// Worth a look; the light still calibrates.
@@ -70,6 +72,8 @@ pub enum HealthLevel {
 
 /// Which rule a finding comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationHealthCode"))]
 #[serde(rename_all = "snake_case")]
 pub enum HealthCode {
     /// Nothing in the library matches the light's camera and settings.
@@ -118,6 +122,8 @@ impl LightFinding {
 
 /// How many lights of one night and filter a finding holds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationNightFilterLights"))]
 pub struct NightFilterLights {
     pub night: String,
     pub filter: String,
@@ -126,6 +132,8 @@ pub struct NightFilterLights {
 
 /// One finding across a project: its lights, by night and filter.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationHealthFinding"))]
 pub struct HealthFinding {
     pub code: HealthCode,
     pub level: HealthLevel,
@@ -140,6 +148,8 @@ pub struct HealthFinding {
 
 /// How well the library calibrates one project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ProjectCalibrationHealth"))]
 pub struct ProjectHealth {
     pub project_id: i32,
     /// The worst finding's level; absent when nothing was found.

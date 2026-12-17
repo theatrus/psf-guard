@@ -4,6 +4,7 @@ import type { ExportPlacement, WbppOptions } from '../../generated/api/transfer'
 import type { AutoImportSettings } from '../../generated/api/import';
 import type { ProcessingCategory } from '../../generated/api/tools';
 import type { ExportLayout, StarSource } from '../../generated/api/stacking';
+import type { CalibrationFrameSpan } from '../../generated/api/calibrations';
 
 export interface ApiResponse<T> {
   success: boolean;
@@ -70,16 +71,6 @@ export interface StackCalibrationMaster {
   /** A stack's master: the library's record of it, which the Calibration
    *  page's Masters list opens. Absent once the library forgets it. */
   library_id?: string;
-}
-
-/** What a set of calibration frames spans. */
-export interface CalibrationFrameSpan {
-  frames: number;
-  temp_min_c?: number;
-  temp_max_c?: number;
-  first_night?: string;
-  last_night?: string;
-  nights: number;
 }
 
 /**
@@ -366,78 +357,9 @@ export const DEFAULT_AUTOIMPORT_SETTINGS: AutoImportSettings = {
   new_targets: 'ask',
 };
 
-export interface CalibrationFrameSummary {
-  frame_uuid: string;
-  rig_uuid: string;
-  kind: 'bias' | 'dark' | 'dark_flat' | 'flat';
-  source_path: string;
-  source_exists: boolean;
-  captured_at?: number | null;
-  camera?: string | null;
-  width?: number | null;
-  height?: number | null;
-  binning_x?: number | null;
-  binning_y?: number | null;
-  gain?: number | null;
-  offset?: number | null;
-  readout_mode?: number | null;
-  /** The readout mode as N.I.N.A. names it, when the header spelled it that way. */
-  readout_mode_name?: string | null;
-  /** An integrated master from other software, used as a master as-is. */
-  is_master?: boolean;
-  bayer_pattern?: string | null;
-  exposure_s?: number | null;
-  camera_temp?: number | null;
-  filter?: string | null;
-  focal_length_mm?: number | null;
-  /** Rotator angle in degrees at capture, when the rig recorded one. */
-  rotation?: number | null;
-  /**
-   * User-set validity boundary: `forward` serves only lights captured at or
-   * after this frame, `backward` only at or before. Absent means both.
-   */
-  valid_direction?: CalibrationValidDirection | null;
-  /** Median level of a raw dark or dark-flat, once measured. */
-  dark_level?: number | null;
-  /** Spread of that dark's pixels around the median, measured with it. */
-  dark_level_sigma?: number | null;
-  /**
-   * The stray-light mark on a dark whose level sits well above the matching
-   * darks. Older builds read only this.
-   */
-  stray_light?: string | null;
-  /** The frame's grade once measured against its peers. */
-  grade?: CalibrationGrade | null;
-  /** The main finding's code, such as `level_excess` or `noise`. */
-  grade_code?: string | null;
-  /** The main finding in plain words, with its number. */
-  grade_reason?: string | null;
-  /** A person's choice, which outranks the grade. */
-  quality_override?: CalibrationQualityOverride | null;
-  /** Why the frame stays out of masters and exports, when it does. */
-  kept_out?: string | null;
-}
-
 export type CalibrationGrade = 'ok' | 'suspect' | 'poor';
 
-export type CalibrationKind = CalibrationFrameSummary['kind'];
-
-/** How well the library calibrates a project: lights that cannot be
- *  calibrated properly, or ones worth a look. */
-export type CalibrationHealthLevel = 'poor' | 'check';
-
-/** The rule a calibration health finding comes from. */
-export type CalibrationHealthCode =
-  | 'no_library'
-  | 'cannot_calibrate'
-  | 'thin_dark'
-  | 'thin_bias'
-  | 'flat_spots'
-  | 'old_flats'
-  | 'mixed_flats'
-  | 'suspect_frames'
-  | 'short_after_keep_out'
-  | 'flats_differ';
+export type CalibrationKind = 'bias' | 'dark' | 'dark_flat' | 'flat';
 
 export type CalibrationQualityOverride = 'use' | 'exclude';
 
