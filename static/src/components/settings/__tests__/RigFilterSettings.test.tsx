@@ -15,7 +15,7 @@ const CHOICES: FilterChoices = {
 };
 
 function rig(extra: Partial<RigSettings> = {}): RigSettings {
-  return { rig_uuid: RIG, name: 'C925 · ASI6200MM', databases: [], database_ids: [], frames: 40, rules: {}, ...extra };
+  return { rig_uuid: RIG, name: 'Scope 9 · ASI6200MM', databases: [], database_ids: [], frames: 40, rules: {}, ...extra };
 }
 
 function draw(shown: RigSettings) {
@@ -45,7 +45,7 @@ describe('RigFilterSettings', () => {
     expect(save).toBeDisabled();
     fireEvent.change(screen.getByLabelText('LRGB filters'), { target: { value: 'chroma' } });
     fireEvent.click(save);
-    await waitFor(() => expect(sent).toEqual([{ name: 'C925 · ASI6200MM', lrgb: 'chroma' }]));
+    await waitFor(() => expect(sent).toEqual([{ name: 'Scope 9 · ASI6200MM', lrgb: 'chroma' }]));
   });
 
   it('removes a set when it is put back to Not set', async () => {
@@ -55,7 +55,7 @@ describe('RigFilterSettings', () => {
     fireEvent.change(screen.getByLabelText('LRGB filters'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save filters' }));
     await waitFor(() =>
-      expect(sent).toEqual([{ name: 'C925 · ASI6200MM', narrowband: 'chroma_3nm' }]),
+      expect(sent).toEqual([{ name: 'Scope 9 · ASI6200MM', narrowband: 'chroma_3nm' }]),
     );
   });
 
