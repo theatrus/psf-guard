@@ -232,6 +232,14 @@ export type Finding = {
    * The limit it reached.
    */
   limit: number;
+  /**
+   * What the frame was compared with, in the frame's own sample units,
+   * for a check that compares it with other frames: the median level or
+   * noise of its peers, the quietest dark's level, or the hot pixel count
+   * of its peers. `None` for a check that judges the frame alone, and in
+   * findings stored before this field existed.
+   */
+  reference?: number;
 };
 
 /**
@@ -572,6 +580,14 @@ export type CalibrationFinding = {
    * The limit it reached.
    */
   limit: number;
+  /**
+   * What the frame was compared with, in the frame's own sample units,
+   * for a check that compares it with other frames: the median level or
+   * noise of its peers, the quietest dark's level, or the hot pixel count
+   * of its peers. `None` for a check that judges the frame alone, and in
+   * findings stored before this field existed.
+   */
+  reference?: number;
 };
 
 export type CalibrationKind = "bias" | "dark" | "dark_flat" | "flat";

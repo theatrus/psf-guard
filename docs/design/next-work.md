@@ -53,9 +53,9 @@ generated.
 | # | Item | Status |
 |---|---|---|
 | 19 | [Generate the planner's API types](#generate-the-planners-api-types) | Not started |
-| 20 | [Fix every target's position at once](#fix-every-targets-position-at-once) ([#1219](https://github.com/theatrus/psf-guard/issues/1219)) | Not started |
-| 21 | [Calibration limits that suit the frame's level](#calibration-limits-that-suit-the-frames-level) ([#1288](https://github.com/theatrus/psf-guard/issues/1288)) | Not started |
-| 22 | [Very large libraries](#very-large-libraries) ([#1290](https://github.com/theatrus/psf-guard/issues/1290)) | Not started |
+| 20 | [Fix every target's position at once](#fix-every-targets-position-at-once) ([#1219](https://github.com/theatrus/psf-guard/issues/1219)) | Done (2026-12-17); backported to 0.16 |
+| 21 | [Calibration limits that suit the frame's level](#calibration-limits-that-suit-the-frames-level) ([#1288](https://github.com/theatrus/psf-guard/issues/1288)) | Done (2026-12-17): each finding gives the number it was compared with; 0.16 needs a `seiza-calibration` 0.13 patch release for the same text |
+| 22 | [Very large libraries](#very-large-libraries) ([#1290](https://github.com/theatrus/psf-guard/issues/1290)) | Done (2026-12-17) for Images: lights read in pages, cards drawn near the view; backported to 0.16 |
 
 The other items under [Cleanup and structure](#cleanup-and-structure) and
 in the two feature lists are not ordered yet.
@@ -645,6 +645,10 @@ with, in Seiza's finding text, so the panel shows the comparison the grade
 made. If darks then still read as too strict, look at limits in ADU near
 the sample step.
 
+Built on 2026-12-17: Seiza's `Finding` gained `reference`, and its text
+reads, for example, `noise 1.52 times the median of 3.95 among its peers
+without stray light`. The limits are unchanged.
+
 ### Very large libraries
 
 [#1290](https://github.com/theatrus/psf-guard/issues/1290): with no project
@@ -654,3 +658,10 @@ server slow or run out of memory. Load the Images list in pages, or as the
 user scrolls, and check that the server builds each answer without reading
 the whole catalog into memory. Check Sequence, the Library and the quality
 summaries on a catalog of this size as well.
+
+Built on 2026-12-17 and measured on a catalog of 20,973 lights: Images reads
+the lights in pages of 5,000, each answered in about 40 ms, and draws only
+the cards near the view once it shows more than 2,000. The page went from
+733,375 elements to about 4,200. Still open: the 30-second refresh reads
+every page again, though unchanged data redraws nothing. Sequence draws
+one target's frames at a time, so it was not changed.

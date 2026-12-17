@@ -6,6 +6,15 @@
 
 ## Changes
 
+- A calibration frame's findings give the number each check compared it
+  with. A dark's noise is compared with its peers without stray light,
+  which can come from other nights, so a dark whose noise looks close to
+  the Session column can still be graded noisy. The finding now reads, for
+  example, `noise 1.52 times the median of 3.95 among its peers without
+  stray light`. Grades already stored gain the number the next time the
+  server starts. See
+  [What is judged](../CALIBRATION_LIBRARY.md#what-is-judged).
+  ([#1288](https://github.com/theatrus/psf-guard/issues/1288))
 - **Settings › Databases** can fix every target's stored position at once.
   Click **Check target positions** to list the targets stored away from
   where their frames' plate solves agree, then click **Move *N* targets**
