@@ -213,7 +213,8 @@ pub(super) fn adopt_external_master(
         matches!(
             frame.kind,
             CalibrationKind::Dark | CalibrationKind::DarkFlat
-        ),
+        )
+        .then_some(super::fingerprint::LEGACY_DARK_LEVEL_LIMIT),
         // Another program's master is used as it is.
         None,
     );
@@ -498,14 +499,17 @@ fn build_master_once(
     // The integrator's own stray-light screen is for darks the library has
     // not graded yet. Once every dark is graded or chosen, the grades have
     // kept the poor ones out, and the screen would only overrule a person
-    // who chose to use one anyway.
-    let dark_level_screening = match quality::index_of(conn, frames) {
+    // who chose to use one anyway. It leaves out what grading would mark
+    // poor: a dark past the rig's stray-light limit, counted, as grading
+    // counts it, in the quietest dark's pixel spread.
+    let screen = match quality::index_of(conn, frames) {
         Ok(index) => seiza_calibration::library::dark_level_screening(kind, frames, &index),
         Err(error) => {
             tracing::warn!("reading dark grades: {error:#}; screening every dark");
             matches!(kind, CalibrationKind::Dark | CalibrationKind::DarkFlat)
         }
     };
+    let dark_level_screening = screen.then_some(rules.dark.level_excess.poor as f32);
     // Every input comes from one rig, so the first one's geometry is the
     // set's. A raw input of another size is left as it is by Seiza.
     let overscan = frames
@@ -674,7 +678,7 @@ fn build_master_once(
             .then(seiza_stacking::ImpulseFilterOptions::default),
         flat_star_masking: flat_star_masking.then(seiza_stacking::FlatStarMaskingOptions::default),
         dark_level_screening: dark_level_screening
-            .then(seiza_stacking::DarkLevelScreening::default),
+            .map(|max_excess_sigma| seiza_stacking::DarkLevelScreening { max_excess_sigma }),
         overscan: overscan.clone(),
         cancel,
         progress,
