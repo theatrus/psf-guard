@@ -6,6 +6,18 @@
 
 ## Changes
 
+- Darks from one session no longer read as stray light or noisy because
+  their level drifts by a few ADU. A dark's level is now compared with the
+  median of its matching darks, in units of how much their levels scatter,
+  rather than with the quietest dark, and a rise of fewer than five sample
+  steps (5 ADU in 16-bit data) is never flagged. A dark's noise is flagged
+  only when it adds at least one sample step to its peers' median. Darks
+  where light got in, such as darks shot as dawn came, are still graded
+  Poor for stray light. The server measures every bias and dark once more
+  and grades them again. If you changed the **Dark stray light** limit in
+  **Settings › Processing › Calibration**, it returns to its default
+  (Suspect 3, Poor 5), because the limit is now counted in other units.
+  ([#1288](https://github.com/theatrus/psf-guard/issues/1288))
 - Images, Sequence and Stacks show every light in the catalog. Before, they
   stopped at 10,000, so a catalog with more lights left the rest out of
   Images with no project chosen. PSF Guard now reads the lights in pages of

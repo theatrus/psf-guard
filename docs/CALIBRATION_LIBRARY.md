@@ -1296,7 +1296,7 @@ A frame is judged against its peers:
 | Bias | level, distance from the set's in noise | 1 | 3 |
 | Bias, dark | noise, ratio to its peers | 1.1 | 1.3 |
 | Bias, dark | row or column banding, ratio to its noise | 0.25 | 0.5 |
-| Dark | level above the quietest peer, in that frame's spread | 0.5 | 1.0 |
+| Dark | level above its peers' median, in their levels' scatter | 3 | 5 |
 | Dark | hot pixels, ratio to its peers | 1.5 | 3 |
 | Flat | samples clipped | 0.05% | 0.5% |
 | Flat | brightest channel, share of full scale | 80% | 92% |
@@ -1305,8 +1305,18 @@ A frame is judged against its peers:
 | Flat | clear spots in one frame | 100 | 500 |
 | Flat | spots that change across the session | 3 | 20 |
 
+A dark's level is compared with the median level of its peers, in units
+of how much their levels scatter. Only a rise counts, and a rise of fewer
+than five sample steps is never flagged: 5 ADU in 16-bit data, or 80 ADU
+for a 12-bit camera that writes 16-bit files. A session's darks drift by a
+few ADU as the sensor settles, so a set of darks without stray light grades
+clean even though its highest frame sits several ADU above its lowest.
+Likewise, a dark's noise is flagged only when it adds at least one sample
+step to its peers' median noise.
+
 Darks are compared for noise and hot pixels only with the peers whose
-level passed, since light raises both. Those peers can come from other
+level passed, since light raises both. When fewer than half of them
+passed, all of them are used. Those peers can come from other
 nights, so the median a dark's noise is compared with can sit below the
 Session column in the frame's panel, which shows the other darks of its
 own night. A finding gives the number it used, such as `noise 1.52 times
@@ -1404,16 +1414,20 @@ drops the worst frame but keeps the milder ones, and subtracting that master
 pushes every light's sky below zero and carves a bowl that later shows as
 colored corners.
 
-The dark check catches this. A dark more than one noise sigma above the
-quietest frame that could stand in for it is poor, with the reason **stray
-light**. Peers come from every night, so a morning whose darks all leaked
-is still caught by a clean set from another night. A lone frame with
+The dark check catches this. A dark whose level rises more than five
+times the scatter of its peers' levels above their median, and at least
+five sample steps, is poor, with the reason **stray light**. Frames that
+far above are left out and the median measured again, so a set where half
+the darks caught light, like the one above, is still caught. Peers come
+from every night, so a morning whose darks all leaked is still caught by a
+clean set from another night. A lone frame with
 nothing to compare against stays in use. The frame panel gives each measured
 dark's and dark-flat's level and spread in ADU beside its session's. The
 verdict also goes into the frame's `stray_light`
 column, which older PSF Guard builds read. While some dark in a master's set
-has no grade yet, master building applies the same rule to its own inputs,
-which catches a dark the job has not reached yet. Once every dark in the set
+has no grade yet, master building checks its own inputs, which catches a
+dark the job has not reached yet: it leaves out a dark more than one noise
+sigma above the quietest of them. Once every dark in the set
 is graded or chosen, it leaves the grades to decide, so **Use anyway** puts a
 dark back into its master. A master's record lists only the frames it
 combined.
@@ -1914,7 +1928,7 @@ ASI2600MM)`. An editor can open the rig's settings from there.
 | `grade_bias_level` | Bias level, in the set's noise | suspect 1, poor 3 | 0–1000 | frame grades |
 | `grade_bias_noise` | Bias noise, ratio to its set | 1.1, 1.3 | 0–100 | frame grades |
 | `grade_bias_banding` | Bias banding, ratio to its noise | 0.25, 0.5 | 0–100 | frame grades |
-| `grade_dark_level` | Dark stray light, in its spread | 0.5, 1 | 0–1000 | frame grades |
+| `grade_dark_level_rise` | Dark stray light, rise above its peers' median level in their scatter | 3, 5 | 0–1000 | frame grades |
 | `grade_dark_noise` | Dark noise, ratio to its peers | 1.1, 1.3 | 0–100 | frame grades |
 | `grade_dark_hot_pixels` | Dark hot pixels, ratio to its peers | 1.5, 3 | 0–1000 | frame grades |
 | `grade_dark_banding` | Dark banding, ratio to its noise | 0.25, 0.5 | 0–100 | frame grades |
