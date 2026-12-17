@@ -31,13 +31,13 @@ describe('Reading every light', () => {
     serveLights(12, requests);
     const { apiClient } = await import('../client');
 
-    const images = await apiClient.getAllImages('main', { project_id: 3, nights: 'utc' }, 5);
+    const images = await apiClient.getAllImages('main', { project_id: 3, nights: 'rig' }, 5);
 
     expect(images.map((image) => image.id)).toEqual(Array.from({ length: 12 }, (_, index) => 12 - index));
     expect(requests.map((params) => [params.get('offset'), params.get('limit')])).toEqual([
       ['0', '5'], ['5', '5'], ['10', '5'],
     ]);
-    expect(requests.every((params) => params.get('project_id') === '3' && params.get('nights') === 'utc')).toBe(true);
+    expect(requests.every((params) => params.get('project_id') === '3' && params.get('nights') === 'rig')).toBe(true);
   });
 
   it('asks once more when the last page is full, and stops on an empty one', async () => {
