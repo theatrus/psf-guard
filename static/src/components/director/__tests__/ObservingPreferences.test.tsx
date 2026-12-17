@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { server } from '../../../test/msw-server';
 import ObservingPreferences from '../ObservingPreferences';
-import type { ObservingSettings } from '../../../api/directorPreferences';
+import type { ObservingSettings } from '../../../api/types';
 
 const empty = (scope: ObservingSettings['scope'], scope_id: string): ObservingSettings => ({ scope, scope_id, revision: 0, enabled: null, site_id: null, project_order: null, overrides: { weights: {}, importance: null, minimum_dwell_ms: null, switch_margin: null } });
 const ok = (data: unknown) => HttpResponse.json({ success: true, data, error: null });

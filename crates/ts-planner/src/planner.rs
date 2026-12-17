@@ -25,6 +25,8 @@ use crate::visibility::{clip_meridian_window, seconds, FlipZone, SkyTarget, Visi
 /// Why Target Scheduler set a target aside, in its own words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ScheduleTargetReason"))]
 pub enum TargetReason {
     Complete,
     NeverRises,
@@ -77,6 +79,8 @@ pub(crate) enum ProjectReason {
 /// A scoring rule, with Target Scheduler's name and default weight.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ScheduleRule"))]
 pub enum Rule {
     MeridianFlipPenalty,
     MeridianWindowPriority,
@@ -126,6 +130,8 @@ impl Rule {
 
 /// One rule's part in a target's score.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ScheduleRuleScore"))]
 pub struct RuleScore {
     pub rule: Rule,
     /// 0 to 1.
@@ -135,6 +141,8 @@ pub struct RuleScore {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ScheduleScore"))]
 pub struct Score {
     /// Σ weight ÷ 100 × raw.
     pub total: f64,

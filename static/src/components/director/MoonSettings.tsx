@@ -1,4 +1,4 @@
-import type { DirectorMoonPolicy } from '../../api/directorTypes';
+import type { DirectorMoonPolicy } from '../../api/types';
 import { defaultMoonPolicy, moonProblem } from './moonPolicy';
 
 export default function MoonSettings({ value, disabled, onChange }: {

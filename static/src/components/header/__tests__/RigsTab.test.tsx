@@ -8,7 +8,7 @@ import { server } from '../../../test/msw-server';
 import RigsTab from '../RigsTab';
 import { liveSummary } from '../liveSummary';
 import { withoutPlanningParams } from '../../../hooks/useUrlState';
-import type { DirectorRigStatusView, DirectorRigSummary } from '../../../api/directorTypes';
+import type { DirectorRigStatusView, DirectorRigSummary } from '../../../api/types';
 
 const ok = (data: unknown) => ({ success: true, data, error: null });
 const enabled = { protocol_version: 1, enabled: true, instance_id: '11111111-1111-4111-8111-111111111111', database_management: true };
@@ -18,7 +18,7 @@ const view = (name: string, state: DirectorRigStatusView['connectivity']['state'
   status: phase ? { rig_id: `id-${name}`, session_id: 's', reported_at_ms: 1_700_000_000_000, received_at_ms: 1_700_000_000_001, payload: { phase } } : null,
   status_age_ms: 5000, status_stale: stale,
   connectivity: { state, last_contact_ms: 1_700_000_000_001, age_ms: 5000 },
-  report: phase ? 'director' : null, exposing: phase === 'exposing' && !stale,
+  report: phase ? 'director' : null, exposing: phase === 'exposing' && !stale, sync: null,
 });
 
 function Location() {
@@ -48,7 +48,7 @@ describe('Live chip', () => {
     expect(liveSummary([leased], now).label).toBe('1 rig · 1 online');
     // A rig with only the Sync plugin exposes through N.I.N.A.'s sequence report.
     const syncOnly = { ...view('Ultracat', 'online', null), report: 'sync' as const, exposing: true };
-    syncOnly.sync = { last_contact_ms: now - 5000, plugin_version: '1.4.0', latest_action: null, sequence_stale: false,
+    syncOnly.sync = { last_contact_ms: now - 5000, plugin_version: '1.4.0', latest_action: null, problems: [], sequence_stale: false,
       sequence: { session_id: 's', reported_at_ms: now - 5000, received_at_ms: now - 5000, fresh_for_ms: 120_000, running: true,
         activity: { kind: 'exposing', target_name: 'Propeller Nebula', exposure_seconds: 300 }, recent: {} } };
     const summary = liveSummary([view('C925', 'online', 'idle'), syncOnly], now);

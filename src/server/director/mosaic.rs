@@ -15,14 +15,15 @@ use psf_guard_director_meta::framing::FramingDraft;
 use rusqlite::{OpenFlags, OptionalExtension};
 use std::{collections::BTreeMap, time::Duration};
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 struct PanelProgress {
     desired: i64,
     acquired: i64,
     accepted: i64,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorMosaicPanel")]
 struct MosaicPanel {
     panel_id: String,
     rig: NamedIdentity,
@@ -38,6 +39,7 @@ struct MosaicPanel {
     /// `ready`: a stack preview placed by its plate solve. `unsolved`: a stack
     /// exists but no solve reaches its grid, so it cannot be placed.
     /// `no_stack`, `missing_target`, `missing_catalog`: nothing to draw yet.
+    #[ts(type = "'ready' | 'unsolved' | 'no_stack' | 'missing_target' | 'missing_catalog'")]
     status: &'static str,
     /// The stack drawn by default: the first of `stacks`.
     preview: Option<SkyPreview>,
@@ -47,7 +49,8 @@ struct MosaicPanel {
 
 /// Where a framing panel's frames were shot, for the framing to draw it
 /// as shot ([`super::measured`]).
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorMeasuredPanel")]
 pub(super) struct MeasuredPanel {
     /// The rig framed on its own the panel belongs to; `None` for the
     /// shared framing.
@@ -56,7 +59,8 @@ pub(super) struct MeasuredPanel {
     pub(super) geometry: MeasuredGeometry,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorMosaicPreview")]
 pub(super) struct Mosaic {
     project: NamedIdentity,
     /// `None` until the project has been activated; panels then come from
@@ -501,3 +505,16 @@ pub(super) async fn get(
         .await?;
     Ok(Json(ApiResponse::success(mosaic)))
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<Mosaic>(),
+        declaration::<MeasuredPanel>(),
+        declaration::<PanelProgress>(),
+        declaration::<MosaicPanel>(),
+    ]
+};

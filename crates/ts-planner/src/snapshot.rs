@@ -54,6 +54,8 @@ impl Default for Preferences {
 /// `project.state`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "TsProjectState"))]
 pub enum ProjectState {
     Draft,
     Active,
@@ -87,6 +89,8 @@ impl ProjectState {
 /// `project.priority`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "NightPlanPriority"))]
 pub enum ProjectPriority {
     Low,
     Normal,

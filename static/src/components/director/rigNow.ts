@@ -1,4 +1,4 @@
-import type { DirectorRigSummary, SyncLive } from '../../api/directorTypes';
+import type { DirectorRigSummary, SyncLive } from '../../api/types';
 import { describeNow, statusIsStale, text } from './dashboardModel';
 import { describeSequence, sequenceIsStale } from './syncLiveModel';
 

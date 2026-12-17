@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Pencil, Trash2 } from 'lucide-react';
-import type { DirectorPlanRow } from '../../api/directorTypes';
+import type { DirectorPlanRow } from '../../api/types';
 import { DbPill, FamilyPill, ProjectRow, StatePill } from '../library/projectPills';
 import { stage, stageShort } from './planCardModel';
 import ActivateButton, { NeedsActivationPill } from './LibraryActivate';

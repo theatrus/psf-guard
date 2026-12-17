@@ -1,4 +1,4 @@
-import type { DirectorPlanRow, DirectorRigSummary } from '../../api/directorTypes';
+import type { DirectorPlanRow, DirectorRigSummary } from '../../api/types';
 import { describeRigNow, rigIsExposing, rigReportIsStale, rigTargetName } from '../director/rigNow';
 
 /** A rig as the Sky draws it: where it points now, if that can be told. */

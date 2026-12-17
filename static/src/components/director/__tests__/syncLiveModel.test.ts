@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { SyncLive } from '../../../api/directorTypes';
+import type { SyncLatestAction, SyncLive } from '../../../api/types';
 import { describeActivity, describeRecent, describeSequence, describeSyncAction } from '../syncLiveModel';
 
 const NOW = 1_800_000_000_000;
 const live = (sequence: Partial<NonNullable<SyncLive['sequence']>> | null, stale = false): SyncLive => ({
-  last_contact_ms: NOW - 60_000, plugin_version: '1.5.0.0', latest_action: null, sequence_stale: stale,
+  last_contact_ms: NOW - 60_000, plugin_version: '1.5.0.0', latest_action: null, problems: [], sequence_stale: stale,
   sequence: sequence && { session_id: 's', reported_at_ms: NOW - 10_000, received_at_ms: NOW - 5_000, fresh_for_ms: 45_000, running: true, recent: {}, ...sequence },
 });
 
@@ -16,7 +16,8 @@ describe('Sync plugin on Live', () => {
     expect(describeSyncAction({ at_ms: 1, action: 'export', outcome: 'ok', operation: 'push_planning', detail: 'export-id' })).toBe('Sent planning to N.I.N.A.');
     expect(describeSyncAction({ at_ms: 1, action: 'image_upload', outcome: 'ok', operation: 'light', detail: 'M31_0001.fits' })).toBe('Uploaded M31_0001.fits');
     expect(describeSyncAction({ at_ms: 1, action: 'image_upload', outcome: 'refused', detail: 'sha256 mismatch' })).toBe('Uploaded an image: refused (sha256 mismatch)');
-    expect(describeSyncAction({ at_ms: 1, action: 'something_new', outcome: 'ok' })).toBe('something new');
+    // A newer server may report an action this page does not know.
+    expect(describeSyncAction({ at_ms: 1, action: 'something_new' as unknown as SyncLatestAction['action'], outcome: 'ok' })).toBe('something new');
     expect(describeSyncAction({ at_ms: 1, action: 'director_image_upload', outcome: 'ok', detail: 'M31_0003.fits' })).toBe('Director uploaded M31_0003.fits');
     expect(describeSyncAction({ at_ms: 1, action: 'director_image_upload', outcome: 'refused', detail: 'image uploads are off' })).toBe('Director uploaded an image: refused (image uploads are off)');
   });

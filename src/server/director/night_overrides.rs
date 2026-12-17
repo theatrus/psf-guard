@@ -51,8 +51,9 @@ struct Listed {
 }
 
 /// One night's overrides, as an editor starts from them.
-#[derive(Serialize)]
-struct Night {
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "NightOverridesNight")]
+pub(super) struct Night {
     date: NightDate,
     /// Send this back with a change: 0 while the night has none.
     revision: u64,

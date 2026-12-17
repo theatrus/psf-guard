@@ -1,4 +1,4 @@
-import type { DirectorRigNowFields, DirectorRigStatusView } from '../../api/directorTypes';
+import type { DirectorRigNowFields, DirectorRigStatusView } from '../../api/types';
 
 /** The Director report is past its freshness lease. */
 export function statusIsStale(view: DirectorRigNowFields, nowMs: number): boolean {

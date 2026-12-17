@@ -8,7 +8,7 @@ import { AccessContext, useAccess } from '../../../auth/access';
 import FramingView from '../FramingView';
 import { DraftProvider } from '../pageDrafts';
 import { usePageDrafts } from '../pageDraftsState';
-import type { DirectorFramingDraft, DirectorMosaicPreview } from '../../../api/directorTypes';
+import type { DirectorFramingDraft, DirectorMosaicPreview } from '../../../api/types';
 import type { SkyPreview } from '../../../api/types';
 import { angleAt, moveBy, offsetFrom, skyAtStage, stackMatrix, thumbnailFov, toStage, viewAt } from '../framingModel';
 import { gridLayout } from '../mosaicLayout';
@@ -27,7 +27,7 @@ const oiiiStack: SkyPreview = { ...solvedStack, url: '/api/db/redcat/stack-previ
 const mosaic: DirectorMosaicPreview = { project: { id: 'project', name: 'Andromeda', revision: 1 }, activation_revision: 1, framing_revision: 1, framing_stale: false, warnings: [], panels: [
   { panel_id: 'r1c1', rig: rigA.rig, catalog_slug: 'redcat', catalog_name: 'RedCat 61', target_guid: 'g1', target_id: 7, target_name: 'M31 r1c1', progress: { desired: 72, acquired: 40, accepted: 36 }, status: 'ready', preview: solvedStack, stacks: [solvedStack, oiiiStack] },
   { panel_id: 'r2c1', rig: rigA.rig, catalog_slug: 'redcat', catalog_name: 'RedCat 61', target_guid: 'g2', target_id: 8, target_name: 'M31 r2c1', progress: { desired: 72, acquired: 0, accepted: 0 }, status: 'no_stack', preview: null, stacks: [] },
-] };
+], measured: [] };
 /** The same panels before anything was shot: none of them is locked by its frames. */
 const unshot: DirectorMosaicPreview = { ...mosaic, panels: mosaic.panels.map(panel => ({ ...panel, progress: panel.progress && { ...panel.progress, acquired: 0, accepted: 0 } })) };
 

@@ -12,6 +12,7 @@ mod checkpoint;
 /// Resolved recipe and local equipment context, immutable for one preparation.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Context {
     pub goal_id: String,
     pub target_id: String,
@@ -35,6 +36,7 @@ pub struct Context {
 /// Blocking estimates, not deadlines. Hook estimates include their nested work.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Estimates {
     pub unpark_ms: u64,
     pub center_ms: u64,
@@ -47,6 +49,7 @@ pub struct Estimates {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Operation {
     Unpark,
     Center { rotate: bool },
@@ -58,6 +61,7 @@ pub enum Operation {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Command {
     pub preparation_id: String,
     pub ordinal: u32,
@@ -89,6 +93,7 @@ pub enum Next {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "outcome", rename_all = "snake_case", deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Outcome {
     Succeeded,
     Failed { reason: String },
@@ -97,6 +102,8 @@ pub enum Outcome {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "PreparationCompletion"))]
 pub struct Completion {
     pub preparation_id: String,
     pub ordinal: u32,
@@ -108,6 +115,7 @@ pub struct Completion {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Observation {
     pub command: Command,
     pub issued_at_ms: u64,

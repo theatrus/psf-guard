@@ -58,6 +58,42 @@ mod mosaic;
 mod night_availability;
 mod night_overrides;
 mod night_plans;
+#[cfg(test)]
+pub(in crate::server) use night_plans::API_TYPES as NIGHT_PLAN_API_TYPES;
+/// The planner's types for the browser, module by module.
+#[cfg(test)]
+pub(in crate::server) const PLANNER_API_TYPES: &[&[crate::server::api_types::Declaration]] = &[
+    API_TYPES,
+    activation::API_TYPES,
+    catalog_adoption::API_TYPES,
+    catalog_discovery::API_TYPES,
+    catalog_rig::API_TYPES,
+    checkin::API_TYPES,
+    collaboration_leave::API_TYPES,
+    feasibility::API_TYPES,
+    framing::API_TYPES,
+    mosaic::API_TYPES,
+    plan::API_TYPES,
+    plan_progress::API_TYPES,
+    plan_removal::API_TYPES,
+    plans::API_TYPES,
+    preferences::API_TYPES,
+    rig_profile::API_TYPES,
+    rig_removal::API_TYPES,
+    rig_scheduling::API_TYPES,
+    site_forecast::API_TYPES,
+    site_profile::API_TYPES,
+    sky_image::API_TYPES,
+    sky_objects::API_TYPES,
+    sky_search::API_TYPES,
+    take_values::API_TYPES,
+    templates::API_TYPES,
+    ts_levers::API_TYPES,
+    visible_sky::API_TYPES,
+    file_delivery::API_TYPES,
+    collaboration_activation::API_TYPES,
+    plugin_view::API_TYPES,
+];
 mod night_sky;
 pub(super) mod pairing;
 mod plan;
@@ -1016,7 +1052,8 @@ fn writable(state: &AppState) -> Result<Arc<Service>, Error> {
     Ok(service)
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorStatus")]
 struct Status {
     protocol_version: u32,
     enabled: bool,
@@ -1039,9 +1076,13 @@ async fn status(State(state): State<Arc<AppState>>) -> Json<ApiResponse<Status>>
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorIdentityQuery")]
 struct Page {
+    #[ts(optional = nullable)]
     after: Option<Uuid>,
     #[serde(default = "page_size")]
+    #[ts(as = "Option<usize>", optional)]
     limit: usize,
 }
 fn page_size() -> usize {
@@ -1050,6 +1091,8 @@ fn page_size() -> usize {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorCreateIdentity")]
 struct CreateIdentity {
     id: Uuid,
     name: String,
@@ -1057,6 +1100,8 @@ struct CreateIdentity {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorRenameIdentity")]
 struct RenameIdentity {
     expected_revision: u64,
     name: String,
@@ -1109,6 +1154,8 @@ async fn rename_project(
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorAttachRequest")]
 struct AttachRequest {
     /// The plan to absorb: every database link it has moves to this plan.
     from_project_id: Uuid,
@@ -1131,6 +1178,8 @@ async fn attach_project(
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorDetachRequest")]
 struct DetachRequest {
     catalog_slug: String,
     source_project_guid: Uuid,
@@ -1140,6 +1189,7 @@ struct DetachRequest {
     /// once the person has seen what that is; without it a plan that has
     /// such work answers 409 saying what would go.
     #[serde(default)]
+    #[ts(as = "Option<bool>", optional)]
     drop_rig_work: bool,
 }
 
@@ -1205,6 +1255,127 @@ mod collaboration_leave;
 mod configuration_api;
 mod plan_removal;
 mod preferences;
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<Status>(),
+        declaration::<Page>(),
+        declaration::<CreateIdentity>(),
+        declaration::<RenameIdentity>(),
+        declaration::<AttachRequest>(),
+        declaration::<DetachRequest>(),
+        declaration::<psf_guard_director_meta::activation::ActivatedPlan>(),
+        declaration::<psf_guard_director_meta::activation::ActivatedRig>(),
+        declaration::<psf_guard_director_meta::activation::ActivatedTarget>(),
+        declaration::<psf_guard_director_meta::activation::Activation>(),
+        declaration::<crate::server::remote_audit::AuditAction>(),
+        declaration::<crate::server::remote_audit::AuditOutcome>(),
+        declaration::<psf_guard_director_core::bandpass::Bandpass>(),
+        declaration::<psf_guard_director_core::bandpass::BandpassKind>(),
+        declaration::<psf_guard_director_core::program::Binning>(),
+        declaration::<crate::ephemeris::BodyKind>(),
+        declaration::<psf_guard_director_meta::profile::CameraDefaults>(),
+        declaration::<psf_guard_director_meta::CatalogIdentity>(),
+        declaration::<psf_guard_director_meta::catalog_rig::CatalogRig>(),
+        declaration::<psf_guard_director_meta::activation::CometFraming>(),
+        declaration::<psf_guard_director_core::preparation::Command>(),
+        declaration::<psf_guard_director_core::program::Configuration>(),
+        declaration::<psf_guard_director_core::preparation::Context>(),
+        declaration::<psf_guard_director_meta::plan::Contribution>(),
+        declaration::<psf_guard_director_core::Decision>(),
+        declaration::<
+            psf_guard_director_meta::profile::Reported<psf_guard_director_meta::profile::Limits>,
+        >(),
+        declaration::<psf_guard_director_core::optics::Rotation>(),
+        declaration::<psf_guard_director_core::preparation::Estimates>(),
+        declaration::<psf_guard_director_meta::operation_inbox::Event>(),
+        declaration::<psf_guard_director_meta::operation_inbox::EventKind>(),
+        declaration::<psf_guard_director_core::priority::Factor>(),
+        declaration::<psf_guard_director_meta::inbox::FeedCursor>(),
+        declaration::<psf_guard_director_core::optics::FieldOfView>(),
+        declaration::<psf_guard_director_core::program::Filter>(),
+        declaration::<psf_guard_director_meta::site_forecast::ForecastSettings>(),
+        declaration::<psf_guard_director_meta::site_forecast::ForecastStatus>(),
+        declaration::<psf_guard_director_meta::framing::FramingDraft>(),
+        declaration::<psf_guard_director_meta::plan::Goal>(),
+        declaration::<psf_guard_director_core::visibility::Horizon>(),
+        declaration::<psf_guard_director_core::visibility::HorizonPoint>(),
+        declaration::<psf_guard_director_meta::activation::InactiveRig>(),
+        declaration::<crate::server::remote_audit::LatestAction>(),
+        declaration::<psf_guard_director_core::framing::layout::Layout>(),
+        declaration::<psf_guard_director_meta::profile::Limits>(),
+        declaration::<psf_guard_director_core::framing::measured::MeasuredGeometry>(),
+        declaration::<psf_guard_director_core::framing::measured::MeasuredSource>(),
+        declaration::<psf_guard_director_core::moon::MoonPolicy>(),
+        declaration::<psf_guard_director_core::night::Night>(),
+        declaration::<psf_guard_director_core::night::NightCurve>(),
+        declaration::<psf_guard_director_meta::plan::Objective>(),
+        declaration::<psf_guard_director_core::preparation::Observation>(),
+        declaration::<psf_guard_director_core::preparation::Operation>(),
+        declaration::<psf_guard_director_meta::operation_inbox::OperationReceipt>(),
+        declaration::<psf_guard_director_meta::site_profile::Origin>(),
+        declaration::<psf_guard_director_core::preparation::Outcome>(),
+        declaration::<psf_guard_director_core::priority::Overrides>(),
+        declaration::<psf_guard_director_core::framing::layout::PanelPlacement>(),
+        declaration::<psf_guard_director_core::framing::PanelSize>(),
+        declaration::<crate::ephemeris::Placed>(),
+        declaration::<psf_guard_director_meta::plan::PlanDraft>(),
+        declaration::<psf_guard_director_meta::activation::PlanIntent>(),
+        declaration::<psf_guard_director_core::priority::Policy>(),
+        declaration::<psf_guard_director_core::preparation::Completion>(),
+        declaration::<psf_guard_director_core::priority::Layer>(),
+        declaration::<psf_guard_director_core::program::Control>(),
+        declaration::<psf_guard_director_meta::catalog::ProjectMapping>(),
+        declaration::<psf_guard_director_core::priority::Provenance>(),
+        declaration::<crate::server::sync_sequence::RecentEvents>(),
+        declaration::<psf_guard_director_meta::activation::RemotePush>(),
+        declaration::<psf_guard_director_meta::rig_removal::RemovalBlocker>(),
+        declaration::<psf_guard_director_core::priority::ResolvedPolicy>(),
+        declaration::<psf_guard_director_meta::preferences::ResolvedScheduling>(),
+        declaration::<psf_guard_director_meta::profile::RigFilter>(),
+        declaration::<psf_guard_director_meta::profile::RigFilters>(),
+        declaration::<psf_guard_director_meta::framing::RigFraming>(),
+        declaration::<psf_guard_director_meta::profile::RigMode>(),
+        declaration::<psf_guard_director_meta::profile::RigProfile>(),
+        declaration::<psf_guard_director_meta::rig_removal::RigRemoval>(),
+        declaration::<psf_guard_director_meta::site_profile::RigSite>(),
+        declaration::<psf_guard_director_meta::inbox::RigStatus>(),
+        declaration::<psf_guard_director_core::night::Sample>(),
+        declaration::<psf_guard_director_meta::preferences::SchedulingOverrides>(),
+        declaration::<psf_guard_director_meta::preferences::SchedulingValues>(),
+        declaration::<psf_guard_director_core::priority::Scope>(),
+        declaration::<crate::server::sync_sequence::SequenceActivity>(),
+        declaration::<crate::server::sync_sequence::SequenceStatus>(),
+        declaration::<psf_guard_director_meta::site_forecast::SiteForecast>(),
+        declaration::<psf_guard_director_meta::site_profile::SiteProfile>(),
+        declaration::<psf_guard_director_meta::profile::SkyQuality>(),
+        declaration::<psf_guard_director_meta::profile::Source>(),
+        declaration::<crate::server::sync_sequence::SyncLive>(),
+        declaration::<psf_guard_director_core::night::TargetNight>(),
+        declaration::<psf_guard_director_core::night::TargetSample>(),
+        declaration::<psf_guard_director_meta::plan::TemplateChoice>(),
+        declaration::<psf_guard_director_meta::activation::TsSyncDelivery>(),
+        declaration::<psf_guard_director_core::optics::Optics>(),
+        declaration::<psf_guard_director_core::priority::Source>(),
+        declaration::<psf_guard_director_core::framing::FramingRequest>(),
+        declaration::<psf_guard_director_core::framing::FramingPreview>(),
+        declaration::<psf_guard_director_meta::IdentityPage>(),
+        declaration::<psf_guard_director_meta::merge::Attached>(),
+        declaration::<psf_guard_director_meta::equipment_report::EquipmentReport>(),
+        declaration::<psf_guard_director_core::framing::Footprint>(),
+        declaration::<psf_guard_director_core::framing::Overlay>(),
+        declaration::<psf_guard_director_core::framing::Panel>(),
+        declaration::<psf_guard_director_core::framing::View>(),
+        declaration::<psf_guard_director_core::framing::Mosaic>(),
+        declaration::<psf_guard_director_core::framing::layout::LayoutIssue>(),
+        declaration::<psf_guard_director_core::framing::layout::LayoutIssueKind>(),
+        declaration::<psf_guard_director_meta::workload::Policy>(),
+    ]
+};
+
 #[cfg(test)]
 mod tests;
 

@@ -100,6 +100,7 @@ impl Target {
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Binning {
     pub x: i16,
     pub y: i16,
@@ -107,6 +108,8 @@ pub struct Binning {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "support", rename_all = "snake_case", deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ProgramControl"))]
 pub enum Control {
     Unsupported {},
     Range { minimum: i32, maximum: i32 },
@@ -141,6 +144,7 @@ impl Control {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Filter {
     pub id: String,
     /// No wheel means one fixed optical filter with a null position.
@@ -150,6 +154,8 @@ pub struct Filter {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorPluginEquipment"))]
 pub struct Configuration {
     pub rig_id: String,
     pub id: String,

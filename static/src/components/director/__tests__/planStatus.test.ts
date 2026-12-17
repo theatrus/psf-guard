@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { DirectorContribution, DirectorRigProgress } from '../../../api/directorTypes';
+import type { DirectorContribution, DirectorRigProgress } from '../../../api/types';
 import { partStatus, rigStatus } from '../planModel';
 
 const frames = (desired: number, accepted: number) => ({ desired, acquired: accepted, accepted, rejected: 0 });
 const rig = (state: number | null, parts: Array<[number, number, number]>): DirectorRigProgress => ({
   rig_id: 'r', project: state === null ? null : { name: 'P', state }, note: null, other: frames(0, 0), total: frames(0, 0),
-  objectives: parts.map(([desired, accepted, plans], index) => ({ objective_id: `o${index}`, frames: frames(desired, accepted), exposure_plans: plans })),
+  objectives: parts.map(([desired, accepted, plans], index) => ({ objective_id: `o${index}`, frames: frames(desired, accepted), exposure_plans: plans, shared_with: [] })),
 });
 const contribution = { enabled: true } as DirectorContribution;
 

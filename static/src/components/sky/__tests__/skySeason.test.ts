@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DirectorVisibleSky } from '../../../api/directorTypes';
+import type { DirectorVisibleSky } from '../../../api/types';
 import { countLines, insideLines, nightGrid, seasonDarknessNote, seasonDates, seasonFrom, seasonNights, seasonSky, seasonStarts, unpackMeasured, windowCounts } from '../skySeason';
 import { formatNight } from '../skyModel';
 import type { SkyCounts } from '../skyShade';

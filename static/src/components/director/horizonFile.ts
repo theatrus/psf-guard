@@ -1,4 +1,4 @@
-import type { DirectorHorizon } from '../../api/directorTypes';
+import type { DirectorHorizon } from '../../api/types';
 
 /** The `.hrz` file N.I.N.A. reads: one `azimuth altitude` pair per line. */
 export function horizonToHrz(horizon: DirectorHorizon): string | null {

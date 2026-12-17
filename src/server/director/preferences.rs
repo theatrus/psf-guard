@@ -14,7 +14,8 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         ))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "ObservingDefaults")]
 struct Defaults {
     global_id: Uuid,
     presets: std::collections::BTreeMap<String, Policy>,
@@ -77,7 +78,10 @@ async fn save(
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "ObservingQuery")]
 struct QueryArgs {
+    #[ts(optional = nullable)]
     project_id: Option<Uuid>,
 }
 async fn effective(
@@ -91,3 +95,16 @@ async fn effective(
             .await?,
     )))
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<Defaults>(),
+        declaration::<QueryArgs>(),
+        declaration::<psf_guard_director_meta::preferences::Settings>(),
+        declaration::<psf_guard_director_meta::preferences::Effective>(),
+    ]
+};

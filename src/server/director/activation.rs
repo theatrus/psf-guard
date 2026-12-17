@@ -30,9 +30,12 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorActivationChange")]
 struct Change {
+    #[ts(type = "'project' | 'target' | 'template' | 'plan'")]
     kind: &'static str,
+    #[ts(type = "'create' | 'update' | 'unchanged' | 'adopt' | 'disable' | 'keep' | 'merge'")]
     action: &'static str,
     name: String,
     detail: String,
@@ -40,7 +43,8 @@ struct Change {
 
 /// A rig whose real database lives on another PSF Guard: the local copy is
 /// written like any other, then its planning rows travel by Sync.
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorActivationPush")]
 pub(super) struct Push {
     pub(super) peer_id: String,
     pub(super) peer_name: String,
@@ -49,6 +53,7 @@ pub(super) struct Push {
     pub(super) summary: BTreeMap<String, i64>,
     pub(super) error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub(super) ts_file: Option<file_delivery::Preview>,
     #[serde(skip)]
     pub(super) ts_sync: Option<psf_guard_director_meta::activation::TsSyncDelivery>,
@@ -70,7 +75,8 @@ impl Push {
 
 /// An exposure plan Target Scheduler shoots after the activation, as the
 /// preview and the result list it.
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorActivationShot")]
 struct Shot {
     /// Its row in Target Scheduler.
     plan: i64,
@@ -88,7 +94,8 @@ struct Shot {
     turned_on: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorActivationRig")]
 struct RigReport {
     rig: NamedIdentity,
     catalog_slug: Option<String>,
@@ -103,14 +110,15 @@ struct RigReport {
     push: Option<Push>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 struct PushedRig {
     rig: NamedIdentity,
     catalog_name: String,
     push: Push,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorActivationPushReport")]
 pub(super) struct PushReport {
     project: NamedIdentity,
     activation_revision: u64,
@@ -118,7 +126,8 @@ pub(super) struct PushReport {
     warnings: Vec<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorActivationReport")]
 pub(super) struct Report {
     project: NamedIdentity,
     framing_revision: u64,
@@ -133,9 +142,12 @@ pub(super) struct Report {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorActivationApply")]
 pub(super) struct Apply {
     preview_digest: String,
     #[serde(default)]
+    #[ts(as = "Option<Vec<collaboration_activation::Visit>>", optional)]
     collaboration: Vec<collaboration_activation::Visit>,
 }
 
@@ -146,7 +158,8 @@ pub(super) struct Preview {
     collaboration: Vec<collaboration_activation::Visit>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorLastActivation")]
 pub(super) struct Last {
     activation: Option<Activation>,
 }
@@ -4241,3 +4254,21 @@ mod goal_tests {
         assert_eq!(required_frames(&objective, &contribution), Some(50));
     }
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<Apply>(),
+        declaration::<Last>(),
+        declaration::<PushReport>(),
+        declaration::<Report>(),
+        declaration::<Change>(),
+        declaration::<Push>(),
+        declaration::<PushedRig>(),
+        declaration::<RigReport>(),
+        declaration::<Shot>(),
+    ]
+};

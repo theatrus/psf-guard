@@ -17,7 +17,7 @@ use psf_guard_director_meta::activation::{RemotePush, TsSyncDelivery, MAX_PUSH_E
 use rusqlite::{params_from_iter, types::Value, Connection, OptionalExtension};
 use std::path::PathBuf;
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, ts_rs::TS)]
 pub(super) struct Preview {
     pub path: String,
     #[serde(skip)]
@@ -625,3 +625,11 @@ pub(super) async fn retry_pending(state: &Arc<AppState>, slug: &str) -> anyhow::
     );
     Ok(())
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[declaration::<Preview>()]
+};

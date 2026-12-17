@@ -1,4 +1,4 @@
-import type { NightPlans, RigNight, RigNights } from '../../../api/nightPlanTypes';
+import type { NightPlans, RigNight, RigNights } from '../../../api/types';
 
 const HOUR = 3_600_000;
 /** Local noon on 3 November 2026 in the test's clock. */
@@ -46,7 +46,7 @@ export function rig(overrides: Partial<RigNights> = {}): RigNights {
     profile_id: 'profile-a',
     plans: [{
       project_id: 7, guid: null, name: 'Heart Nebula', priority: 'normal',
-      limits: { minimum_altitude_degrees: 25, maximum_altitude_degrees: 90, horizon_offset_degrees: 0, custom_horizon: false, meridian_window_minutes: 0 },
+      limits: { minimum_altitude_degrees: 25, maximum_altitude_degrees: 90, horizon_offset_degrees: 0, custom_horizon: false, meridian_window_minutes: 0, meridian_exclusion: { before_ms: 0, after_ms: 0 } },
       targets: [{ target_id: 70, name: 'IC 1805', position: { ra_degrees: 38.2, dec_degrees: 61.45 }, frames_owed: 60, hours_owed: 5.25, filters: ['Ha', 'OIII'] }],
     }],
     nights: [night(0), night(1, { availability: { state: 'unavailable', windows: [], marks: [{ scope: 'rig', state: 'unavailable', windows: [], note: 'dome motor', source: { kind: 'manual' } }] }, available_dark_hours: 0, targets: [{ project_id: 7, target_id: 70, hours_up: 6, hours_up_available: 0, hours_moon_blocked: 0, max_altitude_degrees: 71.2, transit_ms: null }], load: { demand_hours: 0, available_hours: 0, idle_hours: 0, overbooked_hours: 0 } }), night(2)],
@@ -63,6 +63,7 @@ export function rig(overrides: Partial<RigNights> = {}): RigNights {
 export function plans(rigs: RigNights[] = [rig()]): NightPlans {
   return {
     start_ms: NOON,
+    plan_from_ms: NOON,
     nights: rigs[0]?.nights.length ?? 0,
     rigs,
     warnings: [],

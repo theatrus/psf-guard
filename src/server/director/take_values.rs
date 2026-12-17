@@ -23,6 +23,8 @@ use std::{collections::BTreeSet, time::Duration};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorTakeValuesRequest")]
 pub(super) struct Request {
     rig_id: Uuid,
     /// The draft revisions the person last saw; a save since refuses.
@@ -30,7 +32,8 @@ pub(super) struct Request {
     framing_revision: u64,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorTakenValues")]
 pub(super) struct Response {
     plan_revision: u64,
     framing_revision: u64,
@@ -568,6 +571,14 @@ fn with_hand_unlocks(read: &Layout, planned: &Layout) -> Layout {
     }
     layout
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[declaration::<Request>(), declaration::<Response>()]
+};
 
 #[cfg(test)]
 mod tests {

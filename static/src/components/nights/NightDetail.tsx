@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { apiClient } from '../../api/client';
-import type { NightAvailabilityState, NightInterval, NightMarkEdit, NightMarkScope, NightOverride, RigNight, RigNights, ScheduleBlock, TsChanges, TsProject } from '../../api/nightPlanTypes';
+import type { NightAvailabilityState, NightInterval, NightMarkEdit, NightMarkScope, NightOverride, RigNight, RigNights, ScheduleBlock, TsChanges, TsProject } from '../../api/types';
 import { formatHours } from '../director/visibilityFormat';
 import { httpStatus } from '../../utils/httpStatus';
 import { retryWhenBusy } from '../director/retry';

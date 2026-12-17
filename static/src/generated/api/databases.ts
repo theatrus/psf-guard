@@ -18,6 +18,30 @@ export type TsSyncSettings = {
   interval_minutes: number;
 };
 
+export type TsSyncReport = {
+  inserted: number;
+  updated: number;
+  grades_written: number;
+  conflicts: number;
+};
+
+export type TsSyncJob = {
+  stopping: boolean;
+  waiting_for: string | null;
+  started_at: number;
+  id: string;
+  catalog_id: string | null;
+  name: string;
+  running: boolean;
+  automatic: boolean;
+  source_connected: boolean;
+  stage: string;
+  pages_done: number;
+  pages_total: number;
+  error: string | null;
+  report: TsSyncReport | null;
+};
+
 /**
  * A database's scan rules, as stored in its registry entry. The defaults
  * change nothing: every image file is read, every frame that looks like a

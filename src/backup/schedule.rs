@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+#[derive(ts_rs::TS)]
+#[ts(rename = "BackupFrequency")]
 pub enum Frequency {
     #[default]
     Daily,
@@ -20,6 +22,8 @@ pub enum Frequency {
 /// Which of the job's own backups a run keeps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(ts_rs::TS)]
+#[ts(rename = "BackupRetention")]
 pub enum Retention {
     /// The newest `count`.
     Count { count: u32 },
@@ -46,6 +50,7 @@ pub const DEFAULT_TIME: &str = "13:00";
 /// The periodic backup a person set up in Settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[derive(ts_rs::TS)]
 pub struct BackupSettings {
     /// Off unless a person turns it on.
     pub enabled: bool,
@@ -56,6 +61,7 @@ pub struct BackupSettings {
     pub time: String,
     /// The folder the archives go to. Required to turn the schedule on.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
     pub destination: Option<String>,
     pub scope: BackupScope,
     /// Keep peer keys and other credentials in the archive.
@@ -64,10 +70,12 @@ pub struct BackupSettings {
     /// Unix seconds when the schedule was turned on or last changed. Slots
     /// before it never count as missed.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
     pub since: Option<i64>,
     /// This install's id, minted when the schedule is first saved. Archives
     /// carry it, and pruning removes only archives with the same id.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
     pub install_id: Option<String>,
 }
 

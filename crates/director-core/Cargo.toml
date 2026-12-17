@@ -7,7 +7,13 @@ license = "Apache-2.0"
 publish = false
 description = "Experimental deterministic goal selection for PSF Guard Director"
 
+[features]
+# Derive `ts_rs::TS` on the types PSF Guard's API returns, so the browser's
+# types are generated from them.
+ts = ["dep:ts-rs"]
+
 [dependencies]
+ts-rs = { workspace = true, optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 chrono = { version = "0.4", default-features = false, features = ["std"] }

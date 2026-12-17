@@ -1,4 +1,4 @@
-import type { DirectorPlanRow, DirectorTargetProgress } from '../../api/directorTypes';
+import type { DirectorPlanRow, DirectorTargetProgress } from '../../api/types';
 import { listed } from './activationState';
 
 export interface FrameCounts { desired: number; acquired: number; accepted: number; rejected: number }

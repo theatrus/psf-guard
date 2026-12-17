@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { server } from '../../../test/msw-server';
 import { AccessContext, useAccess } from '../../../auth/access';
 import DirectorSites from '../DirectorSites';
-import type { DirectorSiteProfileEdit, DirectorSiteProfileView } from '../../../api/directorTypes';
+import type { DirectorSiteProfileEdit, DirectorSiteProfileView } from '../../../api/types';
 import { horizonToHrz } from '../horizonFile';
 import { unsavedLabels } from '../../../hooks/useUnsavedChanges';
 

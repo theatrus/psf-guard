@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { DirectorLayout } from '../../../api/directorTypes';
+import type { DirectorLayout } from '../../../api/types';
 import MosaicPanels, { type MosaicPanelsProps } from '../MosaicPanels';
 import { NUMBERED_PATTERN, gridLayout, nameByPattern, panelLabel, renamePanel } from '../mosaicLayout';
 

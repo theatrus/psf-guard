@@ -32,6 +32,8 @@ const MAX_HIDDEN: usize = 32;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorSkyMarksQuery")]
 pub(super) struct MarksQuery {
     ra: f64,
     dec: f64,
@@ -39,19 +41,25 @@ pub(super) struct MarksQuery {
     fov: f64,
     /// Width over height of the view; 4:3 when unsaid.
     #[serde(default = "default_aspect")]
+    #[ts(as = "Option<f64>", optional)]
     aspect: f64,
     /// Unix milliseconds; now when unsaid. Comets and planets move.
+    #[ts(optional = nullable)]
     at: Option<i64>,
     #[serde(default = "default_limit")]
+    #[ts(as = "Option<usize>", optional)]
     limit: usize,
     #[serde(default = "default_limit_mag")]
+    #[ts(as = "Option<f64>", optional)]
     limit_mag: f64,
     /// Comma-separated catalog prefixes to leave out, matched against the
     /// letters a designation starts with ("PGC,HD" when unsaid; empty to
     /// hide nothing).
+    #[ts(optional = nullable)]
     hide: Option<String>,
     /// Comma-separated catalog prefixes to keep, the same way; every catalog
     /// when unsaid. With this given, nothing is hidden unless `hide` says so.
+    #[ts(optional = nullable)]
     catalogs: Option<String>,
 }
 fn default_aspect() -> f64 {
@@ -64,17 +72,20 @@ fn default_limit_mag() -> f64 {
     DEFAULT_LIMIT_MAG
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorMarkLayer")]
 pub(super) struct Layer<T> {
     /// Whether the catalog behind this layer is on the server.
     pub available: bool,
     /// Why it is not, when it is not.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub note: Option<String>,
     pub items: Vec<T>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorObjectMark")]
 pub(super) struct ObjectMark {
     pub id: String,
     pub name: String,
@@ -90,9 +101,11 @@ pub(super) struct ObjectMark {
     pub prominence: f64,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorMinorBodyMark")]
 pub(super) struct MinorBodyMark {
     pub name: String,
+    #[ts(type = "'comet' | 'asteroid'")]
     pub kind: &'static str,
     pub ra_degrees: f64,
     pub dec_degrees: f64,
@@ -103,12 +116,14 @@ pub(super) struct MinorBodyMark {
     pub direction_pa_degrees: Option<f64>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorSkyMarks")]
 pub(super) struct SkyMarks {
     /// The catalog prefixes left out of `objects`, as applied.
     pub hidden: Vec<String>,
     /// The catalog prefixes `objects` was kept to, when the request named them.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub catalogs: Option<Vec<String>>,
     pub at_ms: i64,
     /// The angular radius searched around the center.
@@ -390,6 +405,20 @@ pub(super) async fn marks(
     .map_err(|_| Error::Internal)?;
     Ok(Json(ApiResponse::success(marks)))
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<SkyMarks>(),
+        declaration::<MarksQuery>(),
+        declaration::<Layer<crate::server::director::sky_objects::MinorBodyMark>>(),
+        declaration::<MinorBodyMark>(),
+        declaration::<ObjectMark>(),
+    ]
+};
 
 #[cfg(test)]
 mod tests {

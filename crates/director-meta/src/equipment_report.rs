@@ -9,6 +9,8 @@ pub const MAX_REPORT_AGE_MS: u64 = 900_000;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorEquipmentReport"))]
 pub struct EquipmentReport {
     pub report_id: Uuid,
     pub client_id: Uuid,
@@ -21,6 +23,7 @@ pub struct EquipmentReport {
     pub filter_names: BTreeMap<String, String>,
     /// Absent from a plugin too old to report them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub camera_defaults: Option<CameraDefaults>,
     pub accepted_revision: Option<u64>,
     pub accepted_from_revision: Option<u64>,

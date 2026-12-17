@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../api/client';
-import type { DirectorSurvey } from '../../api/directorTypes';
+import type { DirectorSurvey } from '../../api/types';
 import type { SkyMapsView } from '../../api/types';
 import { openSettings } from '../../utils/settingsIntent';
 import { gigabytes, skyMapsKey } from '../settings/skyMapsShared';

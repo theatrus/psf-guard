@@ -47,6 +47,7 @@ const RACE_MS: i64 = 3_600_000;
 /// Where a site's forecast comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum ForecastProvider {
     /// Open-Meteo: hourly, up to 16 days, free for non-commercial use.
     OpenMeteo,
@@ -102,6 +103,7 @@ impl FromStr for ForecastProvider {
 /// forecasts are off for the site and PSF Guard sends nothing about it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ForecastSettings {
     pub provider: ForecastProvider,
     /// An hour at or under this much total cloud cover, in percent, counts
@@ -110,6 +112,7 @@ pub struct ForecastSettings {
     /// An hour whose air is this close to its dew point or closer, in °C,
     /// does not count as clear. `None` leaves dew out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub dew_limit_celsius: Option<u8>,
 }
 
@@ -142,6 +145,7 @@ impl ForecastSettings {
 /// providers).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ForecastHour {
     pub start_ms: u64,
     pub end_ms: u64,
@@ -174,6 +178,7 @@ impl ForecastHour {
 /// A site's latest forecast.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SiteForecast {
     pub site_id: Uuid,
     pub provider: ForecastProvider,
@@ -182,14 +187,17 @@ pub struct SiteForecast {
     /// When the provider last confirmed them, by answering "not modified";
     /// `None` until it has.
     #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub checked_at_ms: Option<u64>,
     /// After this the forecast counts as no information.
     pub expires_at_ms: u64,
     /// No new request before this: the provider's `Expires`.
     #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub refresh_after_ms: Option<u64>,
     /// The provider's `Last-Modified`, sent back as `If-Modified-Since`.
     #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub last_modified: Option<String>,
     /// In time order, apart.
     pub hours: Vec<ForecastHour>,
@@ -198,6 +206,7 @@ pub struct SiteForecast {
 /// How a site's refresh went: the last attempt and, after a failure, why.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ForecastStatus {
     pub site_id: Uuid,
     pub last_attempt_ms: u64,
@@ -209,6 +218,7 @@ pub struct ForecastStatus {
     /// No new request before this: the provider's `Retry-After` on the last
     /// failure.
     #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub retry_after_ms: Option<u64>,
 }
 

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { DirectorFramingPreview, DirectorFramingRequest, DirectorLayout, DirectorMeasuredGeometry } from '../../../api/directorTypes';
+import type { DirectorFramingPreview, DirectorFramingRequest, DirectorLayout, DirectorMeasuredGeometry } from '../../../api/types';
 import { cameraAngleAt, coverageFor, framingBoxes, framingGeometry, framingShapes, northTurn, offsetFrom, readCoverage, type CoverageFraming, type CoverageIssue } from '../framingModel';
 import {
   asGrid, cameraStep, cameraToPlane, describeIssue, extendFrom, extendMosaic, fillHoles, freshIssues, gridLayout, layoutIssues, layoutStructureProblem, movePanel, nextPanelId,

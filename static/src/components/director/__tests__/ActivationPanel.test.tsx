@@ -9,7 +9,14 @@ import ActivationPanel, { RigActivation } from '../ActivationPanel';
 import { describeChange, writesRows } from '../activationState';
 import { DraftProvider } from '../pageDrafts';
 import { useDraftSection, usePageDrafts } from '../pageDraftsState';
-import type { DirectorActivationRemotePush, DirectorActivationReport } from '../../../api/directorTypes';
+import type { DirectorActivationRemotePush, DirectorActivationReport as SentReport, DirectorActivationRig } from '../../../api/types';
+
+/** A report as these tests write it: a rig that shoots nothing may leave `shoots` out. */
+type DirectorActivationReport = Omit<SentReport, 'rigs'> & {
+  rigs: Array<Omit<DirectorActivationRig, 'shoots'> & { shoots?: DirectorActivationRig['shoots'] }>;
+};
+/** The report as the server sends it, with every rig's `shoots`. */
+const sent = (written: DirectorActivationReport): SentReport => ({ ...written, rigs: written.rigs.map(rig => ({ shoots: [], ...rig })) });
 
 const ok = (data: unknown) => ({ success: true, data, error: null });
 const rig = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'RedCat', revision: 1 };
@@ -515,7 +522,7 @@ describe('Activation panel', () => {
 });
 
 it('previews planning through the saved TS file and detects changes beyond the local catalog', () => {
-  const view = report(false);
+  const view = sent(report(false));
   const local = view.rigs[0];
   local.changes = local.changes.map(change => ({ ...change, action: 'unchanged' }));
   local.push = { peer_id: 'ts:redcat', peer_name: 'Target Scheduler (RedCat)', applied: false,
@@ -533,9 +540,9 @@ it('previews planning through the saved TS file and detects changes beyond the l
 });
 
 it('does not claim Target Scheduler shoots a plan when file delivery failed', () => {
-  const local = report(true).rigs[0];
+  const local = sent(report(true)).rigs[0];
   local.push = { peer_id: 'ts:redcat', peer_name: 'Target Scheduler (RedCat)', applied: false,
-    summary: {}, error: 'TS file is unavailable', ts_file: { path: '/observatory/TS.sqlite' } };
+    summary: {}, error: 'TS file is unavailable', ts_file: { path: '/observatory/TS.sqlite', revision: null } };
   local.shoots = [{ plan: 1, target: 'Heart', template: 'Ha', filter: 'Ha', gain: null, offset: null,
     exposure_seconds: 300, desired: 72, acquired: 0, objectives: [], turned_on: false }];
   render(<RigActivation rig={local} applied />);

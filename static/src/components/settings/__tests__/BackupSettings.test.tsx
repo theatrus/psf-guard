@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { server } from '../../../test/msw-server';
-import type { BackupJob, BackupsOverview } from '../../../api/backupTypes';
+import type { BackupJob, BackupsOverview } from '../../../api/types';
 import BackupSettings from '../BackupSettings';
 
 const desktop = vi.hoisted(() => ({ isTauri: false }));

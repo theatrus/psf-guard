@@ -6,7 +6,8 @@
 use super::*;
 use psf_guard_director_meta::rig_removal::{RemovalBlocker, RigRemoval};
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorRigRemovalReview")]
 pub(super) struct Review {
     /// `None` when the database has no rig.
     removal: Option<RigRemoval>,
@@ -134,3 +135,11 @@ pub(crate) async fn remove(
         }
     }
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[declaration::<Review>()]
+};

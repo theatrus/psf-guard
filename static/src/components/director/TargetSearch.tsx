@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
 import { apiClient } from '../../api/client';
-import type { DirectorNameSearchHit, DirectorSkyPosition } from '../../api/directorTypes';
+import type { DirectorNameSearchHit, DirectorSkyPosition } from '../../api/types';
 import { useDebounced } from './useSurveyCutout';
 import './TargetSearch.css';
 

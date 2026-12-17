@@ -15,6 +15,7 @@ const MAX_TEXT_BYTES: usize = 512;
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[derive(ts_rs::TS)]
 enum Issue {
     MissingProjectGuid,
     InvalidProjectGuid,
@@ -24,7 +25,8 @@ enum Issue {
     InvalidProjectName,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorDiscoveredProject")]
 struct Project {
     source_row_id: i64,
     source_project_guid: Option<Uuid>,
@@ -33,13 +35,13 @@ struct Project {
     issues: Vec<Issue>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 struct Profile {
     source_profile_id: String,
     project_count: usize,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub(super) struct Evidence {
     has_project_guid: bool,
     has_profile_id: bool,
@@ -91,7 +93,8 @@ impl Evidence {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorDiscovery")]
 pub(super) struct Discovery {
     catalog_slug: String,
     catalog_name: String,
@@ -305,6 +308,20 @@ fn text(value: ValueRef<'_>) -> Option<String> {
     }
     Some(value.to_owned())
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<Discovery>(),
+        declaration::<Evidence>(),
+        declaration::<Issue>(),
+        declaration::<Profile>(),
+        declaration::<Project>(),
+    ]
+};
 
 #[cfg(test)]
 mod tests;

@@ -11,38 +11,53 @@ use psf_guard_director_core::priority::{
 /// Scheduler runs a rig without Director.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SchedulingOverrides {
     /// Shortest time worth starting the project for, in minutes.
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub minimum_time_minutes: Option<u32>,
     /// Lowest altitude to image at, in degrees.
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub minimum_altitude_degrees: Option<f64>,
     /// Highest altitude to image at, in degrees; 0 means no upper limit.
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub maximum_altitude_degrees: Option<f64>,
     /// Use the profile's custom horizon as well; the higher of it and the
     /// minimum altitude applies.
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub use_custom_horizon: Option<bool>,
     /// Degrees added to the custom horizon.
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub horizon_offset_degrees: Option<f64>,
     /// Image only within this many minutes either side of the meridian, as
     /// Target Scheduler's meridian window does; 0 turns it off.
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub meridian_window_minutes: Option<u32>,
     /// Director only: independently override either side of transit. None
     /// inherits; zero disables that side without changing N.I.N.A. flip settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub meridian_avoidance_before_minutes: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub meridian_avoidance_after_minutes: Option<u32>,
     /// Exposures before switching filter; 0 lets Target Scheduler decide.
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub filter_switch_frequency: Option<u32>,
     /// Exposures between dithers; 0 dithers per the exposure template.
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub dither_every: Option<u32>,
     /// Let Target Scheduler order exposures for the best conditions.
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub smart_exposure_order: Option<bool>,
 }
 
 /// Every scheduling limit with a value: an override, else a default from a
 /// scope, else Target Scheduler's own default.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SchedulingValues {
     pub minimum_time_minutes: u32,
     pub minimum_altitude_degrees: f64,
@@ -51,8 +66,10 @@ pub struct SchedulingValues {
     pub horizon_offset_degrees: f64,
     pub meridian_window_minutes: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub meridian_avoidance_before_minutes: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub meridian_avoidance_after_minutes: Option<u32>,
     pub filter_switch_frequency: u32,
     pub dither_every: u32,
@@ -82,6 +99,7 @@ impl Default for SchedulingValues {
 /// Target Scheduler's default, which activation writes only into a project
 /// it creates, never over a value set by hand.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ResolvedScheduling {
     pub values: SchedulingValues,
     pub sources: std::collections::BTreeMap<String, Source>,
@@ -173,6 +191,8 @@ impl SchedulingValues {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ObservingSettings"))]
 pub struct Settings {
     pub scope: Scope,
     pub scope_id: Uuid,
@@ -184,9 +204,11 @@ pub struct Settings {
     pub site_id: Option<Uuid>,
     /// Ordered project identities; None inherits, an empty list ranks none first.
     #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub project_order: Option<Vec<Uuid>>,
     /// Target Scheduler scheduling limits set at this scope.
     #[serde(default, skip_serializing_if = "SchedulingOverrides::is_empty")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<SchedulingOverrides>", optional))]
     pub scheduling: SchedulingOverrides,
 }
 
@@ -213,6 +235,8 @@ impl Settings {
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "EffectiveObserving"))]
 pub struct Effective {
     pub enabled: bool,
     pub resolved: ResolvedPolicy,

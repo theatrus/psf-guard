@@ -1,4 +1,4 @@
-import type { DirectorContribution, DirectorGoal, DirectorLayout, DirectorMosaic, DirectorPlanDraft } from '../../api/directorTypes';
+import type { DirectorContribution, DirectorGoal, DirectorLayout, DirectorMosaic, DirectorPlanDraft } from '../../api/types';
 import { formatDegrees, separationDegrees, type FramingState } from './framingModel';
 import { KNOWN_BANDPASSES, PURPOSES } from './planModel';
 import { asGrid, findPanel, panelLabel, turnOf } from './mosaicLayout';

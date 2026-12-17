@@ -106,6 +106,7 @@ pub enum Safety {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Decision {
     Acquire { goal_id: String, reason: String },
     Continue { reason: String },

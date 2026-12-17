@@ -294,13 +294,14 @@ pub(super) async fn report_status(
     Ok(Json(ApiResponse::success(answer)))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorContact")]
 struct ContactView {
     at_ms: u64,
     detail: Option<String>,
 }
 
-#[derive(Default, Serialize)]
+#[derive(Default, Serialize, ts_rs::TS)]
 struct Contacts {
     program_pull: Option<ContactView>,
     check_in: Option<ContactView>,
@@ -310,21 +311,24 @@ struct Contacts {
 /// Derived from server receipt times only. `never` means no call yet;
 /// `offline` means nothing for half an hour. A rig is never shown as doing
 /// anything on the strength of an old report.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorConnectivity")]
 struct Connectivity {
+    #[ts(type = "'online' | 'stale' | 'offline' | 'never'")]
     state: &'static str,
     last_contact_ms: Option<u64>,
     age_ms: Option<u64>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, ts_rs::TS)]
 struct AssignmentView {
     project: NamedIdentity,
     activation_revision: u64,
     applied_at_ms: u64,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorRigStatusView")]
 pub(super) struct RigStatusView {
     weather: psf_guard_director_meta::weather::RigWeather,
     rig: NamedIdentity,
@@ -754,7 +758,8 @@ pub(super) async fn statuses(
 /// details. Answered from memory: the planning store is read again only
 /// after it changes, and a rig database is opened only to read catalog
 /// identities again (see [`super::live_rigs`]).
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorRigSummary")]
 pub(super) struct RigSummaryView {
     rig: NamedIdentity,
     catalog_slug: Option<String>,
@@ -949,3 +954,18 @@ mod rig_now_tests {
         assert_eq!(rig_now(None, false, None), (None, false));
     }
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<RigStatusView>(),
+        declaration::<RigSummaryView>(),
+        declaration::<AssignmentView>(),
+        declaration::<Connectivity>(),
+        declaration::<ContactView>(),
+        declaration::<Contacts>(),
+    ]
+};

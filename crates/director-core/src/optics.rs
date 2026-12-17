@@ -10,6 +10,8 @@ const ARCSEC_PER_RADIAN: f64 = 206_264.806_247_096_36;
 /// How the camera angle can change between the plan and the sky.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorRotation"))]
 pub enum Rotation {
     /// The camera is bolted at one angle; framing must accept it.
     Fixed { angle_degrees: f64 },
@@ -21,6 +23,8 @@ pub enum Rotation {
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorOptics"))]
 pub struct Optics {
     /// Unbinned sensor size in pixels.
     pub sensor_width_px: u32,
@@ -38,6 +42,8 @@ pub struct Optics {
 /// Values every framing view needs, computed one way for server and browser.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorFieldOfView"))]
 pub struct FieldOfView {
     pub width_degrees: f64,
     pub height_degrees: f64,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DirectorPlanRow } from '../../../api/directorTypes';
+import type { DirectorPlanRow } from '../../../api/types';
 import { activationDueText } from '../planCardModel';
 
 const rig = (name: string) => ({ id: `${name}-id`, name, revision: 1 });

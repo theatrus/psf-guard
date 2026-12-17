@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import NightTimeline from '../NightTimeline';
 import { OverrideChips } from '../TimelineEditing';
-import type { NightOverride } from '../../../api/nightPlanTypes';
+import type { NightOverride } from '../../../api/types';
 import { moonAltitudes, night } from './fixtures';
 
 const HOUR = 3_600_000;

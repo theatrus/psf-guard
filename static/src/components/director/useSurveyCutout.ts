@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiClient } from '../../api/client';
-import type { DirectorCutoutRequest } from '../../api/directorTypes';
+import type { DirectorCutoutRequest } from '../../api/types';
 
 /** A 202 is polled quickly at first, since an offline map renders in well
  *  under a second, then settles to once a second for a slow provider. */

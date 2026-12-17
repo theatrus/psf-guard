@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
 pub(super) struct Visit {
     pub import_id: Uuid,
     pub source_digest: String,
@@ -568,6 +569,14 @@ pub(super) fn matching<'a>(
         })
         .collect()
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[declaration::<Visit>()]
+};
 
 #[cfg(test)]
 mod tests {

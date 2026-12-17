@@ -1,6 +1,6 @@
 // A catalog's caches, paused jobs, GUIDs, duplicate rows and file organization.
 
-import type { SyncLatestAction } from '../directorTypes';
+import type { SyncLatestAction } from '../types';
 import type {
   GuidFillReport,
   GuidReport,

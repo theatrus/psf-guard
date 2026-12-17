@@ -12,7 +12,8 @@ const DEG: f64 = std::f64::consts::PI / 180.0;
 const OBLIQUITY_J2000: f64 = 23.439_291_1;
 
 /// A body's geocentric J2000 place at one instant.
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq, ts_rs::TS)]
+#[ts(rename = "DirectorSolarSystemMark")]
 pub struct Placed {
     pub name: &'static str,
     pub kind: BodyKind,
@@ -26,6 +27,7 @@ pub struct Placed {
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[derive(ts_rs::TS)]
 pub enum BodyKind {
     Sun,
     Moon,

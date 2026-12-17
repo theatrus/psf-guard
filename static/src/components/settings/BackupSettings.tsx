@@ -11,7 +11,7 @@ import {
   type BackupScope,
   type BackupSettings as Schedule,
   type BackupsOverview,
-} from '../../api/backupTypes';
+} from '../../api/types';
 import { isTauriApp } from '../../utils/tauri';
 import PathField from '../shared/PathField';
 import './BackupSettings.css';

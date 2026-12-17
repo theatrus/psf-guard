@@ -8,7 +8,7 @@ import { AccessContext, useAccess } from '../../../auth/access';
 import PlanScheduling from '../PlanScheduling';
 import { DraftProvider } from '../pageDrafts';
 import { usePageDrafts } from '../pageDraftsState';
-import type { ObservingSettings, SchedulingValues } from '../../../api/directorPreferences';
+import type { ObservingSettings, SchedulingValues } from '../../../api/types';
 
 const ok = (data: unknown) => HttpResponse.json({ success: true, data, error: null });
 const project = 'pppppppp-pppp-4ppp-8ppp-pppppppppppp';

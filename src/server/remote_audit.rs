@@ -27,6 +27,7 @@ const MAX_LOG_BYTES: u64 = 8 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(ts_rs::TS)]
 pub enum AuditAction {
     Capabilities,
     Export,
@@ -71,6 +72,7 @@ impl AuditAction {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(ts_rs::TS)]
 pub enum AuditOutcome {
     /// The action ran and changed or reported what the client asked for.
     Ok,
@@ -113,17 +115,21 @@ pub struct AuditRecord<'a> {
 }
 
 /// What a Sync client last did to one catalog: the newest notable entry.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "SyncLatestAction")]
 pub struct LatestAction {
     /// Unix milliseconds.
     pub at_ms: i64,
     pub action: AuditAction,
     pub outcome: AuditOutcome,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub operation: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub detail: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(as = "Option<BTreeMap<String, i64>>", optional)]
     pub summary: BTreeMap<String, i64>,
 }
 

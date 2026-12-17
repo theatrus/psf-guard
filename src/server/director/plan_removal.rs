@@ -25,7 +25,7 @@ use rusqlite::OptionalExtension;
 use std::collections::BTreeSet;
 
 /// One database the plan links, and its project there.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, ts_rs::TS)]
 pub(super) struct LinkedDatabase {
     /// The project's GUID, which the delete keys its digest by.
     source_project_guid: Uuid,
@@ -40,7 +40,7 @@ pub(super) struct LinkedDatabase {
     problem: Option<String>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, ts_rs::TS)]
 pub(super) struct LinkedProject {
     id: i64,
     name: String,
@@ -52,7 +52,8 @@ pub(super) struct LinkedProject {
     digest: String,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorPlanDeletion")]
 pub(super) struct PlanDeletionPreview {
     name: String,
     databases: Vec<LinkedDatabase>,
@@ -62,15 +63,19 @@ pub(super) struct PlanDeletionPreview {
     refusal: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ts_rs::TS)]
+#[ts(rename = "DirectorPlanDeletionRequest")]
 pub(super) struct DeletionRequest {
     /// Each project's digest from the preview, by its GUID.
     #[serde(default)]
+    #[ts(as = "Option<BTreeMap<Uuid, String>>", optional)]
     digests: BTreeMap<Uuid, String>,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorPlanDeletionOutcome")]
 pub(super) enum DeletionOutcome {
     Deleted {
         name: String,
@@ -507,3 +512,17 @@ fn now_seconds() -> i64 {
         .map(|elapsed| elapsed.as_secs() as i64)
         .unwrap_or(0)
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<DeletionRequest>(),
+        declaration::<DeletionOutcome>(),
+        declaration::<PlanDeletionPreview>(),
+        declaration::<LinkedDatabase>(),
+        declaration::<LinkedProject>(),
+    ]
+};

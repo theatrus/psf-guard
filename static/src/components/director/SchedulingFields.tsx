@@ -1,6 +1,6 @@
 import { X } from 'lucide-react';
 import NumberInput from '../shared/NumberInput';
-import type { SchedulingOverrides, SchedulingValues } from '../../api/directorPreferences';
+import type { SchedulingOverrides, SchedulingValues } from '../../api/types';
 import { describeLimit, LIMITS, type LimitKey } from './schedulingModel';
 import './SchedulingFields.css';
 

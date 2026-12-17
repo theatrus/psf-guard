@@ -22,7 +22,9 @@ const DEFAULT_MINUTES_BEFORE_DUSK: u32 = 60;
 
 /// The alerts settings: where messages go and which alerts are on. Stored
 /// in the registry as `alerts`; absent means every alert is off.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(
+    Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema, ts_rs::TS,
+)]
 pub struct AlertSettings {
     #[serde(default)]
     pub destinations: Vec<Destination>,
@@ -41,7 +43,8 @@ pub struct AlertSettings {
 }
 
 /// One place messages go.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema, ts_rs::TS)]
+#[ts(rename = "AlertDestination")]
 pub struct Destination {
     pub id: String,
     pub name: String,
@@ -57,6 +60,7 @@ pub struct Destination {
     /// registry; never sent to the browser.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(skip)]
+    #[ts(skip)]
     pub pairing: Option<Pairing>,
 }
 
@@ -64,8 +68,11 @@ fn on() -> bool {
     true
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema, ts_rs::TS,
+)]
 #[serde(rename_all = "snake_case")]
+#[ts(rename = "AlertDestinationKind")]
 pub enum DestinationKind {
     Ntfy,
     Discord,
@@ -75,7 +82,8 @@ pub enum DestinationKind {
     Chatstronomy,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema, ts_rs::TS)]
+#[ts(rename = "AlertFramesTurningBad")]
 pub struct FramesTurningBad {
     #[serde(default)]
     pub on: bool,
@@ -97,7 +105,10 @@ fn default_bad_frames() -> u32 {
     DEFAULT_BAD_FRAMES
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(
+    Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema, ts_rs::TS,
+)]
+#[ts(rename = "AlertGoalReached")]
 pub struct GoalReached {
     #[serde(default)]
     pub on: bool,
@@ -105,7 +116,10 @@ pub struct GoalReached {
 
 /// A message when a night's frames have been stacked: once automatic
 /// refreshes finish and no frame has arrived for a while.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(
+    Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema, ts_rs::TS,
+)]
+#[ts(rename = "AlertStacksRefreshed")]
 pub struct StacksRefreshed {
     #[serde(default)]
     pub on: bool,
@@ -114,9 +128,19 @@ pub struct StacksRefreshed {
 }
 
 #[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+    ts_rs::TS,
 )]
 #[serde(rename_all = "snake_case")]
+#[ts(rename = "AlertStacksMessages")]
 pub enum StacksMessages {
     /// One message for each target, with its picture.
     #[default]
@@ -127,7 +151,8 @@ pub enum StacksMessages {
 
 /// A message for each rig before dusk at its site: what the rig is planned
 /// to shoot tonight.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema, ts_rs::TS)]
+#[ts(rename = "AlertTonightsPlan")]
 pub struct TonightsPlan {
     #[serde(default)]
     pub on: bool,

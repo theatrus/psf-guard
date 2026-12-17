@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DirectorPlanDraft, DirectorTemplate, DirectorTemplateChoice } from '../../../api/directorTypes';
+import type { DirectorPlanDraft, DirectorTemplate, DirectorTemplateChoice } from '../../../api/types';
 import { bindOwnTemplates, ownTwin } from '../planModel';
 import { defaultMoonPolicy } from '../moonPolicy';
 

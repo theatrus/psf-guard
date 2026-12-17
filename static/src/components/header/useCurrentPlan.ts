@@ -2,7 +2,7 @@ import { useCallback, useMemo } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../../api/client';
-import type { DirectorPlanRow } from '../../api/directorTypes';
+import type { DirectorPlanRow } from '../../api/types';
 import { useDbProjectTarget } from '../../hooks/useUrlState';
 import { useDirectorStatus } from '../../hooks/useDirectorStatus';
 import { retryWhenBusy } from '../director/retry';

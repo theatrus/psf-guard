@@ -41,6 +41,8 @@ pub const SIDE_BY_SIDE: f64 = 0.5;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorPanelPlacement"))]
 pub struct PanelPlacement {
     /// Stable for the panel's life. A grid names its panels `r{row}c{column}`
     /// and a panel added since gets `p{n}`; neither changes when it moves.
@@ -52,25 +54,30 @@ pub struct PanelPlacement {
     /// Fixed in place: a save may not move it, or the framing's center,
     /// angle or panel size under it, while it stays locked.
     #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
     pub locked: bool,
     /// Unlocked by hand although its target has frames, so the framing view
     /// does not lock it again. Locking it clears this.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
     pub unlocked_by_hand: bool,
     /// Where a locked panel's frames were really shot. When present the
     /// panel is drawn, checked and activated as shot, not as planned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub measured: Option<MeasuredGeometry>,
     /// The panel's own turn from the framing's angle on the plane, degrees,
     /// counter-clockwise as the camera sees the sky (the way a larger
     /// position angle turns), -180 to 180. Most panels keep 0.
     #[serde(default, skip_serializing_if = "is_unturned")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
     pub angle_offset_degrees: f64,
     /// The name a person gave the panel, or the layout's name pattern gave
     /// it when it was added. It is shown in place of the id, and activation
     /// writes it after the target's name. Without one the id is the name,
     /// and activation leaves the name of a target that already exists.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub name: Option<String>,
 }
 
@@ -226,6 +233,8 @@ pub fn valid_name_pattern(pattern: &str) -> bool {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorLayout"))]
 pub struct Layout {
     /// The least overlap two panels that sit side by side should share, as
     /// a percentage of the panel side across their seam, 0 to 90.
@@ -234,11 +243,14 @@ pub struct Layout {
     /// How the planner names a panel added from now on ([`pattern_name`]).
     /// Without one a new panel has no name and is called by its id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub name_pattern: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorLayoutIssueKind"))]
 pub enum LayoutIssueKind {
     /// Two panels side by side share less than the minimum overlap.
     ThinOverlap,
@@ -255,6 +267,8 @@ pub enum LayoutIssueKind {
 /// save: a gap may be filled later, and a lone panel may be meant.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorLayoutIssue"))]
 pub struct LayoutIssue {
     pub kind: LayoutIssueKind,
     /// The panels involved, by id.
@@ -262,6 +276,7 @@ pub struct LayoutIssue {
     /// The overlap (`thin_overlap`) or the gap (`gap`) as a percentage of
     /// the panel side across the seam.
     #[serde(default, deserialize_with = "Option::deserialize")]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub percent: Option<f64>,
 }
 

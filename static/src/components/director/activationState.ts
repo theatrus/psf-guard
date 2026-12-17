@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { apiClient } from '../../api/client';
-import type { DirectorActivationChange, DirectorActivationRemotePush, DirectorActivationReport, DirectorActivationRig } from '../../api/directorTypes';
+import type { DirectorActivationChange, DirectorActivationRemotePush, DirectorActivationReport, DirectorActivationRig } from '../../api/types';
 import { useDirectorStatus } from '../../hooks/useDirectorStatus';
 import { shootingRigs } from './planModel';
 import { retryWhenBusy } from './retry';

@@ -11,7 +11,7 @@ import LibraryPlans from '../director/LibraryPlans';
 import NewPlanDialog from '../director/NewPlanDialog';
 import { shownWaitingPlans, waitingPlans } from '../director/waitingPlans';
 import { stage, stageShort } from '../director/planCardModel';
-import type { DirectorPlanRow } from '../../api/directorTypes';
+import type { DirectorPlanRow } from '../../api/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Merge, Plus, Search } from 'lucide-react';

@@ -5,7 +5,7 @@ import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { server } from '../../../test/msw-server';
 import AlertSettings from '../AlertSettings';
-import type { AlertSettings as Settings, AlertSettingsResponse } from '../../../api/alertTypes';
+import type { AlertSettings as Settings, AlertSettingsResponse } from '../../../api/types';
 
 function wrapper() {
   const queryClient = new QueryClient({

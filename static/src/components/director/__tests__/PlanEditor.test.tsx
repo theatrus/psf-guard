@@ -8,7 +8,7 @@ import { AccessContext, useAccess } from '../../../auth/access';
 import PlanEditor, { type PlanRigControls, type RigChange } from '../PlanEditor';
 import { DraftProvider } from '../pageDrafts';
 import { usePageDrafts } from '../pageDraftsState';
-import type { DirectorLibraryTemplate, DirectorPlanDraft } from '../../../api/directorTypes';
+import type { DirectorLibraryTemplate, DirectorPlanDraft } from '../../../api/types';
 import { convertGoal, framesFor, rigTotals } from '../planModel';
 
 const ok = (data: unknown) => ({ success: true, data, error: null });

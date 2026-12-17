@@ -55,7 +55,8 @@ pub(crate) fn spawn(state: &Arc<AppState>) {
 }
 
 /// A site's forecast as its setup shows it.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "SiteForecastView")]
 struct ForecastView {
     site: NamedIdentity,
     settings: Option<ForecastSettings>,
@@ -452,6 +453,14 @@ async fn refresh_now(
     let kept = service.query(move |store| Kept::read(store, site)).await?;
     Ok(Json(ApiResponse::success(kept.view(now_ms()))))
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[declaration::<ForecastView>()]
+};
 
 #[cfg(test)]
 mod tests {

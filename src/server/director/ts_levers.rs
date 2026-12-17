@@ -24,6 +24,7 @@ const MAX_ROWS: usize = 512;
 /// Changes to a rig's Target Scheduler rows.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
 pub(super) struct TsChanges {
     #[serde(default)]
     pub(super) projects: Vec<ProjectChange>,
@@ -34,20 +35,27 @@ pub(super) struct TsChanges {
 /// A project's new priority, state or both.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "TsProjectChange")]
 pub(super) struct ProjectChange {
     pub(super) project_id: i64,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub(super) priority: Option<ProjectPriority>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub(super) state: Option<ProjectState>,
     /// What the row held when the person read it. Saving refuses a row that
     /// changed since; a preview does without it.
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub(super) was: Option<ProjectWas>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "TsProjectWas")]
 pub(super) struct ProjectWas {
     priority: ProjectPriority,
     state: ProjectState,
@@ -56,11 +64,14 @@ pub(super) struct ProjectWas {
 /// Whether a target is active.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "TsTargetChange")]
 pub(super) struct TargetChange {
     pub(super) target_id: i64,
     pub(super) active: bool,
     /// What the row held when the person read it; see [`ProjectChange::was`].
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub(super) was_active: Option<bool>,
 }
 
@@ -114,7 +125,8 @@ impl TsChanges {
 
 /// A project of the rig's database as Target Scheduler reads it, for the
 /// night's controls.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "TsProject")]
 pub(super) struct TsProjectView {
     project_id: i64,
     name: String,
@@ -123,7 +135,8 @@ pub(super) struct TsProjectView {
     targets: Vec<TsTargetView>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "TsTarget")]
 pub(super) struct TsTargetView {
     target_id: i64,
     name: String,
@@ -155,7 +168,8 @@ pub(super) fn views(snapshot: &Snapshot) -> Vec<TsProjectView> {
 
 /// Where saving the night's Target Scheduler changes writes, or why it
 /// cannot.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "TsSave")]
 pub(super) struct TsSaveView {
     /// The files written, the rig's database first.
     files: Vec<String>,
@@ -200,7 +214,8 @@ fn not_here(peer: &str) -> String {
     )
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "TsSaved")]
 struct Saved {
     files: Vec<String>,
     projects: usize,
@@ -518,3 +533,11 @@ fn changed(name: &str, place: Where) -> Error {
         ),
     })
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[declaration::<Saved>()]
+};

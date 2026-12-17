@@ -1,4 +1,4 @@
-import type { DirectorMoonPolicy } from '../../api/directorTypes';
+import type { DirectorMoonPolicy } from '../../api/types';
 
 export const defaultMoonPolicy = (): DirectorMoonPolicy => ({
   enabled: false, separation_degrees: 60, width_days: 7,

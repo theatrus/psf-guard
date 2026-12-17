@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../../api/client';
-import type { DirectorFeasibility, DirectorRigFeasibility, DirectorRigProjection, DirectorSkyPosition } from '../../api/directorTypes';
+import type { DirectorFeasibility, DirectorRigFeasibility, DirectorRigProjection, DirectorSkyPosition } from '../../api/types';
 import { RUNTIME_LABEL, STATE_LABEL, formatClock, formatNightDate, markOrigin } from '../nights/nightsModel';
 import { formatHours } from './visibilityFormat';
 import { roundRa } from './framingModel';

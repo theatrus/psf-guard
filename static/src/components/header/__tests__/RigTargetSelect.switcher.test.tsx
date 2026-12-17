@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
-import type { DirectorPlanRow } from '../../../api/directorTypes';
+import type { DirectorPlanRow } from '../../../api/types';
 import { server } from '../../../test/msw-server';
 import RigTargetSelect from '../RigTargetSelect';
 
@@ -91,13 +91,13 @@ describe('rig and target switcher', () => {
 
   it("takes a workspace's rigs from its plan and waits for a choice when the review database is not one", async () => {
     const rig = { id: 'r', name: 'r', revision: 1 };
-    const link = (slug: string, name: string, row: number | null) => ({ catalog_slug: slug, catalog_name: name, rig, source_project_guid: 'guid-1', source_row_id: row, source_name: 'M31', source_state: 1, earliest_capture_s: null, latest_capture_s: null, targets: [] });
-    const plan: DirectorPlanRow = { project: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'M31', revision: 1 }, links: [link('c925', 'C925', 1), link('rc51', 'RC51', 7), link('gone', 'Gone', null)], progress: null, framing: null, plan: null, activation: null };
+    const link = (slug: string, name: string, row: number | null) => ({ catalog_slug: slug, catalog_name: name, rig, source_project_guid: 'guid-1', source_row_id: row, source_name: 'M31', source_state: 1, earliest_capture_s: null, latest_capture_s: null, targets: [], source_unread: false });
+    const plan: DirectorPlanRow = { project: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'M31', revision: 1 }, links: [link('refractor', 'Refractor', 1), link('rc51', 'RC51', 7), link('gone', 'Gone', null)], progress: null, framing: null, plan: null, activation: null, activation_due: null };
     mount('/plan?plan=guid-1&db=elsewhere&project=5', [plan]);
     const select = await screen.findByRole('combobox', { name: 'Rig and target' });
     const groups = await within(select).findAllByRole('group');
     // The link with no project row is not a rig you can review.
-    expect(groups.map(group => group.getAttribute('label'))).toEqual(['C925', 'RC51']);
+    expect(groups.map(group => group.getAttribute('label'))).toEqual(['Refractor', 'RC51']);
     expect(within(select).getByRole('option', { name: 'Choose a rig' })).toBeDisabled();
     fireEvent.change(select, { target: { value: 'rc51:7:' } });
     // In a workspace the choice moves the scope in place, for Images and the open editor.

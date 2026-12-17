@@ -15,7 +15,8 @@ use psf_guard_director_meta::plan::Contribution;
 use rusqlite::{OpenFlags, OptionalExtension};
 use std::{collections::BTreeSet, time::Duration};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorFrameCounts")]
 pub(super) struct Frames {
     desired: i64,
     acquired: i64,
@@ -33,7 +34,8 @@ impl Frames {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorObjectiveProgress")]
 pub(super) struct ObjectiveProgress {
     objective_id: Uuid,
     frames: Frames,
@@ -44,14 +46,15 @@ pub(super) struct ObjectiveProgress {
     shared_with: Vec<Uuid>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub(super) struct ProjectState {
     name: String,
     /// Target Scheduler's state: 0 draft, 1 active, 2 inactive, 3 closed.
     state: i64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorRigProgress")]
 pub(super) struct RigProgress {
     rig_id: Uuid,
     /// The rig's Target Scheduler project for this plan, once it has one.
@@ -64,7 +67,8 @@ pub(super) struct RigProgress {
     note: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorPlanProgress")]
 pub(super) struct Progress {
     rigs: Vec<RigProgress>,
 }
@@ -415,3 +419,17 @@ fn objective_for(row: &Row, read: &RigRead) -> Option<Uuid> {
         .collect();
     (by_band.len() == 1).then(|| *by_band.first().unwrap())
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<Progress>(),
+        declaration::<Frames>(),
+        declaration::<ObjectiveProgress>(),
+        declaration::<ProjectState>(),
+        declaration::<RigProgress>(),
+    ]
+};

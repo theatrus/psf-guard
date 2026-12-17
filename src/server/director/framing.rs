@@ -131,7 +131,8 @@ pub(super) async fn preview(
     Ok(Json(ApiResponse::success(preview)))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorFramingDraftView")]
 pub(super) struct DraftView {
     project: NamedIdentity,
     draft: Option<FramingDraft>,
@@ -315,7 +316,8 @@ fn locked_refusal(store: &MetaStore, moved: &[String]) -> Result<String, Error> 
     ))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorRigProfileSummary")]
 pub(super) struct RigProfileSummary {
     rig: NamedIdentity,
     catalog_slug: String,
@@ -331,7 +333,7 @@ pub(super) struct RigProfileSummary {
     filter_list: Option<psf_guard_director_meta::profile::RigFilters>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 pub(super) struct DefaultExposures {
     broadband: f64,
     narrowband: f64,
@@ -401,3 +403,15 @@ pub(super) async fn rig_profiles(
         .await?;
     Ok(Json(ApiResponse::success(summaries)))
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<DraftView>(),
+        declaration::<RigProfileSummary>(),
+        declaration::<DefaultExposures>(),
+    ]
+};

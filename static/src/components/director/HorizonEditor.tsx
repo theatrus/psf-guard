@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { isAxiosError } from 'axios';
 import { Download, Trash2, Upload } from 'lucide-react';
 import { apiClient } from '../../api/client';
-import type { DirectorHorizon } from '../../api/directorTypes';
+import type { DirectorHorizon } from '../../api/types';
 import { describeHorizon, downloadHrz } from './horizonFile';
 
 const message = (error: unknown) => isAxiosError(error)

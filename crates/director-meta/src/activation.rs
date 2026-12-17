@@ -8,6 +8,7 @@ use psf_guard_director_core::MAX_REQUEST_BYTES;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CometFraming {
     pub name: String,
     /// East and north on the tangent plane at the nucleus, in milliarcseconds.
@@ -16,16 +17,19 @@ pub struct CometFraming {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ActivatedTarget {
     pub panel_id: String,
     /// Reviewed comet identity and panel placement, independent of later edits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub comet: Option<CometFraming>,
     pub target_guid: Uuid,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ActivatedPlan {
     pub contribution_id: Uuid,
     pub objective_id: Uuid,
@@ -36,12 +40,14 @@ pub struct ActivatedPlan {
     /// program keeps serving the reviewed activation while the plan is
     /// edited. Absent in records written before it was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub intent: Option<PlanIntent>,
 }
 
 /// The objective's band, purpose and priority as activated.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct PlanIntent {
     pub bandpass_id: String,
     pub purpose: String,
@@ -50,6 +56,7 @@ pub struct PlanIntent {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ActivatedRig {
     pub rig_id: Uuid,
     pub catalog_id: Uuid,
@@ -61,6 +68,7 @@ pub struct ActivatedRig {
     /// once this activation wrote them, so a later listing can tell they
     /// changed there. Absent in records written before it was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub rows_digest: Option<String>,
 }
 
@@ -69,6 +77,7 @@ pub struct ActivatedRig {
 /// operator made Inactive is not listed and stays as they left it.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct InactiveRig {
     pub rig_id: Uuid,
     pub catalog_id: Uuid,
@@ -80,6 +89,8 @@ pub struct InactiveRig {
 /// pushes, so a push cut short still reads as not sent.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorActivationRemotePush"))]
 pub struct RemotePush {
     pub rig_id: Uuid,
     pub peer_id: String,
@@ -89,17 +100,21 @@ pub struct RemotePush {
     pub applied: bool,
     /// When the last push was tried; absent until one is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub attempted_at_ms: Option<u64>,
     /// Why the last push failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub error: Option<String>,
     /// A reviewed planning transfer to the catalog's saved TS connection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub ts_sync: Option<TsSyncDelivery>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct TsSyncDelivery {
     pub source_path: String,
     /// Absent when TS could not be previewed. A new activation must review it.
@@ -113,6 +128,8 @@ pub const MAX_PEER_NAME_CHARS: usize = 256;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorActivation"))]
 pub struct Activation {
     pub project_id: Uuid,
     /// Increments on every apply; not compare-and-set, since an apply is the
@@ -124,10 +141,12 @@ pub struct Activation {
     pub applied_at_ms: u64,
     pub rigs: Vec<ActivatedRig>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<Vec<InactiveRig>>", optional))]
     pub inactive_rigs: Vec<InactiveRig>,
     /// One per remote rig, rigs and inactive rigs alike; none for a rig on
     /// this server, or in records written before pushes were kept.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<Vec<RemotePush>>", optional))]
     pub pushes: Vec<RemotePush>,
 }
 

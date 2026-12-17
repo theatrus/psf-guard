@@ -9,12 +9,18 @@ import { AccessContext, useAccess } from '../../../auth/access';
 import { useScopedDbId } from '../../../hooks/useUrlState';
 import PlanPage from '../PlanPage';
 import LegacyPlanningRedirect from '../LegacyPlanningRedirect';
-import type { DirectorPlanRow } from '../../../api/directorTypes';
+import type { DirectorPlanLink, DirectorPlanRow } from '../../../api/types';
 
 const ok = (data: unknown) => ({ success: true, data, error: null });
 const record = { id: '11111111-1111-4111-8111-111111111111', name: 'M31', revision: 1 };
 const enabled = { protocol_version: 1, enabled: true, instance_id: record.id, database_management: true };
-const row = (project = record, extra: Partial<DirectorPlanRow> = {}): DirectorPlanRow => ({ project, links: [], progress: null, framing: null, plan: null, activation: null, ...extra });
+/** A plan link as the tests write it; one whose database was not read says so. */
+type LinkFixture = Omit<DirectorPlanLink, 'source_unread'> & { source_unread?: boolean };
+type RowFixture = Omit<Partial<DirectorPlanRow>, 'links'> & { links?: LinkFixture[] };
+const row = (project = record, extra: RowFixture = {}): DirectorPlanRow => ({
+  project, progress: null, framing: null, plan: null, activation: null, activation_due: null, ...extra,
+  links: (extra.links ?? []).map(link => ({ source_unread: false, ...link })),
+});
 const list = (rows: DirectorPlanRow[], warnings: string[] = []) => ({ rows, warnings });
 /** The display preference module reads storage once and again on a storage
  *  event, so set the density the way another tab would. */
@@ -75,7 +81,7 @@ describe('plan page', () => {
 
   it('asks which plan when a GUID has two, as after a detach', async () => {
     const rig = { id: '22222222-2222-4222-8222-222222222222', name: 'C925', revision: 1 };
-    const linkOn = (slug: string, row: number) => ({ catalog_slug: slug, catalog_name: slug.toUpperCase(), rig, source_project_guid: 'abcd-1', source_row_id: row, source_name: 'M31', source_state: 1, earliest_capture_s: null, latest_capture_s: null, targets: [] });
+    const linkOn = (slug: string, row: number) => ({ catalog_slug: slug, catalog_name: slug.toUpperCase(), rig, source_project_guid: 'abcd-1', source_row_id: row, source_name: 'M31', source_state: 1, earliest_capture_s: null, latest_capture_s: null, targets: [], source_unread: false });
     const other = { id: '66666666-6666-4666-8666-666666666666', name: 'M31 on RC51', revision: 1 };
     server.use(http.get('/api/director/v1/plans', () => HttpResponse.json(ok(list([row(record, { links: [linkOn('c925', 7)] }), row(other, { links: [linkOn('rc51', 3)] })])))));
     mount(true, '/plan?plan=abcd-1');

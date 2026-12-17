@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { DirectorFramingPreview, DirectorFramingRequest } from '../../../api/directorTypes';
+import type { DirectorFramingPreview, DirectorFramingRequest } from '../../../api/types';
 import { DEFAULT_STAGE, MAX_VIEW_FOV, angleAt, deprojectFrom, draftFromState, fitViewFov, framingBackdrop, framingGeometry, framingGraticule, framingProblems, gridSteps, handleSky, compassDirections, deprojectOn, normaliseAngle, offsetFrom, preferredSurveyId, projectOn, roundRa, rotationHandleSky, stageDeproject, stateFromDraft, stateFromSeed, tileFor, tileSize, viewLeftTile, stageFor, stageProject, tileMatrix, toStage, trueWidth, viewAt } from '../framingModel';
 import { gridLayout } from '../mosaicLayout';
 
@@ -188,8 +188,8 @@ describe('a turned sky', () => {
 
 describe('the preferred survey', () => {
   const surveys = [
-    { id: 'dss2_color', name: 'DSS2 color', hips: 'x', kind: 'broadband' as const, bandpass: '', attribution: '' },
-    { id: 'nsns_ohs', name: 'NSNS SHO', hips: 'x', kind: 'narrowband' as const, bandpass: '', attribution: '' },
+    { id: 'dss2_color', name: 'DSS2 color', hips: 'x', kind: 'broadband' as const, bandpass: '', attribution: '', offline: false },
+    { id: 'nsns_ohs', name: 'NSNS SHO', hips: 'x', kind: 'narrowband' as const, bandpass: '', attribution: '', offline: false },
     { id: 'nina:dss', name: 'DSS (offline)', hips: '', kind: 'broadband' as const, bandpass: '', attribution: '', offline: true, stands_in_for: 'dss2_color' },
   ];
   it('takes the offline map that stands in for a survey, keeps a listed survey, and falls back for one gone missing', () => {
@@ -250,7 +250,8 @@ describe('what the server takes', () => {
 
   it('names what the core would refuse, by field', () => {
     const rig = { rig: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'RedCat', revision: 1 }, catalog_slug: 'redcat', catalog_name: 'RedCat 61', profile: null,
-      field_of_view: { width_degrees: 5.38, height_degrees: 3.6, pixel_scale_arcsec: 3.1, focal_ratio: 4.9 }, default_exposure_seconds: { broadband: 120, narrowband: 300 } };
+      field_of_view: { width_degrees: 5.38, height_degrees: 3.6, pixel_scale_arcsec: 3.1, focal_ratio: 4.9 }, default_exposure_seconds: { broadband: 120, narrowband: 300 },
+      site: { site: null, location: null, location_from: 'none' as const, horizon: { mode: 'fixed_minimum' as const }, horizon_from: 'none' as const }, filter_list: null };
     const base = { ...stateFromSeed({ name: 'M31', center: { ra_degrees: 10.68, dec_degrees: 41.27 }, position_angle_degrees: 0 }, 'dss2_color'), panelRigId: rig.rig.id, panel: { width_degrees: 5.38, height_degrees: 3.6 } };
     expect(framingProblems(base, [rig])).toEqual([]);
     // Eight RedCat columns at 20% overlap span 35.5°: past the core's 30°.

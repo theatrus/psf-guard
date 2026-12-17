@@ -5,6 +5,8 @@ use super::*;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorMapping"))]
 pub struct ProjectMapping {
     pub catalog_id: Uuid,
     pub source_project_guid: Uuid,

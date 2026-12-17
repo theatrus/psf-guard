@@ -9,6 +9,7 @@ import type { StackColorRole, StackColorSourceReference } from '../generated/api
 import type { ExportLayout } from '../generated/api/stacking';
 import type { StudioRenderBatchStatus, StudioRenderSize } from '../generated/api/studio';
 import type { ExportPlacement, WbppOptions } from '../generated/api/transfer';
+import type { DirectorActivationChange, DirectorConnectivity, DirectorRigStatusView } from '../generated/api/planner';
 
 /** What the server is doing for a PSF Studio picture that is not rendered
  *  yet. */
@@ -120,3 +121,19 @@ export type StackColorInputSources = Partial<Record<StackColorRole, StackColorSo
 
 /** A processing setups export file: the setups without the server's defaults. */
 export type ProcessingSetupsFile = Pick<ProcessingSetupsDocument, 'schema_version' | 'setups'>;
+
+/** What activation does to one row. */
+export type DirectorActivationAction = DirectorActivationChange['action'];
+/** How recently a rig called, from server receipt times only. */
+export type DirectorConnectivityState = DirectorConnectivity['state'];
+/** The planner's identity lists, as their route segments. */
+export type DirectorCollection = 'projects' | 'sites' | 'rigs';
+/** A sky cutout as the browser receives it. */
+export type DirectorCutoutResult =
+  | { state: 'ready'; blob: Blob }
+  | { state: 'generating' }
+  | { state: 'failed'; error: string };
+/** Tangent-plane degrees from the view center: east positive, view up positive. */
+export type DirectorOffset = [number, number];
+/** The fields that say what a rig is doing now. */
+export type DirectorRigNowFields = Pick<DirectorRigStatusView, 'rig' | 'catalog_slug' | 'catalog_name' | 'status' | 'status_age_ms' | 'status_stale' | 'connectivity' | 'sync'>;

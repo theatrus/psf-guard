@@ -5,20 +5,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '../../../test/msw-server';
 import { AccessContext, useAccess } from '../../../auth/access';
 import RigPluginPanel from '../RigPluginPanel';
-import type { DirectorPluginClient, DirectorPluginGrant, DirectorPluginView, DirectorRigMode } from '../../../api/directorTypes';
+import type { DirectorPluginClient, DirectorPluginEquipment, DirectorPluginGrant, DirectorPluginView, DirectorRigMode } from '../../../api/types';
 
 const ok = (data: unknown) => ({ success: true, data, error: null });
 const rig = '22222222-2222-4222-8222-222222222222';
 const catalog = '33333333-3333-4333-8333-333333333333';
 const instance = '44444444-4444-4444-8444-444444444444';
-const equipment = { id: 'config-1', camera_id: 'ASI2600', filter_wheel_id: 'wheel', filters: [{ id: 'ha', position: 1 }] };
+const equipment: DirectorPluginEquipment = {
+  rig_id: rig, id: 'config-1', camera_id: 'ASI2600', filter_wheel_id: 'wheel', filters: [{ id: 'ha', position: 1 }],
+  binning_modes: [{ x: 1, y: 1 }], readout_modes: [0], gain: { support: 'unsupported' }, offset: { support: 'unsupported' },
+  exposure_min_ms: 1, exposure_max_ms: 3_600_000, enable_slew_center: false, dither_every: 0,
+};
 const plugin: DirectorPluginClient = {
-  client_id: 'client-1', profile_id: 'profile-1', client_name: 'NINA observatory', created_at_ms: 1_700_000_000_000, report: null, review: 'none',
+  client_id: 'client-1', catalog_id: catalog, rig_id: rig, profile_id: 'profile-1', client_name: 'NINA observatory', created_at_ms: 1_700_000_000_000, report: null, review: 'none',
 };
 const reported: DirectorPluginClient = {
   ...plugin,
   review: 'not_applied',
-  report: { report_id: 'report-1', observed_at_ms: Date.now(), received_at_ms: Date.now(), configuration: equipment, filter_names: { ha: 'H-alpha' }, accepted_revision: null },
+  report: { report_id: 'report-1', client_id: 'client-1', catalog_id: catalog, rig_id: rig, profile_id: 'profile-1', observed_at_ms: Date.now(), received_at_ms: Date.now(),
+    configuration: equipment, filter_names: { ha: 'H-alpha' }, accepted_revision: null, accepted_from_revision: null },
 };
 const plans = [{ id: 'plan-1', name: 'Heart Nebula' }, { id: 'plan-2', name: 'M31' }];
 const base: DirectorPluginView = {

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum BandpassKind {
     Broadband,
     Narrowband,
@@ -14,6 +15,8 @@ pub enum BandpassKind {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorBandpass"))]
 pub struct Bandpass {
     /// Stable lower-case identity such as `luminance`, `red`, `h_alpha`, `oiii`.
     pub id: String,

@@ -26,8 +26,8 @@ import { JOBS_QUERY_KEY, useHeaderActivity, type ScanErrorNote } from './useHead
 import './header.css';
 import { TransferControls } from '../director/CollaborationTransfers';
 import { TRANSFER_QUERY_KEY } from '../../api/transferTypes';
-import { TS_SYNC_QUERY_KEY } from '../../api/tsSyncTypes';
-import { BACKUP_STATUS_QUERY_KEY } from '../../api/backupTypes';
+import { TS_SYNC_QUERY_KEY } from '../../api/types';
+import { BACKUP_STATUS_QUERY_KEY } from '../../api/types';
 import type { TransferJob, TransferAction } from '../../api/transferTypes';
 
 /** How long the list stays after the pointer leaves, so it can be reached. */

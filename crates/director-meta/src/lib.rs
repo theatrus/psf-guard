@@ -89,6 +89,8 @@ impl From<std::io::Error> for Error {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorIdentity"))]
 pub struct NamedIdentity {
     pub id: Uuid,
     pub name: String,
@@ -97,6 +99,8 @@ pub struct NamedIdentity {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorIdentityPage"))]
 pub struct IdentityPage {
     pub items: Vec<NamedIdentity>,
     pub next_after: Option<Uuid>,
@@ -105,6 +109,8 @@ pub struct IdentityPage {
 /// The originating catalog identity is not a URL slug, file name or telescope.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorCatalogIdentity"))]
 pub struct CatalogIdentity {
     pub id: Uuid,
     pub origin_instance_id: Uuid,

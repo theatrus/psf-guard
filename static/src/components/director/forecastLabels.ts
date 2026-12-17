@@ -1,4 +1,4 @@
-import type { ForecastProvider } from '../../api/directorTypes';
+import type { ForecastProvider } from '../../api/types';
 
 export const PROVIDER_LABEL: Record<ForecastProvider, string> = {
   open_meteo: 'Open-Meteo',

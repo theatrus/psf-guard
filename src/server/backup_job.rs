@@ -55,6 +55,8 @@ const DOWNLOADS_FOLDER: &str = "backup-downloads";
 /// Where an archive is: the schedule's folder, or the server's download area.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(ts_rs::TS)]
+#[ts(rename = "BackupLocation")]
 pub enum Location {
     Destination,
     Downloads,
@@ -63,7 +65,8 @@ pub enum Location {
 }
 
 /// The run under way, for Settings and the job line.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "BackupJob")]
 pub struct JobStatus {
     pub trigger: Trigger,
     pub scope: BackupScope,
@@ -155,6 +158,8 @@ impl JobStatus {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(ts_rs::TS)]
+#[ts(rename = "BackupOutcome")]
 pub enum Outcome {
     Succeeded,
     Failed,
@@ -162,7 +167,8 @@ pub enum Outcome {
 }
 
 /// How the last run went. Kept across restarts in `backup-state.json`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "BackupLastRun")]
 pub struct LastRun {
     pub trigger: Trigger,
     pub scope: BackupScope,
@@ -871,7 +877,8 @@ fn require_backups(state: &AppState) -> Result<PathBuf, AppError> {
 }
 
 /// One archive, where it is and how to fetch it.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "BackupListing")]
 pub struct ListedBackup {
     #[serde(flatten)]
     pub listing: Listing,
@@ -881,7 +888,7 @@ pub struct ListedBackup {
 }
 
 /// `GET /api/backups`: everything Settings › Backups shows.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct BackupsOverview {
     pub settings: BackupSettings,
     /// `~/Documents/psf-guard/backups`, for a person who has not chosen a
@@ -905,7 +912,7 @@ pub struct BackupsOverview {
 
 /// `GET /api/backups/status`: the run under way and the last one, for the
 /// job line.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct BackupJobView {
     pub job: Option<JobStatus>,
     pub last_run: Option<LastRun>,
@@ -1072,7 +1079,8 @@ pub async fn update_backup_settings(
     Ok(Json(ApiResponse::success(view)))
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, ts_rs::TS)]
+#[ts(rename = "BackupRunRequest")]
 pub struct RunBackupRequest {
     #[serde(default)]
     pub scope: BackupScope,
@@ -1080,6 +1088,7 @@ pub struct RunBackupRequest {
     pub include_secrets: bool,
     /// A server folder; absent or empty makes an archive to download.
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub destination: Option<String>,
 }
 
@@ -1149,7 +1158,8 @@ pub struct CheckDestinationRequest {
     pub path: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "BackupDestinationCheck")]
 pub struct DestinationCheck {
     /// Why the folder cannot be used, if it cannot.
     pub error: Option<String>,

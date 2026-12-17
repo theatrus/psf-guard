@@ -142,7 +142,8 @@ pub fn initialize(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-#[derive(Debug, Default, Clone, Serialize)]
+#[derive(Debug, Default, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "TsSyncReport")]
 pub struct Report {
     #[serde(skip)]
     pub(crate) arrivals: Vec<crate::commands::sync::ChangedAcquiredImage>,

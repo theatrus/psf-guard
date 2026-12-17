@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../test/msw-server';
 import OfflineMapOffer from '../OfflineMapOffer';
-import type { DirectorSurvey } from '../../../api/directorTypes';
+import type { DirectorSurvey } from '../../../api/types';
 import type { SkyMapsView } from '../../../api/types';
 
 const ok = (data: unknown) => HttpResponse.json({ success: true, data, error: null });

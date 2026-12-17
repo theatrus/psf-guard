@@ -7,7 +7,13 @@ license = "Apache-2.0"
 publish = false
 description = "Durable local attempt accounting for PSF Guard Director"
 
+[features]
+# Derive `ts_rs::TS` on the types PSF Guard's API returns, so the browser's
+# types are generated from them.
+ts = ["dep:ts-rs", "psf-guard-director-core/ts"]
+
 [dependencies]
+ts-rs = { workspace = true, optional = true }
 psf-guard-director-core = { path = "../director-core" }
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

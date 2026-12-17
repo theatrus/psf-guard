@@ -7,12 +7,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '../../../test/msw-server';
 import DirectorDashboard from '../DirectorDashboard';
 import { describeNow, formatAge, statusIsStale } from '../dashboardModel';
-import type { DirectorRigStatusView } from '../../../api/directorTypes';
+import type { DirectorRigStatusView } from '../../../api/types';
 
 const ok = (data: unknown) => ({ success: true, data, error: null });
 const NOW = 1_800_000_000_000;
 const rig = (id: string, name: string): DirectorRigStatusView['rig'] => ({ id, name, revision: 1 });
 const project = { id: 'pppppppp-pppp-4ppp-8ppp-pppppppppppp', name: 'Heart Nebula', revision: 1 };
+/** What the server sends for a rig with no site: nothing to judge the sky by. */
+const noWeather = (rig_id: string): DirectorRigStatusView['weather'] => ({
+  rig_id, site_id: null, evaluated_at_ms: NOW, cloud_threshold_percent: 30, dew_limit_celsius: null, reported: null, forecast: null,
+  reported_cloud: { state: 'unknown', reason: 'no_site', valid_for_ms: 30_000 },
+  forecast_conditions: { state: 'unknown', reason: 'no_site', valid_for_ms: 30_000 },
+});
 const online: DirectorRigStatusView = {
   rig: rig('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'RedCat'), catalog_slug: 'redcat', catalog_name: 'RedCat 61',
   status: { rig_id: 'a', session_id: 's1', reported_at_ms: NOW - 40_000, received_at_ms: NOW - 40_000,
@@ -20,6 +26,7 @@ const online: DirectorRigStatusView = {
   status_age_ms: 40_000, status_stale: false, checkins: [],
   contacts: { program_pull: { at_ms: NOW - 3_600_000, detail: 'abcdef0123456789' }, check_in: { at_ms: NOW - 120_000, detail: 'ledger-1' }, status: { at_ms: NOW - 40_000, detail: 's1' } },
   connectivity: { state: 'online', last_contact_ms: NOW - 40_000, age_ms: 40_000 }, assignments: [{ project, activation_revision: 2, applied_at_ms: NOW - 86_400_000 }], pending_receipts: 5, active_projects: 3,
+  weather: noWeather('a'), recent_operations: [], sync: null,
 };
 const quiet: DirectorRigStatusView = {
   rig: rig('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'C925'), catalog_slug: 'c925', catalog_name: 'C925',
@@ -27,10 +34,12 @@ const quiet: DirectorRigStatusView = {
   status_age_ms: 3_000_000, status_stale: true, checkins: [],
   contacts: { program_pull: null, check_in: null, status: { at_ms: NOW - 3_000_000, detail: 's9' } },
   connectivity: { state: 'offline', last_contact_ms: NOW - 3_000_000, age_ms: 3_000_000 }, assignments: [], pending_receipts: 0,
+  active_projects: null, weather: noWeather('b'), recent_operations: [], sync: null,
 };
 const never: DirectorRigStatusView = {
   rig: rig('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Desert'), catalog_slug: 'desert', catalog_name: 'Desert copy', status: null, status_age_ms: null, status_stale: false, checkins: [],
   contacts: { program_pull: null, check_in: null, status: null }, connectivity: { state: 'never', last_contact_ms: null, age_ms: null }, assignments: [], pending_receipts: 0,
+  active_projects: null, weather: noWeather('c'), recent_operations: [], sync: null,
 };
 
 function mount(rows: DirectorRigStatusView[]) {
@@ -97,12 +106,12 @@ describe('Director live dashboard', () => {
   });
 
   it('shows what the Sync plugin last did and what N.I.N.A. is doing', async () => {
-    const sync = { last_contact_ms: NOW - 60_000, plugin_version: '1.5.0.0', sequence_stale: false,
-      latest_action: { at_ms: NOW - 180_000, action: 'apply', outcome: 'ok' as const, operation: 'merge', summary: { total_updated: 4 } },
+    const sync = { last_contact_ms: NOW - 60_000, plugin_version: '1.5.0.0', sequence_stale: false, problems: [],
+      latest_action: { at_ms: NOW - 180_000, action: 'apply' as const, outcome: 'ok' as const, operation: 'merge', summary: { total_updated: 4 } },
       sequence: { session_id: 's', reported_at_ms: NOW - 1_000, received_at_ms: NOW - 1_000, fresh_for_ms: 45_000, running: true,
         activity: { kind: 'exposing', target_name: 'M 31', exposure_seconds: 300, filter: 'L', completed: 3, total: 30 }, recent: {} } };
-    const refused = { at_ms: NOW - 600_000, action: 'apply', outcome: 'refused' as const, operation: 'merge', detail: 'destination changed' };
-    mount([{ ...never, sync: { ...sync, latest_action: { at_ms: NOW - 180_000, action: 'image_upload', outcome: 'ok' as const, detail: 'M31_0001.fits' }, problems: [refused] } },
+    const refused = { at_ms: NOW - 600_000, action: 'apply' as const, outcome: 'refused' as const, operation: 'merge', detail: 'destination changed' };
+    mount([{ ...never, sync: { ...sync, latest_action: { at_ms: NOW - 180_000, action: 'image_upload' as const, outcome: 'ok' as const, detail: 'M31_0001.fits' }, problems: [refused] } },
       { ...online, sync: { ...sync, latest_action: null } }, quiet]);
     const plugins = await screen.findAllByTestId('rig-plugins');
     expect(within(plugins[0]).getByText('Sync')).toHaveAttribute('title', 'Contact 1 min ago, plugin 1.5.0.0');
@@ -209,10 +218,12 @@ describe('Director live dashboard', () => {
   it('freezes stale operation duration and keeps replay history distinct from current status', async () => {
     const row: DirectorRigStatusView = { ...quiet, status: { ...quiet.status!, payload: {
       phase: 'completed', operation: 'Autofocus', operation_elapsed_ms: 120_000, queue_state: 'Deferred',
-    } }, recent_operations: [{ received_at_ms: NOW - 1000, event: { ledger_id: 'ledger', sequence: 1,
+    } }, recent_operations: [{ received_at_ms: NOW - 1000, event: { schema_version: 1, ledger_id: 'ledger', sequence: 1, contract_version: 1, engine_version: '1',
+      assignment_id: 'assignment', assignment_revision: 1, rig_id: 'rig', configuration_id: 'configuration',
       preparation_id: 'prep', event: { kind: 'completed', observation: {
-        command: { target_id: 'target', operation: { operation: 'before_target' } },
-        completion: { ended_at_ms: NOW - 3_600_000, elapsed_ms: 90000, outcome: { outcome: 'succeeded' } },
+        issued_at_ms: NOW - 3_700_000,
+        command: { preparation_id: 'prep', ordinal: 1, goal_id: 'goal', target_id: 'target', recipe_id: 'recipe', operation: { operation: 'before_target' } },
+        completion: { preparation_id: 'prep', ordinal: 1, ended_at_ms: NOW - 3_600_000, elapsed_ms: 90000, outcome: { outcome: 'succeeded' } },
       } } } }] };
     expect(describeNow(row, NOW)).toContain('Autofocus for 2 min');
     expect(describeNow(row, NOW + 600_000)).toContain('Autofocus for 2 min');

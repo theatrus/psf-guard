@@ -7,7 +7,7 @@ import { Check, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import NumberInput from '../shared/NumberInput';
 import { apiClient } from '../../api/client';
 import { useAccess } from '../../auth/access';
-import type { DirectorContribution, DirectorFrameCounts, DirectorGoal, DirectorObjective, DirectorPlanDraft, DirectorPlanView, DirectorRigProfileSummary, DirectorTemplate } from '../../api/directorTypes';
+import type { DirectorContribution, DirectorFrameCounts, DirectorGoal, DirectorObjective, DirectorPlanDraft, DirectorPlanView, DirectorRigProfileSummary, DirectorTemplate } from '../../api/types';
 import { layoutOf } from './framingModel';
 import { hasFilter } from './rigProfileForm';
 import { PURPOSES, bandpassKind, nextObjectiveBand, bandpassOptions, bindOwnTemplates, choiceFrom, convertGoal, coverageGaps, goalFor, panelLabelsByRig, speedAdjustedHours, defaultExposure, emptyPlan, formatHours, framesFor, goalExposure, hoursFor, libraryChoice, libraryFor, newContribution, newLibraryContribution, newObjective, objectiveName, onePartEach, ownTwin, panelIds, partStatus, panelsByRig, planProblem, rigPanels, rigStatus, rigTotals, samePlan, shootingRigs, templateValue, templatesFor } from './planModel';

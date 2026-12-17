@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DirectorActivationReport, DirectorActivationRig } from '../../../api/directorTypes';
+import type { DirectorActivationReport, DirectorActivationRig } from '../../../api/types';
 import { describeChange } from '../activationState';
 
 const rig = (name: string, detail: string, extra: Partial<DirectorActivationRig> = {}): DirectorActivationRig => ({

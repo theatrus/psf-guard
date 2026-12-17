@@ -23,6 +23,8 @@ const MAX_EXTENT_DEGREES: f64 = 30.0;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorPanelSize"))]
 pub struct PanelSize {
     pub width_degrees: f64,
     pub height_degrees: f64,
@@ -30,6 +32,8 @@ pub struct PanelSize {
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorMosaic"))]
 pub struct Mosaic {
     pub rows: u32,
     pub columns: u32,
@@ -49,6 +53,8 @@ impl Mosaic {
 /// that `rotation_degrees` east of north points up.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorFramingView"))]
 pub struct View {
     pub center: IcrsPosition,
     pub rotation_degrees: f64,
@@ -56,6 +62,8 @@ pub struct View {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(try_from = "FramingRequestBody")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorFramingRequest"))]
 pub struct FramingRequest {
     pub center: IcrsPosition,
     /// Camera up direction, east of north, shared by every panel.
@@ -67,6 +75,7 @@ pub struct FramingRequest {
     #[serde(default)]
     pub overlays: Vec<Overlay>,
     #[serde(default, deserialize_with = "Option::deserialize")]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub view: Option<View>,
 }
 
@@ -123,6 +132,8 @@ pub fn layout_or_grid(layout: Option<Layout>, mosaic: Option<Mosaic>) -> Result<
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorFramingOverlay"))]
 pub struct Overlay {
     pub id: String,
     pub size: PanelSize,
@@ -134,6 +145,8 @@ pub type Offset = [f64; 2];
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorFootprint"))]
 pub struct Footprint {
     pub id: String,
     pub center: IcrsPosition,
@@ -147,6 +160,8 @@ pub struct Footprint {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorFramingPanel"))]
 pub struct Panel {
     /// The row and column the panel falls in, counted from the top and the
     /// camera's left: a grid's own cell, or for a free layout the sparse
@@ -154,9 +169,11 @@ pub struct Panel {
     pub row: u32,
     pub column: u32,
     #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
     pub locked: bool,
     /// Unlocked by hand although its target has frames.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
     pub unlocked_by_hand: bool,
     /// The camera angle to shoot it at, east of north at its own center:
     /// the framing's angle plus the panel's own turn, turned by north's
@@ -165,12 +182,15 @@ pub struct Panel {
     pub position_angle_degrees: f64,
     /// The panel's own turn from the framing's angle on the plane.
     #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
     pub angle_offset_degrees: f64,
     /// Where its frames were shot, for a locked panel measured from them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub measured: Option<MeasuredGeometry>,
     /// The name a person gave the panel; without one its id is its name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub name: Option<String>,
     #[serde(flatten)]
     pub footprint: Footprint,
@@ -295,6 +315,8 @@ fn normalise_angle(degrees: f64) -> f64 {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorFramingPreview"))]
 pub struct FramingPreview {
     pub schema_version: u32,
     pub panels: Vec<Panel>,
@@ -303,9 +325,11 @@ pub struct FramingPreview {
     pub extent: PanelSize,
     /// Where the view center sits, for the browser's crosshair.
     #[serde(default, deserialize_with = "Option::deserialize")]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub view_center_offset: Option<Offset>,
     /// Where the panels fall short of the minimum overlap rule.
     #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(as = "Option<Vec<LayoutIssue>>", optional))]
     pub issues: Vec<LayoutIssue>,
 }
 

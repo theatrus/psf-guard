@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../api/client';
-import type { NightPlanPriority, RigNights, TsProject } from '../../api/nightPlanTypes';
+import type { NightPlanPriority, RigNights, TsProject } from '../../api/types';
 import { httpStatus } from '../../utils/httpStatus';
 import { useDraftSection } from '../director/pageDraftsState';
 import { describeTsChanges, isEmpty, PRIORITY_LABEL, STATE_LABEL, tsChanges, type TsEdit } from './tsControlsModel';

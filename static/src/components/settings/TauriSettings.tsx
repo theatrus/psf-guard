@@ -1,6 +1,6 @@
 import TsSyncSettings from './TsSyncSettings';
 import { useTsSyncJobs } from '../../hooks/useTsSyncJobs';
-import { TS_SYNC_QUERY_KEY } from '../../api/tsSyncTypes';
+import { TS_SYNC_QUERY_KEY } from '../../api/types';
 import { JOBS_QUERY_KEY } from '../../api/jobs';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -551,7 +551,7 @@ export default function TauriSettings({
           ...(!connectImportedSource ? { connect_source: false } : {}),
           ...(destination ? { destination_path: destination } : {}),
         });
-        queryClient.setQueryData<import('../../api/tsSyncTypes').TsSyncJob[]>(TS_SYNC_QUERY_KEY, old => [...(old ?? []).filter(item => item.id !== job.id), job]);
+        queryClient.setQueryData<import('../../api/types').TsSyncJob[]>(TS_SYNC_QUERY_KEY, old => [...(old ?? []).filter(item => item.id !== job.id), job]);
         void queryClient.invalidateQueries({ queryKey: JOBS_QUERY_KEY });
         setStatusMessage(connectImportedSource ? 'Importing Target Scheduler into a PSF Guard database…' : 'Importing a standalone database copy…');
         return;

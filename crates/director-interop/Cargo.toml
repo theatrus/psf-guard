@@ -7,7 +7,13 @@ license = "Apache-2.0"
 publish = false
 description = "Read-only AstroCollab demand normalization shared by Director hosts"
 
+[features]
+# Derive `ts_rs::TS` on the types PSF Guard's API returns, so the browser's
+# types are generated from them.
+ts = ["dep:ts-rs", "psf-guard-director-core/ts"]
+
 [dependencies]
+ts-rs = { workspace = true, optional = true }
 psf-guard-director-core = { path = "../director-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }

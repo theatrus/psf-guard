@@ -32,15 +32,15 @@ export const databasesApi = {
     await api.post(`/ts-sync/${encodeURIComponent(id)}/stop`);
   },
 
-  getTsSyncJobs: async (): Promise<import('../tsSyncTypes').TsSyncJob[]> => {
+  getTsSyncJobs: async (): Promise<import('../types').TsSyncJob[]> => {
     const api = await getApi();
-    const { data } = await api.get<ApiResponse<import('../tsSyncTypes').TsSyncJob[]>>('/ts-sync');
+    const { data } = await api.get<ApiResponse<import('../types').TsSyncJob[]>>('/ts-sync');
     return data.data || [];
   },
 
-  importTsDatabase: async (request: { name: string; db_path: string; image_dirs: string[]; slug?: string; connect_source?: boolean; destination_path?: string }): Promise<import('../tsSyncTypes').TsSyncJob> => {
+  importTsDatabase: async (request: { name: string; db_path: string; image_dirs: string[]; slug?: string; connect_source?: boolean; destination_path?: string }): Promise<import('../types').TsSyncJob> => {
     const api = await getApi();
-    const { data } = await api.post<ApiResponse<import('../tsSyncTypes').TsSyncJob>>('/databases/import-ts', request);
+    const { data } = await api.post<ApiResponse<import('../types').TsSyncJob>>('/databases/import-ts', request);
     if (!data.data) throw new Error(data.error || 'Could not start the Target Scheduler import.');
     return data.data;
   },
@@ -62,7 +62,7 @@ export const databasesApi = {
   updateDatabase: async (
     dbId: string,
     req: {
-      ts_sync?: import('../tsSyncTypes').TsSyncSettings;
+      ts_sync?: import('../types').TsSyncSettings;
       name?: string;
       slug?: string;
       db_path?: string;

@@ -9,7 +9,8 @@ use psf_guard_director_meta::templates::ExposureTemplate;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// A library template with the bandpass its filter name resolves to.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorLibraryTemplate")]
 pub(super) struct LibraryTemplate {
     #[serde(flatten)]
     template: ExposureTemplate,
@@ -63,6 +64,8 @@ async fn save(
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorTemplateRemoveQuery")]
 pub(super) struct RemoveQuery {
     /// The revision the caller read, so nobody deletes what they have not seen.
     revision: u64,
@@ -80,3 +83,14 @@ async fn remove(
         deleted: true,
     })))
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<LibraryTemplate>(),
+        declaration::<RemoveQuery>(),
+    ]
+};

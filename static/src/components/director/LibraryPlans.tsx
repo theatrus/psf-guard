@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Plus, RefreshCw, X } from 'lucide-react';
 import { apiClient } from '../../api/client';
-import type { DirectorIdentity, DirectorPlanLink, DirectorPlanRow } from '../../api/directorTypes';
+import type { DirectorIdentity, DirectorPlanLink, DirectorPlanRow } from '../../api/types';
 import { useAccess } from '../../auth/access';
 import { usePlans } from '../header/useCurrentPlan';
 import type { LibraryShow } from '../library/libraryShow';

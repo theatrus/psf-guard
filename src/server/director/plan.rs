@@ -9,7 +9,8 @@ use psf_guard_director_meta::SYNC_PLACED_PROFILE;
 use rusqlite::{Connection, OpenFlags};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorTemplate")]
 pub(super) struct Template {
     pub(super) id: i64,
     pub(super) guid: Option<Uuid>,
@@ -25,7 +26,8 @@ pub(super) struct Template {
     pub(super) bandpass: Bandpass,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorTemplateList")]
 pub(super) struct TemplateList {
     catalog_slug: String,
     catalog_name: String,
@@ -316,7 +318,8 @@ pub(super) fn read_moon_policy(
     Ok(policy)
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorPlanView")]
 pub(super) struct PlanView {
     project: NamedIdentity,
     plan: Option<PlanDraft>,
@@ -361,3 +364,15 @@ pub(super) async fn put_plan(
         .await?;
     Ok(Json(ApiResponse::success(view)))
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<PlanView>(),
+        declaration::<TemplateList>(),
+        declaration::<Template>(),
+    ]
+};

@@ -28,6 +28,7 @@ pub struct Receipt {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct FeedCursor {
     pub rig_id: Uuid,
     pub ledger_id: String,
@@ -49,10 +50,13 @@ pub enum Stored {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorRigStatus"))]
 pub struct RigStatus {
     pub rig_id: Uuid,
     pub session_id: String,
     pub reported_at_ms: u64,
+    #[cfg_attr(feature = "ts", ts(type = "Record<string, unknown>"))]
     pub payload: serde_json::Value,
     pub received_at_ms: u64,
 }

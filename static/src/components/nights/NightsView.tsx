@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Cloud, Droplet, Pin, RefreshCw } from 'lucide-react';
 import { apiClient } from '../../api/client';
-import type { RigNight, RigNights } from '../../api/nightPlanTypes';
+import type { RigNight, RigNights } from '../../api/types';
 import { useAccess } from '../../auth/access';
 import { useUrlParams } from '../../hooks/useUrlState';
 import { useDirectorClock } from '../../hooks/useDirectorClock';

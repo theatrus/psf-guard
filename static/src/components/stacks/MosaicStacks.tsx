@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { MosaicPanel, ProjectMosaic, SkyPreview } from '../../api/types';
-import type { DirectorSkyPosition } from '../../api/directorTypes';
+import type { DirectorSkyPosition } from '../../api/types';
 import { clampFov, DEFAULT_STAGE, projectOn, stackMatrix, toStage, viewAt } from '../director/framingModel';
 import { tanPixelToSky } from '../../utils/skyProjection';
 import { mosaicLabel } from '../../hooks/useProjectMosaic';
