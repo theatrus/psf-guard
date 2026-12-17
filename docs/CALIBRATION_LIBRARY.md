@@ -294,7 +294,8 @@ beside the median of the other measured frames of its session: for a flat
 its level, clipped share, noise and spots, read as `15 spots · 3 large
 disks`; for a bias or dark its level,
 spread, noise, row and column banding and hot pixels. Below them are the
-limits the frame crossed, each with its value and the limit.
+limits the frame crossed, each with its value, the limit and, for a check
+against other frames, the number it was compared with.
 
 With an editor account, the panel can keep the frame out of
 masters and exports, use a poor one anyway, or clear that choice (see
@@ -1305,7 +1306,13 @@ A frame is judged against its peers:
 | Flat | spots that change across the session | 3 | 20 |
 
 Darks are compared for noise and hot pixels only with the peers whose
-level passed, since light raises both. Most checks need three or more
+level passed, since light raises both. Those peers can come from other
+nights, so the median a dark's noise is compared with can sit below the
+Session column in the frame's panel, which shows the other darks of its
+own night. A finding gives the number it used, such as `noise 1.52 times
+the median of 3.95 among its peers without stray light`. When most of a
+night's darks show stray light, that night's Session column is raised by
+the light too. Most checks need three or more
 peers; a frame with fewer is judged only on what it shows alone, such as
 clipping or banding. A flat's level is judged against a 16-bit full scale.
 A flat's temperature is never judged: a flat shot warm with the cooler off

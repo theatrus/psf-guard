@@ -414,6 +414,24 @@ fn darks_that_caught_stray_light_leave_masters_and_exports() {
         .iter()
         .filter(|frame| !is_leak(Path::new(&frame.source_path)))
         .all(|frame| frame.stray_light.is_none()));
+    // The finding names the level it was measured against: the quietest
+    // dark's, about 503 counts, not the leaking dark's own night.
+    let findings: String = conn
+        .query_row(
+            "SELECT q.findings_json FROM psf_guard_calibration_frame_quality q
+                 JOIN psf_guard_calibration_frame f ON f.frame_uuid = q.frame_uuid
+                 WHERE f.source_path LIKE '%dark-3.fits'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let findings: Vec<serde_json::Value> = serde_json::from_str(&findings).unwrap();
+    assert!(
+        findings.iter().any(|finding| finding["reference"]
+            .as_f64()
+            .is_some_and(|reference| (reference - 503.0).abs() < 2.0)),
+        "{findings:?}"
+    );
 
     let selected = select_for_light(&conn, &light).unwrap();
     assert_eq!(selected.dark.len(), 3);
