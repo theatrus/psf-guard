@@ -83,6 +83,7 @@ pub enum RowKind {
     Sites,
     Duplicates,
     Rejects,
+    TargetPositions,
     Stack,
     Processing,
     Wbpp,
@@ -129,6 +130,7 @@ pub enum RowControl {
     Stack { job_id: String },
     Duplicates { db_id: String },
     Rejects { db_id: String },
+    TargetPositions { db_id: String },
     Backup,
     TsSync { job_id: String },
     WbppRunning { db_id: String },
@@ -372,6 +374,7 @@ pub struct DatabaseState {
     pub sites: FrameSitesStatus,
     pub duplicates: DuplicateJobStatus,
     pub rejects: RemovalJobStatus,
+    pub target_positions: crate::server::target_positions::TargetPositionsStatus,
     pub grading: crate::server::calibration_quality::CalibrationQualityProgress,
     pub health: crate::server::calibration_health::HealthProgress,
     /// The Calibration page's light header reads: lights read, and lights
@@ -1120,6 +1123,30 @@ fn rejects_row(db: &DatabaseState, rejects: &RemovalJobStatus) -> JobRow {
             format!("rejects:{}", db.id),
             RowKind::Rejects,
             title,
+            &db.name,
+        )
+    }
+}
+
+/// Fix target positions' check or move. A person starts each from
+/// Settings › Databases, so the row has no link.
+fn target_positions_row(
+    db: &DatabaseState,
+    positions: &crate::server::target_positions::TargetPositionsStatus,
+) -> JobRow {
+    use crate::server::target_positions as positions_job;
+    let action = positions.action.as_deref();
+    JobRow {
+        detail: positions_job::label(action, positions.done, positions.total),
+        percent: percent(positions.done, positions.total),
+        stoppable: true,
+        control: Some(RowControl::TargetPositions {
+            db_id: db.id.clone(),
+        }),
+        ..JobRow::new(
+            format!("target-positions:{}", db.id),
+            RowKind::TargetPositions,
+            positions_job::title(action),
             &db.name,
         )
     }
@@ -1931,6 +1958,9 @@ pub fn rows(snapshot: &Snapshot, project_of: ProjectOf) -> Vec<JobRow> {
         if db.duplicates.state == "running" {
             rows.push(duplicates_row(db, &db.duplicates));
         }
+        if db.target_positions.state == "running" {
+            rows.push(target_positions_row(db, &db.target_positions));
+        }
         if db.rejects.state == "running" {
             rows.push(rejects_row(db, &db.rejects));
         }
@@ -2090,7 +2120,8 @@ fn analysis_runs(db: &DatabaseState) -> bool {
 }
 
 /// Whether work that changes the database's images, metrics or grades runs.
-/// A duplicate check and a removal preview change nothing.
+/// A duplicate check, a removal preview and a target position check change
+/// nothing.
 fn database_busy(db: &DatabaseState) -> bool {
     db.refresh.is_some()
         || db.scan.running
@@ -2099,6 +2130,8 @@ fn database_busy(db: &DatabaseState) -> bool {
         || db.sites.active
         || (db.duplicates.state == "running" && db.duplicates.action.as_deref() == Some("repair"))
         || (db.rejects.state == "running" && db.rejects.action.as_deref() != Some("preview"))
+        || (db.target_positions.state == "running"
+            && db.target_positions.action.as_deref() == Some("move"))
 }
 
 /// Each database's state, for the header's effects.
@@ -2143,6 +2176,7 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
             sites: crate::server::frame_sites::status(state, &ctx.database_path),
             duplicates: crate::server::calibration_duplicates::status(state, &ctx.database_path),
             rejects: crate::server::reject_removal::status(state, &ctx.database_path),
+            target_positions: crate::server::target_positions::status(state, &ctx.database_path),
             grading: crate::server::calibration_quality::progress(state, &ctx.database_path),
             health: crate::server::calibration_health::progress(state, &ctx.database_path),
             header_reads: crate::server::calibration_scope::header_reads(state, &ctx.database_path),

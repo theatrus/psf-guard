@@ -50,7 +50,7 @@ export type RowStatus = "attention" | "running" | "queued" | "waiting" | "paused
 /**
  * What kind of work a row lists.
  */
-export type RowKind = "refresh" | "quality" | "flats" | "sites" | "duplicates" | "rejects" | "stack" | "processing" | "wbpp" | "transfer" | "backup" | "catalog" | "grading" | "health" | "headers" | "flat_use" | "upkeep" | "preview" | "import" | "export" | "artifact_search" | "planning_push" | "pregeneration" | "wbpp_cleanup" | "studio_files";
+export type RowKind = "refresh" | "quality" | "flats" | "sites" | "duplicates" | "rejects" | "target_positions" | "stack" | "processing" | "wbpp" | "transfer" | "backup" | "catalog" | "grading" | "health" | "headers" | "flat_use" | "upkeep" | "preview" | "import" | "export" | "artifact_search" | "planning_push" | "pregeneration" | "wbpp_cleanup" | "studio_files";
 
 /**
  * The two lines a person can reorder. Each runs one job at a time.
@@ -64,6 +64,7 @@ export type JobControl =
   | { "kind": "stack", job_id: string, }
   | { "kind": "duplicates", db_id: string, }
   | { "kind": "rejects", db_id: string, }
+  | { "kind": "target-positions", db_id: string, }
   | { "kind": "backup" }
   | { "kind": "ts-sync", job_id: string, }
   | { "kind": "wbpp-running", db_id: string, }
