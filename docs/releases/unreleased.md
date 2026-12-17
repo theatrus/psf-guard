@@ -13,6 +13,15 @@
   near the part of the page you can see, so a catalog of 20,000 lights
   scrolls without the browser running short of memory.
   ([#1290](https://github.com/theatrus/psf-guard/issues/1290))
+- **Settings › Databases** can fix every target's stored position at once.
+  Click **Check target positions** to list the targets stored away from
+  where their frames' plate solves agree, then click **Move *N* targets**
+  to move them all. Each target keeps its frames, grades and exposure
+  plans, and frames rejected as off target return to Pending when their
+  own plate solve agrees. Before, you opened a frame of each target and clicked **Fix
+  target position** one at a time. See
+  [Fix every target's position at once](../ASTROMETRY_QUALITY.md#fix-every-targets-position-at-once).
+  ([#1219](https://github.com/theatrus/psf-guard/issues/1219))
 - A plan that follows its Target Scheduler project names later panels as
   the targets are named now. After you rename a mosaic's targets in Target
   Scheduler from `M31 Panel 1` and `M31 Panel 2` to `M31 A` and `M31 B`,

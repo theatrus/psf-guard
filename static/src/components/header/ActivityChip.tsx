@@ -9,6 +9,7 @@ import { duplicatesKey } from '../calibration/duplicateJob';
 import { flatMeasureKey } from '../calibration/flatMeasureLabel';
 import { frameSitesKey } from '../calibration/frameSitesKey';
 import { rejectRemovalKey } from '../settings/rejectRemovalJob';
+import { targetPositionsKey } from '../settings/targetPositionsJob';
 import {
   groupActivity,
   lineLengths,
@@ -84,6 +85,7 @@ function runAction(action: ActivityAction): Promise<unknown> {
   if (control.kind === 'stack') return apiClient.cancelStackJob(control.jobId);
   if (control.kind === 'duplicates') return apiClient.stopCalibrationDuplicates(control.dbId);
   if (control.kind === 'rejects') return apiClient.stopRejectRemoval(control.dbId);
+  if (control.kind === 'target-positions') return apiClient.stopTargetPositions(control.dbId);
   if (control.kind === 'backup') return apiClient.stopBackup();
   if (control.kind === 'ts-sync') return apiClient.stopTsSync(control.jobId);
   if (control.kind === 'wbpp-running') return apiClient.cancelWbppRun(control.dbId);
@@ -392,6 +394,8 @@ export default function ActivityChip() {
         queryClient.setQueryData(duplicatesKey(variables.control.dbId), result);
       } else if (variables.control.kind === 'rejects') {
         queryClient.setQueryData(rejectRemovalKey(variables.control.dbId), result);
+      } else if (variables.control.kind === 'target-positions') {
+        queryClient.setQueryData(targetPositionsKey(variables.control.dbId), result);
       }
     },
     onSettled: () => {
