@@ -5,3 +5,26 @@
 > Then reset this file. See [the release guide](../RELEASING.md).
 
 ## Changes
+
+- Images, Sequence and Stacks show every light in the catalog. Before, they
+  stopped at 10,000, so a catalog with more lights left the rest out of
+  Images with no project chosen. PSF Guard now reads the lights in pages of
+  5,000. When Images shows more than 2,000 cards, it draws only the cards
+  near the part of the page you can see, so a catalog of 20,000 lights
+  scrolls without the browser running short of memory.
+  ([#1290](https://github.com/theatrus/psf-guard/issues/1290))
+- **Settings › Databases** can fix every target's stored position at once.
+  Click **Check target positions** to list the targets stored away from
+  where their frames' plate solves agree, then click **Move *N* targets**
+  to move them all. Each target keeps its frames, grades and exposure
+  plans, and frames rejected as off target return to Pending when their
+  own plate solve agrees. Before, you opened a frame of each target and
+  clicked **Fix target position** one at a time. See
+  [Fix every target's position at once](../ASTROMETRY_QUALITY.md#fix-every-targets-position-at-once).
+  ([#1219](https://github.com/theatrus/psf-guard/issues/1219))
+- The calibration guide explains what a dark's noise and hot pixels are
+  compared with: the median of its peers without stray light, which can
+  come from other nights. A dark whose noise looks close to the frame
+  panel's Session column can still be graded noisy. See
+  [What is judged](../CALIBRATION_LIBRARY.md#what-is-judged).
+  ([#1288](https://github.com/theatrus/psf-guard/issues/1288))

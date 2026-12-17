@@ -1305,7 +1305,12 @@ A frame is judged against its peers:
 | Flat | spots that change across the session | 3 | 20 |
 
 Darks are compared for noise and hot pixels only with the peers whose
-level passed, since light raises both. Most checks need three or more
+level passed, since light raises both. Those peers can come from other
+nights, so the median a dark's noise is compared with can sit below the
+Session column in the frame's panel, which shows the other darks of its
+own night. A dark whose noise looks close to the Session column can still
+be graded noisy. When most of a night's darks show stray light, that
+night's Session column is raised by the light too. Most checks need three or more
 peers; a frame with fewer is judged only on what it shows alone, such as
 clipping or banding. A flat's level is judged against a 16-bit full scale.
 A flat's temperature is never judged: a flat shot warm with the cooler off

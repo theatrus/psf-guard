@@ -117,6 +117,8 @@ import type { GuidFillReport, GuidReport, ImportedCopiesMerge, ImportedCopiesRep
   SkyPosition,
   TargetPositionOutcome,
   TargetPositionPreview,
+  TargetPositionsMoveTarget,
+  TargetPositionsStatus,
   ProjectSchedulerUpdate,
   TargetSchedulerUpdate,
   CreateExposurePlanRequest,
@@ -467,6 +469,9 @@ export type StackPreviewStartRequest = {
    */
   channel?: { target_id: number; filter_name: string; exposure_group_key?: string };
 };
+
+/** Lights per request when a view reads every light of a catalog. */
+export const IMAGE_PAGE_SIZE = 5000;
 
 export const apiClient = {
   getTransfers: async (): Promise<import('./transferTypes').TransferActivity> => {
@@ -3340,6 +3345,39 @@ export const apiClient = {
 
   /** What deleting a project would take from its catalog. */
   /** Where a target's solved frames place it, and what moving it would change. */
+  /** Where the catalog's target position check or move stands, with the latest check. */
+  getTargetPositions: async (dbId: string): Promise<TargetPositionsStatus> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.get<ApiResponse<TargetPositionsStatus>>(dbPath(dbId, '/target-positions'));
+    if (!data.data) throw new Error(data.error || 'Failed to read the target position check');
+    return data.data;
+  },
+
+  /** Measure every target with lights from its frames' plate solves. */
+  checkTargetPositions: async (dbId: string): Promise<TargetPositionsStatus> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.post<ApiResponse<TargetPositionsStatus>>(dbPath(dbId, '/target-positions/check'));
+    if (!data.data) throw new Error(data.error || 'Failed to check target positions');
+    return data.data;
+  },
+
+  /** Move the targets the check listed to where their frames point. */
+  moveTargetPositions: async (dbId: string, targets: TargetPositionsMoveTarget[]): Promise<TargetPositionsStatus> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.post<ApiResponse<TargetPositionsStatus>>(
+      dbPath(dbId, '/target-positions/move'), { targets });
+    if (!data.data) throw new Error(data.error || 'Failed to move the targets');
+    return data.data;
+  },
+
+  /** Stop the target position check or move. */
+  stopTargetPositions: async (dbId: string): Promise<TargetPositionsStatus> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.post<ApiResponse<TargetPositionsStatus>>(dbPath(dbId, '/target-positions/stop'));
+    if (!data.data) throw new Error(data.error || 'Failed to stop the target position check');
+    return data.data;
+  },
+
   getTargetPositionFromFrames: async (dbId: string, targetId: number): Promise<TargetPositionPreview> => {
     const apiInstance = await getApi();
     const { data } = await apiInstance.get<ApiResponse<TargetPositionPreview>>(
@@ -4161,6 +4199,28 @@ export const apiClient = {
       params: query,
     });
     return data.data || [];
+  },
+
+  /** Every light the query matches, read a page at a time so no answer
+   *  grows with the catalog. A light that arrives between two pages can
+   *  move another onto the next page; it is kept once. */
+  getAllImages: async (
+    dbId: string,
+    query: Omit<ImageQuery, 'limit' | 'offset'>,
+    pageSize = IMAGE_PAGE_SIZE,
+  ): Promise<Image[]> => {
+    const images: Image[] = [];
+    const seen = new Set<number>();
+    for (let offset = 0; ; offset += pageSize) {
+      const page = await apiClient.getImages(dbId, { ...query, limit: pageSize, offset });
+      for (const image of page) {
+        if (!seen.has(image.id)) {
+          seen.add(image.id);
+          images.push(image);
+        }
+      }
+      if (page.length < pageSize) return images;
+    }
   },
 
   getImage: async (dbId: string, imageId: number): Promise<Image> => {

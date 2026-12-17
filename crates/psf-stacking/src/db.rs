@@ -720,7 +720,9 @@ impl<'a> Database<'a> {
             params.push(Box::new(target_id));
         }
 
-        query.push_str(" ORDER BY ai.acquireddate DESC");
+        // The id breaks ties, so pages read one after another neither
+        // repeat nor skip lights captured at the same time.
+        query.push_str(" ORDER BY ai.acquireddate DESC, ai.Id DESC");
         if let Some(limit) = limit {
             query.push_str(" LIMIT ? OFFSET ?");
             params.push(Box::new(limit as i64));
@@ -1872,6 +1874,23 @@ mod tests {
             .query_images_scoped(None, Some(1), None, Some(1), 1)
             .unwrap();
         assert_eq!(second_project_row[0].0.id, 2);
+
+        // Lights captured at the same time come newest id first, so a page
+        // at a time reads each once.
+        conn.execute_batch(
+            "INSERT INTO acquiredimage VALUES
+                (4, 1, 10, 200, 'R', 0, '{}', NULL, 'profile'),
+                (5, 1, 10, 200, 'B', 0, '{}', NULL, 'profile');",
+        )
+        .unwrap();
+        let paged: Vec<i32> = (0..5)
+            .flat_map(|offset| {
+                db.query_images_scoped(None, None, Some(10), Some(1), offset)
+                    .unwrap()
+            })
+            .map(|(image, _, _)| image.id)
+            .collect();
+        assert_eq!(paged, vec![5, 4, 2, 1]);
     }
 
     #[test]
