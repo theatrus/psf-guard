@@ -81,10 +81,11 @@ pub enum GenerationState {
 }
 
 /// Status payload for one artifact (batch-status response element).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct GenerationStatus {
     pub state: GenerationState,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub error: Option<String>,
 }
 

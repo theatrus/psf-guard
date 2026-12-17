@@ -132,7 +132,7 @@ describe('stack color processing defaults', () => {
 
   it('uses conservative upstream defaults only after deconvolution is enabled', () => {
     const processing = defaultColorProcessing(['ha', 'oiii']);
-    expect(processing.input_deconvolutions.ha).toBeUndefined();
+    expect(processing.input_deconvolutions?.ha).toBeUndefined();
 
     const config = defaultDeconvolutionConfig();
     expect(validateDeconvolution(config)).toBeNull();

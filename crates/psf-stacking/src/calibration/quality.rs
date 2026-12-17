@@ -28,7 +28,7 @@ use seiza_calibration::{
     DarkMeasureOptions, FindingCode, FlatMeasureOptions, FlatMeasurement, FlatScreening, Grade,
     LinearImageRef, FLAT_QUALITY_ALGORITHM_VERSION, FRAME_QUALITY_ALGORITHM_VERSION,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -913,10 +913,6 @@ pub struct FrameGrade {
     /// The main finding in plain words, with its number.
     pub grade_reason: Option<String>,
     /// A person's choice: `use` or `exclude`.
-    #[cfg_attr(
-        feature = "ts",
-        ts(type = "import('../../api/types/common').CalibrationQualityOverride | null")
-    )]
     pub quality_override: Option<QualityOverride>,
 }
 
@@ -934,6 +930,7 @@ impl FrameGrade {
 
 /// Library-wide counts for the job's route.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct QualityCounts {
     /// Raw frames in the library.
     pub frames: usize,
@@ -1006,10 +1003,32 @@ pub fn quality_counts(conn: &Connection) -> Result<QualityCounts> {
     })
 }
 
-/// What a set of flats would carry into a master built from them: Seiza's
-/// master verdict on their stored measurements, for the master's record.
-/// `None` when fewer than three of them are measured, since the set check
-/// needs peers.
+/// What a set of flats would carry into a master built from them, as the
+/// master's record stores it under `frame_quality`. The verdict and the
+/// feature counts are there only when at least three of the flats are
+/// measured, since the set check needs peers.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationFlatSetVerdict"))]
+pub struct FlatSetVerdict {
+    pub measured_frames: usize,
+    pub frames: usize,
+    /// Seiza's verdict on a master built from every measured flat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub master: Option<seiza_calibration::FrameVerdict>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub steady_features: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub changing_features: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub carried_features: Option<usize>,
+}
+
+/// The [`FlatSetVerdict`] of some flats, as JSON for the master's record.
 pub(super) fn flat_set_verdict(
     conn: &Connection,
     frames: &[CalibrationFrame],
@@ -1040,19 +1059,23 @@ pub(super) fn flat_set_verdict(
             }
         })
         .collect();
-    let mut value = serde_json::json!({
-        "measured_frames": measurements.len(),
-        "frames": frames.len(),
-    });
-    if measurements.len() < 3 {
-        return Some(value);
+    let mut verdict = FlatSetVerdict {
+        measured_frames: measurements.len(),
+        frames: frames.len(),
+        master: None,
+        steady_features: None,
+        changing_features: None,
+        carried_features: None,
+    };
+    if measurements.len() >= 3 {
+        let report =
+            seiza_calibration::screen_flats(&measurements, &FlatScreening::default()).ok()?;
+        verdict.master = Some(report.master);
+        verdict.steady_features = Some(report.steady_features);
+        verdict.changing_features = Some(report.changing_features);
+        verdict.carried_features = Some(report.carried_features);
     }
-    let report = seiza_calibration::screen_flats(&measurements, &FlatScreening::default()).ok()?;
-    value["master"] = serde_json::to_value(&report.master).ok()?;
-    value["steady_features"] = report.steady_features.into();
-    value["changing_features"] = report.changing_features.into();
-    value["carried_features"] = report.carried_features.into();
-    Some(value)
+    serde_json::to_value(verdict).ok()
 }
 
 #[cfg(test)]

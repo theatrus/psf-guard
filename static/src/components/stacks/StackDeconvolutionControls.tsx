@@ -1,7 +1,4 @@
-import type {
-  StackDeconvolutionConfig,
-  StackDeconvolutionResult,
-} from '../../api/types';
+import type {DeconvolutionConfig, StackDeconvolutionResult} from '../../api/types';
 import { defaultDeconvolutionConfig } from './stackDeconvolution';
 
 function NumberField({
@@ -40,12 +37,12 @@ export default function StackDeconvolutionControls({
   onChange,
 }: {
   label: string;
-  config: StackDeconvolutionConfig | null | undefined;
+  config: DeconvolutionConfig | null | undefined;
   result?: StackDeconvolutionResult;
   disabled: boolean;
-  onChange: (config: StackDeconvolutionConfig | null) => void;
+  onChange: (config: DeconvolutionConfig | null) => void;
 }) {
-  const update = (change: Partial<StackDeconvolutionConfig>) => {
+  const update = (change: Partial<DeconvolutionConfig>) => {
     if (config) onChange({ ...config, ...change });
   };
 

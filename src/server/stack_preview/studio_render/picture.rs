@@ -87,7 +87,8 @@ impl Source {
 }
 
 /// How large a preview is: the most pixels on its long side.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default, ts_rs::TS)]
+#[ts(rename = "StudioRenderSize")]
 #[serde(rename_all = "snake_case")]
 pub enum PreviewSize {
     /// 1,024 pixels, as the preview PSF Studio uploads.

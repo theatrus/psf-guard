@@ -8,7 +8,6 @@ import type {
   CalibrationMasterSource,
   LibraryCalibrationMaster,
   StackCalibrationMaster,
-  StackCalibrationMasters,
   StackMasterSource,
 } from '../../api/types';
 import StackPreviewInspector from './StackPreviewInspector';
@@ -28,7 +27,11 @@ const kindLabels: Record<StackCalibrationMaster['kind'], string> = {
   bias: 'Bias', dark: 'Dark', dark_flat: 'Dark-flat', flat: 'Flat',
 };
 
-function usageLabel(master: StackCalibrationMaster): string {
+/** A master as the inspector lists it. A library master carries a caption
+ *  made from its filter, exposure and nights. */
+type InspectedMaster = StackCalibrationMaster & { caption?: string };
+
+function usageLabel(master: InspectedMaster): string {
   return master.caption
     ?? master.usages.map((usage) => `${usage.channel} / Session ${usage.session}`).join(', ');
 }
@@ -43,7 +46,10 @@ function libraryCaption(master: LibraryCalibrationMaster): string {
   ].filter(Boolean).join(' · ') || master.label;
 }
 
-function loadCatalog(dbId: string, source: CalibrationMasterSource): Promise<StackCalibrationMasters> {
+function loadCatalog(
+  dbId: string,
+  source: CalibrationMasterSource,
+): Promise<{ notes: string[]; masters: InspectedMaster[] }> {
   if (source.kind !== 'library') return apiClient.getStackCalibrationMasters(dbId, source);
   return apiClient.getLibraryCalibrationMasters(dbId).then((catalog) => ({
     notes: catalog.notes,

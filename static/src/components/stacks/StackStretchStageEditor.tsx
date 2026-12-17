@@ -1,11 +1,8 @@
-import type {
-  StackStretchColorStrategy,
-  StackStretchModel,
-  StackStretchRequest,
-} from '../../api/types';
+import type {ColorStrategy, StretchModel, StackStretchRequest} from '../../api/types';
 import {
   defaultStretchModel,
   isLayeredStretch,
+  offeredStretchModels,
   stretchModelLabels,
   type StretchModelType,
 } from './stackStretchModels';
@@ -72,9 +69,9 @@ export default function StackStretchStageEditor({
   onChange: (request: StackStretchRequest) => void;
 }) {
   const model = request.model;
-  const updateModel = (change: Partial<StackStretchModel>) =>
-    onChange({ ...request, model: { ...model, ...change } as StackStretchModel });
-  const updateStrategy = (color_strategy: StackStretchColorStrategy) =>
+  const updateModel = (change: Partial<StretchModel>) =>
+    onChange({ ...request, model: { ...model, ...change } as StretchModel });
+  const updateStrategy = (color_strategy: ColorStrategy) =>
     onChange({ ...request, color_strategy });
 
   return (
@@ -96,8 +93,8 @@ export default function StackStretchStageEditor({
             });
           }}
         >
-          {Object.entries(stretchModelLabels).map(([value, optionLabel]) => (
-            <option key={value} value={value}>{optionLabel}</option>
+          {offeredStretchModels.map((value) => (
+            <option key={value} value={value}>{stretchModelLabels[value]}</option>
           ))}
         </select>
       </label>
@@ -108,7 +105,7 @@ export default function StackStretchStageEditor({
             aria-label={`${label} stretch color strategy`}
             value={request.color_strategy}
             disabled={disabled}
-            onChange={(event) => updateStrategy(event.target.value as StackStretchColorStrategy)}
+            onChange={(event) => updateStrategy(event.target.value as ColorStrategy)}
           >
             <option value="linked">Linked</option>
             <option value="luminance-preserving">Preserve luminance color</option>

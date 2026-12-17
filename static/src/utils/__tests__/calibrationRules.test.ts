@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CalibrationRuleField } from '../../api/types';
+import type { FieldSpec } from '../../api/types';
 import { CALIBRATION_RULE_FIELDS } from '../../test/calibrationRuleFields';
 import {
   RIG_PRESETS,
@@ -10,7 +10,7 @@ import {
   sameRuleValue,
 } from '../calibrationRules';
 
-const field = (key: string): CalibrationRuleField => {
+const field = (key: string): FieldSpec => {
   const found = CALIBRATION_RULE_FIELDS.find((entry) => entry.key === key);
   if (!found) throw new Error(`no field ${key}`);
   return found;

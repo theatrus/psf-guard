@@ -55,23 +55,26 @@ pub(super) use psf_studio_core::tools::deconvolution::{
     deconvolution_cached, deconvolution_result,
 };
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, ts_rs::TS)]
 pub struct StackViewProcessingRequest {
     #[serde(flatten)]
     pub stretch: StackStretchRequest,
     /// Optional linear-light restoration. Omitted by default so existing and
     /// newly created previews retain their original pixels unless requested.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
     pub deconvolution: Option<DeconvolutionConfig>,
     /// Optional RC-Astro tool chain (BXT, NXT, SXT) applied to the linear
     /// data after deconvolution and before the stretch. Star removal stores
     /// the stars image beside the starless result.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
     pub rc_astro: Option<super::rc_astro::RcAstroProcessing>,
     /// Photometric color calibration of a one-shot-color stack against Gaia,
     /// before the stretch. A color stack without it is calibrated with the
     /// defaults; a mono stack never is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
     pub color_calibration: Option<super::color_calibration::StackColorCalibration>,
 }
 
@@ -91,22 +94,15 @@ pub struct StackStretchPreview {
     pub deconvolution_version: Option<String>,
     #[serde(default)]
     pub deconvolution_id: Option<String>,
-    #[ts(
-        type = "import('../../api/types/common').StackStretchRequest & { max_analysis_samples: number }"
-    )]
     pub config: StretchConfig,
     #[serde(default)]
-    #[ts(type = "import('../../api/types/stackPreviews').StackViewProcessingRequest | null")]
     pub request: Option<StackViewProcessingRequest>,
     #[ts(type = "unknown")]
     pub resolved_plan: serde_json::Value,
     pub source_transfer: StackStretchSourceTransfer,
     pub input_range: Option<StackStretchInputRange>,
-    #[ts(type = "import('../../api/types/stackPreviews').StackStretchStatistics")]
     pub linked_statistics: RobustStatistics,
-    #[ts(type = "Array<import('../../api/types/stackPreviews').StackStretchStatistics | null>")]
     pub channel_statistics: Vec<Option<RobustStatistics>>,
-    #[ts(type = "import('../../api/types/stackPreviews').StackStretchStatistics | null")]
     pub luminance_statistics: Option<RobustStatistics>,
     #[serde(default)]
     pub deconvolution: Option<StackDeconvolutionResult>,
@@ -116,10 +112,7 @@ pub struct StackStretchPreview {
     pub rc_astro_id: Option<String>,
     /// What color calibration did for a one-shot-color stack.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(
-        optional,
-        type = "import('../../api/types/stackPreviews').StackColorCalibrationOutcome"
-    )]
+    #[ts(optional)]
     pub color_calibration: Option<super::color_calibration::StackColorCalibrationOutcome>,
     /// The solve and Gaia catalog that calibration rested on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2886,21 +2879,28 @@ pub(super) fn write_json_atomic(path: &FsPath, value: &impl Serialize) -> Result
 /// the stack worker, `queued` is true, `stage` says what it waits for and
 /// there is no `fraction`; once it runs, `stage` and `fraction` are its live
 /// progress. Clients that read only `stage` and `fraction` keep working.
-#[derive(Debug, Serialize)]
-pub(super) struct StretchPendingStatus {
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "StackStretchPendingProgress")]
+pub(crate) struct StretchPendingStatus {
+    /// Always true: it tells a pending answer from a finished one.
+    #[ts(type = "true")]
     pending: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     stage: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     fraction: Option<f32>,
     /// Waiting in the line for the stack worker.
     queued: bool,
     /// What holds the worker while the run waits, such as
     /// `the stack build of M44 · Ha`.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     waiting_for: Option<String>,
     /// Place in the line, 0 next.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     queue_position: Option<usize>,
 }
 

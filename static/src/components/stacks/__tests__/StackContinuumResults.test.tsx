@@ -4,9 +4,16 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { expect, it, vi } from 'vitest';
 import { server } from '../../../test/msw-server';
-import type { StackColorJob, StackContinuumResult } from '../../../api/types';
+import type { ContinuumPlan, StackColorJob, StackContinuumResult } from '../../../api/types';
 import StackContinuumResults from '../StackContinuumResults';
 type LineFields = Pick<StackContinuumResult, 'role' | 'references' | 'status' | 'detail' | 'clipping_maps'>;
+
+const source = (name: string) => ({ name, revision: `${name}-1`, transfer: 'linear' as const });
+const manualPlan: ContinuumPlan = {
+  schemaVersion: 1,
+  sources: { width: 100, height: 100, narrowband: source('ha'), references: [source('red')] },
+  coefficients: [0.2], referenceFluxRatios: [1], origin: 'manual', diagnostics: null,
+};
 
 function mount(fields: LineFields & Partial<StackContinuumResult>) {
   const line: StackContinuumResult = {
@@ -25,7 +32,7 @@ it('loads stellar diagnostics on demand and preserves signed artifact links', as
     ] } } });
   }));
   mount({ role: 'ha', references: ['red'], status: 'manual', detail: 'Explicit weights', clipping_maps: false,
-    plan: { coefficients: [0.2], referenceFluxRatios: [1], origin: 'manual' }, report_url: '/report', residual_fits_url: '/signed.fits',
+    plan: manualPlan, report_url: '/report', residual_fits_url: '/signed.fits',
     flux_fits_url: '/flux.fits', flux_unit: 'erg/s/cm²', flux_report_url: '/flux-report' });
   expect(fetched).not.toHaveBeenCalled();
   await userEvent.click(screen.getByText(/Hα · Manual/));
@@ -49,8 +56,12 @@ it('shows Off without suggesting unavailable fit evidence', async () => {
 
 it('explains a clipped-core rejection even when held-out profiles are clean', async () => {
   mount({ role: 'ha', references: ['red'], status: 'skipped', detail: 'Clipped core residuals', clipping_maps: true,
-    diagnostics: { candidateStars: 30, eligibleStars: 20, sampledStars: 20, usedStars: 15, validationStars: 5, validationFractionalRms: 0.01, samplingStabilityRms: null, rejected: {},
-      pixelValidation: { stars: 5, accepted: false, p90AbsoluteFraction: 0.02, medianCoreFraction: 0, medianHaloFraction: 0, limit: 0.15, clippedStars: 2, clippedProfiles: 2, clippedMaxAbsoluteFraction: 0.8 } } });
+    diagnostics: { candidateStars: 30, measuredStars: 30, eligibleStars: 20, sampledStars: 20, usedStars: 15, validationStars: 5,
+      validationFractionalRms: 0.01, samplingStabilityRms: null, rejected: {}, referenceFluxRatios: [1], fractionalRms: 0.01,
+      conditionNumber: null, spatialResiduals: [], brightnessResidualDifference: null, stars: [],
+      pixelValidation: { expectedStars: 5, stars: 5, accepted: false, p90AbsoluteFraction: 0.02, maximumAbsoluteFraction: 0.8,
+        medianCoreFraction: 0, medianHaloFraction: 0, limit: 0.15, clippedStars: 2, clippedProfiles: 2,
+        clippedMaxAbsoluteFraction: 0.8, target: 'with_stars' } } });
   await userEvent.click(screen.getByText(/Hα · Skipped/));
   expect(screen.getByText(/Clipped stellar cores: 2 \/ 2 profiles checked · maximum absolute residual 80.0%/)).toBeInTheDocument();
 });

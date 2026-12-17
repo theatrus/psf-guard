@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { StackColorCombination, StackColorRole, StackEmissionProcessing } from '../../api/types';
+import type { StackCombinedColorRecipe, StackColorRole, EmissionProcessing, EmissionFluxCalibration } from '../../api/types';
 const labels: Partial<Record<StackColorRole, string>> = {
   ha: 'Hα',
   oiii: 'OIII',
@@ -17,15 +17,15 @@ export default function StackEmissionControls({
   view = 'fit',
 }: {
   view?: 'fit' | 'blend';
-  value: StackEmissionProcessing;
-  combination: StackColorCombination;
+  value: EmissionProcessing;
+  combination: StackCombinedColorRecipe;
   disabled: boolean;
-  onChange: (value: StackEmissionProcessing) => void;
+  onChange: (value: EmissionProcessing) => void;
 }) {
   const [fluxError, setFluxError] = useState<string | null>(null);
   const updateLine = (
     role: StackColorRole,
-    patch: Partial<NonNullable<StackEmissionProcessing['lines'][StackColorRole]>>,
+    patch: Partial<NonNullable<EmissionProcessing['lines'][StackColorRole]>>,
   ) => {
     const line = value.lines[role];
     if (line) onChange({ ...value, lines: { ...value.lines, [role]: { ...line, ...patch } } });
@@ -116,7 +116,7 @@ export default function StackEmissionControls({
           disabled={disabled}
           value={value.mode}
           onChange={(event) =>
-            onChange({ ...value, mode: event.target.value as StackEmissionProcessing['mode'] })
+            onChange({ ...value, mode: event.target.value as EmissionProcessing['mode'] })
           }
         >
           <option value="automatic">Automatic · validate stellar fit</option>
@@ -312,7 +312,7 @@ export default function StackEmissionControls({
                 const parsed: unknown = JSON.parse(await file.text());
                 if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
                   throw new Error('Response calibration must be a JSON object.');
-                onChange({ ...value, flux_calibration: parsed as Record<string, unknown> });
+                onChange({ ...value, flux_calibration: parsed as EmissionFluxCalibration });
                 setFluxError(null);
               } catch (error) {
                 setFluxError(

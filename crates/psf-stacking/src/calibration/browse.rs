@@ -67,6 +67,8 @@ pub struct FrameFilter {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationGradeFilter"))]
 #[serde(rename_all = "snake_case")]
 pub enum GradeFilter {
     Ok,
@@ -76,6 +78,8 @@ pub enum GradeFilter {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationFrameSort"))]
 #[serde(rename_all = "snake_case")]
 pub enum FrameSort {
     #[default]
@@ -124,10 +128,6 @@ pub struct FramePage {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CalibrationSession {
     pub id: String,
-    #[cfg_attr(
-        feature = "ts",
-        ts(type = "import('../../api/types/common').CalibrationKind")
-    )]
     pub kind: CalibrationKind,
     pub night: Option<String>,
     pub rig_uuid: String,
@@ -213,6 +213,8 @@ pub struct FrameMetric {
 
 /// A limit the frame crossed, with the numbers behind it.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationFinding"))]
 pub struct FindingDetail {
     #[serde(flatten)]
     pub finding: Finding,
@@ -228,17 +230,10 @@ pub struct FrameDetail {
     #[serde(flatten)]
     pub frame: BrowsedFrame,
     /// What was measured, as stored; a flat keeps its deepest features.
-    #[cfg_attr(
-        feature = "ts",
-        ts(type = "import('../../api/types/calibrations').CalibrationMeasurement | null")
-    )]
+    #[cfg_attr(feature = "ts", ts(as = "Option<StoredMeasurement>"))]
     pub measurement: Option<serde_json::Value>,
     /// Why the frame could not be measured, when it could not.
     pub measure_error: Option<String>,
-    #[cfg_attr(
-        feature = "ts",
-        ts(type = "Array<import('../../api/types/calibrations').CalibrationFinding>")
-    )]
     pub findings: Vec<FindingDetail>,
     pub metrics: Vec<FrameMetric>,
     /// Frames in its session, and how many of them were measured.
@@ -263,23 +258,11 @@ pub struct FrameSessionDust {
     /// Flats the stack combines.
     pub frames: usize,
     /// Each with `seen_in`: in how many of the flats it shows.
-    #[cfg_attr(
-        feature = "ts",
-        ts(type = "Array<import('../../api/types/calibrations').CalibrationFlatFeature>")
-    )]
     pub features: Vec<seiza_calibration::dust::DustFeature>,
-    #[cfg_attr(
-        feature = "ts",
-        ts(type = "Array<import('../../api/types/calibrations').CalibrationVignetting>")
-    )]
     pub vignetting: Vec<seiza_calibration::dust::Vignetting>,
     /// Indices into `features` this flat shows.
     pub seen: Vec<usize>,
     /// What this flat holds that the stack does not: not dust.
-    #[cfg_attr(
-        feature = "ts",
-        ts(type = "Array<import('../../api/types/calibrations').CalibrationFlatFeature>")
-    )]
     pub transients: Vec<seiza_calibration::dust::DustFeature>,
 }
 

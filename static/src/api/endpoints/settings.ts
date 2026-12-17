@@ -1,43 +1,7 @@
 // Server settings and processing setups.
 
 import type { AlertDelivery, AlertDestination, AlertSettings, AlertSettingsResponse } from '../alertTypes';
-import type {
-  CalibrationSettings,
-  FilterSets,
-  RigOverscan,
-  CalibrationRuleValue,
-  CalibrationRuleValues,
-  StackAutomationSettings,
-  ExternalMasterPolicy,
-  DarkChoice,
-  ApiResponse,
-  ExportLayout,
-  ExportSettings,
-  WbppOptions,
-  PixInsightSettings,
-  AstroBinSettings,
-  StackMethod,
-  StackScoringSettings,
-  StackMethodSettings,
-  ScoringDefaultsSettings,
-  RigStarDetection,
-  StarDetectionSettings,
-  ImportProfileResult,
-  HocusFocusVersion,
-  StackGpu,
-  StackGpuSettings,
-  WorkerSettings,
-  StorageSettings,
-  StorageFoldersUpdate,
-  StorageLimitsUpdate,
-  SeizaNoiseModel,
-  SkyMapsView,
-  ProcessingSetup,
-  ProcessingSetupKind,
-  ProcessingSetupsDocument,
-  ProcessingSetupsFile,
-  ProcessingSetupsImportResult,
-} from '../types';
+import type {CalibrationSettings, FilterSets, RigOverscan, RuleValue, StackAutomationSettings, ExternalMasterPolicy, DarkChoice, ApiResponse, ExportLayout, ExportSettings, WbppOptions, PixInsightSettings, AstroBinSettings, StackMethod, StackScoringSettings, StackMethodSettings, ScoringDefaultsSettings, RigStarDetection, StarDetectionSettings, ImportProfileResult, HocusFocusVersion, StackGpu, StackGpuSettings, WorkerSettings, StorageSettings, StorageFoldersUpdate, StorageLimitsUpdate, SeizaNoiseModel, SkyMapsView, ProcessingSetup, ProcessingSetupKind, ProcessingSetupsDocument, ProcessingSetupsFile, ProcessingSetupsImportResult} from '../types';
 import { getApi } from '../http';
 
 export const settingsApi = {
@@ -61,7 +25,7 @@ export const settingsApi = {
     flat_max_age_days?: number | null;
     exclude_uncalibrated?: boolean;
     /** Any tunable check by key; a key left out keeps its value, `null` restores the default. */
-    rules?: Record<string, CalibrationRuleValue | null>;
+    rules?: Record<string, RuleValue | null>;
   }): Promise<CalibrationSettings> => {
     const apiInstance = await getApi();
     const { data } = await apiInstance.put<ApiResponse<CalibrationSettings>>(
@@ -75,7 +39,7 @@ export const settingsApi = {
   /** Replace every value a rig sets for itself; an empty `rules` inherits them all. */
   updateRigCalibrationSettings: async (
     rigUuid: string,
-    update: { name?: string; rules: CalibrationRuleValues }
+    update: { name?: string; rules: Record<string, RuleValue> }
   ): Promise<CalibrationSettings> => {
     const apiInstance = await getApi();
     const { data } = await apiInstance.put<ApiResponse<CalibrationSettings>>(

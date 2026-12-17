@@ -48,7 +48,6 @@ pub struct CalibrationSettingsResponse {
     pub default_rotation_tolerance_deg: f64,
     /// How masters built by other software are used. Always populated: the
     /// default is `prefer`.
-    #[ts(type = "import('../../api/types/settings').ExternalMasterPolicy")]
     pub external_masters: ExternalMasterPolicy,
     pub flat_star_masking: bool,
     /// Days; absent when the default applies.
@@ -59,7 +58,6 @@ pub struct CalibrationSettingsResponse {
     pub default_complete_dark_frames: usize,
     /// Which darks a master starts from. Always populated: the default is
     /// `complete`.
-    #[ts(type = "import('../../api/types/settings').DarkChoice")]
     pub dark_choice: DarkChoice,
     /// Days; absent when the default applies, zero when the limit is lifted.
     pub flat_max_age_days: Option<f64>,
@@ -68,10 +66,9 @@ pub struct CalibrationSettingsResponse {
     pub exclude_uncalibrated: bool,
     /// Every tunable setting, with its range, default and what changing it
     /// changes.
-    #[ts(type = "Array<import('../../api/types/settings').CalibrationRuleField>")]
     pub fields: &'static [FieldSpec],
     /// The server's values, by key; a key not listed uses the default.
-    #[ts(type = "import('../../api/types/settings').CalibrationRuleValues")]
+    #[ts(as = "BTreeMap<String, rules::RuleValue>")]
     pub rules: RuleValues,
     /// Every rig an open catalog records, and every rig with values of its
     /// own, by name.
@@ -98,7 +95,7 @@ pub struct RigSettingsView {
     /// Calibration frames those databases hold from it.
     pub frames: usize,
     /// Its own values; a key not listed inherits.
-    #[ts(type = "import('../../api/types/settings').CalibrationRuleValues")]
+    #[ts(as = "BTreeMap<String, rules::RuleValue>")]
     pub rules: RuleValues,
     /// The camera its frames name.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -138,7 +135,6 @@ pub struct OverscanView {
     #[serde(default)]
     pub bias: Vec<String>,
     #[serde(default)]
-    #[ts(type = "import('../../api/types/settings').OverscanLevel")]
     pub level: OverscanLevel,
     #[serde(default)]
     pub hide_in_viewer: bool,

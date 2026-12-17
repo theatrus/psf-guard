@@ -1,9 +1,9 @@
-import type { CalibrationRuleField } from '../../api/types';
+import type { FieldSpec } from '../../api/types';
 import { checkOptions, type RuleDraft } from '../../utils/calibrationRules';
 import SettingsToggle from './SettingsToggle';
 
 interface CalibrationRuleControlProps {
-  field: CalibrationRuleField;
+  field: FieldSpec;
   draft: RuleDraft;
   onChange: (draft: RuleDraft) => void;
   /** What an empty number field means: the default, or the inherited value. */

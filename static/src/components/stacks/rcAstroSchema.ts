@@ -1,11 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../../api/client';
-import type {
-  ExternalToolParameter,
-  ExternalToolSchema,
-  RcAstroParameterValue,
-  RcAstroProcessing,
-} from '../../api/types';
+import type {ExternalToolParameter, ExternalToolSchema, ExternalParameterValue, ProcessingChain} from '../../api/types';
 import { normalizeCapabilities, processingCapabilitiesKey } from './processingTools';
 
 /**
@@ -25,7 +20,7 @@ export function useRcAstroCapabilities(options: { refetchOnMount?: 'always' } = 
 }
 
 /** Why a number does not fit its parameter, or null when it does. */
-export function rangeProblem(parameter: ExternalToolParameter, value: RcAstroParameterValue): string | null {
+export function rangeProblem(parameter: ExternalToolParameter, value: ExternalParameterValue): string | null {
   const { kind } = parameter;
   if (kind.type === 'bool' || typeof value !== 'number') return null;
   if (!Number.isFinite(value)) return `Enter a value for ${parameter.label}`;
@@ -41,7 +36,7 @@ export function rangeProblem(parameter: ExternalToolParameter, value: RcAstroPar
  * schemas, so a run is not started only for the server to turn it down.
  */
 export function rcAstroProblem(
-  config: RcAstroProcessing | null | undefined,
+  config: ProcessingChain | null | undefined,
   tools: ExternalToolSchema[] | undefined,
 ): string | null {
   for (const step of config?.steps ?? []) {
@@ -63,7 +58,7 @@ export function rcAstroProblem(
  * lists the `--correct-only` switch without a type, so PSF Guard cannot send
  * it. The switch sets these values, and sending them gives the same pixels.
  */
-export const bxtCorrectOnly: Record<string, RcAstroParameterValue> = {
+export const bxtCorrectOnly: Record<string, ExternalParameterValue> = {
   ss: 0, sn: 0, ash: 0, nsd: 0, ansp: true, lp: false,
 };
 
@@ -75,14 +70,14 @@ export function offersCorrectOnly(schema: ExternalToolSchema): boolean {
   );
 }
 
-export function isCorrectOnly(parameters: Record<string, RcAstroParameterValue>): boolean {
+export function isCorrectOnly(parameters: Record<string, ExternalParameterValue>): boolean {
   return Object.entries(bxtCorrectOnly).every(([name, value]) => parameters[name] === value);
 }
 
 /** What a freshly enabled tool asks for: star removal keeps the stars. */
 export function defaultParameters(
   schema: ExternalToolSchema
-): Record<string, RcAstroParameterValue> {
+): Record<string, ExternalParameterValue> {
   if (schema.key === 'sxt') {
     const stars = schema.parameters.find(
       (parameter) => parameter.name === 'stars' || parameter.name === 'difference'

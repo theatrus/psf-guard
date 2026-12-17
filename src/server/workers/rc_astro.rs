@@ -59,10 +59,7 @@ pub struct ProviderState {
     pub version: Option<String>,
     /// The schema the next run would use.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(
-        optional,
-        type = "import('../../api/types/astrometry').ExternalToolSchema"
-    )]
+    #[ts(optional)]
     pub schema: Option<ExternalToolSchema>,
     /// Whether this server has it.
     pub this_server: bool,

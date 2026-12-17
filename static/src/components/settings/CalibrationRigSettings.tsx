@@ -1,13 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../api/client';
-import type {
-  CalibrationRigSettings as RigSettings,
-  CalibrationRuleField,
-  CalibrationRuleValue,
-  CalibrationRuleValues,
-  CalibrationSettings,
-} from '../../api/types';
+import type {CalibrationRigSettings as RigSettings, FieldSpec, RuleValue, CalibrationSettings} from '../../api/types';
 import {
   RIG_PRESETS,
   RULE_GROUPS,
@@ -43,7 +37,7 @@ interface CalibrationRigSettingsProps {
 }
 
 /** The values of a rig no catalog lists yet: none, the same object every render. */
-const NO_RULES: CalibrationRuleValues = Object.freeze({}) as CalibrationRuleValues;
+const NO_RULES: Record<string, RuleValue> = Object.freeze({}) as Record<string, RuleValue>;
 
 function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
@@ -152,11 +146,11 @@ export default function CalibrationRigSettings({ focusRig = null, focusField = n
 
 interface RigEditorProps {
   rig: RigSettings;
-  fields: CalibrationRuleField[];
-  globalRules: CalibrationRuleValues;
+  fields: FieldSpec[];
+  globalRules: Record<string, RuleValue>;
 }
 
-function ownDrafts(fields: CalibrationRuleField[], rules: CalibrationRuleValues): Record<string, RuleDraft> {
+function ownDrafts(fields: FieldSpec[], rules: Record<string, RuleValue>): Record<string, RuleDraft> {
   return Object.fromEntries(
     fields.filter((field) => field.key in rules).map((field) => [field.key, draftOf(field, rules[field.key])]),
   );
@@ -186,7 +180,7 @@ function RigEditor({ rig, fields, globalRules }: RigEditorProps) {
     setPreset(null);
   };
   const save = useMutation({
-    mutationFn: (rules: CalibrationRuleValues) =>
+    mutationFn: (rules: Record<string, RuleValue>) =>
       apiClient.updateRigCalibrationSettings(rig.rig_uuid, { name: rig.name, rules }),
     onSuccess: settled,
   });
@@ -196,7 +190,7 @@ function RigEditor({ rig, fields, globalRules }: RigEditorProps) {
   });
   const busy = save.isPending || reset.isPending;
 
-  const inherited = (field: CalibrationRuleField): { value: CalibrationRuleValue; source: string } =>
+  const inherited = (field: FieldSpec): { value: RuleValue; source: string } =>
     field.key in globalRules
       ? { value: globalRules[field.key], source: 'global' }
       : { value: field.default, source: 'default' };
@@ -218,14 +212,14 @@ function RigEditor({ rig, fields, globalRules }: RigEditorProps) {
     [fields, own],
   );
   const invalid = [...parsed.values()].some((result) => !result.ok);
-  const values: CalibrationRuleValues = Object.fromEntries(
+  const values: Record<string, RuleValue> = Object.fromEntries(
     [...parsed.entries()].flatMap(([key, result]) =>
       result.ok && result.value !== null ? [[key, result.value]] : [],
     ),
   );
   const dirty = !sameRules(values, rig.rules);
 
-  const toggle = (field: CalibrationRuleField) =>
+  const toggle = (field: FieldSpec) =>
     setOwn((previous) => {
       const next = { ...previous };
       if (field.key in next) delete next[field.key];

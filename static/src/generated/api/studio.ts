@@ -5,6 +5,82 @@
 import type { GenerationState } from './common';
 
 /**
+ * What a batch item's request names that the server does not have.
+ */
+export type Missing = "draft" | "document";
+
+/**
+ * Where one picture of a batch stands.
+ */
+export type StudioRenderBatchStatus = {
+  state: GenerationState;
+  error?: string;
+  stage?: string;
+  detail?: string;
+  percent?: number;
+  /**
+   * The HTTP status the status route answers this request with, when it
+   * refuses it: 404 for a draft or a document that is not there, 409
+   * for a picture whose stacks the server lacks.
+   */
+  refused?: number;
+  missing?: Missing;
+};
+
+/**
+ * How large a preview is: the most pixels on its long side.
+ */
+export type StudioRenderSize = "screen" | "large" | "full";
+
+/**
+ * One edit of a document that needs no canvas tool.
+ */
+export type StudioEditCommand =
+  | { "command": "set_step_setting", step: string, path: string, value: number | string | boolean, }
+  | { "command": "set_step_enabled", step: string, enabled: boolean, }
+  | { "command": "set_step_opacity", step: string, opacity: number, }
+  | { "command": "set_layer_enabled", layer: string, enabled: boolean, }
+  | { "command": "set_layer_opacity", layer: string, opacity: number, }
+  | { "command": "set_layer_blend", layer: string, blend: string, }
+  | { "command": "add_picture_step", operation: string, step?: string, layer?: string, }
+  | { "command": "remove_picture_step", step: string, }
+  | { "command": "set_hdr", on: boolean, }
+  | { "command": "set_headroom", stops: number, }
+  | { "command": "set_knee", knee: number, }
+  | { "command": "choose_recipe", name: string, }
+  | { "command": "choose_palette", name: string, }
+  | { "command": "set_range_mask", of: string, from?: number, to?: number, softness?: number, }
+  | { "command": "use_pixel_math_template", step: string, name: string, };
+
+/**
+ * What a canvas pane shows: the result up to and including a row.
+ */
+export type StudioPlace =
+  | { "input": { channel: string, after: string | null, } }
+  | { "layer": { layer: string, alone: boolean, } }
+  | { "layer_edit": { layer: string, after: string | null, } }
+  | { "input_result": string }
+  | { "mask": string }
+  | { "layer_mask": string }
+  | "combined"
+  | "final";
+
+/**
+ * A row of the tree: what a person selects and edits.
+ */
+export type StudioRow =
+  | { "input": string }
+  | { "input_stack": string }
+  | { "input_step": { channel: string, step: string, } }
+  | { "input_group": { band: string, first: string, } }
+  | { "layer": string }
+  | { "layer_step": { layer: string, step: string, } }
+  | { "mask": string }
+  | { "layer_mask": string }
+  | "combined"
+  | "final";
+
+/**
  * Where a request stands, for the status route.
  */
 export type StudioRenderStatus = {
@@ -441,11 +517,11 @@ export type StudioTreeRow = {
    */
   key: string;
   section: StudioTreeSection;
-  row: import('../../api/types/studio').StudioPlace;
+  row: StudioRow;
   /**
    * What the render route's `place` takes to show the row.
    */
-  place: import('../../api/types/studio').StudioPlace;
+  place: StudioPlace;
   name: string;
   words: string;
   /**
@@ -567,7 +643,7 @@ export type StudioEditAnswer = {
    * made, so the same commands applied to the same base make this draft
    * again.
    */
-  commands: Array<import('../../api/types/studio').StudioEditCommand>;
+  commands: Array<StudioEditCommand>;
   tree: StudioPictureTree;
   /**
    * The keys of the rows that are new or differ from the base's.

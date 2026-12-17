@@ -1,11 +1,4 @@
-import type {
-  CalibrationFlatFeature,
-  CalibrationVignetting,
-  DustShape,
-  FlatSpot,
-  FlatVignettingChange,
-  VignettingEdge,
-} from '../../api/types';
+import type {DustFeature, Vignetting, DustShape, FlatSpot, FlatVignettingChange, Edge} from '../../api/types';
 
 /** How a mark is drawn: by shape over one flat, by what happened between
  *  two sessions, or as a vignetting shadow. */
@@ -44,7 +37,7 @@ export interface DustMark {
 /** A vignetting shadow to draw. */
 export interface VignettingMark {
   key: string;
-  edge: VignettingEdge;
+  edge: Edge;
   x: number;
   y: number;
   area: number;
@@ -61,7 +54,7 @@ export const SHAPE_WORDS: Record<DustShape, string> = {
   patch: 'patch of disks',
 };
 
-const EDGE_WORDS: Record<VignettingEdge, string> = {
+const EDGE_WORDS: Record<Edge, string> = {
   top: 'top edge',
   bottom: 'bottom edge',
   left: 'left edge',
@@ -94,7 +87,7 @@ export function whereDust(distanceMm: number): string {
 const pct = (fraction: number) => `${(fraction * 100).toFixed(2)}%`;
 
 /** `disk 0.33% · ~11 mm, filter/window` */
-export function featureLabel(feature: CalibrationFlatFeature): string {
+export function featureLabel(feature: DustFeature): string {
   const shape = SHAPE_WORDS[feature.shape ?? 'compact'];
   const where = feature.distance_mm !== undefined && feature.distance_mm !== null
     ? ` · ~${Math.round(feature.distance_mm)} mm, ${whereDust(feature.distance_mm)}`
@@ -103,7 +96,7 @@ export function featureLabel(feature: CalibrationFlatFeature): string {
 }
 
 /** Every number a feature carries, for a hover or a tap. */
-export function featureDetail(feature: CalibrationFlatFeature, transient = false): string {
+export function featureDetail(feature: DustFeature, transient = false): string {
   const parts = [featureLabel(feature)];
   const across = isLarge(feature.shape) && feature.radius
     ? `${Math.round(2 * feature.radius)} px across`
@@ -118,7 +111,7 @@ export function featureDetail(feature: CalibrationFlatFeature, transient = false
 
 /** A flat's own feature as a mark. */
 export function featureMark(
-  feature: CalibrationFlatFeature,
+  feature: DustFeature,
   key: string,
   options: { transient?: boolean; unseen?: boolean } = {},
 ): DustMark {
@@ -184,7 +177,7 @@ export function spotWords(spot: FlatSpot): string {
 }
 
 /** A flat's own vignetting as a mark. */
-export function vignettingMark(v: CalibrationVignetting, key: string): VignettingMark {
+export function vignettingMark(v: Vignetting, key: string): VignettingMark {
   const label = `vignetting ${pct(v.depth)} · ${EDGE_WORDS[v.edge]}`;
   return { key, edge: v.edge, x: v.x, y: v.y, area: v.area, label, short: `vignetting ${pct(v.depth)}`, detail: `${label}: not dust` };
 }

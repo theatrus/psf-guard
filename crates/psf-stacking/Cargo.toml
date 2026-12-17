@@ -17,7 +17,7 @@ description = "PSF Guard's calibration library, master builds and channel stacki
 test-support = []
 # Derive `ts_rs::TS` on the types PSF Guard's API returns, so the browser's
 # types are generated from them.
-ts = ["dep:ts-rs"]
+ts = ["dep:ts-rs", "seiza-stacking/ts", "seiza-calibration/ts"]
 
 [dependencies]
 ts-rs = { workspace = true, optional = true }

@@ -6,7 +6,7 @@ import { http, HttpResponse } from 'msw';
 import { server } from '../../../test/msw-server';
 import StackRcAstroControls from '../StackRcAstroControls';
 import { OPEN_SETTINGS_EVENT } from '../../../utils/settingsIntent';
-import type { RcAstroProcessing } from '../../../api/types';
+import type { ProcessingChain } from '../../../api/types';
 
 function ok(data: unknown) {
   return HttpResponse.json({ success: true, data, error: null });
@@ -514,12 +514,12 @@ describe('StackRcAstroControls', () => {
     // stretched independently.
     expect(onChange).toHaveBeenCalledWith({
       steps: [{ tool: 'sxt', parameters: { stars: true } }],
-    } satisfies RcAstroProcessing);
+    } satisfies ProcessingChain);
   });
 
   it('shows flagged parameters only, seeded from schema defaults', async () => {
     server.use(http.get('/api/tools/rc-astro', () => ok(capabilities)));
-    const config: RcAstroProcessing = {
+    const config: ProcessingChain = {
       steps: [{ tool: 'sxt', parameters: { stars: true } }],
     };
     render(
@@ -536,7 +536,7 @@ describe('StackRcAstroControls', () => {
   it('threads a float edit through onChange', async () => {
     server.use(http.get('/api/tools/rc-astro', () => ok(capabilities)));
     const onChange = vi.fn();
-    const config: RcAstroProcessing = { steps: [{ tool: 'bxt', parameters: {} }] };
+    const config: ProcessingChain = { steps: [{ tool: 'bxt', parameters: {} }] };
     render(
       <StackRcAstroControls label="Sh2 157 R" config={config} disabled={false} onChange={onChange} />,
       { wrapper: wrapper() }
@@ -547,13 +547,13 @@ describe('StackRcAstroControls', () => {
     fireEvent.change(field, { target: { value: '0.3' } });
     expect(onChange).toHaveBeenCalledWith({
       steps: [{ tool: 'bxt', parameters: { ss: 0.3 } }],
-    } satisfies RcAstroProcessing);
+    } satisfies ProcessingChain);
   });
 
   it('does not reorder the processing chain when editing a parameter', async () => {
     server.use(http.get('/api/tools/rc-astro', () => ok(capabilities)));
     const onChange = vi.fn();
-    const config: RcAstroProcessing = { steps: [
+    const config: ProcessingChain = { steps: [
       { tool: 'sxt', parameters: { stars: true } },
       { tool: 'bxt', parameters: {} },
     ] };
@@ -713,7 +713,7 @@ describe('StackRcAstroControls', () => {
       }, capabilities.tools[1]],
     })));
     const onChange = vi.fn();
-    const config: RcAstroProcessing = { steps: [{ tool: 'bxt', parameters: { overlap: 0.3 } }] };
+    const config: ProcessingChain = { steps: [{ tool: 'bxt', parameters: { overlap: 0.3 } }] };
     const { rerender } = render(
       <StackRcAstroControls label="Color channels" config={config} disabled={false}
         categories={['sharpen', 'denoise']} onChange={onChange} />,
@@ -730,7 +730,7 @@ describe('StackRcAstroControls', () => {
     const pinned = { ss: 0, sn: 0, ash: 0, nsd: 0, ansp: true, lp: false };
     expect(onChange).toHaveBeenLastCalledWith({
       steps: [{ tool: 'bxt', parameters: { overlap: 0.3, ...pinned } }],
-    } satisfies RcAstroProcessing);
+    } satisfies ProcessingChain);
 
     rerender(
       <StackRcAstroControls label="Color channels"
@@ -745,7 +745,7 @@ describe('StackRcAstroControls', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Correct only' }));
     expect(onChange).toHaveBeenLastCalledWith({
       steps: [{ tool: 'bxt', parameters: { overlap: 0.3 } }],
-    } satisfies RcAstroProcessing);
+    } satisfies ProcessingChain);
   });
 
   it('offers no Correct only when the schema lacks a pinned parameter', async () => {

@@ -46,7 +46,7 @@ seiza-stretch = "0.9.0"
 seiza-xisf = "0.16.0"
 # The browser's API types, generated from the Rust types. The crates under
 # `crates/` derive them only with their `ts` feature, which PSF Guard turns on.
-ts-rs = { version = "12", default-features = false, features = ["serde-compat"] }
+ts-rs = { version = "12", default-features = false, features = ["serde-compat", "uuid-impl"] }
 
 [lib]
 name = "psf_guard"
@@ -90,7 +90,7 @@ seiza-model = { workspace = true, default-features = true }
 seiza-imgproc = { workspace = true, features = ["parallel"] }
 seiza-fits.workspace = true
 seiza-image-io.workspace = true
-seiza-satellites = { workspace = true, features = ["serde"] }
+seiza-satellites = { workspace = true, features = ["serde", "ts"] }
 seiza-stacking.workspace = true
 # Color composition: palettes, LRGB, color calibration, star layers and the
 # compositor PSF Studio draws with.
@@ -226,3 +226,25 @@ panic = "unwind"
 [build-dependencies]
 tauri-build = { version = "2.8.1", features = [] }
 toml_edit = "0.25"
+
+[patch.crates-io]
+seiza = { git = "https://github.com/theatrus/seiza", rev = "4eecff95046171690dce00d91488a2b2346030fc" }
+seiza-background = { git = "https://github.com/theatrus/seiza", rev = "4eecff95046171690dce00d91488a2b2346030fc" }
+seiza-calibration = { git = "https://github.com/theatrus/seiza", rev = "4eecff95046171690dce00d91488a2b2346030fc" }
+seiza-compose = { git = "https://github.com/theatrus/seiza", rev = "4eecff95046171690dce00d91488a2b2346030fc" }
+seiza-core = { git = "https://github.com/theatrus/seiza", rev = "4eecff95046171690dce00d91488a2b2346030fc" }
+seiza-deconvolution = { git = "https://github.com/theatrus/seiza", rev = "4eecff95046171690dce00d91488a2b2346030fc" }
+seiza-download = { git = "https://github.com/theatrus/seiza", rev = "4eecff95046171690dce00d91488a2b2346030fc" }
+seiza-draw = { git = "https://github.com/theatrus/seiza", rev = "4eecff95046171690dce00d91488a2b2346030fc" }
+seiza-fits = { git = "https://github.com/theatrus/seiza", rev = "4eecff95046171690dce00d91488a2b2346030fc" }
+seiza-image-io = { git = "https://github.com/theatrus/seiza", rev = "4eecff95046171690dce00d91488a2b2346030fc" }
+seiza-imgproc = { git = "https://github.com/theatrus/seiza", rev = "4eecff95046171690dce00d91488a2b2346030fc" }
+seiza-model = { git = "https://github.com/theatrus/seiza", rev = "4eecff95046171690dce00d91488a2b2346030fc" }
+seiza-parallax = { git = "https://github.com/theatrus/seiza", rev = "4eecff95046171690dce00d91488a2b2346030fc" }
+seiza-satellites = { git = "https://github.com/theatrus/seiza", rev = "4eecff95046171690dce00d91488a2b2346030fc" }
+seiza-sources = { git = "https://github.com/theatrus/seiza", rev = "4eecff95046171690dce00d91488a2b2346030fc" }
+seiza-stacking = { git = "https://github.com/theatrus/seiza", rev = "4eecff95046171690dce00d91488a2b2346030fc" }
+seiza-stars = { git = "https://github.com/theatrus/seiza", rev = "4eecff95046171690dce00d91488a2b2346030fc" }
+seiza-stats = { git = "https://github.com/theatrus/seiza", rev = "4eecff95046171690dce00d91488a2b2346030fc" }
+seiza-stretch = { git = "https://github.com/theatrus/seiza", rev = "4eecff95046171690dce00d91488a2b2346030fc" }
+seiza-xisf = { git = "https://github.com/theatrus/seiza", rev = "4eecff95046171690dce00d91488a2b2346030fc" }

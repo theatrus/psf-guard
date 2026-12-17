@@ -322,7 +322,7 @@ pub struct StatusItem {
 }
 
 /// What a batch item's request names that the server does not have.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum Missing {
     /// A draft the server no longer keeps: the page posts it again.
@@ -332,23 +332,30 @@ pub enum Missing {
 }
 
 /// Where one picture of a batch stands.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "StudioRenderBatchStatus")]
 pub struct BatchStatus {
     pub state: GenerationState,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub stage: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub detail: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub percent: Option<u32>,
     /// The HTTP status the status route answers this request with, when it
     /// refuses it: 404 for a draft or a document that is not there, 409
     /// for a picture whose stacks the server lacks.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub refused: Option<u16>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub missing: Option<Missing>,
 }
 

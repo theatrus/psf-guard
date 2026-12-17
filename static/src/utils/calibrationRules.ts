@@ -1,10 +1,4 @@
-import type {
-  CalibrationCheckMode,
-  CalibrationGradeLimits,
-  CalibrationRuleField,
-  CalibrationRuleValue,
-  CalibrationRuleValues,
-} from '../api/types';
+import type {CheckMode, GradeLimits, FieldSpec, RuleValue} from '../api/types';
 
 /**
  * The calibration checks a person can tune, as the settings panel edits
@@ -17,7 +11,7 @@ import type {
 /** What one field holds while it is edited: text for numbers, the value for the rest. */
 export type RuleDraft = string | boolean | { suspect: string; poor: string };
 
-export const RULE_GROUPS: ReadonlyArray<{ group: CalibrationRuleField['group']; legend: string }> = [
+export const RULE_GROUPS: ReadonlyArray<{ group: FieldSpec['group']; legend: string }> = [
   { group: 'matching', legend: 'Matching' },
   { group: 'darks', legend: 'Dark masters' },
   { group: 'flat_groups', legend: 'Flat groups' },
@@ -36,18 +30,18 @@ export function unitWords(unit: string): string {
   return unit;
 }
 
-function isLimits(value: unknown): value is CalibrationGradeLimits {
+function isLimits(value: unknown): value is GradeLimits {
   return typeof value === 'object' && value !== null && 'suspect' in value && 'poor' in value;
 }
 
 /** Whether two values mean the same: `2` and `2.0` are one tolerance. */
-export function sameRuleValue(left: CalibrationRuleValue | undefined, right: CalibrationRuleValue | undefined): boolean {
+export function sameRuleValue(left: RuleValue | undefined, right: RuleValue | undefined): boolean {
   if (isLimits(left) && isLimits(right)) return left.suspect === right.suspect && left.poor === right.poor;
   return left === right;
 }
 
 /** Whether two sets of values hold the same keys and values, whatever order they came in. */
-export function sameRules(left: CalibrationRuleValues, right: CalibrationRuleValues): boolean {
+export function sameRules(left: Record<string, RuleValue>, right: Record<string, RuleValue>): boolean {
   const keys = Object.keys(left);
   return (
     keys.length === Object.keys(right).length &&
@@ -56,7 +50,7 @@ export function sameRules(left: CalibrationRuleValues, right: CalibrationRuleVal
 }
 
 /** A key for a set of values that changes only when the values do, not their order. */
-export function rulesKey(rules: CalibrationRuleValues): string {
+export function rulesKey(rules: Record<string, RuleValue>): string {
   return JSON.stringify(
     Object.keys(rules)
       .sort()
@@ -68,7 +62,7 @@ export function rulesKey(rules: CalibrationRuleValues): string {
 }
 
 /** The labels a check's modes show: what the check then raises. */
-export function checkOptions(field: CalibrationRuleField): { value: CalibrationCheckMode; label: string }[] {
+export function checkOptions(field: FieldSpec): { value: CheckMode; label: string }[] {
   if (field.kind.type !== 'check') return [];
   const poor = field.kind.levels.includes('poor');
   return poor
@@ -84,7 +78,7 @@ export function checkOptions(field: CalibrationRuleField): { value: CalibrationC
 }
 
 /** A value in words, as the light's account and the inherited labels name it. */
-export function describeRuleValue(field: CalibrationRuleField, value: CalibrationRuleValue): string {
+export function describeRuleValue(field: FieldSpec, value: RuleValue): string {
   const kind = field.kind;
   switch (kind.type) {
     case 'number': {
@@ -113,7 +107,7 @@ export function describeRuleValue(field: CalibrationRuleField, value: Calibratio
 }
 
 /** What a field shows for a value. */
-export function draftOf(field: CalibrationRuleField, value: CalibrationRuleValue | undefined): RuleDraft {
+export function draftOf(field: FieldSpec, value: RuleValue | undefined): RuleDraft {
   const kind = field.kind;
   switch (kind.type) {
     case 'number':
@@ -125,7 +119,7 @@ export function draftOf(field: CalibrationRuleField, value: CalibrationRuleValue
     case 'check':
       return typeof value === 'string' ? value : String(field.default);
     case 'limits': {
-      const limits = isLimits(value) ? value : (field.default as CalibrationGradeLimits);
+      const limits = isLimits(value) ? value : (field.default as GradeLimits);
       const step = (limit: number | null) =>
         limit === null ? '' : trimNumber(kind.percent ? limit * 100 : limit);
       return { suspect: step(limits.suspect), poor: step(limits.poor) };
@@ -134,14 +128,14 @@ export function draftOf(field: CalibrationRuleField, value: CalibrationRuleValue
 }
 
 export type ParsedDraft =
-  | { ok: true; value: CalibrationRuleValue | null }
+  | { ok: true; value: RuleValue | null }
   | { ok: false; error: string };
 
 /**
  * A field's text as a value. An empty number field is `null`: the default,
  * or the inherited value. An empty grade limit is `null` too: never.
  */
-export function parseDraft(field: CalibrationRuleField, draft: RuleDraft): ParsedDraft {
+export function parseDraft(field: FieldSpec, draft: RuleDraft): ParsedDraft {
   const kind = field.kind;
   switch (kind.type) {
     case 'number':
@@ -191,7 +185,7 @@ export interface RigPreset {
   id: string;
   label: string;
   hint: string;
-  rules: CalibrationRuleValues;
+  rules: Record<string, RuleValue>;
 }
 
 export const RIG_PRESETS: ReadonlyArray<RigPreset> = [

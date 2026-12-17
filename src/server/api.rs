@@ -5,7 +5,7 @@ use crate::sequence_analysis::{
 use crate::server::state::RefreshStatus;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Serialize, Clone, PartialEq)]
+#[derive(Debug, Serialize, Clone, PartialEq, ts_rs::TS)]
 pub enum ApiRefreshStatus {
     #[serde(rename = "ready")]
     Ready,
@@ -48,7 +48,7 @@ pub struct Saved {
     pub saved: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct ApiResponse<T> {
     pub success: bool,
     pub data: Option<T>,
@@ -57,12 +57,13 @@ pub struct ApiResponse<T> {
     /// Which kind of refusal `error` is, for a page that acts differently
     /// on two refusals with one HTTP status.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub code: Option<ApiErrorCode>,
 }
 
 /// A refusal's kind, so a page need not read the message to tell two
 /// refusals with one HTTP status apart.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum ApiErrorCode {
     /// A record changed since the page read it.
@@ -410,6 +411,7 @@ pub struct TiltCell {
 /// One corner's median HFR. `corner` is kebab-case: "top-left" et al.
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct TiltCorner {
+    #[ts(type = "'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'")]
     pub corner: String,
     pub hfr: Option<f64>,
 }
@@ -1350,7 +1352,8 @@ pub struct FileStatusResponse {
 
 // Sequence analysis request/response types
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, ts_rs::TS)]
+#[ts(rename = "SequenceAnalysisRequest", optional_fields)]
 pub struct SequenceAnalysisQuery {
     /// Analyze one target. Exactly one scope must be supplied.
     pub target_id: Option<i32>,
@@ -1361,6 +1364,7 @@ pub struct SequenceAnalysisQuery {
     /// relative to their own target/filter sequence; this does not start a
     /// FITS quality scan.
     #[serde(default)]
+    #[ts(optional, as = "Option<bool>")]
     pub all_projects: bool,
     pub filter_name: Option<String>,
     pub session_gap_minutes: Option<u64>,
@@ -1429,7 +1433,8 @@ pub struct SpatialScanRequest {
 /// [`SequenceAnalysisQuery`], which converts into this via
 /// [`SequenceAnalysisQuery::scoring_overrides`] so both endpoints apply
 /// overrides through one method.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, ts_rs::TS)]
+#[ts(rename = "PenaltyScaleParams", optional_fields)]
 pub struct ScoringOverrideQuery {
     pub penalty_satellite: Option<f64>,
     pub penalty_pointing: Option<f64>,

@@ -39,9 +39,11 @@ pub(crate) const PREVIEW_SPACE: WorkingSpace = WorkingSpace::Srgb;
 pub struct StackColorCalibrationBasis {
     /// A generated mosaic has its own pixel solve, without an acquired-image ID.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<_>")]
     pub mosaic_canvas: bool,
     /// Available solver resources while an unsolved mosaic is awaiting a retry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub mosaic_retry_fingerprint: Option<String>,
     /// The acquired reference frame; absent for a generated mosaic canvas.
     pub reference_image_id: Option<i32>,
@@ -57,11 +59,13 @@ pub struct StackColorCalibrationBasis {
     /// The sensor whose curve predicts the stars' colors, once an automatic
     /// sensor is found from the camera; absent without a filter set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub sensor: Option<psf_studio_core::calibration::CalibrationSensor>,
     /// The installed Gaia XP spectra catalog, by file name, size and
     /// modification time, when the calibration predicts through curves:
     /// installing or replacing it makes the calibration out of date.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub gaia_spectra: Option<String>,
     /// The space a calibration through curves carried red, green and blue
     /// into, [`PREVIEW_SPACE`]. Absent in a record from before PSF Guard
@@ -74,6 +78,7 @@ pub struct StackColorCalibrationBasis {
     /// file is installed, so a record or a key made before DR4 catalogs
     /// stays the same, and absent when the plate solve records no date.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub observation_epoch: Option<f64>,
 }
 

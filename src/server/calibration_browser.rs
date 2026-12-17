@@ -47,7 +47,8 @@ use render::{ExtraOutput, FrameSize, FrameStretch, FrameView, RenderSpec, Sessio
 const MAX_STATUS_BATCH: usize = 100;
 
 /// The filters, sort and page of a frame or session list.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, ts_rs::TS)]
+#[ts(rename = "CalibrationListFilters", optional_fields)]
 pub struct ListQuery {
     pub rig: Option<String>,
     pub kind: Option<CalibrationKind>,
@@ -713,7 +714,6 @@ pub struct ProjectUse {
 #[ts(rename = "LibraryCalibrationMaster")]
 pub struct LibraryMaster {
     pub id: String,
-    #[ts(type = "import('../../api/types/common').CalibrationKind")]
     pub kind: CalibrationKind,
     /// Its file name.
     pub label: String,
@@ -745,7 +745,7 @@ pub struct LibraryMaster {
     pub external: bool,
     pub defect_pixels_replaced: Option<u64>,
     /// Seiza's verdict on a flat master's set, as recorded.
-    #[ts(type = "import('../../api/types/calibrations').CalibrationFlatSetVerdict | null")]
+    #[ts(as = "Option<crate::calibration::FlatSetVerdict>")]
     pub flat_set: Option<serde_json::Value>,
     /// What the flat-set check said, when it said something.
     pub flat_note: Option<String>,

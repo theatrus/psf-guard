@@ -62,9 +62,7 @@ pub struct ContinuumLineResult {
     #[ts(type = "'applied' | 'manual' | 'skipped' | 'disabled'")]
     pub status: String,
     pub detail: String,
-    #[ts(type = "import('../../api/types/stackPreviews').StackContinuumPlan | null")]
     pub plan: Option<ContinuumPlan>,
-    #[ts(type = "import('../../api/types/stackPreviews').StackContinuumDiagnostics | null")]
     pub diagnostics: Option<ContinuumDiagnostics>,
     pub residual_fits_url: Option<String>,
     pub residual_preview_url: Option<String>,

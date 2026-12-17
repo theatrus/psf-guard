@@ -2,9 +2,79 @@
 // Do not edit: change the Rust type, then run
 //   PSF_GUARD_WRITE_API_TYPES=1 cargo test -p psf-guard --lib api_types
 
+import type { RuleValue } from './calibrations';
+
+import type { StackColorProcessing } from './common';
+
 import type { ExportLayout, StackMethod, StackScoringSettings } from './stacking';
 
 import type { WbppOptions } from './transfer';
+
+/**
+ * What a light check does when it finds something.
+ */
+export type CheckMode = "flag" | "advisory" | "off";
+
+export type RuleChoiceOption = {
+  value: string;
+  label: string;
+};
+
+/**
+ * What changing a setting changes.
+ */
+export type Effect = "matching" | "flags" | "grades";
+
+/**
+ * What kind of value a setting holds, with its range.
+ */
+export type FieldKind =
+  | { "type": "number", min: number, max: number, step: number, unit: string,
+    /**
+     * What zero means, when it means something other than zero.
+     */
+    zero?: string, }
+  | { "type": "count", min: number, max: number, unit: string, }
+  | { "type": "toggle" }
+  | { "type": "choice", options: Array<RuleChoiceOption>, }
+  | { "type": "check", levels: Array<string>, }
+  | { "type": "limits", min: number, max: number, step: number, unit: string, percent: boolean, lower_is_worse: boolean, };
+
+/**
+ * Where the panel shows a setting.
+ */
+export type Group = "matching" | "darks" | "flat_groups" | "checks" | "grades";
+
+/**
+ * One setting.
+ */
+export type FieldSpec = {
+  /**
+   * The setting's name, such as `dark_choice` or `check_old_flats`.
+   */
+  key: string;
+  group: Group;
+  label: string;
+  help: string;
+  effect: Effect;
+  kind: FieldKind;
+  default: RuleValue;
+};
+
+/**
+ * Which darks a light takes when several sets would serve.
+ */
+export type DarkChoice = "complete" | "nearest";
+
+/**
+ * How masters another program integrated stand in for raw frames.
+ */
+export type ExternalMasterPolicy = "prefer" | "fallback" | "ignore";
+
+/**
+ * How the overscan level is measured and subtracted.
+ */
+export type OverscanLevel = "frame" | "row" | "column";
 
 /**
  * When a control, or a choice, is shown. Every condition of a list must
@@ -564,7 +634,7 @@ export type ProcessingSetupsDocument = {
    * The pipeline new color previews start from, with a stretch for every
    * channel: the marked setup's, or the built-in one.
    */
-  default_color_processing: import('../../api/types/common').StackColorProcessing;
+  default_color_processing: StackColorProcessing;
 };
 
 export type ProcessingSetupsImportResult = {
@@ -617,7 +687,7 @@ export type RigOverscan = {
    * Regions whose level is subtracted; empty trims only.
    */
   bias: Array<string>;
-  level: import('../../api/types/settings').OverscanLevel;
+  level: OverscanLevel;
   hide_in_viewer: boolean;
 };
 
@@ -647,7 +717,7 @@ export type CalibrationRigSettings = {
   /**
    * Its own values; a key not listed inherits.
    */
-  rules: import('../../api/types/settings').CalibrationRuleValues;
+  rules: { [key in string]: RuleValue };
   /**
    * The camera its frames name.
    */
@@ -680,7 +750,7 @@ export type CalibrationSettings = {
    * How masters built by other software are used. Always populated: the
    * default is `prefer`.
    */
-  external_masters: import('../../api/types/settings').ExternalMasterPolicy;
+  external_masters: ExternalMasterPolicy;
   flat_star_masking: boolean;
   /**
    * Days; absent when the default applies.
@@ -696,7 +766,7 @@ export type CalibrationSettings = {
    * Which darks a master starts from. Always populated: the default is
    * `complete`.
    */
-  dark_choice: import('../../api/types/settings').DarkChoice;
+  dark_choice: DarkChoice;
   /**
    * Days; absent when the default applies, zero when the limit is lifted.
    */
@@ -710,11 +780,11 @@ export type CalibrationSettings = {
    * Every tunable setting, with its range, default and what changing it
    * changes.
    */
-  fields: Array<import('../../api/types/settings').CalibrationRuleField>;
+  fields: Array<FieldSpec>;
   /**
    * The server's values, by key; a key not listed uses the default.
    */
-  rules: import('../../api/types/settings').CalibrationRuleValues;
+  rules: { [key in string]: RuleValue };
   /**
    * Every rig an open catalog records, and every rig with values of its
    * own, by name.

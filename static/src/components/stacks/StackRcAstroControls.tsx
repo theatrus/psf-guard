@@ -14,30 +14,22 @@ import {
 } from './processingTools';
 import { toolName } from './stackProcessingLabel';
 import { openSettings } from '../../utils/settingsIntent';
-import type {
-  ProcessingCategory,
-  ExternalToolSchema,
-  ProcessingProvider,
-  RcAstroProcessing,
-  RcAstroParameterValue,
-  RcAstroStep,
-  StackRcAstroResult,
-} from '../../api/types';
+import type {ProcessingCategory, ExternalToolSchema, ProcessingProvider, ProcessingChain, ExternalParameterValue, ProcessingStep, StackRcAstroResult} from '../../api/types';
 
 interface Props {
   label: string;
-  config: RcAstroProcessing | null | undefined;
+  config: ProcessingChain | null | undefined;
   result?: StackRcAstroResult;
   disabled: boolean;
   /** The categories offered; every provider the server lists when absent. */
   categories?: readonly ProcessingCategory[];
   /** The parameters a provider starts with when it is picked. */
-  defaultsFor?: (schema: ExternalToolSchema) => Record<string, RcAstroParameterValue>;
+  defaultsFor?: (schema: ExternalToolSchema) => Record<string, ExternalParameterValue>;
   heading?: string;
   /** Required managed steps are configured here; the star policy controls running them. */
   required?: boolean;
   excludedParameters?: readonly string[];
-  onChange: (config: RcAstroProcessing | null) => void;
+  onChange: (config: ProcessingChain | null) => void;
 }
 
 const stateMark: Record<ProcessingProvider['state'], string> = {
@@ -76,12 +68,12 @@ export default function StackRcAstroControls({
 
   if (!offered.length && !steps.length && !result && !problem) return null;
 
-  const categoryOfStep = (step: RcAstroStep) => categoryOf(step.tool, listed);
-  const nameOfStep = (step: RcAstroStep) => {
+  const categoryOfStep = (step: ProcessingStep) => categoryOf(step.tool, listed);
+  const nameOfStep = (step: ProcessingStep) => {
     const provider = listed.find((candidate) => candidate.provider === step.tool);
     return provider ? toolName(provider.name) : step.tool;
   };
-  const removeStep = (step: RcAstroStep) => {
+  const removeStep = (step: ProcessingStep) => {
     const next = steps.filter((candidate) => candidate !== step);
     onChange(next.length ? { steps: next } : null);
   };
@@ -96,13 +88,13 @@ export default function StackRcAstroControls({
   });
 
   /** Replace a category's step, or with `null` remove it. */
-  const setCategoryStep = (category: string, step: RcAstroStep | null) => {
+  const setCategoryStep = (category: string, step: ProcessingStep | null) => {
     const others = steps.filter((candidate) => categoryOfStep(candidate) !== category);
     const next = step ? orderedSteps([...others, step], listed) : others;
     onChange(next.length ? { steps: next } : null);
   };
   /** Edit a step's parameters where it stands. */
-  const setParameters = (tool: string, parameters: Record<string, RcAstroParameterValue>) => {
+  const setParameters = (tool: string, parameters: Record<string, ExternalParameterValue>) => {
     onChange({ steps: steps.map((step) => step.tool === tool ? { ...step, parameters } : step) });
   };
 
@@ -142,7 +134,7 @@ export default function StackRcAstroControls({
         // The single choice; absent when it is a step the server does not list.
         const only = step ? picked : choices[0];
         const title = required ? 'The Stars choice controls whether star separation runs' : undefined;
-        const stepOf = (provider: ProcessingProvider): RcAstroStep => ({
+        const stepOf = (provider: ProcessingProvider): ProcessingStep => ({
           tool: provider.provider,
           parameters: provider.schema ? defaultsFor(provider.schema) : {},
         });
@@ -268,7 +260,7 @@ export default function StackRcAstroControls({
   );
 }
 
-function parameterList(step: RcAstroStep): string {
+function parameterList(step: ProcessingStep): string {
   return Object.entries(step.parameters)
     .map(([name, value]) => `${name}: ${String(value)}`)
     .join(' · ');
@@ -323,9 +315,9 @@ function ProviderFields({
 }: {
   schema: ExternalToolSchema;
   excludedParameters: readonly string[];
-  parameters: Record<string, RcAstroParameterValue>;
+  parameters: Record<string, ExternalParameterValue>;
   disabled: boolean;
-  onParameters: (parameters: Record<string, RcAstroParameterValue>) => void;
+  onParameters: (parameters: Record<string, ExternalParameterValue>) => void;
 }) {
   const correctOnly = offersCorrectOnly(schema) && isCorrectOnly(parameters);
   return (

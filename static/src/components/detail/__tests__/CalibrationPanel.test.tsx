@@ -248,7 +248,7 @@ describe('CalibrationPanel', () => {
       family: {
         key: 'OIII:s-oiii72', label: 'OIII at 72.6° & 82.2°', by: 'pixels', lights: 8, targets: ['M 27'],
         moved: false, at_recorded: true,
-        light_angle: 77, shift: 0, candidates: ['OIII at 72.6° & 82.2°', 'OIII at 100.1–104.4°'],
+        light_angle: 77, shift: 0, candidates: ['OIII at 72.6° & 82.2°', 'OIII at 100.1–104.4°'], light_rotation: { basis: 'recorded' },
       },
     })] });
     fireEvent.click(await screen.findByRole('button', { name: /^Calibration/ }));
@@ -265,7 +265,7 @@ describe('CalibrationPanel', () => {
         + '(10 pairs over 9 nights). Stack calibration uses 104.0° as the matching angle for this light',
       family: {
         key: 'OIII:s-oiii104', label: 'OIII at 101.3–104.4°', by: 'angle', at_recorded: true,
-        light_angle: 100.9, shift: 0, candidates: ['OIII at 101.3–104.4°'],
+        light_angle: 100.9, shift: 0, candidates: ['OIII at 101.3–104.4°'], light_rotation: { basis: 'recorded' },
         alike_range: {
           flats_angle: 104, low: 101.5, high: 104.4, label: '101.5–102.2° and 104.2–104.4°', pairs: 10, nights: 9,
           carried: true,
@@ -284,7 +284,7 @@ describe('CalibrationPanel', () => {
       family: {
         key: 'Ha:s-ha8', label: 'Ha at 8.0°', by: 'pixels', lights: 5, targets: ['M 27'],
         moved: true, corroborated: 'its OIII lights', at_recorded: false,
-        light_angle: 4, shift: 0, candidates: ['Ha at 8.0°', 'Ha at 0.0°'],
+        light_angle: 4, shift: 0, candidates: ['Ha at 8.0°', 'Ha at 0.0°'], light_rotation: { basis: 'recorded' },
       },
     })] });
     fireEvent.click(await screen.findByRole('button', { name: /^Calibration/ }));
@@ -296,7 +296,7 @@ describe('CalibrationPanel', () => {
     show('/detail/8?db=c925&project=1', { ...explanation, findings: [], kinds: [kind('flat', {
       family: {
         key: 'OIII:s-oiii72', label: 'OIII at 82.2°', by: 'nearest', undecided: true, at_recorded: true,
-        light_angle: 82, shift: 0, candidates: ['OIII at 82.2°', 'OIII at 72.6°'],
+        light_angle: 82, shift: 0, candidates: ['OIII at 82.2°', 'OIII at 72.6°'], light_rotation: { basis: 'recorded' },
       },
     })] });
     fireEvent.click(await screen.findByRole('button', { name: /^Calibration/ }));
@@ -310,7 +310,7 @@ describe('CalibrationPanel', () => {
       family: {
         key: 'Ha:s-ha0', label: 'Ha at 0.0°', by: 'disputed', lights: 5, targets: ['M 27'],
         pointed: 'Ha at 8.0°', at_recorded: true,
-        light_angle: 0.5, shift: 0, candidates: ['Ha at 0.0°', 'Ha at 8.0°'],
+        light_angle: 0.5, shift: 0, candidates: ['Ha at 0.0°', 'Ha at 8.0°'], light_rotation: { basis: 'recorded' },
       },
     })] });
     fireEvent.click(await screen.findByRole('button', { name: /^Calibration/ }));

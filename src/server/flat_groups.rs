@@ -74,7 +74,6 @@ pub struct SpotView {
     pub radius: f32,
     pub peak_pct: f64,
     /// `compact`, `irregular`, `disk`, `donut` or `patch`.
-    #[ts(type = "import('../../api/types/calibrations').DustShape")]
     pub shape: seiza_calibration::dust::DustShape,
     /// A donut's hole, as a fraction of `radius`.
     pub hole: Option<f32>,
@@ -165,7 +164,6 @@ fn listed_spots(spots: &[metric::Spot]) -> Vec<SpotView> {
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(rename = "FlatVignettingChange")]
 pub struct VignettingView {
-    #[ts(type = "import('../../api/types/calibrations').VignettingEdge")]
     pub edge: seiza_calibration::dust::Edge,
     pub darker: bool,
     pub x: f32,

@@ -63,6 +63,7 @@ impl StackColorRole {
 /// A background extraction's settings, as a color preview or a Studio
 /// document's step saves them.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StackBackgroundExtraction {
     pub config: BackgroundConfig,
     #[serde(default)]
@@ -89,6 +90,7 @@ pub const STRETCH_ANALYSIS_SAMPLES: usize = 200_000;
 
 /// One stretch in a chain: Seiza's model and how it treats color.
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StackStretchRequest {
     pub model: StretchModel,
     #[serde(default)]
@@ -658,6 +660,7 @@ pub fn role_name(role: StackColorRole) -> Result<String, StudioError> {
 
 /// How continuum subtraction runs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum ContinuumMode {
     #[default]
@@ -666,6 +669,7 @@ pub enum ContinuumMode {
     Off,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(default, deny_unknown_fields)]
 pub struct EmissionLineSettings {
     pub amount: f64,
@@ -682,17 +686,22 @@ impl Default for EmissionLineSettings {
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(default, deny_unknown_fields)]
 pub struct EmissionProcessing {
     pub mode: ContinuumMode,
     pub lines: BTreeMap<StackColorRole, EmissionLineSettings>,
     /// Only explicit physical working-unit limits; otherwise use producer clipping maps.
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<_>"))]
     pub saturation: BTreeMap<StackColorRole, f64>,
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<_>"))]
     pub fit: ContinuumFitOptions,
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<_>"))]
     pub photometry: ContinuumPhotometryOptions,
     pub positive_contribution: bool,
     pub broadband_amount: f64,
     /// Optional scientific export in calibrated physical units, independent of display amounts.
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub flux_calibration: Option<seiza_stacking::EmissionFluxCalibration>,
 }
 impl Default for EmissionProcessing {

@@ -1,5 +1,5 @@
 import type { CSSProperties, KeyboardEvent } from 'react';
-import type { VignettingEdge } from '../../api/types';
+import type { Edge } from '../../api/types';
 import type { DustMark, VignettingMark } from './dustLabels';
 import { isLarge, isRound } from './dustLabels';
 
@@ -19,7 +19,7 @@ const SPOT_PAD_PX = 3;
  * its centroid, which reaches into the frame where it is not.
  */
 function shadowShape(mark: VignettingMark, width: number, height: number) {
-  const corners: Partial<Record<VignettingEdge, [number, number, number, number]>> = {
+  const corners: Partial<Record<Edge, [number, number, number, number]>> = {
     top_left: [0, 0, 1, 1],
     top_right: [width, 0, -1, 1],
     bottom_left: [0, height, 1, -1],
@@ -37,7 +37,7 @@ function shadowShape(mark: VignettingMark, width: number, height: number) {
   }
   const along = mark.edge === 'top' || mark.edge === 'bottom' ? width : height;
   const depth = Math.min(Math.max(mark.area / Math.max(along, 1), 1), along === width ? height : width);
-  const bands: Partial<Record<VignettingEdge, [number, number, number, number]>> = {
+  const bands: Partial<Record<Edge, [number, number, number, number]>> = {
     top: [0, 0, width, depth],
     bottom: [0, height - depth, width, depth],
     left: [0, 0, depth, height],

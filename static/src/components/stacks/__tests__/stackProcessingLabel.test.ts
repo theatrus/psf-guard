@@ -50,11 +50,11 @@ describe('applyingLabel', () => {
   });
 
   it('gives a running step its share done, or its name alone', () => {
-    expect(applyingLabel({ pending: true, stage: 'RC-Astro StarXTerminator', fraction: 0.5 }))
+    expect(applyingLabel({ pending: true, queued: false, stage: 'RC-Astro StarXTerminator', fraction: 0.5 }))
       .toBe('Applying… 50% · StarXTerminator');
-    expect(applyingLabel({ pending: true, fraction: 0.25 })).toBe('Applying… 25%');
-    expect(applyingLabel({ pending: true, stage: 'Deconvolution' })).toBe('Applying… · Deconvolution');
-    expect(applyingLabel({ pending: true })).toBe('Applying…');
+    expect(applyingLabel({ pending: true, queued: false, fraction: 0.25 })).toBe('Applying… 25%');
+    expect(applyingLabel({ pending: true, queued: false, stage: 'Deconvolution' })).toBe('Applying… · Deconvolution');
+    expect(applyingLabel({ pending: true, queued: false })).toBe('Applying…');
     expect(applyingLabel(null)).toBe('Applying…');
   });
 });

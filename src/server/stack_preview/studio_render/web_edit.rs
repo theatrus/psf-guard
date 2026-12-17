@@ -153,10 +153,8 @@ pub struct TreeRowAnswer {
     /// The row as JSON text: its name among the rows.
     pub key: String,
     pub section: TreeSection,
-    #[ts(type = "import('../../api/types/studio').StudioPlace")]
     pub row: Row,
     /// What the render route's `place` takes to show the row.
-    #[ts(type = "import('../../api/types/studio').StudioPlace")]
     pub place: Place,
     pub name: String,
     pub words: String,
@@ -764,7 +762,6 @@ pub struct EditAnswer {
     /// The commands as applied: a command that adds a step has the ids it
     /// made, so the same commands applied to the same base make this draft
     /// again.
-    #[ts(type = "Array<import('../../api/types/studio').StudioEditCommand>")]
     pub commands: Vec<EditCommand>,
     pub tree: TreeAnswer,
     /// The keys of the rows that are new or differ from the base's.

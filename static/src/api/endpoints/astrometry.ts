@@ -1,21 +1,7 @@
 // Astrometry catalogs, sky maps, comets and the tools the server can install.
 
 import axios from 'axios';
-import type {
-  CometMatch,
-  ApiResponse,
-  AstrometryCapabilities,
-  RcAstroCapabilities,
-  RcAstroLicenseCheckStatus,
-  NoiseModelDownloadPart,
-  NoiseModelDownloadProgress,
-  SkyMapInstallProgress,
-  SkyMapsView,
-  AstrometryValidationReport,
-  CatalogInstallPreset,
-  CatalogInstallStatus,
-  GaiaDr4Offer,
-} from '../types';
+import type {CometMatch, ApiResponse, AstrometryCapabilities, ProcessingCapabilities, RcAstroLicenseCheckStatus, NoiseModelDownloadPart, NoiseModelDownloadProgress, SkyMapInstallProgress, SkyMapsView, AstrometryValidationReport, CatalogInstallPreset, CatalogInstallStatus, GaiaDr4Offer} from '../types';
 import { getApi } from '../http';
 
 /** Call a license check route, or throw the server's own message when it
@@ -69,9 +55,9 @@ export const astrometryApi = {
     return data.data;
   },
 
-  getRcAstroCapabilities: async (): Promise<RcAstroCapabilities> => {
+  getRcAstroCapabilities: async (): Promise<ProcessingCapabilities> => {
     const apiInstance = await getApi();
-    const { data } = await apiInstance.get<ApiResponse<RcAstroCapabilities>>('/tools/rc-astro');
+    const { data } = await apiInstance.get<ApiResponse<ProcessingCapabilities>>('/tools/rc-astro');
     if (!data.data) throw new Error(data.error || 'Failed to check the processing tools');
     return data.data;
   },

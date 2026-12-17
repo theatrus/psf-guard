@@ -1,22 +1,7 @@
 import StackStarSeparationControls from './StackStarSeparationControls';
 import StackFitsDownload from './StackFitsDownload';
 import { useMemo, useState, type ReactNode } from 'react';
-import type {
-  StackBackgroundConfig,
-  StackBackgroundExtraction,
-  StackBackgroundFit,
-  StackBackgroundProtection,
-  StackColorProcessing,
-  StackColorCombination,
-  StackColorJob,
-  StackColorRole,
-  StackColorStars,
-  StackNarrowbandPalette,
-  StackDeconvolutionResult,
-  StackStretchRequest,
-  ExternalToolSchema,
-  RcAstroParameterValue,
-} from '../../api/types';
+import type {BackgroundConfig, StackBackgroundExtraction, BackgroundFit, StackBackgroundProtection, StackColorProcessing, StackCombinedColorRecipe, StackColorJob, StackColorRole, StackColorStars, StackNarrowbandPalette, StackDeconvolutionResult, StackStretchRequest, ExternalToolSchema, ExternalParameterValue, DeconvolutionConfig} from '../../api/types';
 import StackEmissionControls from './StackEmissionControls';
 import StackDeconvolutionControls, { StackDeconvolutionSummary } from './StackDeconvolutionControls';
 import StackRcAstroControls from './StackRcAstroControls';
@@ -56,16 +41,16 @@ const roleLabels: Record<StackColorRole, string> = {
 };
 
 type AutomaticBackgroundModel = Extract<
-  StackBackgroundConfig['model'], { kind: 'automatic' }
+  BackgroundConfig['model'], { kind: 'automatic' }
 >;
 type PolynomialBackgroundModel = Extract<
-  StackBackgroundConfig['model'], { kind: 'polynomial' }
+  BackgroundConfig['model'], { kind: 'polynomial' }
 >;
 type RadialBasisBackgroundModel = Extract<
-  StackBackgroundConfig['model'], { kind: 'radial_basis' }
+  BackgroundConfig['model'], { kind: 'radial_basis' }
 >;
 type MultiscaleBackgroundModel = Extract<
-  StackBackgroundConfig['model'], { kind: 'multiscale' }
+  BackgroundConfig['model'], { kind: 'multiscale' }
 >;
 
 function cloneProcessing(processing: StackColorProcessing): StackColorProcessing {
@@ -81,7 +66,7 @@ function hasInvalidNumbers(processing: StackColorProcessing): boolean {
     || Object.values(processing.narrowband?.balance ?? {}).some((value) => typeof value === 'number' && !Number.isFinite(value))
     || stages.some((stage) => Object.values(stage.model).some(
     (value) => typeof value === 'number' && !Number.isFinite(value)
-  )) || Object.values(processing.input_deconvolutions).some((config) =>
+  )) || Object.values(processing.input_deconvolutions ?? {}).some((config) =>
     config && Object.values(config).some((value) => !Number.isFinite(value))
   ) || [...Object.values(processing.input_rc_astro ?? {}), processing.color_rc_astro, processing.narrowband?.rgb_star_processing, processing.narrowband?.nebula_star_separation, processing.narrowband?.rgb_star_separation]
     .some((config) =>
@@ -101,7 +86,7 @@ const colorChannelCategories = ['sharpen', 'denoise'] as const;
  *  and each channel's own run can sharpen. */
 function colorChannelDefaults(
   schema: ExternalToolSchema
-): Record<string, RcAstroParameterValue> {
+): Record<string, ExternalParameterValue> {
   return offersCorrectOnly(schema) ? { ...bxtCorrectOnly } : defaultParameters(schema);
 }
 
@@ -237,21 +222,21 @@ function BackgroundControls({
   extraction, backgrounds, protections, fallbacks, disabled, onChange,
 }: {
   extraction: StackBackgroundExtraction | null;
-  backgrounds: Partial<Record<StackColorRole, StackBackgroundFit>>;
+  backgrounds: Partial<Record<StackColorRole, BackgroundFit>>;
   protections: Partial<Record<StackColorRole, StackBackgroundProtection>>;
   fallbacks: Partial<Record<StackColorRole, string>>;
   disabled: boolean;
   onChange: (extraction: StackBackgroundExtraction | null) => void;
 }) {
-  const updateConfig = (change: Partial<StackBackgroundConfig>) => {
+  const updateConfig = (change: Partial<BackgroundConfig>) => {
     if (!extraction) return;
     onChange({ ...extraction, config: { ...extraction.config, ...change } });
   };
-  const updateModel = (model: StackBackgroundConfig['model']) => {
+  const updateModel = (model: BackgroundConfig['model']) => {
     if (!extraction) return;
     updateConfig({ model });
   };
-  const selectModel = (kind: StackBackgroundConfig['model']['kind']) => {
+  const selectModel = (kind: BackgroundConfig['model']['kind']) => {
     updateModel(defaultBackgroundModel(kind));
   };
   const updateAutomaticModel = (change: Partial<AutomaticBackgroundModel>) => {
@@ -271,7 +256,7 @@ function BackgroundControls({
     if (model?.kind === 'multiscale') updateModel({ ...model, ...change });
   };
   const sampled = extraction?.config.model.kind !== 'multiscale';
-  const fits = Object.entries(backgrounds) as Array<[StackColorRole, StackBackgroundFit]>;
+  const fits = Object.entries(backgrounds) as Array<[StackColorRole, BackgroundFit]>;
 
   return (
     <section className="stack-background-controls" aria-label="Background extraction">
@@ -329,7 +314,7 @@ function BackgroundControls({
               value={extraction.config.model.kind}
               disabled={disabled}
               onChange={(event) => selectModel(
-                event.target.value as StackBackgroundConfig['model']['kind']
+                event.target.value as BackgroundConfig['model']['kind']
               )}
             >
               <option value="automatic">Automatic</option>
@@ -518,14 +503,14 @@ function StageLane({
    *  when the card applied no tools). `current` is present when the card
    *  now applies something else than the build ran. */
   inherited?: InheritedTools;
-  deconvolution?: StackColorProcessing['input_deconvolutions'][StackColorRole];
+  deconvolution?: DeconvolutionConfig;
   deconvolutionResult?: StackDeconvolutionResult;
   rcAstro?: NonNullable<StackColorProcessing['input_rc_astro']>[StackColorRole];
   rcAstroResult?: NonNullable<StackColorJob['resolved_input_rc_astro']>[StackColorRole];
   disabled: boolean;
   onChange: (stages: StackStretchRequest[]) => void;
   onDeconvolutionChange?: (
-    config: StackColorProcessing['input_deconvolutions'][StackColorRole] | null
+    config: DeconvolutionConfig | null
   ) => void;
   onRcAstroChange?: (
     config: NonNullable<StackColorProcessing['input_rc_astro']>[StackColorRole] | null
@@ -682,14 +667,14 @@ export default function StackColorProcessingControls({
   roles: StackColorRole[];
   applied: StackColorProcessing | null;
   automaticNarrowband?: boolean;
-  combination?: StackColorCombination;
+  combination?: StackCombinedColorRecipe;
   palette?: StackNarrowbandPalette;
   balanceReport?: StackColorJob['narrowband_balance'];
   managesStars?: boolean;
   stars?: StackColorStars;
   resolvedStars?: StackColorStars;
   starSeparation?: StackColorJob['narrowband_resolution'];
-  backgrounds: Partial<Record<StackColorRole, StackBackgroundFit>>;
+  backgrounds: Partial<Record<StackColorRole, BackgroundFit>>;
   protections: Partial<Record<StackColorRole, StackBackgroundProtection>>;
   fallbacks: Partial<Record<StackColorRole, string>>;
   deconvolutions: Partial<Record<StackColorRole, StackDeconvolutionResult>>;
@@ -810,7 +795,7 @@ export default function StackColorProcessingControls({
     }));
   const updateDeconvolution = (
     role: StackColorRole,
-    config: StackColorProcessing['input_deconvolutions'][StackColorRole] | null,
+    config: DeconvolutionConfig | null,
   ) =>
     setDraft((current) => {
       const input_deconvolutions = { ...current.input_deconvolutions };
@@ -941,7 +926,7 @@ export default function StackColorProcessingControls({
     // Following the cards, the server takes each input's tools from its
     // card, so the build's own tool settings are not checked or used.
     if (!followsCards) {
-      for (const config of Object.values(draft.input_deconvolutions)) {
+      for (const config of Object.values(draft.input_deconvolutions ?? {})) {
         const deconvolutionError = validateDeconvolution(config);
         if (deconvolutionError) {
           setError(deconvolutionError);
@@ -1084,7 +1069,7 @@ export default function StackColorProcessingControls({
                     stages={draft.input_stretches[role] ?? []}
                     channels={1}
                     sharedReference={sharedNarrowband && role !== 'ha' ? 'Hα' : undefined}
-                    deconvolution={draft.input_deconvolutions[role]}
+                    deconvolution={draft.input_deconvolutions?.[role]}
                     deconvolutionResult={deconvolutions[role]}
                     rcAstro={draft.input_rc_astro?.[role]}
                     rcAstroResult={rcAstro[role]}
@@ -1416,7 +1401,7 @@ export default function StackColorProcessingControls({
                   stages={draft.input_stretches[role] ?? []}
                   channels={1}
                   sharedReference={sharedNarrowband && role !== 'ha' ? 'Hα' : undefined}
-                  deconvolution={draft.input_deconvolutions[role]}
+                  deconvolution={draft.input_deconvolutions?.[role]}
                   deconvolutionResult={deconvolutions[role]}
                   rcAstro={draft.input_rc_astro?.[role]}
                   rcAstroResult={rcAstro[role]}

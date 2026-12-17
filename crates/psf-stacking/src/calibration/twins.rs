@@ -886,10 +886,6 @@ pub struct TwinMember {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(rename = "CalibrationTwinGroup"))]
 pub struct TwinGroup {
-    #[cfg_attr(
-        feature = "ts",
-        ts(type = "import('../../api/types/common').CalibrationKind")
-    )]
     pub kind: CalibrationKind,
     pub captured_at: Option<i64>,
     pub file_name: String,

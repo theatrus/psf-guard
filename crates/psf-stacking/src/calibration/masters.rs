@@ -1048,10 +1048,6 @@ impl From<seiza_stacking::MasterBuildStage> for MasterBuildStage {
 #[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct MasterBuildProgress {
-    #[cfg_attr(
-        feature = "ts",
-        ts(type = "import('../../api/types/common').CalibrationKind")
-    )]
     pub kind: CalibrationKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]

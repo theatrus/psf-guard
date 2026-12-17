@@ -18,7 +18,7 @@ use super::state::AppState;
 
 const MAX_IMAGES: usize = 50_000;
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, ts_rs::TS)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum OrganizationOperation {
     MergeTargets {
@@ -39,7 +39,8 @@ pub enum OrganizationOperation {
 
 /// Where a moved target goes: an existing project of any profile, or a new
 /// project in the target's own profile. Exactly one field is set.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, ts_rs::TS)]
+#[ts(optional_fields)]
 #[serde(deny_unknown_fields)]
 pub struct TargetMoveDestination {
     #[serde(default)]
@@ -48,7 +49,8 @@ pub struct TargetMoveDestination {
     pub new_project_name: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, ts_rs::TS)]
+#[ts(optional_fields)]
 #[serde(deny_unknown_fields)]
 pub struct OrganizationDestination {
     pub target_id: Option<i32>,
