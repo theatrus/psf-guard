@@ -255,7 +255,8 @@ fn same_contents(source: &Path, target: &Path, relative: &str, size: u64) -> Res
 }
 
 /// What a move would do, before anything is done.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "StudioMovePreviewCounts")]
 pub struct MovePreview {
     pub from: String,
     pub to: String,

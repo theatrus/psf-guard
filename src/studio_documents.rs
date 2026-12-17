@@ -50,12 +50,14 @@ const MAX_FILE_NAME_CHARS: usize = 255;
 
 /// A channel stack a document was made from, as the color stack list
 /// identifies it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "StudioStackFingerprint")]
 pub struct StackFingerprint {
     pub filter_name: String,
     /// Whether the stack was made on a comet. The server lists such a
     /// stack apart from the target's other stacks of its filter.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<_>")]
     pub comet: bool,
     pub job_id: String,
     pub group_index: usize,
@@ -63,15 +65,19 @@ pub struct StackFingerprint {
     /// The frame the stack was registered to. Masks, heals and the crop
     /// are in its pixels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub reference_image_id: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub width: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub height: Option<usize>,
 }
 
 /// A file a revision uses, by what it is for.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "StudioFileUse")]
 pub struct FileUse {
     /// What the file is for, as PSF Studio words it: `edited` for the file
     /// an external editor saved at the Finish junction, and a role of
@@ -80,6 +86,7 @@ pub struct FileUse {
     pub sha256: String,
     /// The file's name, for a person.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub name: Option<String>,
 }
 
@@ -105,7 +112,8 @@ impl FileUse {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "StudioRevisionEntry")]
 pub struct RevisionEntry {
     pub revision: u32,
     pub saved_at: i64,
@@ -113,21 +121,25 @@ pub struct RevisionEntry {
     /// The computer the revision was saved from, as PSF Studio gives its
     /// name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub saved_from: Option<String>,
     #[serde(default)]
     pub files: Vec<FileUse>,
     /// A small image of the picture, when one was saved with it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub preview: Option<String>,
     /// The SHA-256 of the revision's document text, as the store wrote it.
     /// A save or create sent again after its reply was lost is recognized
     /// by it. Revisions saved before this was kept have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub text_sha256: Option<String>,
 }
 
 /// An export saved to the project.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "StudioDocumentExport")]
 pub struct ExportEntry {
     pub sha256: String,
     /// The revision the export was made from.
@@ -140,18 +152,21 @@ pub struct ExportEntry {
 }
 
 /// A document's record.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "StudioDocumentRecord")]
 pub struct DocumentRecord {
     pub id: String,
     pub name: String,
     pub project_id: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub target_id: Option<i32>,
     /// The channel stacks the document was made from.
     #[serde(default)]
     pub stacks: Vec<StackFingerprint>,
     /// The color card the document started from, as PSF Guard records it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(type = "unknown")]
     pub card: Option<Value>,
     pub created_at: i64,
     pub created_by: String,
@@ -182,19 +197,23 @@ impl DocumentRecord {
 }
 
 /// A document as a list shows it.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "StudioDocumentSummary")]
 pub struct DocumentSummary {
     pub id: String,
     pub name: String,
     pub project_id: i32,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub target_id: Option<i32>,
     pub revision: u32,
     pub saved_at: i64,
     pub saved_by: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub saved_from: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub preview: Option<String>,
     /// Exports saved to the project, newest first.
     pub exports: Vec<ExportEntry>,
@@ -301,7 +320,8 @@ pub struct NewExport {
 }
 
 /// How much a database's Studio folder holds.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(rename = "StudioHomeUsage")]
 pub struct Usage {
     pub pictures: usize,
     /// The revisions kept, over every picture.

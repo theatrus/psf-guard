@@ -110,7 +110,8 @@ impl PreviewSize {
 }
 
 /// The file formats the server writes an export in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "StudioExportFormat")]
 #[serde(rename_all = "snake_case")]
 pub enum ExportFormat {
     /// TIFF at 16 bits per channel, in the working space.

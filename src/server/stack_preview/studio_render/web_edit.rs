@@ -49,21 +49,26 @@ use crate::studio_documents::{DocumentRecord, Save, Saved, SAVED_FROM_WEB};
 
 /// A control a row has here, by its id in the control schema, with the
 /// value it shows.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "StudioControlValue")]
 pub struct ControlValue {
     pub id: String,
+    #[ts(type = "number | string | boolean | null")]
     pub value: Value,
     /// For a choice that offers this row only some of its values, such as
     /// a Linear fit's **Fit to**, which offers the inputs of the step's
     /// group: the values offered, in the control's order.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub choices: Option<Vec<String>>,
 }
 
 /// The numbers of a mask by brightness, and what it limits.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "StudioRangeMask")]
 pub struct RangeMask {
     /// The layer or the step the mask limits: `of` in `set_range_mask`.
+    #[ts(as = "String")]
     pub of: Uuid,
     pub from: f32,
     /// `None` selects up to the brightest.
@@ -75,7 +80,8 @@ pub struct RangeMask {
 }
 
 /// The picture's own settings.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "StudioPictureSettings")]
 pub struct PictureSettings {
     pub hdr: bool,
     /// The headroom in stops; the one HDR starts with while it is off.
@@ -84,59 +90,73 @@ pub struct PictureSettings {
 }
 
 /// What a person can set on a row here.
-#[derive(Debug, Clone, PartialEq, Serialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Default, ts_rs::TS)]
+#[ts(rename = "StudioRowEdit")]
 pub struct RowEdit {
     /// The step the row's controls set.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, as = "Option<String>")]
     pub step: Option<Uuid>,
     /// The layer the row's opacity and blend set.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, as = "Option<String>")]
     pub layer: Option<Uuid>,
     /// The step's operation: the key of its controls in the schema.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub operation: Option<String>,
     /// The step's controls that are shown, in order.
     pub controls: Vec<ControlValue>,
     /// The opacity of the layer, or of a step that has one.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub opacity: Option<f32>,
     /// How the layer blends.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub blend: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub range_mask: Option<RangeMask>,
     /// The picture's settings, on the final picture's row.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub picture: Option<PictureSettings>,
     /// Whether the row's step can be removed here.
     pub removable: bool,
     /// The points of a tone curve, each an input and the value it maps
     /// to: shown, and edited in PSF Studio.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub curve_points: Option<Vec<[f64; 2]>>,
     /// The canned expressions a Pixel math step can start from, for the
     /// inputs the picture has: `name` in `use_pixel_math_template`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub pixel_math_templates: Vec<PixelMathTemplateAnswer>,
     /// What of the row is edited in PSF Studio and not here, in sentences.
     pub in_studio: Vec<String>,
 }
 
 /// One canned Pixel math step: its name, and what it does in a few words.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "StudioPixelMathTemplate")]
 pub struct PixelMathTemplateAnswer {
     pub name: &'static str,
     pub does: &'static str,
 }
 
 /// One row of a picture's tree.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "StudioTreeRow")]
 pub struct TreeRowAnswer {
     /// The row as JSON text: its name among the rows.
     pub key: String,
     pub section: TreeSection,
+    #[ts(type = "import('../../api/types/studio').StudioPlace")]
     pub row: Row,
     /// What the render route's `place` takes to show the row.
+    #[ts(type = "import('../../api/types/studio').StudioPlace")]
     pub place: Place,
     pub name: String,
     pub words: String,
@@ -144,10 +164,12 @@ pub struct TreeRowAnswer {
     pub depth: usize,
     /// The input whose group the row is in.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub input: Option<String>,
     /// Whether the row is on: a step that is on, or a layer that is
     /// shown. `None` for a row with no switch.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub on: Option<bool>,
     pub edit: RowEdit,
     /// What a person should know of the row on this server, such as a
@@ -156,14 +178,17 @@ pub struct TreeRowAnswer {
 }
 
 /// A recipe or a palette the picture's inputs can fill.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "StudioOffered")]
 pub struct Offered {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub help: Option<String>,
     /// What choosing it changes besides the layers, for a recipe that
     /// changes steps.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub changes: Option<String>,
     /// Whether the picture uses it now.
     pub chosen: bool,
@@ -171,7 +196,8 @@ pub struct Offered {
 
 /// A partial recipe the picture can take on this page: one thing added to
 /// the picture as it is, or some of its steps changed.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "StudioOfferedPartial")]
 pub struct OfferedPartial {
     pub name: String,
     pub help: String,
@@ -181,7 +207,8 @@ pub struct OfferedPartial {
 }
 
 /// One change a partial recipe makes, as a sentence.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "StudioRecipeChange")]
 pub struct OfferedChange {
     pub text: String,
     /// Whether the change removes or replaces something the picture has.
@@ -189,7 +216,8 @@ pub struct OfferedChange {
 }
 
 /// Which document a tree is of.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "StudioPictureSource")]
 #[serde(rename_all = "snake_case")]
 pub enum Base {
     Revision(u32),
@@ -197,18 +225,21 @@ pub enum Base {
 }
 
 /// A picture's tree.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "StudioPictureTree")]
 pub struct TreeAnswer {
     pub id: String,
     pub name: String,
     pub project_id: i32,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub target_id: Option<i32>,
     /// The picture's newest saved revision, who saved it and from where.
     pub revision: u32,
     pub saved_at: i64,
     pub saved_by: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub saved_from: Option<String>,
     /// The document the rows are of.
     pub source: Base,
@@ -222,6 +253,7 @@ pub struct TreeAnswer {
     /// Why the rows have no notes on the tools, when the server could not
     /// look at the picture's stacks.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub stacks_note: Option<String>,
 }
 
@@ -723,7 +755,8 @@ pub struct EditRequest {
 }
 
 /// What `POST /studio-documents/{id}/edit` answers.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "StudioEditAnswer")]
 pub struct EditAnswer {
     /// The draft the commands made: `draft` in the render, tree and save
     /// routes.
@@ -731,6 +764,7 @@ pub struct EditAnswer {
     /// The commands as applied: a command that adds a step has the ids it
     /// made, so the same commands applied to the same base make this draft
     /// again.
+    #[ts(type = "Array<import('../../api/types/studio').StudioEditCommand>")]
     pub commands: Vec<EditCommand>,
     pub tree: TreeAnswer,
     /// The keys of the rows that are new or differ from the base's.

@@ -51,7 +51,8 @@ impl StudioHome {
 }
 
 /// What a running move is doing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(rename = "StudioHomeMoveStage")]
 #[serde(rename_all = "snake_case")]
 pub enum MoveStage {
     Copying,
@@ -262,13 +263,16 @@ pub fn refuse_write_during_move(state: &AppState, database: &str) -> Result<(), 
 }
 
 /// A move as Settings shows it.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "StudioHomeMove")]
 pub struct MoveView {
     /// `running`, `stopped` when a move stopped before the database was
     /// switched, or `switched` when the database uses the new folder and
     /// old copies remain to remove.
+    #[ts(type = "'running' | 'stopped' | 'switched'")]
     pub state: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub stage: Option<MoveStage>,
     pub from: String,
     pub to: String,
@@ -281,7 +285,8 @@ pub struct MoveView {
     pub can_undo: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "StudioHome")]
 pub struct StudioHomeResponse {
     /// The folder in use.
     pub folder: String,
@@ -291,15 +296,19 @@ pub struct StudioHomeResponse {
     pub usage: Usage,
     /// Why the folder could not be read, when it could not.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub folder_error: Option<String>,
     /// Whether this server lets a person choose another folder.
     pub can_change: bool,
     #[serde(rename = "move", skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub moving: Option<MoveView>,
     /// How the last move ended.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub last_note: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub last_error: Option<String>,
 }
 
@@ -503,7 +512,8 @@ fn target(
 }
 
 /// What a move would do, with whether it can start.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "StudioHomeMovePreview")]
 pub struct PreviewResponse {
     #[serde(flatten)]
     pub preview: MovePreview,

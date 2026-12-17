@@ -270,6 +270,8 @@ so far:
   its frames, and how an export lays out its files.
 - `status.ts`: the server's version and banner, the job list, and the
   update notice.
+- `studio.ts`: Studio pictures, their tree, edits, revisions and exports,
+  and the Studio home folder.
 - `tools.ts`: sky maps, Seiza's models and their download, and the
   processing tools each machine has.
 - `transfer.ts`: imports and exports, AstroBin exports, and runs of the
@@ -280,7 +282,8 @@ The other types in `src/api/types/` are still written by hand.
 `OrganizationOperation` stays hand-written on purpose: it says which
 destination fields go together, which the Rust struct does not.
 `ExternalToolSchema`, RC-Astro's tool schema, is a Seiza type, so it
-stays hand-written too. A Rust field of a type that cannot derive one, such
+stays hand-written too, as do a place in a Studio picture's tree and the
+edits the web page sends. A Rust field of a type that cannot derive one, such
 as a Seiza type, names the hand-written type with
 `#[ts(type = "import('../../api/types/astrometry').ExternalToolSchema")]`.
 

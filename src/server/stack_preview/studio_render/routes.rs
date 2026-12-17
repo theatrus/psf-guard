@@ -563,7 +563,8 @@ pub struct ExportRequest {
 }
 
 /// Where an export stands.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "StudioExportStatus")]
 pub struct ExportAnswer {
     #[serde(flatten)]
     pub status: RenderStatus,
