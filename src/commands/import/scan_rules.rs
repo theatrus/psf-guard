@@ -20,7 +20,7 @@ pub const IGNORE_FILE: &str = ".psfguardignore";
 /// A database's scan rules, as stored in its registry entry. The defaults
 /// change nothing: every image file is read, every frame that looks like a
 /// light is one, and a light attaches to a target by name or by position.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(default)]
 pub struct ScanRules {
     /// Patterns for files and folders to leave out, relative to the image
@@ -344,7 +344,7 @@ pub enum WalkRootSkip {
 }
 
 /// What the scan rules left out of a walk, unread.
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(default)]
 pub struct ScanRuleReport {
     /// Image files an exclude or include pattern left out.
@@ -362,7 +362,10 @@ impl ScanRuleReport {
 }
 
 /// Why a frame that looked like a light was left out.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ts_rs::TS,
+)]
+#[ts(rename = "ImportLeftOutReason")]
 #[serde(rename_all = "snake_case")]
 pub enum LeftOutReason {
     /// No IMAGETYP or FRAME, and the rules want lights to say LIGHT.

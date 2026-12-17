@@ -445,7 +445,8 @@ pub struct WorkerIdentity {
 }
 
 /// One RC-Astro tool on a worker and its local license state.
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
+#[ts(rename = "WorkerToolLicense")]
 pub struct ToolLicense {
     pub provider: String,
     pub name: String,
@@ -454,11 +455,13 @@ pub struct ToolLicense {
     /// The license line the tool printed. It gives the licensee, and
     /// Settings › Workers is for people who run the server.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub message: Option<String>,
 }
 
 /// A connected worker, for Settings › Workers.
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
+#[ts(rename = "WorkerSessionSummary")]
 pub struct SessionSummary {
     pub session: String,
     pub token_id: String,
@@ -475,6 +478,7 @@ pub struct SessionSummary {
     pub rc_astro: Vec<String>,
     /// The rc-astro it found, when it reported one.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub rc_astro_path: Option<String>,
     /// Each RC-Astro tool it has, with the license state the tool itself
     /// reports. This is the local state: no online check is made for it.
@@ -484,30 +488,36 @@ pub struct SessionSummary {
     /// The Seiza stacking version it stacks builds with, when it takes
     /// stack builds.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub stacking_version: Option<String>,
     /// The noise model it runs, as "noise-v1-d33 cpu f32, …".
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub noise_model: Option<String>,
     /// The sharpen model it runs, as "sharpen-v1-s102 cpu f32, …".
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub sharpen_model: Option<String>,
     pub file_mode: FileMode,
     /// Whether task files reach it by path.
     pub exchange_shared: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub exchange_problem: Option<String>,
     /// The tasks it runs now, with how much of each is done.
     pub running: Vec<RunningSummary>,
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
+#[ts(rename = "WorkerRunningTask")]
 pub struct RunningSummary {
     pub label: String,
     pub fraction: f32,
 }
 
 /// Tasks waiting for a worker, for Settings › Workers.
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
+#[ts(rename = "WorkerQueuedTask")]
 pub struct QueuedSummary {
     pub label: String,
     pub needs: String,

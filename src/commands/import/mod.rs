@@ -35,7 +35,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 /// Which frames an import run touches.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ImportScope {
     /// Lights and calibration frames alike.
@@ -48,7 +50,9 @@ pub enum ImportScope {
 }
 
 /// What a run does with lights that match no target the catalog has.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum NewTargets {
     /// Create projects and targets for them, as an import always has.
@@ -190,7 +194,8 @@ pub fn known_files(conn: &Connection, files: &[PathBuf]) -> Result<HashSet<PathB
 }
 
 /// Frames from one rig the catalog does not know, left out of a run.
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
+#[ts(rename = "ImportOtherRigSummary")]
 pub struct OtherRigSummary {
     /// "SpaceCat61 · ZWO ASI2600MM Pro", as the frames named it.
     pub rig: String,
@@ -200,7 +205,8 @@ pub struct OtherRigSummary {
 }
 
 /// Lights left out by one of the database's light filters.
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
+#[ts(rename = "ImportLeftOutSummary")]
 pub struct LeftOutSummary {
     pub reason: LeftOutReason,
     pub frames: usize,
@@ -210,7 +216,8 @@ pub struct LeftOutSummary {
 
 /// Lights of one target name that match no target in the catalog, left out
 /// because the run does not create new ones.
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
+#[ts(rename = "ImportUnmatchedSummary")]
 pub struct UnmatchedSummary {
     /// The frames' OBJECT; absent when they have none.
     pub target: Option<String>,
@@ -227,7 +234,8 @@ pub const IMPORTED_PROJECT_MARKER: &str = "Imported by PSF Guard";
 /// Lights for an existing target in a project PSF Guard did not create,
 /// left out because the target has no exposure plan for their template and
 /// exposure, and the run does not add one there.
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
+#[ts(rename = "ImportUnplannedSummary")]
 pub struct UnplannedSummary {
     pub project: String,
     pub target: String,
@@ -239,7 +247,8 @@ pub struct UnplannedSummary {
 }
 
 /// Per-project report line.
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
+#[ts(rename = "ImportProjectSummary")]
 pub struct ProjectSummary {
     pub name: String,
     pub targets: usize,
@@ -247,7 +256,8 @@ pub struct ProjectSummary {
 }
 
 /// One existing target that received attached frames.
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
+#[ts(rename = "ImportAttachSummary")]
 pub struct AttachSummary {
     pub project: String,
     pub target: String,
@@ -260,7 +270,7 @@ pub struct AttachSummary {
     pub plans_raised: usize,
 }
 
-#[derive(Debug, Default, Clone, serde::Serialize)]
+#[derive(Debug, Default, Clone, serde::Serialize, ts_rs::TS)]
 pub struct ImportOutcome {
     pub scanned: usize,
     pub unreadable: usize,

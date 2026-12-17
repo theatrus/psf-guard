@@ -414,7 +414,8 @@ pub struct CodeQuery {
     pub code: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "StudioConnectWaiting")]
 pub struct WaitingConnect {
     pub user_code: String,
     pub client_name: String,

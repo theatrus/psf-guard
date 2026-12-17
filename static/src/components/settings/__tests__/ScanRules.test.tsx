@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { MemoryRouter } from "react-router-dom";
+import { importJob, importOutcome } from "../../../test/importFixtures";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { server } from "../../../test/msw-server";
 import AutoImportFields from "../AutoImportFields";
@@ -128,48 +129,15 @@ describe("Settings scan rules and Review", () => {
     cleanup();
     Element.prototype.scrollIntoView = originalScrollIntoView;
   });
-  const idle: ImportJobProgress = {
-    running: false,
-    stage: "",
-    image_dirs: [],
-    total_files: 0,
-    scanned_files: 0,
-    outcome: null,
-  };
-  const held: ImportJobProgress = {
-    running: false,
+  const idle: ImportJobProgress = importJob();
+  const held: ImportJobProgress = importJob({
     stage: "complete",
     image_dirs: ["/images"],
     total_files: 4,
     scanned_files: 4,
     trigger: "automatic",
-    outcome: {
+    outcome: importOutcome({
       scanned: 4,
-      unreadable: 0,
-      non_light: 0,
-      skipped_existing: 0,
-      imported: 0,
-      attached: 0,
-      projects_created: 0,
-      targets_created: 0,
-      templates_created: 0,
-      templates_reused: 0,
-      plans_created: 0,
-      profile_id: "",
-      dry_run: false,
-      project_summaries: [],
-      attach_summaries: [],
-      created_target_ids: [],
-      attached_target_ids: [],
-      calibration: {
-        imported: 0,
-        updated: 0,
-        skipped_existing: 0,
-        bias: 0,
-        dark: 0,
-        dark_flat: 0,
-        flat: 0,
-      },
       new_targets: "ask",
       skipped_unmatched: 4,
       unmatched: [
@@ -179,8 +147,8 @@ describe("Settings scan rules and Review", () => {
           folders: ["/images/2026/NGC 7000/2026-10-01/LIGHT"],
         },
       ],
-    },
-  };
+    }),
+  });
 
   function serveCatalog(
     saved: unknown[],

@@ -12,8 +12,9 @@ use std::collections::{HashMap, HashSet};
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(default)]
+#[ts(rename = "TsSyncSettings")]
 pub struct Settings {
     pub source_path: String,
     /// Automatically export local grade changes. Explicit Preview/Apply is separate.

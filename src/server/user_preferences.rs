@@ -39,16 +39,20 @@ use crate::{
     },
 };
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "AccountPreferences")]
 pub struct PreferencesResponse {
     pub schema_version: u32,
+    #[ts(type = "Record<string, unknown>")]
     pub preferences: Map<String, Value>,
     /// When they were last saved; absent for a user who has saved none.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub updated_unix_seconds: Option<i64>,
     /// Keys the request carried that this server does not know, and so did
     /// not keep.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub ignored: Vec<String>,
 }
 

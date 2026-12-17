@@ -38,7 +38,7 @@ vi.mock('../../library/OrganizationDialog', () => ({
   }) => (
     <div role="dialog" aria-label="Move exposures">
       <button type="button" onClick={() => {
-        onApplied({ project_id: 2, target_id: 21, images_moved: 1 });
+        onApplied({ source_project_id: 1, project_id: 2, target_id: 21, images_moved: 1 });
         onClose();
       }}>Apply move</button>
       <button type="button" onClick={onClose}>Cancel move</button>

@@ -44,6 +44,8 @@ const preview: OrganizationPreview = {
   exposure_plans_moved: 0,
   exposure_plans_created: 1,
   warnings: [],
+  exposure_templates_reused: 0,
+  exposure_templates_copied: 0,
 };
 const result = { project_id: 2, target_id: 21, images_moved: 2 };
 

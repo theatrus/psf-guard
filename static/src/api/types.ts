@@ -2,8 +2,6 @@
 // file in `types/`; import any of them from here.
 
 export * from './types/common';
-export * from './types/auth';
-export * from './types/status';
 export * from './types/settings';
 export * from './types/databases';
 export * from './types/astrometry';
@@ -15,14 +13,12 @@ export * from './types/calibrations';
 export * from './types/stackPreviews';
 export * from './types/studio';
 export * from './types/transfer';
-export * from './types/workers';
 
-// Generated from the server's Rust types; see `src/generated/api/mosaic.ts`.
-export type {
-  MosaicPanel,
-  MosaicSource,
-  ProjectMosaic,
-  ProjectMosaicResponse,
-  SkyPreview,
-  SkyTanWcs,
-} from '../generated/api/mosaic';
+// Generated from the server's Rust types; see `src/generated/api/`.
+export * from '../generated/api/auth';
+export * from '../generated/api/catalog';
+export * from '../generated/api/databases';
+export * from '../generated/api/import';
+export * from '../generated/api/mosaic';
+export * from '../generated/api/status';
+export * from '../generated/api/workers';

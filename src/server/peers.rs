@@ -32,7 +32,7 @@ use crate::{
 };
 
 /// A peer as the browser sees it: everything but the key.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct PeerSummary {
     pub id: String,
     pub name: String,
@@ -69,7 +69,7 @@ pub struct UpsertPeerRequest {
     pub catalog_id: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct PeerCheck {
     pub reachable: bool,
     pub product: Option<String>,
@@ -80,22 +80,27 @@ pub struct PeerCheck {
     pub error: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ts_rs::TS)]
 pub struct RemoteSyncRequest {
     pub peer_id: String,
     /// `pull`, `push_planning`, or `push_grades`.
+    #[ts(as = "crate::server::api::SchedulerSyncKind")]
     pub direction: String,
     #[serde(default = "default_true")]
+    #[ts(optional, as = "Option<_>")]
     pub dry_run: bool,
     #[serde(default = "default_true")]
+    #[ts(optional, as = "Option<_>")]
     pub reviewed_only: bool,
     #[serde(default = "default_true")]
+    #[ts(optional, as = "Option<_>")]
     pub with_image_data: bool,
     /// For a pull that writes: the project and exposure template GUIDs its
     /// preview listed for deletion (`deleted_projects` and
     /// `deleted_templates` of the dry run). An apply reads the peer again,
     /// so it deletes only these; absent means none.
     #[serde(default)]
+    #[ts(optional, as = "Option<_>")]
     pub previewed_deletions: Vec<String>,
 }
 
@@ -103,7 +108,7 @@ fn default_true() -> bool {
     true
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct RemoteSyncResult {
     pub applied: bool,
     pub peer_product: String,

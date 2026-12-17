@@ -410,14 +410,17 @@ impl ServerConfig {
 ///
 /// The frontend never renders these values as HTML. An optional link must use
 /// HTTP(S), which prevents a config typo from exposing a script URL.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
+#[ts(rename = "SiteBanner")]
 pub struct SiteBannerConfig {
     pub title: String,
     pub message: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub link_text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub link_url: Option<String>,
 }
 

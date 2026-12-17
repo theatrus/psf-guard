@@ -17,7 +17,7 @@ Agreed on 2026-12-14. Each item is one pull request unless it says otherwise.
 | 1 | [Write each dependency version once](#write-each-dependency-version-once) | Done (2026-12-15) |
 | 2 | [Seiza's star removal in PSF Studio](#seizas-star-removal) | Done (2026-12-15) |
 | 3 | [Split `calibration.rs` and `color.rs`](#split-the-largest-files) | Done (2026-12-15) |
-| 4 | [Generate the browser's API types](#generate-the-browsers-api-types) | Started (2026-12-15): the mosaic types are generated |
+| 4 | [Generate the browser's API types](#generate-the-browsers-api-types) | Started (2026-12-15): seven areas are generated |
 | 5 | [Rejection and coverage maps](#rejection-and-coverage-maps) | Done (2026-12-15) |
 | 6 | [Trim the PSF Studio design record](#trim-the-psf-studio-design-record) | Done (2026-12-15); the guide is not split |
 
@@ -124,12 +124,24 @@ test fails when the file differs from the Rust types.
 [Generated API types](../../static/README.md#generated-api-types) explains
 how to generate another.
 
-Proposed for the rest, and not confirmed: convert an area when a change
-next touches its types, and generate every new response type from the
-start. There are about 530 hand-written types, so converting them all
-at once would be a large change with little to check it against. A type in
-`psf-stacking` or `psf-studio-core` would need the derive there, which adds
-`ts-rs` to PSF Studio's build.
+Decided on 2026-12-16: convert every area now, a few areas in each pull
+request, rather than when a change next touches them.
+
+Done on 2026-12-16: the database list and sync, imports, the server's
+status and job list, sign-in and users, workers, and the catalog's
+maintenance answers are generated, 103 types beside the mosaic ones. Each
+part has a file in `static/src/generated/api/`, and a file imports the
+types it uses from the others. `psf-stacking` and `psf-studio-core` derive
+the types only with their new `ts` feature, which PSF Guard turns on, so
+PSF Studio's build does not change. The generated types also have the
+fields the hand-written ones lacked, such as an import's paired
+calibrated copies (`derivatives`) and its renamed files.
+
+Open: the other areas, about 450 hand-written types. The largest are
+`stackPreviews`, `calibrations`, `common` and `images`; `transfer` holds
+the external stacking program's run types. A type the browser alone uses,
+or a request whose type says more than the Rust struct, stays
+hand-written.
 
 ### Move the planner and stack previews into their own crates
 
@@ -567,7 +579,10 @@ See [Rejection maps from PSF Guard](psf-studio.md#rejection-maps-from-psf-guard)
   marked on the affected frames, and the stack rejects it there.
 - **Open issues:**
   [#1219](https://github.com/theatrus/psf-guard/issues/1219), where “Target
-  outside frame” looks wrong;
+  outside frame” looks wrong. Wanted (2026-12-16): a button in each
+  database's Settings that fixes every target's position at once, as
+  **Fix target position** does for one target (see
+  [Fix a target stored in the wrong place](../ASTROMETRY_QUALITY.md#fix-a-target-stored-in-the-wrong-place));
   [#1047](https://github.com/theatrus/psf-guard/issues/1047), a generalized
   mosaic stacker; and
   [#945](https://github.com/theatrus/psf-guard/issues/945), a frame query

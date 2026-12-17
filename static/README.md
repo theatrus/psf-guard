@@ -246,9 +246,25 @@ helpers the endpoint files share.
 ## Generated API types
 
 The files under `src/generated/api/` are written from the server's Rust
-response types; do not edit them. `src/api/types.ts` re-exports their types,
-so import them from there as before. The mosaic types and `SkyPreview` are
-generated so far; the types in `src/api/types/` are still written by hand.
+request and response types; do not edit them. `src/api/types.ts` re-exports
+their types, so import them from there as before. These areas are generated
+so far:
+
+- `auth.ts`: signing in, users, access tokens and a user's preferences.
+- `catalog.ts`: file checks, the directory cache, moving frames and
+  targets, GUIDs, and lights catalogued twice.
+- `databases.ts`: the database list, sync between databases and with peers,
+  and creating a database.
+- `import.ts`: an import's progress and result, and automatic import
+  settings.
+- `mosaic.ts`: a project's mosaic and `SkyPreview`.
+- `status.ts`: the server's version and banner, the job list, and the
+  update notice.
+- `workers.ts`: remote workers and their tokens.
+
+The other types in `src/api/types/` are still written by hand.
+`OrganizationOperation` stays hand-written on purpose: it says which
+destination fields go together, which the Rust struct does not.
 
 To change a generated type, change the Rust type, then rewrite the files from
 the repository root:
@@ -259,12 +275,39 @@ PSF_GUARD_WRITE_API_TYPES=1 cargo test -p psf-guard --lib api_types
 
 `cargo test` fails when a generated file differs from the Rust types.
 
-To generate another type, derive `ts_rs::TS` on the Rust type and on each
-type its fields use, list them in `src/server/api_types.rs`, and replace the
-hand-written type in `src/api/types/` with a re-export in `src/api/types.ts`.
-Mark a field that the server leaves out when it is empty
-(`skip_serializing_if`) with `#[ts(optional)]`: the generated field is then
-`name?: T`, never `null`.
+To generate another type:
+
+1. Derive `ts_rs::TS` on the Rust type and on each type its fields use. In
+   `crates/psf-stacking`, write
+   `#[cfg_attr(feature = "ts", derive(ts_rs::TS))]`: the crate derives the
+   types only with its `ts` feature, which PSF Guard turns on and PSF Studio
+   does not.
+2. List the types in `src/server/api_types.rs`, in the file for their part
+   of the API. A generated file imports the types it uses from the others.
+3. Delete the hand-written type in `src/api/types/`. `src/api/types.ts`
+   re-exports each generated file.
+4. Run `npx tsc -b` and fix what it reports, usually a test's sample object
+   that lacks a field the server always sends. The builders in
+   `src/test/importFixtures.ts` give an import result with every field.
+
+Mark the fields so the TypeScript says what the server sends or reads:
+
+- A field the server leaves out (`skip_serializing_if`) gets
+  `#[ts(optional)]`, or `#[ts(optional, as = "Option<_>")]` when it is not
+  an `Option`. The generated field is then `name?: T`, never `null`. An
+  `Option` the server always sends is `name: T | null`.
+- In a request, a field the server fills in when it is missing
+  (`#[serde(default)]`) is optional in the same way. `#[ts(optional_fields)]`
+  on the struct marks all its `Option` fields at once.
+- Keep the browser's name for a type with `#[ts(rename = "Name")]` when the
+  Rust name is too general for one list of names, such as `ProjectSummary`.
+- A string the server reads as one of a few values can say so with
+  `#[ts(type = "'a' | 'b'")]`, or `#[ts(as = "Enum")]` when an enum has the
+  same values.
+- A field the server sends as untyped JSON (`serde_json::Value`) needs
+  `#[ts(type = "…")]`. It may name a browser type with `import('…').Name`.
+- Keep a request hand-written when its type says more than the Rust struct,
+  such as which fields go together.
 
 ## Step starting values
 

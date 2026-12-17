@@ -647,7 +647,8 @@ async fn fail(
 }
 
 /// A worker token, without its secret.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "WorkerTokenSummary")]
 pub struct TokenSummary {
     pub id: String,
     pub name: String,
@@ -655,7 +656,8 @@ pub struct TokenSummary {
 }
 
 /// `GET /api/workers`
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "WorkersSettings")]
 pub struct WorkersResponse {
     pub tokens: Vec<TokenSummary>,
     /// This server's worker first, then the others by name.
@@ -666,6 +668,7 @@ pub struct WorkersResponse {
     pub exchange_folder: String,
     /// The folder chosen in Settings, when one was.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub exchange_folder_setting: Option<String>,
     /// Where task files go when no folder is chosen.
     pub default_exchange_folder: String,
@@ -676,22 +679,26 @@ pub struct WorkersResponse {
 }
 
 /// Where each kind of work runs. WBPP runs stay on this server.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "WorkPlacements")]
 pub struct Placement {
     pub rc_astro: WorkPlacement,
     /// Omitted keeps the current choice.
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub stack: Option<WorkPlacement>,
 }
 
 /// `POST /api/workers/tokens`
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, ts_rs::TS)]
+#[ts(rename = "CreateWorkerTokenRequest")]
 pub struct CreateTokenRequest {
     pub name: String,
 }
 
 /// A new token. `token` is the only time the secret leaves the server.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "CreatedWorkerToken")]
 pub struct CreatedToken {
     pub token: String,
     pub summary: TokenSummary,

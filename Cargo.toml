@@ -44,6 +44,9 @@ seiza-stacking = "0.84.0"
 seiza-stars = "0.7.7"
 seiza-stretch = "0.9.0"
 seiza-xisf = "0.16.0"
+# The browser's API types, generated from the Rust types. The crates under
+# `crates/` derive them only with their `ts` feature, which PSF Guard turns on.
+ts-rs = { version = "12", default-features = false, features = ["serde-compat"] }
 
 [lib]
 name = "psf_guard"
@@ -95,13 +98,13 @@ seiza-compose.workspace = true
 seiza-stretch.workspace = true
 # The Studio document model, image steps and frame reading, shared with
 # PSF Studio.
-psf-studio-core = { path = "crates/psf-studio-core", features = ["noise-model", "calibration", "downloads"] }
+psf-studio-core = { path = "crates/psf-studio-core", features = ["noise-model", "calibration", "downloads", "ts"] }
 # A Studio document and its tile store as a Seiza picture: the scene PSF
 # Studio draws and exports. Built here without Seiza's GPU compositor.
 psf-studio-scene = { path = "crates/psf-studio-scene", features = ["avif"] }
 # The calibration library, master builds and channel stacking, shared with
 # PSF Studio.
-psf-stacking = { path = "crates/psf-stacking" }
+psf-stacking = { path = "crates/psf-stacking", features = ["ts"] }
 # XISF reading. Already in the tree through seiza-stacking, which decodes both
 # containers into the same `seiza_fits::FitsImage`.
 seiza-xisf.workspace = true
@@ -160,7 +163,7 @@ flate2 = "1"
 reflink-copy = "0.1.30"
 rmcp = { version = "3.5.1", features = ["server", "macros", "schemars", "transport-streamable-http-server", "transport-io"] }
 schemars = "1"
-ts-rs = { version = "12", default-features = false, features = ["serde-compat"] }
+ts-rs = { workspace = true }
 # Platform memory probes for the occlusion-scan worker budget in
 # `concurrency` (both already in the tree transitively). Linux uses
 # /proc/meminfo and needs no crate.

@@ -837,7 +837,8 @@ pub fn recorded_file_names(conn: &Connection) -> Result<std::collections::HashSe
 }
 
 /// What a pairing run did, for the import report and the logs.
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, serde::Deserialize, ts_rs::TS)]
+#[ts(rename = "DerivativePairingReport")]
 pub struct PairingReport {
     /// Copies recorded against their light this run.
     pub paired: usize,

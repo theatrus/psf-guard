@@ -32,7 +32,7 @@ pub const GUID_TABLES: [&str; 6] = [
 ];
 
 /// One table's rows without a GUID, out of all its rows.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, ts_rs::TS)]
 pub struct GuidGap {
     pub table: &'static str,
     pub missing: u64,

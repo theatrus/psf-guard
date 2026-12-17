@@ -1,12 +1,6 @@
-export const TS_SYNC_QUERY_KEY = ['ts-sync'] as const;
+export type { TsSyncSettings } from '../generated/api/databases';
 
-export interface TsSyncSettings {
-  source_path: string;
-  writeback: boolean;
-  on_open: boolean;
-  on_change: boolean;
-  interval_minutes: number;
-}
+export const TS_SYNC_QUERY_KEY = ['ts-sync'] as const;
 
 export interface TsSyncJob {
   stopping: boolean;

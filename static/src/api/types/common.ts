@@ -2,6 +2,7 @@
 
 import type { OverlaySolution } from '@seiza/astro-overlay';
 import type { ExportPlacement } from './transfer';
+import type { AutoImportSettings } from '../../generated/api/import';
 
 export interface Target {
   id: number;
@@ -677,28 +678,6 @@ export const DEFAULT_WBPP_OPTIONS: WbppOptions = {
   drizzle: 'off',
 };
 
-/** The automatic jobs a person can pause. Mirrors `PausableJob` in
- *  `src/server/catalog_jobs.rs`. */
-export type PausableJob = 'quality' | 'pregeneration' | 'flats' | 'sites';
-
-/** What a run does with lights that match no target in the catalog. */
-export type NewTargets = 'create' | 'skip' | 'ask';
-
-/** When and what an automatic import brings in. */
-export interface AutoImportSettings {
-  enabled: boolean;
-  /** Run once when the server or desktop app opens the database. */
-  on_open: boolean;
-  /** Run again this many minutes after the last run; 0 means only on open. */
-  interval_minutes: number;
-  scope: ImportScope;
-  /** Queue the background quality scan for the frames a run brings in. */
-  backfill: boolean;
-  accept_other_rigs: boolean;
-  /** Lights that match no target: held for review (the default), left out, or made into projects. */
-  new_targets: NewTargets;
-}
-
 export const DEFAULT_AUTOIMPORT_SETTINGS: AutoImportSettings = {
   enabled: false,
   on_open: true,
@@ -708,165 +687,6 @@ export const DEFAULT_AUTOIMPORT_SETTINGS: AutoImportSettings = {
   accept_other_rigs: false,
   new_targets: 'ask',
 };
-
-/** Per-project line of an import outcome report. */
-export interface ImportProjectSummary {
-  name: string;
-  targets: number;
-  frames: number;
-}
-
-/** One existing target that received attached frames. */
-export interface ImportAttachSummary {
-  project: string;
-  target: string;
-  frames: number;
-  /** 'name' or 'coordinates' */
-  matched_by: string;
-  /** Exposure plans the run adds to this target. */
-  plans_created?: number;
-  /** Existing plans of this target whose acquired count the run raises. */
-  plans_raised?: number;
-}
-
-/** A WBPP master light a folder import found (mirrors Rust `WbppMasterPlan`). */
-export interface WbppMasterPlan {
-  path: string;
-  file: string;
-  filter: string;
-  exposure_seconds: number | null;
-  output_dir: string;
-  /** The run's log, when the output folder has one. */
-  log: string | null;
-  /** How many lights the log says the master integrated. */
-  frames: number | null;
-  project_id: number | null;
-  target_id: number | null;
-  project: string | null;
-  target: string | null;
-  /** 'log', 'name' or 'coordinates': how the target was found. */
-  matched_by: string | null;
-  /** Why the master has no target. */
-  reason: string | null;
-  /** Added as a WBPP stack after the import. */
-  added: boolean;
-  /** A WBPP stack of this target already. */
-  unchanged: boolean;
-  /** Why adding it as a stack failed. */
-  error: string | null;
-}
-
-/** Result of one FITS import run (mirrors Rust `ImportOutcome`). */
-export interface ImportOutcome {
-  scanned: number;
-  unreadable: number;
-  non_light: number;
-  /** Masters and calibrated/registered intermediates left out. */
-  skipped_processed?: number;
-  /** Stacks left out: a stack is never a light. */
-  skipped_stacks?: number;
-  /** WBPP master lights found, with the target each belongs to. */
-  wbpp_masters?: WbppMasterPlan[];
-  /** Other versions of those masters (drizzled or uncropped) left out. */
-  wbpp_other_versions?: number;
-  /** Frames outside the run's scope. */
-  skipped_out_of_scope?: number;
-  calibration: CalibrationImportOutcome;
-  skipped_existing: number;
-  /** Lights from a rig the catalog has not recorded, left out. */
-  skipped_other_rig?: number;
-  other_rigs?: ImportOtherRigSummary[];
-  /** Files and folders the scan rules left out before reading a header. */
-  scan_rules?: ScanRuleReport;
-  /** Lights the scan rules' light filters left out. */
-  skipped_by_filter?: number;
-  left_out?: ImportLeftOutSummary[];
-  /** What the run did with lights that match no existing target. */
-  new_targets?: NewTargets;
-  /** Lights left out or held because they match no existing target. */
-  skipped_unmatched?: number;
-  unmatched?: ImportUnmatchedSummary[];
-  /**
-   * Lights left out or held because their target, in a project PSF Guard did
-   * not create, has no exposure plan for them.
-   */
-  skipped_unplanned?: number;
-  unplanned?: ImportUnplannedSummary[];
-  /** Existing exposure plans whose acquired count the run raises. */
-  plans_raised?: number;
-  /**
-   * Renamed files that took over the frame catalogued under their old name,
-   * whose file was gone, instead of becoming a second frame.
-   */
-  renamed?: number;
-  imported: number;
-  /** Frames attached to targets that already existed. */
-  attached: number;
-  projects_created: number;
-  targets_created: number;
-  templates_created: number;
-  templates_reused: number;
-  plans_created: number;
-  profile_id: string;
-  dry_run: boolean;
-  project_summaries: ImportProjectSummary[];
-  attach_summaries: ImportAttachSummary[];
-  created_target_ids: number[];
-  attached_target_ids: number[];
-}
-
-export interface ScanRuleReport {
-  /** Image files an exclude or include pattern left out. */
-  files_skipped: number;
-  /** Folders an exclude pattern left out, with everything below. */
-  folders_skipped: number;
-  /** Folders a `.psfguardignore` file left out, with everything below. */
-  ignored_folders: number;
-}
-
-export type ImportLeftOutReason = 'no_image_type' | 'no_target_name' | 'short_exposure';
-
-/** Lights one light filter left out. */
-export interface ImportLeftOutSummary {
-  reason: ImportLeftOutReason;
-  frames: number;
-  example: string;
-}
-
-/** Lights for an existing target that has no exposure plan for them. */
-export interface ImportUnplannedSummary {
-  project: string;
-  target: string;
-  filter?: string | null;
-  exposure_s?: number | null;
-  frames: number;
-  folders: string[];
-}
-
-/** Lights of one target name that match nothing in the catalog. */
-export interface ImportUnmatchedSummary {
-  /** The frames' OBJECT; absent when they have none. */
-  target?: string | null;
-  frames: number;
-  folders: string[];
-}
-
-/** Frames from one rig the catalog does not know, left out of a run. */
-export interface ImportOtherRigSummary {
-  rig: string;
-  frames: number;
-  example: string;
-}
-
-export interface CalibrationImportOutcome {
-  imported: number;
-  updated: number;
-  skipped_existing: number;
-  bias: number;
-  dark: number;
-  dark_flat: number;
-  flat: number;
-}
 
 export interface CalibrationFrameSummary {
   frame_uuid: string;
@@ -944,30 +764,6 @@ export type CalibrationHealthCode =
 export type CalibrationQualityOverride = 'use' | 'exclude';
 
 export type CalibrationValidDirection = 'forward' | 'backward';
-
-/** Progress of the singleton per-DB import job (poll ~1s while running). */
-export interface ImportJobProgress {
-  running: boolean;
-  /** Whether the run is a preview, which writes nothing. A newer preview,
-   *  or an import, replaces it. */
-  preview?: boolean;
-  /** scanning | importing | complete | error | "" (never ran) */
-  stage: string;
-  image_dirs: string[];
-  total_files: number;
-  scanned_files: number;
-  outcome?: ImportOutcome | null;
-  started_at?: number | null;
-  finished_at?: number | null;
-  error?: string | null;
-  /** `manual` for the Import button and API, `automatic` for a scheduled or on-open run. */
-  trigger?: string;
-  /** Files an automatic run dropped as already cataloged, without a header read. */
-  prefiltered?: number;
-}
-
-/** Which frames an import run touches. */
-export type ImportScope = 'all' | 'lights' | 'calibration';
 
 // Sequence analysis types
 

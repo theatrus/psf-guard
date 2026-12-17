@@ -14,7 +14,7 @@ use crate::server::job_line::latest::{LatestRequests, RunningPreview};
 use crate::server::state::AppState;
 
 /// What a preview previews.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum PreviewKind {
     /// A sync between two databases.

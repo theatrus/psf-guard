@@ -21,19 +21,154 @@ fn declaration<T: TS>(config: &Config) -> String {
     )
 }
 
-/// The generated files, each with the types it declares, in order. A type
-/// that another type's field uses must be in the same file.
-const FILES: &[(&str, &[Declaration])] = &[(
-    "mosaic.ts",
-    &[
-        declaration::<crate::server::sky_coverage::SkyTanWcs>,
-        declaration::<crate::server::sky_coverage::SkyPreview>,
-        declaration::<crate::server::mosaic_scope::MosaicSource>,
-        declaration::<crate::server::mosaic_scope::MosaicPanel>,
-        declaration::<crate::server::mosaic_scope::ProjectMosaic>,
-        declaration::<crate::server::mosaic_scope::ProjectMosaicResponse>,
-    ],
-)];
+/// The generated files, each with the types it declares, in order. A file
+/// imports the types it uses from the other files.
+const FILES: &[(&str, &[Declaration])] = &[
+    (
+        "import.ts",
+        &[
+            declaration::<crate::commands::import::ImportScope>,
+            declaration::<crate::commands::import::NewTargets>,
+            declaration::<crate::db_registry::AutoImportSettings>,
+            declaration::<crate::commands::import::scan_rules::ScanRuleReport>,
+            declaration::<crate::commands::import::scan_rules::LeftOutReason>,
+            declaration::<crate::commands::import::LeftOutSummary>,
+            declaration::<crate::commands::import::OtherRigSummary>,
+            declaration::<crate::commands::import::UnmatchedSummary>,
+            declaration::<crate::commands::import::UnplannedSummary>,
+            declaration::<crate::commands::import::ProjectSummary>,
+            declaration::<crate::commands::import::AttachSummary>,
+            declaration::<crate::commands::import::wbpp_masters::WbppMasterPlan>,
+            declaration::<crate::frame_derivatives::PairingReport>,
+            declaration::<crate::calibration::CalibrationImportOutcome>,
+            declaration::<crate::commands::import::ImportOutcome>,
+            declaration::<crate::server::import_job::ImportJobProgress>,
+        ],
+    ),
+    (
+        "catalog.ts",
+        &[
+            declaration::<crate::server::organization::OrganizationProfileChange>,
+            declaration::<crate::server::organization::OrganizationTemplateChange>,
+            declaration::<crate::server::organization::OrganizationPreview>,
+            declaration::<crate::server::organization::OrganizationResult>,
+            declaration::<crate::server::organization::OrganizationProject>,
+            declaration::<crate::server::organization::OrganizationTarget>,
+            declaration::<crate::server::organization::OrganizationDestinations>,
+            declaration::<crate::server::api::FileCheckResponse>,
+            declaration::<crate::server::api::DirectoryTreeResponse>,
+            declaration::<crate::server::api::CacheRefreshProgressResponse>,
+            declaration::<crate::ts_guids::GuidGap>,
+            declaration::<crate::server::handlers::GuidReport>,
+            declaration::<crate::server::handlers::GuidFillReport>,
+            declaration::<crate::renamed_lights::Light>,
+            declaration::<crate::renamed_lights::RenamedPair>,
+            declaration::<crate::renamed_lights::HeldPair>,
+            declaration::<crate::server::renamed_lights::RenamedLightsReport>,
+            declaration::<crate::server::renamed_lights::RenamedLightsMerged>,
+            declaration::<crate::imported_copies::ImportedCopies>,
+            declaration::<crate::imported_copies::HeldCopies>,
+            declaration::<crate::imported_copies::EmptyProject>,
+            declaration::<crate::imported_copies::KeptProject>,
+            declaration::<crate::imported_copies::FoldPlan>,
+            declaration::<crate::server::imported_copies::ImportedCopiesReport>,
+            declaration::<crate::server::imported_copies::MergeOutcome>,
+        ],
+    ),
+    (
+        "databases.ts",
+        &[
+            declaration::<crate::ts_sync::Settings>,
+            declaration::<crate::commands::import::scan_rules::ScanRules>,
+            declaration::<crate::db_registry::RemoteImageUploadPlacement>,
+            declaration::<crate::db_registry::RemoteImageUploadTemplateSource>,
+            declaration::<crate::db_registry::RemoteClientKind>,
+            declaration::<crate::server::api::SyncContactSummary>,
+            declaration::<crate::server::api::RemoteClientSummary>,
+            declaration::<crate::server::api::RemoteImageUploadSummary>,
+            declaration::<crate::server::api::DatabaseSummary>,
+            declaration::<crate::server::api::SchedulerSyncKind>,
+            declaration::<crate::server::api::SchedulerSyncRequest>,
+            declaration::<crate::server::api::SchedulerSyncTableCounts>,
+            declaration::<crate::server::api::SchedulerSyncGradeCounts>,
+            declaration::<crate::server::api::SchedulerSyncCalibrationCounts>,
+            declaration::<crate::server::api::SchedulerSyncResponse>,
+            declaration::<crate::server::api::SchedulerSyncPreviewResponse>,
+            declaration::<crate::server::api::SchedulerSyncPreviewListEntry>,
+            declaration::<crate::server::api::CreateDatabaseRequest>,
+            declaration::<crate::server::api::CreateDatabaseResponse>,
+            declaration::<crate::server::peers::PeerSummary>,
+            declaration::<crate::server::peers::PeerCheck>,
+            declaration::<crate::server::peers::RemoteSyncRequest>,
+            declaration::<crate::server::peers::RemoteSyncResult>,
+        ],
+    ),
+    (
+        "status.ts",
+        &[
+            declaration::<crate::config::SiteBannerConfig>,
+            declaration::<crate::server::api::ServerInfo>,
+            declaration::<crate::server::catalog_jobs::PausableJob>,
+            declaration::<crate::server::previews::PreviewKind>,
+            declaration::<crate::server::jobs::RowStatus>,
+            declaration::<crate::server::jobs::RowKind>,
+            declaration::<crate::server::jobs::RowQueue>,
+            declaration::<crate::server::jobs::RowControl>,
+            declaration::<crate::server::jobs::RowPause>,
+            declaration::<crate::server::jobs::LinkView>,
+            declaration::<crate::server::jobs::RowLink>,
+            declaration::<crate::server::jobs::JobRow>,
+            declaration::<crate::server::jobs::ScanResult>,
+            declaration::<crate::server::jobs::DatabaseJobs>,
+            declaration::<crate::server::jobs::JobsResponse>,
+            declaration::<crate::server::update_notice::ReleaseNotice>,
+            declaration::<crate::server::update_notice::UpdateNoticeStatus>,
+        ],
+    ),
+    (
+        "workers.ts",
+        &[
+            declaration::<crate::db_registry::WorkPlacement>,
+            declaration::<crate::remote_work::protocol::FileMode>,
+            declaration::<crate::server::workers::board::ToolLicense>,
+            declaration::<crate::server::workers::board::RunningSummary>,
+            declaration::<crate::server::workers::board::QueuedSummary>,
+            declaration::<crate::server::workers::board::SessionSummary>,
+            declaration::<crate::server::workers::routes::TokenSummary>,
+            declaration::<crate::server::workers::routes::Placement>,
+            declaration::<crate::server::workers::routes::WorkersResponse>,
+            declaration::<crate::server::workers::routes::CreateTokenRequest>,
+            declaration::<crate::server::workers::routes::CreatedToken>,
+        ],
+    ),
+    (
+        "auth.ts",
+        &[
+            declaration::<crate::auth_registry::AccessRole>,
+            declaration::<crate::auth_registry::TokenScope>,
+            declaration::<crate::server::auth::AuthStatus>,
+            declaration::<crate::server::user_preferences::PreferencesResponse>,
+            declaration::<crate::server::auth::AuthUserSummary>,
+            declaration::<crate::server::user_admin::CreateUserRequest>,
+            declaration::<crate::server::user_admin::UpdateUserRequest>,
+            declaration::<crate::server::auth::AuthTokenSummary>,
+            declaration::<crate::server::studio_connect::WaitingConnect>,
+            declaration::<crate::server::user_admin::CreateTokenRequest>,
+            declaration::<crate::server::auth::MintedToken>,
+        ],
+    ),
+    (
+        "mosaic.ts",
+        &[
+            declaration::<crate::server::sky_coverage::SkyTanWcs>,
+            declaration::<crate::server::sky_coverage::SkyPreview>,
+            declaration::<crate::server::mosaic_scope::MosaicSource>,
+            declaration::<crate::server::mosaic_scope::MosaicPanel>,
+            declaration::<crate::server::mosaic_scope::ProjectMosaic>,
+            declaration::<crate::server::mosaic_scope::ProjectMosaicResponse>,
+        ],
+    ),
+];
 
 const HEADER: &str = "\
 // Generated from the server's Rust types by src/server/api_types.rs.
@@ -45,16 +180,102 @@ fn generated_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("static/src/generated/api")
 }
 
-fn file_text(declarations: &[Declaration]) -> String {
+fn config() -> Config {
     // The browser reads JSON numbers, so 64-bit integers are numbers there.
-    let config = Config::new().with_large_int("number");
-    let mut text = String::from(HEADER);
-    for declare in declarations {
-        text.push('\n');
-        text.push_str(&declare(&config));
-        text.push('\n');
+    Config::new().with_large_int("number")
+}
+
+/// The name each declaration exports, from its `export type Name`.
+fn exported_name(declaration: &str) -> Option<&str> {
+    let rest = declaration.split("export type ").nth(1)?;
+    let end = rest
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .unwrap_or(rest.len());
+    Some(&rest[..end])
+}
+
+/// Whether `name` appears in `text` as a whole identifier.
+fn mentions(text: &str, name: &str) -> bool {
+    let is_ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    text.match_indices(name).any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + name.len()..].chars().next();
+        !before.is_some_and(is_ident) && !after.is_some_and(is_ident)
+    })
+}
+
+/// The text with its `/** ... */` comments removed, so a type named only
+/// in a comment is not imported.
+fn without_comments(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("/*") {
+        out.push_str(&rest[..start]);
+        match rest[start..].find("*/") {
+            Some(end) => rest = &rest[start + end + 2..],
+            None => {
+                rest = "";
+            }
+        }
     }
-    text
+    out.push_str(rest);
+    out
+}
+
+/// Every generated file's name and text.
+fn generated_files() -> Vec<(&'static str, String)> {
+    let config = config();
+    let bodies: Vec<(&str, Vec<String>)> = FILES
+        .iter()
+        .map(|(name, declarations)| {
+            let texts = declarations
+                .iter()
+                .map(|declare| declare(&config))
+                .collect();
+            (*name, texts)
+        })
+        .collect();
+    let declared: Vec<(&str, Vec<String>)> = bodies
+        .iter()
+        .map(|(name, texts)| {
+            let names = texts
+                .iter()
+                .filter_map(|text| exported_name(text).map(str::to_owned))
+                .collect();
+            (*name, names)
+        })
+        .collect();
+    bodies
+        .iter()
+        .map(|(name, texts)| {
+            let body = without_comments(&texts.join("\n\n"));
+            let mut text = String::from(HEADER);
+            for (other, names) in &declared {
+                if other == name {
+                    continue;
+                }
+                let used: Vec<&str> = names
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|declared| mentions(&body, declared))
+                    .collect();
+                if used.is_empty() {
+                    continue;
+                }
+                let module = other.trim_end_matches(".ts");
+                text.push_str(&format!(
+                    "\nimport type {{ {} }} from './{module}';\n",
+                    used.join(", ")
+                ));
+            }
+            for declaration in texts {
+                text.push('\n');
+                text.push_str(declaration);
+                text.push('\n');
+            }
+            (*name, text)
+        })
+        .collect()
 }
 
 /// A declaration with each field of its object type on a line of its own,
@@ -67,6 +288,11 @@ fn one_field_per_line(declaration: &str) -> String {
     let Some(close) = declaration.rfind('}') else {
         return declaration.to_owned();
     };
+    // A union of objects, such as a tagged enum, gets a line for each
+    // variant instead.
+    if matching_brace(declaration, open) != Some(close) {
+        return one_variant_per_line(declaration);
+    }
     let body = &declaration[open + 1..close];
     let mut fields = Vec::new();
     let mut field = String::new();
@@ -124,6 +350,72 @@ fn one_field_per_line(declaration: &str) -> String {
     text
 }
 
+/// A union with each variant on a line of its own:
+/// `type A =\n  | { … }\n  | { … };`.
+fn one_variant_per_line(declaration: &str) -> String {
+    let Some(equals) = declaration.find(" = ") else {
+        return declaration.to_owned();
+    };
+    let body = declaration[equals + 3..].trim_end().trim_end_matches(';');
+    let mut variants = Vec::new();
+    let mut variant = String::new();
+    let mut depth = 0usize;
+    for c in body.chars() {
+        match c {
+            '{' | '[' | '(' | '<' => depth += 1,
+            '}' | ']' | ')' | '>' => depth = depth.saturating_sub(1),
+            '|' if depth == 0 => {
+                variants.push(std::mem::take(&mut variant).trim().to_owned());
+                continue;
+            }
+            _ => {}
+        }
+        variant.push(c);
+    }
+    variants.push(variant.trim().to_owned());
+    if variants.len() < 2 {
+        return declaration.to_owned();
+    }
+    let mut text = format!("{} =", &declaration[..equals]);
+    for variant in variants {
+        text.push_str("\n  | ");
+        // A flattened field's doc comment puts a line break in a variant.
+        let lines: Vec<&str> = variant
+            .lines()
+            .map(|line| {
+                let line = line.trim_end();
+                // A doc comment's lines keep the one space `ts-rs` gives them.
+                if line.starts_with(" *") {
+                    line
+                } else {
+                    line.trim_start()
+                }
+            })
+            .collect();
+        text.push_str(&lines.join("\n    "));
+    }
+    text.push(';');
+    text
+}
+
+/// The index of the `}` that closes the `{` at `open`.
+fn matching_brace(text: &str, open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (at, c) in text[open..].char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(open + at);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,9 +425,8 @@ mod tests {
         let write = std::env::var_os("PSF_GUARD_WRITE_API_TYPES").is_some();
         let dir = generated_dir();
         let mut stale = Vec::new();
-        for (name, declarations) in FILES {
+        for (name, expected) in generated_files() {
             let path = dir.join(name);
-            let expected = file_text(declarations);
             // Git may check the file out with CRLF line ends on Windows.
             let on_disk = std::fs::read_to_string(&path)
                 .unwrap_or_default()
@@ -147,7 +438,7 @@ mod tests {
                 std::fs::create_dir_all(&dir).unwrap();
                 std::fs::write(&path, expected).unwrap();
             } else {
-                stale.push(*name);
+                stale.push(name);
             }
         }
         assert!(
@@ -170,6 +461,10 @@ mod tests {
         assert_eq!(
             one_field_per_line("type B = \"one\" | \"two\";"),
             "type B = \"one\" | \"two\";"
+        );
+        assert_eq!(
+            one_field_per_line("type C = { \"kind\": \"a\", x: number, } | { \"kind\": \"b\" };"),
+            "type C =\n  | { \"kind\": \"a\", x: number, }\n  | { \"kind\": \"b\" };"
         );
     }
 }
