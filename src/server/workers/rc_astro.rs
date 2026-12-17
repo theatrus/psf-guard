@@ -24,7 +24,7 @@ pub struct RcAstroRunner<'a> {
 }
 
 /// Whether a provider can run a step now.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum ProviderReadiness {
     Ready,
@@ -38,7 +38,8 @@ pub enum ProviderReadiness {
 }
 
 /// One provider's state, as `GET /api/tools/processing` lists it.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "ProcessingProvider")]
 pub struct ProviderState {
     pub category: Category,
     pub provider: String,
@@ -46,15 +47,22 @@ pub struct ProviderState {
     pub state: ProviderReadiness,
     /// Why it cannot run, with what a person does about it.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub reason: Option<String>,
     /// The kind of action that fixes it, for the controls.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub remedy: Option<Remedy>,
     /// The version the next run would use, for a person to read.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub version: Option<String>,
     /// The schema the next run would use.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(
+        optional,
+        type = "import('../../api/types/astrometry').ExternalToolSchema"
+    )]
     pub schema: Option<ExternalToolSchema>,
     /// Whether this server has it.
     pub this_server: bool,

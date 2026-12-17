@@ -1,6 +1,7 @@
 // Types for PSF Studio pictures stored on the server and the Studio home folder.
 
-import type { GenerationState, GenerationProgress } from './common';
+import type { GenerationProgress } from './common';
+import type { GenerationState } from '../../generated/api/common';
 
 /** Where the server's render of a PSF Studio picture stands. */
 export interface StudioRenderStatus extends GenerationProgress {

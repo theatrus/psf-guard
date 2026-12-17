@@ -278,12 +278,13 @@ pub struct AstrometryValidationReport {
 
 /// File identity used to invalidate derived image analysis when a path is
 /// replaced in place.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 pub struct AstrometrySourceFingerprint {
     pub canonical_path: String,
     pub size_bytes: u64,
     pub modified_unix_seconds: u64,
     #[serde(default, skip_serializing_if = "is_zero_u32")]
+    #[ts(optional, as = "Option<_>")]
     pub modified_subsec_nanos: u32,
 }
 
@@ -291,14 +292,15 @@ pub struct AstrometrySourceFingerprint {
 /// annotation validity. Managed installs populate bundle/hash fields; custom
 /// directories can rely on the individual file metadata until explicitly
 /// hashed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 pub struct AstrometryCatalogSignature {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub bundle_version: Option<String>,
     pub files: Vec<AstrometryCatalogFileSignature>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 pub struct AstrometryCatalogFileSignature {
     pub name: String,
     pub path: String,
@@ -306,8 +308,10 @@ pub struct AstrometryCatalogFileSignature {
     pub size_bytes: u64,
     pub modified_unix_seconds: u64,
     #[serde(default, skip_serializing_if = "is_zero_u32")]
+    #[ts(optional, as = "Option<_>")]
     pub modified_subsec_nanos: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub sha256: Option<String>,
     /// The other files read with this one, each by name, size and
     /// modification time. The Gaia catalog has them once Gaia DR4 data is
@@ -315,10 +319,11 @@ pub struct AstrometryCatalogFileSignature {
     /// catalog used where a DR4 catalog does not cover an image. Installing
     /// or replacing one makes work that read the catalog out of date.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub companions: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum AstrometryAnalysisStatus {
     Unavailable,
@@ -329,7 +334,7 @@ pub enum AstrometryAnalysisStatus {
 
 /// How the object-catalog search region was established. This keeps a
 /// conservative coordinate-only lookup distinct from a known image field.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum AstrometryCatalogScope {
     EmbeddedFootprint,
@@ -338,7 +343,7 @@ pub enum AstrometryCatalogScope {
     NearbyTarget,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum AstrometrySolveMode {
     EmbeddedWcs,
@@ -346,7 +351,7 @@ pub enum AstrometrySolveMode {
     Blind,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum AstrometryAttemptOutcome {
     Solved,
@@ -359,12 +364,13 @@ pub enum AstrometryAttemptOutcome {
     InternalError,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct AstrometrySolveAttempt {
     pub outcome: AstrometryAttemptOutcome,
     #[serde(default)]
     pub modes_attempted: Vec<AstrometrySolveMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub detected_stars: Option<usize>,
     pub duration_ms: u64,
     /// True only when the pixels decoded and the configured solver had the
@@ -378,12 +384,13 @@ pub struct AstrometrySolveAttempt {
 /// A celestial coordinate plus the source that gave it its semantic role.
 /// Keeping hint and expected coordinates separate prevents a derived center
 /// from silently replacing the Target Scheduler target.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct AstrometryCoordinateSource {
     pub ra_deg: f64,
     pub dec_deg: f64,
     pub source: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub header_keywords: Vec<String>,
 }
 
@@ -393,7 +400,7 @@ pub struct AstrometryCoordinateSource {
 pub use psf_studio_core::calibration::WcsResponse;
 
 /// Seiza object identity, hierarchy, and provenance carried through PSF Guard APIs.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 pub struct CatalogObjectIdentity {
     pub stable_id: String,
     pub source: String,
@@ -408,7 +415,8 @@ pub struct CatalogObjectIdentity {
 }
 
 /// Object association from known coordinates without a plate solve.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "CatalogHit")]
 pub struct CatalogHitResponse {
     #[serde(flatten)]
     pub identity: CatalogObjectIdentity,
@@ -431,13 +439,13 @@ pub struct CatalogHitResponse {
 /// Object projected into a solved image. Core names match
 /// `@seiza/astro-overlay` so the frontend can render the shared component
 /// without translating the geometry contract.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct OverlayContourResponse {
     pub closed: bool,
     pub points: Vec<[f64; 2]>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct OverlayOutlineResponse {
     pub geometry_id: String,
     pub source_record_id: String,
@@ -447,7 +455,7 @@ pub struct OverlayOutlineResponse {
     pub contours: Vec<OverlayContourResponse>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct OverlayObjectResponse {
     #[serde(flatten)]
     pub identity: CatalogObjectIdentity,
@@ -464,25 +472,32 @@ pub struct OverlayObjectResponse {
     pub dec_deg: f64,
     /// Ranking value consumed by the shared overlay's density selection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub prominence: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub discovered: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub near_capture: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub distance_au: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub direction_pa_deg: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub direction_angle_deg: Option<f64>,
     /// Pixel-projected Seiza v4 catalog contours. The source-qualified
     /// geometry metadata stays attached so consumers can distinguish curated
     /// outlines from estimates and fallback extents.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub outlines: Vec<OverlayOutlineResponse>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct AstrometrySolutionResponse {
     pub center_ra_deg: f64,
     pub center_dec_deg: f64,
@@ -496,15 +511,17 @@ pub struct AstrometrySolutionResponse {
     pub footprint: Vec<[f64; 2]>,
     pub objects: Vec<OverlayObjectResponse>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub catalog_version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub capture_time: Option<String>,
 }
 
 /// Reproducibility details for a pixel-derived plate solution. Object-catalog
 /// provenance remains in `catalog_signature`; this records the solver inputs
 /// that established the WCS itself.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct AstrometrySolverProvenance {
     pub seiza_version: String,
     #[serde(default)]
@@ -512,10 +529,11 @@ pub struct AstrometrySolverProvenance {
     pub detection_backend: String,
     pub star_catalog: AstrometryCatalogFileSignature,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub blind_index: Option<AstrometryCatalogFileSignature>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct PointingResult {
     pub expected_ra_deg: f64,
     pub expected_dec_deg: f64,
@@ -523,12 +541,15 @@ pub struct PointingResult {
     /// more from the intended target. Keep that abstention JSON-safe instead
     /// of encoding it as a non-finite float.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub east_offset_arcsec: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub north_offset_arcsec: Option<f64>,
     pub separation_arcsec: f64,
     pub target_in_frame: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub target_edge_margin_px: Option<f64>,
 }
 
@@ -544,40 +565,52 @@ pub struct PixelSolveHint {
 
 /// Stable top-level per-image response. Header-only analysis fills catalog,
 /// embedded-WCS, and pointing fields; later solving phases keep the envelope.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct AstrometryAnalysis {
     pub image_id: i32,
     /// The camera the frame's FITS file names (`INSTRUME`), when the
     /// request read it: what PSF Studio finds the sensor from for color
     /// calibration. Empty when the file names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub camera: Option<String>,
     pub status: AstrometryAnalysisStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub mode: Option<AstrometrySolveMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub hint_source: Option<AstrometryCoordinateSource>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub expected_source: Option<AstrometryCoordinateSource>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub solution: Option<AstrometrySolutionResponse>,
     #[serde(default)]
     pub catalog_hits: Vec<CatalogHitResponse>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub catalog_scope: Option<AstrometryCatalogScope>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub catalog_radius_deg: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub pointing: Option<PointingResult>,
     pub source_fingerprint: AstrometrySourceFingerprint,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub catalog_signature: Option<AstrometryCatalogSignature>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub solver_provenance: Option<AstrometrySolverProvenance>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub solve_attempt: Option<AstrometrySolveAttempt>,
     pub computed_at: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub error: Option<String>,
 }
 

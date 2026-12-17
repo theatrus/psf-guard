@@ -73,13 +73,15 @@ pub(crate) fn rc_astro_chain_ids(
 /// gives the same answer: the fields before `providers` are the ones it
 /// had while RC-Astro's tools were the only providers, and still mean
 /// RC-Astro alone.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct ProcessingCapabilities {
     /// Whether this server or a connected worker has rc-astro.
     pub available: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub executable: Option<String>,
     /// The schema of each provider a machine has.
+    #[ts(type = "Array<import('../../api/types/astrometry').ExternalToolSchema>")]
     pub tools: Vec<ExternalToolSchema>,
     /// Whether this server has rc-astro.
     pub this_server: bool,
@@ -89,6 +91,7 @@ pub struct ProcessingCapabilities {
     /// provider no worker takes runs on this server.
     pub tool_workers: BTreeMap<String, Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub error: Option<String>,
     /// Every provider, in the order a chain runs their categories.
     pub providers: Vec<crate::server::workers::rc_astro::ProviderState>,

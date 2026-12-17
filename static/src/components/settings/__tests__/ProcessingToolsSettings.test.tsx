@@ -29,6 +29,8 @@ const seizaMissing: SeizaNoiseModel = {
     folder: '/data/psf-guard/noise-model',
     runtime_problem: 'ONNX Runtime is not installed',
     model_problem: 'The noise model is not installed',
+    sharpen: {},
+    starless: {},
   },
   runtime_download: '1.31.1',
   download: { running: false, message: '' },
@@ -40,6 +42,8 @@ const seizaReady: SeizaNoiseModel = {
     runtime_path: '/data/psf-guard/noise-model/onnxruntime/libonnxruntime.so',
     runtime_version: '1.31.1',
     model: 'noise-v1-d33',
+    sharpen: {},
+    starless: {},
   },
   runtime_download: '1.31.1',
   download: { running: false, message: '' },
@@ -56,7 +60,7 @@ const rcAstro: RcAstroCapabilities['providers'] = [
     remedy: 'install_rc_astro', this_server: false, workers: [] },
 ];
 
-function answer(seiza: SeizaNoiseModel | undefined, ready = false): RcAstroCapabilities {
+function answer(seiza: SeizaNoiseModel, ready = false): RcAstroCapabilities {
   return {
     available: true,
     executable: '/usr/local/bin/rc-astro',

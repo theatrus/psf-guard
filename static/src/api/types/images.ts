@@ -1,21 +1,7 @@
 // Types for light frames: lists, previews, grades and analysis.
 
-import type {
-  ExposureGroup,
-  GenerationState,
-  GenerationProgress,
-  CalibrationMasterSource,
-  CalibrationFrameView,
-  CalibrationFrameSize,
-  CalibrationFrameStretch,
-  StudioRenderSize,
-  CalibrationRuleValue,
-  CalibrationKind,
-  CalibrationHealthLevel,
-  CalibrationHealthCode,
-  PenaltyScaleParams,
-  StarSource,
-} from './common';
+import type { GenerationProgress, CalibrationMasterSource, CalibrationFrameView, CalibrationFrameSize, CalibrationFrameStretch, StudioRenderSize, CalibrationRuleValue, CalibrationKind, CalibrationHealthLevel, CalibrationHealthCode, PenaltyScaleParams, StarSource } from './common';
+import type { ExposureGroup, GenerationState } from '../../generated/api/common';
 
 export interface Image {
   exposure_group?: ExposureGroup | null;

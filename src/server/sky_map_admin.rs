@@ -34,22 +34,29 @@ pub fn configure(settings: Option<&SkyMapsSettings>) {
 }
 
 /// An install's state, for Settings and the job line.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(rename = "SkyMapInstallProgress")]
 pub struct InstallProgress {
     pub running: bool,
     /// The set being installed, or the last one.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub set: Option<String>,
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub bytes_completed: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub bytes_total: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub started_at: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub finished_at: Option<u64>,
 }
 
@@ -210,12 +217,14 @@ impl SkyMapInstalls {
 }
 
 /// One set N.I.N.A. publishes, as Settings lists it.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "SkyMapSet")]
 pub struct SetView {
     pub key: &'static str,
     pub name: &'static str,
     pub covers: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub licence: Option<&'static str>,
     /// The download's size.
     pub bytes: u64,
@@ -225,7 +234,8 @@ pub struct SetView {
 }
 
 /// One installed map.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "InstalledSkyMap")]
 pub struct MapView {
     /// The survey layer's id in Framing.
     pub id: String,
@@ -237,6 +247,7 @@ pub struct MapView {
     pub bytes: u64,
     /// The published set it is, when it is one.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub set: Option<&'static str>,
     /// It is still under the cache folder, where maps were installed
     /// before they had a folder of their own.
@@ -244,19 +255,22 @@ pub struct MapView {
 }
 
 /// What Settings › Offline sky maps shows.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct SkyMapsView {
     /// The folder maps are installed in. A server path: absent for a caller
     /// who may not manage the server.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub folder: Option<String>,
     /// The folder used when none is chosen.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub default_folder: Option<String>,
     /// A folder is chosen in Settings.
     pub chosen: bool,
     /// Free space on the folder's volume, when it can be read.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub free_bytes: Option<u64>,
     pub sets: Vec<SetView>,
     pub installed: Vec<MapView>,

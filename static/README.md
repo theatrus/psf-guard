@@ -253,6 +253,8 @@ so far:
 - `astrometry.ts`: Seiza's catalogs and their installs, comets, and
   RC-Astro license checks.
 - `auth.ts`: signing in, users, access tokens and a user's preferences.
+- `common.ts`: a target, an image's astrometry analysis, batch grading,
+  and a preview's state.
 - `catalog.ts`: file checks, the directory cache, moving frames and
   targets, GUIDs, and lights catalogued twice.
 - `databases.ts`: the database list, sync between databases and with peers,
@@ -266,6 +268,8 @@ so far:
 - `rejects.ts`: removing rejected frames and restoring them.
 - `status.ts`: the server's version and banner, the job list, and the
   update notice.
+- `tools.ts`: sky maps, Seiza's models and their download, and the
+  processing tools each machine has.
 - `transfer.ts`: imports and exports, AstroBin exports, and runs of the
   external stacking program.
 - `workers.ts`: remote workers and their tokens.
@@ -273,8 +277,10 @@ so far:
 The other types in `src/api/types/` are still written by hand.
 `OrganizationOperation` stays hand-written on purpose: it says which
 destination fields go together, which the Rust struct does not.
-`ExternalToolSchema`, RC-Astro's tool schema, is a Seiza type, so it and
-the processing capabilities that use it stay hand-written too.
+`ExternalToolSchema`, RC-Astro's tool schema, is a Seiza type, so it
+stays hand-written too. A Rust field of a type that cannot derive one, such
+as a Seiza type, names the hand-written type with
+`#[ts(type = "import('../../api/types/astrometry').ExternalToolSchema")]`.
 
 To change a generated type, change the Rust type, then rewrite the files from
 the repository root:

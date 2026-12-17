@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import AstrometryPanel from '../AstrometryPanel';
-import type { AstrometryAnalysis } from '../../../api/types';
+import type { AstrometryAnalysis, AstrometrySolutionResponse } from '../../../api/types';
 
 const catalogHit = {
   stable_id: 'openngc:NGC224',
@@ -53,7 +53,7 @@ const solved: AstrometryAnalysis = {
       angle_deg: 35,
       prominence: 0.9,
     }],
-  },
+  } as AstrometrySolutionResponse,
   catalog_hits: [catalogHit],
   source_fingerprint: {
     canonical_path: '/images/m31.fits',

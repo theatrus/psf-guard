@@ -1,17 +1,7 @@
 // Types for stack previews, color previews and the stacking queue.
 
-import type {
-  ExposureGroup,
-  StackCalibrationMaster,
-  StackMethod,
-  StackScoringSettings,
-  StackStretchRequest,
-  RcAstroProcessing,
-  StackDeconvolutionConfig,
-  StackColorRole,
-  StackColorProcessing,
-  StackColorCalibration,
-} from './common';
+import type { StackCalibrationMaster, StackMethod, StackScoringSettings, StackStretchRequest, RcAstroProcessing, StackDeconvolutionConfig, StackColorRole, StackColorProcessing, StackColorCalibration } from './common';
+import type { ExposureGroup } from '../../generated/api/common';
 
 export interface StackCalibrationMasters {
   masters: StackCalibrationMaster[];

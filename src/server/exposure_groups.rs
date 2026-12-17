@@ -100,7 +100,7 @@ pub fn remember_process_folder(
     tx.commit().map_err(AppError::db)
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct ExposureGroup {
     pub key: String,
     pub label: String,

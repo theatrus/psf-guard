@@ -17,7 +17,7 @@ Agreed on 2026-12-14. Each item is one pull request unless it says otherwise.
 | 1 | [Write each dependency version once](#write-each-dependency-version-once) | Done (2026-12-15) |
 | 2 | [Seiza's star removal in PSF Studio](#seizas-star-removal) | Done (2026-12-15) |
 | 3 | [Split `calibration.rs` and `color.rs`](#split-the-largest-files) | Done (2026-12-15) |
-| 4 | [Generate the browser's API types](#generate-the-browsers-api-types) | Started (2026-12-15): eleven areas are generated |
+| 4 | [Generate the browser's API types](#generate-the-browsers-api-types) | Started (2026-12-15): thirteen areas are generated |
 | 5 | [Rejection and coverage maps](#rejection-and-coverage-maps) | Done (2026-12-15) |
 | 6 | [Trim the PSF Studio design record](#trim-the-psf-studio-design-record) | Done (2026-12-15); the guide is not split |
 
@@ -133,7 +133,9 @@ maintenance answers are generated, 103 types beside the mosaic ones.
 Imports, exports, AstroBin exports and runs of the external stacking
 program followed, then removing rejects, the astrometry catalogs and
 their installs, comets and RC-Astro license checks, and projects,
-targets, exposure plans and sky coverage: 101 more types. Each
+targets, exposure plans and sky coverage: 101 more types. Then an
+image's astrometry analysis, sky maps, Seiza's models and the processing
+tools each machine has, 42 more, which leaves about half of `common`. Each
 part has a file in `static/src/generated/api/`, and a file imports the
 types it uses from the others. `psf-stacking` and `psf-studio-core` derive
 the types only with their new `ts` feature, which PSF Guard turns on, so
@@ -141,7 +143,7 @@ PSF Studio's build does not change. The generated types also have the
 fields the hand-written ones lacked, such as an import's paired
 calibrated copies (`derivatives`) and its renamed files.
 
-Open: the other areas, about 370 hand-written types. The largest are
+Open: the other areas, about 340 hand-written types. The largest are
 `stackPreviews`, `calibrations`, `common` and `images`. A type the browser
 alone uses, or a request whose type says more than the Rust struct, stays
 hand-written.
