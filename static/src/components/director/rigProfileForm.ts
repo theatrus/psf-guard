@@ -1,4 +1,4 @@
-import type { DirectorEdited, DirectorRigFilters, DirectorFieldOfView, DirectorHorizon, DirectorOptics, DirectorReported, DirectorRigMode, DirectorRigProfile, DirectorRigProfileEdit, DirectorRigProfileView, DirectorSource } from '../../api/directorTypes';
+import type { DirectorEdited, DirectorRigFilters, DirectorFieldOfView, DirectorHorizon, DirectorOptics, DirectorReported, DirectorRigMode, DirectorRigProfile, DirectorRigProfileEdit, DirectorRigProfileView, DirectorSource } from '../../api/types';
 
 /** Text fields for every number the form edits, so a half-typed value never throws. */
 export interface RigProfileForm {

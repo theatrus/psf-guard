@@ -9,6 +9,8 @@ const MAX_TRANSITS: usize = 64;
 /// Half-open interval in Unix milliseconds. An operation may finish at `end_ms`.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "NightInterval"))]
 pub struct Interval {
     pub start_ms: u64,
     pub end_ms: u64,
@@ -18,6 +20,7 @@ pub struct Interval {
 /// This is not the project's near-transit imaging preference or a flip command.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct MeridianExclusion {
     pub before_ms: u64,
     pub after_ms: u64,

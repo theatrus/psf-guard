@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { apiClient } from '../../api/client';
-import type { DirectorPlanDeletion, DirectorPlanDeletionOutcome } from '../../api/directorTypes';
+import type { DirectorPlanDeletion, DirectorPlanDeletionOutcome } from '../../api/types';
 import Dialog from '../shared/Dialog';
 import { listNames } from './listNames';
 import { collaborationName, coordinatorPlan, leaveChanges } from './collaborationLeaveText';

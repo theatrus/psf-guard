@@ -17,6 +17,8 @@ use psf_guard_director_core::{
 /// Scheduler settings. It grants the plugin nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorRigMode"))]
 pub enum RigMode {
     TargetScheduler,
     Director,
@@ -53,6 +55,8 @@ impl std::str::FromStr for RigMode {
 /// "reported by N.I.N.A." instead of presenting a guess as a fact.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorSource"))]
 pub enum Source {
     Manual {},
     FrameHeaders { file_name: String },
@@ -61,6 +65,8 @@ pub enum Source {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorReported"))]
 pub struct Reported<T> {
     pub value: T,
     pub source: Source,
@@ -70,6 +76,8 @@ pub struct Reported<T> {
 /// Sky darkness at the rig, used only to pick default exposure lengths.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorSkyQuality"))]
 pub struct SkyQuality {
     pub bortle_class: u8,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -78,6 +86,8 @@ pub struct SkyQuality {
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorLimits"))]
 pub struct Limits {
     pub minimum_altitude_degrees: f64,
     pub maximum_altitude_degrees: f64,
@@ -102,6 +112,8 @@ impl Default for Limits {
 /// `None` where the camera has no such control.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorCameraDefaults"))]
 pub struct CameraDefaults {
     pub gain: Option<i32>,
     pub offset: Option<i32>,
@@ -109,6 +121,8 @@ pub struct CameraDefaults {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorRigProfile"))]
 pub struct RigProfile {
     pub rig_id: Uuid,
     /// Compare-and-set revision; every accepted change increments it.
@@ -124,25 +138,33 @@ pub struct RigProfile {
     /// Native filter labels keyed by the exact configuration filter IDs.
     /// Labels help compile templates; they never replace dispatch identities.
     #[serde(default)]
+    #[cfg_attr(
+        feature = "ts",
+        ts(as = "Option<std::collections::BTreeMap<String, String>>", optional)
+    )]
     pub filter_names: std::collections::BTreeMap<String, String>,
     /// What the camera uses for a template that leaves gain or offset to it.
     /// `None` until a plugin that reports them is accepted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub camera_defaults: Option<CameraDefaults>,
     /// Filter names typed in Rig setup, for a rig whose filters no Director
     /// plugin has reported. A reported configuration wins: see
     /// [`RigProfile::known_filters`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub filters: Option<Reported<Vec<String>>>,
     /// The registered Sync peer that holds this rig's database when the rig
     /// runs on another PSF Guard. Activation pushes the plan there. `None`
     /// means the database on this server is the one the rig executes from.
     #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub peer_id: Option<String>,
     /// Who picks the rig's work, as set in Rig setup or by pairing a
     /// Director plugin. `None` until set: PSF Guard then guesses from what
     /// the rig has reported.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub mode: Option<RigMode>,
     pub updated_at_ms: u64,
 }
@@ -203,6 +225,8 @@ impl RigProfile {
 
 /// A rig's filters, as planning checks templates against them.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorRigFilters"))]
 pub struct RigFilters {
     /// A Director plugin reported the wheel. Otherwise the names were typed
     /// in Rig setup for Target Scheduler.
@@ -211,6 +235,7 @@ pub struct RigFilters {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RigFilter {
     pub name: String,
     /// The bandpass the name resolves to.

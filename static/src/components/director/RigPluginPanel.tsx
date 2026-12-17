@@ -5,7 +5,7 @@ import { Check, Copy, KeyRound, Power, Trash2, X } from 'lucide-react';
 import { ago, needsHttps, serverAddress } from '../rigs/pluginShared';
 import { apiClient } from '../../api/client';
 import { useAccess } from '../../auth/access';
-import type { DirectorCameraDefaults, DirectorEquipmentReport, DirectorPluginClient, DirectorPluginEquipment, DirectorPluginView, DirectorPluginWork, DirectorRigMode } from '../../api/directorTypes';
+import type { DirectorCameraDefaults, DirectorEquipmentReport, DirectorPluginClient, DirectorPluginEquipment, DirectorPluginView, DirectorPluginWork, DirectorRigMode } from '../../api/types';
 import EarlyBeta from './EarlyBeta';
 
 

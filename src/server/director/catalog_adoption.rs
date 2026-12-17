@@ -7,6 +7,8 @@ use std::time::Duration;
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorAdoptionPlan")]
 pub(super) struct Plan {
     catalog_id: Uuid,
     mappings: Vec<ProjectMapping>,
@@ -14,12 +16,14 @@ pub(super) struct Plan {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorAdoptionApply")]
 pub(super) struct Apply {
     plan: Plan,
     preview_digest: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 struct ReviewedMapping {
     mapping: ProjectMapping,
     source_name: String,
@@ -27,7 +31,8 @@ struct ReviewedMapping {
     rig: NamedIdentity,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorAdoptionReport")]
 pub(super) struct Report {
     catalog_identity: CatalogIdentity,
     preview_digest: String,
@@ -35,7 +40,8 @@ pub(super) struct Report {
     applied: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorMappingPage")]
 pub(super) struct MappingInventory {
     catalog_identity: Option<CatalogIdentity>,
     rig: Option<NamedIdentity>,
@@ -316,3 +322,17 @@ impl IntoResponse for AdoptionError {
         }
     }
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<Plan>(),
+        declaration::<Apply>(),
+        declaration::<MappingInventory>(),
+        declaration::<Report>(),
+        declaration::<ReviewedMapping>(),
+    ]
+};

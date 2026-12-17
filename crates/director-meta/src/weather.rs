@@ -12,6 +12,7 @@ const MAX_TIME_MS: u64 = 4_102_444_800_000;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct WeatherValues {
     pub cloud_percent: Option<f64>,
     pub temperature_celsius: Option<f64>,
@@ -62,6 +63,7 @@ impl WeatherValues {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct WeatherSample {
     pub sample_id: Uuid,
     pub profile_id: Uuid,
@@ -98,6 +100,7 @@ impl WeatherSample {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct WeatherObservation {
     pub rig_id: Uuid,
     pub sample: WeatherSample,
@@ -106,6 +109,7 @@ pub struct WeatherObservation {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum CloudState {
     Clear,
     Cloudy,
@@ -114,6 +118,7 @@ pub enum CloudState {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CloudAssessment {
     pub state: CloudState,
     pub reason: &'static str,
@@ -147,6 +152,7 @@ impl CloudAssessment {
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct WeatherForecast {
     pub provider: ForecastProvider,
     pub attribution: &'static str,
@@ -157,6 +163,7 @@ pub struct WeatherForecast {
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RigWeather {
     pub rig_id: Uuid,
     pub site_id: Option<Uuid>,

@@ -5,7 +5,7 @@ import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import { server } from '../../../test/msw-server';
 import ProjectWorkspace from '../ProjectWorkspace';
-import type { DirectorActivationRemotePush } from '../../../api/directorTypes';
+import type { DirectorActivationRemotePush } from '../../../api/types';
 
 vi.mock('../ProjectSchedulerDialog', () => ({
   ProjectPlanEditor: ({ dbId, projectId }: { dbId: string; projectId: number }) => <output>{`Source editor ${dbId}:${projectId}`}</output>,

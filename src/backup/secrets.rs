@@ -145,7 +145,8 @@ fn is_secret_key(key: &str) -> bool {
 
 /// The secrets PSF Guard holds now, for Settings to say what "include
 /// secrets" would keep.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(rename = "BackupSecretsSummary")]
 pub struct SecretsSummary {
     pub peer_keys: usize,
     pub collaboration_credentials: bool,

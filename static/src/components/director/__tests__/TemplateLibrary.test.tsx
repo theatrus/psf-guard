@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { server } from '../../../test/msw-server';
 import { AccessContext, useAccess } from '../../../auth/access';
 import TemplateLibrary from '../TemplateLibrary';
-import type { DirectorLibraryTemplate } from '../../../api/directorTypes';
+import type { DirectorLibraryTemplate } from '../../../api/types';
 
 const ok = (data: unknown) => ({ success: true, data, error: null });
 const redcat = { rig: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'RedCat', revision: 1 }, catalog_slug: 'redcat', catalog_name: 'RedCat 61', profile: null, field_of_view: null, default_exposure_seconds: { broadband: 120, narrowband: 300 } };

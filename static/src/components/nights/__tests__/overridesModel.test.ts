@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DirectorScheduleGoal, ScheduleBlock, ScheduledNight } from '../../../api/nightPlanTypes';
+import type { DirectorScheduleGoal, ScheduleBlock, ScheduledNight } from '../../../api/types';
 import { formatClock } from '../nightsModel';
 import { describeOverride, idlePins, moveBlock, overrideBands, subjectFromKey, subjectKey, subjectName, subjectsOf } from '../overridesModel';
 

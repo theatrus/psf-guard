@@ -3,7 +3,7 @@
 use super::*;
 use crate::inbox::{FeedCursor, Stored};
 pub use psf_guard_director_ledger::preparation::Event;
-use psf_guard_director_ledger::preparation::EventKind;
+pub use psf_guard_director_ledger::preparation::EventKind;
 
 pub const MAX_PAGE: usize = 32;
 
@@ -23,6 +23,8 @@ pub(crate) fn create_tables(conn: &Connection) -> Result<(), Error> {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorOperationReceipt"))]
 pub struct OperationReceipt {
     pub event: Event,
     pub received_at_ms: u64,

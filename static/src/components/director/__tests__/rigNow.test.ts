@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { DirectorRigSummary, SyncLive, SyncSequenceActivity } from '../../../api/directorTypes';
+import type { DirectorRigSummary, SyncLive, SyncSequenceActivity } from '../../../api/types';
 import { describeRigNow, rigIsExposing, rigReportIsStale, rigTargetName } from '../rigNow';
 
 const now = 1_700_000_100_000;
 const sync = (activity: SyncSequenceActivity | undefined, { age = 5000, stale = false } = {}): SyncLive => ({
-  last_contact_ms: now - age, plugin_version: '1.4.0', latest_action: null, sequence_stale: stale,
+  last_contact_ms: now - age, plugin_version: '1.4.0', latest_action: null, problems: [], sequence_stale: stale,
   sequence: { session_id: 's', reported_at_ms: now - age, received_at_ms: now - age, fresh_for_ms: 120_000, running: true, activity, recent: {} },
 });
 // The server's answer: which report speaks and whether the rig is exposing.

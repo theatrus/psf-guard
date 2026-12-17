@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import type { RigNights } from '../../api/nightPlanTypes';
+import type { RigNights } from '../../api/types';
 import { dewAlpha, dewSpread, formatClock, isDewy, moonCourse, moonCourseWords, moonGradient, skyLabels, type SkyRows } from './nightsModel';
 
 /** The row's labels, stacked beside its bars. */

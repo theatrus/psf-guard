@@ -6,7 +6,7 @@ import { apiClient } from '../../api/client';
 import { useAccess } from '../../auth/access';
 import { useDirectorStatus } from '../../hooks/useDirectorStatus';
 import { ProjectPlanEditor } from './ProjectSchedulerDialog';
-import type { DirectorPlanLink, DirectorPlanRow } from '../../api/directorTypes';
+import type { DirectorPlanLink, DirectorPlanRow } from '../../api/types';
 import type { PlanRigControls, RigChange } from './PlanEditor';
 import { useActivationState } from './activationState';
 import { retryWhenBusy } from './retry';

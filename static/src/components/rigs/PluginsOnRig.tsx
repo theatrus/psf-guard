@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { apiClient } from '../../api/client';
-import type { DirectorRigMode } from '../../api/directorTypes';
+import type { DirectorRigMode } from '../../api/types';
 import { useAccess } from '../../auth/access';
 import '../director/DirectorPage.css';
 

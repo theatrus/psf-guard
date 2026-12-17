@@ -3,7 +3,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 import { Check, Copy, Moon, Plus, Trash2 } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import { useAccess } from '../../auth/access';
-import type { DirectorLibraryTemplate, DirectorTemplate } from '../../api/directorTypes';
+import type { DirectorLibraryTemplate, DirectorTemplate } from '../../api/types';
 import NumberInput from '../shared/NumberInput';
 import { retryWhenBusy } from './retry';
 import { newId } from './planModel';

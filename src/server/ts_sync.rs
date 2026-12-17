@@ -28,7 +28,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "TsSyncJob")]
 pub struct Job {
     #[serde(skip)]
     priority: crate::concurrency::Priority,

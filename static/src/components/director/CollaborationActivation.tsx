@@ -6,7 +6,7 @@ import EarlyBeta, { COLLABORATION_BETA } from './EarlyBeta';
 import CollaborationLeaveDialog from './CollaborationLeaveDialog';
 import { leftSummary } from './collaborationLeaveText';
 import { collaborationPanelNumber } from './collaborationPanels';
-import type { DirectorCollaborationLeft } from '../../api/directorTypes';
+import type { DirectorCollaborationLeft } from '../../api/types';
 
 /** The plan's imported nightly assignments, to choose for activation, and
  *  Leave collaboration for a server that can change rig databases. */

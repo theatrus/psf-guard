@@ -1,4 +1,4 @@
-import type { DirectorLayout, DirectorLayoutIssue, DirectorMosaic, DirectorOffset, DirectorPanelPlacement, DirectorPanelSize } from '../../api/directorTypes';
+import type { DirectorLayout, DirectorLayoutIssue, DirectorMosaic, DirectorOffset, DirectorPanelPlacement, DirectorPanelSize } from '../../api/types';
 import { boundsOf, rectangleShape, shapeIssues, type Bounds, type PanelShape } from './panelShape';
 
 /** A mosaic as a set of panels, each with a stable id, its own place and a

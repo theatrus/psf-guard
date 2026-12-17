@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import UnsavedMark from '../shared/UnsavedMark';
 import { apiClient } from '../../api/client';
-import { type TsSyncSettings as Settings } from '../../api/tsSyncTypes';
+import { type TsSyncSettings as Settings } from '../../api/types';
 
 export default function TsSyncSettings({ dbId, settings, onSaved }: {
   dbId: string; settings: Settings; onSaved: () => Promise<void>;

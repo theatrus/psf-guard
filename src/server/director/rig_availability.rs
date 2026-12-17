@@ -18,7 +18,8 @@ use psf_guard_director_meta::{
 };
 
 /// A night's effective availability and the marks that set it.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "NightAvailabilityView")]
 pub(super) struct NightAvailability {
     pub(super) state: Availability,
     /// The clear hours of a limited night: the site's and the rig's windows
@@ -38,7 +39,8 @@ impl NightAvailability {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "NightAppliedMark")]
 pub(super) struct AppliedMark {
     scope: MarkScope,
     state: Availability,
@@ -50,6 +52,8 @@ pub(super) struct AppliedMark {
 /// Where a mark came from.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(ts_rs::TS)]
+#[ts(rename = "NightMarkSource")]
 pub(super) enum MarkSource {
     /// Marked by hand.
     Manual,
@@ -68,7 +72,7 @@ struct SiteClouds {
 }
 
 /// The cloud forecast of a rig's planning site.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 pub(super) struct RigForecast {
     provider: ForecastProvider,
     /// The credit the provider's licence requires.

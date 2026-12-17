@@ -6,7 +6,7 @@ import { server } from '../../../test/msw-server';
 import { visibilityRig } from '../visibilityRig';
 import VisibilityPanel from '../VisibilityPanel';
 import { formatHours } from '../visibilityFormat';
-import type { DirectorFeasibility, DirectorRigFeasibility } from '../../../api/directorTypes';
+import type { DirectorFeasibility, DirectorRigFeasibility } from '../../../api/types';
 
 const ok = (data: unknown) => HttpResponse.json({ success: true, data, error: null });
 const noon = Date.UTC(2026, 8, 25, 19, 53);
@@ -25,7 +25,8 @@ function rig(name: string, id: string, hoursUp: number, custom: boolean, inPlan:
   const cloudy = { ...night, date: '2026-09-26', moon_illumination: 0.9, available_dark_hours: 4, targets: [{ ...night.targets[0], hours_up_available: Math.min(hoursUp, 2) }] };
   const forecastMark = { scope: 'site' as const, state: 'limited' as const, windows: [], note: '', source: { kind: 'forecast' as const, provider: 'open_meteo' as const, fetched_at_ms: noon } };
   return { rig: { id, name, revision: 1 }, catalog_name: name, site: { latitude_degrees: 34.2, longitude_degrees: -118.3, elevation_meters: 400 }, custom_horizon: custom,
-    limits: { minimum_altitude_degrees: 25, maximum_altitude_degrees: 90, meridian_exclusion: { before_ms: 0, after_ms: 0 } },
+    center: { ra_degrees: 10.68, dec_degrees: 41.27 },
+    limits: { minimum_altitude_degrees: 25, maximum_altitude_degrees: 90, meridian_exclusion: { before_ms: 0, after_ms: 0 }, horizon_offset_degrees: 0, meridian_window_minutes: 0 },
     nights: [night, cloudy], availability: [{ state: 'available', windows: [], marks: [] }, { state: 'limited', windows: [], marks: [forecastMark] }],
     curve: { night, samples }, hours_needed: inPlan ? 12 : null, nights_to_complete: inPlan && hoursUp > 0 ? 3 : null, in_plan: inPlan };
 }

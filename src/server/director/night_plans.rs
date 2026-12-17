@@ -48,66 +48,84 @@ const MAX_RIGS: usize = 64;
 
 #[derive(Deserialize, Default, Clone)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "NightPlansRequest")]
 pub(super) struct Request {
     /// Rigs to plan; none or empty is every rig with a site.
     #[serde(default)]
+    #[ts(optional = nullable)]
     rigs: Option<Vec<Uuid>>,
     /// The first night, the same for every rig: the evening's date at each
     /// rig's site. Without it, each rig starts with the night under way
     /// there at `start_ms`.
     #[serde(default)]
+    #[ts(optional = nullable)]
     first_night: Option<NightDate>,
     /// Without `first_night`, the first night is the one under way at this
     /// instant at each rig; now by default.
     #[serde(default)]
+    #[ts(optional = nullable)]
     start_ms: Option<u64>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     nights: Option<u32>,
     /// Whether each night carries the Moon's altitude curve for drawing;
     /// on by default. The response leaves it out when false, so it does
     /// not change what is kept.
     #[serde(default)]
+    #[ts(optional = nullable)]
     moon_altitudes: Option<bool>,
     /// Schedule this many of the nights, from the first, with the frames
     /// planned each night counted on the next. 0, the default, schedules
     /// none.
     #[serde(default)]
+    #[ts(optional = nullable)]
     schedule_nights: Option<u32>,
     /// The scheduled night whose blocks carry the planner's reasons: every
     /// candidate it looked at, and their scores.
     #[serde(default)]
+    #[ts(optional = nullable)]
     explain: Option<NightDate>,
     /// The runtime to schedule with; `auto`, the default, is the rig's own.
     #[serde(default)]
+    #[ts(optional = nullable)]
     runtime: Option<RuntimeChoice>,
     /// How closely a Target Scheduler schedule follows Target Scheduler's
     /// own preview.
     #[serde(default)]
+    #[ts(optional = nullable)]
     fidelity: Option<Fidelity>,
     /// The site's clock, minutes east of UTC, which Target Scheduler plans
     /// its days by. By default, local mean time at the site's longitude.
     #[serde(default)]
+    #[ts(optional = nullable)]
     utc_offset_minutes: Option<i32>,
     /// Schedules plan nothing before this instant: now by default, so the
     /// night under way is planned from now with the rig's current counts.
     /// `start_ms` only chooses the first night.
     #[serde(default)]
+    #[ts(optional = nullable)]
     plan_from_ms: Option<u64>,
     /// An unsaved edit of one Director rig's overrides for one night,
     /// planned in place of the night's stored list. Nothing is stored.
     #[serde(default)]
+    #[ts(optional = nullable)]
     override_draft: Option<OverrideDraft>,
     /// Unsaved changes to one Target Scheduler rig's projects and targets,
     /// planned in place of what its database holds. Nothing is written.
     #[serde(default)]
+    #[ts(optional = nullable)]
     ts_draft: Option<TsDraft>,
     /// Compute the plans again, whatever is kept.
     #[serde(default)]
+    #[ts(as = "Option<bool>", optional)]
     refresh: bool,
 }
 
 #[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "NightPlanTsDraft")]
 pub(super) struct TsDraft {
     rig: Uuid,
     changes: super::ts_levers::TsChanges,
@@ -115,6 +133,8 @@ pub(super) struct TsDraft {
 
 #[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "NightOverrideDraft")]
 pub(super) struct OverrideDraft {
     rig: Uuid,
     date: NightDate,
@@ -122,7 +142,8 @@ pub(super) struct OverrideDraft {
 }
 
 /// A night's overrides as a schedule applied them.
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "AppliedNightOverrides")]
 struct AppliedOverrides {
     /// The stored list's revision; `None` for an unsaved draft.
     revision: Option<u64>,
@@ -134,7 +155,8 @@ struct AppliedOverrides {
 
 /// A goal of a Director schedule, by the ids its blocks use and the GUIDs
 /// an override names it by.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorScheduleGoal")]
 struct DirectorGoal {
     goal_id: String,
     /// The plan, as overrides and plan orders name it.
@@ -152,6 +174,8 @@ struct DirectorGoal {
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[derive(ts_rs::TS)]
+#[ts(rename = "ScheduleRuntimeChoice")]
 pub(super) enum RuntimeChoice {
     #[default]
     Auto,
@@ -162,6 +186,8 @@ pub(super) enum RuntimeChoice {
 /// How faithfully a Target Scheduler schedule follows Target Scheduler.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[derive(ts_rs::TS)]
+#[ts(rename = "ScheduleFidelity")]
 pub(super) enum Fidelity {
     /// As a live run is expected to go: live sampling, time for slews,
     /// filter changes, dithers and downloads, and frames accepted at each
@@ -187,12 +213,15 @@ struct ScheduleOptions {
 /// Which runtime picks the rig's work on the night.
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[derive(ts_rs::TS)]
+#[ts(rename = "NightRuntime")]
 pub(super) enum Runtime {
     TargetScheduler,
     Director,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "NightPlansView")]
 pub(super) struct View {
     start_ms: u64,
     /// Schedules plan nothing before this instant.
@@ -208,7 +237,8 @@ pub(super) struct View {
     catalogs: Vec<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "NightPlanAssumptions")]
 struct Assumptions {
     /// Sun altitude below which a summary counts the sky dark.
     dark_below_degrees: f64,
@@ -217,7 +247,7 @@ struct Assumptions {
     sample_minutes: u64,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 struct RigNights {
     rig: NamedIdentity,
     catalog_slug: String,
@@ -243,6 +273,7 @@ struct RigNights {
     /// Every project of the planned profile, in any state, as the rig's
     /// database holds it, for the night's Target Scheduler controls.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<super::ts_levers::TsProjectView>>", optional)]
     ts_projects: Vec<super::ts_levers::TsProjectView>,
     /// Where saving those controls writes, or why it cannot.
     ts_save: super::ts_levers::TsSaveView,
@@ -268,7 +299,8 @@ struct KnownPlan {
     remaining: u32,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "NightSchedule")]
 struct ScheduleView {
     /// The runtime the schedule follows.
     runtime: Runtime,
@@ -281,20 +313,22 @@ struct ScheduleView {
     /// A Director schedule's goals, so an override can name what a block
     /// runs. Empty for Target Scheduler.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<DirectorGoal>>", optional)]
     goals: Vec<DirectorGoal>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 struct ScheduledNight {
     date: NightDate,
     #[serde(flatten)]
     schedule: psf_guard_ts_planner::NightSchedule,
     /// The Director rig's overrides the night was planned with.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     overrides: Option<AppliedOverrides>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 struct ScheduleAssumptions {
     /// The Target Scheduler release the emulation follows.
     target_scheduler_version: Option<&'static str>,
@@ -307,13 +341,14 @@ struct ScheduleAssumptions {
     utc_offset_minutes: i32,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 struct MarkRevisions {
     rig: u64,
     site: Option<u64>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "NightPlanProject")]
 struct PlanView {
     /// The Target Scheduler project.
     project_id: i64,
@@ -326,7 +361,8 @@ struct PlanView {
 
 /// The limits a plan's hours were counted with: the rig's and the
 /// project's, the tighter of each, as Target Scheduler applies them.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "NightPlanLimits")]
 struct PlanLimits {
     minimum_altitude_degrees: f64,
     maximum_altitude_degrees: f64,
@@ -336,7 +372,8 @@ struct PlanLimits {
     meridian_exclusion: psf_guard_director_core::windows::MeridianExclusion,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "NightPlanTarget")]
 struct PlanTarget {
     target_id: i64,
     name: String,
@@ -348,7 +385,7 @@ struct PlanTarget {
     filters: Vec<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 struct RigNight {
     date: NightDate,
     noon_ms: u64,
@@ -370,7 +407,8 @@ struct RigNight {
     override_count: usize,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "NightTargetHours")]
 struct TargetHours {
     project_id: i64,
     target_id: i64,
@@ -386,7 +424,8 @@ struct TargetHours {
 
 /// What the rig owes against what the night offers. A rough measure: the
 /// targets' usable hours overlap, which only a schedule sorts out.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "NightLoad")]
 struct Load {
     /// Owed hours that fit the night: each target's owed time, up to the
     /// hours it is up, available and allowed by the Moon.
@@ -499,23 +538,94 @@ pub(super) fn runtime_of(
     })
 }
 
+/// The types the night plan routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<Runtime>(),
+        declaration::<RuntimeChoice>(),
+        declaration::<Fidelity>(),
+        declaration::<Assumptions>(),
+        declaration::<PlanLimits>(),
+        declaration::<PlanTarget>(),
+        declaration::<PlanView>(),
+        declaration::<MoonAltitudes>(),
+        declaration::<TargetHours>(),
+        declaration::<Load>(),
+        declaration::<RigNight>(),
+        declaration::<AppliedOverrides>(),
+        declaration::<ScheduledNight>(),
+        declaration::<DirectorGoal>(),
+        declaration::<ScheduleAssumptions>(),
+        declaration::<ScheduleView>(),
+        declaration::<MarkRevisions>(),
+        declaration::<RigNights>(),
+        declaration::<View>(),
+        declaration::<Planned>(),
+        declaration::<TsDraft>(),
+        declaration::<OverrideDraft>(),
+        declaration::<psf_guard_director_meta::NamedIdentity>(),
+        declaration::<psf_guard_director_core::visibility::Site>(),
+        declaration::<psf_guard_director_core::visibility::IcrsPosition>(),
+        declaration::<psf_guard_director_core::night::NightDate>(),
+        declaration::<psf_guard_director_core::windows::Interval>(),
+        declaration::<psf_guard_director_core::windows::MeridianExclusion>(),
+        declaration::<psf_guard_director_meta::night_availability::Availability>(),
+        declaration::<psf_guard_director_meta::night_availability::MarkScope>(),
+        declaration::<psf_guard_director_meta::night_override::Subject>(),
+        declaration::<psf_guard_director_meta::night_override::NightOverride>(),
+        declaration::<psf_guard_ts_planner::snapshot::ProjectPriority>(),
+        declaration::<psf_guard_ts_planner::snapshot::ProjectState>(),
+        declaration::<psf_guard_ts_planner::Rule>(),
+        declaration::<psf_guard_ts_planner::RuleScore>(),
+        declaration::<psf_guard_ts_planner::Score>(),
+        declaration::<psf_guard_ts_planner::TargetReason>(),
+        declaration::<psf_guard_ts_planner::GapReason>(),
+        declaration::<psf_guard_ts_planner::Gap>(),
+        declaration::<psf_guard_ts_planner::TargetRef>(),
+        declaration::<psf_guard_ts_planner::FilterRun>(),
+        declaration::<psf_guard_ts_planner::RunMoon>(),
+        declaration::<psf_guard_ts_planner::DecisionKind>(),
+        declaration::<psf_guard_ts_planner::Candidate>(),
+        declaration::<psf_guard_ts_planner::Decision>(),
+        declaration::<psf_guard_ts_planner::Block>(),
+        declaration::<psf_guard_ts_planner::Overheads>(),
+        declaration::<psf_guard_ts_planner::PlanProgress>(),
+        declaration::<super::rig_availability::MarkSource>(),
+        declaration::<super::rig_availability::AppliedMark>(),
+        declaration::<super::rig_availability::NightAvailability>(),
+        declaration::<super::rig_availability::RigForecast>(),
+        declaration::<super::ts_levers::ProjectWas>(),
+        declaration::<super::ts_levers::ProjectChange>(),
+        declaration::<super::ts_levers::TargetChange>(),
+        declaration::<super::ts_levers::TsChanges>(),
+        declaration::<super::ts_levers::TsTargetView>(),
+        declaration::<super::ts_levers::TsProjectView>(),
+        declaration::<super::ts_levers::TsSaveView>(),
+        declaration::<psf_guard_director_meta::night_availability::NightMark>(),
+        declaration::<psf_guard_director_meta::night_availability::MarkEdit>(),
+        declaration::<psf_guard_director_meta::night_availability::NightMarks>(),
+        declaration::<super::night_overrides::Night>(),
+        declaration::<Request>(),
+        declaration::<ProjectionRequest>(),
+        declaration::<Projection>(),
+        declaration::<Outcome>(),
+        declaration::<RigProjection>(),
+        declaration::<OtherPlan>(),
+    ]
+};
+
 /// The night plans, when they were computed, and whether they are being
 /// computed again.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "NightPlans")]
 pub(super) struct Planned {
     #[serde(flatten)]
-    view: SharedView,
+    view: Arc<View>,
     computed_at_ms: u64,
     refreshing: bool,
-}
-
-/// A kept view, written as the view itself.
-struct SharedView(Arc<View>);
-
-impl Serialize for SharedView {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.0.serialize(serializer)
-    }
 }
 
 pub(super) async fn plan(
@@ -525,7 +635,7 @@ pub(super) async fn plan(
     let curves = request.moon_altitudes != Some(false);
     let kept = planned(&state, request).await?;
     let planned = Planned {
-        view: SharedView(kept.view),
+        view: kept.view,
         computed_at_ms: kept.computed_at_ms,
         refreshing: kept.refreshing,
     };
@@ -556,7 +666,7 @@ fn without_moon_altitudes(mut value: serde_json::Value) -> serde_json::Value {
 }
 
 /// The Moon's altitude at even steps from `start_ms`.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 struct MoonAltitudes {
     start_ms: u64,
     step_ms: u64,
@@ -2024,22 +2134,28 @@ const PROJECTION_NIGHTS: u32 = 14;
 
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorProjectionRequest")]
 pub(super) struct ProjectionRequest {
     /// Nights to schedule from the night under way; 14 by default.
     #[serde(default)]
+    #[ts(optional = nullable)]
     nights: Option<u32>,
     /// Plan from this instant instead of now.
     #[serde(default)]
+    #[ts(optional = nullable)]
     start_ms: Option<u64>,
     /// The runtime to schedule with; `auto`, the default, is each rig's own.
     #[serde(default)]
+    #[ts(optional = nullable)]
     runtime: Option<RuntimeChoice>,
 }
 
 /// When each rig the plan is activated on finishes it, by the rig's own
 /// schedule: its runtime ranks the plan against the rig's other work, on
 /// nights its marks and forecast allow.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorProjection")]
 pub(super) struct Projection {
     nights: u32,
     /// One per rig the plan is activated on.
@@ -2047,7 +2163,8 @@ pub(super) struct Projection {
     warnings: Vec<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorRigProjection")]
 struct RigProjection {
     rig_id: Uuid,
     catalog_name: Option<String>,
@@ -2070,6 +2187,8 @@ struct RigProjection {
 /// What the rig's schedule says of the plan.
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorProjectionOutcome")]
 enum Outcome {
     /// The schedule plans the plan's frames: `completes_on` is the night
     /// the last is planned, `None` when not within the nights.
@@ -2085,7 +2204,8 @@ enum Outcome {
     Skipped { reason: String },
 }
 
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Serialize, Debug, PartialEq, ts_rs::TS)]
+#[ts(rename = "DirectorProjectionOtherPlan")]
 struct OtherPlan {
     name: String,
     hours: f64,

@@ -6,7 +6,7 @@ import type {
   BackupRunRequest,
   BackupSettings,
   BackupsOverview,
-} from '../backupTypes';
+} from '../types';
 import type { ApiResponse } from '../types';
 import { getApi, withServerUrl } from '../http';
 

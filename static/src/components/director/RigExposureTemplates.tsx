@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { Check, Moon, Trash2, Undo2 } from 'lucide-react';
 import { apiClient } from '../../api/client';
-import type { DirectorMoonPolicy } from '../../api/directorTypes';
+import type { DirectorMoonPolicy } from '../../api/types';
 import type { ExposureTemplateDetails, UpdateExposureTemplateRequest } from '../../api/types';
 import NumberInput from '../shared/NumberInput';
 import MoonSettings from './MoonSettings';

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { apiClient } from '../../api/client';
-import type { DirectorCollaborationLeft } from '../../api/directorTypes';
+import type { DirectorCollaborationLeft } from '../../api/types';
 import Dialog from '../shared/Dialog';
 import { collaborationName, coordinatorPlan, leaveChanges, leftSummary } from './collaborationLeaveText';
 import '../library/ProjectDeleteDialog.css';

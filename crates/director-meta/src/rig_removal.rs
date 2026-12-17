@@ -7,6 +7,7 @@ use super::*;
 /// Why a rig cannot be removed yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum RemovalBlocker {
     /// The plugin holds an assignment nobody has released or closed.
     OpenWork,
@@ -14,6 +15,8 @@ pub enum RemovalBlocker {
 
 /// What removing a rig deletes, for the person to review first.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorRigRemoval"))]
 pub struct RigRemoval {
     pub rig: NamedIdentity,
     /// The plans that lose this rig, by name.

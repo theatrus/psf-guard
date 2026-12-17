@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, Check, Send, TriangleAlert } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import { useDirectorStatus } from '../../hooks/useDirectorStatus';
-import type { DirectorObjective, DirectorRigProfileSummary } from '../../api/directorTypes';
+import type { DirectorObjective, DirectorRigProfileSummary } from '../../api/types';
 import { useActivationState } from './activationState';
 import { formatDec, formatRaHours } from './framingModel';
 import { KNOWN_BANDPASSES } from './planModel';

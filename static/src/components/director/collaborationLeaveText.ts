@@ -1,4 +1,4 @@
-import type { DirectorCollaborationLeft, DirectorCoordinatorOutcome, DirectorPlanCollaboration } from '../../api/directorTypes';
+import type { DirectorCollaborationLeft, DirectorCoordinatorOutcome, DirectorPlanCollaboration } from '../../api/types';
 import { listNames } from './listNames';
 
 const count = (value: number, word: string) => `${value.toLocaleString()} ${word}${value === 1 ? '' : 's'}`;

@@ -3,6 +3,8 @@
 use super::*;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorPluginClientInfo"))]
 pub struct Client {
     pub client_id: Uuid,
     pub catalog_id: Uuid,

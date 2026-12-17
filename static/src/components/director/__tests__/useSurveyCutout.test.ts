@@ -1,7 +1,7 @@
 import { renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '../../../api/client';
-import type { DirectorCutoutRequest } from '../../../api/directorTypes';
+import type { DirectorCutoutRequest } from '../../../api/types';
 import { useSurveyCutout } from '../useSurveyCutout';
 
 const main: DirectorCutoutRequest = { survey: 'dss2_color', ra: 10, dec: 20, fov: 4, width: 256, height: 192, rotation: 0 };

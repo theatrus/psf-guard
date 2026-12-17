@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, X } from 'lucide-react';
-import type { DirectorScheduleGoal, NightInterval, NightOverride, ScheduleBlock } from '../../api/nightPlanTypes';
+import type { DirectorScheduleGoal, NightInterval, NightOverride, ScheduleBlock } from '../../api/types';
 import { formatClock } from './nightsModel';
 import { describeOverride, leaveOut, pinBlock, subjectName, subjectsOf, withHold, withWindow } from './overridesModel';
 

@@ -18,7 +18,7 @@ use crate::server::api::ApiResponse;
 use crate::server::handlers::{require_registry_path, update_registry, AppError};
 use crate::server::state::AppState;
 
-#[derive(Debug, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Serialize, schemars::JsonSchema, ts_rs::TS)]
 pub struct AlertSettingsResponse {
     pub settings: AlertSettings,
     /// Whether this server keeps settings. A server started without a

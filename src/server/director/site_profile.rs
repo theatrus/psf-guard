@@ -21,7 +21,8 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         ))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorSiteProfileView")]
 struct ProfileView {
     site: NamedIdentity,
     profile: SiteProfile,
@@ -30,22 +31,30 @@ struct ProfileView {
 /// An operator's edit. Timestamps are stamped by the server.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorSiteProfileEdit")]
 struct Edit {
     expected_revision: u64,
+    #[ts(optional = nullable)]
     location: Option<Edited<Site>>,
+    #[ts(optional = nullable)]
     horizon: Option<Edited<Horizon>>,
     /// The site's cloud forecast provider and threshold. Left out, forecasts
     /// are off for the site, and PSF Guard sends nothing about it.
     #[serde(default)]
+    #[ts(optional = nullable)]
     forecast: Option<ForecastSettings>,
     /// The site's IANA time zone, for entering and showing marks and
     /// overrides. Left out, the browser's zone is used.
     #[serde(default)]
+    #[ts(optional = nullable)]
     time_zone: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorEdited")]
 struct Edited<T> {
     value: T,
     source: Source,
@@ -176,6 +185,8 @@ fn stamp<T: PartialEq>(
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorHorizonText")]
 struct HorizonText {
     text: String,
 }
@@ -194,3 +205,15 @@ async fn parse(Json(body): Json<HorizonText>) -> Response {
             .into_response(),
     }
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<ProfileView>(),
+        declaration::<Edit>(),
+        declaration::<HorizonText>(),
+    ]
+};

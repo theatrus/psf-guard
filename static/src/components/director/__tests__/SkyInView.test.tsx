@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useMemo } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DirectorSkyPosition, DirectorVisiblePlacesRequest, DirectorVisibleSky, DirectorVisibleSkyRequest } from '../../../api/directorTypes';
+import type { DirectorSkyPosition, DirectorVisiblePlacesRequest, DirectorVisibleSky, DirectorVisibleSkyRequest } from '../../../api/types';
 import { formatNightDate } from '../../nights/nightsModel';
 import { formatNight } from '../../sky/skyModel';
 import { DEFAULT_STAGE, deprojectOn, fromStage, projectOn, skyAtStage, toStage, viewAt } from '../framingModel';

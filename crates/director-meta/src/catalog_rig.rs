@@ -3,6 +3,7 @@ use super::*;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CatalogRig {
     pub catalog: CatalogIdentity,
     pub rig: NamedIdentity,

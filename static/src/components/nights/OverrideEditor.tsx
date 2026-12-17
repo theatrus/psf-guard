@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, X } from 'lucide-react';
 import { apiClient } from '../../api/client';
-import type { DirectorScheduleGoal, NightOverride, NightOverridesNight, RigNight, RigNights, ScheduledNight } from '../../api/nightPlanTypes';
+import type { DirectorScheduleGoal, NightOverride, NightOverridesNight, RigNight, RigNights, ScheduledNight } from '../../api/types';
 import { httpStatus, apiErrorCode } from '../../utils/httpStatus';
 import { useDraftSection } from '../director/pageDraftsState';
 import { BROWSER_ZONE, clockOnNight, formatClock, usableZone, windowFor } from './nightsModel';

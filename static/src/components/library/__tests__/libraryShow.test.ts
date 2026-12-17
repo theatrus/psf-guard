@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DirectorPlanLink, DirectorPlanRow } from '../../../api/directorTypes';
+import type { DirectorPlanLink, DirectorPlanRow } from '../../../api/types';
 import { matchesSearch } from '../../director/planFilters';
 import { familyMatchesShow, isDoneProject, parseShow, waitingPlanMatchesShow } from '../libraryShow';
 import { legacyPlanningHref, planHref, planKey, resolvePlan } from '../../director/planAddress';
@@ -7,9 +7,9 @@ import { legacyPlanningHref, planHref, planKey, resolvePlan } from '../../direct
 const rig = { id: '22222222-2222-4222-8222-222222222222', name: 'C925', revision: 1 };
 const link = (extra: Partial<DirectorPlanLink> = {}): DirectorPlanLink => ({
   catalog_slug: 'c925', catalog_name: 'C925', rig, source_project_guid: 'g', source_row_id: 1, source_name: 'M31', source_state: 1,
-  earliest_capture_s: null, latest_capture_s: null, targets: [], ...extra,
+  earliest_capture_s: null, latest_capture_s: null, targets: [], source_unread: false, ...extra,
 });
-const plan = (links: DirectorPlanLink[], name = 'M31'): DirectorPlanRow => ({ project: { id: 'p', name, revision: 1 }, links, progress: null, framing: null, plan: null, activation: null });
+const plan = (links: DirectorPlanLink[], name = 'M31'): DirectorPlanRow => ({ project: { id: 'p', name, revision: 1 }, links, progress: null, framing: null, plan: null, activation: null, activation_due: null });
 const member = (state: number, accepted: number, desired: number) => ({ state, accepted_images: accepted, total_desired: desired });
 
 describe('Library show filter', () => {

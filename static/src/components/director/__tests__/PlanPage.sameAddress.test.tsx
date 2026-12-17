@@ -6,7 +6,7 @@ import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import { server } from '../../../test/msw-server';
 import { AccessContext, useAccess } from '../../../auth/access';
-import type { DirectorPlanLink, DirectorPlanRow } from '../../../api/directorTypes';
+import type { DirectorPlanLink, DirectorPlanRow } from '../../../api/types';
 import PlanPage from '../PlanPage';
 
 const mounts = vi.hoisted(() => [] as string[]);
@@ -34,8 +34,8 @@ const ok = (data: unknown) => HttpResponse.json({ success: true, data, error: nu
 const record = { id: '11111111-1111-4111-8111-111111111111', name: 'M31', revision: 1 };
 const other = { id: '66666666-6666-4666-8666-666666666666', name: 'M31 on RC51', revision: 1 };
 const rig = { id: '22222222-2222-4222-8222-222222222222', name: 'C925', revision: 1 };
-const link = (slug: string, row: number): DirectorPlanLink => ({ catalog_slug: slug, catalog_name: slug.toUpperCase(), rig, source_project_guid: 'abcd-1', source_row_id: row, source_name: 'M31', source_state: 1, earliest_capture_s: null, latest_capture_s: null, targets: [] });
-const row = (project: typeof record, links: DirectorPlanLink[]): DirectorPlanRow => ({ project, links, progress: null, framing: null, plan: null, activation: null });
+const link = (slug: string, row: number): DirectorPlanLink => ({ catalog_slug: slug, catalog_name: slug.toUpperCase(), rig, source_project_guid: 'abcd-1', source_row_id: row, source_name: 'M31', source_state: 1, earliest_capture_s: null, latest_capture_s: null, targets: [], source_unread: false });
+const row = (project: typeof record, links: DirectorPlanLink[]): DirectorPlanRow => ({ project, links, progress: null, framing: null, plan: null, activation: null, activation_due: null });
 
 describe('plan page address', () => {
   it('keeps the open workspace and its edits when the plan takes a new key', async () => {

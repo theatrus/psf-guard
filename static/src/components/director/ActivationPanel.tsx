@@ -5,7 +5,7 @@ import { Check, Download, Power, RefreshCw, Save, Telescope, TriangleAlert } fro
 import { apiClient } from '../../api/client';
 import { useAccess } from '../../auth/access';
 import { useDirectorStatus } from '../../hooks/useDirectorStatus';
-import type { DirectorActivationAction, DirectorActivationChange, DirectorActivationPush, DirectorActivationReport, DirectorActivationShot, DirectorTakenValues } from '../../api/directorTypes';
+import type { DirectorActivationAction, DirectorActivationChange, DirectorActivationPush, DirectorActivationReport, DirectorActivationShot, DirectorTakenValues } from '../../api/types';
 import { describeFailure, useDrafts } from './pageDraftsState';
 import { answerOf, describeChange, notReadyReason, sendLabel, turnedOff, useActivationState, useSendAgain, writesRows } from './activationState';
 import { objectiveName } from './planModel';

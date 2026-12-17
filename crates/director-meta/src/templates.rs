@@ -8,6 +8,7 @@ use psf_guard_director_core::MAX_REQUEST_BYTES;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ExposureTemplate {
     pub id: Uuid,
     /// 0 for a template not saved yet; the store sets 1 on first save.
@@ -26,6 +27,7 @@ pub struct ExposureTemplate {
     /// The exposure a plan starts from when this template is chosen.
     pub default_exposure_seconds: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub moon: Option<psf_guard_director_core::moon::MoonPolicy>,
     pub updated_at_ms: u64,
 }

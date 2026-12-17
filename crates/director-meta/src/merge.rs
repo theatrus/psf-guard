@@ -10,6 +10,8 @@ use super::*;
 /// What an attach did.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorAttached"))]
 pub struct Attached {
     pub into: NamedIdentity,
     /// The plan that was absorbed, as it was.

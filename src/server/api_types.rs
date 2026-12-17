@@ -14,12 +14,12 @@ use ts_rs::{Config, TypeVisitor, TS};
 
 /// One generated declaration: how to write the type's TypeScript, and how
 /// to visit the types it uses.
-struct Declaration {
+pub(in crate::server) struct Declaration {
     text: fn(&Config) -> String,
     visit: fn(&mut TypeNames),
 }
 
-const fn declaration<T: TS + 'static>() -> Declaration {
+pub(in crate::server) const fn declaration<T: TS + 'static>() -> Declaration {
     Declaration {
         text: declaration_text::<T>,
         visit: TypeNames::visit::<T>,
@@ -43,6 +43,8 @@ struct TypeNames<'a> {
     config: &'a Config,
     visited: HashSet<TypeId>,
     declarations: BTreeMap<String, Vec<String>>,
+    /// The Rust type behind each TypeScript name, for messages.
+    rust_names: BTreeMap<String, &'static str>,
 }
 
 impl TypeVisitor for TypeNames<'_> {
@@ -51,6 +53,9 @@ impl TypeVisitor for TypeNames<'_> {
             return;
         }
         let declaration = T::decl(self.config);
+        self.rust_names
+            .entry(T::ident(self.config))
+            .or_insert(std::any::type_name::<T>());
         let known = self.declarations.entry(T::ident(self.config)).or_default();
         if !known.contains(&declaration) {
             known.push(declaration);
@@ -70,10 +75,10 @@ impl TypeNames<'_> {
 
 /// The generated files, each with the types it declares, in order. A file
 /// imports the types it uses from the other files.
-const FILES: &[(&str, &[Declaration])] = &[
+const FILES: &[(&str, &[&[Declaration]])] = &[
     (
         "calibrations.ts",
-        &[
+        &[&[
             declaration::<psf_stacking::calibration::QualityCounts>(),
             declaration::<psf_stacking::calibration::browse::FrameSort>(),
             declaration::<crate::server::calibration_browser::render::FrameView>(),
@@ -199,11 +204,11 @@ const FILES: &[(&str, &[Declaration])] = &[
             declaration::<psf_stacking::calibration::night::SiteBackfillOutcome>(),
             declaration::<crate::server::frame_sites::FrameSitesStatus>(),
             declaration::<crate::server::flat_measure::FlatMeasureStatus>(),
-        ],
+        ]],
     ),
     (
         "images.ts",
-        &[
+        &[&[
             declaration::<crate::server::api::ScoringOverrideQuery>(),
             declaration::<crate::server::preview_queue::GenerationStatus>(),
             declaration::<crate::server::api::SequenceAnalysisQuery>(),
@@ -268,11 +273,11 @@ const FILES: &[(&str, &[Declaration])] = &[
             declaration::<crate::sequence_analysis::SequenceSummary>(),
             declaration::<crate::sequence_analysis::ReferenceValues>(),
             declaration::<crate::server::api::ImageQualityContextResponse>(),
-        ],
+        ]],
     ),
     (
         "import.ts",
-        &[
+        &[&[
             declaration::<crate::commands::import::ImportScope>(),
             declaration::<crate::commands::import::NewTargets>(),
             declaration::<crate::db_registry::AutoImportSettings>(),
@@ -289,11 +294,11 @@ const FILES: &[(&str, &[Declaration])] = &[
             declaration::<crate::calibration::CalibrationImportOutcome>(),
             declaration::<crate::commands::import::ImportOutcome>(),
             declaration::<crate::server::import_job::ImportJobProgress>(),
-        ],
+        ]],
     ),
     (
         "catalog.ts",
-        &[
+        &[&[
             declaration::<crate::server::organization::OrganizationDestination>(),
             declaration::<crate::server::organization::TargetMoveDestination>(),
             declaration::<crate::server::organization::OrganizationOperation>(),
@@ -322,11 +327,11 @@ const FILES: &[(&str, &[Declaration])] = &[
             declaration::<crate::imported_copies::FoldPlan>(),
             declaration::<crate::server::imported_copies::ImportedCopiesReport>(),
             declaration::<crate::server::imported_copies::MergeOutcome>(),
-        ],
+        ]],
     ),
     (
         "common.ts",
-        &[
+        &[&[
             declaration::<crate::server::api::ApiErrorCode>(),
             declaration::<crate::server::api::ApiRefreshStatus>(),
             declaration::<crate::server::api::ApiResponse<()>>(),
@@ -382,12 +387,14 @@ const FILES: &[(&str, &[Declaration])] = &[
             declaration::<crate::server::api::BatchGradeEntry>(),
             declaration::<crate::server::api::BatchGradeResponse>(),
             declaration::<crate::server::preview_queue::GenerationState>(),
-        ],
+        ]],
     ),
     (
         "databases.ts",
-        &[
+        &[&[
             declaration::<crate::ts_sync::Settings>(),
+            declaration::<crate::ts_sync::Report>(),
+            declaration::<crate::server::ts_sync::Job>(),
             declaration::<crate::commands::import::scan_rules::ScanRules>(),
             declaration::<crate::db_registry::RemoteImageUploadPlacement>(),
             declaration::<crate::db_registry::RemoteImageUploadTemplateSource>(),
@@ -410,11 +417,16 @@ const FILES: &[(&str, &[Declaration])] = &[
             declaration::<crate::server::peers::PeerCheck>(),
             declaration::<crate::server::peers::RemoteSyncRequest>(),
             declaration::<crate::server::peers::RemoteSyncResult>(),
-        ],
+        ]],
+    ),
+    ("planner.ts", crate::server::director::PLANNER_API_TYPES),
+    (
+        "nightPlans.ts",
+        &[crate::server::director::NIGHT_PLAN_API_TYPES],
     ),
     (
         "projects.ts",
-        &[
+        &[&[
             declaration::<crate::server::api::ProjectResponse>(),
             declaration::<crate::server::api::TargetNavigationResponse>(),
             declaration::<crate::server::exposure_groups::ProjectProcessingSettings>(),
@@ -455,11 +467,11 @@ const FILES: &[(&str, &[Declaration])] = &[
             declaration::<crate::server::api::RecentActivity>(),
             declaration::<crate::server::comets::CometSource>(),
             declaration::<crate::server::comets::TargetComet>(),
-        ],
+        ]],
     ),
     (
         "rejects.ts",
-        &[
+        &[&[
             declaration::<crate::commands::reject_removal::Scope>(),
             declaration::<crate::commands::reject_removal::FileKind>(),
             declaration::<crate::commands::reject_removal::PlannedFile>(),
@@ -477,11 +489,11 @@ const FILES: &[(&str, &[Declaration])] = &[
             declaration::<crate::commands::reject_removal::PurgeReport>(),
             declaration::<crate::server::reject_removal::RemovalOutcome>(),
             declaration::<crate::server::reject_removal::RemovalJobStatus>(),
-        ],
+        ]],
     ),
     (
         "settings.ts",
-        &[
+        &[&[
             declaration::<seiza_calibration::library::rules::CheckMode>(),
             declaration::<seiza_calibration::library::rules::ChoiceOption>(),
             declaration::<seiza_calibration::library::rules::Effect>(),
@@ -548,11 +560,11 @@ const FILES: &[(&str, &[Declaration])] = &[
             declaration::<crate::server::storage_settings::StorageSettingsResponse>(),
             declaration::<crate::server::storage_settings::UpdateStorageSettingsRequest>(),
             declaration::<crate::server::storage_settings::UpdateStorageFoldersRequest>(),
-        ],
+        ]],
     ),
     (
         "stackPreviews.ts",
-        &[
+        &[&[
             declaration::<crate::server::stack_preview::color::emission::CombinedColorRecipe>(),
             declaration::<crate::server::stack_preview::calibration_masters::MasterEntry>(),
             declaration::<crate::server::stack_preview::calibration_masters::MasterCatalog>(),
@@ -688,11 +700,11 @@ const FILES: &[(&str, &[Declaration])] = &[
             declaration::<crate::server::stack_preview::color::StackColorAvailableRole>(),
             declaration::<crate::server::stack_preview::color::StackColorTargetAvailability>(),
             declaration::<crate::server::stack_preview::color::StackColorCatalog>(),
-        ],
+        ]],
     ),
     (
         "stacking.ts",
-        &[
+        &[&[
             declaration::<psf_stacking::hosted::ExportLayout>(),
             declaration::<psf_stacking::stacking::method::StackWeighting>(),
             declaration::<psf_stacking::stacking::method::StackNormalization>(),
@@ -704,11 +716,11 @@ const FILES: &[(&str, &[Declaration])] = &[
             declaration::<psf_stacking::stacking::method::StackMethod>(),
             declaration::<psf_stacking::stacking::StackScoringSettings>(),
             declaration::<psf_stacking::stacking::StarSource>(),
-        ],
+        ]],
     ),
     (
         "status.ts",
-        &[
+        &[&[
             declaration::<crate::config::SiteBannerConfig>(),
             declaration::<crate::server::api::ServerInfo>(),
             declaration::<crate::server::catalog_jobs::PausableJob>(),
@@ -726,11 +738,11 @@ const FILES: &[(&str, &[Declaration])] = &[
             declaration::<crate::server::jobs::JobsResponse>(),
             declaration::<crate::server::update_notice::ReleaseNotice>(),
             declaration::<crate::server::update_notice::UpdateNoticeStatus>(),
-        ],
+        ]],
     ),
     (
         "studio.ts",
-        &[
+        &[&[
             declaration::<crate::server::stack_preview::studio_render::routes::Missing>(),
             declaration::<crate::server::stack_preview::studio_render::routes::BatchStatus>(),
             declaration::<crate::server::stack_preview::studio_render::picture::PreviewSize>(),
@@ -766,11 +778,11 @@ const FILES: &[(&str, &[Declaration])] = &[
             declaration::<crate::server::stack_preview::studio_render::web_edit::Base>(),
             declaration::<crate::server::stack_preview::studio_render::web_edit::TreeAnswer>(),
             declaration::<crate::server::stack_preview::studio_render::web_edit::EditAnswer>(),
-        ],
+        ]],
     ),
     (
         "tools.ts",
-        &[
+        &[&[
             declaration::<crate::server::sky_map_admin::InstallProgress>(),
             declaration::<crate::server::sky_map_admin::SetView>(),
             declaration::<crate::server::sky_map_admin::MapView>(),
@@ -789,11 +801,11 @@ const FILES: &[(&str, &[Declaration])] = &[
             declaration::<crate::remote_work::steps::Remedy>(),
             declaration::<crate::server::workers::rc_astro::ProviderState>(),
             declaration::<crate::server::stack_preview::rc_astro::ProcessingCapabilities>(),
-        ],
+        ]],
     ),
     (
         "transfer.ts",
-        &[
+        &[&[
             declaration::<crate::commands::export::Placement>(),
             declaration::<crate::commands::export::wbpp::WbppQuality>(),
             declaration::<crate::commands::export::wbpp::WbppFastIntegration>(),
@@ -825,11 +837,11 @@ const FILES: &[(&str, &[Declaration])] = &[
             declaration::<crate::server::handlers::ImportFolder>(),
             declaration::<crate::frame_derivatives::PairingCounts>(),
             declaration::<crate::server::handlers::CalibratedCopiesResponse>(),
-        ],
+        ]],
     ),
     (
         "workers.ts",
-        &[
+        &[&[
             declaration::<crate::db_registry::WorkPlacement>(),
             declaration::<crate::remote_work::protocol::FileMode>(),
             declaration::<crate::server::workers::board::ToolLicense>(),
@@ -841,11 +853,11 @@ const FILES: &[(&str, &[Declaration])] = &[
             declaration::<crate::server::workers::routes::WorkersResponse>(),
             declaration::<crate::server::workers::routes::CreateTokenRequest>(),
             declaration::<crate::server::workers::routes::CreatedToken>(),
-        ],
+        ]],
     ),
     (
         "astrometry.ts",
-        &[
+        &[&[
             declaration::<crate::astrometry::AstrometryResourceStatus>(),
             declaration::<crate::astrometry::AstrometryResourceCapability>(),
             declaration::<crate::astrometry::AstrometryResources>(),
@@ -864,11 +876,11 @@ const FILES: &[(&str, &[Declaration])] = &[
             declaration::<crate::remote_work::rc_astro::LicenseCheck>(),
             declaration::<crate::server::workers::license::CheckStatus>(),
             declaration::<crate::server::comets::CometMatch>(),
-        ],
+        ]],
     ),
     (
         "auth.ts",
-        &[
+        &[&[
             declaration::<crate::auth_registry::AccessRole>(),
             declaration::<crate::auth_registry::TokenScope>(),
             declaration::<crate::server::auth::AuthStatus>(),
@@ -880,18 +892,69 @@ const FILES: &[(&str, &[Declaration])] = &[
             declaration::<crate::server::studio_connect::WaitingConnect>(),
             declaration::<crate::server::user_admin::CreateTokenRequest>(),
             declaration::<crate::server::auth::MintedToken>(),
-        ],
+        ]],
     ),
     (
         "mosaic.ts",
-        &[
+        &[&[
             declaration::<crate::server::sky_coverage::SkyTanWcs>(),
             declaration::<crate::server::sky_coverage::SkyPreview>(),
             declaration::<crate::server::mosaic_scope::MosaicSource>(),
             declaration::<crate::server::mosaic_scope::MosaicPanel>(),
             declaration::<crate::server::mosaic_scope::ProjectMosaic>(),
             declaration::<crate::server::mosaic_scope::ProjectMosaicResponse>(),
-        ],
+        ]],
+    ),
+    (
+        "alerts.ts",
+        &[&[
+            declaration::<crate::alert_settings::DestinationKind>(),
+            declaration::<crate::alert_settings::StacksMessages>(),
+            declaration::<crate::alert_settings::Destination>(),
+            declaration::<crate::alert_settings::FramesTurningBad>(),
+            declaration::<crate::alert_settings::GoalReached>(),
+            declaration::<crate::alert_settings::StacksRefreshed>(),
+            declaration::<crate::alert_settings::TonightsPlan>(),
+            declaration::<crate::alert_settings::AlertSettings>(),
+            declaration::<crate::server::alerts::routes::AlertSettingsResponse>(),
+            declaration::<crate::server::alerts::deliver::Delivery>(),
+        ]],
+    ),
+    (
+        "backups.ts",
+        &[&[
+            declaration::<crate::backup::BackupScope>(),
+            declaration::<crate::backup::Trigger>(),
+            declaration::<crate::backup::SecretsMode>(),
+            declaration::<crate::backup::schedule::Frequency>(),
+            declaration::<crate::backup::schedule::Retention>(),
+            declaration::<crate::backup::schedule::BackupSettings>(),
+            declaration::<crate::backup::secrets::SecretsSummary>(),
+            declaration::<crate::backup::Listing>(),
+            declaration::<crate::server::backup_job::Location>(),
+            declaration::<crate::server::backup_job::JobStatus>(),
+            declaration::<crate::server::backup_job::Outcome>(),
+            declaration::<crate::server::backup_job::LastRun>(),
+            declaration::<crate::server::backup_job::ListedBackup>(),
+            declaration::<crate::server::backup_job::BackupsOverview>(),
+            declaration::<crate::server::backup_job::BackupJobView>(),
+            declaration::<crate::server::backup_job::RunBackupRequest>(),
+            declaration::<crate::server::backup_job::DestinationCheck>(),
+        ]],
+    ),
+    (
+        "weather.ts",
+        &[&[
+            declaration::<psf_guard_director_meta::site_forecast::ForecastProvider>(),
+            declaration::<psf_guard_director_meta::site_forecast::ForecastHour>(),
+            declaration::<psf_guard_director_meta::weather::WeatherValues>(),
+            declaration::<psf_guard_director_meta::weather::WeatherSample>(),
+            declaration::<psf_guard_director_meta::weather::WeatherObservation>(),
+            declaration::<psf_guard_director_meta::weather::CloudState>(),
+            declaration::<psf_guard_director_meta::weather::CloudAssessment>(),
+            declaration::<psf_guard_director_meta::weather::WeatherForecast>(),
+            declaration::<psf_guard_director_meta::weather::RigWeather>(),
+        ]],
     ),
 ];
 
@@ -955,6 +1018,7 @@ fn generated_files() -> Vec<(&'static str, String)> {
         .map(|(name, declarations)| {
             let texts = declarations
                 .iter()
+                .flat_map(|list| list.iter())
                 .map(|declaration| (declaration.text)(&config))
                 .collect();
             (*name, texts)
@@ -1205,9 +1269,10 @@ mod tests {
             config: &config,
             visited: HashSet::new(),
             declarations: BTreeMap::new(),
+            rust_names: BTreeMap::new(),
         };
         for (_, declarations) in FILES {
-            for declaration in declarations.iter() {
+            for declaration in declarations.iter().flat_map(|list| list.iter()) {
                 (declaration.visit)(&mut names);
             }
         }
@@ -1221,6 +1286,37 @@ mod tests {
             shared.is_empty(),
             "Several Rust types generate these TypeScript names: {shared:?}. \
              Give all but one a `#[ts(rename = \"...\")]`."
+        );
+    }
+
+    #[test]
+    fn every_type_a_declared_type_uses_is_declared() {
+        let config = config();
+        let mut names = TypeNames {
+            config: &config,
+            visited: HashSet::new(),
+            declarations: BTreeMap::new(),
+            rust_names: BTreeMap::new(),
+        };
+        let mut declared = HashSet::new();
+        for (_, declarations) in FILES {
+            for declaration in declarations.iter().flat_map(|list| list.iter()) {
+                (declaration.visit)(&mut names);
+                if let Some(name) = exported_name(&(declaration.text)(&config)) {
+                    declared.insert(name.to_owned());
+                }
+            }
+        }
+        let missing: Vec<String> = names
+            .declarations
+            .keys()
+            .filter(|name| !declared.contains(*name))
+            .map(|name| format!("{name} ({})", names.rust_names[name]))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "These TypeScript types are used but declared in no generated file: {missing:?}. \
+             Add them to a file's list."
         );
     }
 

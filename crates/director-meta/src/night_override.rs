@@ -23,6 +23,8 @@ pub const MAX_NIGHTS_PER_READ: usize = 400;
 /// What an override applies to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "OverrideSubject"))]
 pub enum Subject {
     /// Every exposure plan of a plan.
     Plan { plan_id: Uuid },
@@ -35,11 +37,13 @@ pub enum Subject {
 /// One override of a night.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum NightOverride {
     /// The subject gets no time inside `window`, or none all night.
     Exclude {
         subject: Subject,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
         window: Option<Interval>,
     },
     /// Inside `window` nothing but the subject may run. If the sky or the
@@ -51,6 +55,7 @@ pub enum NightOverride {
     /// The rig takes no work from `from_ms` to the night's end, or all night.
     Hold {
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
         from_ms: Option<u64>,
     },
 }

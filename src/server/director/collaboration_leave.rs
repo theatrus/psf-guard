@@ -25,9 +25,10 @@ use psf_guard_director_meta::collaboration_leave::PlanCollaboration;
 
 /// The collaboration a plan came from, as the leave and delete dialogs
 /// show it.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorPlanCollaboration")]
 pub(super) struct CollaborationView {
-    /// The collaboration server's host, such as `collab.starfront.space`.
+    /// The collaboration server's host, such as `collab.example.com`.
     pub(super) host: String,
     pub(super) base_url: String,
     pub(super) remote_project_id: String,
@@ -90,7 +91,8 @@ pub(super) async fn view(
     }
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorCollaborationLeave")]
 pub(super) struct LeavePreview {
     name: String,
     /// `None` for a plan of its own.
@@ -103,6 +105,8 @@ pub(super) struct LeavePreview {
 
 #[derive(Debug, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorCollaborationLeft")]
 pub(super) enum LeaveOutcome {
     Left {
         name: String,
@@ -384,3 +388,16 @@ async fn leave_now(
         coordinator,
     })
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<LeaveOutcome>(),
+        declaration::<LeavePreview>(),
+        declaration::<CollaborationView>(),
+        declaration::<remote::Told>(),
+    ]
+};

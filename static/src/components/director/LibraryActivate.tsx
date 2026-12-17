@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { Send } from 'lucide-react';
-import type { DirectorPlanRow } from '../../api/directorTypes';
+import type { DirectorPlanRow } from '../../api/types';
 import { useAccess } from '../../auth/access';
 import { useDirectorStatus } from '../../hooks/useDirectorStatus';
 import Dialog from '../shared/Dialog';

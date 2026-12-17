@@ -14,7 +14,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const HEADER_CANDIDATES: usize = 12;
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorRigProfileView")]
 pub(super) struct ProfileView {
     rig: NamedIdentity,
     profile: RigProfile,
@@ -29,7 +30,7 @@ pub(super) struct ProfileView {
     filter_list: Option<psf_guard_director_meta::profile::RigFilters>,
 }
 
-#[derive(Default, Serialize)]
+#[derive(Default, Serialize, ts_rs::TS)]
 pub(super) struct Defaults {
     pub(super) optics: Option<Reported<Optics>>,
     pub(super) site: Option<Reported<Site>>,
@@ -42,24 +43,33 @@ pub(super) struct Defaults {
 /// An operator's edit. Timestamps are stamped by the server.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorRigProfileEdit")]
 pub(super) struct Edit {
     expected_revision: u64,
+    #[ts(optional = nullable)]
     optics: Option<Edited<Optics>>,
+    #[ts(optional = nullable)]
     site: Option<Edited<Site>>,
+    #[ts(optional = nullable)]
     horizon: Option<Edited<Horizon>>,
+    #[ts(optional = nullable)]
     sky_quality: Option<Edited<SkyQuality>>,
     limits: Edited<Limits>,
     /// A registered Sync peer that holds this rig's database, or `null` when
     /// the rig executes from the database on this server.
     #[serde(default)]
+    #[ts(optional = nullable)]
     peer_id: Option<String>,
     /// Who picks the rig's work. Left out keeps the stored mode, `null`
     /// returns the rig to PSF Guard's guess, and a mode sets it.
     #[serde(default, deserialize_with = "present")]
+    #[ts(optional = nullable)]
     mode: Option<Option<RigMode>>,
     /// The rig's filter names, typed for a rig whose filters no Director
     /// plugin reports. Left out keeps the stored list, and `null` clears it.
     #[serde(default, deserialize_with = "present")]
+    #[ts(optional = nullable)]
     filters: Option<Option<Edited<Vec<String>>>>,
 }
 
@@ -72,6 +82,8 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorEdited")]
 struct Edited<T> {
     value: T,
     source: Source,
@@ -81,17 +93,24 @@ struct Edited<T> {
 /// field is read; a mismatched rig cannot overwrite another rig's profile.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorEquipmentReportRequest")]
 pub(super) struct EquipmentReport {
     coordinator_instance_id: Uuid,
     catalog_id: Uuid,
     configuration: Configuration,
     #[serde(default)]
+    #[ts(as = "Option<std::collections::BTreeMap<String, String>>", optional)]
     filter_names: std::collections::BTreeMap<String, String>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     camera_defaults: Option<psf_guard_director_meta::profile::CameraDefaults>,
     optics: Optics,
+    #[ts(optional = nullable)]
     site: Option<Site>,
+    #[ts(optional = nullable)]
     horizon: Option<Horizon>,
+    #[ts(optional = nullable)]
     limits: Option<Limits>,
     reported_at_ms: u64,
 }
@@ -104,7 +123,7 @@ fn now_ms() -> u64 {
 }
 
 /// Who picks the rig's work, and what Director needs to run it.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 pub(super) struct ModeView {
     /// The mode set in Rig setup or by pairing; `None` while PSF Guard
     /// guesses.
@@ -557,3 +576,18 @@ fn optics_from(
     };
     optics.validate().ok().map(|()| optics)
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<ProfileView>(),
+        declaration::<Edit>(),
+        declaration::<EquipmentReport>(),
+        declaration::<Defaults>(),
+        declaration::<Edited<Vec<String>>>(),
+        declaration::<ModeView>(),
+    ]
+};

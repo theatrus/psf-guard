@@ -1,7 +1,7 @@
 import { Moon } from 'lucide-react';
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
-import type { ForecastHour } from '../../api/directorTypes';
-import type { RigNight, RunMoon, ScheduleBlock, ScheduleGapReason, ScheduleRule, ScheduleTargetReason, ScheduledNight } from '../../api/nightPlanTypes';
+import type { ForecastHour } from '../../api/types';
+import type { RigNight, RunMoon, ScheduleBlock, ScheduleGapReason, ScheduleRule, ScheduleTargetReason, ScheduledNight } from '../../api/types';
 import { formatHours } from '../director/visibilityFormat';
 import { airWords, dewAlpha, dewSpread, formatClock as formatBrowserClock, hourSpans, isDewy, moonCourse, moonCourseWords, moonGradient } from './nightsModel';
 import type { OverrideBand } from './overridesModel';

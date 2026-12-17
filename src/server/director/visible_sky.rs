@@ -102,6 +102,7 @@ const _: () = assert!(YEAR_EVERY_NIGHTS as usize == fill::EVERY);
 /// Which nights a request covers.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[derive(ts_rs::TS)]
 pub(super) enum Span {
     /// Nights in a row from the first: [`MOST_NIGHTS`] unless `nights`
     /// asks for fewer.
@@ -113,31 +114,39 @@ pub(super) enum Span {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorVisibleSkyRequest")]
 pub(super) struct Request {
     rig: Uuid,
     /// The shortest unbroken time in view that counts; without it, the
     /// rig's Target Scheduler minimum time.
     #[serde(default)]
+    #[ts(optional = nullable)]
     minimum_minutes: Option<u32>,
     /// The first night, the evening's date at the rig's site, as
     /// `YYYY-MM-DD`; without it, the night under way there now. Read as
     /// text so a date that is not a night is refused with a sentence.
     #[serde(default)]
+    #[ts(optional = nullable)]
     first_night: Option<String>,
     /// How many nights in a row from the first. Without it: 1, or
     /// [`MOST_NIGHTS`] when `span` is `now`. Not taken with `span: year`.
     #[serde(default)]
+    #[ts(optional = nullable)]
     nights: Option<u32>,
     /// `now` for the coming month, `year` for the coming year sampled
     /// weekly. Without it, `nights` in a row.
     #[serde(default)]
+    #[ts(optional = nullable)]
     span: Option<Span>,
     /// With `span: year`: send each measured night's grid too, for a
     /// client that shows the year a month at a time.
     #[serde(default)]
+    #[ts(as = "Option<bool>", optional)]
     measured: bool,
     /// Who began the request. Without it, a page did.
     #[serde(default)]
+    #[ts(as = "Option<AskedBy>", optional)]
     priority: AskedBy,
 }
 
@@ -146,6 +155,7 @@ pub(super) struct Request {
 /// that claims a person asked gets what a person's click gets and no more.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[derive(ts_rs::TS)]
 pub(super) enum AskedBy {
     /// Automatic work a page shows: [`Priority::Viewed`].
     #[default]
@@ -164,7 +174,7 @@ impl AskedBy {
 }
 
 /// One night of the range, as Nights dates and times it.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 struct NightSpan {
     date: NightDate,
     /// The first dark sample and the end of the last; `None` when the Sun
@@ -174,7 +184,8 @@ struct NightSpan {
 }
 
 /// The limits the sky was judged with.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "VisibleSkyLimits")]
 struct Limits {
     minimum_altitude_degrees: f64,
     maximum_altitude_degrees: f64,
@@ -184,6 +195,7 @@ struct Limits {
 
 #[derive(Clone, Copy, Serialize, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
+#[derive(ts_rs::TS)]
 enum HorizonKind {
     /// A horizon curve, with the altitude limits.
     Custom,
@@ -192,7 +204,8 @@ enum HorizonKind {
 }
 
 /// The sky that meets the minimum time, and the lines around it.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorVisibleSkyRegion")]
 struct Region {
     /// Closed lines of `[ra_degrees, dec_degrees]`, ICRS. The sky that
     /// meets the minimum time is on the left of each as its points run,
@@ -207,7 +220,7 @@ struct Region {
 
 /// The sky in view on at least some number of the nights counted, however
 /// they fall in the year.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 struct AtLeast {
     /// How many nights: [`YEAR_CLEAR_NIGHTS`].
     nights: u32,
@@ -217,7 +230,7 @@ struct AtLeast {
 
 /// A year's measured nights, and what it takes to work out the nights
 /// between them as [`fill`] does.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 struct Measured {
     /// For each of `nights` in turn, whether each node of the grid meets
     /// the minimum time: a bit a node, row by row from the south pole, the
@@ -237,14 +250,15 @@ struct Measured {
 /// The grid the nights were counted on: nodes every `degrees`, `columns`
 /// of right ascension from 0h and `rows` of declination from the south
 /// pole to the north.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 struct GridShape {
     degrees: f64,
     columns: usize,
     rows: usize,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorVisibleSky")]
 pub(super) struct View {
     rig: NamedIdentity,
     /// The planning site the rig is set to, if any.
@@ -277,14 +291,17 @@ pub(super) struct View {
     /// For a year asked for with `measured`: each measured night's grid,
     /// for a client to add up the nights of one time of year itself.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     measured: Option<Measured>,
     /// Sky that meets the minimum time on every night. Not for a year,
     /// whose picture leaves clear the sky in [`View::at_least`] instead.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     every_night: Option<Region>,
     /// For a year: sky that meets it on at least [`YEAR_CLEAR_NIGHTS`]
     /// nights of the year. This is the sky a year's picture leaves clear.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     at_least: Option<AtLeast>,
     /// Sky that meets it on at least one night; `None` for a single night,
     /// when it is the same sky.
@@ -669,7 +686,8 @@ pub(super) enum Answer {
 }
 
 /// On how many of the nights counted some places are in view.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorVisiblePlaces")]
 pub(super) struct PlacesView {
     /// The first night counted, and how many were.
     first_night: NightDate,
@@ -677,11 +695,12 @@ pub(super) struct PlacesView {
     /// For a year: how many nights a place needs to be inside the
     /// picture's solid line.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     at_least_nights: Option<u32>,
     places: Vec<PlaceNights>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 struct PlaceNights {
     ra_degrees: f64,
     dec_degrees: f64,
@@ -691,6 +710,7 @@ struct PlaceNights {
     /// [`YEAR_CLEAR_NIGHTS`], so the place is inside the picture's solid
     /// line.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     at_least: Option<bool>,
 }
 
@@ -1344,18 +1364,25 @@ const MOST_PLACES: usize = 16;
 /// for the picture, and the places to count them for.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorVisiblePlacesRequest")]
 pub(super) struct PlacesRequest {
     rig: Uuid,
     #[serde(default)]
+    #[ts(optional = nullable)]
     minimum_minutes: Option<u32>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     first_night: Option<String>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     nights: Option<u32>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     span: Option<Span>,
     /// Who began the request. Without it, a page did.
     #[serde(default)]
+    #[ts(as = "Option<AskedBy>", optional)]
     priority: AskedBy,
     /// ICRS degrees.
     places: Vec<IcrsPosition>,
@@ -1395,6 +1422,29 @@ pub(super) async fn places(
 
 #[cfg(test)]
 mod year_check;
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<PlacesRequest>(),
+        declaration::<Request>(),
+        declaration::<PlacesView>(),
+        declaration::<View>(),
+        declaration::<AskedBy>(),
+        declaration::<AtLeast>(),
+        declaration::<GridShape>(),
+        declaration::<HorizonKind>(),
+        declaration::<Measured>(),
+        declaration::<NightSpan>(),
+        declaration::<PlaceNights>(),
+        declaration::<Region>(),
+        declaration::<Span>(),
+        declaration::<Limits>(),
+    ]
+};
 
 #[cfg(test)]
 mod tests {

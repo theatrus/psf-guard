@@ -6,7 +6,8 @@ use super::*;
 use psf_guard_director_meta::collaboration_leave::RemoteTask;
 
 /// What telling the coordinator did.
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorCoordinatorOutcome")]
 pub(in crate::server::director) struct Told {
     /// The collaboration server's host.
     pub host: String,

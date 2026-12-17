@@ -53,13 +53,13 @@ name = "psf_guard"
 path = "src/lib.rs"
 
 [dependencies]
-psf-guard-director-core = { path = "crates/director-core" }
-psf-guard-director-meta = { path = "crates/director-meta" }
+psf-guard-director-core = { path = "crates/director-core", features = ["ts"] }
+psf-guard-director-meta = { path = "crates/director-meta", features = ["ts"] }
 psf-guard-director-interop = { path = "crates/director-interop" }
-psf-guard-ts-planner = { path = "crates/ts-planner" }
+psf-guard-ts-planner = { path = "crates/ts-planner", features = ["ts"] }
 clap = { version = "4", features = ["derive"] }
 rusqlite = { version = "0.44", features = ["backup", "bundled", "hooks"] }
-serde = { version = "1.0", features = ["derive"] }
+serde = { version = "1.0", features = ["derive", "rc"] }
 # `float_roundtrip` makes float parsing correctly rounded. A workspace crate
 # turned it on in September 2026 and feature unification switched the whole
 # binary over; naming it here keeps that from flipping back with a dependency

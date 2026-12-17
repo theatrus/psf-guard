@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { server } from '../../../test/msw-server';
-import type { DirectorPlanRow } from '../../../api/directorTypes';
+import type { DirectorPlanRow } from '../../../api/types';
 import { useCurrentPlan } from '../useCurrentPlan';
 
 const ok = (data: unknown) => HttpResponse.json({ success: true, data, error: null });
@@ -13,8 +13,8 @@ const row: DirectorPlanRow = {
   links: [{ catalog_slug: 'images', catalog_name: 'Images', source_row_id: 7,
     source_name: 'Imported field', source_project_guid: 'project-guid',
     rig: { id: 'rig-id', name: 'Rig', revision: 1 }, source_state: 0,
-    earliest_capture_s: null, latest_capture_s: null, targets: [] }],
-  progress: null, framing: null, plan: null, activation: null,
+    earliest_capture_s: null, latest_capture_s: null, targets: [], source_unread: false }],
+  progress: null, framing: null, plan: null, activation: null, activation_due: null,
 };
 
 function Entry() {

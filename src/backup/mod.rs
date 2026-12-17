@@ -43,6 +43,7 @@ pub const SQLITE_STEP_PAUSE: Duration = Duration::from_millis(20);
 /// What a backup holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, clap::ValueEnum)]
 #[serde(rename_all = "snake_case")]
+#[derive(ts_rs::TS)]
 pub enum BackupScope {
     /// PSF Guard's settings, accounts and stores: small.
     Meta,
@@ -63,6 +64,8 @@ impl BackupScope {
 /// Who asked for a backup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(ts_rs::TS)]
+#[ts(rename = "BackupTrigger")]
 pub enum Trigger {
     /// "Back up now" in Settings.
     Manual,
@@ -440,6 +443,8 @@ pub struct ManifestFile {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(ts_rs::TS)]
+#[ts(rename = "BackupSecretsMode")]
 pub enum SecretsMode {
     Redacted,
     Included,
@@ -1020,7 +1025,8 @@ pub fn read_manifest(path: &Path) -> Result<Manifest> {
 }
 
 /// One archive found in a folder.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "BackupFile")]
 pub struct Listing {
     pub file_name: String,
     #[serde(skip)]

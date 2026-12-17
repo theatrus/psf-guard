@@ -1,6 +1,6 @@
 // Server settings and processing setups.
 
-import type { AlertDelivery, AlertDestination, AlertSettings, AlertSettingsResponse } from '../alertTypes';
+import type { AlertDelivery, AlertDestination, AlertSettings, AlertSettingsResponse } from '../types';
 import type {CalibrationSettings, FilterSets, RigOverscan, RuleValue, StackAutomationSettings, ExternalMasterPolicy, DarkChoice, ApiResponse, ExportLayout, ExportSettings, WbppOptions, PixInsightSettings, AstroBinSettings, StackMethod, StackScoringSettings, StackMethodSettings, ScoringDefaultsSettings, RigStarDetection, StarDetectionSettings, ImportProfileResult, HocusFocusVersion, StackGpu, StackGpuSettings, WorkerSettings, StorageSettings, StorageFoldersUpdate, StorageLimitsUpdate, SeizaNoiseModel, SkyMapsView, ProcessingSetup, ProcessingSetupKind, ProcessingSetupsDocument, ProcessingSetupsFile, ProcessingSetupsImportResult} from '../types';
 import { getApi } from '../http';
 

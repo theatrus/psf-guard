@@ -252,9 +252,11 @@ request and response types; do not edit them. `src/api/types.ts` re-exports
 their types, so import them from there as before. These areas are generated
 so far:
 
+- `alerts.ts`: alert settings and how each alert was delivered.
 - `astrometry.ts`: Seiza's catalogs and their installs, comets, and
   RC-Astro license checks.
 - `auth.ts`: signing in, users, access tokens and a user's preferences.
+- `backups.ts`: backups, their schedule, destinations and past runs.
 - `calibrations.ts`: the calibration library, its frames, sessions and
   masters, calibration health and reports, duplicate frames, and flat
   groups.
@@ -269,6 +271,11 @@ so far:
 - `import.ts`: an import's progress and result, and automatic import
   settings.
 - `mosaic.ts`: a project's mosaic and `SkyPreview`.
+- `nightPlans.ts`: night plans, schedules, night marks and overrides, and
+  the Target Scheduler settings the planner changes.
+- `planner.ts`: plans, framing and mosaics, activation, rigs and their
+  profiles, sites, sky searches and visibility, Director plugins, and
+  observing preferences.
 - `projects.ts`: projects, targets, exposure plans and templates, sky
   coverage, a target's position, deleting a project, and a catalog's
   statistics.
@@ -289,12 +296,15 @@ so far:
   processing tools each machine has.
 - `transfer.ts`: imports and exports, AstroBin exports, and runs of the
   external stacking program.
+- `weather.ts`: forecasts and weather reports for each rig.
 - `workers.ts`: remote workers and their tokens.
 
 Seiza's types, such as the calibration rules, the stretch models and the
 continuum fit, are generated too: Seiza derives them with its `ts` feature,
-which PSF Guard turns on. The planner's types in `src/api/directorTypes.ts`
-and the files beside it are still written by hand.
+which PSF Guard turns on. So are the planner's crates, through their own
+`ts` features. The collaboration and transfer types in
+`src/api/collaborationTypes.ts` and `src/api/transferTypes.ts` are still
+written by hand.
 
 To change a generated type, change the Rust type, then rewrite the files from
 the repository root:

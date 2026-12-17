@@ -11,17 +11,20 @@ use super::{chatstronomy, Alert, AlertSettings, Destination, DestinationKind};
 const TIMEOUT: Duration = Duration::from_secs(15);
 
 /// What happened when a message went to one destination.
-#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema, ts_rs::TS)]
+#[ts(rename = "AlertDelivery")]
 pub struct Delivery {
     /// The destination's name.
     pub destination: String,
     pub sent: bool,
     /// The HTTP status the destination answered with, when it answered.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub status: Option<u16>,
     /// Why the message was not sent. Never the body of the destination's
     /// reply, which may echo its address.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub error: Option<String>,
 }
 

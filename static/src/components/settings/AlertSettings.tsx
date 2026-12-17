@@ -7,7 +7,7 @@ import type {
   AlertDestinationKind,
   AlertSettings as Settings,
   AlertStacksMessages,
-} from '../../api/alertTypes';
+} from '../../api/types';
 import UnsavedMark from '../shared/UnsavedMark';
 import './AlertSettings.css';
 

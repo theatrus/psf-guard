@@ -1,4 +1,4 @@
-import type { DirectorScheduleGoal, NightInterval, NightOverride, OverrideSubject, ScheduleBlock, ScheduledNight } from '../../api/nightPlanTypes';
+import type { DirectorScheduleGoal, NightInterval, NightOverride, OverrideSubject, ScheduleBlock, ScheduledNight } from '../../api/types';
 import { formatClock } from './nightsModel';
 
 /** What an override can name: the plans, targets and exposure plans of a

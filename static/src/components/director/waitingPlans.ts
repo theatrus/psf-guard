@@ -1,4 +1,4 @@
-import type { DirectorPlanLink, DirectorPlanRow } from '../../api/directorTypes';
+import type { DirectorPlanLink, DirectorPlanRow } from '../../api/types';
 import { waitingPlanMatchesShow, type LibraryShow } from '../library/libraryShow';
 import { matchesSearch } from './planFilters';
 import { CLOSED_PROJECT_STATE } from '../../utils/projectNavigation';

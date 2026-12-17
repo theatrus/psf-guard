@@ -18,7 +18,7 @@
 //! (`director::night_plans::tonights_plan`).
 
 mod chatstronomy;
-mod deliver;
+pub(crate) mod deliver;
 pub mod routes;
 mod stacks;
 

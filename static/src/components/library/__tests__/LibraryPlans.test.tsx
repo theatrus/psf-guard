@@ -8,13 +8,19 @@ import { server } from '../../../test/msw-server';
 import { AccessContext, useAccess } from '../../../auth/access';
 import LibraryPlans from '../../director/LibraryPlans';
 import type { LibraryShow } from '../libraryShow';
-import type { DirectorPlanRow } from '../../../api/directorTypes';
+import type { DirectorPlanLink, DirectorPlanRow } from '../../../api/types';
 
 const ok = (data: unknown) => ({ success: true, data, error: null });
 const record = { id: '11111111-1111-4111-8111-111111111111', name: 'M31', revision: 1 };
 const rig = { id: '22222222-2222-4222-8222-222222222222', name: 'C925', revision: 1 };
 const enabled = { protocol_version: 1, enabled: true, instance_id: record.id, database_management: true };
-const row = (project = record, extra: Partial<DirectorPlanRow> = {}): DirectorPlanRow => ({ project, links: [], progress: null, framing: null, plan: null, activation: null, ...extra });
+/** A plan link as the tests write it; one whose database was not read says so. */
+type LinkFixture = Omit<DirectorPlanLink, 'source_unread'> & { source_unread?: boolean };
+type RowFixture = Omit<Partial<DirectorPlanRow>, 'links'> & { links?: LinkFixture[] };
+const row = (project = record, extra: RowFixture = {}): DirectorPlanRow => ({
+  project, progress: null, framing: null, plan: null, activation: null, activation_due: null, ...extra,
+  links: (extra.links ?? []).map(link => ({ source_unread: false, ...link })),
+});
 const list = (rows: DirectorPlanRow[], warnings: string[] = []) => ({ rows, warnings });
 
 /** Where New plan went, and the navigation state it sent. */

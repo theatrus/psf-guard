@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Lock, LockOpen, Redo2, RotateCcw, Trash2, Undo2 } from 'lucide-react';
-import type { DirectorFramingPreview, DirectorLayout, DirectorLayoutIssue } from '../../api/directorTypes';
+import type { DirectorFramingPreview, DirectorLayout, DirectorLayoutIssue } from '../../api/types';
 import NumberInput from '../shared/NumberInput';
 import { formatDegrees } from './framingModel';
 import { DIRECTIONS, DIRECTION_NAMES, LETTERED_PATTERN, MAX_PANEL_NAME_LEN, NUMBERED_PATTERN, asGrid, describeIssue, findPanel, gridLayout, keepHandUnlocks, keepNames, labelOf, layoutCells, nameByPattern, namePatternProblem, namesOutOfOrder, panelLabel, panelNameProblem, patternName, renameInOrder, renamePanel, setLocked, turnOf, typedNames, type Direction } from './mosaicLayout';

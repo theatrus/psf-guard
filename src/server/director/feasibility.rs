@@ -33,31 +33,40 @@ pub(super) const DARK_BELOW_DEGREES: f64 = -12.0;
 
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorFeasibilityRequest")]
 pub(super) struct Request {
     #[serde(default)]
+    #[ts(optional = nullable)]
     nights: Option<u32>,
     /// The center to evaluate; defaults to the saved framing's center. A
     /// rig framed on a center of its own is timed there instead.
     #[serde(default)]
+    #[ts(optional = nullable)]
     center: Option<IcrsPosition>,
     /// Centers of rigs framed on a center of their own, as the framing view
     /// has them now, saved or not; a rig not named here uses its saved one.
     #[serde(default)]
+    #[ts(as = "Option<BTreeMap<Uuid, IcrsPosition>>", optional)]
     rig_centers: BTreeMap<Uuid, IcrsPosition>,
     // Unsaved comet framing. Keep the nucleus separate from the camera aim.
     #[serde(default)]
+    #[ts(optional = nullable)]
     target_name: Option<String>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     panel_center: Option<IcrsPosition>,
     #[serde(default)]
+    #[ts(as = "Option<BTreeMap<Uuid, IcrsPosition>>", optional)]
     rig_panel_centers: BTreeMap<Uuid, IcrsPosition>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     start_ms: Option<u64>,
 }
 
 /// The limits a rig's nights were timed with: the rig profile's and the
 /// plan's resolved scheduling limits, the tighter of each.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 struct AppliedLimits {
     minimum_altitude_degrees: f64,
     maximum_altitude_degrees: f64,
@@ -69,7 +78,8 @@ struct AppliedLimits {
     meridian_window_minutes: u32,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorRigFeasibility")]
 struct RigFeasibility {
     rig: NamedIdentity,
     catalog_name: String,
@@ -97,7 +107,8 @@ struct RigFeasibility {
     in_plan: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorFeasibility")]
 pub(super) struct View {
     center: IcrsPosition,
     target_name: String,
@@ -677,3 +688,16 @@ fn accepted_frames(
     }
     Ok(found)
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<Request>(),
+        declaration::<View>(),
+        declaration::<AppliedLimits>(),
+        declaration::<RigFeasibility>(),
+    ]
+};

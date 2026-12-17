@@ -41,6 +41,8 @@ pub enum Mode {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ScheduleOverheads"))]
 pub struct Overheads {
     /// Download and save after each exposure.
     pub per_exposure_seconds: f64,
@@ -87,6 +89,8 @@ pub struct Request<'a> {
 /// Why nothing is shot over a stretch of a night.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ScheduleGapReason"))]
 pub enum GapReason {
     /// No template's twilight level allows imaging yet, or any more.
     Twilight,
@@ -111,6 +115,8 @@ pub enum GapReason {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ScheduleGap"))]
 pub struct Gap {
     pub start_ms: u64,
     pub end_ms: u64,
@@ -120,6 +126,8 @@ pub struct Gap {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ScheduleTargetRef"))]
 pub struct TargetRef {
     pub project_id: i64,
     pub project_name: String,
@@ -129,6 +137,8 @@ pub struct TargetRef {
 
 /// Consecutive exposures of one filter.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ScheduleRun"))]
 pub struct FilterRun {
     pub exposure_plan_id: i64,
     pub filter: String,
@@ -140,6 +150,7 @@ pub struct FilterRun {
     /// The Moon over the run, as the site sees it. `None` when the target
     /// has no position.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub moon: Option<RunMoon>,
 }
 
@@ -147,6 +158,7 @@ pub struct FilterRun {
 /// quarter hour between, so a run that crosses moonrise or passes close to
 /// the Moon shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RunMoon {
     /// The Moon's highest altitude; negative while it stays down.
     pub max_altitude_degrees: f64,
@@ -227,6 +239,8 @@ fn place_moon(
 
 /// A stretch on one target.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ScheduleBlock"))]
 pub struct Block {
     pub target: TargetRef,
     pub start_ms: u64,
@@ -240,6 +254,8 @@ pub struct Block {
 
 /// How the planner chose a block's target.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ScheduleDecision"))]
 pub struct Decision {
     /// `only`: the one target ready; `scored`: the best score of those
     /// ready; `continued`: the previous target, within its minimum time;
@@ -249,11 +265,14 @@ pub struct Decision {
     pub candidates: Vec<Candidate>,
     /// A Director rig's reason and the goal's priority.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub note: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ScheduleDecisionKind"))]
 pub enum DecisionKind {
     Only,
     Scored,
@@ -262,6 +281,8 @@ pub enum DecisionKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ScheduleCandidate"))]
 pub struct Candidate {
     pub target: TargetRef,
     /// `None` for the chosen target.
@@ -272,6 +293,8 @@ pub struct Candidate {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "PlannedNight"))]
 pub struct NightSchedule {
     pub start_ms: u64,
     pub end_ms: u64,
@@ -285,6 +308,8 @@ pub struct NightSchedule {
 
 /// One exposure plan's frames over the range.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "SchedulePlanProgress"))]
 pub struct PlanProgress {
     pub project_id: i64,
     pub target_id: i64,

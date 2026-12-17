@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../test/msw-server';
 import CollaborationActivation from '../CollaborationActivation';
-import type { DirectorPlanCollaboration } from '../../../api/directorTypes';
+import type { DirectorPlanCollaboration } from '../../../api/types';
 
 const ok = (data: unknown) => HttpResponse.json({ success: true, data, error: null });
 const PLAN = '11111111-1111-4111-8111-111111111111';

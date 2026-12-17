@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DirectorPlanCollaboration } from '../../../api/directorTypes';
+import type { DirectorPlanCollaboration } from '../../../api/types';
 import { coordinatorPlan, coordinatorResult } from '../collaborationLeaveText';
 
 const collaboration = (signed_in: string[], not_signed_in: string[]): DirectorPlanCollaboration => ({

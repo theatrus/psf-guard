@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '../../../test/msw-server';
 import { AccessContext, useAccess } from '../../../auth/access';
 import RigProfileCard from '../RigProfileCard';
-import type { DirectorRigProfile, DirectorRigProfileEdit, DirectorRigProfileView } from '../../../api/directorTypes';
+import type { DirectorRigProfile, DirectorRigProfileEdit, DirectorRigProfileView } from '../../../api/types';
 import { editFromForm, formFromProfile } from '../rigProfileForm';
 import { unsavedLabels } from '../../../hooks/useUnsavedChanges';
 
@@ -44,6 +44,7 @@ function fixture(conflictOnce = false) {
       filters: ['Ha', 'OIII'],
     },
     mode: { set: profile.mode ?? null, runtime: profile.mode ?? 'target_scheduler', paired: false, equipment: false },
+    filter_list: null,
   });
   server.use(
     http.get('/api/peers', () => HttpResponse.json(ok([{ id: 'obs', name: 'Observatory', base_url: 'https://obs.example', catalog_id: null, token_configured: true }]))),
@@ -57,8 +58,9 @@ function fixture(conflictOnce = false) {
         site: edit.site ? { ...edit.site, reported_at_ms: 3 } : null,
         sky_quality: edit.sky_quality ? { ...edit.sky_quality, reported_at_ms: 3 } : null,
         limits: { ...edit.limits, reported_at_ms: 3 }, peer_id: edit.peer_id,
-        ...(edit.mode !== undefined ? { mode: edit.mode } : {}),
-        ...(edit.filters !== undefined ? { filters: edit.filters ? { ...edit.filters, reported_at_ms: 3 } : null } : {}) };
+        // The server leaves a cleared mode or filter list out of the profile.
+        ...(edit.mode != null ? { mode: edit.mode } : {}),
+        ...(edit.filters != null ? { filters: { ...edit.filters, reported_at_ms: 3 } } : {}) };
       return HttpResponse.json(ok({ ...view(), profile, field_of_view: { width_degrees: 5.38, height_degrees: 3.6, pixel_scale_arcsec: 3.1, focal_ratio: 4.9 } }));
     }),
   );

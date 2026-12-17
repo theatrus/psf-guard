@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DirectorVisibleSky } from '../../../api/directorTypes';
+import type { DirectorVisibleSky } from '../../../api/types';
 import type { LonLat } from '../../../utils/skyProjection';
 import { formatNightDate } from '../../nights/nightsModel';
 import { formatNight } from '../skyModel';

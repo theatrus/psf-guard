@@ -37,3 +37,8 @@ export const DEFAULT_SCAN_RULES: ScanRules = {
   min_exposure_seconds: null,
   match_by_position: true,
 };
+
+export const TS_SYNC_QUERY_KEY = ['ts-sync'] as const;
+
+export const BACKUPS_QUERY_KEY = ['backups'] as const;
+export const BACKUP_STATUS_QUERY_KEY = ['backups', 'status'] as const;

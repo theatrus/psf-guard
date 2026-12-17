@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../api/client';
-import { TS_SYNC_QUERY_KEY } from '../api/tsSyncTypes';
+import { TS_SYNC_QUERY_KEY } from '../api/types';
 
 export function useTsSyncJobs(enabled: boolean) {
   const client = useQueryClient();

@@ -1,6 +1,6 @@
 import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { DirectorPlanRow, DirectorRigStatusView, DirectorRigSummary } from '../../../api/directorTypes';
+import type { DirectorPlanLink, DirectorPlanRow, DirectorRigStatusView, DirectorRigSummary } from '../../../api/types';
 import { placeRigs } from '../liveRigs';
 import SkyMap from '../SkyMap';
 
@@ -10,18 +10,21 @@ const view = (name: string, slug: string, state: DirectorRigStatusView['connecti
   status: payload ? { rig_id: `id-${name}`, session_id: 's', reported_at_ms: 1_700_000_000_000, received_at_ms: 1_700_000_000_001, payload } : null,
   status_age_ms: 5000, status_stale: stale,
   connectivity: { state, last_contact_ms: 1_700_000_000_001, age_ms: 5000 },
-  report: payload ? 'director' : null,
+  report: payload ? 'director' : null, sync: null,
   exposing: !stale && typeof payload?.phase === 'string' && ['exposing', 'imaging', 'capturing'].includes(payload.phase.trim().toLowerCase()),
 });
 const rig = { id: 'r', name: 'r', revision: 1 };
 const target = (name: string, ra: number, dec: number) => ({ name, desired: 10, acquired: 0, accepted: 0, rejected: 0, center: { ra_degrees: ra, dec_degrees: dec }, rotation_degrees: 0 });
-const plans: DirectorPlanRow[] = [{
-  project: { id: 'p', name: 'M31', revision: 1 }, progress: null, framing: null, plan: null, activation: null,
+/** Plan rows whose rig databases were all read. */
+const read = (rows: Array<Omit<DirectorPlanRow, 'links'> & { links: Array<Omit<DirectorPlanLink, 'source_unread'>> }>): DirectorPlanRow[] =>
+  rows.map(row => ({ ...row, links: row.links.map(link => ({ ...link, source_unread: false })) }));
+const plans = read([{
+  project: { id: 'p', name: 'M31', revision: 1 }, progress: null, framing: null, plan: null, activation: null, activation_due: null,
   links: [
     { catalog_slug: 'c925', catalog_name: 'C925', rig, source_project_guid: 'g', source_row_id: 1, source_name: 'M31', source_state: 1, earliest_capture_s: null, latest_capture_s: null, targets: [target('M31 panel 1', 10.68, 41.27)] },
     { catalog_slug: 'rc51', catalog_name: 'RC51', rig, source_project_guid: 'g', source_row_id: 1, source_name: 'M31', source_state: 1, earliest_capture_s: null, latest_capture_s: null, targets: [target('Other rig target', 200, -10)] },
   ],
-}];
+}]);
 const now = 1_700_000_100_000;
 
 describe('placing rigs on the sky', () => {
@@ -54,7 +57,7 @@ describe('placing rigs on the sky', () => {
 
   it("places a Sync-only rig at the target N.I.N.A.'s sequence is exposing", () => {
     const syncOnly = { ...view('C925', 'c925', 'online', null), report: 'sync' as const, exposing: true };
-    syncOnly.sync = { last_contact_ms: now - 5000, plugin_version: '1.4.0', latest_action: null, sequence_stale: false,
+    syncOnly.sync = { last_contact_ms: now - 5000, plugin_version: '1.4.0', latest_action: null, problems: [], sequence_stale: false,
       sequence: { session_id: 's', reported_at_ms: now - 5000, received_at_ms: now - 5000, fresh_for_ms: 120_000, running: true,
         activity: { kind: 'exposing', target_name: 'M31 panel 1', exposure_seconds: 300 }, recent: {} } };
     const [placed] = placeRigs([syncOnly], plans, now);

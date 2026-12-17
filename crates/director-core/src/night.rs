@@ -37,6 +37,7 @@ const SIDEREAL_DEGREES_PER_HOUR: f64 = 15.041_068_64;
 /// [`Night::date`] gives it. Availability marks and overrides use it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
 #[serde(try_from = "String", into = "String")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "string"))]
 pub struct NightDate(chrono::NaiveDate);
 
 /// Text that is not a date from 1970-01-02 to 2098-12-31 as `YYYY-MM-DD`.
@@ -175,6 +176,8 @@ fn no_exclusion() -> MeridianExclusion {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorNightTarget"))]
 pub struct TargetNight {
     pub id: String,
     /// Dark hours with the target above the horizon curve, inside limits and
@@ -184,10 +187,12 @@ pub struct TargetNight {
     pub hours_up_moon_down: f64,
     /// `hours_up` inside the request's available windows.
     #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
     pub hours_up_available: f64,
     /// `hours_up_available` while at least one of the target's Moon rules
     /// allows imaging; the same as `hours_up_available` without rules.
     #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
     pub hours_up_moon_allowed: f64,
     /// Dark hours the target was up but the meridian pause forbade.
     pub hours_lost_to_meridian: f64,
@@ -200,6 +205,8 @@ pub struct TargetNight {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorNight"))]
 pub struct Night {
     /// Local calendar date of the evening, `YYYY-MM-DD`.
     pub date: String,
@@ -209,6 +216,7 @@ pub struct Night {
     pub dark_hours: f64,
     /// `dark_hours` inside the request's available windows.
     #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(as = "Option<f64>", optional))]
     pub available_dark_hours: f64,
     pub moon_illumination: f64,
     pub moon_hours_up_in_dark: f64,
@@ -218,6 +226,7 @@ pub struct Night {
 /// One instant of one night, for drawing.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct TargetSample {
     pub altitude_degrees: f64,
     pub azimuth_degrees: f64,
@@ -234,6 +243,8 @@ pub struct TargetSample {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorNightSample"))]
 pub struct Sample {
     pub t_ms: u64,
     pub sun_altitude_degrees: f64,
@@ -244,6 +255,7 @@ pub struct Sample {
 /// A night's summary with the curves behind it, noon to noon.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct NightCurve {
     pub night: Night,
     pub samples: Vec<Sample>,

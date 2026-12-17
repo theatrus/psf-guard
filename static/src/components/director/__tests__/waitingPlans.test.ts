@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { DirectorPlanLink, DirectorPlanRow } from '../../../api/directorTypes';
+import type { DirectorPlanLink, DirectorPlanRow } from '../../../api/types';
 import { plansWaitingForFrames, shownWaitingPlans, waitingPlans } from '../waitingPlans';
 
 const rig = { id: 'r', name: 'r', revision: 1 };
 const link = (catalog_slug: string, source_row_id: number | null, source_state: number | null = 1, extra: Partial<DirectorPlanLink> = {}): DirectorPlanLink => ({
   catalog_slug, catalog_name: catalog_slug === 'askar' ? 'Askar' : 'Ultracat', rig, source_project_guid: `${catalog_slug}-g`, source_row_id,
-  source_name: 'Propeller', source_state, earliest_capture_s: null, latest_capture_s: null, targets: [], ...extra,
+  source_name: 'Propeller', source_state, earliest_capture_s: null, latest_capture_s: null, targets: [], source_unread: false, ...extra,
 });
-const plan = (name: string, links: DirectorPlanLink[]): DirectorPlanRow => ({ project: { id: name, name, revision: 1 }, links, progress: null, framing: null, plan: null, activation: null });
+const plan = (name: string, links: DirectorPlanLink[]): DirectorPlanRow => ({ project: { id: name, name, revision: 1 }, links, progress: null, framing: null, plan: null, activation: null, activation_due: null });
 const names = (rows: DirectorPlanRow[]) => rows.map(row => row.project.name);
 // Askar has frames for project 6; Ultracat has frames for nothing.
 const listed = new Set(['askar:6']);

@@ -9,6 +9,8 @@ use psf_guard_director_core::visibility::{Horizon, Site};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorSiteProfile"))]
 pub struct SiteProfile {
     pub site_id: Uuid,
     /// Compare-and-set revision; every accepted change increments it.
@@ -19,11 +21,13 @@ pub struct SiteProfile {
     /// Where the site takes a cloud forecast from; `None` takes none, and
     /// sends nothing about the site anywhere.
     #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub forecast: Option<crate::site_forecast::ForecastSettings>,
     /// The site's IANA time zone, such as `America/Los_Angeles`, in which
     /// marks and overrides are entered and shown. `None` uses the browser's.
     /// Nights stay keyed by local mean time at the site's longitude.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub time_zone: Option<String>,
     pub updated_at_ms: u64,
 }
@@ -45,6 +49,8 @@ impl SiteProfile {
 /// Which record a rig's location or horizon came from.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorSiteOrigin"))]
 pub enum Origin {
     Rig,
     Site,
@@ -55,6 +61,8 @@ pub enum Origin {
 /// The location and horizon planning uses for one rig.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorRigSite"))]
 pub struct RigSite {
     /// The planning site the rig names, if any.
     pub site: Option<NamedIdentity>,

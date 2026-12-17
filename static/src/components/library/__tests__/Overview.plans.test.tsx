@@ -7,7 +7,7 @@ import { http, HttpResponse } from 'msw';
 import { server } from '../../../test/msw-server';
 import Overview from '../Overview';
 import { setDisplayPreferences } from '../../../hooks/useDisplayPreferences';
-import type { DirectorPlanLink, DirectorPlanRow } from '../../../api/directorTypes';
+import type { DirectorPlanLink, DirectorPlanRow } from '../../../api/types';
 
 const ok = (data: unknown) => HttpResponse.json({ success: true, data, error: null, status: 'ready' });
 const now = Math.floor(Date.now() / 1000);
@@ -28,8 +28,8 @@ const catalogs: Record<string, ReturnType<typeof project>[]> = {
   c925: [project(1, 'Heart Nebula', shared, 2, 5, 40), project(4, 'Draft field', null, 0, 0, 10)],
 };
 
-const link = (slug: string, name: string, row: number, guid = `guid-${slug}-${row}`): DirectorPlanLink => ({ catalog_slug: slug, catalog_name: name, rig, source_project_guid: guid, source_row_id: row, source_name: null, source_state: 1, earliest_capture_s: null, latest_capture_s: null, targets: [] });
-const plan = (id: string, name: string, links: DirectorPlanLink[], extra: Partial<DirectorPlanRow> = {}): DirectorPlanRow => ({ project: { id, name, revision: 1 }, links, progress: null, framing: null, plan: null, activation: null, ...extra });
+const link = (slug: string, name: string, row: number, guid = `guid-${slug}-${row}`): DirectorPlanLink => ({ catalog_slug: slug, catalog_name: name, rig, source_project_guid: guid, source_row_id: row, source_name: null, source_state: 1, earliest_capture_s: null, latest_capture_s: null, targets: [], source_unread: false });
+const plan = (id: string, name: string, links: DirectorPlanLink[], extra: Partial<DirectorPlanRow> = {}): DirectorPlanRow => ({ project: { id, name, revision: 1 }, links, progress: null, framing: null, plan: null, activation: null, activation_due: null, ...extra });
 const plans = [
   plan('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Heart Nebula', [link('redcat', 'RedCat', 1, shared), link('c925', 'C925', 1, shared)], { plan: { revision: 1, objectives: 2, rigs: 2 } }),
   // Activated, then its Target Scheduler rows changed on RedCat.

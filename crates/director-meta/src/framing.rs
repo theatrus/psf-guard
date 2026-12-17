@@ -16,6 +16,8 @@ use psf_guard_director_core::{
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(try_from = "FramingDraftBody")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorFramingDraft"))]
 pub struct FramingDraft {
     pub project_id: Uuid,
     /// Compare-and-set revision; every accepted change increments it.
@@ -42,6 +44,7 @@ pub struct FramingDraft {
     /// panel size and camera angle. A rig not listed shoots the shared
     /// framing.
     #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(as = "Option<Vec<RigFraming>>", optional))]
     pub rig_framings: Vec<RigFraming>,
     /// The revision that last changed what activation writes: the target,
     /// angle, panels' places and size. The view's survey, width and compared
@@ -49,6 +52,7 @@ pub struct FramingDraft {
     /// choosing a sky map asks for no activation. Set by the store; a draft
     /// saved before it existed reads its revision.
     #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(as = "Option<u64>", optional))]
     pub layout_revision: u64,
 }
 
@@ -274,11 +278,14 @@ impl FramingDraft {
 /// One rig's own layout over the shared target.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(try_from = "RigFramingBody")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorRigFraming"))]
 pub struct RigFraming {
     pub rig_id: Uuid,
     /// This rig's own target center; None follows the shared center, which
     /// is where every rig starts.
     #[serde(default, deserialize_with = "Option::deserialize")]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub center: Option<IcrsPosition>,
     /// This rig's camera angle; None follows the shared angle.
     #[serde(deserialize_with = "Option::deserialize")]

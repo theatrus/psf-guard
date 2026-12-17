@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DirectorRigProfileSummary, DirectorTemplate } from '../../../api/directorTypes';
+import type { DirectorRigProfileSummary, DirectorTemplate } from '../../../api/types';
 import { defaultExposure } from '../planModel';
 
 const rig = { default_exposure_seconds: { broadband: 120, narrowband: 300 } } as DirectorRigProfileSummary;

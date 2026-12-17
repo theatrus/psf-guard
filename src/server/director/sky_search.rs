@@ -39,13 +39,17 @@ pub(super) const COMET_SOURCE: &str = "Seiza minor-body catalog";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorNameSearchQuery")]
 pub(super) struct SearchQuery {
     q: String,
     #[serde(default = "default_limit")]
+    #[ts(as = "Option<usize>", optional)]
     limit: usize,
     /// Also ask Sesame (through the cache). Off while a name is being
     /// typed; on when the user asks for the name as typed.
     #[serde(default)]
+    #[ts(as = "Option<bool>", optional)]
     online: bool,
 }
 
@@ -55,13 +59,15 @@ fn default_limit() -> usize {
 
 /// One name the local catalog knows, with the designation or alias that
 /// matched what was typed.
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Clone, Debug, PartialEq, ts_rs::TS)]
+#[ts(rename = "DirectorNameSearchHit")]
 pub(super) struct SearchHit {
     pub name: String,
     pub common_name: String,
     pub kind: &'static str,
     /// Estimated anti-solar tail direction, east of north at the nucleus.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub tail_pa_degrees: Option<f64>,
     pub ra_degrees: f64,
     pub dec_degrees: f64,
@@ -69,17 +75,19 @@ pub(super) struct SearchHit {
     pub source: &'static str,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 pub(super) struct LocalHits {
     /// Whether the object catalog is on this server.
     pub available: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub note: Option<String>,
     pub items: Vec<SearchHit>,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(rename_all = "snake_case")]
+#[derive(ts_rs::TS)]
 pub(super) enum OnlineState {
     /// Not asked: the request did not say `online`.
     Skipped,
@@ -88,13 +96,15 @@ pub(super) enum OnlineState {
     Failed,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorNameSearch")]
 pub(super) struct SearchAnswer {
     pub query: String,
     pub local: LocalHits,
     pub online: Option<Resolved>,
     pub online_state: OnlineState,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub online_note: Option<String>,
     /// Whether the online answer came from the cache rather than Sesame.
     pub online_cached: bool,
@@ -387,6 +397,20 @@ pub(super) async fn search(
         online_cached,
     })))
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<SearchAnswer>(),
+        declaration::<SearchQuery>(),
+        declaration::<LocalHits>(),
+        declaration::<OnlineState>(),
+        declaration::<SearchHit>(),
+    ]
+};
 
 #[cfg(test)]
 mod tests {

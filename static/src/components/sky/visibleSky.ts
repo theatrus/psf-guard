@@ -1,6 +1,6 @@
 import { isAxiosError } from 'axios';
 import type { LonLat } from '../../utils/skyProjection';
-import type { DirectorVisibleSky, DirectorVisibleSkyRegion } from '../../api/directorTypes';
+import type { DirectorVisibleSky, DirectorVisibleSkyRegion } from '../../api/types';
 import { formatNightDate } from '../nights/nightsModel';
 import { formatNight } from './skyModel';
 

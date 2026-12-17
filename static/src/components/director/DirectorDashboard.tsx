@@ -3,8 +3,8 @@ import { Link, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import { apiClient } from '../../api/client';
-import type { DirectorRigStatusView, ForecastProvider } from '../../api/directorTypes';
-import type { RigNights } from '../../api/nightPlanTypes';
+import type { DirectorRigStatusView, ForecastProvider } from '../../api/types';
+import type { RigNights } from '../../api/types';
 import { describeNow, errorsOf, formatAge } from './dashboardModel';
 import { describeRecent, describeSequence, describeSyncAction } from './syncLiveModel';
 import { retryWhenBusy } from './retry';
@@ -86,10 +86,12 @@ export default function DirectorDashboard() {
             {sequence && <div data-testid="sync-sequence" title={view.sync?.sequence?.operation}>{directorNow && <span className="director-muted">Sync plugin: </span>}{sequence}{recent && <small className="director-muted"> · {recent}</small>}</div>}
             {!!view.recent_operations?.length && <details><summary>Completed operations ({view.recent_operations.length})</summary>
               <ol>{view.recent_operations.map(receipt => {
-                const { command, completion } = receipt.event.event.observation;
+                const event = receipt.event.event;
+                if (event.kind !== 'completed') return null;
+                const { command, completion } = event.observation;
                 return <li key={`${receipt.event.ledger_id}:${receipt.event.sequence}`}>
                   {command.operation.operation.replaceAll('_', ' ')}: {completion.outcome.outcome}, {Math.round(completion.elapsed_ms / 1000)} s
-                  {completion.outcome.reason && ` (${completion.outcome.reason})`}
+                  {'reason' in completion.outcome && completion.outcome.reason && ` (${completion.outcome.reason})`}
                   <span className="director-muted"> · completed {age(completion.ended_at_ms)} · received {age(receipt.received_at_ms)}</span>
                 </li>;
               })}</ol>

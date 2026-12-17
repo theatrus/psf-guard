@@ -52,7 +52,7 @@ generated.
 
 | # | Item | Status |
 |---|---|---|
-| 19 | [Generate the planner's API types](#generate-the-planners-api-types) | Not started |
+| 19 | [Generate the planner's API types](#generate-the-planners-api-types) | Partly done (2026-12-17): every planner type but the collaboration and transfer ones is generated |
 | 20 | [Fix every target's position at once](#fix-every-targets-position-at-once) ([#1219](https://github.com/theatrus/psf-guard/issues/1219)) | Done (2026-12-17); backported to 0.16 |
 | 21 | [Calibration limits that suit the frame's level](#calibration-limits-that-suit-the-frames-level) ([#1288](https://github.com/theatrus/psf-guard/issues/1288)) | Done (2026-12-17): each finding gives the number it was compared with; 0.16 needs a `seiza-calibration` 0.13 patch release for the same text |
 | 22 | [Very large libraries](#very-large-libraries) ([#1290](https://github.com/theatrus/psf-guard/issues/1290)) | Done (2026-12-17) for Images: lights read in pages, cards drawn near the view; backported to 0.16 |
@@ -166,12 +166,21 @@ share a TypeScript name.
 
 ### Generate the planner's API types
 
-`static/src/api/directorTypes.ts`, `nightPlanTypes.ts` and the files beside
-them (`alertTypes.ts`, `backupTypes.ts`, `collaborationTypes.ts`,
-`transferTypes.ts` and `weatherTypes.ts`, about 240 types) are still written
-by hand. Most mirror the `director-*` crates. Generate them the same way:
-derive `ts_rs::TS` behind a `ts` feature in each crate, list them in
-`src/server/api_types.rs`, and delete the hand-written files.
+The planner's types are generated like the rest: the `director-*` crates
+and `ts-planner` derive `ts_rs::TS` behind a `ts` feature, each planner
+route module lists the types it sends and reads, and
+`src/server/api_types.rs` writes them to `planner.ts`, `nightPlans.ts`,
+`alerts.ts`, `backups.ts` and `weather.ts`. A test fails when a generated
+type uses a type that no file declares.
+
+Some Rust fields are `&'static str` with a fixed set of values, such as an
+activation change's `action`. Their TypeScript type is set with
+`#[ts(type = "...")]` beside the field; an enum would keep the two in step.
+
+Left: `collaborationTypes.ts` and `transferTypes.ts` (23 types). Most
+collaboration replies are built with `serde_json::json!` or relayed from
+the collaboration server, so each needs a struct before it can be
+generated.
 
 ### Move the planner and stack previews into their own crates
 

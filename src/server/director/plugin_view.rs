@@ -9,7 +9,8 @@ use psf_guard_director_meta::{
 };
 use std::collections::BTreeMap;
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorPluginView")]
 pub(super) struct PluginView {
     coordinator_instance_id: Uuid,
     catalog_id: Uuid,
@@ -32,7 +33,8 @@ pub(super) struct PluginView {
     last_contact_at_ms: Option<u64>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorPluginClient")]
 struct PluginClient {
     #[serde(flatten)]
     client: Client,
@@ -43,6 +45,8 @@ struct PluginClient {
 /// How a client's equipment report compares with the rig's equipment.
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorEquipmentReview")]
 enum Review {
     /// The plugin has not reported.
     None,
@@ -54,7 +58,8 @@ enum Review {
     Accepted,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorPluginPlan")]
 struct ActivatedPlan {
     id: Uuid,
     name: String,
@@ -63,6 +68,8 @@ struct ActivatedPlan {
 /// Whether the plugin can get work, and if not, why.
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorPluginWork")]
 enum WorkState {
     NotAllowed,
     Off,
@@ -79,7 +86,8 @@ enum WorkState {
     NothingToRun,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorPluginGrant")]
 struct Grant {
     allocation_id: Uuid,
     client_id: Uuid,
@@ -293,6 +301,21 @@ pub(super) async fn get(
         Err(error) => pairing::no_store(error.into_response()),
     }
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<PluginView>(),
+        declaration::<PluginClient>(),
+        declaration::<Review>(),
+        declaration::<WorkState>(),
+        declaration::<Grant>(),
+        declaration::<ActivatedPlan>(),
+    ]
+};
 
 #[cfg(test)]
 mod tests {

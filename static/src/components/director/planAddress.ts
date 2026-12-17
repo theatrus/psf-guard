@@ -1,4 +1,4 @@
-import type { DirectorPlanRow } from '../../api/directorTypes';
+import type { DirectorPlanRow } from '../../api/types';
 import { withoutPlanningParams } from '../../hooks/useUrlState';
 
 const guidsOf = (row: DirectorPlanRow) => new Set(row.links.map(link => link.source_project_guid.toLowerCase()));

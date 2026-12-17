@@ -3,7 +3,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 import { isAxiosError } from 'axios';
 import { apiClient } from '../../api/client';
 import { useAccess } from '../../auth/access';
-import type { ObservingSettings, SchedulingOverrides } from '../../api/directorPreferences';
+import type { ObservingSettings, SchedulingOverrides } from '../../api/types';
 import { useDraftSection } from './pageDraftsState';
 import SchedulingFields from './SchedulingFields';
 import { compactOverrides, describeLimit, describeSource, LIMITS, sameOverrides as same, TS_DEFAULTS } from './schedulingModel';

@@ -5,7 +5,7 @@ import { isAxiosError } from 'axios';
 import { Check, ChevronDown, ChevronRight, CloudDownload, Plus } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import { useAccess } from '../../auth/access';
-import type { DirectorHorizon, DirectorIdentity, DirectorSiteProfileView, ForecastProvider } from '../../api/directorTypes';
+import type { DirectorHorizon, DirectorIdentity, DirectorSiteProfileView, ForecastProvider } from '../../api/types';
 import { DEFAULT_CLOUD_THRESHOLD, MAX_DEW_LIMIT, PROVIDER_LABEL, PROVIDER_URL } from './forecastLabels';
 import HorizonEditor from './HorizonEditor';
 import { identityId } from './identityId';
@@ -311,7 +311,7 @@ function SiteForecastStatus({ site }: { site: DirectorIdentity }) {
     {forecast
       ? <dl className="site-forecast-facts">
         <div><dt>Fetched</dt><dd>{when(forecast.fetched_at_ms)}</dd></div>
-        {forecast.checked_at_ms !== null && <div><dt>Unchanged at</dt><dd>{when(forecast.checked_at_ms)}</dd></div>}
+        {forecast.checked_at_ms != null && <div><dt>Unchanged at</dt><dd>{when(forecast.checked_at_ms)}</dd></div>}
         {last && <div><dt>Covers until</dt><dd>{when(last.end_ms)}</dd></div>}
         <div><dt>Plans use it</dt><dd>{data.fresh ? `Until ${when(forecast.expires_at_ms)}` : 'Expired: nights count as clear'}</dd></div>
         {data.next_refresh_ms !== null && <div><dt>Next refresh</dt><dd>{when(data.next_refresh_ms)}</dd></div>}

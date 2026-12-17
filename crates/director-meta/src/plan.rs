@@ -7,6 +7,8 @@ use psf_guard_director_core::MAX_REQUEST_BYTES;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorGoal"))]
 pub enum Goal {
     /// Accepted integration in hours; each rig converts through its exposure.
     Hours { value: f64 },
@@ -16,6 +18,8 @@ pub enum Goal {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorObjective"))]
 pub struct Objective {
     pub id: Uuid,
     /// Core bandpass identity, such as `h_alpha` or `red`.
@@ -30,6 +34,8 @@ pub struct Objective {
 /// still reads the same if the rig database edits or drops the template.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorTemplateChoice"))]
 pub struct TemplateChoice {
     #[serde(deserialize_with = "Option::deserialize")]
     pub template_guid: Option<Uuid>,
@@ -46,11 +52,14 @@ pub struct TemplateChoice {
     #[serde(deserialize_with = "Option::deserialize")]
     pub readout_mode: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub moon: Option<psf_guard_director_core::moon::MoonPolicy>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorContribution"))]
 pub struct Contribution {
     pub id: Uuid,
     pub objective_id: Uuid,
@@ -63,6 +72,7 @@ pub struct Contribution {
     /// This rig's own goal for the objective, in place of the objective's,
     /// for a slower or faster rig. Absent means the objective's goal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub goal: Option<Goal>,
 }
 
@@ -91,6 +101,8 @@ fn valid_goal(goal: Goal) -> Result<(), Error> {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorPlanDraft"))]
 pub struct PlanDraft {
     pub project_id: Uuid,
     pub revision: u64,

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { DirectorSkyPosition } from '../../api/directorTypes';
+import type { DirectorSkyPosition } from '../../api/types';
 import { pixelScale, type Stage, type StageView } from './framingModel';
 
 /** A survey image the server rendered: stereographic about its center,

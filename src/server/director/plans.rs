@@ -33,7 +33,8 @@ const MAX_LINKS: usize = 4096;
 
 /// One target of a linked project and its frames: what the exposure plans
 /// ask for, have, and have accepted. A mosaic has one per panel.
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorTargetProgress")]
 struct TargetProgress {
     name: String,
     desired: i64,
@@ -48,7 +49,8 @@ struct TargetProgress {
     rotation_degrees: Option<f64>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorPlanLink")]
 struct PlanLink {
     catalog_slug: String,
     catalog_name: String,
@@ -151,7 +153,7 @@ fn project_facts(connection: &Connection) -> rusqlite::Result<BTreeMap<i64, Proj
 
 /// Frames across every linked database, so the list can say how far a plan
 /// has come without opening it.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 struct Progress {
     desired: i64,
     acquired: i64,
@@ -162,11 +164,13 @@ struct Progress {
 
 /// Enough of the framing for the plan list to draw a thumbnail: the
 /// survey view at the center, with the panel rectangles over it.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorFramingSummary")]
 struct FramingSummary {
     /// `draft`: a framing saved in Director. `catalog`: no draft yet, so the
     /// first linked database's target stands in, with the rig's field as
     /// the panel when its optics are known.
+    #[ts(type = "'draft' | 'catalog'")]
     source: &'static str,
     revision: u64,
     target_name: String,
@@ -182,14 +186,14 @@ struct FramingSummary {
     extent: Option<PanelSize>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 struct PlanSummary {
     revision: u64,
     objectives: u32,
     rigs: u32,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 struct ActivationSummary {
     revision: u64,
     applied_at_ms: u64,
@@ -203,10 +207,12 @@ struct ActivationSummary {
 /// activation. Read from the records and one fingerprint query per
 /// database; the activation check, run in the workspace, also finds what a
 /// newer build would write differently.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorActivationDue")]
 struct ActivationDue {
     never: bool,
     /// `plan` and `framing`: the saved parts newer than the last activation.
+    #[ts(type = "Array<'plan' | 'framing'>")]
     parts: Vec<&'static str>,
     /// Rigs the saved plan shoots that the last activation left out.
     left_out: Vec<NamedIdentity>,
@@ -219,7 +225,8 @@ struct ActivationDue {
 /// Each freshly read database's planning-row fingerprints, by catalog id.
 type RowDigests<'a> = HashMap<Uuid, &'a HashMap<Uuid, String>>;
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorPlanRow")]
 pub(super) struct PlanRow {
     project: NamedIdentity,
     links: Vec<PlanLink>,
@@ -400,7 +407,8 @@ fn target_progress(
     Ok(by_project)
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorPlanList")]
 pub(super) struct PlanList {
     rows: Vec<PlanRow>,
     /// Databases and records the list could not read or take in, and why.
@@ -1597,3 +1605,21 @@ pub(super) async fn list(
         .await?;
     Ok(Json(ApiResponse::success(list)))
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<PlanList>(),
+        declaration::<ActivationDue>(),
+        declaration::<ActivationSummary>(),
+        declaration::<FramingSummary>(),
+        declaration::<PlanLink>(),
+        declaration::<PlanRow>(),
+        declaration::<PlanSummary>(),
+        declaration::<Progress>(),
+        declaration::<TargetProgress>(),
+    ]
+};

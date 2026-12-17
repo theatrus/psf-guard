@@ -28,41 +28,55 @@ const MAX_FRESH_MS: u64 = 600_000;
 const MAX_TEXT_CHARS: usize = 200;
 
 /// The running instruction the plugin judged most specific.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "SyncSequenceActivity")]
 pub struct SequenceActivity {
     /// `exposing`, `autofocus`, `time_wait`, … Kinds this server does not
     /// know are kept; the page shows them as another instruction.
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub started_ms: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub until_ms: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub target_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub filter: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub exposure_seconds: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub completed: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub total: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub target_temperature_c: Option<f64>,
 }
 
 /// When the plugin last saw each N.I.N.A. event this session.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct RecentEvents {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub image_saved_ms: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub dither_ms: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub autofocus_ms: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub meridian_flip_ms: Option<i64>,
 }
 
@@ -82,7 +96,8 @@ pub struct SequenceReport {
 }
 
 /// The newest report for one database.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "SyncSequenceStatus")]
 pub struct SequenceStatus {
     pub session_id: Uuid,
     pub reported_at_ms: i64,
@@ -90,8 +105,10 @@ pub struct SequenceStatus {
     pub fresh_for_ms: u64,
     pub running: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub operation: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub activity: Option<SequenceActivity>,
     pub recent: RecentEvents,
 }
@@ -185,7 +202,7 @@ impl SyncSequenceStatuses {
 }
 
 /// What the Live page shows about the Sync plugin on one rig.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct SyncLive {
     /// The newest authenticated Sync call from any paired client.
     pub last_contact_ms: Option<u64>,

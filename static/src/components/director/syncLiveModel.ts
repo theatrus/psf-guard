@@ -1,4 +1,4 @@
-import type { SyncLatestAction, SyncLive, SyncSequenceActivity } from '../../api/directorTypes';
+import type { SyncLatestAction, SyncLive, SyncSequenceActivity } from '../../api/types';
 import { formatAge } from './dashboardModel';
 
 const SUBJECT: Record<string, string> = { merge: 'catalog', push_planning: 'planning', push_grades: 'grades' };

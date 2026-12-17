@@ -23,6 +23,8 @@ const MAX_TIME_MS: u64 = 4_102_444_800_000; // 2100-01-01
 /// What a mark covers: a site's sky, or one rig.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "NightMarkScope"))]
 pub enum MarkScope {
     /// Every rig whose planning site this is.
     Site,
@@ -67,6 +69,8 @@ impl FromStr for MarkScope {
 /// A night's availability.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "NightAvailabilityState"))]
 pub enum Availability {
     /// Clear all night.
     Available,
@@ -108,6 +112,7 @@ impl FromStr for Availability {
 /// One night's mark at one scope.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct NightMark {
     pub date: NightDate,
     pub state: Availability,
@@ -124,12 +129,16 @@ pub struct NightMark {
 /// A night to mark: what a person enters, before the store stamps it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "NightMarkEdit"))]
 pub struct MarkEdit {
     pub date: NightDate,
     pub state: Availability,
     #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(as = "Option<Vec<Interval>>", optional))]
     pub windows: Vec<Interval>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(as = "Option<String>", optional))]
     pub note: String,
 }
 
@@ -169,6 +178,7 @@ impl MarkEdit {
 /// A scope's marks over a range of nights.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct NightMarks {
     pub scope: MarkScope,
     pub scope_id: Uuid,

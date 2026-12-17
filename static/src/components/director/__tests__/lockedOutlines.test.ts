@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DirectorFramingDraft, DirectorMeasuredGeometry, DirectorRigProfileSummary } from '../../../api/directorTypes';
+import type { DirectorFramingDraft, DirectorMeasuredGeometry, DirectorRigProfileSummary } from '../../../api/types';
 import { lockedOutlines, offsetFrom, stateFromDraft } from '../framingModel';
 import { gridLayout } from '../mosaicLayout';
 

@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import { server } from '../../../test/msw-server';
-import type { RigWeather } from '../../../api/weatherTypes';
+import type { RigWeather } from '../../../api/types';
 import RigWeatherPanel, { RigWeatherSummary } from '../RigWeather';
 import { OPEN_SETTINGS_EVENT, type OpenSettingsDetail } from '../../../utils/settingsIntent';
 

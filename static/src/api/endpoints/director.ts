@@ -1,6 +1,6 @@
 // The planner: rigs, plans, framing, activation, nights and collaborations.
 
-import type { RigWeather, WeatherObservation } from '../weatherTypes';
+import type { RigWeather, WeatherObservation } from '../types';
 import type {
   CollaborationAction,
   CollaborationConnection,
@@ -19,7 +19,7 @@ import type {
   NightPlans,
   NightPlansRequest,
   TsChanges,
-} from '../nightPlanTypes';
+} from '../types';
 import type {
   DirectorAdoptionPlan,
   DirectorAdoptionReport,
@@ -65,7 +65,7 @@ import type {
   DirectorPlanDeletionOutcome,
   DirectorCollaborationLeave,
   DirectorCollaborationLeft,
-} from '../directorTypes';
+} from '../types';
 import type { ApiResponse } from '../types';
 import { getApi } from '../http';
 
@@ -144,15 +144,15 @@ export const directorApi = {
     return data.data;
   },
   /** What removing a database deletes from Director; `null` when it has no rig. */
-  getDirectorRigRemoval: async (slug: string): Promise<import('../directorTypes').DirectorRigRemoval | null> => {
+  getDirectorRigRemoval: async (slug: string): Promise<import('../types').DirectorRigRemoval | null> => {
     const api = await getApi();
-    const { data } = await api.get<ApiResponse<{ removal: import('../directorTypes').DirectorRigRemoval | null }>>(`/director/v1/catalogs/${encodeURIComponent(slug)}/rig/removal`);
+    const { data } = await api.get<ApiResponse<{ removal: import('../types').DirectorRigRemoval | null }>>(`/director/v1/catalogs/${encodeURIComponent(slug)}/rig/removal`);
     if (!data.data) throw new Error(data.error || 'Failed to read what removing this database deletes');
     return data.data.removal;
   },
-  getDirectorPlugin: async (slug: string): Promise<import('../directorTypes').DirectorPluginView> => {
+  getDirectorPlugin: async (slug: string): Promise<import('../types').DirectorPluginView> => {
     const api = await getApi();
-    const { data } = await api.get<ApiResponse<import('../directorTypes').DirectorPluginView>>(`/director/v1/catalogs/${encodeURIComponent(slug)}/rig/plugin`);
+    const { data } = await api.get<ApiResponse<import('../types').DirectorPluginView>>(`/director/v1/catalogs/${encodeURIComponent(slug)}/rig/plugin`);
     if (!data.data) throw new Error(data.error || 'Failed to load the Director plugin');
     return data.data;
   },
@@ -167,7 +167,7 @@ export const directorApi = {
     const api = await getApi();
     await api.delete(`/director/v1/rigs/${encodeURIComponent(rig)}/clients/${encodeURIComponent(client)}`);
   },
-  saveDirectorWorkPolicy: async (rig: string, change: { coordinator_instance_id: string; expected_revision: number; policy: import('../directorTypes').DirectorWorkPolicy }): Promise<void> => {
+  saveDirectorWorkPolicy: async (rig: string, change: { coordinator_instance_id: string; expected_revision: number; policy: import('../types').DirectorWorkPolicy }): Promise<void> => {
     const api = await getApi();
     await api.put(`/director/v1/rigs/${encodeURIComponent(rig)}/workload-policy`, change);
   },
@@ -190,39 +190,39 @@ export const directorApi = {
     return data.data;
   },
 
-  getDirectorSiteProfile: async (site: string): Promise<import('../directorTypes').DirectorSiteProfileView> => {
+  getDirectorSiteProfile: async (site: string): Promise<import('../types').DirectorSiteProfileView> => {
     const api = await getApi();
-    const { data } = await api.get<ApiResponse<import('../directorTypes').DirectorSiteProfileView>>(`/director/v1/sites/${encodeURIComponent(site)}/profile`);
+    const { data } = await api.get<ApiResponse<import('../types').DirectorSiteProfileView>>(`/director/v1/sites/${encodeURIComponent(site)}/profile`);
     if (!data.data) throw new Error(data.error || 'Failed to load the site');
     return data.data;
   },
 
-  saveDirectorSiteProfile: async (site: string, edit: import('../directorTypes').DirectorSiteProfileEdit): Promise<import('../directorTypes').DirectorSiteProfileView> => {
+  saveDirectorSiteProfile: async (site: string, edit: import('../types').DirectorSiteProfileEdit): Promise<import('../types').DirectorSiteProfileView> => {
     const api = await getApi();
-    const { data } = await api.put<ApiResponse<import('../directorTypes').DirectorSiteProfileView>>(`/director/v1/sites/${encodeURIComponent(site)}/profile`, edit);
+    const { data } = await api.put<ApiResponse<import('../types').DirectorSiteProfileView>>(`/director/v1/sites/${encodeURIComponent(site)}/profile`, edit);
     if (!data.data) throw new Error(data.error || 'Failed to save the site');
     return data.data;
   },
 
-  getSiteForecast: async (site: string): Promise<import('../directorTypes').SiteForecastView> => {
+  getSiteForecast: async (site: string): Promise<import('../types').SiteForecastView> => {
     const api = await getApi();
-    const { data } = await api.get<ApiResponse<import('../directorTypes').SiteForecastView>>(`/director/v1/sites/${encodeURIComponent(site)}/forecast`);
+    const { data } = await api.get<ApiResponse<import('../types').SiteForecastView>>(`/director/v1/sites/${encodeURIComponent(site)}/forecast`);
     if (!data.data) throw new Error(data.error || "Failed to load the site's forecast");
     return data.data;
   },
 
   /** Ask the site's provider now. A failed ask still answers, with the error in its status. */
-  refreshSiteForecast: async (site: string): Promise<import('../directorTypes').SiteForecastView> => {
+  refreshSiteForecast: async (site: string): Promise<import('../types').SiteForecastView> => {
     const api = await getApi();
-    const { data } = await api.post<ApiResponse<import('../directorTypes').SiteForecastView>>(`/director/v1/sites/${encodeURIComponent(site)}/forecast/refresh`);
+    const { data } = await api.post<ApiResponse<import('../types').SiteForecastView>>(`/director/v1/sites/${encodeURIComponent(site)}/forecast/refresh`);
     if (!data.data) throw new Error(data.error || "Failed to fetch the site's forecast");
     return data.data;
   },
 
   /** Read N.I.N.A. `.hrz` text into a horizon; nothing is stored. */
-  parseDirectorHorizon: async (text: string): Promise<import('../directorTypes').DirectorHorizon> => {
+  parseDirectorHorizon: async (text: string): Promise<import('../types').DirectorHorizon> => {
     const api = await getApi();
-    const { data } = await api.post<ApiResponse<import('../directorTypes').DirectorHorizon>>('/director/v1/horizons/parse', { text });
+    const { data } = await api.post<ApiResponse<import('../types').DirectorHorizon>>('/director/v1/horizons/parse', { text });
     if (!data.data) throw new Error(data.error || 'Failed to read the horizon file');
     return data.data;
   },
@@ -365,27 +365,27 @@ export const directorApi = {
     return data.data;
   },
 
-  getObservingDefaults: async (): Promise<import('../directorPreferences').ObservingDefaults> => {
+  getObservingDefaults: async (): Promise<import('../types').ObservingDefaults> => {
     const api = await getApi();
-    const { data } = await api.get<ApiResponse<import('../directorPreferences').ObservingDefaults>>('/director/v1/preferences');
+    const { data } = await api.get<ApiResponse<import('../types').ObservingDefaults>>('/director/v1/preferences');
     if (!data.data) throw new Error(data.error || 'Failed to load observing defaults');
     return data.data;
   },
-  getObservingSettings: async (scope: import('../directorPreferences').PreferenceScope, id: string): Promise<import('../directorPreferences').ObservingSettings> => {
+  getObservingSettings: async (scope: import('../types').PreferenceScope, id: string): Promise<import('../types').ObservingSettings> => {
     const api = await getApi();
-    const { data } = await api.get<ApiResponse<import('../directorPreferences').ObservingSettings>>(`/director/v1/preferences/${scope}/${encodeURIComponent(id)}`);
+    const { data } = await api.get<ApiResponse<import('../types').ObservingSettings>>(`/director/v1/preferences/${scope}/${encodeURIComponent(id)}`);
     if (!data.data) throw new Error(data.error || 'Failed to load observing preferences');
     return data.data;
   },
-  saveObservingSettings: async (settings: import('../directorPreferences').ObservingSettings): Promise<import('../directorPreferences').ObservingSettings> => {
+  saveObservingSettings: async (settings: import('../types').ObservingSettings): Promise<import('../types').ObservingSettings> => {
     const api = await getApi();
-    const { data } = await api.put<ApiResponse<import('../directorPreferences').ObservingSettings>>(`/director/v1/preferences/${settings.scope}/${encodeURIComponent(settings.scope_id)}`, settings);
+    const { data } = await api.put<ApiResponse<import('../types').ObservingSettings>>(`/director/v1/preferences/${settings.scope}/${encodeURIComponent(settings.scope_id)}`, settings);
     if (!data.data) throw new Error(data.error || 'Failed to save observing preferences');
     return data.data;
   },
-  getEffectiveObserving: async (rig: string, project?: string): Promise<import('../directorPreferences').EffectiveObserving> => {
+  getEffectiveObserving: async (rig: string, project?: string): Promise<import('../types').EffectiveObserving> => {
     const api = await getApi();
-    const { data } = await api.get<ApiResponse<import('../directorPreferences').EffectiveObserving>>(`/director/v1/rigs/${encodeURIComponent(rig)}/preferences`, { params: { project_id: project } });
+    const { data } = await api.get<ApiResponse<import('../types').EffectiveObserving>>(`/director/v1/rigs/${encodeURIComponent(rig)}/preferences`, { params: { project_id: project } });
     if (!data.data) throw new Error(data.error || 'Failed to resolve observing preferences');
     return data.data;
   },
@@ -544,9 +544,9 @@ export const directorApi = {
   },
 
   /** When each rig the plan is activated on finishes it, by its own schedule. */
-  getDirectorProjection: async (projectId: string, request: { nights?: number; start_ms?: number } = {}): Promise<import('../directorTypes').DirectorProjection> => {
+  getDirectorProjection: async (projectId: string, request: { nights?: number; start_ms?: number } = {}): Promise<import('../types').DirectorProjection> => {
     const api = await getApi();
-    const { data } = await api.post<ApiResponse<import('../directorTypes').DirectorProjection>>(`/director/v1/projects/${encodeURIComponent(projectId)}/projection`, request);
+    const { data } = await api.post<ApiResponse<import('../types').DirectorProjection>>(`/director/v1/projects/${encodeURIComponent(projectId)}/projection`, request);
     if (!data.data) throw new Error(data.error || 'Failed to project the plan');
     return data.data;
   },
@@ -562,16 +562,16 @@ export const directorApi = {
   },
 
   /** `signal` cancels the request: the server stops measuring for it. */
-  getDirectorVisibleSky: async (request: import('../directorTypes').DirectorVisibleSkyRequest, signal?: AbortSignal): Promise<import('../directorTypes').DirectorVisibleSky> => {
+  getDirectorVisibleSky: async (request: import('../types').DirectorVisibleSkyRequest, signal?: AbortSignal): Promise<import('../types').DirectorVisibleSky> => {
     const api = await getApi();
-    const { data } = await api.post<ApiResponse<import('../directorTypes').DirectorVisibleSky>>('/director/v1/sky/visible-region', request, { signal });
+    const { data } = await api.post<ApiResponse<import('../types').DirectorVisibleSky>>('/director/v1/sky/visible-region', request, { signal });
     if (!data.data) throw new Error(data.error || 'Failed to work out the visible sky');
     return data.data;
   },
 
-  getDirectorVisiblePlaces: async (request: import('../directorTypes').DirectorVisiblePlacesRequest, signal?: AbortSignal): Promise<import('../directorTypes').DirectorVisiblePlaces> => {
+  getDirectorVisiblePlaces: async (request: import('../types').DirectorVisiblePlacesRequest, signal?: AbortSignal): Promise<import('../types').DirectorVisiblePlaces> => {
     const api = await getApi();
-    const { data } = await api.post<ApiResponse<import('../directorTypes').DirectorVisiblePlaces>>('/director/v1/sky/visible-places', request, { signal });
+    const { data } = await api.post<ApiResponse<import('../types').DirectorVisiblePlaces>>('/director/v1/sky/visible-places', request, { signal });
     if (!data.data) throw new Error(data.error || 'Failed to count the nights in view');
     return data.data;
   },

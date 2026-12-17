@@ -1,4 +1,4 @@
-import type { PreferenceSource, SchedulingOverrides, SchedulingValues } from '../../api/directorPreferences';
+import type { PreferenceSource, SchedulingOverrides, SchedulingValues } from '../../api/types';
 
 export type LimitKey = keyof SchedulingValues;
 

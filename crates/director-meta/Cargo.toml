@@ -7,7 +7,13 @@ license = "Apache-2.0"
 publish = false
 description = "Opt-in coordination identity storage for PSF Guard Director"
 
+[features]
+# Derive `ts_rs::TS` on the types PSF Guard's API returns, so the browser's
+# types are generated from them.
+ts = ["dep:ts-rs", "psf-guard-director-core/ts", "psf-guard-director-interop/ts", "psf-guard-director-ledger/ts"]
+
 [dependencies]
+ts-rs = { workspace = true, optional = true }
 psf-guard-director-core = { path = "../director-core" }
 psf-guard-director-ledger = { path = "../director-ledger" }
 psf-guard-director-interop = { path = "../director-interop" }

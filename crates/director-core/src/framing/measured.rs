@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorMeasuredSource"))]
 pub enum MeasuredSource {
     /// Fresh plate solves of the frames' pixels.
     Solved,
@@ -23,6 +25,8 @@ pub enum MeasuredSource {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorMeasuredGeometry"))]
 pub struct MeasuredGeometry {
     /// Where the frames were shot, the median over them.
     pub center: IcrsPosition,

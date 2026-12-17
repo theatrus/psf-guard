@@ -24,6 +24,7 @@ pub use meridian::{meridian_windows, MeridianWindows};
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct HorizonPoint {
     pub azimuth_degrees: f64,
     pub altitude_degrees: f64,
@@ -33,6 +34,8 @@ pub struct HorizonPoint {
 /// 360, linear segments and modulo-360 queries. Keep unequal endpoint values.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorHorizon"))]
 pub enum Horizon {
     FixedMinimum {},
     Custom { points: Vec<HorizonPoint> },
@@ -51,6 +54,8 @@ pub struct AltitudeLimits {
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorSite"))]
 pub struct Site {
     pub latitude_degrees: f64,
     /// East-positive longitude.
@@ -60,6 +65,8 @@ pub struct Site {
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorSkyPosition"))]
 pub struct IcrsPosition {
     pub ra_degrees: f64,
     pub dec_degrees: f64,

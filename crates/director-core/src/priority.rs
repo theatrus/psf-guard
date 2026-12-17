@@ -14,6 +14,8 @@ pub const SCALE: u16 = 10_000;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "PreferenceFactor"))]
 pub enum Factor {
     Importance,
     WindowUrgency,
@@ -45,6 +47,8 @@ pub enum Preset {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ObservingPolicy"))]
 pub struct Policy {
     /// Relative weights, not percentages. Zero disables a factor.
     #[serde(deserialize_with = "read_weights")]
@@ -97,6 +101,8 @@ pub fn ts_importance(priority: Option<i64>) -> u16 {
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "PreferenceScope"))]
 pub enum Scope {
     Global,
     Site,
@@ -106,6 +112,8 @@ pub enum Scope {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "PreferenceSource"))]
 pub struct Source {
     pub scope: Scope,
     pub id: String,
@@ -114,8 +122,11 @@ pub struct Source {
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ObservingOverrides"))]
 pub struct Overrides {
     #[serde(default, deserialize_with = "read_weights")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<BTreeMap<Factor, u16>>", optional))]
     pub weights: BTreeMap<Factor, u16>,
     pub importance: Option<u16>,
     pub minimum_dwell_ms: Option<u64>,
@@ -143,6 +154,8 @@ impl Overrides {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "PriorityLayer"))]
 pub struct Layer {
     pub source: Source,
     pub overrides: Overrides,
@@ -150,6 +163,7 @@ pub struct Layer {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Provenance {
     pub weights: BTreeMap<Factor, Source>,
     pub importance: Source,
@@ -159,6 +173,7 @@ pub struct Provenance {
 
 /// Construct only with resolve: retain both editable intent and effective sources.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ResolvedPolicy {
     schema_version: u32,
     policy: Policy,

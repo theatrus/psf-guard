@@ -1,4 +1,4 @@
-import type { NightPlanPriority, TsChanges, TsProject, TsProjectState } from '../../api/nightPlanTypes';
+import type { NightPlanPriority, TsChanges, TsProject, TsProjectState } from '../../api/types';
 
 /** An edit of a rig's Target Scheduler rows: what each changed project and
  *  target is set to. */

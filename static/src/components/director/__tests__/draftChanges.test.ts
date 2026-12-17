@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DirectorPlanDraft } from '../../../api/directorTypes';
+import type { DirectorPlanDraft } from '../../../api/types';
 import { describeFramingChanges, describePlanChanges } from '../draftChanges';
 import type { FramingState } from '../framingModel';
 import { NUMBERED_PATTERN, gridLayout, nameByPattern, renamePanel, setLocked } from '../mosaicLayout';

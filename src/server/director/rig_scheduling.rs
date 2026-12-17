@@ -21,14 +21,15 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         .route("/rigs/{rig}/scheduling/apply", axum::routing::post(apply))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 struct LimitChange {
     label: &'static str,
     was: String,
     now: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorRigSchedulingProject")]
 struct ProjectChange {
     name: String,
     /// Target Scheduler's state: 0 draft, 1 active, 2 inactive, 3 closed.
@@ -38,7 +39,8 @@ struct ProjectChange {
     changes: Vec<LimitChange>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorRigScheduling")]
 pub(super) struct Report {
     rig: NamedIdentity,
     catalog_slug: String,
@@ -58,6 +60,8 @@ pub(super) struct Report {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorRigSchedulingApply")]
 pub(super) struct Apply {
     digest: String,
 }
@@ -404,3 +408,16 @@ fn plan(
     planned.digest = catalog_discovery::digest(lines.join("\n").as_bytes());
     Ok(planned)
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<Apply>(),
+        declaration::<Report>(),
+        declaration::<LimitChange>(),
+        declaration::<ProjectChange>(),
+    ]
+};

@@ -1,4 +1,4 @@
-import type { DirectorPlanRow } from '../../api/directorTypes';
+import type { DirectorPlanRow } from '../../api/types';
 
 /** The plan's name, or a rig's name for its project or database. */
 export function matchesSearch(row: DirectorPlanRow, search: string): boolean {

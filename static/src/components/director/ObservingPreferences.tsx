@@ -6,7 +6,7 @@ import { apiClient } from '../../api/client';
 import { useAccess } from '../../auth/access';
 import { EditedMark } from './pageDrafts';
 import { useDraftSection, useDrafts } from './pageDraftsState';
-import type { ObservingSettings, PreferenceScope, SchedulingOverrides } from '../../api/directorPreferences';
+import type { ObservingSettings, PreferenceScope, SchedulingOverrides } from '../../api/types';
 import SchedulingFields from './SchedulingFields';
 import { compactOverrides, inheritedLimits } from './schedulingModel';
 import './ObservingPreferences.css';

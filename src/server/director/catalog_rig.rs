@@ -8,18 +8,23 @@ use std::time::Duration;
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorRigPlan")]
 pub(super) struct Plan {
     catalog_id: Uuid,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(ts_rs::TS)]
+#[ts(rename = "DirectorRigApply")]
 pub(super) struct Apply {
     plan: Plan,
     preview_digest: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorRigReport")]
 pub(super) struct Report {
     binding: CatalogRig,
     preview_digest: String,
@@ -165,3 +170,15 @@ fn binding_error(error: StoreError) -> AdoptionError {
         other => Error::from(other).into(),
     }
 }
+
+/// The types this module's routes send and receive, for the browser's
+/// generated types (`crate::server::api_types`).
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<Plan>(),
+        declaration::<Apply>(),
+        declaration::<Report>(),
+    ]
+};

@@ -1,4 +1,4 @@
-import type { DirectorRigSummary } from '../../api/directorTypes';
+import type { DirectorRigSummary } from '../../api/types';
 import { describeRigNow, rigIsExposing } from '../director/rigNow';
 
 export interface LiveSummary {

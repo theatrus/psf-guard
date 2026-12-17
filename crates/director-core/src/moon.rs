@@ -9,6 +9,8 @@ pub(crate) use windows::{Cell as MoonCell, MoonTrack};
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "DirectorMoonPolicy"))]
 pub struct MoonPolicy {
     pub enabled: bool,
     pub separation_degrees: f64,

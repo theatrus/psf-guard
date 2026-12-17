@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../../api/client';
-import type { CloudAssessment, RigWeather } from '../../api/weatherTypes';
+import type { CloudAssessment, RigWeather } from '../../api/types';
 import { useDirectorClock } from '../../hooks/useDirectorClock';
 import { formatAge } from './dashboardModel';
 import { PROVIDER_LABEL, PROVIDER_URL } from './forecastLabels';

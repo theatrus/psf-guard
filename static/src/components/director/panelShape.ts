@@ -1,4 +1,4 @@
-import type { DirectorLayoutIssue } from '../../api/directorTypes';
+import type { DirectorLayoutIssue } from '../../api/types';
 
 /** Panels as convex quadrilaterals in the mosaic's camera frame, and the
  *  minimum overlap rule read from their intersections: the browser's port of

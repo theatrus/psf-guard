@@ -1,4 +1,4 @@
-import type { DirectorVisibleSky, DirectorVisibleSkyRegion } from '../../api/directorTypes';
+import type { DirectorVisibleSky, DirectorVisibleSkyRegion } from '../../api/types';
 import type { LonLat } from '../../utils/skyProjection';
 import { formatNight } from './skyModel';
 import { countAt, type SkyCounts } from './skyShade';
