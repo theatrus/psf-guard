@@ -9,7 +9,9 @@
 - Images, Sequence and Stacks show every light in the catalog. Before, they
   stopped at 10,000, so a catalog with more lights left the rest out of
   Images with no project chosen. PSF Guard now reads the lights in pages of
-  5,000.
+  5,000. When Images shows more than 2,000 cards, it draws only the cards
+  near the part of the page you can see, so a catalog of 20,000 lights
+  scrolls without the browser running short of memory.
   ([#1290](https://github.com/theatrus/psf-guard/issues/1290))
 - A plan that follows its Target Scheduler project names later panels as
   the targets are named now. After you rename a mosaic's targets in Target
