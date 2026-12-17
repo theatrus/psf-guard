@@ -376,7 +376,8 @@ pub async fn get_image_calibration(
     Ok(Json(ApiResponse::success(explanation)))
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "CalibratedCopies")]
 pub struct CalibratedCopiesResponse {
     /// Pair calibrated and registered copies with their lights.
     pub pair: bool,

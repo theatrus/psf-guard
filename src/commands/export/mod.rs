@@ -423,7 +423,7 @@ pub struct ExportOptions {
     pub exclude_calibration: bool,
 }
 
-#[derive(Debug, Clone, Default, serde::Serialize)]
+#[derive(Debug, Clone, Default, serde::Serialize, ts_rs::TS)]
 pub struct ExportSummary {
     pub planned: usize,
     /// Stopped before every planned file was placed.
@@ -838,7 +838,8 @@ impl SettingsNotes {
 }
 
 /// How planned files land at the destination.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+#[ts(rename = "ExportPlacement")]
 #[serde(rename_all = "snake_case")]
 pub enum Placement {
     Copy,

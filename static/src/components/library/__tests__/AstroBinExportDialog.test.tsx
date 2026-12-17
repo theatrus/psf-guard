@@ -46,6 +46,7 @@ const exportFor = (detail: 'essentials' | 'full', mapped: boolean): AstroBinExpo
   total_exposure_seconds: 23100,
   unmapped_filters: mapped ? [] : ['L'],
   lights_missing_files: 0,
+  uncalibrated_lights: 0,
   notes: [],
 });
 

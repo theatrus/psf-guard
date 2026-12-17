@@ -927,7 +927,8 @@ pub struct CreateDatabaseResponse {
 
 /// Body of `POST /api/db/{db_id}/import` — import FITS folders into an
 /// existing database as a background job.
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Default, ts_rs::TS)]
+#[ts(optional_fields)]
 pub struct ImportRequest {
     /// Directories to scan; defaults to the database's configured image_dirs.
     #[serde(default)]
@@ -939,6 +940,7 @@ pub struct ImportRequest {
     /// Plan + count without writing (the transaction is rolled back). No
     /// quality job is queued afterwards.
     #[serde(default)]
+    #[ts(optional, as = "Option<_>")]
     pub dry_run: bool,
     /// Queue the separate database quality job after import (default false).
     #[serde(default)]
@@ -955,8 +957,8 @@ pub struct ImportRequest {
     /// `calibration`.
     #[serde(default)]
     pub scope: Option<crate::commands::import::ImportScope>,
-    /// Leave processing artifacts (integration masters, PixInsight
-    /// intermediates) out of the catalog (default false).
+    /// Leave processing artifacts (integration masters and intermediate
+    /// files) out of the catalog (default false).
     #[serde(default)]
     pub skip_processed: Option<bool>,
     /// Take lights from a rig the catalog has not recorded (default false:
@@ -969,7 +971,8 @@ pub struct ImportRequest {
 }
 
 /// Status returned by both the import-start and import-progress endpoints.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "ImportStatus")]
 pub struct ImportStatusResponse {
     /// POST: whether this request started a new job. GET: whether a job is
     /// currently running.
@@ -1135,7 +1138,8 @@ pub struct ServerExportRequest {
 /// Response of both methods on `/api/db/{db_id}/export/server`. On POST,
 /// `started` says whether THIS request began the job; on GET it mirrors
 /// `progress.running`.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "ExportStatus")]
 pub struct ExportStatusResponse {
     pub started: bool,
     pub progress: crate::server::export_job::ExportJobProgress,

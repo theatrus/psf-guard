@@ -37,7 +37,8 @@ pub struct QueuedRun {
 
 /// What a client sees of a queued run: its place in the whole line, since
 /// runs from every database share it.
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq, ts_rs::TS)]
+#[ts(rename = "WbppQueuedRun")]
 pub struct QueuedRunSummary {
     pub id: String,
     pub scope: String,

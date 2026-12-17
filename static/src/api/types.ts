@@ -12,7 +12,6 @@ export * from './types/rejects';
 export * from './types/calibrations';
 export * from './types/stackPreviews';
 export * from './types/studio';
-export * from './types/transfer';
 
 // Generated from the server's Rust types; see `src/generated/api/`.
 export * from '../generated/api/auth';
@@ -21,4 +20,5 @@ export * from '../generated/api/databases';
 export * from '../generated/api/import';
 export * from '../generated/api/mosaic';
 export * from '../generated/api/status';
+export * from '../generated/api/transfer';
 export * from '../generated/api/workers';

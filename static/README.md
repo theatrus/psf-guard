@@ -260,6 +260,8 @@ so far:
 - `mosaic.ts`: a project's mosaic and `SkyPreview`.
 - `status.ts`: the server's version and banner, the job list, and the
   update notice.
+- `transfer.ts`: imports and exports, AstroBin exports, and runs of the
+  external stacking program.
 - `workers.ts`: remote workers and their tokens.
 
 The other types in `src/api/types/` are still written by hand.

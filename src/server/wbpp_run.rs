@@ -54,7 +54,7 @@ const POLL: Duration = Duration::from_secs(2);
 const GRACE: Duration = Duration::from_secs(10);
 
 /// Progress of the (singleton per-database) WBPP run.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, ts_rs::TS)]
 pub struct WbppRunProgress {
     pub running: bool,
     /// `planning`, `launching`, `running`, `complete`, `error`, or
@@ -126,16 +126,19 @@ pub struct WbppRunProgress {
     /// asked for at the start, and how it went.
     pub publish: Option<PublishOutcome>,
     /// Taking the masters in as stacks for the Stacks view, once a project's
-    /// run completes. PixInsight stays reserved until this finishes, so a
-    /// page that showed `importing` can refresh its stacks on `done`.
+    /// run completes. The next run waits until this finishes, so a page that
+    /// showed `importing` can refresh its stacks on `done`.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub stacks: Option<StacksTakenIn>,
 }
 
 /// What became of a run's masters as stacks.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, ts_rs::TS)]
+#[ts(rename = "WbppStacksTakenIn")]
 pub struct StacksTakenIn {
     /// `importing`, `done`, or `error`.
+    #[ts(type = "'importing' | 'done' | 'error'")]
     pub state: String,
     pub imported: usize,
     pub skipped: usize,
@@ -144,9 +147,11 @@ pub struct StacksTakenIn {
 }
 
 /// What happened to a run's masters when saved to the process directory.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, ts_rs::TS)]
+#[ts(rename = "WbppPublishOutcome")]
 pub struct PublishOutcome {
     /// `running`, `complete`, or `error`.
+    #[ts(type = "'running' | 'complete' | 'error'")]
     pub state: String,
     /// The folder the masters went to.
     pub directory: String,
@@ -472,7 +477,8 @@ pub async fn update_pixinsight_settings(
 // Runs
 // ----------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ts_rs::TS)]
+#[ts(optional_fields)]
 pub struct StartWbppRunRequest {
     #[serde(default)]
     pub project_id: Option<i32>,
@@ -480,14 +486,17 @@ pub struct StartWbppRunRequest {
     pub target_id: Option<i32>,
     /// Count ungraded lights too. Rejects never go in.
     #[serde(default)]
+    #[ts(optional, as = "Option<_>")]
     pub include_pending: bool,
     /// Restrict to one filter name (exact, case-insensitive).
     #[serde(default)]
     pub filter_name: Option<String>,
     #[serde(default)]
+    #[ts(optional, as = "Option<_>")]
     pub options: WbppOptions,
     /// Further `name=value` WBPP automation parameters, passed as given.
     #[serde(default)]
+    #[ts(optional, as = "Option<_>")]
     pub extra_params: Vec<String>,
     /// Display label for the progress line ("project Bubble").
     #[serde(default)]
@@ -651,14 +660,16 @@ fn publish_and_record(
     update(store, |progress| progress.publish = Some(outcome));
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "WbppRunStatus")]
 pub struct WbppRunStatusResponse {
-    /// POST: whether this request started PixInsight now. GET: whether a run
-    /// is under way.
+    /// POST: whether this request started the run now. GET: whether a run is
+    /// under way.
     pub started: bool,
     /// The id this request's run took in the line, when it was queued
     /// rather than started.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub queue_id: Option<String>,
     /// This database's runs waiting their turn, with their place in the
     /// server-wide line.
@@ -1580,7 +1591,7 @@ pub async fn remove_queued_wbpp_run(
 }
 
 /// A WBPP run under way, for the header's queue.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct WbppActiveRun {
     pub db_id: String,
     pub db_name: String,
@@ -1596,7 +1607,7 @@ pub struct WbppActiveRun {
     pub started_at: Option<i64>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct WbppQueuedActivity {
     pub db_id: String,
     pub db_name: String,
@@ -1604,7 +1615,7 @@ pub struct WbppQueuedActivity {
     pub run: crate::server::wbpp_queue::QueuedRunSummary,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct WbppActivity {
     pub running: Vec<WbppActiveRun>,
     /// The whole line, next first.

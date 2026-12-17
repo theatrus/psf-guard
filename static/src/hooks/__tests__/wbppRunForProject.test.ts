@@ -31,6 +31,6 @@ describe('describeWbppRunForProject', () => {
 });
 
 it('shows copying on a finished run, including after reopening the page', () => {
-  const copying = status({ publish: { state: 'running', directory: '/p', copied: 1, skipped_existing: 0, conflicts: [], errors: [], finished_at: null } });
+  const copying = status({ publish: { state: 'running', directory: '/p', copied: 1, total: 2, current_file: null, skipped_existing: 0, conflicts: [], errors: [], finished_at: null } });
   expect(describeWbppRunForProject(copying, 3)).toEqual({ label: 'Copying WBPP masters…', tone: 'running' });
 });
