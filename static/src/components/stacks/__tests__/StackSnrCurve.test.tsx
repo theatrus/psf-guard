@@ -10,6 +10,7 @@ function points(noiseAt: (frames: number) => number, depths: number[]): SnrPoint
     return {
       frames,
       exposure_seconds: frames * 300,
+      channel_noise: [],
       noise,
       background: 1000,
       signal: 500,

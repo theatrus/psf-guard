@@ -92,20 +92,25 @@ pub enum FrameSort {
 
 /// One frame of a list, with the night and session it belongs to.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "BrowsedCalibrationFrame"))]
 pub struct BrowsedFrame {
     #[serde(flatten)]
     pub frame: CalibrationFrameSummary,
     /// `YYYY-MM-DD`; absent when the frame has no capture time.
     pub night: Option<String>,
     pub session: String,
-    /// Whether the frame can be shown against its session, as its detail
-    /// says ([`FrameDetail::compare`]); set in a page of frames, so a
-    /// browser stepping into another session knows before its detail.
+    /// Whether the frame can be shown against its session: a flat in a
+    /// session of at least [`MIN_COMPARE_FLATS`]. A page of frames sets it
+    /// too, so a browser stepping into another session knows before it
+    /// asks for the frame's detail.
     pub compare: bool,
 }
 
 /// One page of frames.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationFramePage"))]
 pub struct FramePage {
     pub frames: Vec<BrowsedFrame>,
     /// Frames the filters keep, across every page.
@@ -116,8 +121,13 @@ pub struct FramePage {
 
 /// Frames of one kind from one night and one set of capture settings.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CalibrationSession {
     pub id: String,
+    #[cfg_attr(
+        feature = "ts",
+        ts(type = "import('../../api/types/common').CalibrationKind")
+    )]
     pub kind: CalibrationKind,
     pub night: Option<String>,
     pub rig_uuid: String,
@@ -148,6 +158,8 @@ pub struct CalibrationSession {
 
 /// Values the filters can take, from the whole library.
 #[derive(Debug, Clone, Default, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationFacets"))]
 pub struct LibraryFacets {
     pub filters: Vec<String>,
     pub exposures: Vec<f64>,
@@ -161,6 +173,8 @@ pub struct LibraryFacets {
 
 /// One page of sessions, newest night first.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationSessionPage"))]
 pub struct SessionPage {
     pub sessions: Vec<CalibrationSession>,
     pub total: usize,
@@ -173,6 +187,7 @@ pub struct SessionPage {
     /// Asked for the page holding one session: whether the filters keep
     /// it. When they do not, this is the first page.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub located: Option<bool>,
 }
 
@@ -187,6 +202,8 @@ pub enum SessionPageAt<'a> {
 
 /// One number a frame was measured by, beside its session's.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationFrameMetric"))]
 pub struct FrameMetric {
     pub key: &'static str,
     pub value: f64,
@@ -205,42 +222,64 @@ pub struct FindingDetail {
 
 /// Everything the browser shows about one frame.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationFrameDetail"))]
 pub struct FrameDetail {
     #[serde(flatten)]
     pub frame: BrowsedFrame,
     /// What was measured, as stored; a flat keeps its deepest features.
+    #[cfg_attr(
+        feature = "ts",
+        ts(type = "import('../../api/types/calibrations').CalibrationMeasurement | null")
+    )]
     pub measurement: Option<serde_json::Value>,
     /// Why the frame could not be measured, when it could not.
     pub measure_error: Option<String>,
+    #[cfg_attr(
+        feature = "ts",
+        ts(type = "Array<import('../../api/types/calibrations').CalibrationFinding>")
+    )]
     pub findings: Vec<FindingDetail>,
     pub metrics: Vec<FrameMetric>,
     /// Frames in its session, and how many of them were measured.
     pub session_frames: usize,
     pub session_measured: usize,
-    /// Whether the frame can be shown against its session: a flat in a
-    /// session of at least [`MIN_COMPARE_FLATS`].
-    pub compare: bool,
     /// Recorded masters built from this frame.
     pub masters: usize,
     /// A flat's session dust, found on the stack of the session's flats,
     /// when the flat grouping pass has measured the session.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub session_dust: Option<FrameSessionDust>,
 }
 
 /// A flat's session dust and the flat's own view of it, in sensor pixels.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationSessionDust"))]
 pub struct FrameSessionDust {
     /// Sensor pixels per pixel of the stack the dust was found on.
     pub bin: usize,
     /// Flats the stack combines.
     pub frames: usize,
     /// Each with `seen_in`: in how many of the flats it shows.
+    #[cfg_attr(
+        feature = "ts",
+        ts(type = "Array<import('../../api/types/calibrations').CalibrationFlatFeature>")
+    )]
     pub features: Vec<seiza_calibration::dust::DustFeature>,
+    #[cfg_attr(
+        feature = "ts",
+        ts(type = "Array<import('../../api/types/calibrations').CalibrationVignetting>")
+    )]
     pub vignetting: Vec<seiza_calibration::dust::Vignetting>,
     /// Indices into `features` this flat shows.
     pub seen: Vec<usize>,
     /// What this flat holds that the stack does not: not dust.
+    #[cfg_attr(
+        feature = "ts",
+        ts(type = "Array<import('../../api/types/calibrations').CalibrationFlatFeature>")
+    )]
     pub transients: Vec<seiza_calibration::dust::DustFeature>,
 }
 
@@ -1068,7 +1107,7 @@ fn median(mut values: Vec<f64>) -> Option<f64> {
 /// One frame, its measurement and findings, and the numbers of the other
 /// frames of its session.
 pub fn frame_detail(conn: &Connection, frame_uuid: &str) -> Result<Option<FrameDetail>> {
-    let Some((frame, members)) = frame_with_session(conn, frame_uuid)? else {
+    let Some((mut frame, members)) = frame_with_session(conn, frame_uuid)? else {
         return Ok(None);
     };
     let uuids: Vec<&str> = members
@@ -1135,7 +1174,7 @@ pub fn frame_detail(conn: &Connection, frame_uuid: &str) -> Result<Option<FrameD
                 .is_some_and(|stored| stored.measurement.is_some())
         })
         .count();
-    let compare = frame.frame.kind == CalibrationKind::Flat
+    frame.compare = frame.frame.kind == CalibrationKind::Flat
         && !frame.frame.is_master
         && members.len() >= MIN_COMPARE_FLATS;
     Ok(Some(FrameDetail {
@@ -1145,7 +1184,6 @@ pub fn frame_detail(conn: &Connection, frame_uuid: &str) -> Result<Option<FrameD
         metrics,
         session_frames: members.len(),
         session_measured,
-        compare,
         masters,
         frame,
         session_dust: None,
@@ -1562,6 +1600,29 @@ mod tests {
             (page.page, page.located, page.sessions.len()),
             (0, Some(false), 2)
         );
+    }
+
+    #[test]
+    fn a_frames_detail_says_once_whether_it_compares() {
+        let detail = FrameDetail {
+            frame: BrowsedFrame {
+                frame: summary(CalibrationKind::Flat),
+                night: None,
+                session: "flat-session".into(),
+                compare: true,
+            },
+            measurement: None,
+            measure_error: None,
+            findings: Vec::new(),
+            metrics: Vec::new(),
+            session_frames: 3,
+            session_measured: 0,
+            masters: 0,
+            session_dust: None,
+        };
+        let json = serde_json::to_string(&detail).unwrap();
+        assert_eq!(json.matches("\"compare\":").count(), 1, "{json}");
+        assert!(json.contains("\"compare\":true"), "{json}");
     }
 
     #[test]

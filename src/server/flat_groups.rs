@@ -30,13 +30,15 @@ fn pct(value: f64) -> f64 {
     (value * 10_000.0).round() / 100.0
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "FlatPairDifference")]
 pub struct PairView {
     pub dust_pct: f64,
     pub broad_pct: f64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "FlatSession")]
 pub struct SessionView {
     pub response_key: String,
     pub night: String,
@@ -60,8 +62,10 @@ pub struct SessionView {
 
 /// One change of dust between two sessions, in sensor pixels: enough to
 /// draw it at its shape and size.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "FlatSpot")]
 pub struct SpotView {
+    #[ts(type = "'new' | 'gone' | 'moved'")]
     pub kind: metric::SpotKind,
     pub darker: bool,
     pub x: f32,
@@ -70,6 +74,7 @@ pub struct SpotView {
     pub radius: f32,
     pub peak_pct: f64,
     /// `compact`, `irregular`, `disk`, `donut` or `patch`.
+    #[ts(type = "import('../../api/types/calibrations').DustShape")]
     pub shape: seiza_calibration::dust::DustShape,
     /// A donut's hole, as a fraction of `radius`.
     pub hole: Option<f32>,
@@ -104,7 +109,8 @@ pub const LISTED_SPOTS: usize = 12;
 
 /// Every spot of a split or change, counted before the list is cut to
 /// [`LISTED_SPOTS`]: so a count reads the whole comparison, not the list.
-#[derive(Debug, Default, Serialize, PartialEq)]
+#[derive(Debug, Default, Serialize, PartialEq, ts_rs::TS)]
+#[ts(rename = "FlatSpotTotals")]
 pub struct SpotTotals {
     /// Spots that count: not moved within focus travel.
     pub counted: usize,
@@ -156,8 +162,10 @@ fn listed_spots(spots: &[metric::Spot]) -> Vec<SpotView> {
 }
 
 /// A change of vignetting between two sessions: where, and how deep.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "FlatVignettingChange")]
 pub struct VignettingView {
+    #[ts(type = "import('../../api/types/calibrations').VignettingEdge")]
     pub edge: seiza_calibration::dust::Edge,
     pub darker: bool,
     pub x: f32,
@@ -182,7 +190,8 @@ impl VignettingView {
 
 use flat_groups::{edge_words, vignetting_leads};
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "FlatSplit")]
 pub struct SplitView {
     pub before_response: String,
     pub after_response: String,
@@ -206,15 +215,18 @@ pub struct SplitView {
     /// Set when a person's choice made it (`split`, where the nights
     /// measure alike) or undid it (`joined`, a measured split inside a
     /// group now). The numbers above are the measurements either way.
+    #[ts(type = "'split' | 'joined' | null")]
     pub by_hand: Option<model::HandEdge>,
     /// The person's split or join at this edge, when there is one.
     pub choice: Option<OverrideView>,
 }
 
 /// A person's split or join, as the view shows it.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "FlatGroupOverride")]
 pub struct OverrideView {
     /// `split` or `join`.
+    #[ts(type = "'split' | 'join' | null")]
     pub choice: Option<overrides::GroupChoice>,
     /// The edge in words when it was made.
     pub label: String,
@@ -231,7 +243,8 @@ pub struct OverrideView {
 }
 
 /// A camera-side change a person's split or join stands against.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "FlatGroupConflict")]
 pub struct ConflictView {
     pub key: String,
     pub start: i64,
@@ -268,7 +281,8 @@ impl OverrideView {
 }
 
 /// Two sessions of one group measured against each other.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "FlatMemberPair")]
 pub struct MemberPairView {
     pub earlier_response: String,
     pub later_response: String,
@@ -278,7 +292,8 @@ pub struct MemberPairView {
     pub broad_pct: f64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "FlatGroup")]
 pub struct GroupView {
     /// A name for the group that outlives a regroup where it can
     /// ([`group_key`]). Any member session finds the group again.
@@ -298,7 +313,8 @@ pub struct GroupView {
 }
 
 /// The largest differences within one group.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "FlatWidestDifference")]
 pub struct WidestView {
     pub dust_pct: f64,
     pub broad_pct: f64,
@@ -306,7 +322,8 @@ pub struct WidestView {
     pub compared: usize,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "FlatFamily")]
 pub struct FamilyView {
     pub key: String,
     pub filter: Option<String>,
@@ -314,6 +331,7 @@ pub struct FamilyView {
     pub rotation: Option<f64>,
     /// Its measured angle range: the recorded angles of each rotation
     /// cluster that measured alike and joined it.
+    #[ts(type = "Array<{ low: number; high: number }>")]
     pub angles: Vec<model::AngleSpan>,
     /// That range in words: "100.1–104.4°", "72.6° & 82.2°", "no angle".
     pub angle_label: String,
@@ -326,7 +344,8 @@ pub struct FamilyView {
     pub joins: Vec<SplitView>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "FlatChangeEvent")]
 pub struct EventView {
     pub key: String,
     pub start: i64,
@@ -350,7 +369,8 @@ pub struct EventView {
     pub within_flat_run: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "FlatUnmeasuredSession")]
 pub struct UnmeasuredView {
     pub night: String,
     pub filter: Option<String>,
@@ -361,7 +381,8 @@ pub struct UnmeasuredView {
     pub sessions: Vec<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "FlatGroupsRig")]
 pub struct RigView {
     pub rig_uuid: String,
     pub name: String,
@@ -371,6 +392,7 @@ pub struct RigView {
     pub pattern_limit_pct: f64,
     /// The flat-group settings this rig sets for itself; the rest it
     /// inherits from the global ones.
+    #[ts(type = "Array<string>")]
     pub own_limits: Vec<SettingKey>,
     pub angle_term: Option<PairView>,
     pub angle_pairs: usize,
@@ -386,7 +408,7 @@ pub struct RigView {
     pub orphaned: Vec<OverrideView>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct FlatGroupsView {
     /// Whether this catalog keeps flat grouping's tables at all.
     pub available: bool,
@@ -976,7 +998,8 @@ pub(crate) fn group_sessions(
 /// flat groups, measured or not (its flats all kept out, say): the family
 /// it would join, by the settings part of the family's key, and its night
 /// and angle.
-#[derive(Debug, Default, PartialEq, Serialize)]
+#[derive(Debug, Default, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "FlatSessionPlace")]
 pub struct SessionPlace {
     pub rig_uuid: Option<String>,
     /// The family's settings: a [`FamilyView::key`] begins with it and `:`.

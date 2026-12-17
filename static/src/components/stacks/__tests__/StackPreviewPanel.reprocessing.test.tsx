@@ -33,6 +33,7 @@ function preview(stretchId: string, reprocessing?: StackReprocessing): StackStre
     stretch_version: '0.1.0',
     deconvolution_version: null,
     deconvolution_id: null,
+    rc_astro: null, rc_astro_id: null, stars_preview_url: null, stars_original_preview_url: null, stars_fits_url: null,
     config: { model: { type: 'auto-mtf', target_median: 0.2, shadows_clip: -2.8 }, color_strategy: 'linked', max_analysis_samples: 1 },
     request: {
       model: { type: 'auto-mtf', target_median: 0.2, shadows_clip: -2.8 },
@@ -57,6 +58,7 @@ function preview(stretchId: string, reprocessing?: StackReprocessing): StackStre
 const run: StackActivityEntry = {
   kind: 'processing', job_id: 'r'.repeat(64), database_id: 'test', project_id: 1, target_id: 42,
   state: 'running', label: 'Sh2 86 · Ha', detail: 'BlurXTerminator', automatic: true,
+  queue_position: null,
   processed_units: 420, total_units: 1000, created_unix_seconds: 1,
   progress_label: 'BlurXTerminator · 42%',
   processing: { operation: 'BlurXTerminator', channel: 'Ha', stoppable: true, stage: 'BlurXTerminator', fraction: 0.42 },
@@ -131,6 +133,7 @@ describe('StackPreviewPanel on a refreshed stack', () => {
     const rendering: StackActivityEntry = {
       kind: 'mono', job_id: 'refreshed-job', database_id: 'test', project_id: 1, target_id: 42,
       state: 'queued', label: 'Sh2 86 · Ha', detail: 'Waiting to render preview', automatic: false,
+      queue_position: null,
       processed_units: 2, total_units: 2, created_unix_seconds: 1,
     };
     mockCard(() => null, () => [rendering]);

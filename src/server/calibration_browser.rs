@@ -700,7 +700,8 @@ pub async fn post_generation_status(
 }
 
 /// A project whose latest stacks use a master.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "CalibrationMasterProjectUse")]
 pub struct ProjectUse {
     pub project_id: i32,
     pub name: Option<String>,
@@ -708,9 +709,11 @@ pub struct ProjectUse {
 
 /// A master the library recorded, in the shape the master inspector reads,
 /// with what the library knows of it.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "LibraryCalibrationMaster")]
 pub struct LibraryMaster {
     pub id: String,
+    #[ts(type = "import('../../api/types/common').CalibrationKind")]
     pub kind: CalibrationKind,
     /// Its file name.
     pub label: String,
@@ -728,6 +731,7 @@ pub struct LibraryMaster {
     pub minimum_clean_samples: Option<u64>,
     pub maximum_clean_samples: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub sources: Option<FrameSpan>,
     pub rig_uuid: String,
     pub rig_name: Option<String>,
@@ -741,6 +745,7 @@ pub struct LibraryMaster {
     pub external: bool,
     pub defect_pixels_replaced: Option<u64>,
     /// Seiza's verdict on a flat master's set, as recorded.
+    #[ts(type = "import('../../api/types/calibrations').CalibrationFlatSetVerdict | null")]
     pub flat_set: Option<serde_json::Value>,
     /// What the flat-set check said, when it said something.
     pub flat_note: Option<String>,
@@ -750,7 +755,8 @@ pub struct LibraryMaster {
     pub used_by: Vec<ProjectUse>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "LibraryCalibrationMasters")]
 pub struct LibraryMasterCatalog {
     pub masters: Vec<LibraryMaster>,
     pub notes: Vec<String>,

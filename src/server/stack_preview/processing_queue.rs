@@ -58,7 +58,8 @@ pub(super) struct ProcessingRun {
 }
 
 /// A processing run as the activity list reports it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "StackProcessingActivity")]
 pub struct ProcessingActivity {
     /// What the run does: `BlurXTerminator`, `Deconvolution`, `Stretch`, or
     /// a chain's steps joined, `BlurXTerminator + StarXTerminator`.
@@ -68,20 +69,26 @@ pub struct ProcessingActivity {
     /// The stack build and channel group it processes. The channel name
     /// alone can match several groups of one build.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub stack_job_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub group_index: Option<usize>,
     /// The step under way while it runs, such as `BlurXTerminator`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub stage: Option<String>,
     /// How far the run has got, 0 to 1, when its step can say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub fraction: Option<f32>,
     /// What holds the worker while the run waits, such as
     /// `the stack build of M44 · Ha`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub waiting_for: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub started_unix_seconds: Option<i64>,
     /// Whether Stop can end it while it runs. An RC-Astro tool can be
     /// killed; a stretch or deconvolution finishes in moments.

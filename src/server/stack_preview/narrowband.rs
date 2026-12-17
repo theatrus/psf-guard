@@ -8,7 +8,8 @@ use super::queue::ColorStop;
 use super::tools::ColorStep;
 use super::*;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "StackColorStars")]
 #[serde(rename_all = "snake_case")]
 pub enum ColorStars {
     Automatic,
@@ -102,7 +103,8 @@ pub struct LinearStarSeparationResult {
     pub output: StackColorRcAstroResult,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "StackNarrowbandResolution")]
 pub struct NarrowbandResolution {
     pub stars: ColorStars,
     pub detail: String,
@@ -110,12 +112,24 @@ pub struct NarrowbandResolution {
     #[serde(default)]
     pub rc_astro_ids: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(
+        optional,
+        type = "import('../../api/types/stackPreviews').StackColorCalibrationOutcome"
+    )]
     pub color_calibration: Option<StackColorCalibrationOutcome>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rgb_star_processing: Option<StackColorRcAstroResult>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(
+        optional,
+        type = "import('../../api/types/stackPreviews').StackLinearStarSeparation"
+    )]
     pub nebula_star_separation: Option<LinearStarSeparationResult>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(
+        optional,
+        type = "import('../../api/types/stackPreviews').StackLinearStarSeparation"
+    )]
     pub rgb_star_separation: Option<LinearStarSeparationResult>,
 }
 

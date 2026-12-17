@@ -36,7 +36,7 @@ pub struct Scope {
     pub origin_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, ts_rs::TS)]
 pub struct CaptureRecord {
     pub source_row_id: i64,
     pub fingerprint: String,
@@ -95,7 +95,8 @@ pub struct PendingResponse {
     pub decisions: Vec<Decision>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize, ts_rs::TS)]
+#[ts(rename = "FlatHistoryState")]
 #[serde(rename_all = "snake_case")]
 pub enum HistoryState {
     Recorded,
@@ -173,7 +174,8 @@ pub struct AcknowledgeResponse {
     pub acknowledged: usize,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "SchedulerFlatHistoryRecord")]
 pub struct HistoryRecord {
     pub record_id: String,
     pub origin_id: String,
@@ -196,7 +198,8 @@ pub struct ListQuery {
     pub q: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "SchedulerFlatHistoryPage")]
 pub struct HistoryList {
     pub records: Vec<HistoryRecord>,
     pub total: usize,

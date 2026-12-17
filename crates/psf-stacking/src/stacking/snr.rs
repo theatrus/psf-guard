@@ -67,6 +67,7 @@ const MIXED_EXPOSURE_REASON: &str =
 /// The order a build pushes its frames in, which decides what its curve
 /// answers.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum StackFrameOrder {
     /// Registration reference first, then the remaining frames in capture
@@ -98,6 +99,7 @@ impl StackFrameOrder {
 
 /// One depth on the curve.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SnrPoint {
     /// Frames the accumulator had taken when this was measured.
     pub frames: u32,
@@ -116,11 +118,13 @@ pub struct SnrPoint {
     pub channel_noise: Vec<f64>,
     /// The mosaic canvas sampled at this depth. Older curves did not record it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub coverage: Option<SnrCoverage>,
 }
 
 /// Spatial depth of a mosaic, from the accumulator's valid observation counts.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SnrCoverage {
     pub covered_fraction: f64,
     /// Mean accepted observations per covered sample, averaged over channels.
@@ -131,6 +135,7 @@ pub const MOSAIC_ANALYSIS_REASON: &str = "Mosaic frames cover different sky area
 
 /// Where the curve stands, in one word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum SnrVerdict {
     /// The deeper measurements do not support a stable directional fit.
@@ -160,6 +165,7 @@ impl SnrVerdict {
 /// What the fitted trend says more frames would buy. A prediction, not a
 /// measurement.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SnrProjection {
     /// The gain being priced, as a multiplier: 1.05 is five percent.
     pub gain: f64,
@@ -171,6 +177,7 @@ pub struct SnrProjection {
 
 /// A span of the curve where the noise rose instead of falling.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SnrRegression {
     pub from_frames: u32,
     pub to_frames: u32,
@@ -181,6 +188,7 @@ pub struct SnrRegression {
 
 /// The reading of a finished curve.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SnrAnalysis {
     pub measured_frames: u32,
     pub measured_seconds: f64,
@@ -213,8 +221,10 @@ pub struct SnrAnalysis {
 
 /// A group's curve and what it means.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ProgressiveSnr {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<_>"))]
     pub mosaic: bool,
     pub order: StackFrameOrder,
     pub points: Vec<SnrPoint>,
@@ -224,6 +234,7 @@ pub struct ProgressiveSnr {
     /// Why a complete measured curve cannot be modeled. An ordinary partial
     /// curve has neither an analysis nor a reason.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub analysis_reason: Option<String>,
 }
 

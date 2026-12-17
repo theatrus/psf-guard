@@ -161,6 +161,8 @@ impl LightUse {
 
 /// A calibration rig in a project's scope.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationScopeRig"))]
 pub struct ScopeRig {
     pub rig_uuid: String,
     pub name: Option<String>,
@@ -168,6 +170,8 @@ pub struct ScopeRig {
 
 /// The library as one project's lights use it.
 #[derive(Debug, Clone, Default, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationProjectScope"))]
 pub struct ProjectScope {
     pub project_id: i32,
     /// Lights matched against the library.

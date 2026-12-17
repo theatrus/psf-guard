@@ -165,7 +165,7 @@ impl StoredSpatialMetrics {
 pub const QUALITY_DETECTOR_VERSION: u32 = 2;
 
 /// Progress of the (singleton per-DB) spatial scan.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, ts_rs::TS)]
 pub struct SpatialScanProgress {
     pub running: bool,
     /// `spatial`, `astrometry`, or `complete`.

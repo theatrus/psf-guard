@@ -22,6 +22,7 @@ const MAP_CELLS: usize = 128;
 /// covers the published stack. Each value is the mean over the pixels of
 /// its cell.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StackMaps {
     pub version: u32,
     /// The published stack's width in pixels, which the cells cover.
@@ -43,6 +44,7 @@ pub struct StackMaps {
     /// The samples the stack left out at a pixel, in the order of
     /// `coverage`. Absent when the stack kept no count.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub rejected: Option<Vec<f32>>,
 }
 

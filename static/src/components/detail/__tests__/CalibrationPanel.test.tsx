@@ -52,6 +52,8 @@ const explanation: ImageCalibrationExplanation = {
       ],
     }),
   ],
+  waived: [],
+  rules: { rig_uuid: 'rig', rig_name: 'Scope · Cam', rig_has_settings: false, notes: [] },
 };
 
 function Where() {
@@ -340,7 +342,7 @@ describe('CalibrationPanel', () => {
     };
     show('/detail/8?db=c925&project=1', flagged, [{ image_id: 8, level: 'check', codes: ['suspect_frames'] }]);
     expect(await screen.findByText('Included frames graded Suspect')).toBeInTheDocument();
-    expect(screen.getByTestId('calibration-panel')).toHaveTextContent('Check');
+    expect(within(screen.getByTestId('calibration-panel')).getAllByText('Check').length).toBeGreaterThan(0);
     cleanup();
 
     // Used anyway, the server counts the frame as OK: no finding, no
@@ -350,7 +352,8 @@ describe('CalibrationPanel', () => {
     fireEvent.click(heading());
     expect(await screen.findByText(/calibrates this light with no findings/)).toBeInTheDocument();
     expect(screen.queryByText('Included frames graded Suspect')).toBeNull();
-    expect(screen.getByTestId('calibration-panel')).not.toHaveTextContent('Check');
+    // The rules line reads "Checked by"; no Check grade is shown.
+    expect(within(screen.getByTestId('calibration-panel')).queryByText('Check')).toBeNull();
   });
 
   it('opens on a marked light and folds on a light with no finding, asking only when open', async () => {

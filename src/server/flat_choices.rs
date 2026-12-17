@@ -588,7 +588,8 @@ pub struct LightChoiceOptionsRequest {
 }
 
 /// One change some of the lights were shot during.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "FlatBulkChangeOption")]
 pub struct BulkChangeOption {
     pub key: String,
     /// Its rig, whose clock its window reads on.
@@ -607,7 +608,8 @@ pub struct BulkChangeOption {
     pub image_ids: Vec<i64>,
 }
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Default, Serialize, ts_rs::TS)]
+#[ts(rename = "FlatLightChoiceOptions")]
 pub struct LightChoiceOptions {
     pub changes: Vec<BulkChangeOption>,
     /// Named lights with any choice in force.

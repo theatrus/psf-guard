@@ -141,7 +141,8 @@ pub struct MasterStatusRequest {
     requests: Vec<MasterStatusItem>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "CalibrationMasterUsage")]
 pub struct MasterUsage {
     pub channel: String,
     pub session: usize,

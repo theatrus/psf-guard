@@ -6,9 +6,10 @@ describe('carriedLabel', () => {
   const run = (state: 'queued' | 'running'): StackActivityEntry => ({
     kind: 'processing', job_id: 'r'.repeat(64), database_id: 'db', project_id: 1, target_id: 2,
     state, label: 'M 44 · Ha', automatic: true, created_unix_seconds: 1,
+    queue_position: null,
     detail: state === 'queued' ? 'Waiting for the stack build of M 44 · L to finish' : 'BlurXTerminator',
     processed_units: state === 'running' ? 420 : 0, total_units: state === 'running' ? 1000 : 0,
-    progress_label: state === 'running' ? 'BlurXTerminator · 42%' : null,
+    progress_label: state === 'running' ? 'BlurXTerminator · 42%' : undefined,
   });
 
   it('marks the previous stack result while the new one is processed', () => {

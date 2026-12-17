@@ -27,6 +27,7 @@ use std::collections::{BTreeMap, HashMap};
 /// How one project's lights are covered by the calibration library: what
 /// matches, how old it is, and whether each night has its own flats.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ProjectCalibrationReport {
     /// One entry per night of lights, newest first.
     pub nights: Vec<CalibrationNightReport>,
@@ -48,6 +49,7 @@ pub struct ProjectCalibrationReport {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CalibrationKindSummary {
     /// `bias`, `dark`, `dark_flat`, or `flat`.
     pub kind: String,
@@ -60,6 +62,7 @@ pub struct CalibrationKindSummary {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CalibrationNightReport {
     /// The imaging night (the date twelve hours before the exposures, so a
     /// session spanning midnight stays one night).
@@ -69,6 +72,7 @@ pub struct CalibrationNightReport {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CalibrationNightFilter {
     pub filter: String,
     pub lights: usize,
@@ -107,6 +111,7 @@ pub struct CalibrationNightFilter {
 
 /// One light a stack would leave out because it cannot be calibrated.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct UncalibratedLight {
     pub image_id: i32,
     pub filter: String,
@@ -116,6 +121,7 @@ pub struct UncalibratedLight {
 
 /// Every light of a project that cannot be calibrated, ready to reject.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ProjectCalibrationGaps {
     pub lights: Vec<UncalibratedLight>,
     /// Lights read, rejected ones aside.
@@ -209,8 +215,11 @@ pub fn project_calibration_gaps(
 
 /// One master built by other software, against one night's lights.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationExternalMaster"))]
 pub struct ExternalMasterNote {
     /// `bias`, `dark` or `flat`.
+    #[cfg_attr(feature = "ts", ts(type = "'bias' | 'dark' | 'flat'"))]
     pub kind: String,
     pub file: String,
     /// It matches these lights.
@@ -223,6 +232,8 @@ pub struct ExternalMasterNote {
 
 /// A flat refused only for its rotator angle.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationFlatNearMiss"))]
 pub struct FlatNearMiss {
     pub filter: Option<String>,
     pub flat_rotation_deg: f64,
@@ -238,6 +249,8 @@ pub struct FlatNearMiss {
 
 /// Raw flats from one night that a light does not use, and the reason.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationFlatsNotUsed"))]
 pub struct FlatsNotUsed {
     pub night: String,
     pub frames: usize,

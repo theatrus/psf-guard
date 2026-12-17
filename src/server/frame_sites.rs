@@ -61,10 +61,11 @@ const NAP_MAX: Duration = Duration::from_secs(1);
 const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Where a catalog's frame-sites job stands, for the job line.
-#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, PartialEq, ts_rs::TS)]
 pub struct FrameSitesStatus {
     /// `idle`; `queued` while requests settle or a retry waits; `running`;
     /// or `paused` while a person paused the job.
+    #[ts(type = "'idle' | 'queued' | 'running' | 'paused'")]
     pub state: String,
     /// The pass's progress in words, such as `Reading frame sites · 812 of
     /// 1,867 frames`, as pages and the header show it.

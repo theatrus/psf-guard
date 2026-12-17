@@ -75,14 +75,14 @@ pub struct StackViewProcessingRequest {
     pub color_calibration: Option<super::color_calibration::StackColorCalibration>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum StackStretchSourceTransfer {
     Linear,
     DisplayReferred,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, ts_rs::TS)]
 pub struct StackStretchPreview {
     pub schema_version: u32,
     pub stretch_id: String,
@@ -91,14 +91,22 @@ pub struct StackStretchPreview {
     pub deconvolution_version: Option<String>,
     #[serde(default)]
     pub deconvolution_id: Option<String>,
+    #[ts(
+        type = "import('../../api/types/common').StackStretchRequest & { max_analysis_samples: number }"
+    )]
     pub config: StretchConfig,
     #[serde(default)]
+    #[ts(type = "import('../../api/types/stackPreviews').StackViewProcessingRequest | null")]
     pub request: Option<StackViewProcessingRequest>,
+    #[ts(type = "unknown")]
     pub resolved_plan: serde_json::Value,
     pub source_transfer: StackStretchSourceTransfer,
     pub input_range: Option<StackStretchInputRange>,
+    #[ts(type = "import('../../api/types/stackPreviews').StackStretchStatistics")]
     pub linked_statistics: RobustStatistics,
+    #[ts(type = "Array<import('../../api/types/stackPreviews').StackStretchStatistics | null>")]
     pub channel_statistics: Vec<Option<RobustStatistics>>,
+    #[ts(type = "import('../../api/types/stackPreviews').StackStretchStatistics | null")]
     pub luminance_statistics: Option<RobustStatistics>,
     #[serde(default)]
     pub deconvolution: Option<StackDeconvolutionResult>,
@@ -108,13 +116,19 @@ pub struct StackStretchPreview {
     pub rc_astro_id: Option<String>,
     /// What color calibration did for a one-shot-color stack.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(
+        optional,
+        type = "import('../../api/types/stackPreviews').StackColorCalibrationOutcome"
+    )]
     pub color_calibration: Option<super::color_calibration::StackColorCalibrationOutcome>,
     /// The solve and Gaia catalog that calibration rested on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub color_calibration_basis: Option<super::color_calibration::StackColorCalibrationBasis>,
     /// Why this processing is out of date, worked out when it is served: a
     /// new solve or Gaia catalog since. Never stored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub color_calibration_outdated: Option<String>,
     pub preview_url: String,
     pub original_preview_url: String,
@@ -131,10 +145,11 @@ pub struct StackStretchPreview {
     /// is shown while the server runs the same processing on the new one.
     /// Never stored in a manifest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub reprocessing: Option<Reprocessing>,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, ts_rs::TS)]
 pub struct StackStretchInputRange {
     pub black: f32,
     pub white: f32,
@@ -597,7 +612,8 @@ struct CarriedProcessing {
 }
 
 /// How a carried result's re-apply stands, for the card.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, ts_rs::TS)]
+#[ts(rename = "StackReprocessingState")]
 #[serde(rename_all = "snake_case")]
 pub enum ReprocessingState {
     /// Waiting for the stack's refreshes to settle and the worker to free.
@@ -609,14 +625,17 @@ pub enum ReprocessingState {
 
 /// Set on a processing result that belongs to the previous revision of the
 /// stack, shown while the server runs the same processing on the new one.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, ts_rs::TS)]
+#[ts(rename = "StackReprocessing")]
 pub struct Reprocessing {
     pub state: ReprocessingState,
     /// The revision the shown result was made from.
     pub from_revision: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub run_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub error: Option<String>,
 }
 

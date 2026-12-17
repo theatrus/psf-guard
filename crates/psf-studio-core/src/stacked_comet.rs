@@ -22,6 +22,7 @@ pub const STACKED_COMET_MOTION_CARDS: [&str; 3] = ["CMTRATEX", "CMTRATEY", "CMTJ
 /// Where a comet stack holds its comet, and the line its nucleus drew among
 /// the stars while the frames were taken, in the stack's pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StackedComet {
     /// The nucleus in the comet stack, where the reference frame has it.
     pub nucleus: (f64, f64),
@@ -37,6 +38,7 @@ pub struct StackedComet {
 
 /// A comet's motion across a stack, and the moment the stack holds it.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CometMotion {
     pub pixels_per_hour: (f64, f64),
     pub julian_date: f64,

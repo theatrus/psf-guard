@@ -12,7 +12,8 @@ use seiza_stacking::{
     EmissionNegativePolicy,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "StackCombinedColorRecipe")]
 #[serde(rename_all = "snake_case")]
 pub enum CombinedColorRecipe {
     Emission,
@@ -41,21 +42,29 @@ pub(super) fn mapped_input_identity(
     ))
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "StackContinuumResult")]
 pub struct ContinuumLineResult {
     pub role: StackColorRole,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub flux_cache_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub flux_unit: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub flux_fits_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub flux_report_url: Option<String>,
     pub references: Vec<StackColorRole>,
+    #[ts(type = "'applied' | 'manual' | 'skipped' | 'disabled'")]
     pub status: String,
     pub detail: String,
+    #[ts(type = "import('../../api/types/stackPreviews').StackContinuumPlan | null")]
     pub plan: Option<ContinuumPlan>,
+    #[ts(type = "import('../../api/types/stackPreviews').StackContinuumDiagnostics | null")]
     pub diagnostics: Option<ContinuumDiagnostics>,
     pub residual_fits_url: Option<String>,
     pub residual_preview_url: Option<String>,

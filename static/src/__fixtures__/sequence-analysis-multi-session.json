@@ -22,12 +22,16 @@
             "quality_score": 0.78,
             "temporal_anomaly_score": 0.06,
             "category": null,
+            "flags": [],
             "normalized_metrics": {
               "star_count": 0.75,
               "hfr": 0.80,
               "eccentricity": 0.82,
               "snr": 0.78,
-              "background": 0.88
+              "background": 0.88,
+              "spatial_coverage": null,
+              "transparency": null,
+              "pointing": null
             },
             "details": null
           },
@@ -36,12 +40,16 @@
             "quality_score": 0.82,
             "temporal_anomaly_score": 0.04,
             "category": null,
+            "flags": [],
             "normalized_metrics": {
               "star_count": 0.80,
               "hfr": 0.84,
               "eccentricity": 0.85,
               "snr": 0.81,
-              "background": 0.90
+              "background": 0.90,
+              "spatial_coverage": null,
+              "transparency": null,
+              "pointing": null
             },
             "details": null
           },
@@ -50,12 +58,16 @@
             "quality_score": 0.86,
             "temporal_anomaly_score": 0.03,
             "category": null,
+            "flags": [],
             "normalized_metrics": {
               "star_count": 0.85,
               "hfr": 0.88,
               "eccentricity": 0.88,
               "snr": 0.85,
-              "background": 0.92
+              "background": 0.92,
+              "spatial_coverage": null,
+              "transparency": null,
+              "pointing": null
             },
             "details": null
           },
@@ -64,12 +76,16 @@
             "quality_score": 0.90,
             "temporal_anomaly_score": 0.01,
             "category": null,
+            "flags": [],
             "normalized_metrics": {
               "star_count": 0.92,
               "hfr": 0.92,
               "eccentricity": 0.90,
               "snr": 0.88,
-              "background": 0.94
+              "background": 0.94,
+              "spatial_coverage": null,
+              "transparency": null,
+              "pointing": null
             },
             "details": null
           },
@@ -78,12 +94,16 @@
             "quality_score": 0.94,
             "temporal_anomaly_score": 0.01,
             "category": null,
+            "flags": [],
             "normalized_metrics": {
               "star_count": 0.96,
               "hfr": 0.95,
               "eccentricity": 0.92,
               "snr": 0.90,
-              "background": 0.96
+              "background": 0.96,
+              "spatial_coverage": null,
+              "transparency": null,
+              "pointing": null
             },
             "details": null
           }
@@ -119,12 +139,16 @@
             "quality_score": 0.80,
             "temporal_anomaly_score": 0.05,
             "category": null,
+            "flags": [],
             "normalized_metrics": {
               "star_count": 0.78,
               "hfr": 0.82,
               "eccentricity": 0.84,
               "snr": 0.80,
-              "background": 0.86
+              "background": 0.86,
+              "spatial_coverage": null,
+              "transparency": null,
+              "pointing": null
             },
             "details": null
           },
@@ -133,12 +157,16 @@
             "quality_score": 0.84,
             "temporal_anomaly_score": 0.03,
             "category": null,
+            "flags": [],
             "normalized_metrics": {
               "star_count": 0.83,
               "hfr": 0.86,
               "eccentricity": 0.87,
               "snr": 0.84,
-              "background": 0.88
+              "background": 0.88,
+              "spatial_coverage": null,
+              "transparency": null,
+              "pointing": null
             },
             "details": null
           },
@@ -147,12 +175,16 @@
             "quality_score": 0.88,
             "temporal_anomaly_score": 0.02,
             "category": null,
+            "flags": [],
             "normalized_metrics": {
               "star_count": 0.88,
               "hfr": 0.90,
               "eccentricity": 0.90,
               "snr": 0.87,
-              "background": 0.91
+              "background": 0.91,
+              "spatial_coverage": null,
+              "transparency": null,
+              "pointing": null
             },
             "details": null
           },
@@ -161,12 +193,16 @@
             "quality_score": 0.92,
             "temporal_anomaly_score": 0.01,
             "category": null,
+            "flags": [],
             "normalized_metrics": {
               "star_count": 0.94,
               "hfr": 0.94,
               "eccentricity": 0.93,
               "snr": 0.90,
-              "background": 0.93
+              "background": 0.93,
+              "spatial_coverage": null,
+              "transparency": null,
+              "pointing": null
             },
             "details": null
           },
@@ -175,12 +211,16 @@
             "quality_score": 0.95,
             "temporal_anomaly_score": 0.01,
             "category": null,
+            "flags": [],
             "normalized_metrics": {
               "star_count": 0.98,
               "hfr": 0.96,
               "eccentricity": 0.94,
               "snr": 0.92,
-              "background": 0.95
+              "background": 0.95,
+              "spatial_coverage": null,
+              "transparency": null,
+              "pointing": null
             },
             "details": null
           }
@@ -196,7 +236,8 @@
           "tracking_issues_detected": false
         }
       }
-    ]
+    ],
+    "target_filter_rollups": []
   },
   "error": null,
   "status": "ready"

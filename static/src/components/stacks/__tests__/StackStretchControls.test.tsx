@@ -21,12 +21,13 @@ const request: StackViewProcessingRequest = {
 const applied: StackStretchPreview = {
   schema_version: 3, stretch_id: 'selected', stretch_version: '0.1',
   deconvolution_version: null, deconvolution_id: null,
+  rc_astro_id: null, stars_preview_url: null, stars_original_preview_url: null, stars_fits_url: null,
   request, config: { ...request, max_analysis_samples: 100 }, resolved_plan: {},
   source_transfer: 'linear', input_range: null,
   linked_statistics: { min: 0, max: 1, median: 0.2, mad: 0.1, count: 4 },
   channel_statistics: [], luminance_statistics: null, deconvolution: null,
   rc_astro: { cli_version: '2.6.6', has_stars: true, steps: [{
-    tool: 'sxt', name: 'StarXTerminator', ml_version: 11, warnings: [],
+    tool: 'sxt', name: 'StarXTerminator', ml_version: 11, device: null, warnings: [],
   }] },
   preview_url: '/selected.png', original_preview_url: '/selected-full.png', fits_url: '/selected.fits',
 };

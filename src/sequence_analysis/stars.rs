@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 pub const CORROBORATING_STARS: f64 = 20.0;
 
 /// A star count and the HFR measured with it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct StarMeasure {
     pub star_count: Option<f64>,
     pub hfr: Option<f64>,
@@ -20,19 +20,23 @@ pub struct StarMeasure {
 /// A frame's star count and HFR from each source that measured them, and
 /// which source each check used, for the UI to show both values and mark
 /// the one in use.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct FrameStars {
     /// What the capture software recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub capture: Option<StarMeasure>,
     /// What PSF Guard's quality scan measured. A failed scan has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub scan: Option<StarMeasure>,
     /// The source the Min stars limit and the zero-star cap read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub star_count_source: Option<StarSource>,
     /// The source the Max HFR limit reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub hfr_source: Option<StarSource>,
     /// The source every frame of the set is compared on, for each value.
     pub compared_on: ComparedOn,
@@ -41,7 +45,7 @@ pub struct FrameStars {
 /// The source a set's frames are compared on, chosen for star counts and
 /// HFR apart: a source with only one of the two must not cost the set the
 /// other.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 pub struct ComparedOn {
     pub star_count: StarSource,
     pub hfr: StarSource,

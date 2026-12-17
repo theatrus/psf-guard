@@ -21,7 +21,7 @@ const ok = (data: unknown, status = 200) =>
 const roles: StackColorRole[] = ['red', 'green', 'blue'];
 const sources: StackColorSource[] = roles.map((role, index) => ({
   role, filter_name: role, label: role, exposure_group: null,
-  job_id: `${role}-stack`, group_index: index, artifact_revision: 'rev', accepted_frames: 4,
+  job_id: `${role}-stack`, group_index: index, artifact_revision: 'rev', accepted_frames: 4, total_exposure_seconds: null,
   reference_image_id: 1, sky_orientation: null, registration_transform: null,
 }));
 
@@ -30,9 +30,10 @@ const queued: StackColorJob = {
   target_id: 42, target_name: 'M31', kind: 'rgb', palette: null, label: 'RGB',
   state: 'queued', phase: 'Queued', sources, source_family_key: 'family',
   created_unix_seconds: 1, artifact_revision: '', processed_channels: 0, total_channels: 3,
-  progress: { completed_units: 0, total_units: 3, active_phase: null, current_role: null, current_stage: null, stage_count: null, phases: [] },
+  progress: { completed_units: 0, total_units: 3, active_phase: null, current_role: null, current_stage: null, stage_count: null, partial_units: 0, phases: [] },
   cache_version: 12, stacking_version: 'test', compose_version: 'test', background_version: 'test', deconvolution_version: '',
   linear_input_id: null, crop: 'none', crop_report: null, processing: null,
+  automatic: false, resolved_input_rc_astro: {}, input_rc_astro_ids: {}, color_calibration_basis: null, color_calibration: null,
   resolved_input_stretches: {}, resolved_input_deconvolutions: {}, resolved_output_stretches: [],
   resolved_backgrounds: {}, resolved_background_protection: {}, background_protection_fallbacks: {},
   preview_url: '', fits_url: '', outdated: false, outdated_reason: null, error: null,

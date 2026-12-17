@@ -87,10 +87,11 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 const EVERY_RIG: &str = "*";
 
 /// Where a catalog's flat measuring stands, for the job line and the page.
-#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, PartialEq, ts_rs::TS)]
 pub struct FlatMeasureStatus {
     /// `idle`; `queued` while requests settle, grading runs or a retry
     /// waits; `running`; or `paused` while a person paused the job.
+    #[ts(type = "'idle' | 'queued' | 'running' | 'paused'")]
     pub state: String,
     /// The pass's step in words, such as `Measuring flats · 12 of 40
     /// sessions`, as pages and the header show it.
@@ -116,6 +117,7 @@ pub struct FlatMeasureStatus {
     /// When the next retry is due, Unix seconds.
     pub retry_at: Option<i64>,
     /// `background` or `viewed`, while running.
+    #[ts(type = "'background' | 'viewed' | null")]
     pub priority: Option<String>,
     /// What a person started that the pass waits for, while it does: the
     /// job line lists it as waiting.

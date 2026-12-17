@@ -18,7 +18,7 @@ export function parseFlagFilter(raw: string | null | undefined): string {
 export function matchesFlagFilter(flags: readonly string[], quality: ImageQualityResult | undefined): boolean {
   if (flags.length === 0) return true;
   const carried = quality?.flags ?? [];
-  return flags.some((flag) => carried.includes(parseFlagFilter(flag)));
+  return flags.some((flag) => (carried as readonly string[]).includes(parseFlagFilter(flag)));
 }
 
 /** Every flag any loaded quality result carries, sorted by label. */

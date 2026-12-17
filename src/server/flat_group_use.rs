@@ -49,7 +49,8 @@ use std::time::{Duration, Instant};
 const YIELD_POLL: Duration = Duration::from_millis(250);
 
 /// Lights by how their flats were chosen.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(rename = "FlatGroupLightCounts")]
 pub struct LightCounts {
     pub total: usize,
     /// The nearest flats, or its own side of each change.
@@ -81,7 +82,8 @@ impl LightCounts {
 }
 
 /// One project's lights that take a group's flats.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "FlatGroupProjectLights")]
 pub struct ProjectLights {
     pub project_id: i32,
     pub name: Option<String>,
@@ -89,15 +91,18 @@ pub struct ProjectLights {
     /// The lights, by id: sent only when one group is asked for, for the
     /// Images filter.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub image_ids: Vec<i32>,
     /// Of them, those flagged for their flats (undetermined, or every flat
     /// from the other side of a change). Sent as `image_ids` is.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub flagged_ids: Vec<i32>,
 }
 
 /// A recorded flat master with sources in a group.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "FlatGroupMaster")]
 pub struct GroupMaster {
     pub id: String,
     pub label: String,
@@ -107,7 +112,8 @@ pub struct GroupMaster {
     pub in_group: usize,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "FlatGroupUse")]
 pub struct GroupUse {
     /// The group's key, as the flat-groups view gives it.
     pub key: String,
@@ -116,7 +122,7 @@ pub struct GroupUse {
     pub projects: Vec<ProjectLights>,
 }
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, ts_rs::TS)]
 pub struct FlatGroupUseView {
     /// False until the first answer is worked out: nothing below is known.
     pub computed: bool,
@@ -133,14 +139,17 @@ pub struct FlatGroupUseView {
     /// Why the last attempt at the current answer failed. Another is made
     /// after a growing wait, not on every request.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub error: Option<String>,
     /// Asked for one group: whether the key names a group the flat groups
     /// hold now, by its own key or one of its sessions. Absent when no
     /// group was asked for, or nothing is known yet.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub group_found: Option<bool>,
     /// The key of the group `group` names, when it is found.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub group_key: Option<String>,
     /// Every group's key, and each of its sessions and response keys, to
     /// the group's key.

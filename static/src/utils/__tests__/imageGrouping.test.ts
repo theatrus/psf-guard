@@ -23,6 +23,7 @@ function image(id: number, acquiredDate: number, filter = 'HA'): Image {
     reject_reason: null,
     metadata: {},
     filesystem_path: null,
+    exposure_group: null,
   };
 }
 

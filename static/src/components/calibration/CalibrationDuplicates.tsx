@@ -385,7 +385,7 @@ export default function CalibrationDuplicates({ dbId, canRepair, repairNote, can
                     <ul className="calibration-repair-masters">
                       {dialogStatus.report.masters.map((master) => (
                         <li key={master.master_uuid}>
-                          {KIND_LABELS[master.kind] ?? master.kind} {shortUuid(master.master_uuid)} · {plural(master.source_count, 'frame')}
+                          {(KIND_LABELS as Record<string, string>)[master.kind] ?? master.kind} {shortUuid(master.master_uuid)} · {plural(master.source_count, 'frame')}
                           {' · built '}{serverTime(master.created_at)}
                           {master.doubled ? ' · averaged an exposure twice' : master.direct ? '' : ' · built on one of these'}
                         </li>

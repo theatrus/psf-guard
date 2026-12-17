@@ -182,6 +182,7 @@ impl ProcessingChain {
 
 /// One executed step, reported back to the client.
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RcAstroStepResult {
     pub tool: String,
     pub name: String,
@@ -189,6 +190,7 @@ pub struct RcAstroStepResult {
     /// What ran the step, when it is not an RC-Astro tool: the noise
     /// model's name, backend and Seiza version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub version: Option<String>,
     #[serde(default)]
     pub device: Option<String>,
@@ -198,6 +200,7 @@ pub struct RcAstroStepResult {
 
 /// The whole chain's outcome, reported back to the client.
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StackRcAstroResult {
     /// The rc-astro CLI's version; empty when no RC-Astro tool ran.
     pub cli_version: String,

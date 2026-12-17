@@ -35,7 +35,7 @@ pub(crate) const PREVIEW_SPACE: WorkingSpace = WorkingSpace::Srgb;
 /// What a calibration rests on, fixed when the job is prepared. It is part
 /// of the job's cache identity, so a new solve or a newly installed catalog
 /// makes a new preview.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct StackColorCalibrationBasis {
     /// A generated mosaic has its own pixel solve, without an acquired-image ID.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -67,6 +67,7 @@ pub struct StackColorCalibrationBasis {
     /// into, [`PREVIEW_SPACE`]. Absent in a record from before PSF Guard
     /// converted them, which is then out of date.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "'srgb' | 'display_p3' | 'rec2020'")]
     pub space: Option<WorkingSpace>,
     /// The Julian year the reference frame was taken, which Gaia DR4
     /// positions are moved to ([`basis_epoch`]). Absent while no Gaia DR4

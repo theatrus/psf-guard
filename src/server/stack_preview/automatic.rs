@@ -211,7 +211,8 @@ pub fn policy() -> AutomationPolicy {
 }
 
 /// Why a project is due for a refresh. The reason sets the settling delay.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "StackRefreshReason")]
 #[serde(rename_all = "snake_case")]
 pub enum RefreshReason {
     /// Frames were imported or uploaded.

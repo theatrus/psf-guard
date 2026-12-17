@@ -80,6 +80,7 @@ const firstImage: Image = {
   reject_reason: null,
   metadata: { FileName: 'first.fits' },
   filesystem_path: '/images/first.fits',
+  exposure_group: null,
 };
 const secondImage: Image = {
   ...firstImage,

@@ -1019,6 +1019,7 @@ pub struct CalibrationPlanOptions<'a> {
 
 /// Which part of a master build is running, as Seiza reports it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum MasterBuildStage {
     /// Each input read once.
@@ -1045,9 +1046,15 @@ impl From<seiza_stacking::MasterBuildStage> for MasterBuildStage {
 /// Where a master build has got to, for a stack card: Seiza's stage and
 /// step count, and how far through the whole build that puts it.
 #[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct MasterBuildProgress {
+    #[cfg_attr(
+        feature = "ts",
+        ts(type = "import('../../api/types/common').CalibrationKind")
+    )]
     pub kind: CalibrationKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub filter: Option<String>,
     pub stage: MasterBuildStage,
     /// Steps of the stage finished: frames, or tiles while a flat combines.

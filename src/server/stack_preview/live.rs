@@ -13,7 +13,7 @@ use crate::server::state::AppState;
 const INTERVAL: Duration = Duration::from_secs(5);
 const MAX_DIMENSION: usize = 1024;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct LiveStackPreview {
     pub url: String,
     pub accepted_frames: u32,

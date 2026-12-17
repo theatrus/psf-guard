@@ -121,8 +121,13 @@ pub fn impulse_filter_for(
 pub const STACK_BYTES_PER_OUTPUT_SAMPLE: u64 = 96;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StackFrameDecision {
     pub image_id: i32,
+    #[cfg_attr(
+        feature = "ts",
+        ts(type = "'excluded' | 'reference' | 'accepted' | 'rejected'")
+    )]
     pub disposition: String,
     pub reason: Option<String>,
     pub quality_score: Option<f64>,
@@ -130,6 +135,7 @@ pub struct StackFrameDecision {
     pub registration_rms_pixels: Option<f64>,
     pub registration_drift_pixels: Option<f64>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(type = "unknown"))]
     pub registered_mapping: Option<seiza_stacking::RegisteredFrameMapping>,
     #[serde(default)]
     pub normalization_mean_gain: Option<f32>,
@@ -142,21 +148,25 @@ pub struct StackFrameDecision {
     /// Per-channel noise Seiza measured on this frame after normalization.
     /// Present only for an admitted frame of a noise-weighted stack.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub noise_sigma: Option<Vec<f32>>,
     /// Per-channel weight this frame carried in the stack mean. Present only
     /// for an admitted frame of a noise-weighted stack; the reference weighs
     /// 1. The final rejection pass replays with exactly these weights.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub integration_weight: Option<Vec<f32>>,
     /// How a stack made on a comet placed this admitted frame. Absent for a
     /// stack made on the stars.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub comet: Option<StackFrameComet>,
 }
 
 /// How a stack made on a comet placed one frame, in the reference frame's
 /// pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StackFrameComet {
     /// How far the frame was moved after its stars were registered: the
     /// comet's motion between the reference's time and this frame's.
@@ -174,12 +184,15 @@ pub struct StackFrameComet {
 pub const SOURCE_ORIENTATION_NAME: &str = "source_frame";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StackSkyOrientation {
+    #[cfg_attr(feature = "ts", ts(type = "'north_up_east_left' | 'source_frame'"))]
     pub convention: String,
     pub version: u32,
     pub source: String,
     pub output_width: usize,
     pub output_height: usize,
+    #[cfg_attr(feature = "ts", ts(type = "unknown"))]
     pub source_to_output: seiza_stacking::AffineTransform,
 }
 
@@ -242,6 +255,7 @@ pub struct StackScoringSettings {
 /// once, then integrating, two stages. A pass with no room for its scratch
 /// files reads each frame once per pass instead, three passes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct FinalPassProgress {
     /// 1-based.
     pub pass: usize,

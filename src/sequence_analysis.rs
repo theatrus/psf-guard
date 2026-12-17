@@ -30,7 +30,7 @@ pub use stars::{choose_star_source, ComparedOn, FrameStars, StarMeasure, CORROBO
 pub(crate) use target_context::cataloged_extended_emission_objects;
 
 /// Issue categories for quality problems detected in image sequences.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum IssueCategory {
     LikelyClouds,
@@ -78,7 +78,7 @@ pub enum IssueCategory {
 
 /// Per-image metric scores. One means the value is within the comparison's
 /// normal band; zero means it reached that metric's severe-deviation bound.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct NormalizedMetrics {
     pub star_count: Option<f64>,
     pub hfr: Option<f64>,
@@ -100,7 +100,7 @@ pub struct NormalizedMetrics {
     pub pointing: Option<f64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct PointingQuality {
     pub pixel_solved: bool,
     pub solve_failed: bool,
@@ -111,55 +111,72 @@ pub struct PointingQuality {
     #[serde(default)]
     pub flags: Vec<IssueCategory>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub east_offset_arcsec: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub north_offset_arcsec: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub separation_arcsec: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub field_fraction_offset: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub reference_offset_arcsec: Option<f64>,
     /// Residual from the segment's own robust center as a fraction of the
     /// short field axis. For stable-offset segments this, not the absolute
     /// target offset, is what pointing scoring uses.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub reference_field_fraction: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub drift_rate_arcsec_per_hour: Option<f64>,
     /// Direction of celestial north from image up, degrees, positive toward
     /// image right, from the fresh solve's CD matrix.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub field_rotation_deg: Option<f64>,
     /// East and west swap sides compared with the sky.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub field_mirrored: Option<bool>,
     /// This frame's rotation against the robust rotation of its framing
     /// segment, modulo a half turn, in (-90, 90] degrees.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub rotation_skew_deg: Option<f64>,
     /// The rotation the scheduler planned for the target, as recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub planned_rotation_deg: Option<f64>,
     /// Solved minus planned rotation, modulo a half turn so a meridian flip
     /// matches the plan, sign-corrected for a mirrored field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub planned_rotation_offset_deg: Option<f64>,
     /// The solved rotation sits more than `PLANNED_ROTATION_MIN_DEG` from
     /// the planned rotation, so the frame is flagged Rotation skew.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<_>")]
     pub rotation_off_plan: bool,
     /// Set when the field turned away from the target's usual framing while
     /// the rotator reported no matching turn: how far the solved rotation
     /// sits from the reported angle beyond this rig's usual offset, modulo a
     /// half turn. A slip, a lost sync, or a camera turned by hand.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub rotator_skew_deg: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub matched_stars: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub rms_arcsec: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub error: Option<String>,
 }
 
@@ -222,7 +239,7 @@ pub struct CatalogedExtendedEmission {
     pub angle_deg: Option<f64>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ts_rs::TS)]
 pub struct SatelliteFrameMetrics {
     pub predicted_tracks: usize,
     pub potentially_bright_count: usize,
@@ -255,7 +272,7 @@ impl From<&crate::satellites::SatelliteAnalysis> for SatelliteFrameMetrics {
 }
 
 /// Quality analysis result for a single image within its sequence context.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct ImageQualityResult {
     pub image_id: i32,
     pub quality_score: f64,
@@ -265,25 +282,30 @@ pub struct ImageQualityResult {
     pub flags: Vec<IssueCategory>,
     pub normalized_metrics: NormalizedMetrics,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub pointing: Option<PointingQuality>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub satellite: Option<SatelliteFrameMetrics>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub regrade_reason: Option<String>,
     /// Measured image regions that support a localized quality finding. The
     /// UI may draw these cells over the image; global findings leave it empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub spatial_overlay: Option<QualityRegionOverlay>,
     /// The frame's star count and HFR from each source, and which one
     /// scoring used.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub stars: Option<FrameStars>,
     pub details: Option<String>,
 }
 
 /// Per-cell evidence that can be drawn over an image. Every mask is
 /// row-major and has `grid_cols * grid_rows` entries.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
 pub struct QualityRegionOverlay {
     pub grid_cols: usize,
     pub grid_rows: usize,
@@ -359,7 +381,7 @@ impl QualityRegionEvidence {
 }
 
 /// Reference values representing the best metrics observed in a sequence.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct ReferenceValues {
     pub best_star_count: Option<f64>,
     pub best_hfr: Option<f64>,
@@ -369,7 +391,7 @@ pub struct ReferenceValues {
 }
 
 /// Summary statistics for a scored sequence.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct SequenceSummary {
     pub excellent_count: usize,
     pub good_count: usize,

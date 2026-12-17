@@ -14,14 +14,17 @@ export * from './types/studio';
 // Generated from the server's Rust types; see `src/generated/api/`.
 export * from '../generated/api/astrometry';
 export * from '../generated/api/auth';
+export * from '../generated/api/calibrations';
 export * from '../generated/api/catalog';
 export * from '../generated/api/common';
 export * from '../generated/api/databases';
+export * from '../generated/api/images';
 export * from '../generated/api/import';
 export * from '../generated/api/mosaic';
 export * from '../generated/api/projects';
 export * from '../generated/api/rejects';
 export * from '../generated/api/settings';
+export * from '../generated/api/stackPreviews';
 export * from '../generated/api/stacking';
 export * from '../generated/api/status';
 export * from '../generated/api/studio';

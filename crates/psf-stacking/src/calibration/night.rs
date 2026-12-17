@@ -637,6 +637,8 @@ fn surest(rigs: &[(String, RigNight)]) -> Option<(String, RigNight)> {
 /// From when a rig's clock kept an offset: the time of the first frame
 /// that recorded it, and the offset in seconds ahead of UTC.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "FlatClockRun"))]
 pub struct ClockRun {
     pub from: i64,
     pub offset_seconds: i64,
@@ -918,6 +920,8 @@ fn write_site(
 
 /// What one pass of [`backfill_frame_sites`] did.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "FrameSitesOutcome"))]
 pub struct SiteBackfillOutcome {
     /// Frames whose site had not been read when the pass began, or whose
     /// file was away a week or more ago.

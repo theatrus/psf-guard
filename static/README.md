@@ -253,12 +253,17 @@ so far:
 - `astrometry.ts`: Seiza's catalogs and their installs, comets, and
   RC-Astro license checks.
 - `auth.ts`: signing in, users, access tokens and a user's preferences.
+- `calibrations.ts`: the calibration library, its frames, sessions and
+  masters, calibration health and reports, duplicate frames, and flat
+  groups.
 - `common.ts`: a target, an image's astrometry analysis, batch grading,
   and a preview's state.
 - `catalog.ts`: file checks, the directory cache, moving frames and
   targets, GUIDs, and lights catalogued twice.
 - `databases.ts`: the database list, sync between databases and with peers,
   and creating a database.
+- `images.ts`: a light's details, previews, stars, tilt and satellites, why
+  it got its calibration masters, sequence scoring, and quality scans.
 - `import.ts`: an import's progress and result, and automatic import
   settings.
 - `mosaic.ts`: a project's mosaic and `SkyPreview`.
@@ -269,6 +274,9 @@ so far:
 - `settings.ts`: the Settings pages: stacking, star detection,
   calibration, storage, workers, processing setups and the external
   stacking program.
+- `stackPreviews.ts`: stack builds and their frames, the stacking queue,
+  color and narrowband previews, continuum subtraction, stretch previews
+  and artifact searches.
 - `stacking.ts`: how a stack registers, normalizes, weights and scores
   its frames, and how an export lays out its files.
 - `status.ts`: the server's version and banner, the job list, and the

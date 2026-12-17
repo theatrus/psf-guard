@@ -69,7 +69,7 @@ const normalizeColorJob = (job: StackColorJob): StackColorJob => ({
   resolved_color_rc_astro: job.resolved_color_rc_astro
     ? { ...job.resolved_color_rc_astro,
         fits_url: withServerUrl(job.resolved_color_rc_astro.fits_url) }
-    : null,
+    : undefined,
 });
 
 /** No answer from the server, or a gateway's while it is down. Not a
@@ -191,7 +191,7 @@ export const stackPreviewsApi = {
   getStackActivity: async (): Promise<StackActivity> => {
     const apiInstance = await getApi();
     const { data } = await apiInstance.get<ApiResponse<StackActivity>>('/stack-activity');
-    return data.data ?? { schema_version: 1, active: [] };
+    return data.data ?? { schema_version: 1, active: [], scheduled: [], waiting_reapplies: [] };
   },
 
   /** Move a waiting stack build to `position` in the line (0 is next). */

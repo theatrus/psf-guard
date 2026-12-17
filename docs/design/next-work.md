@@ -17,7 +17,7 @@ Agreed on 2026-12-14. Each item is one pull request unless it says otherwise.
 | 1 | [Write each dependency version once](#write-each-dependency-version-once) | Done (2026-12-15) |
 | 2 | [Seiza's star removal in PSF Studio](#seizas-star-removal) | Done (2026-12-15) |
 | 3 | [Split `calibration.rs` and `color.rs`](#split-the-largest-files) | Done (2026-12-15) |
-| 4 | [Generate the browser's API types](#generate-the-browsers-api-types) | Started (2026-12-15): sixteen areas are generated |
+| 4 | [Generate the browser's API types](#generate-the-browsers-api-types) | Started (2026-12-15): nineteen areas are generated |
 | 5 | [Rejection and coverage maps](#rejection-and-coverage-maps) | Done (2026-12-15) |
 | 6 | [Trim the PSF Studio design record](#trim-the-psf-studio-design-record) | Done (2026-12-15); the guide is not split |
 
@@ -144,8 +144,8 @@ PSF Studio's build does not change. The generated types also have the
 fields the hand-written ones lacked, such as an import's paired
 calibrated copies (`derivatives`) and its renamed files.
 
-Open: the other areas, about 265 hand-written types. The largest are
-`stackPreviews`, `calibrations`, `common` and `images`. A type the browser
+Open: the other areas, about 100 hand-written types. The largest are
+`common` and `images`. A type the browser
 alone uses, or a request whose type says more than the Rust struct, stays
 hand-written. So do the color processing settings for now: most of their
 fields are Seiza types, and a processing step's JSON is written by hand.

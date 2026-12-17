@@ -195,6 +195,7 @@ pub struct CalibrationImportOutcome {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CalibrationRigSummary {
     pub rig_uuid: String,
     pub name: String,
@@ -217,6 +218,7 @@ pub struct CalibrationRigSummary {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CalibrationLibrarySummary {
     pub schema_version: i64,
     pub frame_count: usize,
@@ -225,9 +227,14 @@ pub struct CalibrationLibrarySummary {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CalibrationFrameSummary {
     pub frame_uuid: String,
     pub rig_uuid: String,
+    #[cfg_attr(
+        feature = "ts",
+        ts(type = "import('../../api/types/common').CalibrationKind")
+    )]
     pub kind: CalibrationKind,
     pub source_path: String,
     pub source_exists: bool,
@@ -250,6 +257,10 @@ pub struct CalibrationFrameSummary {
     /// Rotator angle in degrees at capture, when the rig recorded one.
     pub rotation: Option<f64>,
     /// User-set validity boundary; absent means both directions.
+    #[cfg_attr(
+        feature = "ts",
+        ts(type = "import('../../api/types/common').CalibrationValidDirection | null")
+    )]
     pub valid_direction: Option<ValidDirection>,
     /// Median level of a raw dark or dark-flat, once measured.
     pub dark_level: Option<f64>,
@@ -274,6 +285,7 @@ pub struct CalibrationLibraryDetails {
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CalibrationMutationOutcome {
     pub frames_removed: usize,
     pub masters_removed: usize,
@@ -330,6 +342,7 @@ impl CalibrationChoiceCounts {
 /// no bias or dark master). `On` applies whatever can be built, including the
 /// combinations `Auto` refuses. `Off` stacks the raw lights.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum CalibrationMode {
     #[default]
@@ -349,6 +362,7 @@ impl CalibrationMode {
 }
 
 #[derive(Debug, Clone, Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AppliedCalibration {
     /// The mode the resolution ran under. Recorded so consumers that must
     /// reproduce a build — the source-frame search — resolve the same way,
@@ -356,6 +370,10 @@ pub struct AppliedCalibration {
     /// Artifacts recorded before this field existed were built in `Auto`.
     #[serde(default)]
     pub mode: CalibrationMode,
+    #[cfg_attr(
+        feature = "ts",
+        ts(type = "'none' | 'matching' | 'incomplete' | 'applied' | 'off'")
+    )]
     pub state: String,
     pub bias_frames: usize,
     pub dark_frames: usize,
@@ -392,6 +410,7 @@ pub struct AppliedCalibration {
 
 /// One calibration session of a stack group, as recorded on the artifact.
 #[derive(Debug, Clone, Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CalibrationSessionDetail {
     /// The session's selection fingerprint.
     pub fingerprint: String,

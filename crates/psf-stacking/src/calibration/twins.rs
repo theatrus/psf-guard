@@ -870,6 +870,8 @@ fn citing(links: &[MasterLink], frame_uuids: &HashSet<&str>) -> HashSet<String> 
 
 /// One row of a twin group.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationTwinMember"))]
 pub struct TwinMember {
     pub frame_uuid: String,
     pub source_path: String,
@@ -881,7 +883,13 @@ pub struct TwinMember {
 
 /// Rows that record one exposure, and what the repair makes of them.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationTwinGroup"))]
 pub struct TwinGroup {
+    #[cfg_attr(
+        feature = "ts",
+        ts(type = "import('../../api/types/common').CalibrationKind")
+    )]
     pub kind: CalibrationKind,
     pub captured_at: Option<i64>,
     pub file_name: String,
@@ -909,6 +917,8 @@ pub struct TwinGroup {
 
 /// A generated master the repair removes, so it is built again.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationInvalidatedMaster"))]
 pub struct InvalidatedMaster {
     pub master_uuid: String,
     pub kind: String,
@@ -924,6 +934,8 @@ pub struct InvalidatedMaster {
 
 /// What [`plan_repair`] found, and what applying it would do.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationDuplicateReport"))]
 pub struct DuplicateReport {
     pub groups: Vec<TwinGroup>,
     /// Rows deleted, merged into the row kept.
@@ -1355,6 +1367,8 @@ fn twin_group(
 
 /// What a repair did.
 #[derive(Debug, Clone, Default, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationRepairOutcome"))]
 pub struct RepairOutcome {
     pub groups: usize,
     pub rows_removed: usize,

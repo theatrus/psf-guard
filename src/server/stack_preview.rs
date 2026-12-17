@@ -17,12 +17,12 @@ pub mod color_steps;
 mod janitor;
 pub mod journal;
 mod line_work;
-mod live;
+pub(crate) mod live;
 pub use live::LiveStackPreview;
 pub(crate) mod canvas_astrometry;
 mod mono_build;
 pub mod osc_bands;
-mod processing_queue;
+pub(crate) mod processing_queue;
 pub mod rc_astro;
 pub(crate) mod reapply;
 pub(crate) mod remote_channel;
@@ -274,7 +274,7 @@ pub struct StackPreviewImageQuery {
     pub live: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum StackJobState {
     Queued,
@@ -291,7 +291,7 @@ pub enum StackJobState {
     Replaced,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum StackGroupState {
     Queued,
@@ -304,7 +304,7 @@ pub enum StackGroupState {
 }
 
 /// What a channel's stack made on a comet followed, and how well.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct StackGroupComet {
     /// The comet's name in the minor-body catalog.
     pub name: String,
@@ -312,8 +312,10 @@ pub struct StackGroupComet {
     /// the comet moved there each hour, in the reference's pixels. Absent
     /// until the track is placed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub reference_nucleus: Option<(f64, f64)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub pixels_per_hour: Option<(f64, f64)>,
     /// Whether the track is as seen from the site in the reference's
     /// headers; from Earth's centre otherwise.
@@ -323,6 +325,7 @@ pub struct StackGroupComet {
     /// reference's once moved, in pixels: how closely the frames followed
     /// the comet. Absent until frames are measured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub median_nucleus_offset: Option<f64>,
     /// How many admitted frames had their nucleus measured.
     #[serde(default)]
@@ -330,16 +333,17 @@ pub struct StackGroupComet {
     /// Where the comet lies in the published stack, as its FITS headers
     /// record it (`CMTNUCX` and the rest).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub stacked: Option<crate::comet::StackedComet>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 pub struct StackInputImage {
     pub image_id: i32,
     pub grading_status: i32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct StackGroupStatus {
     pub index: usize,
     /// Catalog target ID, or the negative project ID for an integrated mosaic.
@@ -380,31 +384,41 @@ pub struct StackGroupStatus {
     /// What color calibration did for a one-shot-color stack's preview.
     /// The stack's FITS stays as integrated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(
+        optional,
+        type = "import('../../api/types/stackPreviews').StackColorCalibrationOutcome"
+    )]
     pub color_calibration: Option<color_calibration::StackColorCalibrationOutcome>,
     /// The solve and Gaia catalog that calibration rested on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub color_calibration_basis: Option<color_calibration::StackColorCalibrationBasis>,
     /// Why the calibrated preview is out of date, worked out when the stack
     /// is served: a new solve or Gaia catalog since. Never stored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub color_calibration_outdated: Option<String>,
     /// The Seiza stretch release that rendered the card preview. Absent on
     /// a manifest written before it was recorded, whose preview
     /// [`JOB_ID_STRETCH_VERSION`] rendered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub preview_stretch_version: Option<String>,
     /// Set each time the card preview is rendered again from the stack's
     /// FITS. The page adds it to the preview's address, so a browser fetches
     /// the new image while the stack keeps its artifact revision.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub preview_revision: Option<String>,
     /// A temporary display of the running accumulator, separate from the finished stack.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub live_preview: Option<LiveStackPreview>,
     /// The stretch release at which rendering the card preview again from
     /// the FITS failed. No Build tries again until the release changes or
     /// the stack is rebuilt; the card's note says why it failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub preview_render_failed: Option<String>,
     pub total_exposure_seconds: f64,
     pub preview_url: Option<String>,
@@ -419,6 +433,7 @@ pub struct StackGroupStatus {
     /// Where the final rejection pass is, while it runs. The frame counts
     /// above are complete by then, so this is what still moves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub final_pass: Option<FinalPassProgress>,
     /// The calibration master being built for this channel, while one is.
     /// A value this build cannot read, such as the older shape a stopped
@@ -428,6 +443,7 @@ pub struct StackGroupStatus {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "lenient_master_progress"
     )]
+    #[ts(optional)]
     pub calibration_progress: Option<crate::calibration::MasterBuildProgress>,
     pub error: Option<String>,
     #[serde(default)]
@@ -438,10 +454,11 @@ pub struct StackGroupStatus {
     /// The comet a stack made on one followed. Absent for a stack made on
     /// the stars.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub comet: Option<StackGroupComet>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct StackPreviewJob {
     pub schema_version: u32,
     pub job_id: String,
@@ -466,11 +483,16 @@ pub struct StackPreviewJob {
     /// written before the method could be chosen, with Seiza 0.18: such a
     /// stack is out of date whatever the method now is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub method: Option<StackMethod>,
     pub groups: Vec<StackGroupStatus>,
     pub error: Option<String>,
     /// See [`StackPreviewRequest::color_defaults`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(
+        optional,
+        type = "import('../../api/types/common').StackColorProcessing"
+    )]
     pub color_defaults: Option<color::StackColorProcessing>,
     /// Built by the automatic refresh rather than asked for. Such a build
     /// steps aside for one the user starts.
@@ -478,10 +500,12 @@ pub struct StackPreviewJob {
     pub automatic: bool,
     /// While preparing: what was asked for, in a few words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub preparing: Option<String>,
     /// Once prepared: the builds this request became, already queued,
     /// running or finished.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub replaced_by: Vec<String>,
 }
 
@@ -518,7 +542,7 @@ fn apply_scoring(scoring: &StackScoringSettings, config: &mut SequenceAnalyzerCo
     config.star_source = scoring.star_source;
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct LatestStackPreviewGroup {
     pub job_id: String,
     pub artifact_revision: String,
@@ -537,18 +561,22 @@ pub struct LatestStackPreviewGroup {
     /// How this artifact integrated its frames. `None` only on an index
     /// written before the method could be chosen, with Seiza 0.18.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub method: Option<StackMethod>,
-    /// Set when WBPP made this stack and PSF Guard only took it in.
+    /// Set when the external stacking program made this stack and PSF Guard
+    /// only took it in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub wbpp: Option<wbpp_stacks::WbppStackSource>,
     /// Set when this stack is one channel split from a one-shot-color
     /// stack.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub osc: Option<osc_bands::OscBandSource>,
     pub group: StackGroupStatus,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct LatestStackPreviews {
     pub schema_version: u32,
     pub database_id: String,
@@ -603,7 +631,7 @@ impl LatestStackPreviews {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum StackActivityKind {
     Mono,
@@ -701,7 +729,7 @@ fn group_work(group: &StackGroupStatus, reintegrates: bool) -> (usize, usize) {
 
 /// One queued or running stack build, described well enough for a header
 /// indicator and for a panel to re-attach to a job it did not start.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct StackActivityEntry {
     pub kind: StackActivityKind,
     pub job_id: String,
@@ -710,6 +738,7 @@ pub struct StackActivityEntry {
     /// The target of the work in flight, when it has one target: the header
     /// links the row to its stacks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub target_id: Option<i32>,
     pub state: StackJobState,
     /// Target and channel of the work in flight.
@@ -728,14 +757,16 @@ pub struct StackActivityEntry {
     /// The progress in words, when the units alone would mislead: the
     /// final rejection pass reads frames the live pass already counted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub progress_label: Option<String>,
     /// What a processing run does and where it stands; only on
     /// `processing` entries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub processing: Option<processing_queue::ProcessingActivity>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct StackActivity {
     pub schema_version: u32,
     pub active: Vec<StackActivityEntry>,
@@ -751,7 +782,8 @@ pub struct StackActivity {
 }
 
 /// A waiting automatic refresh, with the names a person reads.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "ScheduledRefresh")]
 pub struct ScheduledRefreshView {
     pub database_id: String,
     pub database_name: String,
@@ -771,23 +803,28 @@ pub struct ScheduledRefreshView {
     /// What it waits for, in words that fit "Waiting for …": a person's
     /// work, such as `a stack build`, or the build holding the worker.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub waiting_for: Option<String>,
 }
 
 /// Processing re-applied to a refreshed stack, waiting for its turn.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "WaitingReapply")]
 pub struct WaitingReapplyView {
     pub database_id: String,
     pub project_id: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub target_id: Option<i32>,
     /// The channel, such as `M44 · R`.
     pub label: String,
     /// Following a build a person started: their work, not automatic.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<_>")]
     pub personal: bool,
     /// What it waits for, in words that fit "Waiting for …".
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub waiting_for: Option<String>,
 }
 

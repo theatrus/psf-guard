@@ -319,6 +319,8 @@ pub fn event_note(event: &Event) -> EventNote {
 
 /// What a person can choose for one light's flats.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "FlatChoiceOptions"))]
 pub struct ChoiceOptions {
     /// Changes it can be put on a side of: those whose window holds it,
     /// those its flats were chosen around, and those with a choice.
@@ -330,6 +332,8 @@ pub struct ChoiceOptions {
 
 /// One change a light can be put on a side of.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "FlatChangeOption"))]
 pub struct ChangeOption {
     pub key: String,
     pub start: i64,
@@ -339,9 +343,15 @@ pub struct ChangeOption {
     pub camera_side: bool,
     pub filters: Vec<String>,
     /// Where its time, session or pixels put the light, and by which.
+    #[cfg_attr(feature = "ts", ts(type = "'before' | 'after' | null"))]
     pub side: Option<Side>,
+    #[cfg_attr(
+        feature = "ts",
+        ts(type = "'time' | 'session' | 'pixels' | 'undetermined' | 'person'")
+    )]
     pub by: &'static str,
     /// The side a person chose, when one did.
+    #[cfg_attr(feature = "ts", ts(type = "'before' | 'after' | null"))]
     pub chosen: Option<Side>,
     /// The light was shot inside the change's window.
     pub inside: bool,
@@ -349,6 +359,8 @@ pub struct ChangeOption {
 
 /// One group a light can take.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "FlatGroupOption"))]
 pub struct GroupOption {
     /// The response key of the group's first session: what a choice names.
     pub response_key: String,

@@ -30,7 +30,7 @@ use crate::FitsImage;
 /// lets the next quality scan recompute predictions after an upgrade.
 pub const SEIZA_SATELLITES_VERSION: &str = env!("PSF_GUARD_SEIZA_SATELLITES_VERSION");
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum SatelliteCatalogState {
     Configured,
@@ -40,29 +40,40 @@ pub enum SatelliteCatalogState {
     Cached,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct SatelliteCatalogProvenance {
     pub source: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(
+        optional,
+        type = "'celes_trak_active' | 'seiza_mirror' | 'iau_sat_checker'"
+    )]
     pub provider: Option<OrbitalCatalogProvider>,
     pub state: SatelliteCatalogState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub cache_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub size_bytes: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub modified_unix_seconds: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub retrieved_at: Option<String>,
     /// Epoch requested from a historical catalog service. This is distinct
     /// from the time at which the response was downloaded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub query_epoch: Option<String>,
     /// Exact identity of the orbital-element payload, independent of its
     /// filename or retrieval timestamp.
     #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub content_sha256: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub warning: Option<String>,
 }
 
@@ -210,7 +221,7 @@ fn file_identity(path: &Path) -> (Option<u64>, Option<u64>) {
     (Some(metadata.len()), modified)
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct SatelliteExposureContext {
     pub start_utc: String,
     pub end_utc: String,
@@ -222,13 +233,15 @@ pub struct SatelliteExposureContext {
     pub header_keywords: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct SatelliteTrackPrediction {
     pub name: String,
     pub label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub norad_id: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub cospar_id: Option<String>,
     pub association: String,
     pub element_epoch_utc: String,
@@ -240,20 +253,27 @@ pub struct SatelliteTrackPrediction {
     pub minimum_range_km: f64,
     pub maximum_sunlight_fraction: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub maximum_apparent_rate_arcsec_per_second: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub maximum_pixel_rate_px_per_second: Option<f64>,
     /// Heuristic 0..1 chance of a visible trail. This is deliberately not an
     /// apparent magnitude and does not claim a pixel detection.
     pub bright_trail_risk: f64,
+    #[ts(type = "import('../../api/types/images').BrightTrailRiskLevel")]
     pub risk_level: BrightTrailRiskLevel,
     /// Pixel evidence fitted inside a bounded corridor around this orbital
     /// prediction. The predicted segments above remain unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(
+        optional,
+        type = "import('../../api/types/images').PixelTrailAlignment"
+    )]
     pub pixel_alignment: Option<PixelTrailAlignment>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct SatelliteRiskSummary {
     pub track_count: usize,
     pub potentially_bright_count: usize,
@@ -268,9 +288,12 @@ pub struct SatelliteRiskSummary {
     pub reject_recommended: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct SatelliteAnalysis {
     pub image_id: i32,
+    #[ts(
+        type = "'predicted_not_pixel_detected' | 'predicted_pixel_checked' | 'predicted_with_pixel_alignment'"
+    )]
     pub association: String,
     pub seiza_version: String,
     pub seiza_satellites_version: String,
@@ -290,13 +313,15 @@ pub struct SatelliteAnalysis {
     pub tracks: Vec<SatelliteTrackPrediction>,
     pub risk: SatelliteRiskSummary,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub pixel_alignment_error: Option<String>,
     pub computed_at: i64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct SatelliteAnalysisStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub analysis: Option<SatelliteAnalysis>,
     pub orbital_elements_cached: bool,
 }

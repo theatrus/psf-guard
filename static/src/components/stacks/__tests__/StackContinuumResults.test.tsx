@@ -6,7 +6,13 @@ import { expect, it, vi } from 'vitest';
 import { server } from '../../../test/msw-server';
 import type { StackColorJob, StackContinuumResult } from '../../../api/types';
 import StackContinuumResults from '../StackContinuumResults';
-function mount(line: StackContinuumResult) {
+type LineFields = Pick<StackContinuumResult, 'role' | 'references' | 'status' | 'detail' | 'clipping_maps'>;
+
+function mount(fields: LineFields & Partial<StackContinuumResult>) {
+  const line: StackContinuumResult = {
+    plan: null, diagnostics: null, residual_fits_url: null, residual_preview_url: null,
+    background_offset: null, cache_id: null, report_url: null, ...fields,
+  };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   render(<QueryClientProvider client={client}><StackContinuumResults dbId="test" job={{ job_id: 'fit', continuum: [line] } as StackColorJob} /></QueryClientProvider>);
 }

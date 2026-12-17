@@ -36,7 +36,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 /// The one-shot-color stack a channel stack was split from.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct OscBandSource {
     /// The stack it was split from: its job, group and build.
     pub parent_job_id: String,
@@ -546,7 +546,7 @@ pub(super) fn publish_with(
 
 /// One filter of a project's one-shot-color stacks, with what its stacks
 /// are split into.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct OscFilterMode {
     pub filter_name: String,
     /// The saved mode. The server splits in this mode whether or not the
@@ -560,12 +560,13 @@ pub struct OscFilterMode {
     /// The split of this filter's stacks that waits, runs or failed. `None`
     /// when no split is pending and the last one did not fail.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub split: Option<OscSplitStatus>,
 }
 
 /// A project's one-shot-color filters and the channel stacks split from
 /// their stacks.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct OscChannels {
     pub filters: Vec<OscFilterMode>,
     /// The channel stacks that are channel sources now.
@@ -635,7 +636,7 @@ pub(super) fn view_with(
 }
 
 /// Where a split of one filter's stacks stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum OscSplitState {
     /// Another split of this database runs first.
@@ -647,11 +648,12 @@ pub enum OscSplitState {
 
 /// The split of one filter's stacks in a project: the job a chosen mode
 /// started, or the last step of a build.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct OscSplitStatus {
     /// The job's id, which Stop takes (`POST /api/stack-activity/{id}/cancel`).
     /// `None` for the split a build runs as its last step.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub job_id: Option<String>,
     pub database_id: String,
     pub project_id: i32,
@@ -662,6 +664,7 @@ pub struct OscSplitStatus {
     pub stacks_done: usize,
     pub stacks_total: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub error: Option<String>,
 }
 

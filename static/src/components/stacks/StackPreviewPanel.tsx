@@ -56,10 +56,8 @@ import {
 } from '../../hooks/useScoringPreferences';
 import { scoringPreferencesOf, stackScoringSettings } from '../../utils/scoring';
 
-type StackCandidateImage = Pick<
-  Image,
-  'id' | 'target_id' | 'target_name' | 'filter_name' | 'grading_status' | 'exposure_group'
->;
+type StackCandidateImage = Pick<Image, 'id' | 'target_id' | 'target_name' | 'filter_name' | 'grading_status'>
+  & Partial<Pick<Image, 'exposure_group'>>;
 
 interface StackPreviewPanelProps {
   mosaic?: boolean;

@@ -556,7 +556,8 @@ async fn fresh_for(
 }
 
 /// One project in the Library's list.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "ProjectCalibrationHealthSummary")]
 pub struct ProjectHealthSummary {
     pub project_id: i32,
     pub level: Option<HealthLevel>,
@@ -566,7 +567,8 @@ pub struct ProjectHealthSummary {
     pub computed_at: i64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "CalibrationHealthList")]
 pub struct CalibrationHealthResponse {
     /// Projects with a current result; one missing has none yet.
     pub projects: Vec<ProjectHealthSummary>,
@@ -598,7 +600,8 @@ pub async fn get_health(
     })))
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "ProjectCalibrationHealthResponse")]
 pub struct ProjectHealthResponse {
     /// Absent until a pass has judged the project as it is now.
     pub health: Option<ProjectHealth>,
@@ -622,7 +625,8 @@ pub async fn get_project_health(
 }
 
 /// One light with a finding, as the image views mark it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(rename = "CalibrationLightMark")]
 pub struct LightMark {
     pub image_id: i32,
     /// Its worst finding's level.
@@ -659,7 +663,8 @@ pub struct LightMarksQuery {
     pub project_id: Option<i32>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "CalibrationLightMarks")]
 pub struct LightMarksResponse {
     /// Lights with a finding, by id. A light not listed has none, or its
     /// project has no result yet.
