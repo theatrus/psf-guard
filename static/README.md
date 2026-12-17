@@ -262,6 +262,8 @@ so far:
   targets, GUIDs, and lights catalogued twice.
 - `databases.ts`: the database list, sync between databases and with peers,
   and creating a database.
+- `images.ts`: a light's details, previews, stars, tilt and satellites, why
+  it got its calibration masters, sequence scoring, and quality scans.
 - `import.ts`: an import's progress and result, and automatic import
   settings.
 - `mosaic.ts`: a project's mosaic and `SkyPreview`.

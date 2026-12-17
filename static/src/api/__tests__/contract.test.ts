@@ -13,6 +13,14 @@ import type {
   SequenceSummary,
 } from '../types';
 
+// A JSON import types each string as string, not as the server's named
+// values, so each fixture is read as the response it records.
+const normal = normalFixture.data as unknown as SequenceAnalysisResponse;
+const clouds = cloudsFixture.data as unknown as SequenceAnalysisResponse;
+const multiSession = multiSessionFixture.data as unknown as SequenceAnalysisResponse;
+const imageQuality = imageQualityFixture.data as unknown as ImageQualityResponse;
+const empty = emptyFixture.data as unknown as SequenceAnalysisResponse;
+
 // Helper to check ApiResponse wrapper structure
 function assertApiResponseWrapper(fixture: Record<string, unknown>) {
   expect(fixture).toHaveProperty('success');
@@ -97,7 +105,7 @@ describe('API contract: ApiResponse wrapper', () => {
 
 describe('API contract: SequenceAnalysisResponse', () => {
   it('normal fixture matches SequenceAnalysisResponse shape', () => {
-    const data = normalFixture.data as SequenceAnalysisResponse;
+    const data = normal;
     expect(data).toHaveProperty('sequences');
     expect(Array.isArray(data.sequences)).toBe(true);
     expect(data.sequences).toHaveLength(1);
@@ -110,21 +118,21 @@ describe('API contract: SequenceAnalysisResponse', () => {
   });
 
   it('summary counts sum to image_count', () => {
-    const seq = normalFixture.data.sequences[0];
+    const seq = normal.sequences[0];
     const { excellent_count, good_count, fair_count, poor_count, bad_count } = seq.summary;
     const total = excellent_count + good_count + fair_count + poor_count + bad_count;
     expect(total).toBe(seq.image_count);
   });
 
   it('images array length matches image_count', () => {
-    const seq = normalFixture.data.sequences[0];
+    const seq = normal.sequences[0];
     expect(seq.images).toHaveLength(seq.image_count);
   });
 });
 
 describe('API contract: cloud detection', () => {
   it('clouds fixture has likely_clouds category values', () => {
-    const seq = cloudsFixture.data.sequences[0];
+    const seq = clouds.sequences[0];
     const cloudImages = seq.images.filter(
       (img: ImageQualityResult) => img.category === 'likely_clouds',
     );
@@ -132,7 +140,7 @@ describe('API contract: cloud detection', () => {
   });
 
   it('category values use snake_case', () => {
-    const seq = cloudsFixture.data.sequences[0];
+    const seq = clouds.sequences[0];
     seq.images.forEach((img: ImageQualityResult) => {
       if (img.category !== null) {
         expect(img.category).toMatch(/^[a-z][a-z0-9_]*$/);
@@ -141,7 +149,7 @@ describe('API contract: cloud detection', () => {
   });
 
   it('cloud-affected images have quality_score < 0.3', () => {
-    const seq = cloudsFixture.data.sequences[0];
+    const seq = clouds.sequences[0];
     const cloudImages = seq.images.filter(
       (img: ImageQualityResult) => img.category === 'likely_clouds',
     );
@@ -151,32 +159,32 @@ describe('API contract: cloud detection', () => {
   });
 
   it('summary reports cloud events', () => {
-    const seq = cloudsFixture.data.sequences[0];
+    const seq = clouds.sequences[0];
     expect(seq.summary.cloud_events_detected).toBeGreaterThanOrEqual(1);
   });
 });
 
 describe('API contract: multi-session', () => {
   it('multi-session fixture has 2 sequences', () => {
-    const data = multiSessionFixture.data as SequenceAnalysisResponse;
+    const data = multiSession;
     expect(data.sequences).toHaveLength(2);
   });
 
   it('session 1 ends before session 2 starts', () => {
-    const [seq1, seq2] = multiSessionFixture.data.sequences;
+    const [seq1, seq2] = multiSession.sequences;
     expect(seq1.session_end).toBeDefined();
     expect(seq2.session_start).toBeDefined();
     expect(seq1.session_end!).toBeLessThan(seq2.session_start!);
   });
 
   it('both sequences share the same target', () => {
-    const [seq1, seq2] = multiSessionFixture.data.sequences;
+    const [seq1, seq2] = multiSession.sequences;
     expect(seq1.target_id).toBe(seq2.target_id);
     expect(seq1.target_name).toBe(seq2.target_name);
   });
 
   it('each sequence has correct image_count', () => {
-    multiSessionFixture.data.sequences.forEach((seq) => {
+    multiSession.sequences.forEach((seq) => {
       assertScoredSequence(seq as ScoredSequence);
       expect(seq.images).toHaveLength(seq.image_count);
     });
@@ -185,7 +193,7 @@ describe('API contract: multi-session', () => {
 
 describe('API contract: ImageQualityResponse', () => {
   it('image quality fixture matches ImageQualityResponse shape', () => {
-    const data = imageQualityFixture.data as ImageQualityResponse;
+    const data = imageQuality;
     expect(typeof data.image_id).toBe('number');
     expect(data).toHaveProperty('quality');
     expect(data).toHaveProperty('sequence_target_id');
@@ -195,13 +203,13 @@ describe('API contract: ImageQualityResponse', () => {
   });
 
   it('quality field contains valid ImageQualityResult', () => {
-    const data = imageQualityFixture.data as ImageQualityResponse;
+    const data = imageQuality;
     expect(data.quality).toBeDefined();
     assertImageQualityResult(data.quality!);
   });
 
   it('reference_values contains all expected fields', () => {
-    const data = imageQualityFixture.data as ImageQualityResponse;
+    const data = imageQuality;
     expect(data.reference_values).toBeDefined();
     assertReferenceValues(data.reference_values!);
   });
@@ -209,7 +217,7 @@ describe('API contract: ImageQualityResponse', () => {
 
 describe('API contract: empty response', () => {
   it('empty fixture has empty sequences array', () => {
-    const data = emptyFixture.data as SequenceAnalysisResponse;
+    const data = empty;
     expect(data.sequences).toHaveLength(0);
   });
 
@@ -221,7 +229,7 @@ describe('API contract: empty response', () => {
 
 describe('API contract: normalized metric values', () => {
   it('numeric normalized metrics are between 0 and 1', () => {
-    normalFixture.data.sequences[0].images.forEach((img: ImageQualityResult) => {
+    normal.sequences[0].images.forEach((img: ImageQualityResult) => {
       const nm = img.normalized_metrics;
       for (const [, value] of Object.entries(nm)) {
         if (value !== null && value !== undefined) {
@@ -234,7 +242,7 @@ describe('API contract: normalized metric values', () => {
 
   it('nullable metrics can be null', () => {
     // Image 10 in the normal fixture has snr: null
-    const img10 = normalFixture.data.sequences[0].images[9];
+    const img10 = normal.sequences[0].images[9];
     expect(img10.normalized_metrics.snr).toBeNull();
   });
 });

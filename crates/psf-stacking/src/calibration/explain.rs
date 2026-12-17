@@ -21,6 +21,8 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 /// but lose to a nearer set, and the frames refused, with the reason, all
 /// grouped by night.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ImageCalibrationExplanation"))]
 pub struct CalibrationExplanation {
     pub light: ExplainedLight,
     pub kinds: Vec<KindExplanation>,
@@ -37,6 +39,8 @@ pub struct CalibrationExplanation {
 /// The rules one light was matched and checked with: its rig, and every
 /// setting that differs from its default, with who set it.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "LightCalibrationRules"))]
 pub struct ExplainedRules {
     /// The library's key for the light's rig, from its telescope, camera,
     /// frame size and binning; the key a rig's own settings are kept under.
@@ -45,11 +49,17 @@ pub struct ExplainedRules {
     pub rig_name: String,
     /// Whether the rig has settings of its own.
     pub rig_has_settings: bool,
+    #[cfg_attr(
+        feature = "ts",
+        ts(type = "Array<import('../../api/types/images').CalibrationRuleNote>")
+    )]
     pub notes: Vec<RuleNote>,
 }
 
 /// The readings matching compares, as the light's header gives them.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationExplainedLight"))]
 pub struct ExplainedLight {
     pub file: String,
     pub night: Option<String>,
@@ -66,8 +76,14 @@ pub struct ExplainedLight {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationKindExplanation"))]
 pub struct KindExplanation {
     /// `bias`, `dark` or `flat`.
+    #[cfg_attr(
+        feature = "ts",
+        ts(type = "import('../../api/types/common').CalibrationKind")
+    )]
     pub kind: String,
     /// The frames a master would take, in sum: how many, their sensor
     /// temperatures and their nights, to set against the light's.
@@ -90,31 +106,51 @@ pub struct KindExplanation {
     pub other_cameras: usize,
     /// Flats only: how they were chosen around a measured change, in words.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub chosen_by: Option<String>,
     /// Flats only: the choice itself, for the panel to mark.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(
+        feature = "ts",
+        ts(optional, type = "import('../../api/types/images').FlatBasis")
+    )]
     pub basis: Option<flat_groups::FlatBasis>,
     /// Flats only: the response family they come from, when measured
     /// grouping chose one at another angle than the light's or by its own
     /// pixels.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(
+        feature = "ts",
+        ts(optional, type = "import('../../api/types/images').FlatFamilyNote")
+    )]
     pub family: Option<flat_groups::FlatFamily>,
     /// Flats only: when the master mixes nights measured alike, the largest
     /// difference between them, fractions of the background.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub alike: Option<MeasuredAlike>,
     /// Flats only: a person's choices for this light, in force or orphaned.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(
+        feature = "ts",
+        ts(
+            optional,
+            type = "Array<import('../../api/types/images').FlatChoiceNote>"
+        )
+    )]
     pub choices: Vec<flat_groups::ChoiceNote>,
     /// Flats only, with measured grouping: the changes a person could put
     /// this light on a side of, and the groups it could take.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub choice_options: Option<flat_groups::ChoiceOptions>,
 }
 
 /// Nights of one master whose flats were measured against each other and
 /// found alike.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationMeasuredAlike"))]
 pub struct MeasuredAlike {
     pub nights: usize,
     pub dust: f64,
@@ -122,13 +158,17 @@ pub struct MeasuredAlike {
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationNightFrames"))]
 pub struct NightFrames {
     pub night: String,
     pub frames: usize,
     /// The coldest and warmest sensor reading among them.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub temp_min_c: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub temp_max_c: Option<f64>,
 }
 
@@ -176,6 +216,8 @@ impl FrameSpan {
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationKeptOutFrame"))]
 pub struct KeptOutFrame {
     pub file: String,
     pub night: String,
@@ -183,6 +225,8 @@ pub struct KeptOutFrame {
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationSuspectFrame"))]
 pub struct SuspectFrame {
     pub file: String,
     pub night: String,
@@ -190,6 +234,8 @@ pub struct SuspectFrame {
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CalibrationRefusedFrames"))]
 pub struct RefusedFrames {
     pub night: String,
     pub frames: usize,

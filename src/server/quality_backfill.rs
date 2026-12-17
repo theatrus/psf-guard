@@ -7,7 +7,7 @@
 use serde::Serialize;
 use std::sync::{Arc, RwLock};
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, ts_rs::TS)]
 pub struct QualityBackfillProgress {
     pub running: bool,
     pub force: bool,

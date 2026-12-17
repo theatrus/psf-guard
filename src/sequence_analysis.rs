@@ -30,7 +30,7 @@ pub use stars::{choose_star_source, ComparedOn, FrameStars, StarMeasure, CORROBO
 pub(crate) use target_context::cataloged_extended_emission_objects;
 
 /// Issue categories for quality problems detected in image sequences.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum IssueCategory {
     LikelyClouds,
@@ -78,7 +78,7 @@ pub enum IssueCategory {
 
 /// Per-image metric scores. One means the value is within the comparison's
 /// normal band; zero means it reached that metric's severe-deviation bound.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct NormalizedMetrics {
     pub star_count: Option<f64>,
     pub hfr: Option<f64>,
@@ -100,7 +100,7 @@ pub struct NormalizedMetrics {
     pub pointing: Option<f64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct PointingQuality {
     pub pixel_solved: bool,
     pub solve_failed: bool,
@@ -222,7 +222,7 @@ pub struct CatalogedExtendedEmission {
     pub angle_deg: Option<f64>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ts_rs::TS)]
 pub struct SatelliteFrameMetrics {
     pub predicted_tracks: usize,
     pub potentially_bright_count: usize,
@@ -255,7 +255,7 @@ impl From<&crate::satellites::SatelliteAnalysis> for SatelliteFrameMetrics {
 }
 
 /// Quality analysis result for a single image within its sequence context.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct ImageQualityResult {
     pub image_id: i32,
     pub quality_score: f64,
@@ -265,25 +265,30 @@ pub struct ImageQualityResult {
     pub flags: Vec<IssueCategory>,
     pub normalized_metrics: NormalizedMetrics,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub pointing: Option<PointingQuality>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub satellite: Option<SatelliteFrameMetrics>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub regrade_reason: Option<String>,
     /// Measured image regions that support a localized quality finding. The
     /// UI may draw these cells over the image; global findings leave it empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub spatial_overlay: Option<QualityRegionOverlay>,
     /// The frame's star count and HFR from each source, and which one
     /// scoring used.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub stars: Option<FrameStars>,
     pub details: Option<String>,
 }
 
 /// Per-cell evidence that can be drawn over an image. Every mask is
 /// row-major and has `grid_cols * grid_rows` entries.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
 pub struct QualityRegionOverlay {
     pub grid_cols: usize,
     pub grid_rows: usize,
@@ -359,7 +364,7 @@ impl QualityRegionEvidence {
 }
 
 /// Reference values representing the best metrics observed in a sequence.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct ReferenceValues {
     pub best_star_count: Option<f64>,
     pub best_hfr: Option<f64>,
@@ -369,7 +374,7 @@ pub struct ReferenceValues {
 }
 
 /// Summary statistics for a scored sequence.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct SequenceSummary {
     pub excellent_count: usize,
     pub good_count: usize,

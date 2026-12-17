@@ -242,7 +242,8 @@ pub struct RecentActivity {
     pub images_graded: i32,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "Image")]
 pub struct ImageResponse {
     pub id: i32,
     pub exposure_group: Option<crate::server::exposure_groups::ExposureGroup>,
@@ -256,28 +257,34 @@ pub struct ImageResponse {
     /// rig's local noon ([`crate::calibration::LightNights`]). Absent for a
     /// light with no capture time, and from the single-image view.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub night: Option<String>,
     pub filter_name: String,
     pub grading_status: i32,
     pub reject_reason: Option<String>,
+    #[ts(type = "Record<string, unknown>")]
     pub metadata: serde_json::Value,
     pub filesystem_path: Option<String>,
     /// Calibrated and registered copies of this light, each a view the
     /// detail can switch to.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub copies: Vec<ImageCopy>,
     /// The frame's size in pixels, from one header of its camera setup
     /// (see `frame_shapes`), for shaping its thumbnail. Absent until known.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub frame_size: Option<crate::server::frame_shapes::FrameSize>,
 }
 
 /// One calibrated or registered copy of a light.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct ImageCopy {
     /// Pass as `copy=` to previews, stars and PSF to view this copy.
     pub uuid: String,
+    #[ts(type = "'calibrated' | 'registered'")]
     pub kind: crate::image_io::FrameKind,
+    #[ts(type = "string")]
     pub steps: crate::image_io::ProcessingSteps,
     /// "Calibrated + registered".
     pub label: String,
@@ -286,6 +293,7 @@ pub struct ImageCopy {
     pub primary: bool,
     /// Found on disk. Only the detail view checks; lists leave it out.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub available: Option<bool>,
 }
 
@@ -303,13 +311,16 @@ impl From<&crate::frame_derivatives::DerivativeRecord> for ImageCopy {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ts_rs::TS)]
+#[ts(optional_fields)]
 pub struct ImageQuery {
     /// Group exposure families across the project’s mosaic panels.
     #[serde(default)]
+    #[ts(optional, as = "Option<_>")]
     pub mosaic: bool,
     pub project_id: Option<i32>,
     pub target_id: Option<i32>,
+    #[ts(optional, type = "'pending' | 'accepted' | 'rejected'")]
     pub status: Option<String>,
     /// Only this filter's frames, matched without regard to case; paging
     /// counts the matching frames only.
@@ -320,11 +331,14 @@ pub struct ImageQuery {
     /// The view's night split, `rig` or `catalog`, over the `light_nights`
     /// calibration setting.
     #[serde(default)]
+    #[ts(optional, type = "'rig' | 'catalog'")]
     pub nights: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ts_rs::TS)]
+#[ts(optional_fields)]
 pub struct UpdateGradeRequest {
+    #[ts(type = "'pending' | 'accepted' | 'rejected'")]
     pub status: String, // "accepted", "rejected", "pending"
     pub reason: Option<String>,
 }
@@ -354,7 +368,7 @@ pub struct BatchGradeResponse {
     pub previous: Vec<BatchGradeEntry>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, ts_rs::TS)]
 pub struct StarDetectionResponse {
     pub detected_stars: usize,
     pub average_hfr: f64,
@@ -380,7 +394,7 @@ pub struct StarDetectionResponse {
 
 /// One 3×3 grid cell's aggregate star statistics, for tilt and aberration
 /// inspection. Mirrors `seiza_stars::tilt::CellStats`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct TiltCell {
     pub row: usize,
     pub col: usize,
@@ -394,14 +408,14 @@ pub struct TiltCell {
 }
 
 /// One corner's median HFR. `corner` is kebab-case: "top-left" et al.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct TiltCorner {
     pub corner: String,
     pub hfr: Option<f64>,
 }
 
 /// The tilt-versus-curvature verdict. Mirrors `seiza_stars::tilt::TiltSummary`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct TiltSummaryInfo {
     pub center_hfr: Option<f64>,
     pub corners: Vec<TiltCorner>,
@@ -472,7 +486,7 @@ pub fn tilt_analysis(
     )
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, ts_rs::TS)]
 pub struct StarInfo {
     pub x: f64,
     pub y: f64,
@@ -487,8 +501,10 @@ pub struct StarInfo {
     pub theta: Option<f64>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ts_rs::TS)]
+#[ts(optional_fields)]
 pub struct PreviewOptions {
+    #[ts(optional, type = "'screen' | 'large' | 'original'")]
     pub size: Option<String>, // "screen" or "large"
     pub stretch: Option<bool>,
     pub midtone: Option<f64>,
@@ -1376,25 +1392,30 @@ pub struct SequenceAnalysisQuery {
     pub star_source: Option<crate::sequence_analysis::StarSource>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct SequenceAnalysisResponse {
     pub sequences: Vec<ScoredSequenceResponse>,
     pub target_filter_rollups: Vec<TargetFilterRollupResponse>,
 }
 
 /// Request body for starting a spatial (occlusion) metrics scan.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ts_rs::TS)]
+#[ts(optional_fields)]
 pub struct SpatialScanRequest {
     pub target_id: i32,
     pub filter_name: Option<String>,
     /// Recompute all cached quality evidence, including satellite predictions.
     #[serde(default)]
+    #[ts(optional, as = "Option<_>")]
     pub force: bool,
     #[serde(default)]
+    #[ts(optional, as = "Option<_>")]
     pub force_spatial: bool,
     #[serde(default)]
+    #[ts(optional, as = "Option<_>")]
     pub force_astrometry: bool,
     #[serde(default)]
+    #[ts(optional, as = "Option<_>")]
     pub force_satellites: bool,
     /// Write measured star count and HFR into imported images' metadata
     /// (missing keys only; default true).
@@ -1469,14 +1490,16 @@ impl SequenceAnalysisQuery {
 }
 
 /// Optional target/filter scope for the quality-scan status endpoint.
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Default, ts_rs::TS)]
+#[ts(rename = "SpatialScanStatusRequest")]
+#[ts(optional_fields)]
 pub struct SpatialScanStatusQuery {
     pub target_id: Option<i32>,
     pub filter_name: Option<String>,
 }
 
 /// Cached pixel-quality work left in a target/filter scope.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct QualityScanScopeStatus {
     pub target_id: i32,
     pub filter_name: Option<String>,
@@ -1488,7 +1511,8 @@ pub struct QualityScanScopeStatus {
 }
 
 /// Status returned by both the scan-start and scan-progress endpoints.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "SpatialScanStatus")]
 pub struct SpatialScanStatusResponse {
     /// POST: whether this request started a new scan. GET: whether a scan is
     /// currently running.
@@ -1498,13 +1522,16 @@ pub struct SpatialScanStatusResponse {
     pub cached_count: usize,
     /// Work left in the requested target/filter scope. GET only.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub scope: Option<QualityScanScopeStatus>,
 }
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Default, ts_rs::TS)]
+#[ts(optional_fields)]
 pub struct QualityBackfillRequest {
     /// Recompute cached star, background, photometry, and pointing evidence.
     #[serde(default)]
+    #[ts(optional, as = "Option<_>")]
     pub force: bool,
     /// Write measured star count and HFR into imported images' metadata
     /// (missing keys only; default true).
@@ -1512,7 +1539,8 @@ pub struct QualityBackfillRequest {
     pub fill_metadata: Option<bool>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "QualityBackfillStatus")]
 pub struct QualityBackfillStatusResponse {
     pub started: bool,
     pub progress: crate::server::quality_backfill::QualityBackfillProgress,
@@ -1523,7 +1551,8 @@ pub struct QualityBackfillStatusResponse {
     pub paused: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "ScoredSequence")]
 pub struct ScoredSequenceResponse {
     pub target_id: i32,
     pub target_name: String,
@@ -1552,7 +1581,8 @@ impl From<ScoredSequence> for ScoredSequenceResponse {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "TargetFilterScore")]
 pub struct TargetFilterScoreResponse {
     pub image_id: i32,
     pub quality_score: f64,
@@ -1560,7 +1590,8 @@ pub struct TargetFilterScoreResponse {
     pub details: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "TargetFilterRollup")]
 pub struct TargetFilterRollupResponse {
     pub target_id: i32,
     pub target_name: String,
@@ -1599,7 +1630,8 @@ impl From<TargetFilterRollup> for TargetFilterRollupResponse {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "ImageQualityResponse")]
 pub struct ImageQualityContextResponse {
     pub image_id: i32,
     pub quality: Option<ImageQualityResult>,

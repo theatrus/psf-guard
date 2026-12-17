@@ -1,7 +1,8 @@
 {
   "success": true,
   "data": {
-    "sequences": []
+    "sequences": [],
+    "target_filter_rollups": []
   },
   "error": null,
   "status": "ready"

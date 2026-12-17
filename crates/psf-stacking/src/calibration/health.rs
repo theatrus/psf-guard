@@ -102,6 +102,8 @@ pub enum HealthCode {
 
 /// One thing wrong with one light.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "LightCalibrationFinding"))]
 pub struct LightFinding {
     pub code: HealthCode,
     pub level: HealthLevel,
@@ -110,6 +112,13 @@ pub struct LightFinding {
     /// The kinds of calibration frame it is about, so a view of one light
     /// can point at them. Every kind when nothing matches the light.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(
+        feature = "ts",
+        ts(
+            optional,
+            type = "Array<import('../../api/types/common').CalibrationKind>"
+        )
+    )]
     pub kinds: Vec<CalibrationKind>,
 }
 

@@ -234,10 +234,10 @@ export default function ImageComparisonView({
     // Try different possible field names for image dimensions
     const width = leftImage?.metadata?.ImageWidth || 
                   leftImage?.metadata?.NAXIS1 || 
-                  leftImage?.metadata?.ImageSize?.[0];
+                  (leftImage?.metadata?.ImageSize as unknown[] | undefined)?.[0];
     const height = leftImage?.metadata?.ImageHeight || 
                    leftImage?.metadata?.NAXIS2 || 
-                   leftImage?.metadata?.ImageSize?.[1];
+                   (leftImage?.metadata?.ImageSize as unknown[] | undefined)?.[1];
     
     if (width && height && typeof width === 'number' && typeof height === 'number') {
       // The zoom is calibrated against the drawn part of the frame.
@@ -298,10 +298,10 @@ export default function ImageComparisonView({
     // Try different possible field names for image dimensions
     const width = rightImage?.metadata?.ImageWidth || 
                   rightImage?.metadata?.NAXIS1 || 
-                  rightImage?.metadata?.ImageSize?.[0];
+                  (rightImage?.metadata?.ImageSize as unknown[] | undefined)?.[0];
     const height = rightImage?.metadata?.ImageHeight || 
                    rightImage?.metadata?.NAXIS2 || 
-                   rightImage?.metadata?.ImageSize?.[1];
+                   (rightImage?.metadata?.ImageSize as unknown[] | undefined)?.[1];
     
     if (width && height && typeof width === 'number' && typeof height === 'number') {
       // The zoom is calibrated against the drawn part of the frame.

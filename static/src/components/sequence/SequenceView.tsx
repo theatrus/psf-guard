@@ -339,7 +339,9 @@ export default function SequenceView() {
           session_start: rollup.session_start,
           session_end: rollup.session_end,
           image_count: images.length,
-          reference_values: {},
+          reference_values: {
+            best_star_count: null, best_hfr: null, best_eccentricity: null, best_snr: null, best_background: null,
+          },
           images,
           summary: rollup.summary,
         };
@@ -1790,6 +1792,7 @@ const SequenceStrip = memo(function SequenceStrip({
           reject_reason: null,
           metadata: {},
           filesystem_path: null,
+          exposure_group: null,
         };
         const belowThreshold = pastCutoffIds.has(quality.image_id);
         const slot = timeSlotAttributes(marks, index);

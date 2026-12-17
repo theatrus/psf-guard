@@ -78,6 +78,13 @@ function headerDimensions(metadata: Record<string, any> | undefined) {
     : null;
 }
 
+/** A header value as text; a number to `digits` places when they are given. */
+function metadataText(value: unknown, digits?: number): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'number' && digits !== undefined) return value.toFixed(digits);
+  return String(value);
+}
+
 export default function ImageDetailView({
   dbId,
   imageId,
@@ -940,7 +947,7 @@ export default function ImageDetailView({
         {image.metadata?.Camera !== undefined && (
           <div className="date-row">
             <span className="date-label">Camera:</span>
-            <span className="date-value">{image.metadata.Camera}</span>
+            <span className="date-value">{metadataText(image.metadata.Camera)}</span>
           </div>
         )}
         
@@ -960,21 +967,21 @@ export default function ImageDetailView({
           {image.metadata?.Min !== undefined && (
             <>
               <dt>Min:</dt>
-              <dd>{typeof image.metadata.Min === 'number' ? image.metadata.Min.toFixed(0) : image.metadata.Min}</dd>
+              <dd>{metadataText(image.metadata.Min, 0)}</dd>
             </>
           )}
           
           {image.metadata?.Mean !== undefined && (
             <>
               <dt>Mean:</dt>
-              <dd>{typeof image.metadata.Mean === 'number' ? image.metadata.Mean.toFixed(1) : image.metadata.Mean}</dd>
+              <dd>{metadataText(image.metadata.Mean, 1)}</dd>
             </>
           )}
           
           {image.metadata?.Median !== undefined && (
             <>
               <dt>Median:</dt>
-              <dd>{typeof image.metadata.Median === 'number' ? image.metadata.Median.toFixed(1) : image.metadata.Median}</dd>
+              <dd>{metadataText(image.metadata.Median, 1)}</dd>
             </>
           )}
           
@@ -995,21 +1002,21 @@ export default function ImageDetailView({
           {image.metadata?.Exposure !== undefined && (
             <>
               <dt>Exposure:</dt>
-              <dd>{image.metadata.Exposure}s</dd>
+              <dd>{metadataText(image.metadata.Exposure)}s</dd>
             </>
           )}
           
           {image.metadata?.Temperature !== undefined && (
             <>
               <dt>Temp:</dt>
-              <dd>{image.metadata.Temperature}°C</dd>
+              <dd>{metadataText(image.metadata.Temperature)}°C</dd>
             </>
           )}
           
           {image.metadata?.Gain !== undefined && (
             <>
               <dt>Gain:</dt>
-              <dd>{image.metadata.Gain}</dd>
+              <dd>{metadataText(image.metadata.Gain)}</dd>
             </>
           )}
         </dl>

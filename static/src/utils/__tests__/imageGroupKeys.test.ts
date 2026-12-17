@@ -22,6 +22,7 @@ function image(id: number, acquiredDate: number): Image {
     reject_reason: null,
     metadata: {},
     filesystem_path: null,
+    exposure_group: null,
   };
 }
 

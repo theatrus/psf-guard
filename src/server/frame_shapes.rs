@@ -29,7 +29,8 @@ const RETRY_AFTER: Duration = Duration::from_secs(600);
 const CANDIDATES_PER_SETUP: usize = 3;
 
 /// A frame's size in pixels, as its header's `NAXIS1` and `NAXIS2`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(rename = "ImageFrameSize")]
 pub struct FrameSize {
     pub width: u32,
     pub height: u32,
@@ -37,6 +38,10 @@ pub struct FrameSize {
     /// its rig hides the overscan; absent to draw the whole frame. Filled
     /// for each response from the settings in force ([`Self::for_viewer`]).
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(
+        optional,
+        type = "{ x: number; y: number; width: number; height: number }"
+    )]
     pub visible: Option<crate::calibration::overscan::SensorRegion>,
     /// The camera and binning the header records, which pick the rig's
     /// overscan setting.
