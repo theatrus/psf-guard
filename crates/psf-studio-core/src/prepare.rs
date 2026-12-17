@@ -1352,20 +1352,33 @@ pub fn recorded_channel_keys(
         PathBuf,
         Option<std::time::SystemTime>,
         u64,
+        bool,
         Option<serde_json::Value>,
     );
     // The record last read, by its file's time and size. PSF Studio asks
     // for a store's keys each time it draws its window, and the record of
-    // a large picture is long.
+    // a large picture is long. A record written again within the file
+    // system's time resolution, with the same size, keeps its time and
+    // size, so a record read soon after it was written is read again until
+    // it is older than that.
     static LAST: std::sync::Mutex<Option<Read>> = std::sync::Mutex::new(None);
+    const SETTLED: std::time::Duration = std::time::Duration::from_secs(2);
     let path = prepared_record_path(store);
     let stamp = std::fs::metadata(&path)
         .ok()
         .map(|file| (file.modified().ok(), file.len()))?;
     let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let read =
-        matches!(&*last, Some((known, time, len, _)) if *known == path && (*time, *len) == stamp);
+    let read = matches!(
+        &*last,
+        Some((known, time, len, settled, _))
+            if *settled && *known == path && (*time, *len) == stamp
+    );
     if !read {
+        let settled = stamp.0.is_some_and(|written| {
+            std::time::SystemTime::now()
+                .duration_since(written)
+                .is_ok_and(|age| age > SETTLED)
+        });
         let record = std::fs::read_to_string(&path)
             .ok()
             .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
@@ -1376,9 +1389,9 @@ pub fn recorded_channel_keys(
                     "channel_keys": record["channel_keys"],
                 })
             });
-        *last = Some((path, stamp.0, stamp.1, record));
+        *last = Some((path, stamp.0, stamp.1, settled, record));
     }
-    let record = last.as_ref()?.3.as_ref()?;
+    let record = last.as_ref()?.4.as_ref()?;
     if record["store_key"].as_str() != Some(store_key) {
         return None;
     }
@@ -3210,6 +3223,36 @@ fn remove_abandoned_writes(path: &Path) {
 mod tests {
     use super::*;
     use seiza_fits::{HeaderValue, WriteHeaderCard};
+
+    #[test]
+    fn a_record_written_again_with_the_same_time_and_size_is_read_again() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = folder.path().join("picture.pgtiles");
+        let record = prepared_record_path(&store);
+        let written = std::time::SystemTime::now();
+        let write = |key: &str, channel: &str| {
+            std::fs::write(
+                &record,
+                serde_json::json!({ "store_key": key, "channel_keys": { "ha": channel } })
+                    .to_string(),
+            )
+            .unwrap();
+            // A file system that keeps whole seconds gives both writes
+            // one time.
+            std::fs::File::options()
+                .write(true)
+                .open(&record)
+                .unwrap()
+                .set_modified(written)
+                .unwrap();
+        };
+        write("channels:1", "h1");
+        let first = recorded_channel_keys(&store, "channels:1").unwrap();
+        assert_eq!(first["ha"], "h1");
+        write("channels:2", "h2");
+        let second = recorded_channel_keys(&store, "channels:2").unwrap();
+        assert_eq!(second["ha"], "h2");
+    }
 
     #[test]
     fn a_sources_folder_lists_its_stacks_with_where_each_file_is() {

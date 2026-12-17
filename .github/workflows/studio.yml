@@ -28,12 +28,16 @@ concurrency:
 jobs:
   windows:
     name: Test PSF Studio on Windows
-    runs-on: windows-latest
+    # Our Windows and Ubuntu VMs on drpl, except for pull requests from forks.
+    runs-on: ${{ !github.event.pull_request.head.repo.fork && fromJSON('["self-hosted","windows","x64","ghr-windows-local"]') || 'windows-latest' }}
     defaults:
       run:
         working-directory: studio
     steps:
     - uses: actions/checkout@v7
+      with:
+        # Self-hosted: keep target/ from earlier jobs (the runner's cleanup removes everything else).
+        clean: ${{ runner.environment == 'github-hosted' }}
     - name: Install the Studio toolchain
       run: rustup show active-toolchain
     - name: Check Studio formatting
@@ -46,17 +50,21 @@ jobs:
   linux:
     name: Test PSF Studio on Linux
     # The release builds PSF Studio for Linux on Ubuntu 22.04, so its programs
-    # run on systems with glibc 2.35 or later. Test on the same release.
-    runs-on: ubuntu-22.04
+    # run on systems with glibc 2.35 or later. Test on the same release; our
+    # Ubuntu VMs on drpl run 22.04 too.
+    runs-on: ${{ !github.event.pull_request.head.repo.fork && fromJSON('["self-hosted","linux","x64","ghr-linux-local"]') || 'ubuntu-22.04' }}
     defaults:
       run:
         working-directory: studio
     steps:
     - uses: actions/checkout@v7
+      with:
+        # Self-hosted: keep target/ from earlier jobs (the runner's cleanup removes everything else).
+        clean: ${{ runner.environment == 'github-hosted' }}
     - name: Install the libraries GPUI's Linux windows build against
       run: |
         sudo apt-get update
-        sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev libvulkan-dev libfontconfig-dev libfreetype-dev
+        sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev libvulkan-dev libfontconfig-dev libfreetype-dev jq
     - name: Install the Studio toolchain
       run: rustup show active-toolchain
     - name: Lint Studio
@@ -75,6 +83,12 @@ jobs:
         echo "$APPIMAGETOOL_SHA256  $RUNNER_TEMP/bin/appimagetool" | sha256sum -c -
         chmod +x "$RUNNER_TEMP/bin/appimagetool"
         echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+    # A reused self-hosted VM still has the archives of earlier versions,
+    # which the upload below would pick up.
+    - name: Remove archives from earlier builds (self-hosted)
+      if: runner.environment == 'self-hosted'
+      working-directory: .
+      run: rm -rf target/release/studio-linux
     - name: Build the Linux archive and AppImage
       working-directory: .
       # The runner has no FUSE, so appimagetool, and the check of the
