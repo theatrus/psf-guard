@@ -1,37 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { CalibrationImportOutcome, ImportJobProgress, ImportOutcome } from '../api/types';
+import type { ImportJobProgress, ImportOutcome } from '../api/types';
+import { calibrationOutcome, importJob, importOutcome } from '../test/importFixtures';
 import { QueryClient } from '@tanstack/react-query';
 import { describeImportProgress, importFinishedMessage, noteImportStarted } from './useImportJob';
 
-function calibration(overrides: Partial<CalibrationImportOutcome> = {}): CalibrationImportOutcome {
-  return { imported: 0, updated: 0, skipped_existing: 0, bias: 0, dark: 0, dark_flat: 0, flat: 0, ...overrides };
-}
-
-function outcome(overrides: Partial<ImportOutcome> = {}): ImportOutcome {
-  return {
-    dry_run: false,
-    imported: 0,
-    attached: 0,
-    projects_created: 0,
-    skipped_existing: 0,
-    skipped_processed: 0,
-    skipped_out_of_scope: 0,
-    attach_summaries: [],
-    project_summaries: [],
-    calibration: calibration(),
-    ...overrides,
-  } as ImportOutcome;
-}
+const calibration = calibrationOutcome;
+const outcome = importOutcome;
 
 function complete(o: ImportOutcome): ImportJobProgress {
-  return {
-    running: false,
-    stage: 'complete',
-    scanned_files: 0,
-    total_files: 0,
-    error: null,
-    outcome: o,
-  } as ImportJobProgress;
+  return importJob({ stage: 'complete', outcome: o });
 }
 
 describe('describeImportProgress', () => {

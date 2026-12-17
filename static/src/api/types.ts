@@ -17,12 +17,7 @@ export * from './types/studio';
 export * from './types/transfer';
 export * from './types/workers';
 
-// Generated from the server's Rust types; see `src/generated/api/mosaic.ts`.
-export type {
-  MosaicPanel,
-  MosaicSource,
-  ProjectMosaic,
-  ProjectMosaicResponse,
-  SkyPreview,
-  SkyTanWcs,
-} from '../generated/api/mosaic';
+// Generated from the server's Rust types; see `src/generated/api/`.
+export * from '../generated/api/databases';
+export * from '../generated/api/import';
+export * from '../generated/api/mosaic';

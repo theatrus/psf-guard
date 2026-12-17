@@ -516,41 +516,48 @@ pub struct ServerInfo {
 }
 
 /// Summary of one configured database, returned by `GET /api/databases`.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct DatabaseSummary {
     pub id: String,
     pub name: String,
     pub database_path: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub ts_sync: Option<crate::ts_sync::Settings>,
     pub image_directories: Vec<String>,
     pub remote_image_upload: RemoteImageUploadSummary,
     /// Operator-configured server-side export destination. When present the
     /// UI offers a server export that runs without database management.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub export_directory: Option<String>,
     /// Where this rig's finished work lives; a WBPP run's masters can be
     /// saved below it. When present the run dialog offers the save.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub process_directory: Option<String>,
     /// Automatic import of new frames, when turned on.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub autoimport: Option<crate::db_registry::AutoImportSettings>,
     /// What every import from the image folders leaves out, when set.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub scan_rules: Option<crate::commands::import::scan_rules::ScanRules>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct RemoteImageUploadSummary {
     pub enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub image_directory: Option<String>,
     pub placement: crate::db_registry::RemoteImageUploadPlacement,
     /// Operator-selected fallback below the receive directory.
     pub directory_template: String,
     /// Effective catalog-derived template, when detection found one.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub catalog_directory_template: Option<String>,
     pub directory_template_source: crate::db_registry::RemoteImageUploadTemplateSource,
     pub directory_template_samples: usize,
@@ -568,10 +575,11 @@ pub struct RemoteImageUploadSummary {
     /// The last request made with the remote API key, which belongs to no
     /// paired client.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub key_contact: Option<SyncContactSummary>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct RemoteClientSummary {
     pub client_uuid: String,
     pub name: String,
@@ -580,17 +588,19 @@ pub struct RemoteClientSummary {
     pub kind: crate::db_registry::RemoteClientKind,
     /// The client's last Sync request since contacts were first recorded.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub last_contact: Option<SyncContactSummary>,
 }
 
 /// A client's last Sync request, as Settings shows it.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct SyncContactSummary {
     /// Unix seconds.
     pub at: i64,
     /// The plugin version it reported; `None` when it sent none: a Sync
     /// plugin older than the version header, or another PSF Guard.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub version: Option<String>,
     pub capabilities: Vec<String>,
     /// The client writes new projects into its own N.I.N.A. profile.
@@ -688,7 +698,7 @@ pub struct RemoteImageUploadResponse {
 }
 
 /// Database-to-database operations exposed by the management UI.
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum SchedulerSyncKind {
     /// Telescope → local: structure, captures, and optional image data.
@@ -705,13 +715,15 @@ fn default_true() -> bool {
 
 /// Body of `POST /api/databases/{db_id}/sync`. `db_id` is the local working
 /// database; `peer_db_id` is the telescope scheduler database.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, ts_rs::TS)]
+#[ts(optional_fields)]
 pub struct SchedulerSyncRequest {
     pub peer_db_id: String,
     pub kind: SchedulerSyncKind,
     /// Plan and count without changing either database. Omitted means true:
     /// callers must opt in to a live write.
     #[serde(default = "default_true")]
+    #[ts(optional, as = "Option<_>")]
     pub dry_run: bool,
     /// Pull image-data BLOBs. Defaults to true and has no effect on a planning
     /// push.
@@ -725,15 +737,17 @@ pub struct SchedulerSyncRequest {
     pub target: Option<String>,
     /// Optional exact source grade for grade pushes.
     #[serde(default)]
+    #[ts(optional, type = "'pending' | 'accepted' | 'rejected'")]
     pub status: Option<String>,
     /// When no exact status is selected, send Accepted and Rejected rows but
     /// leave Pending rows alone. Defaults to true.
     #[serde(default = "default_true")]
+    #[ts(optional, as = "Option<_>")]
     pub reviewed_only: bool,
 }
 
 /// Insert/update counts for one scheduler table.
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize, ts_rs::TS)]
 pub struct SchedulerSyncTableCounts {
     pub inserted: usize,
     pub updated: usize,
@@ -760,7 +774,7 @@ impl From<&crate::commands::sync::TableCounts> for SchedulerSyncTableCounts {
 }
 
 /// PSF Guard's calibration library as a full pull carries it.
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize, ts_rs::TS)]
 pub struct SchedulerSyncCalibrationCounts {
     /// Calibration frame records.
     pub frames: SchedulerSyncTableCounts,
@@ -782,7 +796,7 @@ pub struct SchedulerSyncCalibrationCounts {
 }
 
 /// Grade-push counts. Present only for `push_grades`.
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize, ts_rs::TS)]
 pub struct SchedulerSyncGradeCounts {
     pub source_considered: usize,
     pub source_no_guid: usize,
@@ -796,7 +810,7 @@ pub struct SchedulerSyncGradeCounts {
 }
 
 /// Result of a database-to-database scheduler sync or dry-run preview.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, ts_rs::TS)]
 pub struct SchedulerSyncResponse {
     pub kind: SchedulerSyncKind,
     pub dry_run: bool,
@@ -833,7 +847,7 @@ pub struct SchedulerSyncResponse {
     pub changes: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct SchedulerSyncPreviewResponse {
     pub preview_id: String,
     pub created_at: i64,
@@ -844,7 +858,7 @@ pub struct SchedulerSyncPreviewResponse {
 /// One entry of `GET /api/databases/{db_id}/sync/previews`: every unexpired
 /// staged transfer for that catalog, wherever it was created — the UI's own
 /// preview flow or a remote client's push.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct SchedulerSyncPreviewListEntry {
     pub preview_id: String,
     /// Operation kind label: "pull", "push_planning", or "push_grades".
@@ -872,7 +886,8 @@ pub struct AddDatabaseRequest {
 /// Body of `POST /api/databases/create` — create a brand-new Target
 /// Scheduler database (vendored schema, user_version 23) and start a
 /// background import of the given directories.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ts_rs::TS)]
+#[ts(optional_fields)]
 pub struct CreateDatabaseRequest {
     pub name: String,
     /// Directories of FITS files to import; also become the registry entry's
@@ -903,7 +918,7 @@ pub struct CreateDatabaseRequest {
 
 /// `POST /api/databases/create` response: the registered database plus the
 /// just-started import job's first progress snapshot.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct CreateDatabaseResponse {
     pub database: DatabaseSummary,
     pub import: crate::server::import_job::ImportJobProgress,

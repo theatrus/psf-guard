@@ -180,6 +180,7 @@ pub struct CalibrationInputCounts {
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CalibrationImportOutcome {
     pub imported: usize,
     pub updated: usize,

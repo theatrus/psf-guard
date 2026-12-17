@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { server } from '../../../test/msw-server';
+import { importJob, importOutcome } from '../../../test/importFixtures';
 import AutoImportSummary from '../AutoImportSummary';
 import { describeAutoImport, relativeTime } from '../../../utils/autoimport';
 import type { AutoImportSettings, AutoImportStatus, ImportJobProgress } from '../../../api/types';
@@ -29,47 +30,23 @@ const settings: AutoImportSettings = {
   new_targets: 'ask',
 };
 
-const finished: ImportJobProgress = {
-  running: false,
+const finished: ImportJobProgress = importJob({
   stage: 'complete',
   image_dirs: ['/data/incoming'],
   total_files: 3,
   scanned_files: 3,
   trigger: 'automatic',
   prefiltered: 40,
-  outcome: {
+  outcome: importOutcome({
     scanned: 43,
-    unreadable: 0,
-    non_light: 0,
-    skipped_processed: 0,
-    skipped_out_of_scope: 0,
     skipped_existing: 40,
-    skipped_other_rig: 0,
-    other_rigs: [],
     imported: 3,
     attached: 3,
-    projects_created: 0,
-    targets_created: 0,
-    templates_created: 0,
     templates_reused: 1,
-    plans_created: 0,
     profile_id: 'p',
-    dry_run: false,
-    project_summaries: [],
-    attach_summaries: [],
-    created_target_ids: [],
     attached_target_ids: [1],
-    calibration: {
-      imported: 0,
-      updated: 0,
-      skipped_existing: 0,
-      bias: 0,
-      dark: 0,
-      dark_flat: 0,
-      flat: 0,
-    },
-  },
-};
+  }),
+});
 
 describe('AutoImportSummary', () => {
   it('renders nothing for a database without automatic import', () => {

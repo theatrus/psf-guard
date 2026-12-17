@@ -153,7 +153,7 @@ fn is_true(value: &bool) -> bool {
 /// configured image folders, drops every file the catalog already has
 /// without reading its header, and imports the rest the way the Import
 /// button does, with the same matching rules.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(default)]
 pub struct AutoImportSettings {
     pub enabled: bool,
@@ -233,7 +233,7 @@ pub struct RemoteClient {
 /// What a paired credential belongs to. Each kind has its own sync grant:
 /// [`RemoteImageUploadConfig::sync_enabled`] for the plugin,
 /// [`RemoteImageUploadConfig::peer_sync_enabled`] for another PSF Guard.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum RemoteClientKind {
     /// The N.I.N.A. Sync plugin.
@@ -249,7 +249,7 @@ impl RemoteClientKind {
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum RemoteImageUploadPlacement {
     /// Keep every received frame directly below the selected image root.
@@ -264,7 +264,8 @@ pub enum RemoteImageUploadPlacement {
 
 pub const DEFAULT_REMOTE_UPLOAD_DIRECTORY_TEMPLATE: &str = "%TARGET%/%TYPE%/%FILTER%";
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default, ts_rs::TS)]
+#[ts(rename = "RemoteImageUploadDirectoryTemplateSource")]
 #[serde(rename_all = "snake_case")]
 pub enum RemoteImageUploadTemplateSource {
     #[default]

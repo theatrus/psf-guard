@@ -13,8 +13,12 @@ const database: DatabaseSummary = {
     directory_template: '%YEAR%/%TARGET%/%NIGHT%/%TYPE%',
     directory_template_source: 'preset',
     directory_template_samples: 0,
+    placement: 'flat',
     token_configured: false,
+    key_configured: false,
     sync_enabled: false,
+    peer_sync_enabled: false,
+    clients: [],
   },
 };
 

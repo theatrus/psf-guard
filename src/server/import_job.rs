@@ -31,7 +31,7 @@ use std::sync::{Arc, RwLock};
 use std::time::Instant;
 
 /// Progress of the database's newest import or import preview.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, ts_rs::TS)]
 pub struct ImportJobProgress {
     pub running: bool,
     /// Whether the run is a preview, which writes nothing.

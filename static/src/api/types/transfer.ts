@@ -1,6 +1,7 @@
 // Types for imports, exports, AstroBin exports and stacking runs in another program.
 
-import type { WbppOptions, AutoImportSettings, ImportJobProgress, ImportScope } from './common';
+import type { WbppOptions } from './common';
+import type { AutoImportSettings, ImportJobProgress, ImportScope } from '../../generated/api/import';
 
 /**
  * How an export's frames land. `symlink` points the tree at the originals,
