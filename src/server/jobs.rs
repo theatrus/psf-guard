@@ -46,7 +46,7 @@ use crate::server::state::{AppState, RefreshProgress, RefreshStage};
 use crate::server::wbpp_run::{WbppActiveRun, WbppActivity, WbppQueuedActivity};
 
 /// Where a job stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum RowStatus {
     /// Stopped until a person acts, such as a transfer to review.
@@ -74,7 +74,7 @@ impl RowStatus {
 }
 
 /// What kind of work a row lists.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum RowKind {
     Refresh,
@@ -105,7 +105,7 @@ pub enum RowKind {
 }
 
 /// The two lines a person can reorder. Each runs one job at a time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum RowQueue {
     Stack,
@@ -122,8 +122,9 @@ impl RowQueue {
 }
 
 /// The route a row's Stop or move buttons call.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
+#[ts(rename = "JobControl")]
 pub enum RowControl {
     Stack { job_id: String },
     Duplicates { db_id: String },
@@ -144,7 +145,8 @@ pub enum RowControl {
 
 /// The job a row's Pause or Resume button calls
 /// (`POST /api/db/{db_id}/jobs/{job}/pause` or `/resume`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(rename = "JobPause")]
 pub struct RowPause {
     pub db_id: String,
     pub job: PausableJob,
@@ -153,7 +155,7 @@ pub struct RowPause {
 }
 
 /// A view in the app.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum LinkView {
     Grid,
@@ -164,16 +166,20 @@ pub enum LinkView {
 
 /// The view that shows what a job works on. The client builds the URL:
 /// `/{view}?db=…&project=…&target=…`, then `params` in order.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(rename = "JobLink")]
 pub struct RowLink {
     pub view: LinkView,
     pub db: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub project: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub target: Option<i32>,
     /// More query parameters, as name and value pairs.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub params: Vec<(String, String)>,
 }
 
@@ -195,7 +201,7 @@ impl RowLink {
 }
 
 /// One job in the header's list.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct JobRow {
     pub key: String,
     pub kind: RowKind,
@@ -211,6 +217,7 @@ pub struct JobRow {
     /// Work the server started rather than a person.
     pub automatic: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub waiting_for: Option<String>,
     /// 0–100, or `null` when the job reports no progress. Waiting work
     /// keeps the progress it had reached.
@@ -218,34 +225,44 @@ pub struct JobRow {
     /// The work queued behind the current step, when the detail does not
     /// include it: "1 more rig to check", "3 channels to stack".
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub remaining: Option<String>,
     /// The full path or file, for a tooltip.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub hint: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub queue: Option<RowQueue>,
     /// Place among the queued jobs of its line, 0 next.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub position: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub control: Option<RowControl>,
     /// Whether Stop can end the job while it runs.
     pub stoppable: bool,
     /// Pause or Resume, for automatic work a person can pause.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub pause: Option<RowPause>,
     /// Text for the row's corner in place of the status, such as
     /// "Retry scheduled".
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub state_label: Option<String>,
     /// The transfer job, as the transfers route lists it, for its controls.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "import('../../api/transferTypes').TransferJob")]
     pub transfer: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub link: Option<RowLink>,
     /// When a running processing run started, Unix seconds. The client
     /// adds the local time to the detail.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub started_at: Option<i64>,
 }
 
@@ -315,7 +332,7 @@ impl JobRow {
 
 /// A quality scan's result, for the frame-error note the header shows once
 /// the scan ends.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct ScanResult {
     pub errors: usize,
     pub last_error: Option<String>,
@@ -324,7 +341,7 @@ pub struct ScanResult {
 }
 
 /// One database's state, for the header's effects.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct DatabaseJobs {
     pub id: String,
     pub name: String,
@@ -336,7 +353,7 @@ pub struct DatabaseJobs {
     pub scan: ScanResult,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct JobsResponse {
     pub jobs: Vec<JobRow>,
     pub databases: Vec<DatabaseJobs>,

@@ -24,7 +24,7 @@ pub const MIN_PASSWORD_LENGTH: usize = 12;
 pub const MAX_PASSWORD_LENGTH: usize = 1024;
 pub const MAX_EMAIL_LENGTH: usize = 254;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum AccessRole {
     ReadOnly,
@@ -148,7 +148,7 @@ pub const MAX_TOKEN_LABEL_LENGTH: usize = 80;
 pub const MAX_TOKEN_DAYS: u32 = 3650;
 
 /// What a token may be used for.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum TokenScope {
     /// Everything its user's role allows, narrowed by `read_only`.

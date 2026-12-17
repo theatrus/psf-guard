@@ -103,7 +103,8 @@ pub struct FileAccess {
     pub maps: Vec<PathMap>,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "WorkerFileMode")]
 #[serde(rename_all = "snake_case")]
 pub enum FileMode {
     /// Every input is downloaded from the server and every output uploaded

@@ -782,7 +782,7 @@ impl Default for RemoteWorkerSettings {
 
 /// Where one kind of work runs: on workers, on this server, or on workers
 /// with this server as the fallback.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkPlacement {
     /// A connected worker that takes the work runs it; this server runs it

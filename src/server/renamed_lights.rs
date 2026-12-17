@@ -25,7 +25,7 @@ use crate::server::handlers::AppError;
 use crate::server::state::AppState;
 
 /// What the check found.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct RenamedLightsReport {
     pub pairs: Vec<RenamedPair>,
     pub held: Vec<HeldPair>,
@@ -37,7 +37,7 @@ pub struct RenamedLightsReport {
 }
 
 /// What a merge did, and the copy it took first.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct RenamedLightsMerged {
     pub merged: Vec<RenamedPair>,
     pub held: Vec<HeldPair>,

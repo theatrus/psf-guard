@@ -20,7 +20,8 @@ use crate::{
     },
 };
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ts_rs::TS)]
+#[ts(rename = "CreateAuthUserRequest", optional_fields)]
 pub struct CreateUserRequest {
     username: String,
     role: AccessRole,
@@ -29,7 +30,8 @@ pub struct CreateUserRequest {
     password: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ts_rs::TS)]
+#[ts(rename = "UpdateAuthUserRequest", optional_fields)]
 pub struct UpdateUserRequest {
     role: AccessRole,
     #[serde(default)]
@@ -38,10 +40,12 @@ pub struct UpdateUserRequest {
     password: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ts_rs::TS)]
+#[ts(rename = "CreateAuthTokenRequest", optional_fields)]
 pub struct CreateTokenRequest {
     label: String,
     #[serde(default)]
+    #[ts(optional, as = "Option<_>")]
     read_only: bool,
     #[serde(default)]
     expires_in_days: Option<u32>,

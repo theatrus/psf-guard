@@ -250,13 +250,21 @@ request and response types; do not edit them. `src/api/types.ts` re-exports
 their types, so import them from there as before. These areas are generated
 so far:
 
+- `auth.ts`: signing in, users, access tokens and a user's preferences.
+- `catalog.ts`: file checks, the directory cache, moving frames and
+  targets, GUIDs, and lights catalogued twice.
 - `databases.ts`: the database list, sync between databases and with peers,
   and creating a database.
 - `import.ts`: an import's progress and result, and automatic import
   settings.
 - `mosaic.ts`: a project's mosaic and `SkyPreview`.
+- `status.ts`: the server's version and banner, the job list, and the
+  update notice.
+- `workers.ts`: remote workers and their tokens.
 
 The other types in `src/api/types/` are still written by hand.
+`OrganizationOperation` stays hand-written on purpose: it says which
+destination fields go together, which the Rust struct does not.
 
 To change a generated type, change the Rust type, then rewrite the files from
 the repository root:
@@ -296,6 +304,10 @@ Mark the fields so the TypeScript says what the server sends or reads:
 - A string the server reads as one of a few values can say so with
   `#[ts(type = "'a' | 'b'")]`, or `#[ts(as = "Enum")]` when an enum has the
   same values.
+- A field the server sends as untyped JSON (`serde_json::Value`) needs
+  `#[ts(type = "…")]`. It may name a browser type with `import('…').Name`.
+- Keep a request hand-written when its type says more than the Rust struct,
+  such as which fields go together.
 
 ## Step starting values
 

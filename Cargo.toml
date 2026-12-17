@@ -98,7 +98,7 @@ seiza-compose.workspace = true
 seiza-stretch.workspace = true
 # The Studio document model, image steps and frame reading, shared with
 # PSF Studio.
-psf-studio-core = { path = "crates/psf-studio-core", features = ["noise-model", "calibration", "downloads"] }
+psf-studio-core = { path = "crates/psf-studio-core", features = ["noise-model", "calibration", "downloads", "ts"] }
 # A Studio document and its tile store as a Seiza picture: the scene PSF
 # Studio draws and exports. Built here without Seiza's GPU compositor.
 psf-studio-scene = { path = "crates/psf-studio-scene", features = ["avif"] }

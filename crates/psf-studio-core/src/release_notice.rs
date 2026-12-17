@@ -26,6 +26,7 @@ pub fn user_agent(program: &str, version: &str) -> String {
 
 /// One release's notice.
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ReleaseNotice {
     pub schema_version: u32,
     /// The release's version, without a leading `v` once validated.
@@ -34,13 +35,17 @@ pub struct ReleaseNotice {
     pub release_url: String,
     /// The first sentence of the release notes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub summary: Option<String>,
     /// `normal`, `recommended` or `required`.
+    #[cfg_attr(feature = "ts", ts(type = "'normal' | 'recommended' | 'required'"))]
     pub urgency: String,
     /// A version older than this one is told the update is required.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub minimum_supported_version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub published_at: Option<String>,
 }
 

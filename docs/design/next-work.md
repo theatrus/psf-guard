@@ -17,7 +17,7 @@ Agreed on 2026-12-14. Each item is one pull request unless it says otherwise.
 | 1 | [Write each dependency version once](#write-each-dependency-version-once) | Done (2026-12-15) |
 | 2 | [Seiza's star removal in PSF Studio](#seizas-star-removal) | Done (2026-12-15) |
 | 3 | [Split `calibration.rs` and `color.rs`](#split-the-largest-files) | Done (2026-12-15) |
-| 4 | [Generate the browser's API types](#generate-the-browsers-api-types) | Started (2026-12-15): the mosaic, database and import types are generated |
+| 4 | [Generate the browser's API types](#generate-the-browsers-api-types) | Started (2026-12-15): seven areas are generated |
 | 5 | [Rejection and coverage maps](#rejection-and-coverage-maps) | Done (2026-12-15) |
 | 6 | [Trim the PSF Studio design record](#trim-the-psf-studio-design-record) | Done (2026-12-15); the guide is not split |
 
@@ -127,18 +127,21 @@ how to generate another.
 Decided on 2026-12-16: convert every area now, a few areas in each pull
 request, rather than when a change next touches them.
 
-Done on 2026-12-16: the database list, sync between databases and with
-peers, creating a database, and an import's progress and result are
-generated into `databases.ts` and `import.ts`, 39 types in all. A
-generated file imports the types it uses from the other generated files.
-`psf-stacking` derives the types only with its new `ts` feature, which
-PSF Guard turns on, so PSF Studio's build does not change. The generated
-types also have the fields the hand-written ones lacked, such as an
-import's paired calibrated copies (`derivatives`) and its renamed files.
+Done on 2026-12-16: the database list and sync, imports, the server's
+status and job list, sign-in and users, workers, and the catalog's
+maintenance answers are generated, 103 types beside the mosaic ones. Each
+part has a file in `static/src/generated/api/`, and a file imports the
+types it uses from the others. `psf-stacking` and `psf-studio-core` derive
+the types only with their new `ts` feature, which PSF Guard turns on, so
+PSF Studio's build does not change. The generated types also have the
+fields the hand-written ones lacked, such as an import's paired
+calibrated copies (`derivatives`) and its renamed files.
 
-Open: the other areas, about 480 hand-written types. The largest are
-`stackPreviews`, `calibrations`, `common` and `images`. A type the browser
-alone uses stays hand-written.
+Open: the other areas, about 450 hand-written types. The largest are
+`stackPreviews`, `calibrations`, `common` and `images`; `transfer` holds
+the external stacking program's run types. A type the browser alone uses,
+or a request whose type says more than the Rust struct, stays
+hand-written.
 
 ### Move the planner and stack previews into their own crates
 

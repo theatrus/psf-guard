@@ -43,7 +43,9 @@ pub struct CatalogJobRegistry {
 /// job's automatic work in one catalog until Resume or until the server
 /// stops; it is not stored. Work a person asked for, such as a quality scan
 /// of one target, still runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema, ts_rs::TS,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum PausableJob {
     /// The database-wide quality analysis, which also scans new frames.

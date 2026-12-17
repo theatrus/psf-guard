@@ -228,7 +228,8 @@ pub(crate) fn base_name(file_name: &str) -> &str {
 }
 
 /// One catalogued light, as a pair shows it.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "RenamedLight")]
 pub struct Light {
     pub id: i64,
     pub guid: String,
@@ -374,7 +375,7 @@ pub(crate) fn record_merged(
 
 /// A light whose file is gone, and the twin an import made of its renamed
 /// file.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct RenamedPair {
     /// The first light. It keeps its id and guid and takes the twin's file.
     pub kept: Light,
@@ -405,7 +406,8 @@ impl RenamedPair {
 }
 
 /// Twins left alone, and why.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "HeldRenamedPair")]
 pub struct HeldPair {
     pub kept: Light,
     pub twin: Light,

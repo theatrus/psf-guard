@@ -678,10 +678,6 @@ export const DEFAULT_WBPP_OPTIONS: WbppOptions = {
   drizzle: 'off',
 };
 
-/** The automatic jobs a person can pause. Mirrors `PausableJob` in
- *  `src/server/catalog_jobs.rs`. */
-export type PausableJob = 'quality' | 'pregeneration' | 'flats' | 'sites';
-
 export const DEFAULT_AUTOIMPORT_SETTINGS: AutoImportSettings = {
   enabled: false,
   on_open: true,

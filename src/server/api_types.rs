@@ -46,6 +46,36 @@ const FILES: &[(&str, &[Declaration])] = &[
         ],
     ),
     (
+        "catalog.ts",
+        &[
+            declaration::<crate::server::organization::OrganizationProfileChange>,
+            declaration::<crate::server::organization::OrganizationTemplateChange>,
+            declaration::<crate::server::organization::OrganizationPreview>,
+            declaration::<crate::server::organization::OrganizationResult>,
+            declaration::<crate::server::organization::OrganizationProject>,
+            declaration::<crate::server::organization::OrganizationTarget>,
+            declaration::<crate::server::organization::OrganizationDestinations>,
+            declaration::<crate::server::api::FileCheckResponse>,
+            declaration::<crate::server::api::DirectoryTreeResponse>,
+            declaration::<crate::server::api::CacheRefreshProgressResponse>,
+            declaration::<crate::ts_guids::GuidGap>,
+            declaration::<crate::server::handlers::GuidReport>,
+            declaration::<crate::server::handlers::GuidFillReport>,
+            declaration::<crate::renamed_lights::Light>,
+            declaration::<crate::renamed_lights::RenamedPair>,
+            declaration::<crate::renamed_lights::HeldPair>,
+            declaration::<crate::server::renamed_lights::RenamedLightsReport>,
+            declaration::<crate::server::renamed_lights::RenamedLightsMerged>,
+            declaration::<crate::imported_copies::ImportedCopies>,
+            declaration::<crate::imported_copies::HeldCopies>,
+            declaration::<crate::imported_copies::EmptyProject>,
+            declaration::<crate::imported_copies::KeptProject>,
+            declaration::<crate::imported_copies::FoldPlan>,
+            declaration::<crate::server::imported_copies::ImportedCopiesReport>,
+            declaration::<crate::server::imported_copies::MergeOutcome>,
+        ],
+    ),
+    (
         "databases.ts",
         &[
             declaration::<crate::ts_sync::Settings>,
@@ -71,6 +101,60 @@ const FILES: &[(&str, &[Declaration])] = &[
             declaration::<crate::server::peers::PeerCheck>,
             declaration::<crate::server::peers::RemoteSyncRequest>,
             declaration::<crate::server::peers::RemoteSyncResult>,
+        ],
+    ),
+    (
+        "status.ts",
+        &[
+            declaration::<crate::config::SiteBannerConfig>,
+            declaration::<crate::server::api::ServerInfo>,
+            declaration::<crate::server::catalog_jobs::PausableJob>,
+            declaration::<crate::server::previews::PreviewKind>,
+            declaration::<crate::server::jobs::RowStatus>,
+            declaration::<crate::server::jobs::RowKind>,
+            declaration::<crate::server::jobs::RowQueue>,
+            declaration::<crate::server::jobs::RowControl>,
+            declaration::<crate::server::jobs::RowPause>,
+            declaration::<crate::server::jobs::LinkView>,
+            declaration::<crate::server::jobs::RowLink>,
+            declaration::<crate::server::jobs::JobRow>,
+            declaration::<crate::server::jobs::ScanResult>,
+            declaration::<crate::server::jobs::DatabaseJobs>,
+            declaration::<crate::server::jobs::JobsResponse>,
+            declaration::<crate::server::update_notice::ReleaseNotice>,
+            declaration::<crate::server::update_notice::UpdateNoticeStatus>,
+        ],
+    ),
+    (
+        "workers.ts",
+        &[
+            declaration::<crate::db_registry::WorkPlacement>,
+            declaration::<crate::remote_work::protocol::FileMode>,
+            declaration::<crate::server::workers::board::ToolLicense>,
+            declaration::<crate::server::workers::board::RunningSummary>,
+            declaration::<crate::server::workers::board::QueuedSummary>,
+            declaration::<crate::server::workers::board::SessionSummary>,
+            declaration::<crate::server::workers::routes::TokenSummary>,
+            declaration::<crate::server::workers::routes::Placement>,
+            declaration::<crate::server::workers::routes::WorkersResponse>,
+            declaration::<crate::server::workers::routes::CreateTokenRequest>,
+            declaration::<crate::server::workers::routes::CreatedToken>,
+        ],
+    ),
+    (
+        "auth.ts",
+        &[
+            declaration::<crate::auth_registry::AccessRole>,
+            declaration::<crate::auth_registry::TokenScope>,
+            declaration::<crate::server::auth::AuthStatus>,
+            declaration::<crate::server::user_preferences::PreferencesResponse>,
+            declaration::<crate::server::auth::AuthUserSummary>,
+            declaration::<crate::server::user_admin::CreateUserRequest>,
+            declaration::<crate::server::user_admin::UpdateUserRequest>,
+            declaration::<crate::server::auth::AuthTokenSummary>,
+            declaration::<crate::server::studio_connect::WaitingConnect>,
+            declaration::<crate::server::user_admin::CreateTokenRequest>,
+            declaration::<crate::server::auth::MintedToken>,
         ],
     ),
     (
@@ -204,6 +288,11 @@ fn one_field_per_line(declaration: &str) -> String {
     let Some(close) = declaration.rfind('}') else {
         return declaration.to_owned();
     };
+    // A union of objects, such as a tagged enum, gets a line for each
+    // variant instead.
+    if matching_brace(declaration, open) != Some(close) {
+        return one_variant_per_line(declaration);
+    }
     let body = &declaration[open + 1..close];
     let mut fields = Vec::new();
     let mut field = String::new();
@@ -261,6 +350,72 @@ fn one_field_per_line(declaration: &str) -> String {
     text
 }
 
+/// A union with each variant on a line of its own:
+/// `type A =\n  | { … }\n  | { … };`.
+fn one_variant_per_line(declaration: &str) -> String {
+    let Some(equals) = declaration.find(" = ") else {
+        return declaration.to_owned();
+    };
+    let body = declaration[equals + 3..].trim_end().trim_end_matches(';');
+    let mut variants = Vec::new();
+    let mut variant = String::new();
+    let mut depth = 0usize;
+    for c in body.chars() {
+        match c {
+            '{' | '[' | '(' | '<' => depth += 1,
+            '}' | ']' | ')' | '>' => depth = depth.saturating_sub(1),
+            '|' if depth == 0 => {
+                variants.push(std::mem::take(&mut variant).trim().to_owned());
+                continue;
+            }
+            _ => {}
+        }
+        variant.push(c);
+    }
+    variants.push(variant.trim().to_owned());
+    if variants.len() < 2 {
+        return declaration.to_owned();
+    }
+    let mut text = format!("{} =", &declaration[..equals]);
+    for variant in variants {
+        text.push_str("\n  | ");
+        // A flattened field's doc comment puts a line break in a variant.
+        let lines: Vec<&str> = variant
+            .lines()
+            .map(|line| {
+                let line = line.trim_end();
+                // A doc comment's lines keep the one space `ts-rs` gives them.
+                if line.starts_with(" *") {
+                    line
+                } else {
+                    line.trim_start()
+                }
+            })
+            .collect();
+        text.push_str(&lines.join("\n    "));
+    }
+    text.push(';');
+    text
+}
+
+/// The index of the `}` that closes the `{` at `open`.
+fn matching_brace(text: &str, open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (at, c) in text[open..].char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(open + at);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -306,6 +461,10 @@ mod tests {
         assert_eq!(
             one_field_per_line("type B = \"one\" | \"two\";"),
             "type B = \"one\" | \"two\";"
+        );
+        assert_eq!(
+            one_field_per_line("type C = { \"kind\": \"a\", x: number, } | { \"kind\": \"b\" };"),
+            "type C =\n  | { \"kind\": \"a\", x: number, }\n  | { \"kind\": \"b\" };"
         );
     }
 }

@@ -85,17 +85,18 @@ struct AuthUser {
     email: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct AuthUserSummary {
     pub username: String,
     pub role: AccessRole,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub email: Option<String>,
 }
 
 /// What a client may learn about a token after it is minted: everything but
 /// the secret.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct AuthTokenSummary {
     pub id: String,
     pub username: String,
@@ -108,6 +109,7 @@ pub struct AuthTokenSummary {
     pub scope: TokenScope,
     pub created_at: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub expires_at: Option<i64>,
 }
 
@@ -142,7 +144,8 @@ fn studio_renewal(expires_at: Option<i64>, now: i64) -> Option<i64> {
 
 /// A freshly minted token. The `token` field is the only time the secret
 /// leaves the server.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "MintedAuthToken")]
 pub struct MintedToken {
     pub token: String,
     pub summary: AuthTokenSummary,
@@ -621,13 +624,15 @@ pub struct LoginRequest {
     password: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct AuthStatus {
     pub authentication_required: bool,
     pub authenticated: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub role: Option<AccessRole>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub username: Option<String>,
     pub can_compute: bool,
 }

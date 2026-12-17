@@ -15,7 +15,7 @@ pub async fn update_project_route(
 
 /// What `GET /api/db/{db_id}/guids` reports: each Target Scheduler table's
 /// rows without a GUID, and whether this server could fill them.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct GuidReport {
     pub tables: Vec<crate::ts_guids::GuidGap>,
     pub missing: u64,
@@ -24,7 +24,7 @@ pub struct GuidReport {
 
 /// What `POST /api/db/{db_id}/guids/fill` did: rows given a GUID, per
 /// table, and the copy taken first (none when nothing was missing).
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct GuidFillReport {
     pub tables: Vec<crate::ts_guids::GuidGap>,
     pub filled: u64,

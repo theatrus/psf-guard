@@ -36,7 +36,7 @@ use crate::renamed_lights::{
 
 /// One exposure catalogued more than once: the light Target Scheduler
 /// recorded, and the copies an import made of its file.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct ImportedCopies {
     /// The light Target Scheduler recorded. It stays as it is.
     pub kept: Light,
@@ -59,7 +59,8 @@ impl ImportedCopies {
 }
 
 /// A group left alone, and why.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "HeldImportedCopies")]
 pub struct HeldCopies {
     pub kept: Light,
     pub copies: Vec<Light>,
@@ -68,7 +69,8 @@ pub struct HeldCopies {
 
 /// A project an import created that has no lights left. It is deleted with
 /// its targets and their exposure plans.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "EmptyImportedProject")]
 pub struct EmptyProject {
     pub id: i64,
     pub name: String,
@@ -77,7 +79,8 @@ pub struct EmptyProject {
 }
 
 /// A project an import created that has no lights left, kept, and why.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "KeptImportedProject")]
 pub struct KeptProject {
     pub id: i64,
     pub name: String,
@@ -85,7 +88,8 @@ pub struct KeptProject {
 }
 
 /// What [`fold`] would do.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, ts_rs::TS)]
+#[ts(rename = "ImportedCopiesPlan")]
 pub struct FoldPlan {
     pub groups: Vec<ImportedCopies>,
     pub held: Vec<HeldCopies>,

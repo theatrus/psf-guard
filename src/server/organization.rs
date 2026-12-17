@@ -64,7 +64,7 @@ pub struct OrganizationApplyRequest {
     pub expected_fingerprint: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct OrganizationPreview {
     pub fingerprint: String,
     pub source_project_id: i32,
@@ -81,6 +81,7 @@ pub struct OrganizationPreview {
     pub warnings: Vec<String>,
     /// Set when a moved target changes Target Scheduler profile.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub profile_change: Option<OrganizationProfileChange>,
     /// Exposure templates of the destination profile that a moved target's
     /// exposure plans will use as they are.
@@ -91,20 +92,22 @@ pub struct OrganizationPreview {
     /// For a target that changes profile: each exposure template its plans
     /// use, and the destination profile's template they will use instead.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
     pub exposure_template_changes: Vec<OrganizationTemplateChange>,
     /// The Planning panel a moved target was activated as, when a plan
     /// manages it. The move ends that management.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub planning_panel_id: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct OrganizationProfileChange {
     pub from_profile_id: String,
     pub to_profile_id: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct OrganizationTemplateChange {
     pub source_template_name: String,
     pub destination_template_name: String,
@@ -113,7 +116,7 @@ pub struct OrganizationTemplateChange {
     pub reused: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct OrganizationResult {
     /// The project the source target was in before the change.
     pub source_project_id: i32,
@@ -122,13 +125,13 @@ pub struct OrganizationResult {
     pub images_moved: usize,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct OrganizationDestinations {
     pub projects: Vec<OrganizationProject>,
     pub targets: Vec<OrganizationTarget>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct OrganizationProject {
     pub id: i32,
     pub name: String,
@@ -137,7 +140,7 @@ pub struct OrganizationProject {
     pub state: Option<i32>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct OrganizationTarget {
     pub id: i32,
     pub project_id: i32,

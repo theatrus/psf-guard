@@ -503,7 +503,7 @@ pub struct CopyQuery {
     pub copy: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct ServerInfo {
     pub version: String,
     pub cache_directory: String,
@@ -512,6 +512,7 @@ pub struct ServerInfo {
     pub allow_database_management: bool,
     /// Optional plain-text notice displayed across the application.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub banner: Option<crate::config::SiteBannerConfig>,
 }
 
@@ -1244,7 +1245,7 @@ pub struct UpdateDatabaseRequest {
     pub scan_rules: Option<crate::commands::import::scan_rules::ScanRules>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct FileCheckResponse {
     pub images_checked: usize,
     pub files_found: usize,
@@ -1252,7 +1253,7 @@ pub struct FileCheckResponse {
     pub check_time_ms: u128,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct DirectoryTreeResponse {
     pub total_files: usize,
     pub unique_filenames: usize,
@@ -1262,7 +1263,8 @@ pub struct DirectoryTreeResponse {
     pub root_directory: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "CacheRefreshProgress")]
 pub struct CacheRefreshProgressResponse {
     pub is_refreshing: bool,
     pub stage: String,

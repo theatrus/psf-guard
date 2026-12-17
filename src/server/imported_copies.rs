@@ -24,7 +24,7 @@ use crate::server::handlers::{require_database_management_allowed, AppError};
 use crate::server::state::AppState;
 
 /// What the check found.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct ImportedCopiesReport {
     #[serde(flatten)]
     pub plan: FoldPlan,
@@ -38,7 +38,8 @@ pub struct MergeRequest {
 }
 
 /// How a merge ended.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "ImportedCopiesMerge")]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum MergeOutcome {
     Merged {
