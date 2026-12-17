@@ -15,7 +15,7 @@ const CHOICES: FilterChoices = {
 };
 
 function rig(extra: Partial<RigSettings> = {}): RigSettings {
-  return { rig_uuid: RIG, name: 'C925 · ASI6200MM', databases: [], frames: 40, rules: {}, ...extra };
+  return { rig_uuid: RIG, name: 'C925 · ASI6200MM', databases: [], database_ids: [], frames: 40, rules: {}, ...extra };
 }
 
 function draw(shown: RigSettings) {

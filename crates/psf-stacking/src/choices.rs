@@ -23,10 +23,13 @@ use serde_json::Value;
 
 /// One path set to one value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ChoiceSetting"))]
 pub struct Setting {
     /// A dotted path into the value's JSON, such as `drizzle.scale`.
     pub path: String,
     /// What the path takes. `null` clears an optional setting.
+    #[cfg_attr(feature = "ts", ts(type = "unknown"))]
     pub value: Value,
 }
 
@@ -49,14 +52,18 @@ impl Setting {
 /// When a group applies: while `path` holds `equals`, or, with `equals`
 /// absent, while `path` is set.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ChoiceCondition"))]
 pub struct Condition {
     pub path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional, type = "unknown"))]
     pub equals: Option<Value>,
 }
 
 /// One choice of a group.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ChoiceOption {
     pub label: String,
     pub help: String,
@@ -68,6 +75,8 @@ pub struct ChoiceOption {
 
 /// How a group is chosen.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ChoiceControl"))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Control {
     /// One of a few choices.
@@ -87,15 +96,18 @@ pub enum Control {
 
 /// A setting as a person sees it: a legend, help, and its control.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ChoiceGroup {
     /// A stable name for the group, for ids and tests.
     pub key: String,
     pub legend: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub help: Option<String>,
     /// The group matters only while this holds. A page shows it disabled or
     /// hides it otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub applies_when: Option<Condition>,
     /// The group needs PSF Guard's quality grades, which a program
     /// without a catalog, such as PSF Studio, does not have.
@@ -104,10 +116,12 @@ pub struct ChoiceGroup {
     /// The key of the [`ChoiceSection`] the group is collapsed under, if
     /// any. Absent: the group always shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub section: Option<String>,
     /// The legend as a closed section's summary names the group, when
     /// shorter than `legend`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub short: Option<String>,
     pub control: Control,
 }
@@ -115,6 +129,7 @@ pub struct ChoiceGroup {
 /// Groups shown together and collapsed until opened. A closed section shows
 /// a one-line summary of its groups' current choices.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ChoiceSection {
     pub key: String,
     pub legend: String,
@@ -123,16 +138,19 @@ pub struct ChoiceSection {
     /// none of them holds, the section opens by itself, so a custom choice
     /// is never out of sight.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub follows: Option<String>,
 }
 
 /// Every choice of a settings value: its presets, sections and groups.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ChoiceList {
     pub presets: Vec<Preset>,
     /// The path of the value the presets set, when they set part of a
     /// larger one. Absent: the whole value.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub presets_at: Option<String>,
     pub sections: Vec<ChoiceSection>,
     pub groups: Vec<ChoiceGroup>,
@@ -296,9 +314,12 @@ impl ChoiceGroup {
 
 /// A preset: a whole value, apart from the paths it keeps.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ChoicePreset"))]
 pub struct Preset {
     pub label: String,
     pub help: String,
+    #[cfg_attr(feature = "ts", ts(type = "unknown"))]
     pub value: Value,
     /// Paths whose current value the preset keeps.
     pub keeps: Vec<String>,

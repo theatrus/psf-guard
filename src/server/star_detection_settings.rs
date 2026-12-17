@@ -38,7 +38,8 @@ use crate::star_detection::{
     RecordSource, RigStarDetection, RigStarDetectionEntry, StarDetectionSettings,
 };
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "StarDetectionSettings")]
 pub struct StarDetectionSettingsResponse {
     /// What a rig without a row of its own uses.
     pub default: RigStarDetection,
@@ -53,24 +54,28 @@ pub struct StarDetectionSettingsResponse {
 }
 
 /// One N.I.N.A. profile: its manual row and recorded settings.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "StarDetectionProfile")]
 pub struct ProfileView {
     pub profile_id: String,
     /// The name its newest record or import gave; absent until one does.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub name: Option<String>,
     /// The databases whose frames record it, by name.
     pub databases: Vec<String>,
     /// Frames those databases hold from it.
     pub frames: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub manual: Option<RigStarDetection>,
     /// Its records, newest start first.
     pub records: Vec<RecordView>,
 }
 
 /// One recorded snapshot, with what Hocus Focus makes of it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "ProfileRecordView")]
 pub struct RecordView {
     #[serde(flatten)]
     pub record: ProfileRecord,
@@ -114,17 +119,20 @@ impl RecordView {
 }
 
 /// One rig, labelled as Settings › Processing › Calibration › Rigs labels it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "StarDetectionRig")]
 pub struct StarDetectionRigView {
     pub rig_uuid: String,
     pub name: String,
     /// Its frame size and binning, which tell two rigs of one name apart.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub detail: Option<String>,
     /// The databases that record it, by name.
     pub databases: Vec<String>,
     /// Its own row; absent when it uses the default row.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub settings: Option<RigStarDetection>,
 }
 
@@ -615,10 +623,12 @@ pub struct ImportProfileQuery {
     pub preview: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "ImportProfileResult")]
 pub struct ImportProfileResponse {
     pub profile_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub name: Option<String>,
     /// The record the import makes, or made.
     pub record: RecordView,

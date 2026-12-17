@@ -9,6 +9,18 @@ const settings = (enabled: boolean): CalibrationSettings => ({
   default_rotation_tolerance_deg: 2,
   external_masters: 'fallback',
   flat_star_masking: enabled,
+  dark_reach_days: null,
+  default_dark_reach_days: 30,
+  complete_dark_frames: null,
+  default_complete_dark_frames: 10,
+  dark_choice: 'complete',
+  flat_max_age_days: null,
+  default_flat_max_age_days: 90,
+  exclude_uncalibrated: false,
+  fields: [],
+  rules: {},
+  rigs: [],
+  filter_choices: { lrgb: [], narrowband: [] },
 });
 
 describe('calibration settings API', () => {

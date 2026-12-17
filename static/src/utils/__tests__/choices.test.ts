@@ -49,7 +49,7 @@ describe('choices', () => {
 
   it('sums up and opens Method details as Rust does', () => {
     const list = choices as unknown as ChoiceList;
-    const recommended = list.presets[0].value;
+    const recommended = list.presets[0].value as StackMethod;
     const section = list.sections.find((candidate) => candidate.key === 'method_details')!;
     expect(sectionSummary(list, 'method_details', recommended, true)).toBe(
       'Final pass: Reintegrate · Normalization: Local background · Frame weights: By noise · ' +

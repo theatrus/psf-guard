@@ -35,7 +35,7 @@ pub use psf_studio_core::DEFAULT_COLOR_SETTINGS;
 pub const DEFAULT_COLOR_SETUP_NAME: &str = "Default";
 
 /// Which processing editor a setup belongs to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum ProcessingSetupKind {
     /// Mono view processing: a display stretch plus optional deconvolution.
@@ -55,16 +55,19 @@ impl ProcessingSetupKind {
 }
 
 /// Unknown fields are ignored, so a file a newer version wrote still loads.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "ProcessingSetup")]
 pub struct ProcessingSetupRecord {
     pub name: String,
     pub kind: ProcessingSetupKind,
     /// Canonical settings JSON for the editor named by `kind`.
+    #[ts(type = "unknown")]
     pub settings: serde_json::Value,
     pub created_unix_seconds: i64,
     pub updated_unix_seconds: i64,
     /// Fields a newer version wrote, kept so saving here does not drop them.
     #[serde(flatten)]
+    #[ts(skip)]
     pub other_fields: serde_json::Map<String, serde_json::Value>,
 }
 

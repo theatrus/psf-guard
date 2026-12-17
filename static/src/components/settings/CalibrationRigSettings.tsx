@@ -88,7 +88,7 @@ export default function CalibrationRigSettings({ focusRig = null, focusField = n
   const listed = data.rigs ?? [];
   const rigs: RigSettings[] =
     focusRig && !listed.some((rig) => rig.rig_uuid === focusRig.uuid)
-      ? [{ rig_uuid: focusRig.uuid, name: focusRig.name, databases: [], frames: 0, rules: NO_RULES }, ...listed]
+      ? [{ rig_uuid: focusRig.uuid, name: focusRig.name, databases: [], database_ids: [], frames: 0, rules: NO_RULES }, ...listed]
       : listed;
 
   return (

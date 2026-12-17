@@ -120,7 +120,8 @@ pub fn database_folders(kind: StorageKind) -> &'static [&'static str] {
 }
 
 /// Where a folder in use came from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, ts_rs::TS)]
+#[ts(rename = "StorageFolderSource")]
 #[serde(rename_all = "snake_case")]
 pub enum FolderSource {
     /// The server config file or command line; Settings cannot change it.

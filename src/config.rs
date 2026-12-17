@@ -504,7 +504,10 @@ pub struct ImagesConfig {
 pub const DEFAULT_CACHE_DIRECTORY: &str = "./cache";
 
 /// Which of the three folders.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, ts_rs::TS,
+)]
+#[ts(rename = "StorageFolderKind")]
 #[serde(rename_all = "snake_case")]
 pub enum StorageKind {
     Cache,

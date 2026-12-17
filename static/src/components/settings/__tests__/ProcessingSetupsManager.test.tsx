@@ -11,6 +11,7 @@ function listing(defaultColor: string): ProcessingSetupsDocument {
   return {
     schema_version: 1,
     default_color: defaultColor,
+    default_color_processing: {} as ProcessingSetupsDocument['default_color_processing'],
     setups: [
       { name: 'Bright', kind: 'view', settings: {}, created_unix_seconds: 5, updated_unix_seconds: 5 },
       { name: 'Default', kind: 'color', settings: {}, created_unix_seconds: 0, updated_unix_seconds: 0 },

@@ -14,21 +14,23 @@ use std::path::{Path, PathBuf};
 
 use crate::commands::export::wbpp::BPP_MAIN_BELOW_INSTALL;
 
-/// A PixInsight install with WBPP in it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// An install of the external stacking program with its stacking script.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct PixInsightInstall {
     /// The executable to launch.
     pub binary: PathBuf,
     /// The install root the executable sits in.
     pub root: PathBuf,
-    /// WBPP's entry file below the root, which the runner script includes.
+    /// The stacking script's entry file below the root, which the runner
+    /// script includes.
     pub bpp_main: PathBuf,
-    /// The WBPP version that file's sources declare, when readable.
+    /// The script version that file's sources declare, when readable.
     pub wbpp_version: Option<String>,
 }
 
 /// Where the executable came from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(rename = "StackingProgramInstallSource")]
 #[serde(rename_all = "snake_case")]
 pub enum InstallSource {
     /// The settings named it.
@@ -37,8 +39,9 @@ pub enum InstallSource {
     Detected,
 }
 
-/// What looking for PixInsight found.
-#[derive(Debug, Clone, Serialize)]
+/// What looking for the external stacking program found.
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "PixInsightDetection")]
 pub struct Detection {
     pub install: Option<PixInsightInstall>,
     pub source: Option<InstallSource>,
@@ -166,8 +169,8 @@ pub fn detect(configured: Option<&str>) -> Detection {
     }
 }
 
-/// How PixInsight gets the display it needs.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// How the external stacking program gets the display it needs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case", tag = "kind", content = "path")]
 pub enum DisplayPlan {
     /// This process has one (a desktop session, or macOS and Windows).

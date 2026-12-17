@@ -110,7 +110,8 @@ fn checked(scoring: StackScoringSettings) -> Result<StackScoringSettings, String
     })
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "ScoringDefaultsSettings")]
 pub struct ScoringDefaultsResponse {
     /// What every view starts from and automatic builds use now.
     pub scoring: StackScoringSettings,

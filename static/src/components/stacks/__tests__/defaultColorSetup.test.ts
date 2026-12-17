@@ -33,7 +33,8 @@ function listing(processing?: StackColorProcessing): ProcessingSetupsDocument {
     schema_version: 1,
     setups: [],
     default_color: processing ? 'Faint' : null,
-    ...(processing ? { default_color_processing: processing } : {}),
+    // With no setup marked, the server sends the built-in pipeline.
+    default_color_processing: processing ?? seeded,
   };
 }
 

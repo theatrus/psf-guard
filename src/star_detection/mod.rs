@@ -62,7 +62,8 @@ pub fn params_for_frame_path(path: &std::path::Path) -> (HocusFocusParams, Teles
 }
 
 /// Which detector measures a rig's frames.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "StarDetector")]
 #[serde(rename_all = "snake_case")]
 pub enum DetectorChoice {
     /// Hocus Focus where the frame's metadata shows N.I.N.A. used it, else
@@ -77,7 +78,8 @@ pub enum DetectorChoice {
 }
 
 /// N.I.N.A.'s star sensitivity (Options › Imaging › Star detection).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "StarSensitivity")]
 #[serde(rename_all = "snake_case")]
 pub enum Sensitivity {
     Normal,
@@ -88,7 +90,8 @@ pub enum Sensitivity {
 }
 
 /// N.I.N.A.'s noise reduction before star detection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "StarNoiseReduction")]
 #[serde(rename_all = "snake_case")]
 pub enum NoiseReduction {
     /// N.I.N.A.'s default.
@@ -101,7 +104,7 @@ pub enum NoiseReduction {
 }
 
 /// The Hocus Focus release whose measurement to reproduce.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum HocusFocusVersion {
     V3,
@@ -113,7 +116,7 @@ pub enum HocusFocusVersion {
 /// One rig's star detection choices, or the default row's. A field left out
 /// of the registry takes its default, and one this build does not know is
 /// ignored: the registry must load whatever a later release wrote.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, ts_rs::TS)]
 #[serde(default)]
 pub struct RigStarDetection {
     pub detector: DetectorChoice,
@@ -513,7 +516,8 @@ pub fn resolve_record(
 }
 
 /// Where a recorded profile snapshot came from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "ProfileRecordSource")]
 pub enum RecordSource {
     /// The PSF Guard Sync plugin sent it as it captured.
     #[serde(rename = "plugin:sync", alias = "plugin")]
@@ -528,19 +532,23 @@ pub enum RecordSource {
 
 /// One snapshot of a profile's star detection settings, in effect from a
 /// date on.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct ProfileRecord {
     pub id: String,
     /// From when it applies; `None` for every frame.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, as = "Option<String>")]
     pub effective_from: Option<DateTime<Utc>>,
     pub source: RecordSource,
+    #[ts(as = "String")]
     pub received_at: DateTime<Utc>,
     /// The catalog whose plugin sent it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub catalog_id: Option<String>,
     /// N.I.N.A.'s version, as the plugin reports it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub nina_version: Option<String>,
     pub hocus_focus_version: HocusFocusVersion,
     pub settings: ProfileSettings,

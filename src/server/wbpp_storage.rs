@@ -30,7 +30,8 @@ pub struct Manager {
     report: Mutex<Report>,
 }
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, ts_rs::TS)]
+#[ts(rename = "WbppStorageReport")]
 pub struct Report {
     pub checked_at: Option<i64>,
     pub runs: usize,
@@ -42,7 +43,8 @@ pub struct Report {
     pub errors: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[ts(rename = "StackingProgramVolume")]
 pub struct Volume {
     pub path: PathBuf,
     pub used_percent: f64,

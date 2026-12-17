@@ -4,7 +4,7 @@ import { apiClient } from '../../api/client';
 import type {
   CalibrationRigSettings as RigSettings,
   CalibrationSettings,
-  FilterChoice,
+  ControlChoice,
   FilterChoices,
   FilterSets,
 } from '../../api/types';
@@ -26,7 +26,7 @@ function FilterSelect({
 }: {
   label: string;
   value: string | undefined;
-  choices: FilterChoice[];
+  choices: ControlChoice[];
   disabled: boolean;
   onChange: (value: string | undefined) => void;
 }) {

@@ -266,6 +266,9 @@ so far:
   coverage, a target's position, deleting a project, and a catalog's
   statistics.
 - `rejects.ts`: removing rejected frames and restoring them.
+- `settings.ts`: the Settings pages: stacking, star detection,
+  calibration, storage, workers, processing setups and the external
+  stacking program.
 - `stacking.ts`: how a stack registers, normalizes, weights and scores
   its frames, and how an export lays out its files.
 - `status.ts`: the server's version and banner, the job list, and the
@@ -282,8 +285,8 @@ The other types in `src/api/types/` are still written by hand.
 `OrganizationOperation` stays hand-written on purpose: it says which
 destination fields go together, which the Rust struct does not.
 `ExternalToolSchema`, RC-Astro's tool schema, is a Seiza type, so it
-stays hand-written too, as do a place in a Studio picture's tree and the
-edits the web page sends. A Rust field of a type that cannot derive one, such
+stays hand-written too, as do Seiza's calibration rules and their fields,
+a place in a Studio picture's tree, and the edits the web page sends. A Rust field of a type that cannot derive one, such
 as a Seiza type, names the hand-written type with
 `#[ts(type = "import('../../api/types/astrometry').ExternalToolSchema")]`.
 

@@ -541,12 +541,15 @@ fn plain(value: f32) -> f64 {
 
 /// One choice of a [`ControlKind::Choice`].
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ControlChoice"))]
 pub struct Choice {
     /// The value the settings hold.
     pub value: String,
     pub label: String,
     /// When the choice is offered. Always, when empty.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<_>"))]
     pub shown_when: Vec<Shown>,
 }
 
@@ -583,6 +586,8 @@ pub enum ControlKind {
 /// When a control, or a choice, is shown. Every condition of a list must
 /// hold.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ControlShown"))]
 #[serde(tag = "when", rename_all = "snake_case")]
 pub enum Shown {
     /// The control `id` of the same step has one of these values.
