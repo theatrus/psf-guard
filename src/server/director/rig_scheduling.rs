@@ -53,6 +53,13 @@ pub(super) struct Report {
     unset: Vec<&'static str>,
     digest: String,
     applied: bool,
+    /// When rig scheduling last changed this rig's projects, this apply
+    /// included.
+    last_applied_ms: Option<u64>,
+    /// When the Sync plugin last pulled planning from the rig's database
+    /// here. N.I.N.A. has a change made after that only once it pulls
+    /// again. `None` when no Sync plugin has pulled planning.
+    planning_pulled_ms: Option<u64>,
     /// Set when the rig's real database is on a Sync peer.
     push: Option<Push>,
     warnings: Vec<String>,
@@ -274,6 +281,13 @@ async fn run(
             )
         }
     };
+    if applied && !planned.writes.is_empty() {
+        let at_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
+        let record = service.clone();
+        tokio::task::spawn_blocking(move || record.scheduling_applied.record(rig, at_ms))
+            .await
+            .map_err(|_| Error::Internal)?;
+    }
     // A remote rig's real database takes the rows by Sync, as after an
     // activation.
     if applied
@@ -295,6 +309,9 @@ async fn run(
         unset,
         digest: planned.digest,
         applied,
+        last_applied_ms: service.scheduling_applied.get(rig),
+        planning_pulled_ms: super::rig_reach::SyncPulls::read(&state.remote.audit, &context.id)
+            .planning_pulled_ms,
         push,
         warnings,
     })))

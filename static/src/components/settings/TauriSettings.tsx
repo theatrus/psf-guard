@@ -109,7 +109,8 @@ interface TauriSettingsProps {
   /** With the `calibration` intent: the rig whose own settings to open. */
   initialRig?: SettingsRig | null;
   /** With the `calibration` intent: the setting to bring into view and
-   *  focus, the rig's own when a rig is given, else the global one. */
+   *  focus, the rig's own when a rig is given, else the global one. With
+   *  `rigs`, `plugins` opens Rig setup on its Plugins tab. */
   initialField?: string | null;
 }
 
@@ -450,7 +451,10 @@ export default function TauriSettings({
       setSelectedDatabaseId(initialDatabaseId);
       if (initialIntent === 'create') { setActiveTab('database-add'); startCreate(); }
       else if (initialIntent === 'add') { setActiveTab('database-add'); void startAdd(); }
-      else if (isTabIntent(initialIntent)) setActiveTab(initialIntent);
+      else if (isTabIntent(initialIntent)) {
+        setActiveTab(initialIntent);
+        if (initialIntent === SYNC_PLUGIN_PAGE && initialField === 'plugins') setRigTab('director');
+      }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialIntent, initialDatabaseId]);

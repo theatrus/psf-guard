@@ -166,3 +166,35 @@ test("Live shows each rig as a card with its newest light, and the table as a se
     for (const slug of slugs) await request.delete(`/api/databases/${slug}`);
   }
 });
+
+test('Live lists a rig that accepts uploads with nothing paired, and opens its pairings', async ({ page, request }, testInfo) => {
+  test.setTimeout(60_000);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const slug = `unpaired-${randomUUID().slice(0, 8)}`;
+  try {
+    const root = mkdtempSync(path.join(process.env.PSF_GUARD_DIRECTOR_E2E_TMP!, 'unpaired-'));
+    const dbPath = path.join(root, 'catalog.sqlite');
+    const db = new Database(dbPath);
+    applyRealSchema(db);
+    db.close();
+    const added = await request.post('/api/databases', { data: { name: 'Unpaired rig', slug, db_path: dbPath, image_dirs: [root] } });
+    expect(added.ok(), await added.text()).toBeTruthy();
+    const opened = await request.put(`/api/databases/${slug}`, { data: { remote_image_upload: { enabled: true, image_directory: root } } });
+    expect(opened.ok(), await opened.text()).toBeTruthy();
+    expect((await request.get('/api/director/v1/plans')).ok()).toBeTruthy();
+
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto(`/#/rigs?db=${slug}`);
+    const card = page.getByRole('article', { name: 'Unpaired rig' });
+    const problem = card.getByTestId('rig-problem');
+    await expect(problem).toContainText('No plugin is paired, so this rig sends no captures and gets no planning. Pair the Sync plugin in Rig setup.');
+    await expect(card.locator('.live-card-problems')).toHaveText('1 problem');
+    await card.screenshot({ path: testInfo.outputPath('rig-problem.png') });
+    await problem.getByRole('button', { name: 'Open Rig setup' }).click();
+    await expect(page.getByRole('button', { name: 'Generate Sync pairing code' })).toBeVisible();
+    expect(errors).toEqual([]);
+  } finally {
+    await request.delete(`/api/databases/${slug}`);
+  }
+});

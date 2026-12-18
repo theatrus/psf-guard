@@ -28,7 +28,8 @@ export interface OpenSettingsDetail {
   rig?: SettingsRig;
   /** With `calibration`: the setting to bring into view and focus, by its
    *  key: the rig's own when a rig rides along, else the global one. With
-   *  `catalogs`: the catalog package to select. */
+   *  `catalogs`: the catalog package to select. With `rigs`: `plugins`
+   *  opens Rig setup on its Plugins tab. */
   field?: string;
 }
 
