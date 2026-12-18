@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::server::database_context::DatabaseContext;
+use crate::server::director::Host;
 use psf_guard_director_meta::inbox::{Contact, ContactKind, Receipt, RigStatus, Stored, MAX_PAGE};
 use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -58,24 +59,24 @@ pub(super) struct Acknowledgement {
     received_at_ms: u64,
 }
 
-pub(super) async fn check_in(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn check_in<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     Json(request): Json<CheckIn>,
 ) -> Result<Json<ApiResponse<Acknowledgement>>, program::PullError> {
     check_in_feed(state, rig, request, false).await
 }
 
-pub(super) async fn operation_check_in(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn operation_check_in<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     Json(request): Json<CheckIn>,
 ) -> Result<Json<ApiResponse<Acknowledgement>>, program::PullError> {
     check_in_feed(state, rig, request, true).await
 }
 
-async fn check_in_feed(
-    state: Arc<AppState>,
+async fn check_in_feed<S: Host>(
+    state: Arc<S>,
     rig: Uuid,
     request: CheckIn,
     operations: bool,
@@ -123,13 +124,13 @@ async fn check_in_feed(
         .map(|event| event["sequence"].as_u64().ok_or(Error::Invalid))
         .collect::<Result<_, _>>()?;
     let catalogs: Vec<_> = state
-        .databases
+        .databases()
         .read()
         .map_err(|_| Error::Internal)?
         .values()
         .cloned()
         .collect();
-    let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
+    let orbits = super::comet_track::CometOrbits::load(state.astrometry());
     let ack = service
         .clone()
         .with_writer(move |store| {
@@ -230,8 +231,8 @@ pub(super) struct StatusAnswer {
     received_at_ms: u64,
 }
 
-pub(super) async fn report_status(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn report_status<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     Json(request): Json<StatusReport>,
 ) -> Result<Json<ApiResponse<StatusAnswer>>, program::PullError> {
@@ -243,13 +244,13 @@ pub(super) async fn report_status(
         return Err(Error::Invalid.into());
     }
     let catalogs: Vec<_> = state
-        .databases
+        .databases()
         .read()
         .map_err(|_| Error::Internal)?
         .values()
         .cloned()
         .collect();
-    let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
+    let orbits = super::comet_track::CometOrbits::load(state.astrometry());
     let answer = service
         .clone()
         .with_writer(move |store| {
@@ -483,9 +484,9 @@ fn connectivity(contacts: &Contacts, sync_contact_ms: Option<u64>, now: u64) -> 
 }
 
 /// The registered databases, as one list.
-fn registered(state: &AppState) -> Result<Vec<Arc<DatabaseContext>>, Error> {
+fn registered<S: Host>(state: &S) -> Result<Vec<Arc<DatabaseContext>>, Error> {
     Ok(state
-        .databases
+        .databases()
         .read()
         .map_err(|_| Error::Internal)?
         .values()
@@ -495,8 +496,8 @@ fn registered(state: &AppState) -> Result<Vec<Arc<DatabaseContext>>, Error> {
 
 /// What every rig's Sync plugin last reported, and when each database last
 /// received a Director upload. Both are kept in memory.
-fn plugin_contacts(
-    state: &AppState,
+fn plugin_contacts<S: Host>(
+    state: &S,
     catalogs: &[Arc<DatabaseContext>],
     now: u64,
 ) -> (
@@ -506,14 +507,14 @@ fn plugin_contacts(
     let sync = catalogs
         .iter()
         .filter_map(|catalog| {
-            crate::server::sync_sequence::SyncLive::for_catalog(state, catalog, now)
+            crate::server::sync_sequence::SyncLive::for_catalog(state.server(), catalog, now)
                 .map(|view| (catalog.id.clone(), view))
         })
         .collect();
     let uploads = catalogs
         .iter()
         .filter_map(|catalog| {
-            let at = state.remote.audit.director_upload_at(&catalog.id)?;
+            let at = state.remote().audit.director_upload_at(&catalog.id)?;
             Some((catalog.id.clone(), at.max(0) as u64))
         })
         .collect();
@@ -707,8 +708,8 @@ impl Service {
 /// Operator view: every bound rig with its connectivity, newest status,
 /// check-in cursors, assignments and pending receipts. Rigs that have
 /// reported but lost their database binding are listed too.
-pub(super) async fn statuses(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn statuses<S: Host>(
+    State(state): State<Arc<S>>,
 ) -> Result<Json<ApiResponse<Vec<RigStatusView>>>, Error> {
     let catalogs = registered(&state)?;
     let service = enabled(&state)?;
@@ -781,8 +782,8 @@ pub(super) async fn statuses(
 /// What reached one rig, from the Sync audit, the plugins' contacts and the
 /// planning store.
 #[allow(clippy::too_many_arguments)]
-fn rig_reach(
-    state: &AppState,
+fn rig_reach<S: Host>(
+    state: &S,
     service: &Service,
     catalogs: &[Arc<DatabaseContext>],
     entry: &super::live_rigs::LiveRig,
@@ -798,10 +799,10 @@ fn rig_reach(
         .as_ref()
         .and_then(|slug| catalogs.iter().find(|catalog| &catalog.id == slug));
     let sync_contacts = catalog
-        .map(|catalog| state.remote.sync_contacts.for_catalog(&catalog.id))
+        .map(|catalog| state.remote().sync_contacts.for_catalog(&catalog.id))
         .unwrap_or_default();
     let pulls = catalog
-        .map(|catalog| SyncPulls::read(&state.remote.audit, &catalog.id))
+        .map(|catalog| SyncPulls::read(&state.remote().audit, &catalog.id))
         .unwrap_or_default();
     let at = |contact: &Option<ContactView>| contact.as_ref().map(|contact| contact.at_ms);
     let director_active_ms = at(&contacts.status)
@@ -852,8 +853,8 @@ pub(super) struct RigSummaryView {
     exposing: bool,
 }
 
-pub(super) async fn summary(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn summary<S: Host>(
+    State(state): State<Arc<S>>,
 ) -> Result<Json<ApiResponse<Vec<RigSummaryView>>>, Error> {
     let catalogs = registered(&state)?;
     let service = enabled(&state)?;

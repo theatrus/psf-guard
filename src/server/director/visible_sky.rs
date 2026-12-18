@@ -52,6 +52,7 @@ use super::least_recent::LeastRecent;
 use super::night_sky::Skies;
 use super::*;
 use crate::concurrency::{plan_workers, ComputePool, Priority, Stop};
+use crate::server::director::Host;
 use psf_guard_director_core::{
     night::{place_over, DarkRuns, NightDate, NightError, NightSky},
     visibility::{AltitudeLimits, Horizon, IcrsPosition, Site},
@@ -789,8 +790,8 @@ pub(super) struct SkyQuestion {
 /// `Viewed` for a request a page made on its own, which waits for a
 /// person's work and takes no guard, and `Interactive` for one a person
 /// asked for.
-pub(super) fn compute(
-    state: &AppState,
+pub(super) fn compute<S: Host>(
+    state: &S,
     service: &Service,
     question: SkyQuestion,
     priority: Priority,
@@ -1253,8 +1254,8 @@ struct Asked {
 
 /// Read the rig, settle the nights and the minimum, and measure off the
 /// request's thread.
-async fn answer(
-    state: Arc<AppState>,
+async fn answer<S: Host>(
+    state: Arc<S>,
     asked: Asked,
     wanted: Wanted,
 ) -> Result<Answer, FeasibilityError> {
@@ -1331,8 +1332,8 @@ async fn answer(
     Ok(answer)
 }
 
-pub(super) async fn evaluate(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn evaluate<S: Host>(
+    State(state): State<Arc<S>>,
     Json(request): Json<Request>,
 ) -> Result<Json<ApiResponse<View>>, FeasibilityError> {
     let asked = Asked {
@@ -1391,8 +1392,8 @@ pub(super) struct PlacesRequest {
 /// On how many of the nights some places are in view: each place measured
 /// itself, not read off the grid, so words about a place agree with the
 /// lines drawn beside them.
-pub(super) async fn places(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn places<S: Host>(
+    State(state): State<Arc<S>>,
     Json(request): Json<PlacesRequest>,
 ) -> Result<Json<ApiResponse<PlacesView>>, FeasibilityError> {
     let on_the_sky = |place: &IcrsPosition| {

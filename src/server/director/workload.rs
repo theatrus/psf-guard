@@ -1,6 +1,7 @@
 //! Automatic grant intake under an interactive, reviewed commissioning policy.
 use super::*;
 use crate::server::auth::RequestAccess;
+use crate::server::director::Host;
 use axum::{
     http::{header::CACHE_CONTROL, HeaderValue},
     Extension,
@@ -28,8 +29,8 @@ fn response<T: serde::Serialize>(value: Result<T, program::PullError>) -> Respon
     r
 }
 
-pub(super) async fn commission(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn commission<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     Extension(access): Extension<RequestAccess>,
     Json(input): Json<Commission>,
@@ -55,8 +56,8 @@ pub(super) async fn commission(
     )
 }
 
-pub(super) async fn get_policy(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn get_policy<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     Extension(access): Extension<RequestAccess>,
 ) -> Response {
@@ -180,8 +181,8 @@ fn credential(headers: &axum::http::HeaderMap) -> Result<(String, Uuid), Error> 
     Ok((crate::auth_registry::hash_token(secret), profile))
 }
 
-pub(super) async fn request(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn request<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     headers: axum::http::HeaderMap,
     Json(input): Json<Request>,
@@ -194,13 +195,13 @@ pub(super) async fn request(
             }
             let (hash, profile) = credential(&headers)?;
             let catalogs = state
-                .databases
+                .databases()
                 .read()
                 .map_err(|_| Error::Internal)?
                 .values()
                 .cloned()
                 .collect::<Vec<_>>();
-            let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
+            let orbits = super::comet_track::CometOrbits::load(state.astrometry());
             service
                 .clone()
                 .with_writer(move |store| {
@@ -324,8 +325,8 @@ pub(super) struct Release {
     parked: bool,
 }
 
-pub(super) async fn release(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn release<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     headers: axum::http::HeaderMap,
     Json(input): Json<Release>,
@@ -380,8 +381,8 @@ pub(super) struct Reconcile {
     guider_stopped: bool,
 }
 
-pub(super) async fn reconcile(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn reconcile<S: Host>(
+    State(state): State<Arc<S>>,
     Path((rig, allocation)): Path<(Uuid, Uuid)>,
     headers: axum::http::HeaderMap,
     Json(input): Json<Reconcile>,
@@ -419,8 +420,8 @@ pub(super) async fn reconcile(
 }
 
 /// Close work whose plugin was removed, so the rig can take work again.
-pub(super) async fn close(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn close<S: Host>(
+    State(state): State<Arc<S>>,
     Path((rig, allocation)): Path<(Uuid, Uuid)>,
     Extension(access): Extension<RequestAccess>,
     Json(input): Json<Close>,

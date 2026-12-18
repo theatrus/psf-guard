@@ -3,6 +3,7 @@
 //! Sesame for what the catalog does not know. Sesame's answers, hits and
 //! misses alike, are kept on disk so a name goes online once.
 
+use crate::server::director::Host;
 use std::{
     collections::HashMap,
     fs,
@@ -25,7 +26,7 @@ use super::{
     sky_image::{self, Resolved},
     Error,
 };
-use crate::server::{api::ApiResponse, state::AppState};
+use crate::server::api::ApiResponse;
 
 const MAX_QUERY_CHARS: usize = 64;
 const DEFAULT_LIMIT: usize = 8;
@@ -353,8 +354,8 @@ impl ResolverCache {
     }
 }
 
-pub(super) async fn search(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn search<S: Host>(
+    State(state): State<Arc<S>>,
     Query(query): Query<SearchQuery>,
 ) -> Result<Json<ApiResponse<SearchAnswer>>, Error> {
     enabled(&state)?;
@@ -367,7 +368,7 @@ pub(super) async fn search(
     {
         return Err(Error::Invalid);
     }
-    let astrometry = state.astrometry.clone();
+    let astrometry = state.astrometry().clone();
     let typed = text.clone();
     let now_seconds = now_unix() as f64;
     let local = tokio::task::spawn_blocking(move || {

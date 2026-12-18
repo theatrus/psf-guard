@@ -3,6 +3,7 @@
 //! Scheduler template. Nothing here writes a rig database or authorizes work.
 
 use super::*;
+use crate::server::director::Host;
 use psf_guard_director_core::bandpass::{bandpass_for_filter, Bandpass};
 use psf_guard_director_meta::plan::PlanDraft;
 use psf_guard_director_meta::SYNC_PLACED_PROFILE;
@@ -69,8 +70,8 @@ impl Unusable {
 
 /// The exposure templates a rig shoots with ([`rig_templates`]), with the
 /// bandpass each filter name resolves to. Read-only; no template is created.
-pub(super) async fn templates(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn templates<S: Host>(
+    State(state): State<Arc<S>>,
     Path(slug): Path<String>,
 ) -> Result<Json<ApiResponse<TemplateList>>, Error> {
     let service = enabled(&state)?;
@@ -354,8 +355,8 @@ pub(super) struct PlanView {
     plan: Option<PlanDraft>,
 }
 
-pub(super) async fn get_plan(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn get_plan<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<PlanView>>, Error> {
     let view = enabled(&state)?
@@ -368,8 +369,8 @@ pub(super) async fn get_plan(
     Ok(Json(ApiResponse::success(view)))
 }
 
-pub(super) async fn put_plan(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn put_plan<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
     Json(mut plan): Json<PlanDraft>,
 ) -> Result<Json<ApiResponse<PlanView>>, Error> {

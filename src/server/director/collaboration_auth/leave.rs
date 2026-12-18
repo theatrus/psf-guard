@@ -3,6 +3,7 @@
 //! A declined task leaves the rig's list at the coordinator and gets no
 //! more panels. See docs/design/collaboration.md, "Leaving a collaboration".
 use super::*;
+use crate::server::director::Host;
 use psf_guard_director_meta::collaboration_leave::RemoteTask;
 
 /// What telling the coordinator did.
@@ -30,8 +31,8 @@ pub(in crate::server::director) enum Purpose {
 /// The same check as joining a project: an interactive editor's same-origin
 /// request on a server with database management. The message explains a
 /// refusal in terms of what the person was doing.
-pub(in crate::server::director) fn interactive(
-    state: &AppState,
+pub(in crate::server::director) fn interactive<S: Host>(
+    state: &S,
     access: &RequestAccess,
     headers: &HeaderMap,
     purpose: Purpose,
@@ -94,8 +95,8 @@ async fn connections(
 
 /// The registered connection for one task's agent at the server, with its
 /// saved token, or why there is none.
-async fn signed_in(
-    state: &AppState,
+async fn signed_in<S: Host>(
+    state: &S,
     connections: &[ConnectionBinding],
     task: &RemoteTask,
 ) -> Result<(ConnectionBinding, String), String> {
@@ -125,8 +126,8 @@ pub(in crate::server::director) struct Reach {
     pub not_signed_in: Vec<String>,
 }
 
-pub(in crate::server::director) async fn reach(
-    state: &AppState,
+pub(in crate::server::director) async fn reach<S: Host>(
+    state: &S,
     service: Arc<Service>,
     base_url: String,
     tasks: &[RemoteTask],
@@ -149,8 +150,8 @@ pub(in crate::server::director) async fn reach(
 /// Decline each task at the coordinator. A rejected sign-in marks its
 /// connection for repair, as every other request does. Nothing local
 /// depends on the answer: the plan has left the collaboration already.
-pub(in crate::server::director) async fn decline(
-    state: &AppState,
+pub(in crate::server::director) async fn decline<S: Host>(
+    state: &S,
     service: Arc<Service>,
     base_url: &str,
     tasks: &[RemoteTask],

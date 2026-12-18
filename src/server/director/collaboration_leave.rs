@@ -20,6 +20,7 @@ use crate::server::auth::RequestAccess;
 use crate::server::database_context::{
     open_scheduler_connection, open_scheduler_connection_with_flags, DatabaseContext,
 };
+use crate::server::director::Host;
 use axum::{http::HeaderMap, Extension};
 use psf_guard_director_meta::collaboration_leave::PlanCollaboration;
 
@@ -56,8 +57,8 @@ pub(super) struct CollaborationView {
     pub(super) not_signed_in: Vec<String>,
 }
 
-pub(super) async fn view(
-    state: &AppState,
+pub(super) async fn view<S: Host>(
+    state: &S,
     service: Arc<Service>,
     collaboration: &PlanCollaboration,
     open_assignments: usize,
@@ -235,8 +236,8 @@ fn end_assignments(
 
 /// The plan's name, its collaboration and each linked database's open
 /// assignments, read from the store and the files.
-async fn read_preview(
-    state: &Arc<AppState>,
+async fn read_preview<S: Host>(
+    state: &Arc<S>,
     service: &Arc<Service>,
     id: Uuid,
 ) -> Result<
@@ -297,8 +298,8 @@ async fn read_preview(
 }
 
 /// `GET /projects/{id}/collaboration/leave`
-pub(super) async fn preview(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn preview<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<LeavePreview>>, Error> {
     let service = enabled(&state)?;
@@ -307,8 +308,8 @@ pub(super) async fn preview(
 }
 
 /// `POST /projects/{id}/collaboration/leave`
-pub(super) async fn leave(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn leave<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
     Extension(access): Extension<RequestAccess>,
     headers: HeaderMap,
@@ -328,14 +329,14 @@ pub(super) async fn leave(
         .map(|outcome| Json(ApiResponse::success(outcome)))
 }
 
-async fn leave_now(
-    state: Arc<AppState>,
+async fn leave_now<S: Host>(
+    state: Arc<S>,
     service: Arc<Service>,
     id: Uuid,
 ) -> Result<LeaveOutcome, Error> {
     let _gate = remote::hold(&service).await?;
     let catalogs = admit(&service.discovery_admission).await?;
-    let sync = state.transfers.apply_lock.lock().await;
+    let sync = state.transfers().apply_lock.lock().await;
     let (preview, contexts, collaboration) = read_preview(&state, &service, id).await?;
     if let Some(refusal) = preview.refusal {
         return Err(Error::Refused(refusal));

@@ -1,6 +1,7 @@
 //! Translate reviewed nightly work into ordinary activation rows. Credentials
 //! and scientific reports stay on the coordinator, never in the TS database.
 use super::*;
+use crate::server::director::Host;
 use psf_guard_director_core::framing::{FramingRequest, Layout, Mosaic, Panel, PanelSize};
 use psf_guard_director_interop::{astrocollab, collaboration::PreparedImport};
 use psf_guard_director_meta::{collaboration::Imported, plan::Contribution};
@@ -48,8 +49,8 @@ pub(super) struct ProjectImports {
     imports: Vec<ProjectImport>,
 }
 
-pub(super) async fn context(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn context<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<ProjectImports>>, Error> {
     let result = enabled(&state)?

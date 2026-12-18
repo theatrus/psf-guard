@@ -12,8 +12,8 @@ use psf_guard_director_meta::night_forecast::NightForecast;
 use psf_guard_director_meta::operation_inbox::EventKind;
 use std::collections::BTreeMap;
 
-pub(super) fn routes() -> Router<Arc<AppState>> {
-    Router::new().route("/rigs/{rig}/night-review/{date}", get(review))
+pub(super) fn routes<S: Host>() -> Router<Arc<S>> {
+    Router::new().route("/rigs/{rig}/night-review/{date}", get(review::<S>))
 }
 
 /// A gap between exposures at least this long is a pause, listed by itself
@@ -150,13 +150,13 @@ struct Frame {
     exposure_seconds: Option<f64>,
 }
 
-async fn review(
-    State(state): State<Arc<AppState>>,
+async fn review<S: Host>(
+    State(state): State<Arc<S>>,
     Path((rig, date)): Path<(Uuid, NightDate)>,
 ) -> Result<Json<ApiResponse<Review>>, Error> {
     let service = enabled(&state)?;
     let catalogs: Vec<Arc<DatabaseContext>> = state
-        .databases
+        .databases()
         .read()
         .map_err(|_| Error::Internal)?
         .values()

@@ -7,18 +7,19 @@
 
 use super::*;
 use crate::server::database_context::DatabaseContext;
+use crate::server::director::Host;
 use psf_guard_director_core::night::NightDate;
 use psf_guard_director_meta::night_override::{
     check, NightOverride, NightOverrides, MAX_NIGHTS_PER_READ,
 };
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub(super) fn routes() -> Router<Arc<AppState>> {
+pub(super) fn routes<S: Host>() -> Router<Arc<S>> {
     Router::new()
-        .route("/rigs/{rig}/night-overrides", get(list))
+        .route("/rigs/{rig}/night-overrides", get(list::<S>))
         .route(
             "/rigs/{rig}/night-overrides/{date}",
-            get(read).put(save).delete(clear),
+            get(read::<S>).put(save::<S>).delete(clear::<S>),
         )
         .layer(DefaultBodyLimit::max(64 * 1024))
 }
@@ -74,8 +75,8 @@ fn runtime(store: &MetaStore, rig: Uuid) -> Result<night_plans::Runtime, Error> 
     Ok(night_plans::runtime_of(store, rig, profile.as_ref())?)
 }
 
-async fn list(
-    State(state): State<Arc<AppState>>,
+async fn list<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     Query(query): Query<ListQuery>,
 ) -> Result<Json<ApiResponse<Listed>>, Error> {
@@ -98,8 +99,8 @@ async fn list(
     Ok(Json(ApiResponse::success(listed)))
 }
 
-async fn read(
-    State(state): State<Arc<AppState>>,
+async fn read<S: Host>(
+    State(state): State<Arc<S>>,
     Path((rig, date)): Path<(Uuid, NightDate)>,
 ) -> Result<Json<ApiResponse<Night>>, Error> {
     let night = enabled(&state)?
@@ -117,24 +118,24 @@ async fn read(
     Ok(Json(ApiResponse::success(night)))
 }
 
-async fn save(
-    State(state): State<Arc<AppState>>,
+async fn save<S: Host>(
+    State(state): State<Arc<S>>,
     Path((rig, date)): Path<(Uuid, NightDate)>,
     Json(body): Json<Save>,
 ) -> Result<Json<ApiResponse<Night>>, Error> {
     write(&state, rig, date, body.entries, body.expected_revision).await
 }
 
-async fn clear(
-    State(state): State<Arc<AppState>>,
+async fn clear<S: Host>(
+    State(state): State<Arc<S>>,
     Path((rig, date)): Path<(Uuid, NightDate)>,
     Json(body): Json<Clear>,
 ) -> Result<Json<ApiResponse<Night>>, Error> {
     write(&state, rig, date, Vec::new(), body.expected_revision).await
 }
 
-async fn write(
-    state: &Arc<AppState>,
+async fn write<S: Host>(
+    state: &Arc<S>,
     rig: Uuid,
     date: NightDate,
     entries: Vec<NightOverride>,
@@ -142,14 +143,14 @@ async fn write(
 ) -> Result<Json<ApiResponse<Night>>, Error> {
     let service = enabled(state)?;
     let catalogs: Vec<Arc<DatabaseContext>> = state
-        .databases
+        .databases()
         .read()
         .map_err(|_| Error::Internal)?
         .values()
         .cloned()
         .collect();
     let instance = service.instance_id;
-    let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
+    let orbits = super::comet_track::CometOrbits::load(state.astrometry());
     let night = service
         .with_writer(move |store| {
             let runtime = runtime(store, rig)?;

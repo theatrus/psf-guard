@@ -10,6 +10,7 @@
 use super::activation::ActivationError;
 use super::import_drafts::{self, Drafts, Missing};
 use super::*;
+use crate::server::director::Host;
 use psf_guard_director_core::{
     framing::{Layout, PanelSize},
     visibility::IcrsPosition,
@@ -48,14 +49,14 @@ pub(super) struct Response {
 const SAME_PLACE_DEGREES: f64 = 1.0 / 3600.0;
 const SAME_ANGLE_DEGREES: f64 = 0.01;
 
-pub(super) async fn take(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn take<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
     Json(request): Json<Request>,
 ) -> Result<Json<ApiResponse<Response>>, ActivationError> {
     let service = enabled(&state)?;
     let catalogs: Vec<Arc<DatabaseContext>> = state
-        .databases
+        .databases()
         .read()
         .map_err(|_| Error::Internal)?
         .values()

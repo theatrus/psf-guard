@@ -6,6 +6,7 @@
 //! permit: validity, safety and local policy still decide on the rig.
 
 use super::*;
+use crate::server::director::Host;
 use axum::http::header::{ETAG, IF_NONE_MATCH};
 use axum::http::HeaderMap;
 use psf_guard_director_core::{
@@ -228,8 +229,8 @@ pub(super) fn require_plugin_support(
 /// [`psf_guard_director_core::program::Target::track`].
 pub(super) const COMET_TRACKS_CAPABILITY: &str = "director_comet_tracks_v1";
 
-pub(super) async fn pull(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn pull<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     Query(query): Query<PullQuery>,
     headers: HeaderMap,
@@ -239,13 +240,13 @@ pub(super) async fn pull(
         return Err(Error::WrongRig.into());
     }
     let catalogs: Vec<Arc<DatabaseContext>> = state
-        .databases
+        .databases()
         .read()
         .map_err(|_| Error::Internal)?
         .values()
         .cloned()
         .collect();
-    let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
+    let orbits = super::comet_track::CometOrbits::load(state.astrometry());
     let if_none_match = headers
         .get(IF_NONE_MATCH)
         .and_then(|value| value.to_str().ok())

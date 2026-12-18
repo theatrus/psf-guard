@@ -30,7 +30,7 @@ with them.
 | 7 | Names for stack sets | Done (2026-12-15) for stacks with a recorded exposure length; the rest is under [Other items](#other-items) |
 | 8 | [Group the PSF Studio app's modules](#group-the-psf-studio-apps-modules) | Done (2026-12-15); `studio.rs` is not split |
 | 9 | Panel names for collaboration targets | Done (2026-12-15) |
-| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): no module below the server imports from it (2026-12-17); `director` and `stack_preview` still use `AppState` |
+| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): no module below the server imports from it (2026-12-17); `director` reaches the server through a `Host` trait (2026-12-18), three more steps to its own crate; `stack_preview` still uses `AppState` |
 | 11 | [Starting values measured from the picture](#starting-values-measured-from-the-picture) | Done (2026-12-18): the Black point is measured (#1319); star width and Background extraction's Scale did worse than their fixed values on some real stacks and stay fixed |
 
 The third round, agreed on 2026-12-15, revises PSF Guard's oldest code.
@@ -273,6 +273,46 @@ Open:
 - `director` and `stack_preview` still use `AppState`. Its groups
   ([Group the server's shared state](#group-the-servers-shared-state))
   are the units a crate could take in place of the whole state.
+
+Measured on 2026-12-18, before any of this is started. `director` has
+107 route handlers that take the whole `AppState` and 49 helpers that
+take it as an argument. Of its 400 or so reads of the state, 170 go to
+its own `Service` (`state.director`). The rest go to:
+
+- database access: `get_database`, `all_databases` and `databases`;
+- `access`: database management and trust of callers without a session;
+- `transfers`: previews and the apply lock;
+- `astrometry`, `shutdown`, `remote.audit`, `registry` and the worker
+  leases.
+
+It also calls about 30 other server modules: database contexts and
+scheduler connections, sign-in (`auth::RequestAccess`), errors
+(`handlers::AppError`), `api_types`, `sync_sequence`, `rig_plugins`,
+`stack_preview`, `comets`, `remote_upload`, `peers`, `forecast`,
+`alerts`, `flat_history`, `project_removal` and `schedule`.
+
+Before `director` can be its own crate, each of these needs a home below
+the server or an interface the server implements. Decided on 2026-12-18
+to do it, in this order, a pull request each:
+
+1. Done on 2026-12-18: a `Host` trait (`server/director/host.rs`) holds
+   every read above, and director's routes and helpers are generic over
+   it (`Router<Arc<S>>` with `S: Host`). `AppState` is the one host, and
+   the compiler keeps director to the trait's methods. Some methods still
+   return one of the server's groups (`access`, `transfers`, `jobs`,
+   `remote`, `registry`) or the database map. `server()` and
+   `shared_server()`, used in 18 places, hand over the whole state for
+   server functions director still calls: `schedule::every`,
+   `peers::registered_peers`, `SyncLive::for_catalog`,
+   `auth::setup_owner`, the night plan previews, the scheduler sync, the
+   plugin snapshot store and image uploads. File delivery's `Staged`
+   keeps the whole state as a field.
+2. Narrow the trait: each method that returns a group or the whole state
+   becomes the one read or call director makes.
+3. Errors, sign-in and the API type declarations moved to a crate both
+   use.
+4. The remaining server modules, one at a time, behind the trait; then
+   `director` moves to its own crate.
 
 Building the main crate alone without optimization halves the rebuild
 after a one-line change (34 s against 68 s), with the dependencies left

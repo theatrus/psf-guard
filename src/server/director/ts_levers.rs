@@ -8,13 +8,17 @@
 //! lasts until it is changed back.
 
 use super::*;
+use crate::server::director::Host;
 use psf_guard_director_meta::SYNC_PLACED_PROFILE as WAITING;
 use psf_guard_ts_planner::snapshot::{ProjectPriority, ProjectState, Snapshot};
 use rusqlite::{params, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
 
-pub(super) fn routes() -> Router<Arc<AppState>> {
+pub(super) fn routes<S: Host>() -> Router<Arc<S>> {
     Router::new()
-        .route("/rigs/{rig}/target-scheduler", axum::routing::put(save))
+        .route(
+            "/rigs/{rig}/target-scheduler",
+            axum::routing::put(save::<S>),
+        )
         .layer(DefaultBodyLimit::max(256 * 1024))
 }
 
@@ -222,8 +226,8 @@ struct Saved {
     targets: usize,
 }
 
-async fn save(
-    State(state): State<Arc<AppState>>,
+async fn save<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     Json(changes): Json<TsChanges>,
 ) -> Result<Json<ApiResponse<Saved>>, Error> {
@@ -244,7 +248,7 @@ async fn save(
     }
     let service = writable(&state)?;
     let catalogs: Vec<Arc<DatabaseContext>> = state
-        .databases
+        .databases()
         .read()
         .map_err(|_| Error::Internal)?
         .values()

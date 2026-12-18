@@ -6,6 +6,7 @@
 
 use super::rig_availability::{NightAvailability, RigConditions};
 use super::*;
+use crate::server::director::Host;
 use psf_guard_director_core::{
     night::{
         night_curve, night_curve_under, night_summary, night_summary_under, Night, NightCurve,
@@ -150,8 +151,8 @@ impl IntoResponse for FeasibilityError {
     }
 }
 
-pub(super) async fn evaluate(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn evaluate<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
     Json(request): Json<Request>,
 ) -> Result<Json<ApiResponse<View>>, FeasibilityError> {
@@ -172,13 +173,13 @@ pub(super) async fn evaluate(
         ));
     }
     let catalogs: Vec<_> = state
-        .databases
+        .databases()
         .read()
         .map_err(|_| Error::Internal)?
         .values()
         .cloned()
         .collect();
-    let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
+    let orbits = super::comet_track::CometOrbits::load(state.astrometry());
     let view = service.clone().with_reader(move |store| {
         // This holds one reader slot for as long as the night curves take;
         // writes and other reads go on beside it.

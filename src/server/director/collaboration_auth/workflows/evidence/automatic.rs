@@ -1,6 +1,7 @@
 //! Automatic reporting uses the same saved-pixel review and immutable outbox
 //! as manual reporting. Only activation provenance grants frame attribution.
 use super::*;
+use crate::server::director::Host;
 
 #[derive(Clone)]
 pub(in crate::server::director::collaboration_auth) struct AutomaticCursor {
@@ -25,8 +26,8 @@ pub(in crate::server::director::collaboration_auth) struct AutomaticBatch {
     pub delivery_error: Option<Failure>,
 }
 
-pub(in crate::server::director::collaboration_auth) async fn automatic(
-    state: &Arc<AppState>,
+pub(in crate::server::director::collaboration_auth) async fn automatic<S: Host>(
+    state: &Arc<S>,
     service: Arc<Service>,
     b: &ConnectionBinding,
     cursor: Option<AutomaticCursor>,

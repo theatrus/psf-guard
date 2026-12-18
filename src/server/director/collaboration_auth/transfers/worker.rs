@@ -1,12 +1,13 @@
 use super::*;
+use crate::server::director::Host;
 use std::{
     pin::Pin,
     task::{Context, Poll},
 };
 use tokio::io::{AsyncRead, ReadBuf};
 
-pub(super) fn spawn(state: Arc<AppState>) {
-    let Some(service) = state.director.clone() else {
+pub(super) fn spawn<S: Host>(state: Arc<S>) {
+    let Some(service) = state.director().cloned() else {
         return;
     };
     let weak = Arc::downgrade(&state);
@@ -21,16 +22,16 @@ pub(super) fn spawn(state: Arc<AppState>) {
         // When the next automatic scan is due, across runs.
         let next_scan = Arc::new(std::sync::Mutex::new(Instant::now()));
         crate::server::schedule::every(
-            &state,
+            &state.shared_server(),
             "collaboration transfers",
             crate::server::schedule::Every::after(Duration::ZERO, Duration::from_secs(2)),
             move |state| {
                 let (service, next_scan) = (service.clone(), Arc::clone(&next_scan));
                 async move {
-                    if !state.access.database_management_allowed() {
+                    if !state.access().database_management_allowed() {
                         return;
                     }
-                    let _work = state.shutdown.hold("collaboration file transfer");
+                    let _work = state.shutdown().hold("collaboration file transfer");
                     let scan_due = Instant::now() >= *next_scan.lock().unwrap();
                     if scan_due {
                         if let Err(error) = automatic(&state, service.clone()).await {
@@ -57,7 +58,7 @@ async fn save(service: Arc<Service>, job: Job) -> Result<Job, Failure> {
         .map_err(Into::into)
 }
 
-async fn step(state: &Arc<AppState>, service: Arc<Service>) -> Result<(), Failure> {
+async fn step<S: Host>(state: &Arc<S>, service: Arc<Service>) -> Result<(), Failure> {
     let now = workflows::now_ms()?;
     let Some(mut job) = service.clone().query(move |s| s.next_transfer(now)).await? else {
         return Ok(());
@@ -65,7 +66,7 @@ async fn step(state: &Arc<AppState>, service: Arc<Service>) -> Result<(), Failur
     let outcome = run(state, service.clone(), &mut job).await;
     if let Err(error) = outcome {
         let retry = error.0.is_server_error() || error.0 == StatusCode::TOO_MANY_REQUESTS;
-        job.state = if state.shutdown.is_stopping() {
+        job.state = if state.shutdown().is_stopping() {
             if job.package.is_some() {
                 TransferState::Queued
             } else {
@@ -92,7 +93,7 @@ async fn step(state: &Arc<AppState>, service: Arc<Service>) -> Result<(), Failur
     Ok(())
 }
 
-async fn run(state: &Arc<AppState>, service: Arc<Service>, job: &mut Job) -> Result<(), Failure> {
+async fn run<S: Host>(state: &Arc<S>, service: Arc<Service>, job: &mut Job) -> Result<(), Failure> {
     let b = binding(service.clone(), job.connection_id).await?;
     if b.state != ConnectionState::Registered {
         return Err(Failure(
@@ -110,7 +111,7 @@ async fn run(state: &Arc<AppState>, service: Arc<Service>, job: &mut Job) -> Res
         let (copy, plan, request, rig) =
             (catalog.clone(), import.clone(), request.clone(), b.rig_id);
         let admission = request.clone();
-        let shutdown = state.shutdown.clone();
+        let shutdown = state.shutdown().clone();
         let mut package = blocking(move || {
             prepare::build(&copy, &plan, &request, identity.id, rig, || {
                 shutdown.is_stopping()
@@ -169,7 +170,7 @@ async fn run(state: &Arc<AppState>, service: Arc<Service>, job: &mut Job) -> Res
     let remote = Remote::new(&b)?;
     let files = tokio::select! {
         result = remote.get("files/projects", Some(&token), None) => result?,
-        _ = state.shutdown.begun() => return Err(Failure(StatusCode::SERVICE_UNAVAILABLE, "Transfer stopped for application shutdown")),
+        _ = state.shutdown().begun() => return Err(Failure(StatusCode::SERVICE_UNAVAILABLE, "Transfer stopped for application shutdown")),
     };
     let files: Value = serde_json::from_slice(&files).map_err(|_| invalid())?;
     if files["signedIn"] != true
@@ -188,7 +189,7 @@ async fn run(state: &Arc<AppState>, service: Arc<Service>, job: &mut Job) -> Res
     let route = format!("projects/{}/files", package.project);
     let listing = tokio::select! {
         result = remote.get(&route, Some(&token), None) => result?,
-        _ = state.shutdown.begun() => return Err(Failure(StatusCode::SERVICE_UNAVAILABLE, "Transfer stopped for application shutdown")),
+        _ = state.shutdown().begun() => return Err(Failure(StatusCode::SERVICE_UNAVAILABLE, "Transfer stopped for application shutdown")),
     };
     let listing: Value = serde_json::from_slice(&listing).map_err(|_| invalid())?;
     let owner = listing["me"]
@@ -239,8 +240,8 @@ async fn run(state: &Arc<AppState>, service: Arc<Service>, job: &mut Job) -> Res
     Ok(())
 }
 
-async fn deliver_files(
-    state: &Arc<AppState>,
+async fn deliver_files<S: Host>(
+    state: &Arc<S>,
     service: Arc<Service>,
     job: &mut Job,
     b: &ConnectionBinding,
@@ -269,7 +270,7 @@ async fn deliver_files(
         if completed.contains(&artifact.name) {
             continue;
         }
-        if state.shutdown.is_stopping() {
+        if state.shutdown().is_stopping() {
             return Err(Failure(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "Transfer stopped for application shutdown",
@@ -319,7 +320,7 @@ async fn deliver_files(
     Ok(true)
 }
 
-async fn automatic(state: &Arc<AppState>, service: Arc<Service>) -> Result<(), Failure> {
+async fn automatic<S: Host>(state: &Arc<S>, service: Arc<Service>) -> Result<(), Failure> {
     let mut policies = service.clone().query(|s| s.transfer_policies()).await?;
     if !policies.is_empty() {
         let offset = (workflows::now_ms()? / 30_000) as usize % policies.len();
@@ -327,7 +328,7 @@ async fn automatic(state: &Arc<AppState>, service: Arc<Service>) -> Result<(), F
     }
     let mut remaining = 8usize;
     for policy in policies.into_iter().filter(|p| p.automatic) {
-        if remaining == 0 || state.shutdown.is_stopping() {
+        if remaining == 0 || state.shutdown().is_stopping() {
             break;
         }
         let id = policy.connection_id;
@@ -543,8 +544,8 @@ impl AsyncRead for ProgressReader {
     }
 }
 
-async fn upload(
-    state: &Arc<AppState>,
+async fn upload<S: Host>(
+    state: &Arc<S>,
     service: Arc<Service>,
     job: &Job,
     b: &ConnectionBinding,
@@ -556,7 +557,7 @@ async fn upload(
         package.staging_root.clone(),
         artifact.path.clone(),
         artifact.clone(),
-        state.shutdown.clone(),
+        state.shutdown().clone(),
     );
     // Only one file is staged at a time. The immutable copy prevents a save or
     // external edit from changing bytes after their content name was chosen.
@@ -682,7 +683,7 @@ async fn upload(
     loop {
         tokio::select! {
             result=&mut send=>return result,
-            _=state.shutdown.begun()=>return Err(Failure(StatusCode::SERVICE_UNAVAILABLE,"Transfer stopped for application shutdown")),
+            _=state.shutdown().begun()=>return Err(Failure(StatusCode::SERVICE_UNAVAILABLE,"Transfer stopped for application shutdown")),
             _=check.tick()=>{
                 let id=job.id;
                 if service.clone().query(move|s|s.transfer_revision(id)).await?!=Some(job.revision) {return Ok(false);}
@@ -777,7 +778,7 @@ mod tests {
         use psf_guard_director_interop::{astrocollab::Source, collaboration::prepare_import};
         let (_dir, state, app, rig) = fixture().await;
         let connection = add(&app, rig, "http://127.0.0.1:9/", &[]).await;
-        let service = state.director.clone().unwrap();
+        let service = state.director().cloned().unwrap();
         let p = prepare_import(
             include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
@@ -867,7 +868,7 @@ mod tests {
         let (url, server) = mock(reply).await;
         let (dir, state, app, rig) = fixture().await;
         let connection = add(&app, rig, &url, &[]).await;
-        let service = state.director.clone().unwrap();
+        let service = state.director().cloned().unwrap();
         let b = binding(service.clone(), connection).await.unwrap();
         let mut job = service
             .clone()
@@ -1199,7 +1200,7 @@ mod tests {
         );
         let (_dir, state, service, job, b, package, artifact, server) =
             upload_fixture(remote).await;
-        let stop = state.shutdown.clone();
+        let stop = state.shutdown().clone();
         let task = tokio::spawn(async move {
             entered.notified().await;
             stop.begin();

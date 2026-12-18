@@ -4,6 +4,7 @@
 //! database. Reads and drafts are open to every server, like plans.
 
 use super::*;
+use crate::server::director::Host;
 use psf_guard_director_core::bandpass::{bandpass_for_filter, Bandpass};
 use psf_guard_director_meta::templates::ExposureTemplate;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -24,14 +25,15 @@ fn view(template: ExposureTemplate) -> LibraryTemplate {
     }
 }
 
-pub(super) fn routes() -> Router<Arc<AppState>> {
-    Router::new()
-        .route("/templates", get(list))
-        .route("/templates/{id}", axum::routing::put(save).delete(remove))
+pub(super) fn routes<S: Host>() -> Router<Arc<S>> {
+    Router::new().route("/templates", get(list::<S>)).route(
+        "/templates/{id}",
+        axum::routing::put(save::<S>).delete(remove::<S>),
+    )
 }
 
-async fn list(
-    State(state): State<Arc<AppState>>,
+async fn list<S: Host>(
+    State(state): State<Arc<S>>,
 ) -> Result<Json<ApiResponse<Vec<LibraryTemplate>>>, Error> {
     let templates = enabled(&state)?.query(|store| store.templates()).await?;
     Ok(Json(ApiResponse::success(
@@ -41,8 +43,8 @@ async fn list(
 
 /// The body is the whole template; its `revision` is the one the caller
 /// read, 0 for a new one.
-async fn save(
-    State(state): State<Arc<AppState>>,
+async fn save<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
     Json(mut template): Json<ExposureTemplate>,
 ) -> Result<Json<ApiResponse<LibraryTemplate>>, Error> {
@@ -71,8 +73,8 @@ pub(super) struct RemoveQuery {
     revision: u64,
 }
 
-async fn remove(
-    State(state): State<Arc<AppState>>,
+async fn remove<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
     Query(query): Query<RemoveQuery>,
 ) -> Result<Json<ApiResponse<crate::server::api::Deleted>>, Error> {

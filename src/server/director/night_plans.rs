@@ -13,6 +13,7 @@ use super::rig_availability::{NightAvailability, RigConditions, RigForecast};
 use super::ts_snapshot;
 use super::*;
 use crate::concurrency::Stop;
+use crate::server::director::Host;
 use psf_guard_director_core::{
     ephemeris::{moon_at_site, separation_degrees},
     moon::MoonPolicy,
@@ -690,8 +691,8 @@ pub(super) struct Planned {
     refreshing: bool,
 }
 
-pub(super) async fn plan(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn plan<S: Host>(
+    State(state): State<Arc<S>>,
     Json(request): Json<Request>,
 ) -> Result<Response, NightPlanError> {
     let curves = request.moon_altitudes != Some(false);
@@ -769,7 +770,7 @@ fn moon_altitudes(noon_ms: u64, site: Site, sky: Option<&NightSky>) -> MoonAltit
 
 /// The night plans a request asks for, kept or computed now as a person's
 /// work; projections use it too.
-async fn planned(state: &Arc<AppState>, request: Request) -> Result<cache::Kept, NightPlanError> {
+async fn planned<S: Host>(state: &Arc<S>, request: Request) -> Result<cache::Kept, NightPlanError> {
     let service = enabled(state)?;
     let refresh = request.refresh;
     service
@@ -780,7 +781,7 @@ async fn planned(state: &Arc<AppState>, request: Request) -> Result<cache::Kept,
 
 /// Compute again the kept views someone read lately, when what they were
 /// computed from changed or they aged.
-pub(super) async fn refresh_kept(state: Arc<AppState>) {
+pub(super) async fn refresh_kept<S: Host>(state: Arc<S>) {
     if let Ok(service) = enabled(&state) {
         service.night_plans.refresh(&state, &service).await;
     }
@@ -869,8 +870,8 @@ pub(super) fn forecasts_to_save(
     saved
 }
 
-async fn compute(
-    state: &Arc<AppState>,
+async fn compute<S: Host>(
+    state: &Arc<S>,
     request: Request,
     stop: &Stop,
 ) -> Result<View, NightPlanError> {
@@ -911,7 +912,7 @@ async fn compute(
     let first_night = request.first_night;
     let draft = request.override_draft;
     let ts_draft = request.ts_draft;
-    let database_management = state.access.database_management_allowed();
+    let database_management = state.access().database_management_allowed();
     let chosen: Option<std::collections::BTreeSet<Uuid>> = request
         .rigs
         .filter(|rigs| !rigs.is_empty())
@@ -920,13 +921,13 @@ async fn compute(
         return Err(Error::Invalid.into());
     }
     let catalogs: Vec<_> = state
-        .databases
+        .databases()
         .read()
         .map_err(|_| Error::Internal)?
         .values()
         .cloned()
         .collect();
-    let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
+    let orbits = super::comet_track::CometOrbits::load(state.astrometry());
     let started = std::time::Instant::now();
     let gathered = service
         .clone()
@@ -2369,8 +2370,8 @@ struct OtherPlan {
     hours: f64,
 }
 
-pub(super) async fn projection(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn projection<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
     Json(request): Json<ProjectionRequest>,
 ) -> Result<Json<ApiResponse<Projection>>, NightPlanError> {

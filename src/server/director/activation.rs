@@ -6,6 +6,7 @@
 
 use super::framing::{cover_warnings, rig_field, ShootingRig};
 use super::*;
+use crate::server::director::Host;
 use crate::{
     db_registry::PeerEntry,
     server::sync_client::{sync_remote, RemoteDirection, RemoteSyncOptions},
@@ -214,11 +215,11 @@ impl IntoResponse for ActivationError {
     }
 }
 
-pub(super) async fn last(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn last<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<Last>>, Error> {
-    let peers = registered_peers(&state);
+    let peers = registered_peers(state.server());
     let catalogs = state.all_databases();
     let instance = enabled(&state)?.instance_id;
     let activation = enabled(&state)?
@@ -259,8 +260,8 @@ pub(super) async fn last(
     Ok(Json(ApiResponse::success(Last { activation })))
 }
 
-pub(super) async fn preview(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn preview<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
     request: Option<Json<Preview>>,
 ) -> Result<Json<ApiResponse<Report>>, ActivationError> {
@@ -278,15 +279,15 @@ pub(super) async fn preview(
 /// rig lacks the saved plan: a plan taken in from Target Scheduler, or rows
 /// that came by Sync, already match. The copy never takes N.I.N.A.'s lock.
 /// A collaboration plan is checked with the assignments it last took.
-pub(super) async fn check(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn check<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<Report>>, ActivationError> {
     execute(state, id, None, true, true, vec![]).await
 }
 
-pub(super) async fn apply(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn apply<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
     Json(request): Json<Apply>,
 ) -> Result<Json<ApiResponse<Report>>, ActivationError> {
@@ -386,8 +387,8 @@ struct RigCatalog {
 }
 use crate::server::database_context::DatabaseContext;
 
-async fn execute(
-    state: Arc<AppState>,
+async fn execute<S: Host>(
+    state: Arc<S>,
     id: Uuid,
     expected: Option<String>,
     on_copy: bool,
@@ -399,8 +400,8 @@ async fn execute(
 
 /// Background consent is limited to one rig/catalog. Never apply another
 /// rig's edits through a project shared with that rig.
-pub(super) async fn background_apply(
-    state: Arc<AppState>,
+pub(super) async fn background_apply<S: Host>(
+    state: Arc<S>,
     id: Uuid,
     rig: Uuid,
     catalog: Uuid,
@@ -468,8 +469,8 @@ pub(super) async fn background_apply(
     }
 }
 
-async fn execute_guarded(
-    state: Arc<AppState>,
+async fn execute_guarded<S: Host>(
+    state: Arc<S>,
     id: Uuid,
     expected: Option<String>,
     on_copy: bool,
@@ -484,7 +485,7 @@ async fn execute_guarded(
         enabled(&state)?
     };
     let catalogs: Vec<Arc<DatabaseContext>> = state
-        .databases
+        .databases()
         .read()
         .map_err(|_| Error::Internal)?
         .values()
@@ -503,14 +504,14 @@ async fn execute_guarded(
         Some(admit(&service.discovery_admission).await?)
     };
     let sync_guard = if expected.is_some() {
-        Some(state.transfers.apply_lock.lock().await)
+        Some(state.transfers().apply_lock.lock().await)
     } else {
         None
     };
-    let peers = registered_peers(&state);
+    let peers = registered_peers(state.server());
     let known_peers = peers.clone();
     let delivery_state = state.clone();
-    let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
+    let orbits = super::comet_track::CometOrbits::load(state.astrometry());
     // Everything up to the record runs on a pooled reader: the store's one
     // writer is taken only to record the result, so check-ins, program pulls
     // and saves never wait behind rig databases. The rig-database gate held
@@ -1591,19 +1592,19 @@ pub(super) async fn send_planning(context: &DatabaseContext, peer: &PeerEntry) -
 /// not had them, for a peer that was unreachable at Apply or has since been
 /// repaired; to every remote rig's peer when each has them already, or the
 /// record predates keeping pushes.
-pub(super) async fn push(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn push<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<PushReport>>, ActivationError> {
     let service = writable(&state)?;
     let catalogs: Vec<Arc<DatabaseContext>> = state
-        .databases
+        .databases()
         .read()
         .map_err(|_| Error::Internal)?
         .values()
         .cloned()
         .collect();
-    let peers = registered_peers(&state);
+    let peers = registered_peers(state.server());
     let registered: std::collections::BTreeSet<String> =
         peers.iter().map(|peer| peer.id.clone()).collect();
     let instance = service.instance_id;

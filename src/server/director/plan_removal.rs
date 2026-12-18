@@ -20,6 +20,7 @@ use crate::server::auth::RequestAccess;
 use crate::server::database_context::{
     open_scheduler_connection, open_scheduler_connection_with_flags, DatabaseContext,
 };
+use crate::server::director::Host;
 use axum::{http::HeaderMap, Extension};
 use rusqlite::OptionalExtension;
 use std::collections::BTreeSet;
@@ -106,8 +107,8 @@ struct Target {
 }
 
 /// The plan's name and each database it links, read from the files.
-async fn read_preview(
-    state: &Arc<AppState>,
+async fn read_preview<S: Host>(
+    state: &Arc<S>,
     service: &Arc<Service>,
     id: Uuid,
 ) -> Result<(PlanDeletionPreview, Vec<Target>), Error> {
@@ -281,8 +282,8 @@ fn read_link(
 }
 
 /// `GET /projects/{id}/deletion`
-pub(super) async fn preview(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn preview<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<PlanDeletionPreview>>, Error> {
     let service = enabled(&state)?;
@@ -331,8 +332,8 @@ fn stopped(
 }
 
 /// `POST /projects/{id}/deletion` with each project's digest.
-pub(super) async fn delete(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn delete<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
     Extension(access): Extension<RequestAccess>,
     headers: HeaderMap,
@@ -350,8 +351,8 @@ pub(super) async fn delete(
         })?
 }
 
-async fn delete_now(
-    state: Arc<AppState>,
+async fn delete_now<S: Host>(
+    state: Arc<S>,
     service: Arc<Service>,
     id: Uuid,
     request: DeletionRequest,
@@ -378,7 +379,7 @@ async fn delete_now(
         false => None,
     };
     let catalogs = admit(&service.discovery_admission).await?;
-    let sync = state.transfers.apply_lock.lock().await;
+    let sync = state.transfers().apply_lock.lock().await;
     let (preview, targets) = read_preview(&state, &service, id).await?;
     if let Some(refusal) = preview.refusal.clone() {
         return Err(Error::Refused(refusal));
@@ -435,7 +436,7 @@ async fn delete_now(
         .await?;
         match outcome {
             Ok(project_removal::Outcome::Removed { .. } | project_removal::Outcome::Missing) => {
-                state.jobs.auto_stacks.touch_database(
+                state.jobs().auto_stacks.touch_database(
                     &context.id,
                     crate::server::stack_preview::automatic::RefreshReason::Sync,
                 );
