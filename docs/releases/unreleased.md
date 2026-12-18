@@ -18,6 +18,19 @@
   has a grade, master building now leaves it out only when it is past the
   rig's Poor limit for stray light.
   ([#1288](https://github.com/theatrus/psf-guard/issues/1288))
+- PSF Guard and PSF Studio use Seiza 0.73, up from 0.69.
+  - A wide mosaic's background drifts less from one side to the other,
+    and a wide-field mosaic keeps its lens correction in cases where Seiza
+    used to drop it.
+  - Star detection is several times faster, with the same results.
+  - A frame whose header records an exposure of zero (`EXPTIME = 0`)
+    keeps the exposure its other header cards give, so it stacks and
+    matches darks by that exposure.
+  - A light taken after a meridian flip can be calibrated with a flat
+    taken before the flip, when the two record opposite pier sides.
+  - Seiza's stacking output changed, so stacks, calibration masters and
+    color previews made before this update are made again the next time
+    they are needed. Update every remote worker to this release too.
 - A locked panel in a plan's framing shows the angle its target is planned
   at beside the angle its frames were shot at. When they differ by more
   than a degree, **Plan at the shot angle** sets the target to the shot

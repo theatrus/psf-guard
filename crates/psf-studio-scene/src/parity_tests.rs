@@ -1134,8 +1134,9 @@ const PINNED: [(&str, &str, &str); 1] = [(
 )];
 
 /// [`crate::SCENE_VERSION`] and `seiza_compose::OUTPUT_VERSION` when
-/// [`PINNED`] was taken.
-const PINNED_AT: (&str, &str) = ("6", "0.5.0");
+/// [`PINNED`] was taken. Seiza's output version went from 0.5.0 to 0.15.0
+/// with Seiza 0.73; the digest stayed the same.
+const PINNED_AT: (&str, &str) = ("6", "0.15.0");
 
 /// A few pixels of the picture [`everything`] renders to: the sky, the
 /// nebula's middle and side, and a place under the file layer's mask.
