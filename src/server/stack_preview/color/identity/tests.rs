@@ -213,10 +213,13 @@ fn a_color_build_with_its_own_steps_keeps_the_job_id_it_had_before_providers() {
     // 0.82.0, where a saved mosaic reopens with the panel grouping it
     // was stacked with), and for the Seiza 0.72.6 release (seiza-stacking
     // output 0.83.0, where a wide mosaic's background drifts less across
-    // its panels, theatrus/seiza#607); each recomposes every color build.
+    // its panels, theatrus/seiza#607), and for the Seiza 0.73 release
+    // (seiza-stacking output 0.85.0, where a frame whose EXPTIME is zero
+    // keeps its exposure, theatrus/seiza#631, and seiza-background 0.5.2);
+    // each recomposes every color build.
     assert_eq!(
         id,
-        "f20800afa85740de0421ed307d6a0ad36b941eecc84b75d004884b16cbd6fed6"
+        "ff87630a5af15ed12e2ed0b790e58a7a41733247403c47b236a422cf7fcc8bd4"
     );
 }
 
