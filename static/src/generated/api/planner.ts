@@ -1007,6 +1007,14 @@ export type SchedulingOverrides = {
    * Let Target Scheduler order exposures for the best conditions.
    */
   smart_exposure_order?: boolean | null;
+  /**
+   * When Target Scheduler's flats instructions take flats for the
+   * project's lights, as its `flatsHandling` stores it: 0 off; 1, 2, 3, 5,
+   * 7, 10 or 14, at most that many days after a night's lights; 100 once
+   * the target is complete; 200 only through the Immediate Flats
+   * instruction.
+   */
+  flats_handling?: number | null;
 };
 
 /**
@@ -1025,6 +1033,7 @@ export type SchedulingValues = {
   filter_switch_frequency: number;
   dither_every: number;
   smart_exposure_order: boolean;
+  flats_handling: number;
 };
 
 export type PreferenceScope = "global" | "site" | "rig" | "project";

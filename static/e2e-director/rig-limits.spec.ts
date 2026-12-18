@@ -6,7 +6,7 @@ import * as path from 'node:path';
 import { applyRealSchema } from '../e2e/fixtures/sync';
 import { openSettings } from '../e2e/helpers';
 
-test("a rig's Target Scheduler limits reach every project in its database on Apply", async ({ page, request }) => {
+test("a rig's Target Scheduler limits reach every project in its database on Apply", async ({ page, request }, testInfo) => {
   const run = process.env.PSF_GUARD_DIRECTOR_E2E_TMP!;
   const dir = fs.mkdtempSync(path.join(run, 'rig-limits-'));
   const slug = `rig-limits-${randomUUID()}`;
@@ -43,21 +43,23 @@ test("a rig's Target Scheduler limits reach every project in its database on App
 
     await fields.getByRole('spinbutton', { name: 'Minimum altitude' }).fill('25');
     await fields.getByRole('spinbutton', { name: 'Meridian window' }).fill('20');
+    await fields.getByRole('combobox', { name: 'Flats handling' }).selectOption({ label: 'Within 1 day' });
     // Unsaved, the list still shows the saved limits.
     await expect(projects.getByTestId('rig-scheduling-summary')).toContainText('The list shows the saved limits.');
     await page.getByRole('button', { name: 'Save rig profile', exact: true }).click();
     await expect(projects.getByTestId('rig-scheduling-summary')).toHaveText('2 of 2 projects in Limits rig differ.');
-    await expect(projects.getByText('minimum altitude 0° → 25°, meridian window off → 20 min')).toHaveCount(2);
+    await expect(projects.getByText('minimum altitude 0° → 25°, meridian window off → 20 min, flats handling off → within 1 day')).toHaveCount(2);
     await expect(projects.getByText('Closed', { exact: true })).toBeVisible();
+    await projects.screenshot({ path: testInfo.outputPath('rig-flats-handling.png') });
 
     await projects.getByRole('button', { name: 'Apply to 2 projects', exact: true }).click();
     await expect(projects.getByText('Wrote the limits into 2 projects.')).toBeVisible();
     await expect(projects.getByTestId('rig-scheduling-summary')).toHaveText('All 2 projects in Limits rig have these limits.');
-    const rows = database.prepare('SELECT name, minimumaltitude, meridianwindow, horizonoffset FROM project ORDER BY name').all();
+    const rows = database.prepare('SELECT name, minimumaltitude, meridianwindow, horizonoffset, flatsHandling FROM project ORDER BY name').all();
     // The horizon offset nobody set stays as N.I.N.A. had it.
     expect(rows).toEqual([
-      { name: 'Hand made', minimumaltitude: 25, meridianwindow: 20, horizonoffset: 5 },
-      { name: 'Old and closed', minimumaltitude: 25, meridianwindow: 20, horizonoffset: 5 },
+      { name: 'Hand made', minimumaltitude: 25, meridianwindow: 20, horizonoffset: 5, flatsHandling: 1 },
+      { name: 'Old and closed', minimumaltitude: 25, meridianwindow: 20, horizonoffset: 5, flatsHandling: 1 },
     ]);
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

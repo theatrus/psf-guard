@@ -1891,7 +1891,7 @@ impl PsfGuardMcp {
     }
 
     #[tool(
-        description = "Save observing preferences for a scope (global, a site, or a rig): altitude, Moon, twilight and the like. Send the whole settings object, changed."
+        description = "Save observing preferences for a scope (global, a site, or a rig): altitude, Moon, twilight and the like, and in `scheduling` the Target Scheduler defaults (minimum altitude, dither interval, smart exposure order, flats handling and the rest). flats_handling is 0 for off; 1, 2, 3, 5, 7, 10 or 14 to take flats within that many days of a night's lights; 100 at target completion; 200 for immediate flats only. Send the whole settings object, changed. A rig's defaults reach its Target Scheduler projects through get_rig_scheduling and apply_rig_scheduling. Needs write access."
     )]
     async fn save_preferences(
         &self,

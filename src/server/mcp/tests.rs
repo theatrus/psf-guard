@@ -206,6 +206,54 @@ async fn an_agent_reads_live_and_the_night_tools_refuse_what_they_cannot_send() 
     assert!(draft.is_err(), "{draft:?}");
 }
 
+/// An agent with write access sets a scheduling default such as flats
+/// handling, as an editor does in Settings; a read-only token cannot.
+#[tokio::test]
+async fn an_agent_with_write_access_saves_scheduling_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = planning_state(&dir, false);
+    let (viewer, editor) = sign_in_with_tokens(&state);
+    let app = app(&state);
+    let defaults = tool_as(
+        &app,
+        Some(&editor),
+        "api_get",
+        json!({ "path": "/director/v1/preferences" }),
+    )
+    .await
+    .unwrap();
+    let global = defaults["global_id"].as_str().unwrap().to_string();
+    let mut settings = tool_as(
+        &app,
+        Some(&editor),
+        "api_get",
+        json!({ "path": format!("/director/v1/preferences/global/{global}") }),
+    )
+    .await
+    .unwrap();
+    settings["scheduling"]["flats_handling"] = 1.into();
+    let save = |token: String, settings: Value| {
+        let app = app.clone();
+        let global = global.clone();
+        async move {
+            tool_as(
+                &app,
+                Some(&token),
+                "save_preferences",
+                json!({ "scope": "global", "id": global, "settings": settings }),
+            )
+            .await
+        }
+    };
+    let refused = save(viewer, settings.clone()).await.unwrap_err();
+    assert!(!refused.is_empty());
+    let mut unlisted = settings.clone();
+    unlisted["scheduling"]["flats_handling"] = 4.into();
+    assert!(save(editor.clone(), unlisted).await.is_err());
+    let saved = save(editor, settings).await.unwrap();
+    assert_eq!(saved["scheduling"]["flats_handling"], 1, "{saved}");
+}
+
 #[tokio::test]
 async fn an_agent_reads_the_plugins_history_of_a_catalog() {
     let dir = tempfile::tempdir().unwrap();

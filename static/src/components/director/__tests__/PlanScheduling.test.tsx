@@ -14,7 +14,7 @@ const ok = (data: unknown) => HttpResponse.json({ success: true, data, error: nu
 const project = 'pppppppp-pppp-4ppp-8ppp-pppppppppppp';
 const redcat = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'RedCat' };
 const c925 = { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', name: 'C925' };
-const ts: SchedulingValues = { minimum_time_minutes: 30, minimum_altitude_degrees: 0, maximum_altitude_degrees: 0, use_custom_horizon: false, horizon_offset_degrees: 0, meridian_window_minutes: 0, filter_switch_frequency: 0, dither_every: 0, smart_exposure_order: false };
+const ts: SchedulingValues = { minimum_time_minutes: 30, minimum_altitude_degrees: 0, maximum_altitude_degrees: 0, use_custom_horizon: false, horizon_offset_degrees: 0, meridian_window_minutes: 0, filter_switch_frequency: 0, dither_every: 0, smart_exposure_order: false, flats_handling: 0 };
 const global = { scope: 'global' as const, id: 'g', revision: 2 };
 const rigSource = { scope: 'rig' as const, id: c925.id, revision: 1 };
 
