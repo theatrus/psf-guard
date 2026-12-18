@@ -6,6 +6,14 @@
 
 ## Changes
 
+- A project's Target Scheduler settings include **Smart exposure order**,
+  which you can turn on or off there. The MCP server's
+  `get_project_scheduler` and `list_projects` tools, and the matching API
+  routes, return `smart_exposure_order`; `list_projects` also returns
+  `flats_handling`. `update_project` now refuses a setting it does not know,
+  and its message shows the field name, so a misspelt setting no longer
+  answers `updated` while changing nothing.
+  ([#1306](https://github.com/theatrus/psf-guard/issues/1306))
 - Darks from one session no longer read as stray light or noisy because
   their level drifts by a few ADU. The **Dark stray light** limits are now
   Suspect 2 and Poor 4 of the quietest dark's pixel spread, up from 0.5 and

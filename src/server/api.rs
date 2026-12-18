@@ -157,6 +157,12 @@ pub struct ProjectOverviewResponse {
     /// Target Scheduler's project GUID; the same value in two databases is
     /// one plan shot by two rigs, and the Library shows them as one.
     pub guid: Option<String>,
+    /// Target Scheduler flats automation: 0 = off, 1..=7 = after every N
+    /// target sessions, 100 = on target completion, 200 = immediate.
+    pub flats_handling: i32,
+    /// Whether Target Scheduler orders the project's exposures for the best
+    /// conditions.
+    pub smart_exposure_order: bool,
 }
 
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -1172,8 +1178,10 @@ pub struct ExportStatusResponse {
     pub progress: crate::server::export_job::ExportJobProgress,
 }
 
-/// Body of `PUT /api/db/{db_id}/projects/{project_id}`.
+/// Body of `PUT /api/db/{db_id}/projects/{project_id}`. An unknown field is
+/// refused by name, so a misspelt setting is not answered as updated.
 #[derive(Debug, Deserialize, Default, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
 #[ts(rename = "ProjectSchedulerUpdate", optional_fields)]
 pub struct UpdateProjectRequest {
     #[serde(default)]
@@ -1208,6 +1216,10 @@ pub struct UpdateProjectRequest {
     /// target sessions, 100 = on target completion, 200 = immediate.
     #[serde(default)]
     pub flats_handling: Option<i32>,
+    /// Let Target Scheduler order the project's exposures for the best
+    /// conditions.
+    #[serde(default)]
+    pub smart_exposure_order: Option<bool>,
 }
 
 /// Body of `PUT /api/db/{db_id}/targets/{target_id}` — rename and/or move a

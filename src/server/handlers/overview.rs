@@ -19,6 +19,8 @@ pub async fn get_projects_overview(
         .get_projects_with_images_and_profile_info()
         .map_err(AppError::db)?;
     let navigation_metadata = db.get_project_navigation_metadata().map_err(AppError::db)?;
+    let scheduling_flags =
+        crate::server::scheduler::project_scheduling_flags(&conn).map_err(AppError::db)?;
 
     let ambiguous_names = db.ambiguous_project_names().map_err(AppError::db)?;
 
@@ -119,6 +121,10 @@ pub async fn get_projects_overview(
             recent_images: recent_images_by_project
                 .remove(&project.id)
                 .unwrap_or_default(),
+            flats_handling: scheduling_flags.get(&project.id).map_or(0, |flags| flags.0),
+            smart_exposure_order: scheduling_flags
+                .get(&project.id)
+                .is_some_and(|flags| flags.1),
         });
     }
 

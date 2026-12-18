@@ -18,7 +18,7 @@ function project(id: number, name: string, guid: string | null, accepted: number
   return {
     id, guid, profile_id: 'profile', profile_name: 'Profile', name, display_name: name, description: null, has_files: true, state: 1, target_count: 1,
     total_images: accepted + 5, accepted_images: accepted, rejected_images: 2, pending_images: 3, total_desired: desired, files_found: accepted + 5, files_missing: 0,
-    date_range: { earliest: latest - 86_400 * 3, latest, span_days: 3 }, filters_used: ['Ha'], recent_images: [],
+    date_range: { earliest: latest - 86_400 * 3, latest, span_days: 3 }, filters_used: ['Ha'], recent_images: [], flats_handling: 0, smart_exposure_order: false,
   };
 }
 
