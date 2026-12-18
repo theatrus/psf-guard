@@ -5,6 +5,7 @@ use super::*;
 // Overview API endpoints
 pub async fn get_projects_overview(
     ctx: DbContext,
+    Query(query): Query<crate::server::api::ProjectListQuery>,
 ) -> Result<Json<ApiResponse<Vec<ProjectOverviewResponse>>>, AppError> {
     const RECENT_IMAGES_PER_PROJECT: usize = 6;
 
@@ -14,10 +15,13 @@ pub async fn get_projects_overview(
     let conn = conn.lock().map_err(AppError::db)?;
     let db = Database::new(&conn);
 
-    // Get all projects with images and profile info
-    let projects = db
-        .get_projects_with_images_and_profile_info()
-        .map_err(AppError::db)?;
+    // Every project, or with `with_frames` only those with captured frames.
+    let projects = if query.with_frames {
+        db.get_projects_with_images_and_profile_info()
+    } else {
+        db.get_projects_with_profile_info()
+    }
+    .map_err(AppError::db)?;
     let navigation_metadata = db.get_project_navigation_metadata().map_err(AppError::db)?;
     let scheduling_flags =
         crate::server::scheduler::project_scheduling_flags(&conn).map_err(AppError::db)?;
