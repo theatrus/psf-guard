@@ -2872,11 +2872,42 @@ the rig: change a project's priority or whether it is active under
 Target Scheduler, to change the prediction.
 
 The schedule is the rig's own runtime's, counted as a live run: it adds
-time for slews, filter changes, dithers and downloads (90 s per target
-change, 10 s per filter change, 15 s per dither and 15 s per exposure), and
+time for slews, filter changes, dithers, autofocus runs and downloads, and
 counts planned frames at each plan's acceptance rate so far. The night
 plans API can also schedule a rig with the other runtime, or count as
 Target Scheduler's own Scheduler Preview does; the page does not.
+
+### Set how long a rig's steps take
+
+Night forecasts allow time for each step of a rig's night. The night's
+panel lists the times its forecast used, after the plans, with the scope
+that set each one. When no scope sets a time, the forecast uses the
+default:
+
+| Step | Default | When the forecast adds it |
+|---|---|---|
+| **Download** | 15 s | After each exposure |
+| **Dither** | 15 s | At each exposure template's dither interval, counted per filter |
+| **Target change** | 90 s | When the rig changes target |
+| **Filter change** | 10 s | When the rig changes filter |
+| **Autofocus run** | 120 s | Before the night's first exposure, then at **Autofocus every** |
+| **Autofocus every** | 0 (off) | Minutes between autofocus runs; 0 leaves autofocus out |
+
+To set them for one rig, open the rig's **Setup**, open **Limits and
+delivery**, fill in **Forecast timings**, and click **Save rig profile**.
+To set them for every rig or for a site, open a plan's **Priority and
+defaults** tab, pick the scope at the top, and fill in **Forecast timings
+for every rig** or **Forecast timings for this site**. A rig's times
+override its site's, and a site's override every rig's. Leave a field blank
+to inherit. Over the API they are the `timing` key of
+`PUT /preferences/{scope}/{id}` for the **global**, **site** or **rig**
+scope; a project cannot set them.
+
+A night's hours owed use the same times. Each exposure adds its download,
+its share of a dither at its template's interval, and its share of
+autofocus runs. Target changes and filter changes depend on the order of
+work, so only the schedule adds them. The times affect forecasts only; the
+plugin measures its own on the rig.
 
 Frames planned on one night count on the next, so the schedule shows when
 each plan finishes. Nothing is planned in the past: the night under way is

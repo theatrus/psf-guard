@@ -33,6 +33,12 @@ pub struct Overheads {
     pub target_change_ms: u64,
     pub filter_change_ms: u64,
     pub dither_ms: u64,
+    /// One autofocus run.
+    pub autofocus_ms: u64,
+    /// Time between autofocus runs; 0 leaves autofocus out. A run comes
+    /// before a night's first exposure and before the first exposure that
+    /// starts this long after the last run.
+    pub autofocus_every_ms: u64,
 }
 
 impl Default for Overheads {
@@ -41,6 +47,8 @@ impl Default for Overheads {
             target_change_ms: 90_000,
             filter_change_ms: 10_000,
             dither_ms: 15_000,
+            autofocus_ms: 120_000,
+            autofocus_every_ms: 0,
         }
     }
 }
@@ -72,12 +80,15 @@ pub struct PlannedExposure {
     pub recipe_id: String,
     pub filter_id: String,
     pub exposure_ms: u64,
-    /// When the work for it starts: any slew, filter change and dither first.
+    /// When the work for it starts: any slew, filter change, dither and
+    /// autofocus first.
     pub start_ms: u64,
     pub end_ms: u64,
     pub target_change: bool,
     pub filter_change: bool,
     pub dither: bool,
+    /// An autofocus run comes first.
+    pub autofocus: bool,
     /// The geometry's reason, such as `highest_priority_feasible_goal`.
     pub reason: String,
     /// The goal's priority as the geometry ranked it.
@@ -336,6 +347,8 @@ pub fn simulate(request: &ScheduleRequest) -> Result<Schedule, Error> {
         // clears the count of the filter it precedes.
         let mut since_dither: std::collections::HashMap<String, u32> = Default::default();
         let dither_every = request.program.configuration.dither_every;
+        // When the night's last autofocus run started.
+        let mut last_autofocus: Option<u64> = None;
         let mut steps = 0;
         while at < dark.end_ms && steps < MAX_STEPS_PER_NIGHT {
             steps += 1;
@@ -393,9 +406,16 @@ pub fn simulate(request: &ScheduleRequest) -> Result<Schedule, Error> {
                         .iter_mut()
                         .find(|g| g.id == goal_id)
                         .ok_or(Error::Unexpected)?;
+                    let every = request.overheads.autofocus_every_ms;
+                    let autofocus = every > 0
+                        && last_autofocus.is_none_or(|last| at.saturating_sub(last) >= every);
+                    if autofocus {
+                        last_autofocus = Some(at);
+                    }
                     let before = u64::from(target_change) * request.overheads.target_change_ms
                         + u64::from(filter_change) * request.overheads.filter_change_ms
-                        + u64::from(dither) * request.overheads.dither_ms;
+                        + u64::from(dither) * request.overheads.dither_ms
+                        + u64::from(autofocus) * request.overheads.autofocus_ms;
                     let end = at + before + goal.exposure_ms + goal.overhead_ms;
                     planned.exposures.push(PlannedExposure {
                         goal_id: goal_id.clone(),
@@ -408,6 +428,7 @@ pub fn simulate(request: &ScheduleRequest) -> Result<Schedule, Error> {
                         target_change,
                         filter_change,
                         dither,
+                        autofocus,
                         reason,
                         priority: geometry.priority(&goal_id).unwrap_or(goal.priority),
                     });
