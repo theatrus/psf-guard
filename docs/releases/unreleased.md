@@ -164,6 +164,16 @@
   only in PSF Studio. An expression that cannot run is refused with what is
   wrong, and the picture stays as it was. See
   [Write pixel math on a picture's page](../STACKING_PREVIEWS.md#write-pixel-math-on-a-pictures-page).
+- PSF Guard and PSF Studio use Seiza 0.73.
+  - A frame whose header records an exposure of zero (`EXPTIME = 0`)
+    keeps the exposure its other header cards give, so it stacks and
+    matches darks by that exposure.
+  - A light taken after a meridian flip can be calibrated with a flat
+    taken before the flip, when the two record opposite pier sides.
+    Before, the flat was refused as turned half a turn from the light.
+  - Seiza's stacking output changed again, so stacks, calibration masters
+    and color previews are made again the next time they are needed.
+    Update every remote worker to this release too.
 - PSF Guard and PSF Studio use Seiza 0.72.6.
   - A wide mosaic's background drifts less from one side to the other,
     and panels that overlap only a little keep even coverage where their

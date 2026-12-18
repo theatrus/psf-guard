@@ -282,6 +282,9 @@ Current behavior: [quality screening](docs/SCREENING.md),
 
 - PSF Guard consumes published Seiza crates. Do not copy Seiza algorithms into
   this repository when the crate owns them.
+- Use one version of each Seiza crate across the stack: both workspaces ask
+  for the same versions and lock one copy of each crate.
+  `tests/seiza_versions.rs` checks the two lockfiles.
 - Each workspace writes its Seiza versions once: under
   `[workspace.dependencies]` in the root `Cargo.toml`, and in
   `studio/Cargo.toml` for PSF Studio. To update Seiza, change both tables,
