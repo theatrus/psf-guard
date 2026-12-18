@@ -57,6 +57,10 @@ pub(super) struct MeasuredPanel {
     pub(super) framing_rig_id: Option<Uuid>,
     pub(super) panel_id: String,
     pub(super) geometry: MeasuredGeometry,
+    /// The angle the panel's target is planned at in the rig database:
+    /// the angle Sequence grades its frames against. `None` when the
+    /// database records none.
+    pub(super) target_angle_degrees: Option<f64>,
 }
 
 #[derive(Serialize, ts_rs::TS)]
@@ -286,7 +290,8 @@ pub(super) fn collect_for(
     let mut panels = Vec::new();
     let mut warnings = Vec::new();
     // The best measurement so far of each framing panel.
-    let mut measured: BTreeMap<(Option<Uuid>, String), MeasuredGeometry> = BTreeMap::new();
+    let mut measured: BTreeMap<(Option<Uuid>, String), (MeasuredGeometry, Option<f64>)> =
+        BTreeMap::new();
     let found = identified_catalogs(catalogs, instance_id);
     warnings.extend(found.duplicates.iter().cloned());
     let mut measure = |rig: Uuid,
@@ -304,9 +309,11 @@ pub(super) fn collect_for(
         if let Some(geometry) = geometry
             && measured
                 .get(&key)
-                .is_none_or(|best| rank(&geometry) > rank(best))
+                .is_none_or(|(best, _)| rank(&geometry) > rank(best))
         {
-            measured.insert(key, geometry);
+            let planned =
+                super::measured::planned_angle(connection, target_id).map_err(StoreError::from)?;
+            measured.insert(key, (geometry, planned));
         }
         Ok(())
     };
@@ -470,11 +477,14 @@ pub(super) fn collect_for(
         panels,
         measured: measured
             .into_iter()
-            .map(|((framing_rig_id, panel_id), geometry)| MeasuredPanel {
-                framing_rig_id,
-                panel_id,
-                geometry,
-            })
+            .map(
+                |((framing_rig_id, panel_id), (geometry, target_angle_degrees))| MeasuredPanel {
+                    framing_rig_id,
+                    panel_id,
+                    geometry,
+                    target_angle_degrees,
+                },
+            )
             .collect(),
         warnings,
     })

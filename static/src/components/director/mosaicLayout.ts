@@ -596,10 +596,36 @@ export function setLocked(layout: DirectorLayout, id: string, locked: boolean, s
     delete rest.unlocked_by_hand;
     if (locked) return rest;
     delete rest.measured;
+    delete rest.plan_at_shot_angle;
     // A panel with frames stays unlocked: the framing view would lock it again.
     return shot ? { ...rest, unlocked_by_hand: true } : rest;
   }) };
 }
+
+/** The layout with panel `id` set to plan its target at the angle its
+ *  frames were shot at, or back to its planned angle. */
+export function setPlanAtShotAngle(layout: DirectorLayout, id: string, on: boolean): DirectorLayout {
+  return { ...layout, panels: layout.panels.map(panel => {
+    if (panel.id !== id) return panel;
+    const rest = { ...panel };
+    delete rest.plan_at_shot_angle;
+    return on ? { ...rest, plan_at_shot_angle: true } : rest;
+  }) };
+}
+
+/** How far `shot` turns from `planned`, signed, taken modulo a half turn
+ *  as Sequence compares them: from −90° to 90°. */
+export function offsetFromPlan(shot: number, planned: number): number {
+  return ((((shot - planned + 90) % 180) + 180) % 180) - 90;
+}
+
+/** A shot panel further than this from its target's angle offers to plan
+ *  the target at the shot angle. */
+export const SHOT_ANGLE_OFFER_DEGREES = 1;
+
+/** Sequence grades a frame further than this from its target's angle as
+ *  Rotation off plan. */
+export const OFF_PLAN_DEGREES = 5;
 
 /** The layout without panel `id`; a locked panel, or the last one, stays. */
 export function removePanel(layout: DirectorLayout, id: string): DirectorLayout {

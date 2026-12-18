@@ -151,6 +151,15 @@ fn header_sample(path: &Path) -> Option<HeaderSample> {
 
 /// The target as Target Scheduler holds it: center and planned rotation.
 /// A target kept in JNow coordinates has no ICRS center to give.
+/// The angle a target is planned at in the rig database, which Sequence
+/// grades its frames against; `None` when the database records none.
+pub(super) fn planned_angle(
+    connection: &Connection,
+    target_id: i64,
+) -> rusqlite::Result<Option<f64>> {
+    Ok(planned(connection, target_id)?.and_then(|(_, rotation)| rotation))
+}
+
 fn planned(
     connection: &Connection,
     target_id: i64,
