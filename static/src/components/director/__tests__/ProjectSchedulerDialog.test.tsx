@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
@@ -125,7 +125,35 @@ describe('ProjectPlanEditor', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save project' }));
 
     await waitFor(() => expect(saved).not.toBeNull());
-    expect(saved).toMatchObject({ smart_exposure_order: true, flats_handling: 0 });
+    expect(saved).toMatchObject({ smart_exposure_order: true });
+    expect(saved).not.toHaveProperty('flats_handling');
+  });
+
+  it("keeps a flats handling value Target Scheduler does not list, and saves a new one in days", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    server.use(
+      http.get('/api/db/db-test/projects/7/scheduler', () =>
+        HttpResponse.json({ success: true, data: { ...project, flats_handling: 4, smart_exposure_order: false }, error: null, status: 'ready' })
+      ),
+      http.put('/api/db/db-test/projects/7', async ({ request }) => {
+        bodies.push(await request.json() as Record<string, unknown>);
+        return HttpResponse.json({ success: true, data: { updated: true }, error: null, status: 'ready' });
+      })
+    );
+    renderDialog();
+
+    const flats = await screen.findByRole('combobox', { name: 'Flats handling' });
+    expect(flats).toHaveValue('4');
+    expect(within(flats).getByRole('option', { name: 'Within 14 days' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Smart exposure order' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save project' }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).not.toHaveProperty('flats_handling');
+
+    await userEvent.selectOptions(flats, 'Within 14 days');
+    await userEvent.click(screen.getByRole('button', { name: 'Save project' }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toMatchObject({ flats_handling: 14 });
   });
 
   it('creates a plan with template inputs kept separate from counts', async () => {

@@ -31,6 +31,12 @@ export default function SchedulingFields({ overrides, onChange, inherited, inher
                 <option value="true">On</option>
                 <option value="false">Off</option>
               </select>
+            : spec.kind === 'choice'
+            ? <select id={`${label}-${spec.key}`} aria-label={spec.label} disabled={disabled} value={setHere ? String(own) : ''}
+                onChange={event => set(spec.key, event.target.value === '' ? null : Number(event.target.value))}>
+                <option value="">Inherit ({describeLimit(spec, inherited[spec.key])})</option>
+                {spec.choices?.map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+              </select>
             : <>
                 <NumberInput id={`${label}-${spec.key}`} aria-label={spec.label} disabled={disabled} min={spec.min} max={spec.max} step={spec.step}
                   placeholder={describeLimit(spec, inherited[spec.key])} value={setHere ? Number(own) : ''}
