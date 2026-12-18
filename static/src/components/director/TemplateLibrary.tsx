@@ -131,7 +131,7 @@ export default function TemplateLibrary() {
     </div>}
     {rows.length === 0 && !library.isPending && <p className="director-muted">No library templates yet.</p>}
     {rows.length > 0 && <div className="director-table-scroll"><table className="template-table">
-      <thead><tr><th>Name</th><th>Filter</th><th>Band</th><th>Gain</th><th>Offset</th><th>Bin</th><th>Readout</th><th>Exposure</th><th title={DITHER_HINT}>Dither every</th><th>Moon</th><th></th></tr></thead>
+      <thead><tr><th>Name</th><th>Filter</th><th>Band</th><th>Gain</th><th>Offset</th><th>Bin</th><th>Readout</th><th>Exposure</th><th className="template-wrap" title={DITHER_HINT}>Dither every</th><th>Moon</th><th></th></tr></thead>
       <tbody>{rows.map(row => {
         const stored = saved.find(t => t.id === row.id);
         const dirty = !stored || !same(row, stored);
@@ -142,10 +142,10 @@ export default function TemplateLibrary() {
           <td className="director-muted">{stored && !dirty ? `${stored.bandpass.name}${stored.bandpass.kind === 'narrowband' ? ' (narrowband)' : ''}` : '—'}</td>
           <td><input aria-label="Template gain" type="number" min={0} step={1} value={row.gain ?? ''} disabled={!canWrite} onChange={event => edit(row.id, { gain: numberOrNull(event.target.value) })} /></td>
           <td><input aria-label="Template offset" type="number" min={0} step={1} value={row.offset ?? ''} disabled={!canWrite} onChange={event => edit(row.id, { offset: numberOrNull(event.target.value) })} /></td>
-          <td><input aria-label="Template binning" type="number" min={1} max={8} step={1} value={row.bin ?? ''} disabled={!canWrite} onChange={event => edit(row.id, { bin: numberOrNull(event.target.value) })} /></td>
+          <td className="template-narrow"><input aria-label="Template binning" type="number" min={1} max={8} step={1} value={row.bin ?? ''} disabled={!canWrite} onChange={event => edit(row.id, { bin: numberOrNull(event.target.value) })} /></td>
           <td><input aria-label="Template readout mode" type="number" min={0} step={1} value={row.readout_mode ?? ''} disabled={!canWrite} onChange={event => edit(row.id, { readout_mode: numberOrNull(event.target.value) })} /></td>
           <td><span className="plan-goal"><NumberInput aria-label="Template exposure seconds" min={1} step="any" value={row.default_exposure_seconds} disabled={!canWrite} onChange={event => edit(row.id, { default_exposure_seconds: Number(event.target.value) })} /><small>s</small></span></td>
-          <td><input aria-label="Template dither every" title={DITHER_HINT} type="number" min={0} max={10000} step={1} placeholder="Default" value={row.dither_every ?? ''} disabled={!canWrite} onChange={event => edit(row.id, { dither_every: numberOrNull(event.target.value) })} /></td>
+          <td className="template-narrow"><input aria-label="Template dither every" title={DITHER_HINT} type="number" min={0} max={10000} step={1} placeholder="Default" value={row.dither_every ?? ''} disabled={!canWrite} onChange={event => edit(row.id, { dither_every: numberOrNull(event.target.value) })} /></td>
           <td className="template-actions">
             <button type="button" aria-label={`Moon settings for ${row.name || 'template'}`} title="Moon avoidance" aria-expanded={moonEditor === row.id} onClick={() => setMoonEditor(moonEditor === row.id ? null : row.id)}><Moon size={16} />{row.moon?.enabled ? `${row.moon.separation_degrees}°` : 'Off'}</button>
           </td>
