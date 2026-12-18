@@ -3,7 +3,7 @@ import { Lock, LockOpen, Redo2, RotateCcw, Trash2, Undo2 } from 'lucide-react';
 import type { DirectorFramingPreview, DirectorLayout, DirectorLayoutIssue } from '../../api/types';
 import NumberInput from '../shared/NumberInput';
 import { formatDegrees } from './framingModel';
-import { DIRECTIONS, DIRECTION_NAMES, LETTERED_PATTERN, MAX_PANEL_NAME_LEN, NUMBERED_PATTERN, asGrid, describeIssue, findPanel, gridLayout, keepHandUnlocks, keepNames, labelOf, layoutCells, nameByPattern, namePatternProblem, namesOutOfOrder, panelLabel, panelNameProblem, patternName, renameInOrder, renamePanel, setLocked, turnOf, typedNames, type Direction } from './mosaicLayout';
+import { DIRECTIONS, DIRECTION_NAMES, LETTERED_PATTERN, MAX_PANEL_NAME_LEN, NUMBERED_PATTERN, OFF_PLAN_DEGREES, SHOT_ANGLE_OFFER_DEGREES, asGrid, describeIssue, findPanel, gridLayout, keepHandUnlocks, keepNames, labelOf, layoutCells, nameByPattern, namePatternProblem, namesOutOfOrder, offsetFromPlan, panelLabel, panelNameProblem, patternName, renameInOrder, renamePanel, setLocked, setPlanAtShotAngle, turnOf, typedNames, type Direction } from './mosaicLayout';
 
 /** A turn, signed, to a tenth of a degree. */
 const signed = (degrees: number) => `${degrees < 0 ? '−' : '+'}${Math.abs(degrees).toFixed(1)}°`;
@@ -53,6 +53,9 @@ export interface MosaicPanelsProps {
   shot?: (id: string) => DirectorFramingPreview['panels'][number] | null;
   /** Turn a panel to so many degrees from the framing's angle. */
   onTurn?: (id: string, degrees: number) => void;
+  /** The angle a shot panel's target is planned at in the rig database,
+   *  which Sequence grades its frames against; null when not known. */
+  targetAngle?: (id: string) => number | null;
 }
 
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
@@ -303,6 +306,22 @@ export default function MosaicPanels(props: MosaicPanelsProps) {
           {laid.measured
             ? <p className="director-muted" data-testid="framing-chosen-shot">Drawn as shot: {formatDegrees(laid.measured.size.width_degrees)} × {formatDegrees(laid.measured.size.height_degrees)} at {angle}.</p>
             : <p className="director-muted">Camera angle {angle} east of north{turn !== 0 ? `, turned ${signed(turn)} from the framing` : ''}.</p>}
+          {(() => {
+            const planned = props.targetAngle?.(chosen.id) ?? null;
+            if (!laid.measured || laid.measured.source === 'plan' || planned === null || !isLocked(chosen.id)) return null;
+            const offset = offsetFromPlan(laid.measured.position_angle_degrees, planned);
+            const on = !!chosen.plan_at_shot_angle;
+            if (!on && Math.abs(offset) <= SHOT_ANGLE_OFFER_DEGREES) return null;
+            const shotAngle = `${(planned + offset).toFixed(1)}°`;
+            return <div className="framing-shot-angle" data-testid="framing-shot-angle">
+              <p className="director-muted">
+                {on ? `Activation sets its target to ${shotAngle}.` : `Its target is planned at ${planned.toFixed(1)}°${Math.abs(offset) > OFF_PLAN_DEGREES ? ': Rotation off plan' : ''}.`}
+              </p>
+              {canWrite && <button type="button" aria-pressed={on} title="Plan the target at the angle its frames were shot at"
+                onClick={() => onEdit(setPlanAtShotAngle(layout, chosen.id, !on), on ? `${chosenLabel} keeps its target's planned angle.` : `${chosenLabel} will plan its target at ${shotAngle} when the plan is activated.`)}>
+                <RotateCcw size={15} />Plan at the shot angle</button>}
+            </div>;
+          })()}
           {canWrite && !isLocked(chosen.id) && props.onTurn && <div className="framing-turn">
             <label>Turn<span className="framing-input"><NumberInput aria-label={`${chosenLabel} turn degrees`} min={-180} max={180} step={0.1} value={Number(turn.toFixed(2))}
               onChange={event => { const value = Number(event.target.value); if (Number.isFinite(value)) props.onTurn!(chosen.id, value); }} /><small>°</small></span></label>

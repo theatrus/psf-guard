@@ -30,8 +30,8 @@ with them.
 | 7 | Names for stack sets | Done (2026-12-15) for stacks with a recorded exposure length; the rest is under [Other items](#other-items) |
 | 8 | [Group the PSF Studio app's modules](#group-the-psf-studio-apps-modules) | Done (2026-12-15); `studio.rs` is not split |
 | 9 | Panel names for collaboration targets | Done (2026-12-15) |
-| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): no module below the server imports from it (2026-12-17); `director` and `stack_preview` still use `AppState` |
-| 11 | [Starting values measured from the picture](#starting-values-measured-from-the-picture) | Black point built (2026-12-17, #1319); a measured star width did worse than 3.1 px on some real stacks, so it stays fixed; Background extraction next |
+| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): no module below the server imports from it (2026-12-17); `director` reaches the server through a `Host` trait of single reads and calls (2026-12-18), two more steps to its own crate; `stack_preview` still uses `AppState` |
+| 11 | [Starting values measured from the picture](#starting-values-measured-from-the-picture) | Done (2026-12-18): the Black point is measured (#1319); star width and Background extraction's Scale did worse than their fixed values on some real stacks and stay fixed |
 
 The third round, agreed on 2026-12-15, revises PSF Guard's oldest code.
 The sizes under [PSF Guard's oldest code](#psf-guards-oldest-code) were
@@ -72,8 +72,8 @@ later items read the same project and rig settings. See
 | 28 | [Flats handling for every project on a rig](#flats-handling-for-every-project-on-a-rig) ([#1305](https://github.com/theatrus/psf-guard/issues/1305)) | Done (2026-12-18): flats handling is a scheduling default at every scope, compared and applied like the others. An MCP client with write access may save scheduling defaults. Cadences match Target Scheduler's days (1, 2, 3, 5, 7, 10, 14) |
 | 29 | [Dither intervals for each filter](#dither-intervals-for-each-filter) ([#1301](https://github.com/theatrus/psf-guard/issues/1301)) | Done (2026-12-18): library templates carry **Dither every**, activation writes and matches it, recipes carry the rig template's interval while the Director Session dithers, and forecasts count dithers per filter as the plugin does. The plugin's own check stays with theatrus/psf-guard-director-nina-plugin#105 |
 | 30 | [Each rig's own overheads in night forecasts](#each-rigs-own-overheads-in-night-forecasts) ([#1304](https://github.com/theatrus/psf-guard/issues/1304)) | Done (2026-12-18): forecast timings at global, site and rig scope, used by both forecast engines and by hours owed, with autofocus runs; the night's panel lists the times used. Reusing measured times waits for item 31 |
-| 31 | [The night's plan beside what was captured](#the-nights-plan-beside-what-was-captured) ([#1303](https://github.com/theatrus/psf-guard/issues/1303)) | Proposed (2026-12-17); after item 30 |
-| 32 | [Correct a panel's planned angle after capture](#correct-a-panels-planned-angle-after-capture) ([#1302](https://github.com/theatrus/psf-guard/issues/1302)) | Proposed (2026-12-17): confirm the report first |
+| 31 | [The night's plan beside what was captured](#the-nights-plan-beside-what-was-captured) ([#1303](https://github.com/theatrus/psf-guard/issues/1303)) | Done (2026-12-18): forecasts saved per rig and night before dusk; night details list planned beside captured by target and filter and grade, and the time between exposures, split by a Director rig's reported steps. Reusing measured step times as forecast timings is left open |
+| 32 | [Correct a panel's planned angle after capture](#correct-a-panels-planned-angle-after-capture) ([#1302](https://github.com/theatrus/psf-guard/issues/1302)) | Done (2026-12-18): reproduced; a locked panel can plan its target at the angle its frames were shot at |
 
 The other items under [Cleanup and structure](#cleanup-and-structure) and
 in the two feature lists are not ordered yet.
@@ -273,6 +273,52 @@ Open:
 - `director` and `stack_preview` still use `AppState`. Its groups
   ([Group the server's shared state](#group-the-servers-shared-state))
   are the units a crate could take in place of the whole state.
+
+Measured on 2026-12-18, before any of this is started. `director` has
+107 route handlers that take the whole `AppState` and 49 helpers that
+take it as an argument. Of its 400 or so reads of the state, 170 go to
+its own `Service` (`state.director`). The rest go to:
+
+- database access: `get_database`, `all_databases` and `databases`;
+- `access`: database management and trust of callers without a session;
+- `transfers`: previews and the apply lock;
+- `astrometry`, `shutdown`, `remote.audit`, `registry` and the worker
+  leases.
+
+It also calls about 30 other server modules: database contexts and
+scheduler connections, sign-in (`auth::RequestAccess`), errors
+(`handlers::AppError`), `api_types`, `sync_sequence`, `rig_plugins`,
+`stack_preview`, `comets`, `remote_upload`, `peers`, `forecast`,
+`alerts`, `flat_history`, `project_removal` and `schedule`.
+
+Before `director` can be its own crate, each of these needs a home below
+the server or an interface the server implements. Decided on 2026-12-18
+to do it, in this order, a pull request each:
+
+1. Done on 2026-12-18: a `Host` trait (`server/director/host.rs`) holds
+   every read above, and director's routes and helpers are generic over
+   it (`Router<Arc<S>>` with `S: Host`). `AppState` is the one host, and
+   the compiler keeps director to the trait's methods. Some methods still
+   return one of the server's groups (`access`, `transfers`, `jobs`,
+   `remote`, `registry`) or the database map. `server()` and
+   `shared_server()`, used in 18 places, hand over the whole state for
+   server functions director still calls: `schedule::every`,
+   `peers::registered_peers`, `SyncLive::for_catalog`,
+   `auth::setup_owner`, the night plan previews, the scheduler sync, the
+   plugin snapshot store and image uploads. File delivery's `Staged`
+   keeps the whole state as a field.
+2. Done on 2026-12-18: the trait is narrowed. Each method is one read
+   or call director makes, in place of the groups and the database map.
+   Scheduled jobs start through `schedule::every_until` and night plan
+   previews through `LatestRequests::start_as`, so neither needs the whole
+   state. The database list and the registry path are read even after a
+   thread panicked while changing them. `shared_server()` remains in four
+   places, for the three server functions that keep the whole state: the
+   plugin snapshot store, image uploads and file delivery (`Staged`).
+3. Errors, sign-in and the API type declarations moved to a crate both
+   use.
+4. The remaining server modules, one at a time, behind the trait; then
+   `director` moves to its own crate.
 
 Building the main crate alone without optimization halves the rebuild
 after a one-line change (34 s against 68 s), with the dependencies left
@@ -707,6 +753,39 @@ Open:
    job, which adds a star detection pass to each stack, or only when the
    editor first asks for it, as a job of its own?
 
+Tried on 2026-12-18 for step 3, Background extraction's Scale and Object
+protection; nothing is built:
+
+- Only the Multiscale model has these settings. A new Background
+  extraction starts with the surface model of the default setup, so a
+  measured Scale would apply only after a person picks Multiscale.
+- Seiza starts Multiscale at Scale 0.125 of the longer side and Object
+  protection 1, the most, so Object protection has no room to go up.
+  Objects smaller than about half of Scale stay out of the model.
+- A picture's object is already known: Studio keeps the first stack's
+  plate solve in the sources folder and lists the catalog's objects on the
+  picture, largest first (`sky_objects::objects_on`). The Scale that keeps
+  the largest object on the picture out of the model is four of its
+  longer half-axes over the picture's longer side, within Scale's range.
+
+On the 5 distinct stacks of the PSF Studio pictures on one computer that
+have a kept solve, the largest object spanned more than a third of the
+picture each time, so the measured Scale was 0.5, the most. Against 0.125:
+
+- The share of the object's brightness the model took fell on 3 stacks
+  (0.78 to 0.17, 0.70 to 0.29 and 0.56 to 0.43). It rose from 0.84 to 0.86
+  on one where the largest object is a dark nebula, and could not be
+  measured on the last.
+- The spread of the sky after subtraction, from the medians of 64 px
+  blocks away from every object, rose from 5.0 to 6.7 on one stack and
+  was nearly the same on another. A larger Scale follows less of a
+  gradient. On the rest too little sky lies away from the objects to
+  measure it.
+
+So a measured Scale is not better on every stack, and Scale stays fixed.
+Step 4 was to follow only if steps 1 to 3 did better with measured values;
+only the Black point did, so this work ends with the Black point.
+
 ### Seiza's star removal
 
 Seiza 0.72.2 added a star removal model, `starless-v1-x74`. PSF Studio's
@@ -917,9 +996,26 @@ frames captured, accepted and rejected, by target and filter, and show the
 time between exposures. Gaps the events do not explain are labeled as
 unexplained, not given a cause. It reuses item 30's overheads.
 
+Built on 2026-12-18. Open: a rig's measured step times could fill its
+forecast timings (item 30) with one click; Target Scheduler rigs report no
+step times, so only Director rigs could offer that.
+
 ### Correct a panel's planned angle after capture
 
 [#1302](https://github.com/theatrus/psf-guard/issues/1302): an observer who started a panel at a different angle than
 planned could not correct the plan, and the frames were graded for
 rotation off plan. The screenshots were lost, so first reproduce the lock
 as the issue describes, then choose a fix.
+
+Reproduced on 2026-12-18 from the server's own tests. A locked panel kept
+its target at the planned angle however its frames were shot, so every
+frame stayed graded against the plan. Unlocked and turned more than a
+degree, the panel got a new target, and the frames stayed with the old one
+at the old angle. Only editing the rotation in Target Scheduler cleared
+the flag.
+
+The fix: a locked panel measured from its frames shows its target's
+planned angle beside the angle its frames were shot at, and **Plan at the
+shot angle** has activation turn the same target to that angle. The
+frames stay with the target and Sequence compares them with the new
+angle. Grades already written stay until someone grades again.

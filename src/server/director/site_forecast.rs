@@ -6,6 +6,7 @@
 //! acquisition.
 
 use super::*;
+use crate::server::director::Host;
 use crate::server::forecast::{FetchError, Fetched};
 use psf_guard_director_core::visibility::Site;
 use psf_guard_director_meta::{
@@ -35,19 +36,20 @@ const AIR_REFRESH_MS: u64 = 30 * MINUTE_MS;
 /// How often the timer looks for sites that are due.
 const CHECK_EVERY: Duration = Duration::from_secs(10 * 60);
 
-pub(super) fn routes() -> Router<Arc<AppState>> {
+pub(super) fn routes<S: Host>() -> Router<Arc<S>> {
     Router::new()
-        .route("/sites/{site}/forecast", get(show))
+        .route("/sites/{site}/forecast", get(show::<S>))
         .route(
             "/sites/{site}/forecast/refresh",
-            axum::routing::post(refresh_now),
+            axum::routing::post(refresh_now::<S>),
         )
 }
 
 /// Refresh each site's forecast when it is due, while the server runs.
-pub(crate) fn spawn(state: &Arc<AppState>) {
-    crate::server::schedule::every(
+pub(crate) fn spawn<S: Host>(state: &Arc<S>) {
+    crate::server::schedule::every_until(
         state,
+        state.shutdown(),
         "site forecast",
         crate::server::schedule::Every::after(Duration::from_secs(60), CHECK_EVERY),
         |state| async move { refresh_due(&state).await },
@@ -243,8 +245,8 @@ pub(super) enum Refresh {
 /// Request the site's forecast and store the response. With `manual`, the
 /// request runs before the timer's next refresh, but never sooner than the
 /// provider allows, and its failure does not lengthen the timer's backoff.
-pub(super) async fn refresh(
-    state: &AppState,
+pub(super) async fn refresh<S: Host>(
+    state: &S,
     service: Arc<Service>,
     site: Uuid,
     manual: bool,
@@ -385,7 +387,7 @@ pub(super) async fn refresh(
 }
 
 /// One pass of the timer: refresh each site with forecasts on that is due.
-pub(super) async fn refresh_due(state: &Arc<AppState>) {
+pub(super) async fn refresh_due<S: Host>(state: &Arc<S>) {
     let Ok(service) = enabled(state) else {
         return;
     };
@@ -417,7 +419,7 @@ pub(super) async fn refresh_due(state: &Arc<AppState>) {
 
 /// After a site's provider or location changes, request its forecast at
 /// once.
-pub(super) fn settings_changed(state: &Arc<AppState>, service: Arc<Service>, site: Uuid) {
+pub(super) fn settings_changed<S: Host>(state: &Arc<S>, service: Arc<Service>, site: Uuid) {
     let state = Arc::clone(state);
     tokio::spawn(async move {
         match refresh(&state, service, site, false).await {
@@ -432,8 +434,8 @@ pub(super) fn settings_changed(state: &Arc<AppState>, service: Arc<Service>, sit
     });
 }
 
-async fn show(
-    State(state): State<Arc<AppState>>,
+async fn show<S: Host>(
+    State(state): State<Arc<S>>,
     Path(site): Path<Uuid>,
 ) -> Result<Json<ApiResponse<ForecastView>>, Error> {
     let kept = enabled(&state)?
@@ -444,8 +446,8 @@ async fn show(
 
 /// Fetch now. A failed request still returns the view; its status explains
 /// the error, and the stored forecast stays in use until it expires.
-async fn refresh_now(
-    State(state): State<Arc<AppState>>,
+async fn refresh_now<S: Host>(
+    State(state): State<Arc<S>>,
     Path(site): Path<Uuid>,
 ) -> Result<Json<ApiResponse<ForecastView>>, Error> {
     let service = enabled(&state)?;

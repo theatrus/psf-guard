@@ -1,6 +1,7 @@
 //! Weather travels through the existing rig pairing. Provider credentials and
 //! refreshes remain on PSF Guard; these routes only read its cached forecast.
 use super::*;
+use crate::server::director::Host;
 use axum::http::{header::AUTHORIZATION, HeaderMap};
 use psf_guard_director_meta::weather::{RigWeather, WeatherObservation, WeatherSample};
 
@@ -11,10 +12,10 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-pub(super) fn routes() -> Router<Arc<AppState>> {
+pub(super) fn routes<S: Host>() -> Router<Arc<S>> {
     Router::new()
-        .route("/rigs/{rig}/weather", get(show).post(report))
-        .route("/rigs/{rig}/weather/history", get(history))
+        .route("/rigs/{rig}/weather", get(show::<S>).post(report::<S>))
+        .route("/rigs/{rig}/weather/history", get(history::<S>))
         .layer(DefaultBodyLimit::max(8192))
 }
 
@@ -30,8 +31,8 @@ fn profile(headers: &HeaderMap) -> Result<Option<Uuid>, Error> {
         .transpose()
 }
 
-async fn show(
-    State(state): State<Arc<AppState>>,
+async fn show<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     headers: HeaderMap,
 ) -> Result<Response, Error> {
@@ -50,8 +51,8 @@ struct WeatherAnswer {
     weather: RigWeather,
 }
 
-async fn report(
-    State(state): State<Arc<AppState>>,
+async fn report<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     headers: HeaderMap,
     Json(sample): Json<WeatherSample>,
@@ -103,8 +104,8 @@ struct HistoryQuery {
     to_ms: Option<u64>,
 }
 
-async fn history(
-    State(state): State<Arc<AppState>>,
+async fn history<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     Query(query): Query<HistoryQuery>,
 ) -> Result<Json<ApiResponse<Vec<WeatherObservation>>>, Error> {

@@ -6,10 +6,11 @@
 
 use super::framing::{cover_warnings, rig_field, ShootingRig};
 use super::*;
+use crate::server::director::Host;
 use crate::{
     db_registry::PeerEntry,
+    server::rig_plugins,
     server::sync_client::{sync_remote, RemoteDirection, RemoteSyncOptions},
-    server::{peers::registered_peers, rig_plugins},
     ts_schema::new_guid,
 };
 use psf_guard_director_core::{bandpass::frames_for_hours, framing::Panel};
@@ -214,11 +215,11 @@ impl IntoResponse for ActivationError {
     }
 }
 
-pub(super) async fn last(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn last<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<Last>>, Error> {
-    let peers = registered_peers(&state);
+    let peers = state.registered_peers();
     let catalogs = state.all_databases();
     let instance = enabled(&state)?.instance_id;
     let activation = enabled(&state)?
@@ -259,8 +260,8 @@ pub(super) async fn last(
     Ok(Json(ApiResponse::success(Last { activation })))
 }
 
-pub(super) async fn preview(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn preview<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
     request: Option<Json<Preview>>,
 ) -> Result<Json<ApiResponse<Report>>, ActivationError> {
@@ -278,15 +279,15 @@ pub(super) async fn preview(
 /// rig lacks the saved plan: a plan taken in from Target Scheduler, or rows
 /// that came by Sync, already match. The copy never takes N.I.N.A.'s lock.
 /// A collaboration plan is checked with the assignments it last took.
-pub(super) async fn check(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn check<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<Report>>, ActivationError> {
     execute(state, id, None, true, true, vec![]).await
 }
 
-pub(super) async fn apply(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn apply<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
     Json(request): Json<Apply>,
 ) -> Result<Json<ApiResponse<Report>>, ActivationError> {
@@ -386,8 +387,8 @@ struct RigCatalog {
 }
 use crate::server::database_context::DatabaseContext;
 
-async fn execute(
-    state: Arc<AppState>,
+async fn execute<S: Host>(
+    state: Arc<S>,
     id: Uuid,
     expected: Option<String>,
     on_copy: bool,
@@ -399,8 +400,8 @@ async fn execute(
 
 /// Background consent is limited to one rig/catalog. Never apply another
 /// rig's edits through a project shared with that rig.
-pub(super) async fn background_apply(
-    state: Arc<AppState>,
+pub(super) async fn background_apply<S: Host>(
+    state: Arc<S>,
     id: Uuid,
     rig: Uuid,
     catalog: Uuid,
@@ -468,8 +469,8 @@ pub(super) async fn background_apply(
     }
 }
 
-async fn execute_guarded(
-    state: Arc<AppState>,
+async fn execute_guarded<S: Host>(
+    state: Arc<S>,
     id: Uuid,
     expected: Option<String>,
     on_copy: bool,
@@ -483,13 +484,7 @@ async fn execute_guarded(
     } else {
         enabled(&state)?
     };
-    let catalogs: Vec<Arc<DatabaseContext>> = state
-        .databases
-        .read()
-        .map_err(|_| Error::Internal)?
-        .values()
-        .cloned()
-        .collect();
+    let catalogs: Vec<Arc<DatabaseContext>> = state.all_databases();
     // A check or a preview runs on an in-memory copy of each rig's planning
     // tables, taken in one read transaction, and writes nothing, so it skips
     // the turn at the rig databases that discovery, adoption and activations
@@ -503,14 +498,14 @@ async fn execute_guarded(
         Some(admit(&service.discovery_admission).await?)
     };
     let sync_guard = if expected.is_some() {
-        Some(state.transfers.apply_lock.lock().await)
+        Some(state.transfer_apply_lock().lock().await)
     } else {
         None
     };
-    let peers = registered_peers(&state);
+    let peers = state.registered_peers();
     let known_peers = peers.clone();
     let delivery_state = state.clone();
-    let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
+    let orbits = super::comet_track::CometOrbits::load(state.astrometry());
     // Everything up to the record runs on a pooled reader: the store's one
     // writer is taken only to record the result, so check-ins, program pulls
     // and saves never wait behind rig databases. The rig-database gate held
@@ -1591,19 +1586,13 @@ pub(super) async fn send_planning(context: &DatabaseContext, peer: &PeerEntry) -
 /// not had them, for a peer that was unreachable at Apply or has since been
 /// repaired; to every remote rig's peer when each has them already, or the
 /// record predates keeping pushes.
-pub(super) async fn push(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn push<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<PushReport>>, ActivationError> {
     let service = writable(&state)?;
-    let catalogs: Vec<Arc<DatabaseContext>> = state
-        .databases
-        .read()
-        .map_err(|_| Error::Internal)?
-        .values()
-        .cloned()
-        .collect();
-    let peers = registered_peers(&state);
+    let catalogs: Vec<Arc<DatabaseContext>> = state.all_databases();
+    let peers = state.registered_peers();
     let registered: std::collections::BTreeSet<String> =
         peers.iter().map(|peer| peer.id.clone()).collect();
     let instance = service.instance_id;
@@ -2294,12 +2283,22 @@ fn write_rig_inner(tx: &Connection, inputs: &Inputs<'_>) -> Result<Outcome, RigE
                             && inputs.collaboration.is_none()
                             && planned_angle(rot0, inputs.position_angle_degrees, panel);
                         let in_place = if unleaned { rot0 } else { rotation };
-                        let same = kept
+                        // A locked panel set to plan at its shot angle turns
+                        // its target in place to the angle its frames were
+                        // shot at, so they are graded against that angle.
+                        let shot_angle = if kept && panel.plan_at_shot_angle {
+                            shot_angle(rot0, panel)
+                        } else {
+                            None
+                        };
+                        let same = (kept && shot_angle.is_none())
                             || ((ra0 - ra_hours).abs() < 1e-7
                                 && (dec0 - dec).abs() < 1e-6
                                 && angle_apart(rot0, in_place) < 1e-3
                                 && epoch0 == 2);
-                        let in_place_detail = if kept {
+                        let in_place_detail = if let Some(shot) = shot_angle {
+                            describe_shot_angle(ra0, dec0, rot0, shot, frames)
+                        } else if kept {
                             format!(
                                 "{} {}, angle {rot0:.1}°, kept where its frames were shot",
                                 format_ra(ra0),
@@ -2328,7 +2327,7 @@ fn write_rig_inner(tx: &Connection, inputs: &Inputs<'_>) -> Result<Outcome, RigE
                         let turn = angle_apart(rot0, in_place);
                         let turned = panel.unlocked_by_hand
                             && (!turn.is_finite() || turn > MAX_TURN_IN_PLACE_DEGREES);
-                        if !same && (far || turned) && frames > 0 {
+                        if !same && shot_angle.is_none() && (far || turned) && frames > 0 {
                             let fresh = new_guid();
                             insert_target(
                                 tx,
@@ -2360,7 +2359,12 @@ fn write_rig_inner(tx: &Connection, inputs: &Inputs<'_>) -> Result<Outcome, RigE
                             });
                             fresh
                         } else {
-                            if !same {
+                            if let Some(shot) = shot_angle {
+                                tx.execute(
+                                    "UPDATE target SET rotation=?2, projectid=?3 WHERE guid=?1",
+                                    params![guid, shot, project_row_id],
+                                )?;
+                            } else if !same {
                                 tx.execute(
                                     "UPDATE target SET ra=?2, dec=?3, rotation=?4, epochcode=2, projectid=?5 WHERE guid=?1",
                                     params![guid, ra_hours, dec, in_place, project_row_id],
@@ -2475,14 +2479,21 @@ fn write_rig_inner(tx: &Connection, inputs: &Inputs<'_>) -> Result<Outcome, RigE
                         // Frames shot at the framing's angle keep it.
                         let unleaned = found.frames > 0
                             && planned_angle(found.rotation, inputs.position_angle_degrees, panel);
+                        let shot = if kept && panel.plan_at_shot_angle {
+                            shot_angle(found.rotation, panel)
+                        } else {
+                            None
+                        };
                         let (ra_hours, dec, rotation) = if kept {
-                            (found.ra_hours, found.dec, found.rotation)
+                            (found.ra_hours, found.dec, shot.unwrap_or(found.rotation))
                         } else if unleaned {
                             (ra_hours, dec, found.rotation)
                         } else {
                             (ra_hours, dec, rotation)
                         };
-                        let detail = if kept {
+                        let detail = if let Some(shot) = shot {
+                            describe_shot_angle(ra_hours, dec, found.rotation, shot, found.frames)
+                        } else if kept {
                             format!(
                                 "{} {}, angle {rotation:.1}°, kept where its frames were shot",
                                 format_ra(ra_hours),
@@ -4114,6 +4125,37 @@ fn format_distance(degrees: f64) -> String {
 /// activation; turned further, it gets a new target, as one moved far
 /// does, and the old one keeps its frames at their angle.
 const MAX_TURN_IN_PLACE_DEGREES: f64 = 1.0;
+
+/// The angle a locked panel's frames were shot at, for its target planned
+/// at `planned`: the planned angle plus the frames' offset from it, taken
+/// modulo a half turn as Sequence compares them, so frames from both sides
+/// of the meridian keep the plan's side. `None` when the panel was not
+/// measured from its frames, or when the frames sit within
+/// [`SHOT_ANGLE_MIN_OFFSET_DEGREES`] of the plan.
+fn shot_angle(planned: f64, panel: &Panel) -> Option<f64> {
+    let measured = panel.measured.as_ref()?;
+    if measured.source == psf_guard_director_core::framing::MeasuredSource::Plan
+        || !planned.is_finite()
+    {
+        return None;
+    }
+    let offset = (measured.position_angle_degrees - planned + 90.0).rem_euclid(180.0) - 90.0;
+    (offset.is_finite() && offset.abs() > SHOT_ANGLE_MIN_OFFSET_DEGREES)
+        .then(|| (planned + offset).rem_euclid(360.0) % 360.0)
+}
+
+/// What activation says when it turns a shot panel's target to the angle
+/// its frames were shot at.
+fn describe_shot_angle(ra_hours: f64, dec: f64, from: f64, to: f64, frames: i64) -> String {
+    format!(
+        "{} {}, angle {from:.1}° → {to:.1}°, as its {frames} frames were shot; frames rejected before stay rejected",
+        format_ra(ra_hours),
+        format_dec(dec)
+    )
+}
+
+/// Frames this close to their target's angle leave it as planned.
+pub(super) const SHOT_ANGLE_MIN_OFFSET_DEGREES: f64 = 0.1;
 
 /// How far apart two angles are, the short way round.
 fn angle_apart(a: f64, b: f64) -> f64 {

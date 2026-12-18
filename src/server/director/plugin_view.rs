@@ -2,6 +2,7 @@
 //! the operator can see what is left to do and why the rig gets no work.
 use super::*;
 use crate::server::auth::RequestAccess;
+use crate::server::director::Host;
 use axum::Extension;
 use psf_guard_director_core::program::Configuration;
 use psf_guard_director_meta::{
@@ -164,8 +165,8 @@ fn program_state(
     }
 }
 
-pub(super) async fn get(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn get<S: Host>(
+    State(state): State<Arc<S>>,
     Path(slug): Path<String>,
     Extension(access): Extension<RequestAccess>,
 ) -> Response {
@@ -177,14 +178,8 @@ pub(super) async fn get(
         let catalog = state.get_database(&slug).ok_or(Error::Missing)?;
         let (identity, _) = rig_profile::file_identity(&service, catalog).await?;
         let instance = service.instance_id;
-        let catalogs: Vec<_> = state
-            .databases
-            .read()
-            .map_err(|_| Error::Internal)?
-            .values()
-            .cloned()
-            .collect();
-        let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
+        let catalogs: Vec<_> = state.all_databases();
+        let orbits = super::comet_track::CometOrbits::load(state.astrometry());
         service
             .with_reader(move |store| {
                 let binding = store.catalog_rig(identity.id)?.ok_or(Error::Missing)?;

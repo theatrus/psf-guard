@@ -10,6 +10,7 @@
 //! the one with its filter's band; the rest are counted apart.
 
 use super::*;
+use crate::server::director::Host;
 use psf_guard_director_core::bandpass::bandpass_for_filter;
 use psf_guard_director_meta::plan::Contribution;
 use rusqlite::{OpenFlags, OptionalExtension};
@@ -86,18 +87,12 @@ struct RigRead {
     activated: BTreeMap<Uuid, Vec<Uuid>>,
 }
 
-pub(super) async fn progress(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn progress<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<Progress>>, Error> {
     let service = enabled(&state)?;
-    let catalogs: Vec<Arc<DatabaseContext>> = state
-        .databases
-        .read()
-        .map_err(|_| Error::Internal)?
-        .values()
-        .cloned()
-        .collect();
+    let catalogs: Vec<Arc<DatabaseContext>> = state.all_databases();
     let instance = service.instance_id;
     let reads = service
         .with_reader(move |store| -> Result<Vec<RigRead>, Error> {

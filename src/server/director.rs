@@ -21,6 +21,8 @@ use std::{
 };
 use tokio::sync::Semaphore;
 mod activation;
+mod host;
+pub(crate) use host::Host;
 mod allocation;
 mod calibration;
 mod catalog_adoption;
@@ -34,13 +36,13 @@ mod equipment_report;
 mod feasibility;
 mod file_delivery;
 
-pub(crate) async fn retry_ts_planning(state: &Arc<AppState>, slug: &str) -> anyhow::Result<()> {
+pub(crate) async fn retry_ts_planning<S: Host>(state: &Arc<S>, slug: &str) -> anyhow::Result<()> {
     file_delivery::retry_pending(state, slug).await
 }
 
 /// The collaboration transfer jobs, as `GET /director/v1/transfers` lists
 /// them. Empty when the Director service is not running or cannot answer.
-pub(crate) async fn transfer_jobs(state: &Arc<AppState>) -> Vec<serde_json::Value> {
+pub(crate) async fn transfer_jobs<S: Host>(state: &Arc<S>) -> Vec<serde_json::Value> {
     collaboration_auth::transfers::jobs(state)
         .await
         .unwrap_or_default()
@@ -58,6 +60,7 @@ mod mosaic;
 mod night_availability;
 mod night_overrides;
 mod night_plans;
+mod night_review;
 #[cfg(test)]
 pub(in crate::server) use night_plans::API_TYPES as NIGHT_PLAN_API_TYPES;
 /// The collaboration types for the browser, module by module.
@@ -256,32 +259,34 @@ pub struct Service {
 }
 
 /// Ask for each site's cloud forecast when it is due.
-pub(crate) fn spawn_site_forecasts(state: &Arc<AppState>) {
+pub(crate) fn spawn_site_forecasts<S: Host>(state: &Arc<S>) {
     site_forecast::spawn(state);
 }
 
 /// Keep the night plans someone read lately current.
-pub(crate) fn spawn_night_plan_refresh(state: &Arc<AppState>) {
-    crate::server::schedule::every(
+pub(crate) fn spawn_night_plan_refresh<S: Host>(state: &Arc<S>) {
+    crate::server::schedule::every_until(
         state,
+        state.shutdown(),
         "night plan refresh",
         crate::server::schedule::Every::period(night_plans::REFRESH_EVERY),
-        night_plans::refresh_kept,
+        night_plans::refresh_kept::<S>,
     );
 }
 
 /// Send each rig's plan for tonight before dusk at its site, while that
 /// alert is on.
-pub(crate) fn spawn_tonights_plan_alerts(state: &Arc<AppState>) {
-    crate::server::schedule::every(
+pub(crate) fn spawn_tonights_plan_alerts<S: Host>(state: &Arc<S>) {
+    crate::server::schedule::every_until(
         state,
+        state.shutdown(),
         "tonight's plan alerts",
         crate::server::schedule::Every::period(night_plans::tonights_plan::LOOK_EVERY),
-        night_plans::tonights_plan::look,
+        night_plans::tonights_plan::look::<S>,
     );
 }
 
-pub(crate) fn spawn_collaboration(state: Arc<AppState>) {
+pub(crate) fn spawn_collaboration<S: Host>(state: Arc<S>) {
     collaboration_auth::transfers::spawn(state.clone());
     collaboration_auth::background::spawn(state);
 }
@@ -805,209 +810,233 @@ fn read_identity_checked(path: &str) -> Result<Option<CatalogIdentity>, ()> {
     crate::catalog_identity::read(&connection).map_err(|_| ())
 }
 
-pub(super) fn routes() -> Router<Arc<AppState>> {
+pub(super) fn routes<S: Host>() -> Router<Arc<S>> {
     Router::new()
         .merge(pairing::routes())
         .merge(collaboration_auth::routes())
-        .route("/status", get(status))
+        .route("/status", get(status::<S>))
         .route(
             "/catalogs/{slug}/discovery",
-            get(catalog_discovery::discover),
+            get(catalog_discovery::discover::<S>),
         )
-        .route("/projects", get(list_projects).post(create_project))
-        .route("/catalogs/{slug}/mappings", get(catalog_adoption::mappings))
+        .route(
+            "/projects",
+            get(list_projects::<S>).post(create_project::<S>),
+        )
+        .route(
+            "/catalogs/{slug}/mappings",
+            get(catalog_adoption::mappings::<S>),
+        )
         .route(
             "/catalogs/{slug}/rig/preview",
-            axum::routing::post(catalog_rig::preview),
+            axum::routing::post(catalog_rig::preview::<S>),
         )
         .route(
             "/catalogs/{slug}/rig/apply",
-            axum::routing::post(catalog_rig::apply),
+            axum::routing::post(catalog_rig::apply::<S>),
         )
         .route(
             "/catalogs/{slug}/rig/profile",
-            get(rig_profile::get)
-                .put(rig_profile::put)
+            get(rig_profile::get::<S>)
+                .put(rig_profile::put::<S>)
                 .layer(DefaultBodyLimit::max(
                     psf_guard_director_core::MAX_REQUEST_BYTES,
                 )),
         )
-        .route("/catalogs/{slug}/rig/plugin", get(plugin_view::get))
-        .route("/catalogs/{slug}/rig/removal", get(rig_removal::preview))
+        .route("/catalogs/{slug}/rig/plugin", get(plugin_view::get::<S>))
+        .route(
+            "/catalogs/{slug}/rig/removal",
+            get(rig_removal::preview::<S>),
+        )
         .route(
             "/rigs/{rig}/equipment",
-            axum::routing::put(rig_profile::report_equipment).layer(DefaultBodyLimit::max(
+            axum::routing::put(rig_profile::report_equipment::<S>).layer(DefaultBodyLimit::max(
                 psf_guard_director_core::MAX_REQUEST_BYTES,
             )),
         )
         .route(
             "/rigs/{rig}/equipment-reports",
-            get(equipment_report::list)
-                .post(equipment_report::submit)
+            get(equipment_report::list::<S>)
+                .post(equipment_report::submit::<S>)
                 .layer(DefaultBodyLimit::max(
                     psf_guard_director_core::MAX_REQUEST_BYTES,
                 )),
         )
-        .route("/rigs/{rig}/uploads", get(image_uploads::state))
+        .route("/rigs/{rig}/uploads", get(image_uploads::state::<S>))
         .route(
             "/rigs/{rig}/images",
-            axum::routing::post(image_uploads::upload).layer(DefaultBodyLimit::max(
+            axum::routing::post(image_uploads::upload::<S>).layer(DefaultBodyLimit::max(
                 crate::server::remote_upload::MAX_MULTIPART_BYTES,
             )),
         )
         .route(
             "/rigs/{rig}/star-detection-settings",
-            axum::routing::post(star_detection::submit).layer(DefaultBodyLimit::max(
+            axum::routing::post(star_detection::submit::<S>).layer(DefaultBodyLimit::max(
                 crate::server::star_detection_settings::MAX_PLUGIN_BODY_BYTES,
             )),
         )
         .route(
             "/rigs/{rig}/equipment-reports/{client}/accept",
-            axum::routing::post(equipment_report::accept),
+            axum::routing::post(equipment_report::accept::<S>),
         )
         .route(
             "/catalogs/{slug}/adoption/preview",
-            axum::routing::post(catalog_adoption::preview).layer(DefaultBodyLimit::max(
+            axum::routing::post(catalog_adoption::preview::<S>).layer(DefaultBodyLimit::max(
                 psf_guard_director_core::MAX_REQUEST_BYTES,
             )),
         )
         .route(
             "/catalogs/{slug}/adoption/apply",
-            axum::routing::post(catalog_adoption::apply).layer(DefaultBodyLimit::max(
+            axum::routing::post(catalog_adoption::apply::<S>).layer(DefaultBodyLimit::max(
                 psf_guard_director_core::MAX_REQUEST_BYTES,
             )),
         )
         .route(
             "/framing/preview",
-            axum::routing::post(framing::preview).layer(DefaultBodyLimit::max(
+            axum::routing::post(framing::preview::<S>).layer(DefaultBodyLimit::max(
                 psf_guard_director_core::MAX_REQUEST_BYTES,
             )),
         )
         .route(
             "/projects/{id}/framing",
-            get(framing::get_draft)
-                .put(framing::put_draft)
+            get(framing::get_draft::<S>)
+                .put(framing::put_draft::<S>)
                 .layer(DefaultBodyLimit::max(
                     psf_guard_director_core::MAX_REQUEST_BYTES,
                 )),
         )
-        .route("/rigs/profiles", get(framing::rig_profiles))
-        .route("/catalogs/{slug}/templates", get(plan::templates))
-        .route("/rigs/{rig}/program", get(program::pull))
+        .route("/rigs/profiles", get(framing::rig_profiles::<S>))
+        .route("/catalogs/{slug}/templates", get(plan::templates::<S>))
+        .route("/rigs/{rig}/program", get(program::pull::<S>))
         .route(
             "/rigs/{rig}/allocation",
-            get(allocation::get_allocation).post(allocation::admit),
+            get(allocation::get_allocation::<S>).post(allocation::admit::<S>),
         )
         .route(
             "/rigs/{rig}/allocation/start",
-            axum::routing::post(allocation::start),
+            axum::routing::post(allocation::start::<S>),
         )
         .route(
             "/rigs/{rig}/workload-policy",
-            get(workload::get_policy).put(workload::commission),
+            get(workload::get_policy::<S>).put(workload::commission::<S>),
         )
         .route(
             "/rigs/{rig}/workloads/request",
-            axum::routing::post(workload::request),
+            axum::routing::post(workload::request::<S>),
         )
         .route(
             "/rigs/{rig}/workloads/release",
-            axum::routing::post(workload::release),
+            axum::routing::post(workload::release::<S>),
         )
         .route(
             "/rigs/{rig}/workloads/{allocation}/close",
-            axum::routing::post(workload::close),
+            axum::routing::post(workload::close::<S>),
         )
         .route(
             "/rigs/{rig}/workloads/{allocation}/reconcile",
-            axum::routing::post(workload::reconcile),
+            axum::routing::post(workload::reconcile::<S>),
         )
         .route(
             "/rigs/{rig}/checkin",
-            axum::routing::post(checkin::check_in).layer(DefaultBodyLimit::max(
+            axum::routing::post(checkin::check_in::<S>).layer(DefaultBodyLimit::max(
                 psf_guard_director_core::MAX_REQUEST_BYTES * 4,
             )),
         )
         .route(
             "/rigs/{rig}/status",
-            axum::routing::post(checkin::report_status).layer(DefaultBodyLimit::max(
+            axum::routing::post(checkin::report_status::<S>).layer(DefaultBodyLimit::max(
                 psf_guard_director_core::MAX_REQUEST_BYTES,
             )),
         )
         .route(
             "/rigs/{rig}/operations",
-            axum::routing::post(checkin::operation_check_in).layer(DefaultBodyLimit::max(
+            axum::routing::post(checkin::operation_check_in::<S>).layer(DefaultBodyLimit::max(
                 psf_guard_director_core::MAX_REQUEST_BYTES,
             )),
         )
-        .route("/rigs/status", get(checkin::statuses))
-        .route("/rigs/summary", get(checkin::summary))
-        .route("/plans", get(plans::list))
+        .route("/rigs/status", get(checkin::statuses::<S>))
+        .route("/rigs/summary", get(checkin::summary::<S>))
+        .route("/plans", get(plans::list::<S>))
         .route(
             "/projects/{id}/feasibility",
-            axum::routing::post(feasibility::evaluate),
+            axum::routing::post(feasibility::evaluate::<S>),
         )
-        .route("/night-plans", axum::routing::post(night_plans::plan))
+        .route("/night-plans", axum::routing::post(night_plans::plan::<S>))
         .route(
             "/projects/{id}/projection",
-            axum::routing::post(night_plans::projection),
+            axum::routing::post(night_plans::projection::<S>),
         )
-        .route("/projects/{id}/activation", get(activation::last))
-        .route("/projects/{id}/mosaic", get(mosaic::get))
+        .route("/projects/{id}/activation", get(activation::last::<S>))
+        .route("/projects/{id}/mosaic", get(mosaic::get::<S>))
         .route(
             "/projects/{id}/activation/preview",
-            axum::routing::post(activation::preview),
+            axum::routing::post(activation::preview::<S>),
         )
-        .route("/projects/{id}/activation/check", get(activation::check))
+        .route(
+            "/projects/{id}/activation/check",
+            get(activation::check::<S>),
+        )
         .route(
             "/projects/{id}/activation/collaboration",
-            get(collaboration_activation::context),
+            get(collaboration_activation::context::<S>),
         )
         .route(
             "/projects/{id}/activation/apply",
-            axum::routing::post(activation::apply),
+            axum::routing::post(activation::apply::<S>),
         )
         .route(
             "/projects/{id}/activation/push",
-            axum::routing::post(activation::push),
+            axum::routing::post(activation::push::<S>),
         )
         .route(
             "/projects/{id}/plan",
-            get(plan::get_plan)
-                .put(plan::put_plan)
+            get(plan::get_plan::<S>)
+                .put(plan::put_plan::<S>)
                 .layer(DefaultBodyLimit::max(
                     psf_guard_director_core::MAX_REQUEST_BYTES,
                 )),
         )
         .route(
             "/projects/{id}/plan/take-target-scheduler",
-            axum::routing::post(take_values::take),
+            axum::routing::post(take_values::take::<S>),
         )
-        .route("/projects/{id}/plan/progress", get(plan_progress::progress))
-        .route("/sky/surveys", get(sky_image::surveys))
-        .route("/sky/cutout", get(sky_image::cutout))
-        .route("/sky/resolve", get(sky_image::resolve))
-        .route("/sky/search", get(sky_search::search))
-        .route("/sky/objects", get(sky_objects::marks))
+        .route(
+            "/projects/{id}/plan/progress",
+            get(plan_progress::progress::<S>),
+        )
+        .route("/sky/surveys", get(sky_image::surveys::<S>))
+        .route("/sky/cutout", get(sky_image::cutout::<S>))
+        .route("/sky/resolve", get(sky_image::resolve::<S>))
+        .route("/sky/search", get(sky_search::search::<S>))
+        .route("/sky/objects", get(sky_objects::marks::<S>))
         .route(
             "/sky/visible-region",
-            axum::routing::post(visible_sky::evaluate),
+            axum::routing::post(visible_sky::evaluate::<S>),
         )
         .route(
             "/sky/visible-places",
-            axum::routing::post(visible_sky::places),
+            axum::routing::post(visible_sky::places::<S>),
         )
-        .route("/projects/{id}", get(project).patch(rename_project))
+        .route(
+            "/projects/{id}",
+            get(project::<S>).patch(rename_project::<S>),
+        )
         .route(
             "/projects/{id}/deletion",
-            get(plan_removal::preview).post(plan_removal::delete),
+            get(plan_removal::preview::<S>).post(plan_removal::delete::<S>),
         )
         .route(
             "/projects/{id}/collaboration/leave",
-            get(collaboration_leave::preview).post(collaboration_leave::leave),
+            get(collaboration_leave::preview::<S>).post(collaboration_leave::leave::<S>),
         )
-        .route("/projects/{id}/attach", axum::routing::post(attach_project))
-        .route("/projects/{id}/detach", axum::routing::post(detach_project))
+        .route(
+            "/projects/{id}/attach",
+            axum::routing::post(attach_project::<S>),
+        )
+        .route(
+            "/projects/{id}/detach",
+            axum::routing::post(detach_project::<S>),
+        )
         .merge(configuration_api::routes())
         .merge(site_profile::routes())
         .merge(site_forecast::routes())
@@ -1015,6 +1044,7 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         .merge(calibration::routes())
         .merge(night_availability::routes())
         .merge(night_overrides::routes())
+        .merge(night_review::routes::<S>())
         .merge(ts_levers::routes())
         .merge(preferences::routes())
         .merge(rig_scheduling::routes())
@@ -1053,15 +1083,15 @@ async fn blocking<T: Send + 'static>(
 }
 
 /// Planning reads and the meta store are open to every server.
-fn enabled(state: &AppState) -> Result<Arc<Service>, Error> {
-    state.director.clone().ok_or(Error::Disabled)
+fn enabled<S: Host>(state: &S) -> Result<Arc<Service>, Error> {
+    state.director().cloned().ok_or(Error::Disabled)
 }
 
 /// Writes into rig databases (activation, adoption tables, pushes) need the
 /// server's database-management permission on top.
-fn writable(state: &AppState) -> Result<Arc<Service>, Error> {
+fn writable<S: Host>(state: &S) -> Result<Arc<Service>, Error> {
     let service = enabled(state)?;
-    if !state.access.database_management_allowed() {
+    if !state.database_management_allowed() {
         return Err(Error::Forbidden);
     }
     Ok(service)
@@ -1079,13 +1109,13 @@ struct Status {
     database_management: bool,
 }
 
-async fn status(State(state): State<Arc<AppState>>) -> Json<ApiResponse<Status>> {
+async fn status<S: Host>(State(state): State<Arc<S>>) -> Json<ApiResponse<Status>> {
     let service = enabled(&state).ok();
     Json(ApiResponse::success(Status {
         protocol_version: 1,
         enabled: service.is_some(),
         instance_id: service.map(|s| s.instance_id),
-        database_management: state.access.database_management_allowed(),
+        database_management: state.database_management_allowed(),
     }))
 }
 
@@ -1122,8 +1152,8 @@ struct RenameIdentity {
     name: String,
 }
 
-async fn list_projects(
-    State(state): State<Arc<AppState>>,
+async fn list_projects<S: Host>(
+    State(state): State<Arc<S>>,
     Query(page): Query<Page>,
 ) -> Result<Json<ApiResponse<IdentityPage>>, Error> {
     Ok(Json(ApiResponse::success(
@@ -1133,8 +1163,8 @@ async fn list_projects(
     )))
 }
 
-async fn create_project(
-    State(state): State<Arc<AppState>>,
+async fn create_project<S: Host>(
+    State(state): State<Arc<S>>,
     Json(request): Json<CreateIdentity>,
 ) -> Result<Json<ApiResponse<NamedIdentity>>, Error> {
     Ok(Json(ApiResponse::success(
@@ -1144,8 +1174,8 @@ async fn create_project(
     )))
 }
 
-async fn project(
-    State(state): State<Arc<AppState>>,
+async fn project<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<NamedIdentity>>, Error> {
     let record = enabled(&state)?
@@ -1155,8 +1185,8 @@ async fn project(
     Ok(Json(ApiResponse::success(record)))
 }
 
-async fn rename_project(
-    State(state): State<Arc<AppState>>,
+async fn rename_project<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
     Json(request): Json<RenameIdentity>,
 ) -> Result<Json<ApiResponse<NamedIdentity>>, Error> {
@@ -1179,8 +1209,8 @@ struct AttachRequest {
 /// Two databases that each made their own project for one target are two
 /// plans until one is attached to the other. Only the meta store moves; the
 /// next activation takes the attached project's rows over where they stand.
-async fn attach_project(
-    State(state): State<Arc<AppState>>,
+async fn attach_project<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
     Json(request): Json<AttachRequest>,
 ) -> Result<Json<ApiResponse<psf_guard_director_meta::merge::Attached>>, Error> {
@@ -1209,8 +1239,8 @@ struct DetachRequest {
 }
 
 /// Give one database's project a plan of its own again.
-async fn detach_project(
-    State(state): State<Arc<AppState>>,
+async fn detach_project<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
     Json(request): Json<DetachRequest>,
 ) -> Result<axum::response::Response, Error> {
@@ -1399,6 +1429,6 @@ mod tests;
 
 /// Read the offline sky map folders again at the next request, as after
 /// Settings installs, removes or moves a map.
-pub(crate) fn forget_sky_maps(state: &crate::server::state::AppState) {
+pub(crate) fn forget_sky_maps<S: Host>(state: &S) {
     sky_image::service(state).forget_maps();
 }

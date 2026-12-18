@@ -1,6 +1,7 @@
 //! Explicit first-allocation admission. Preview GETs never write this record.
 use super::*;
 use crate::server::auth::RequestAccess;
+use crate::server::director::Host;
 use axum::{
     http::{header::CACHE_CONTROL, HeaderValue},
     Extension,
@@ -18,8 +19,8 @@ pub(super) struct Start {
 
 // Authenticate again in the handler: browser/editor access cannot stand in for
 // the exact executor credential, and revocation is rechecked in the transaction.
-pub(super) async fn start(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn start<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     headers: axum::http::HeaderMap,
     Json(input): Json<Start>,
@@ -104,8 +105,8 @@ fn response(result: Result<Allocation, program::PullError>) -> Response {
     response
 }
 
-pub(super) async fn get_allocation(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn get_allocation<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     Query(scope): Query<Scope>,
     headers: axum::http::HeaderMap,
@@ -142,8 +143,8 @@ pub(super) async fn get_allocation(
     )
 }
 
-pub(super) async fn admit(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn admit<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     Extension(access): Extension<RequestAccess>,
     Json(input): Json<Admission>,
@@ -160,14 +161,8 @@ pub(super) async fn admit(
             if input.allocation_id.is_nil() || input.client_id.is_nil() {
                 return Err(Error::Invalid.into());
             }
-            let catalogs: Vec<_> = state
-                .databases
-                .read()
-                .map_err(|_| Error::Internal)?
-                .values()
-                .cloned()
-                .collect();
-            let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
+            let catalogs: Vec<_> = state.all_databases();
+            let orbits = super::comet_track::CometOrbits::load(state.astrometry());
             service
                 .clone()
                 .with_writer(move |store| {

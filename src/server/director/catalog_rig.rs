@@ -2,6 +2,7 @@
 use super::catalog_adoption::AdoptionError;
 use super::*;
 use crate::catalog_identity;
+use crate::server::director::Host;
 use psf_guard_director_meta::catalog_rig::CatalogRig;
 use rusqlite::{OpenFlags, TransactionBehavior};
 use std::time::Duration;
@@ -31,15 +32,15 @@ pub(super) struct Report {
     applied: bool,
 }
 
-pub(super) async fn preview(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn preview<S: Host>(
+    State(state): State<Arc<S>>,
     Path(slug): Path<String>,
     Json(plan): Json<Plan>,
 ) -> Result<Json<ApiResponse<Report>>, AdoptionError> {
     execute(state, slug, plan, None).await
 }
-pub(super) async fn apply(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn apply<S: Host>(
+    State(state): State<Arc<S>>,
     Path(slug): Path<String>,
     Json(request): Json<Apply>,
 ) -> Result<Json<ApiResponse<Report>>, AdoptionError> {
@@ -54,8 +55,8 @@ pub(super) async fn apply(
     execute(state, slug, request.plan, Some(request.preview_digest)).await
 }
 
-async fn execute(
-    state: Arc<AppState>,
+async fn execute<S: Host>(
+    state: Arc<S>,
     slug: String,
     plan: Plan,
     expected: Option<String>,

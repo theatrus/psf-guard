@@ -14,6 +14,7 @@ use super::rig_profile;
 use super::*;
 use crate::catalog_identity;
 use crate::server::database_context::DatabaseContext;
+use crate::server::director::Host;
 use psf_guard_director_core::{
     framing::{Layout, PanelSize},
     visibility::IcrsPosition,
@@ -1518,18 +1519,12 @@ fn assemble(
 /// Without database management the file is only read: it is planned under
 /// its derived identity, and the identity table is written the first time a
 /// managing server lists it, under the same id.
-pub(super) async fn list(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn list<S: Host>(
+    State(state): State<Arc<S>>,
 ) -> Result<Json<ApiResponse<PlanList>>, Error> {
     let service = enabled(&state)?;
-    let management = state.access.database_management_allowed();
-    let catalogs: Vec<_> = state
-        .databases
-        .read()
-        .map_err(|_| Error::Internal)?
-        .values()
-        .cloned()
-        .collect();
+    let management = state.database_management_allowed();
+    let catalogs: Vec<_> = state.all_databases();
     let (sources, mut warnings) = blocking({
         let service = service.clone();
         move || {

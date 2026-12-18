@@ -3,6 +3,7 @@
 //! allocation, and the preview is stateless.
 
 use super::*;
+use crate::server::director::Host;
 use psf_guard_director_core::{
     bandpass::{default_exposure_seconds, BandpassKind, ExposureContext},
     framing::{
@@ -117,13 +118,13 @@ pub(super) fn cover_warnings(framing: &FramingDraft, shooting: &[ShootingRig]) -
 }
 
 use crate::server::database_context::DatabaseContext;
-use psf_guard_director_core::framing::{MeasuredGeometry, PanelPlacement};
+use psf_guard_director_core::framing::{MeasuredGeometry, MeasuredSource, PanelPlacement};
 use psf_guard_director_meta::{framing::FramingDraft, profile::RigProfile, site_profile::RigSite};
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub(super) async fn preview(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn preview<S: Host>(
+    State(state): State<Arc<S>>,
     Json(request): Json<FramingRequest>,
 ) -> Result<Json<ApiResponse<FramingPreview>>, Error> {
     enabled(&state)?;
@@ -138,8 +139,8 @@ pub(super) struct DraftView {
     draft: Option<FramingDraft>,
 }
 
-pub(super) async fn get_draft(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn get_draft<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<DraftView>>, Error> {
     let view = enabled(&state)?
@@ -153,8 +154,8 @@ pub(super) async fn get_draft(
 }
 
 /// The body is the whole draft; its `revision` is the one the caller read.
-pub(super) async fn put_draft(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn put_draft<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
     Json(mut draft): Json<FramingDraft>,
 ) -> Result<Json<ApiResponse<DraftView>>, Error> {
@@ -166,13 +167,7 @@ pub(super) async fn put_draft(
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
     let service = enabled(&state)?;
-    let catalogs: Vec<Arc<DatabaseContext>> = state
-        .databases
-        .read()
-        .map_err(|_| Error::Internal)?
-        .values()
-        .cloned()
-        .collect();
+    let catalogs: Vec<Arc<DatabaseContext>> = state.all_databases();
     let instance_id = service.instance_id;
     // Only the server reads frames, so the shot geometry a locked panel is
     // drawn from is the server's own reading, written here whatever the
@@ -220,11 +215,20 @@ pub(super) async fn put_draft(
         for_each_panel(&mut draft, |_, panel| panel.measured = None);
         draft
     };
-    // A locked panel is not also unlocked by hand.
+    // A locked panel is not also unlocked by hand, and only a locked panel
+    // measured from its frames plans at the angle they were shot at.
     let mut draft = draft;
     for_each_panel(&mut draft, |_, panel| {
         if panel.locked {
             panel.unlocked_by_hand = false;
+        }
+        if !panel.locked
+            || panel
+                .measured
+                .as_ref()
+                .is_none_or(|measured| measured.source == MeasuredSource::Plan)
+        {
+            panel.plan_at_shot_angle = false;
         }
     });
     let view = service
@@ -358,17 +362,11 @@ fn default_exposures(
 
 /// Every registered database that is bound to a rig, with the rig's profile.
 /// Databases that cannot be opened or are not bound are left out, not failed.
-pub(super) async fn rig_profiles(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn rig_profiles<S: Host>(
+    State(state): State<Arc<S>>,
 ) -> Result<Json<ApiResponse<Vec<RigProfileSummary>>>, Error> {
     let service = enabled(&state)?;
-    let catalogs: Vec<_> = state
-        .databases
-        .read()
-        .map_err(|_| Error::Internal)?
-        .values()
-        .cloned()
-        .collect();
+    let catalogs: Vec<_> = state.all_databases();
     let summaries = service
         .clone()
         .with_reader(move |store| {

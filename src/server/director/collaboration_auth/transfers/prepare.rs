@@ -1,6 +1,7 @@
 use super::*;
 use crate::calibration::{self, CalibrationKind, LibrarySnapshot};
 use crate::server::director::collaboration_activation::{associations, matching};
+use crate::server::director::Host;
 use psf_guard_director_interop::collaboration::PreparedImport;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -10,8 +11,8 @@ fn held(message: &'static str) -> Failure {
     Failure(StatusCode::UNPROCESSABLE_ENTITY, message)
 }
 
-pub(super) async fn context(
-    state: &Arc<AppState>,
+pub(super) async fn context<S: Host>(
+    state: &Arc<S>,
     service: Arc<Service>,
     b: &ConnectionBinding,
     selection: &Selection,

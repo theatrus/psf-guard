@@ -5,6 +5,7 @@
 //! nothing about pointing, grade or coverage.
 
 use super::*;
+use crate::server::director::Host;
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use sha2::{Digest, Sha256};
 use std::{
@@ -777,8 +778,8 @@ pub(super) struct ResolveQuery {
     name: String,
 }
 
-pub(super) async fn resolve(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn resolve<S: Host>(
+    State(state): State<Arc<S>>,
     Query(query): Query<ResolveQuery>,
 ) -> Result<Response, Error> {
     enabled(&state)?;
@@ -787,7 +788,7 @@ pub(super) async fn resolve(
         return Err(Error::Invalid);
     }
     // The local catalog answers a name it knows without a network round trip.
-    let astrometry = state.astrometry.clone();
+    let astrometry = state.astrometry().clone();
     let typed = name.to_owned();
     let local = tokio::task::spawn_blocking(move || {
         super::sky_search::local_exact(astrometry.object_catalog(), &typed)
@@ -852,11 +853,11 @@ fn failed(message: &str) -> Response {
 static SERVICE: OnceLock<Arc<SkyImageService>> = OnceLock::new();
 
 /// One process-wide service. Tests install their own before the first request.
-pub(super) fn service(state: &AppState) -> Arc<SkyImageService> {
+pub(super) fn service<S: Host>(state: &S) -> Arc<SkyImageService> {
     SERVICE
         .get_or_init(|| {
             Arc::new(SkyImageService::new(
-                state.storage_roots.cache.as_path(),
+                state.storage_roots().cache.as_path(),
                 DEFAULT_BASE_URL,
             ))
         })
@@ -868,15 +869,15 @@ pub(super) fn install_for_test(service: SkyImageService) -> Arc<SkyImageService>
     SERVICE.get_or_init(|| Arc::new(service)).clone()
 }
 
-pub(super) async fn surveys(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn surveys<S: Host>(
+    State(state): State<Arc<S>>,
 ) -> Result<Json<ApiResponse<Vec<SurveyInfo>>>, Error> {
     enabled(&state)?;
     Ok(Json(ApiResponse::success(service(&state).surveys())))
 }
 
-pub(super) async fn cutout(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn cutout<S: Host>(
+    State(state): State<Arc<S>>,
     Query(query): Query<CutoutQuery>,
 ) -> Result<Response, Error> {
     enabled(&state)?;

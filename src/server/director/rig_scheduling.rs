@@ -9,16 +9,20 @@
 
 use super::activation::{self, ActivationError, Push};
 use super::*;
-use crate::{db_registry::PeerEntry, server::peers::registered_peers};
+use crate::db_registry::PeerEntry;
+use crate::server::director::Host;
 use psf_guard_director_core::priority::Scope;
 use psf_guard_director_meta::preferences::ResolvedScheduling;
 use rusqlite::{Connection, OpenFlags};
 use std::collections::BTreeSet;
 
-pub(super) fn routes() -> Router<Arc<AppState>> {
+pub(super) fn routes<S: Host>() -> Router<Arc<S>> {
     Router::new()
-        .route("/rigs/{rig}/scheduling", get(preview))
-        .route("/rigs/{rig}/scheduling/apply", axum::routing::post(apply))
+        .route("/rigs/{rig}/scheduling", get(preview::<S>))
+        .route(
+            "/rigs/{rig}/scheduling/apply",
+            axum::routing::post(apply::<S>),
+        )
 }
 
 #[derive(Serialize, ts_rs::TS)]
@@ -73,15 +77,15 @@ pub(super) struct Apply {
     digest: String,
 }
 
-async fn preview(
-    State(state): State<Arc<AppState>>,
+async fn preview<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
 ) -> Result<Json<ApiResponse<Report>>, ActivationError> {
     run(state, rig, None).await
 }
 
-async fn apply(
-    State(state): State<Arc<AppState>>,
+async fn apply<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     Json(request): Json<Apply>,
 ) -> Result<Json<ApiResponse<Report>>, ActivationError> {
@@ -111,8 +115,8 @@ struct Planned {
     digest: String,
 }
 
-async fn run(
-    state: Arc<AppState>,
+async fn run<S: Host>(
+    state: Arc<S>,
     rig: Uuid,
     expected: Option<String>,
 ) -> Result<Json<ApiResponse<Report>>, ActivationError> {
@@ -121,20 +125,14 @@ async fn run(
     } else {
         enabled(&state)?
     };
-    let catalogs: Vec<Arc<DatabaseContext>> = state
-        .databases
-        .read()
-        .map_err(|_| Error::Internal)?
-        .values()
-        .cloned()
-        .collect();
+    let catalogs: Vec<Arc<DatabaseContext>> = state.all_databases();
     // Apply holds the rig-database gate, as activation does, so the two
     // never write one database at once.
     let _permit = match expected {
         Some(_) => Some(admit(&service.discovery_admission).await?),
         None => None,
     };
-    let peers = registered_peers(&state);
+    let peers = state.registered_peers();
     let instance = service.instance_id;
     let found = service
         .clone()
@@ -310,7 +308,7 @@ async fn run(
         digest: planned.digest,
         applied,
         last_applied_ms: service.scheduling_applied.get(rig),
-        planning_pulled_ms: super::rig_reach::SyncPulls::read(&state.remote.audit, &context.id)
+        planning_pulled_ms: super::rig_reach::SyncPulls::read(state.remote_audit(), &context.id)
             .planning_pulled_ms,
         push,
         warnings,

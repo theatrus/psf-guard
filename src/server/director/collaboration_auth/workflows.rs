@@ -1,5 +1,6 @@
 //! Operator-owned work transfer. Remote work never grants equipment authority.
 use super::*;
+use crate::server::director::Host;
 use psf_guard_director_interop::{
     collaboration,
     workflow::{self, Night, Settings},
@@ -62,8 +63,8 @@ pub(super) fn now_ms() -> Result<u64, Failure> {
         .ok_or_else(invalid)
 }
 
-pub(super) async fn checkin(
-    state: &Arc<AppState>,
+pub(super) async fn checkin<S: Host>(
+    state: &Arc<S>,
     service: Arc<Service>,
     id: Uuid,
 ) -> Result<Value, Failure> {
@@ -191,10 +192,10 @@ pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] 
     ]
 };
 
-pub(super) fn routes() -> Router<Arc<AppState>> {
-    Router::new().route("/collaboration/{id}/work", axum::routing::post(action))
+pub(super) fn routes<S: Host>() -> Router<Arc<S>> {
+    Router::new().route("/collaboration/{id}/work", axum::routing::post(action::<S>))
 }
-pub(super) fn forward_status(state: Arc<AppState>, rig: Uuid) {
+pub(super) fn forward_status<S: Host>(state: Arc<S>, rig: Uuid) {
     let Ok(service) = writable(&state) else {
         return;
     };
@@ -239,8 +240,8 @@ pub(super) fn forward_status(state: Arc<AppState>, rig: Uuid) {
         }
     });
 }
-async fn action(
-    State(state): State<Arc<AppState>>,
+async fn action<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
     Extension(access): Extension<RequestAccess>,
     headers: HeaderMap,
@@ -271,8 +272,8 @@ async fn action(
         Err(error) => error.into_response(),
     }
 }
-async fn execute(
-    state: &Arc<AppState>,
+async fn execute<S: Host>(
+    state: &Arc<S>,
     service: Arc<Service>,
     id: Uuid,
     input: Input,

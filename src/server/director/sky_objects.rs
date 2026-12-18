@@ -4,6 +4,7 @@
 //! whether its catalog is on this server; a missing one is a note, not an
 //! error, since the survey picture stands on its own.
 
+use crate::server::director::Host;
 use std::sync::Arc;
 
 use axum::{
@@ -17,7 +18,7 @@ use seiza::{
 use serde::{Deserialize, Serialize};
 
 use super::{enabled, Error};
-use crate::server::{api::ApiResponse, state::AppState};
+use crate::server::api::ApiResponse;
 
 const MAX_LIMIT: usize = 1000;
 const DEFAULT_LIMIT: usize = 300;
@@ -352,8 +353,8 @@ pub(super) fn marks_for(
     }
 }
 
-pub(super) async fn marks(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn marks<S: Host>(
+    State(state): State<Arc<S>>,
     Query(query): Query<MarksQuery>,
 ) -> Result<Json<ApiResponse<SkyMarks>>, Error> {
     enabled(&state)?;
@@ -385,7 +386,7 @@ pub(super) async fn marks(
         hidden_prefixes(query.hide.as_deref(), catalogs.is_some()).ok_or(Error::Invalid)?;
     let jd = crate::ephemeris::julian_date_from_unix_ms(at_ms);
     let radius = search_radius(query.fov, query.aspect);
-    let astrometry = state.astrometry.clone();
+    let astrometry = state.astrometry().clone();
     let marks = tokio::task::spawn_blocking(move || {
         marks_for(
             astrometry.object_catalog(),

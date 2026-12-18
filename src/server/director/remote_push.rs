@@ -9,7 +9,8 @@
 
 use super::activation::{send_planning, Push};
 use super::*;
-use crate::{db_registry::PeerEntry, server::peers::registered_peers};
+use crate::db_registry::PeerEntry;
+use crate::server::director::Host;
 use psf_guard_director_meta::activation::{
     Activation, RemotePush, MAX_PEER_NAME_CHARS, MAX_PUSH_ERROR_CHARS,
 };
@@ -81,8 +82,8 @@ fn waiting_for(store: &MetaStore, peer: &str) -> Result<Vec<(Waiting, Uuid)>, St
 /// Send one rig database's planning rows to a peer and record how it went
 /// on every activation waiting for that database and peer, and on `also`,
 /// the rigs the caller pushes for.
-pub(super) async fn push_catalog(
-    state: &AppState,
+pub(super) async fn push_catalog<S: Host>(
+    state: &S,
     service: &Arc<Service>,
     context: &Arc<DatabaseContext>,
     peer: &PeerEntry,
@@ -97,8 +98,8 @@ pub(super) async fn push_catalog(
 /// [`push_catalog`], and with `only_if_waiting` nothing at all unless some
 /// activation still waits for this database and peer. Answers the push and
 /// the rigs it was recorded on.
-async fn send_and_record(
-    state: &AppState,
+async fn send_and_record<S: Host>(
+    state: &S,
     service: &Arc<Service>,
     context: &Arc<DatabaseContext>,
     peer: &PeerEntry,
@@ -109,7 +110,7 @@ async fn send_and_record(
     // cannot rewrite the rows while the bundle is read. The outcome is
     // recorded under the same lock: a failed push recorded after a later
     // one that landed would undo it.
-    let _guard = state.transfers.apply_lock.lock().await;
+    let _guard = state.transfer_apply_lock().lock().await;
     let instance = service.instance_id;
     let path = context.database_path.clone();
     let peer_id = peer.id.clone();
@@ -223,15 +224,15 @@ impl Drop for Claim {
 /// database. A resend already running for this peer covers this contact
 /// too. Only a server that may write rig databases sends anything. The task
 /// answers each rig database it pushed, by slug, and whether the peer took it.
-pub(crate) fn peer_reached(
-    state: &Arc<AppState>,
+pub(crate) fn peer_reached<S: Host>(
+    state: &Arc<S>,
     peer_id: &str,
 ) -> Option<JoinHandle<Vec<(String, bool)>>> {
     let service = writable(state).ok()?;
     let claim = Claim::take(&service, peer_id)?;
     // A push under way finishes before the server stops: the peer may be
     // applying it.
-    let work = state.shutdown.hold(format!("planning push to {peer_id}"));
+    let work = state.shutdown().hold(format!("planning push to {peer_id}"));
     let state = state.clone();
     Some(tokio::spawn(async move {
         let _work = work;
@@ -243,15 +244,15 @@ pub(crate) fn peer_reached(
 
 /// The names of the peers a background resend is sending planning to now,
 /// for the jobs route.
-pub(crate) fn resends_under_way(state: &AppState) -> Vec<String> {
-    let Some(service) = state.director.as_ref() else {
+pub(crate) fn resends_under_way<S: Host>(state: &S) -> Vec<String> {
+    let Some(service) = state.director() else {
         return Vec::new();
     };
     let peers = match service.resending.lock() {
         Ok(peers) if !peers.is_empty() => peers.clone(),
         _ => return Vec::new(),
     };
-    let registered = registered_peers(state);
+    let registered = state.registered_peers();
     peers
         .into_iter()
         .map(|id| {
@@ -263,8 +264,13 @@ pub(crate) fn resends_under_way(state: &AppState) -> Vec<String> {
         .collect()
 }
 
-async fn resend(state: Arc<AppState>, service: Arc<Service>, peer_id: &str) -> Vec<(String, bool)> {
-    let Some(peer) = registered_peers(&state)
+async fn resend<S: Host>(
+    state: Arc<S>,
+    service: Arc<Service>,
+    peer_id: &str,
+) -> Vec<(String, bool)> {
+    let Some(peer) = state
+        .registered_peers()
         .into_iter()
         .find(|peer| peer.id == peer_id)
     else {
@@ -300,7 +306,7 @@ async fn resend(state: Arc<AppState>, service: Arc<Service>, peer_id: &str) -> V
     let mut sent = Vec::new();
     for context in databases {
         // A stopping server sends nothing more; the next contact resends.
-        if state.shutdown.is_stopping() {
+        if state.shutdown().is_stopping() {
             break;
         }
         let Some((push, waiting)) =

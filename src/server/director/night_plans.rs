@@ -13,6 +13,7 @@ use super::rig_availability::{NightAvailability, RigConditions, RigForecast};
 use super::ts_snapshot;
 use super::*;
 use crate::concurrency::Stop;
+use crate::server::director::Host;
 use psf_guard_director_core::{
     ephemeris::{moon_at_site, separation_degrees},
     moon::MoonPolicy,
@@ -662,6 +663,14 @@ pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] 
         declaration::<psf_guard_director_meta::night_availability::MarkEdit>(),
         declaration::<psf_guard_director_meta::night_availability::NightMarks>(),
         declaration::<super::night_overrides::Night>(),
+        declaration::<psf_guard_director_meta::night_forecast::PlannedRow>(),
+        declaration::<psf_guard_director_meta::night_forecast::NightForecast>(),
+        declaration::<super::night_review::ReviewRow>(),
+        declaration::<super::night_review::ReviewTotals>(),
+        declaration::<super::night_review::Between>(),
+        declaration::<super::night_review::StepKind>(),
+        declaration::<super::night_review::StepTime>(),
+        declaration::<super::night_review::Review>(),
         declaration::<Request>(),
         declaration::<ProjectionRequest>(),
         declaration::<Projection>(),
@@ -682,8 +691,8 @@ pub(super) struct Planned {
     refreshing: bool,
 }
 
-pub(super) async fn plan(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn plan<S: Host>(
+    State(state): State<Arc<S>>,
     Json(request): Json<Request>,
 ) -> Result<Response, NightPlanError> {
     let curves = request.moon_altitudes != Some(false);
@@ -761,7 +770,7 @@ fn moon_altitudes(noon_ms: u64, site: Site, sky: Option<&NightSky>) -> MoonAltit
 
 /// The night plans a request asks for, kept or computed now as a person's
 /// work; projections use it too.
-async fn planned(state: &Arc<AppState>, request: Request) -> Result<cache::Kept, NightPlanError> {
+async fn planned<S: Host>(state: &Arc<S>, request: Request) -> Result<cache::Kept, NightPlanError> {
     let service = enabled(state)?;
     let refresh = request.refresh;
     service
@@ -772,7 +781,7 @@ async fn planned(state: &Arc<AppState>, request: Request) -> Result<cache::Kept,
 
 /// Compute again the kept views someone read lately, when what they were
 /// computed from changed or they aged.
-pub(super) async fn refresh_kept(state: Arc<AppState>) {
+pub(super) async fn refresh_kept<S: Host>(state: Arc<S>) {
     if let Ok(service) = enabled(&state) {
         service.night_plans.refresh(&state, &service).await;
     }
@@ -780,8 +789,89 @@ pub(super) async fn refresh_kept(state: Arc<AppState>) {
 
 /// Compute the night plans a request asks for. `stop`, set from the
 /// header or by a newer request, ends the work early.
-async fn compute(
-    state: &Arc<AppState>,
+/// The night forecasts a kept view saves: each rig's scheduled nights that
+/// had not begun (dusk) when it was computed, planned by the rig's own
+/// runtime as a live run is expected to go. A night that never gets dark
+/// saves none. Each forecast lists what the night was planned to take, by
+/// target and filter.
+pub(super) fn forecasts_to_save(
+    view: &View,
+    request: &Request,
+    computed_at_ms: u64,
+) -> Vec<(Uuid, psf_guard_director_meta::night_forecast::NightForecast)> {
+    use psf_guard_director_meta::night_forecast::{NightForecast, PlannedRow, MAX_ROWS};
+    if request.runtime.unwrap_or_default() != RuntimeChoice::Auto
+        || request.fidelity.unwrap_or_default() != Fidelity::Estimate
+        || request.override_draft.is_some()
+        || request.ts_draft.is_some()
+        || request.plan_from_ms.is_some()
+    {
+        return Vec::new();
+    }
+    let mut saved = Vec::new();
+    for rig in &view.rigs {
+        let Some(schedule) = &rig.schedule else {
+            continue;
+        };
+        for scheduled in &schedule.nights {
+            let not_begun = rig
+                .nights
+                .iter()
+                .find(|night| night.date == scheduled.date)
+                .and_then(|night| night.dusk_ms)
+                .is_some_and(|dusk| computed_at_ms < dusk);
+            if !not_begun {
+                continue;
+            }
+            let mut rows: Vec<PlannedRow> = Vec::new();
+            for block in &scheduled.schedule.blocks {
+                for run in &block.runs {
+                    let seconds = f64::from(run.frames) * run.exposure_seconds;
+                    match rows.iter_mut().find(|row| {
+                        row.project_id == block.target.project_id
+                            && row.target_id == block.target.target_id
+                            && row.filter == run.filter
+                    }) {
+                        Some(row) => {
+                            row.frames += run.frames;
+                            row.exposure_seconds += seconds;
+                        }
+                        None => rows.push(PlannedRow {
+                            project_id: block.target.project_id,
+                            project_name: block.target.project_name.clone(),
+                            target_id: block.target.target_id,
+                            target_name: block.target.target_name.clone(),
+                            filter: run.filter.clone(),
+                            frames: run.frames,
+                            exposure_seconds: seconds,
+                        }),
+                    }
+                }
+            }
+            if rows.len() > MAX_ROWS {
+                continue;
+            }
+            saved.push((
+                rig.rig.id,
+                NightForecast {
+                    date: scheduled.date,
+                    saved_at_ms: computed_at_ms,
+                    runtime: match schedule.runtime {
+                        Runtime::Director => "director",
+                        Runtime::TargetScheduler => "target_scheduler",
+                    }
+                    .to_owned(),
+                    timing: rig.timing.values.clone(),
+                    rows,
+                },
+            ));
+        }
+    }
+    saved
+}
+
+async fn compute<S: Host>(
+    state: &Arc<S>,
     request: Request,
     stop: &Stop,
 ) -> Result<View, NightPlanError> {
@@ -822,7 +912,7 @@ async fn compute(
     let first_night = request.first_night;
     let draft = request.override_draft;
     let ts_draft = request.ts_draft;
-    let database_management = state.access.database_management_allowed();
+    let database_management = state.database_management_allowed();
     let chosen: Option<std::collections::BTreeSet<Uuid>> = request
         .rigs
         .filter(|rigs| !rigs.is_empty())
@@ -830,14 +920,8 @@ async fn compute(
     if chosen.as_ref().is_some_and(|rigs| rigs.len() > MAX_RIGS) {
         return Err(Error::Invalid.into());
     }
-    let catalogs: Vec<_> = state
-        .databases
-        .read()
-        .map_err(|_| Error::Internal)?
-        .values()
-        .cloned()
-        .collect();
-    let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
+    let catalogs: Vec<_> = state.all_databases();
+    let orbits = super::comet_track::CometOrbits::load(state.astrometry());
     let started = std::time::Instant::now();
     let gathered = service
         .clone()
@@ -2280,8 +2364,8 @@ struct OtherPlan {
     hours: f64,
 }
 
-pub(super) async fn projection(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn projection<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
     Json(request): Json<ProjectionRequest>,
 ) -> Result<Json<ApiResponse<Projection>>, NightPlanError> {

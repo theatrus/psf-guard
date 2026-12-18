@@ -1,6 +1,7 @@
 //! Opt-in, rig-bound request refresh. One loop owns all connections; network
 //! waits never hold the metadata writer or grant equipment authority.
 use super::*;
+use crate::server::director::Host;
 use psf_guard_director_meta::{
     collaboration::ImportAction, collaboration_connection::BackgroundPolicy,
 };
@@ -49,12 +50,13 @@ pub(super) struct PullResult {
     held: Vec<String>,
 }
 
-pub(crate) fn spawn(state: Arc<AppState>) {
-    if state.director.is_none() {
+pub(crate) fn spawn<S: Host>(state: Arc<S>) {
+    if state.director().is_none() {
         return;
     }
-    crate::server::schedule::every(
+    crate::server::schedule::every_until(
         &state,
+        state.shutdown(),
         "collaboration refresh",
         crate::server::schedule::Every::after(Duration::ZERO, Duration::from_secs(30)),
         |state| async move {
@@ -65,8 +67,8 @@ pub(crate) fn spawn(state: Arc<AppState>) {
     );
 }
 
-pub(super) async fn sweep(state: &Arc<AppState>) -> Result<(), Failure> {
-    if !state.access.database_management_allowed() {
+pub(super) async fn sweep<S: Host>(state: &Arc<S>) -> Result<(), Failure> {
+    if !state.database_management_allowed() {
         return Ok(());
     }
     let service = writable(state)?;
@@ -131,8 +133,8 @@ pub(super) async fn sweep(state: &Arc<AppState>) -> Result<(), Failure> {
     Ok(())
 }
 
-pub(super) async fn run_reports(
-    state: &Arc<AppState>,
+pub(super) async fn run_reports<S: Host>(
+    state: &Arc<S>,
     service: Arc<Service>,
     b: &ConnectionBinding,
 ) -> Result<(), Failure> {
@@ -183,8 +185,8 @@ pub(super) async fn run_reports(
     }
 }
 
-pub(super) async fn catalogs(
-    state: &AppState,
+pub(super) async fn catalogs<S: Host>(
+    state: &S,
     service: Arc<Service>,
     rig: Uuid,
 ) -> Result<Vec<(CatalogIdentity, Arc<DatabaseContext>)>, Failure> {
@@ -253,8 +255,8 @@ pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] 
     ]
 };
 
-pub(super) async fn status(
-    state: &AppState,
+pub(super) async fn status<S: Host>(
+    state: &S,
     service: Arc<Service>,
     b: &ConnectionBinding,
 ) -> Result<Value, Failure> {
@@ -318,8 +320,8 @@ pub(super) async fn status(
     })
 }
 
-pub(super) async fn configure(
-    state: &AppState,
+pub(super) async fn configure<S: Host>(
+    state: &S,
     service: Arc<Service>,
     b: ConnectionBinding,
     expected: Option<BackgroundPolicy>,
@@ -394,8 +396,8 @@ pub(super) async fn configure(
     status(state, service, &new).await
 }
 
-async fn resolve(
-    state: &AppState,
+async fn resolve<S: Host>(
+    state: &S,
     service: Arc<Service>,
     b: &ConnectionBinding,
     policy: &BackgroundPolicy,
@@ -435,8 +437,8 @@ async fn resolve(
     Ok((site, catalog))
 }
 
-pub(super) async fn run(
-    state: &Arc<AppState>,
+pub(super) async fn run<S: Host>(
+    state: &Arc<S>,
     service: Arc<Service>,
     b: ConnectionBinding,
     force: bool,
@@ -590,8 +592,8 @@ fn retry_seconds(policy: &BackgroundPolicy, failures: u32) -> u64 {
     (u64::from(policy.interval_minutes) * 60 * (1u64 << failures.min(6))).min(86400)
 }
 
-async fn apply_night(
-    state: &Arc<AppState>,
+async fn apply_night<S: Host>(
+    state: &Arc<S>,
     service: Arc<Service>,
     b: &ConnectionBinding,
     catalog: Arc<DatabaseContext>,

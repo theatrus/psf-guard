@@ -1,4 +1,5 @@
 use super::*;
+use crate::server::director::Host;
 use axum::Extension;
 use psf_guard_director_core::MAX_REQUEST_BYTES;
 use psf_guard_director_meta::configuration::{RigSetup, SiteSnapshot, SnapshotIds};
@@ -9,35 +10,41 @@ enum Identity {
     Rig,
 }
 
-pub(super) fn routes() -> Router<Arc<AppState>> {
+pub(super) fn routes<S: Host>() -> Router<Arc<S>> {
     let mut router = Router::new();
     for (path, kind) in [("/sites", Identity::Site), ("/rigs", Identity::Rig)] {
         router = router
-            .route(path, get(list).post(create).layer(Extension(kind)))
+            .route(
+                path,
+                get(list::<S>).post(create::<S>).layer(Extension(kind)),
+            )
             .route(
                 &format!("{path}/{{id}}"),
-                get(identity).patch(rename).layer(Extension(kind)),
+                get(identity::<S>).patch(rename::<S>).layer(Extension(kind)),
             );
     }
     router
         .route(
             "/sites/{site}/snapshots",
-            get(site_ids)
-                .post(register_site)
+            get(site_ids::<S>)
+                .post(register_site::<S>)
                 .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES)),
         )
-        .route("/sites/{site}/snapshots/{snapshot}", get(site_snapshot))
+        .route(
+            "/sites/{site}/snapshots/{snapshot}",
+            get(site_snapshot::<S>),
+        )
         .route(
             "/rigs/{rig}/setups",
-            get(setup_ids)
-                .post(register_setup)
+            get(setup_ids::<S>)
+                .post(register_setup::<S>)
                 .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES)),
         )
-        .route("/rigs/{rig}/setups/{setup}", get(rig_setup))
+        .route("/rigs/{rig}/setups/{setup}", get(rig_setup::<S>))
 }
 
-async fn list(
-    State(state): State<Arc<AppState>>,
+async fn list<S: Host>(
+    State(state): State<Arc<S>>,
     Extension(kind): Extension<Identity>,
     Query(page): Query<Page>,
 ) -> Result<Json<ApiResponse<IdentityPage>>, Error> {
@@ -51,8 +58,8 @@ async fn list(
     )))
 }
 
-async fn create(
-    State(state): State<Arc<AppState>>,
+async fn create<S: Host>(
+    State(state): State<Arc<S>>,
     Extension(kind): Extension<Identity>,
     Json(request): Json<CreateIdentity>,
 ) -> Result<Json<ApiResponse<NamedIdentity>>, Error> {
@@ -66,8 +73,8 @@ async fn create(
     )))
 }
 
-async fn identity(
-    State(state): State<Arc<AppState>>,
+async fn identity<S: Host>(
+    State(state): State<Arc<S>>,
     Extension(kind): Extension<Identity>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<NamedIdentity>>, Error> {
@@ -81,8 +88,8 @@ async fn identity(
     Ok(Json(ApiResponse::success(value)))
 }
 
-async fn rename(
-    State(state): State<Arc<AppState>>,
+async fn rename<S: Host>(
+    State(state): State<Arc<S>>,
     Extension(kind): Extension<Identity>,
     Path(id): Path<Uuid>,
     Json(request): Json<RenameIdentity>,
@@ -97,8 +104,8 @@ async fn rename(
     )))
 }
 
-async fn site_ids(
-    State(state): State<Arc<AppState>>,
+async fn site_ids<S: Host>(
+    State(state): State<Arc<S>>,
     Path(site): Path<Uuid>,
     Query(page): Query<Page>,
 ) -> Result<Json<ApiResponse<SnapshotIds>>, Error> {
@@ -112,8 +119,8 @@ async fn site_ids(
     )))
 }
 
-async fn setup_ids(
-    State(state): State<Arc<AppState>>,
+async fn setup_ids<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     Query(page): Query<Page>,
 ) -> Result<Json<ApiResponse<SnapshotIds>>, Error> {
@@ -127,8 +134,8 @@ async fn setup_ids(
     )))
 }
 
-async fn register_site(
-    State(state): State<Arc<AppState>>,
+async fn register_site<S: Host>(
+    State(state): State<Arc<S>>,
     Path(site): Path<Uuid>,
     Json(snapshot): Json<SiteSnapshot>,
 ) -> Result<Json<ApiResponse<SiteSnapshot>>, Error> {
@@ -145,8 +152,8 @@ async fn register_site(
     )))
 }
 
-async fn register_setup(
-    State(state): State<Arc<AppState>>,
+async fn register_setup<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     Json(setup): Json<RigSetup>,
 ) -> Result<Json<ApiResponse<RigSetup>>, Error> {
@@ -163,8 +170,8 @@ async fn register_setup(
     )))
 }
 
-async fn site_snapshot(
-    State(state): State<Arc<AppState>>,
+async fn site_snapshot<S: Host>(
+    State(state): State<Arc<S>>,
     Path((site, snapshot)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<ApiResponse<SiteSnapshot>>, Error> {
     let value = enabled(&state)?
@@ -175,8 +182,8 @@ async fn site_snapshot(
     Ok(Json(ApiResponse::success(value)))
 }
 
-async fn rig_setup(
-    State(state): State<Arc<AppState>>,
+async fn rig_setup<S: Host>(
+    State(state): State<Arc<S>>,
     Path((rig, setup)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<ApiResponse<RigSetup>>, Error> {
     let value = enabled(&state)?

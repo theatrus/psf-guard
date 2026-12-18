@@ -2,6 +2,7 @@
 use super::*;
 use crate::astrometry::{wcs_from_response, AstrometrySolutionResponse};
 use crate::server::director::collaboration_activation::{associations, matching};
+use crate::server::director::Host;
 use collaboration::{FrameEvidence, MeasuredFootprint, PreparedImport};
 use std::collections::{BTreeMap, BTreeSet};
 mod automatic;
@@ -188,8 +189,8 @@ pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] 
 fn held() -> Failure {
     Failure(StatusCode::UNPROCESSABLE_ENTITY,"Report held: select accepted, saved images with stable GUIDs, matching exposures and fresh pixel solves; required calibration evidence must be present")
 }
-pub(super) async fn inputs(
-    state: &AppState,
+pub(super) async fn inputs<S: Host>(
+    state: &S,
     service: Arc<Service>,
     b: &ConnectionBinding,
 ) -> Result<Value, Failure> {
@@ -226,8 +227,8 @@ pub(super) async fn inputs(
         .map_err(Failure::from)
         .and_then(reply)
 }
-pub(super) async fn candidates(
-    state: &AppState,
+pub(super) async fn candidates<S: Host>(
+    state: &S,
     service: Arc<Service>,
     b: &ConnectionBinding,
     import_id: Uuid,
@@ -303,8 +304,8 @@ pub(in crate::server::director::collaboration_auth) fn night_bounds(
     // bound, not assignment expiry; the operator reviews the actual night.
     Ok((date - 12 * 3600, date + 60 * 3600))
 }
-pub(super) async fn review(
-    state: &AppState,
+pub(super) async fn review<S: Host>(
+    state: &S,
     service: Arc<Service>,
     b: &ConnectionBinding,
     selection: Selection,
