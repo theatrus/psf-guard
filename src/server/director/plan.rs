@@ -25,7 +25,6 @@ pub(super) struct Template {
     /// Exposures of this filter between dithers; 0 never dithers. Absent
     /// uses the project's interval, or the Director Session's.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub(super) dither_every: Option<u32>,
     pub(super) bandpass: Bandpass,
 }
