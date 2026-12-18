@@ -209,10 +209,10 @@ jobs:
         path: ~/.cache/ms-playwright
         key: ${{ runner.os }}-playwright-${{ hashFiles('static/package-lock.json') }}
 
-    - name: Install Playwright Chromium and WebKit
+    - name: Install Playwright Chromium, WebKit and Firefox
       run: |
         cd static
-        npx playwright install --with-deps chromium webkit
+        npx playwright install --with-deps chromium webkit firefox
 
     - name: Cache FITS fixtures
       # ~470 MB across four files; reuse between runs when the manifest
@@ -254,6 +254,17 @@ jobs:
       env:
         PSF_GUARD_E2E_BINARY: ${{ runner.temp }}/psf-guard-bin/psf-guard
         PSF_GUARD_DIRECTOR_E2E_BROWSER: webkit
+        CI: 'true'
+      run: |
+        cd static
+        npx playwright test --config playwright.director.config.ts
+
+    # Firefox sizes Settings and wide tables differently; the Firefox project
+    # runs only the layout specs that cover that.
+    - name: Run isolated Director UI tests in Firefox
+      env:
+        PSF_GUARD_E2E_BINARY: ${{ runner.temp }}/psf-guard-bin/psf-guard
+        PSF_GUARD_DIRECTOR_E2E_BROWSER: firefox
         CI: 'true'
       run: |
         cd static

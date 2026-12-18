@@ -42,15 +42,23 @@ const globalTimeout = process.env.CI
 // layout at several widths, native form fields and the sky drawings run.
 // The specs that follow a server-side flow, such as a collaboration import,
 // a plugin's reports and a transfer, stay Chromium-only.
+// PSF_GUARD_DIRECTOR_E2E_BROWSER=firefox runs only the Settings width spec,
+// which covers how Firefox sizes Settings around a wide table (#1300).
 const engine = process.env.PSF_GUARD_DIRECTOR_E2E_BROWSER ?? 'chromium';
-if (engine !== 'chromium' && engine !== 'webkit') {
-  throw new Error(`PSF_GUARD_DIRECTOR_E2E_BROWSER is "${engine}": set it to chromium or webkit, or leave it unset for chromium.`);
+if (engine !== 'chromium' && engine !== 'webkit' && engine !== 'firefox') {
+  throw new Error(`PSF_GUARD_DIRECTOR_E2E_BROWSER is "${engine}": set it to chromium, webkit or firefox, or leave it unset for chromium.`);
 }
-const project = engine === 'webkit'
+const project = engine === 'firefox'
+  ? {
+    name: 'firefox',
+    use: { ...devices['Desktop Firefox'], contextOptions: { reducedMotion: 'reduce' as const } },
+    testMatch: ['settings-width.spec.ts'],
+  }
+  : engine === 'webkit'
   ? {
     name: 'webkit',
     use: { ...devices['Desktop Safari'], contextOptions: { reducedMotion: 'reduce' as const } },
-    testMatch: ['catalogs.spec.ts', 'forecasts.spec.ts', 'framing-sky.spec.ts', 'layout.spec.ts', 'live.spec.ts', 'management.spec.ts', 'moon.spec.ts', 'mosaic-panels.spec.ts', 'night-overrides.spec.ts', 'nights.spec.ts', 'rig-limits.spec.ts', 'rig-templates.spec.ts', 'ts-settings.spec.ts', 'weather.spec.ts'],
+    testMatch: ['catalogs.spec.ts', 'forecasts.spec.ts', 'framing-sky.spec.ts', 'layout.spec.ts', 'live.spec.ts', 'management.spec.ts', 'moon.spec.ts', 'mosaic-panels.spec.ts', 'night-overrides.spec.ts', 'nights.spec.ts', 'rig-limits.spec.ts', 'rig-templates.spec.ts', 'settings-width.spec.ts', 'ts-settings.spec.ts', 'weather.spec.ts'],
   }
   : { name: 'chromium', use: devices['Desktop Chrome'] };
 
