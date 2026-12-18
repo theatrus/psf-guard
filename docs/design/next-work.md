@@ -80,7 +80,7 @@ The sixth round, proposed on 2026-12-18: an issue filed that day. See
 
 | # | Item | Status |
 |---|---|---|
-| 33 | [Act on many calibration frames at once](#act-on-many-calibration-frames-at-once) ([#1335](https://github.com/theatrus/psf-guard/issues/1335)) | Proposed (2026-12-18): waits for the user's choice on files |
+| 33 | [Act on many calibration frames at once](#act-on-many-calibration-frames-at-once) ([#1335](https://github.com/theatrus/psf-guard/issues/1335)) | Building (2026-12-18): all three steps, no file deletion |
 
 The other items under [Cleanup and structure](#cleanup-and-structure) and
 in the two feature lists are not ordered yet.
@@ -937,8 +937,8 @@ many unusable calibration frames, such as flats graded too dim, has to be
 handled one frame at a time, and the frames' files stay in the folders.
 
 A flat graded Poor already stays out of masters and exports. What is
-missing is acting on many frames at once, and moving their files.
-Proposed:
+missing is acting on many frames at once, and moving their files. Chosen
+on 2026-12-18, all three steps:
 
 1. On the calibration page, filter frames by reason, such as **too dim**,
    beside the grade filter.
@@ -950,7 +950,7 @@ Proposed:
    ([reject archive](reject-archive.md)).
 
 PSF Guard never deletes raw frames, so the archive moves files rather than
-deleting them. Whether to delete files as well is the user's choice.
+deleting them. Deleting files as well was not chosen.
 
 ## Rigs and planning
 
