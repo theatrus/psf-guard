@@ -54,7 +54,7 @@ generated.
 |---|---|---|
 | 19 | [Generate the planner's API types](#generate-the-planners-api-types) | Done (2026-12-17) |
 | 20 | [Fix every target's position at once](#fix-every-targets-position-at-once) ([#1219](https://github.com/theatrus/psf-guard/issues/1219)) | Done (2026-12-17); backported to 0.16 |
-| 21 | [Calibration limits that suit the frame's level](#calibration-limits-that-suit-the-frames-level) ([#1288](https://github.com/theatrus/psf-guard/issues/1288)) | Done (2026-12-17): each finding gives the number it was compared with; 0.16 needs a `seiza-calibration` 0.13 patch release for the same text |
+| 21 | [Calibration limits that suit the frame's level](#calibration-limits-that-suit-the-frames-level) ([#1288](https://github.com/theatrus/psf-guard/issues/1288)) | Done (2026-12-17): each finding gives the number it was compared with, and a dark may drift a few sample steps before it is graded for stray light; 0.16 needs a `seiza-calibration` 0.13 patch release for both |
 | 22 | [Very large libraries](#very-large-libraries) ([#1290](https://github.com/theatrus/psf-guard/issues/1290)) | Done (2026-12-17) for Images: lights read in pages, cards drawn near the view; backported to 0.16 |
 
 The other items under [Cleanup and structure](#cleanup-and-structure) and
@@ -668,6 +668,13 @@ the sample step.
 Built on 2026-12-17: Seiza's `Finding` gained `reference`, and its text
 reads, for example, `noise 1.52 times the median of 3.95 among its peers
 without stray light`. The limits are unchanged.
+
+Built later on 2026-12-17 (theatrus/seiza#628): darks are still compared
+with the quietest one, but **Dark stray light** defaults to Suspect 2 and
+Poor 4 pixel spreads, and a rise of fewer than five sample steps is never
+flagged. Noise is flagged only when it adds at least one sample step. On
+real darks from several rigs, every night without a light leak grades Ok,
+and every leak of 17 ADU or more grades Poor.
 
 ### Very large libraries
 

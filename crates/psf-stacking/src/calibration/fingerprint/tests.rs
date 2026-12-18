@@ -33,3 +33,15 @@ fn a_stacks_key_changes_only_with_a_setting_that_changes_its_masters() {
     let _rules = RulesInForce::global(&[("complete_dark_frames", serde_json::json!(20))]);
     assert_ne!(key(), default);
 }
+
+#[test]
+fn a_dark_masters_key_follows_its_stray_light_limit() {
+    let key = |limit: Option<f32>| source_set_hash(&[], None, None, false, limit, None);
+    let unscreened = key(None);
+    let first_limit = key(Some(LEGACY_DARK_LEVEL_LIMIT));
+    assert_ne!(first_limit, unscreened);
+    // A wider limit leaves fewer darks out: another master, another key.
+    assert_ne!(key(Some(4.0)), first_limit);
+    assert_ne!(key(Some(4.0)), key(Some(2.0)));
+    assert_eq!(key(Some(4.0)), key(Some(4.0)));
+}

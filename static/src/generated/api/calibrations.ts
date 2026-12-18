@@ -303,7 +303,8 @@ export type AngleTerm = {
  */
 export type DarkMeasurement = {
   /**
-   * [`super::FRAME_QUALITY_ALGORITHM_VERSION`] when this was measured.
+   * [`super::FRAME_QUALITY_ALGORITHM_VERSION`] when this was measured; 1
+   * in a measurement stored before measurements carried a version.
    */
   algorithm_version: number;
   /**
@@ -316,9 +317,25 @@ export type DarkMeasurement = {
   height: number;
   /**
    * Median of every sixteenth sample: the estimator
-   * `seiza_stacking::DarkLevel` uses.
+   * `seiza_stacking::DarkLevel` uses. On whole-number samples it moves in
+   * whole steps; [`Self::mean_level`] does not.
    */
   level: number;
+  /**
+   * Mean of every sample within five pixel spreads of [`Self::level`], so
+   * hot pixels and cosmic rays are left out. It follows a drift smaller
+   * than one sample step, which the median cannot. Screening compares
+   * levels by it. `None` in a measurement made before version 2.
+   */
+  mean_level?: number;
+  /**
+   * The spacing of the sample values the camera writes, from the values
+   * near the level: 1 for 16-bit data, 16 for 12-bit data written as
+   * 16-bit, 4 for 14-bit. `None` when those values are not whole numbers,
+   * as in a frame that was scaled or calibrated, and in a measurement made
+   * before version 2.
+   */
+  sample_step?: number;
   /**
    * Normal-equivalent median absolute deviation of those samples around
    * the level. It includes glow and pattern as well as noise.

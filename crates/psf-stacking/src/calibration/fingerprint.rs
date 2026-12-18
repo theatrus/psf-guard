@@ -63,12 +63,17 @@ pub(super) fn file_fingerprint(path: &Path) -> (String, i64, String) {
     (fingerprint, size, mtime_ns)
 }
 
+/// The stray-light limit every screened dark master was built with before
+/// the limit followed the rig's grading: one pixel spread of the quietest
+/// input.
+pub(super) const LEGACY_DARK_LEVEL_LIMIT: f32 = 1.0;
+
 pub(super) fn source_set_hash(
     frames: &[CalibrationFrame],
     bias_dependency: Option<&BuiltMaster>,
     dark_dependency: Option<&BuiltMaster>,
     flat_star_masking: bool,
-    dark_level_screening: bool,
+    dark_level_screening: Option<f32>,
     overscan: Option<&overscan::Overscan>,
 ) -> String {
     let mut values = frames
@@ -88,9 +93,15 @@ pub(super) fn source_set_hash(
     }
     // A screened dark master leaves out inputs that caught stray light, so it
     // is a different master from the same frames than one built without the
-    // screen (as every dark master was before the screen existed).
-    if dark_level_screening {
-        values.push("dark-level-screening=v1".into());
+    // screen (as every dark master was before the screen existed). Another
+    // limit leaves out other inputs; masters screened at the first limit of
+    // one pixel spread keep their keys.
+    match dark_level_screening {
+        Some(limit) if limit == LEGACY_DARK_LEVEL_LIMIT => {
+            values.push("dark-level-screening=v1".into());
+        }
+        Some(limit) => values.push(format!("dark-level-screening=v1 limit={limit}")),
+        None => {}
     }
     // A master from trimmed inputs is another master, and a new geometry
     // makes another one again. None adds nothing, so masters built before
