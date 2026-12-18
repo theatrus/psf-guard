@@ -165,6 +165,29 @@ describe('Template library', () => {
     expect(within(copyList).getByRole('button', { name: /Ha 300 \(Ha, 4×4\)/ })).toHaveAttribute('title', 'Copy Ha 300 into the library');
   });
 
+  it('saves a dither interval, keeps 0 apart from blank, and refuses one too long', async () => {
+    const { saves } = fixture(); mount();
+    const dither = await screen.findByLabelText('Template dither every');
+    expect(dither).toHaveValue(null);
+    expect(dither).toHaveAttribute('placeholder', 'Default');
+    fireEvent.change(dither, { target: { value: '20000' } });
+    expect(screen.getByRole('button', { name: 'Save Lum 90' })).toBeDisabled();
+    fireEvent.change(dither, { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Lum 90' }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0]).toMatchObject({ dither_every: 5 });
+    await screen.findByText('Saved Lum 90.');
+    fireEvent.change(dither, { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Lum 90' }));
+    await waitFor(() => expect(saves).toHaveLength(2));
+    expect(saves[1]).toMatchObject({ dither_every: 0 });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save Lum 90' })).not.toBeInTheDocument());
+    fireEvent.change(dither, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Lum 90' }));
+    await waitFor(() => expect(saves).toHaveLength(3));
+    expect(saves[2].dither_every ?? null).toBeNull();
+  });
+
   it('lets the exposure be cleared and typed over', async () => {
     fixture(); mount();
     const exposure = await screen.findByLabelText('Template exposure seconds');

@@ -6,6 +6,15 @@
 
 ## Changes
 
+- Each filter can dither at its own interval under Director. Set **Dither
+  every** on a template in **Settings → Presets → Exposure templates**, or
+  on a rig's own template; leave it blank to use the project's or the
+  Director Session's interval, or enter 0 to turn dithering off for the
+  filter. While the Director Session dithers, each exposure uses its
+  template's interval. Before, Director used the session's interval for
+  every filter. Night forecasts now count dithers for each filter
+  separately, as the plugin does.
+  ([#1301](https://github.com/theatrus/psf-guard/issues/1301))
 - You can set Target Scheduler's **Flats handling** once for every project
   on a rig, a site or all rigs, beside the other scheduling defaults. In
   **Settings › Rig setup › Limits and delivery**, set it, save, and click

@@ -1068,6 +1068,8 @@ struct PlanRow {
     template_bin: Option<i32>,
     template_readout: Option<i32>,
     template_moon: psf_guard_director_core::moon::MoonPolicy,
+    /// The template's dither interval; None uses the session's.
+    template_dither: Option<u32>,
 }
 
 /// The core's limit on goals in one program.
@@ -1321,7 +1323,14 @@ fn build(
                 gain,
                 offset,
                 readout_mode,
-                dither_override: None,
+                // The session reports an interval only when Director dithers;
+                // when the sequence does, its own interval stands and the
+                // plugin refuses a recipe's.
+                dither_override: if configuration.dither_every > 0 {
+                    row.template_dither
+                } else {
+                    None
+                },
                 moon: row.template_moon.enabled.then_some(row.template_moon),
             };
             match recipes_seen.get(&recipe_id) {
@@ -1501,7 +1510,7 @@ fn read_plan_row(
     connection
         .query_row(
             // A row left at -1 runs at its template's default length.
-            "SELECT CASE WHEN ep.exposure IS NULL OR ep.exposure < 0 THEN et.defaultexposure ELSE ep.exposure END, IFNULL(ep.desired, 0), IFNULL(ep.accepted, 0), COALESCE(ep.enabled,1), et.filtername, et.gain, et.offset, et.bin, et.readoutmode, et.Id
+            "SELECT CASE WHEN ep.exposure IS NULL OR ep.exposure < 0 THEN et.defaultexposure ELSE ep.exposure END, IFNULL(ep.desired, 0), IFNULL(ep.accepted, 0), COALESCE(ep.enabled,1), et.filtername, et.gain, et.offset, et.bin, et.readoutmode, et.Id, et.ditherevery
              FROM exposureplan ep JOIN exposuretemplate et ON et.Id = ep.exposureTemplateId
              JOIN target t ON t.Id=ep.targetId JOIN project p ON p.Id=t.projectId
              WHERE ep.guid=?1 AND t.guid=?2 AND p.guid=?3 AND t.active=1 AND p.state=1",
@@ -1518,6 +1527,7 @@ fn read_plan_row(
                     template_bin: row.get(7)?,
                     template_readout: row.get::<_, Option<i32>>(8)?.filter(|v| *v >= 0),
                     template_moon: super::plan::read_moon_policy(connection, row.get(9)?)?,
+                    template_dither: super::plan::template_dither(row.get(10)?),
                 })
             },
         )

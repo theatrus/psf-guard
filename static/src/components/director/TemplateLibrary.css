@@ -10,6 +10,9 @@
 .template-table input { width: 100%; min-width: 4.5rem; box-sizing: border-box; background: var(--color-input-bg); color: var(--color-input-text); border: 1px solid var(--color-input-border); border-radius: 4px; padding: 5px 7px; font: inherit; }
 .template-table input[type='number'] { min-width: 4rem; }
 .template-table td:first-child input { min-width: 9rem; }
+/* Short numbers, and a heading that may wrap, so the row's buttons stay in view. */
+.template-table th.template-wrap { white-space: normal; }
+.template-table td.template-narrow input { min-width: 3.5rem; }
 .template-table tr.is-dirty td { background: color-mix(in srgb, var(--color-primary) 6%, transparent); }
 .template-table .plan-goal { display: inline-flex; align-items: center; gap: 4px; }
 .template-actions { white-space: nowrap; }

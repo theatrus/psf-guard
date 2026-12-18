@@ -500,7 +500,10 @@ pub struct SaveTemplateArgs {
     pub template_id: String,
     /// The whole template: `id` (the same UUID), `revision` (0 for a new
     /// one, else the one you read), `name`, `filter_name`, `gain`, `offset`,
-    /// `bin`, `readout_mode`, `default_exposure_seconds`, `updated_at_ms`.
+    /// `bin`, `readout_mode`, `default_exposure_seconds`, `updated_at_ms`,
+    /// and optionally `moon` and `dither_every` (exposures of the filter
+    /// between dithers; 0 never dithers; absent uses the project's or the
+    /// Director Session's interval).
     pub template: Value,
 }
 

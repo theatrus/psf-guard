@@ -300,7 +300,8 @@ export const directorApi = {
       filter_name: template.filter_name, gain: template.gain, offset: template.offset,
       bin: template.bin, readout_mode: template.readout_mode,
       default_exposure_seconds: template.default_exposure_seconds,
-      moon: template.moon, updated_at_ms: template.updated_at_ms,
+      moon: template.moon, dither_every: template.dither_every ?? null,
+      updated_at_ms: template.updated_at_ms,
     };
     const { data } = await api.put<ApiResponse<DirectorLibraryTemplate>>(`/director/v1/templates/${encodeURIComponent(template.id)}`, payload);
     if (!data.data) throw new Error(data.error || 'Failed to save the template');

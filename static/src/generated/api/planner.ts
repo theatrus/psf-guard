@@ -1243,6 +1243,12 @@ export type DirectorTemplateChoice = {
   bin: number | null;
   readout_mode: number | null;
   moon?: DirectorMoonPolicy;
+  /**
+   * The template's dither interval: exposures of its filter between
+   * dithers, 0 for never. Absent leaves it to the rig's template, or for a
+   * template activation writes, to the project or Director Session.
+   */
+  dither_every?: number | null;
 };
 
 export type TsSyncDelivery = {
@@ -1990,6 +1996,11 @@ export type DirectorTemplate = {
   readout_mode: number | null;
   default_exposure: number;
   moon: DirectorMoonPolicy;
+  /**
+   * Exposures of this filter between dithers; 0 never dithers. Absent
+   * uses the project's interval, or the Director Session's.
+   */
+  dither_every?: number;
   bandpass: DirectorBandpass;
 };
 
@@ -2862,6 +2873,13 @@ export type DirectorLibraryTemplate = {
    */
   default_exposure_seconds: number;
   moon?: DirectorMoonPolicy;
+  /**
+   * Exposures of this filter between dithers, as Target Scheduler's
+   * template **Dither after every** stores it; 0 never dithers. Absent
+   * uses the project's interval under Target Scheduler and the Director
+   * Session's under Director.
+   */
+  dither_every?: number | null;
   updated_at_ms: number;
 };
 
