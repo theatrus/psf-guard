@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DirectorPlanDraft } from '../../../api/directorTypes';
 import { describeFramingChanges, describePlanChanges } from '../draftChanges';
 import type { FramingState } from '../framingModel';
-import { NUMBERED_PATTERN, gridLayout, nameByPattern, renamePanel, setLocked } from '../mosaicLayout';
+import { NUMBERED_PATTERN, gridLayout, nameByPattern, renamePanel, setLocked, setPlanAtShotAngle } from '../mosaicLayout';
 import { describeLayoutChanges } from '../draftChanges';
 
 const framing: FramingState = {
@@ -40,6 +40,13 @@ describe('what the save bar says changed', () => {
     const grown = { ...locked, layout: setLocked(gridLayout({ rows: 1, columns: 2, overlap_percent: 20 }), 'r1c2', true) };
     expect(describeFramingChanges(framing, grown)).toEqual(['mosaic 1×1, 20% overlap → 1×2, 20% overlap']);
     expect(describeFramingChanges({ ...framing, layout: gridLayout({ rows: 1, columns: 2, overlap_percent: 20 }) }, grown)).toEqual(['r1c2 locked']);
+  });
+
+  it('names a panel planned at its shot angle, and back', () => {
+    const locked = { ...framing, layout: setLocked(framing.layout, 'r1c1', true) };
+    const shot = { ...locked, layout: setPlanAtShotAngle(locked.layout, 'r1c1', true) };
+    expect(describeFramingChanges(locked, shot)).toEqual(['r1c1 planned at the shot angle']);
+    expect(describeFramingChanges(shot, locked)).toEqual(['r1c1 back to its planned angle']);
   });
 
   it('names plan changes by bandpass and rig', () => {
