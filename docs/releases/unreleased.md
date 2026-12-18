@@ -6,6 +6,13 @@
 
 ## Changes
 
+- Night forecasts can use each rig's own step times. Under **Settings →
+  Rig setup › Limits and delivery › Forecast timings**, set the download
+  time per exposure, the dither, target change and filter change times, and
+  an autofocus run with its interval; set them for every rig or a site in
+  observing preferences. Forecasts and hours owed use them in place of the
+  fixed 15 s per exposure, and the night's panel lists the times used.
+  ([#1304](https://github.com/theatrus/psf-guard/issues/1304))
 - Each filter can dither at its own interval under Director. Set **Dither
   every** on a template in **Settings → Presets → Exposure templates**, or
   on a rig's own template; leave it blank to use the project's or the

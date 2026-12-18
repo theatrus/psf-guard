@@ -17,7 +17,7 @@ const goals = [goal(1), goal(2), goal(3, { plan_id: 'p2', plan_name: 'Soul Nebul
 const block = (index: number, start: number, end: number): ScheduleBlock => ({
   target: { project_id: goals[index - 1].project_id, project_name: goals[index - 1].plan_name, target_id: 70 + index, target_name: goals[index - 1].target_name },
   start_ms: start, end_ms: end, slew: true,
-  runs: [{ exposure_plan_id: 700 + index, filter: 'Ha', exposure_seconds: 300, frames: 10, dithers: 0, start_ms: start, end_ms: end }],
+  runs: [{ exposure_plan_id: 700 + index, filter: 'Ha', exposure_seconds: 300, frames: 10, dithers: 0, autofocus_runs: 0, start_ms: start, end_ms: end }],
   decision: { kind: 'ranked', candidates: [] },
 });
 

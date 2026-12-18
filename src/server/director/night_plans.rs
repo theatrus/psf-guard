@@ -25,7 +25,7 @@ use psf_guard_director_core::{
 };
 use psf_guard_director_meta::night_override::{check, NightOverride};
 use psf_guard_director_meta::{
-    preferences::SchedulingValues,
+    preferences::{ResolvedTiming, SchedulingValues, TimingValues},
     profile::{Limits, RigProfile},
     site_forecast::ForecastHour,
     site_profile::RigSite,
@@ -42,8 +42,59 @@ const DEFAULT_NIGHTS: u32 = 7;
 // Summaries count darkness as feasibility does: the Sun below −12°, on
 // the same step. Each runtime's schedule applies its own rule.
 use super::feasibility::{DARK_BELOW_DEGREES, STEP_MS};
-/// The overhead each exposure adds, as the program pull counts it.
+/// The download time each exposure adds when no scope sets one.
 const OVERHEAD_SECONDS: f64 = 15.0;
+
+/// Milliseconds in `seconds`, a timing the preferences checked.
+fn timing_ms(seconds: f64) -> u64 {
+    (seconds.max(0.0) * 1000.0).round() as u64
+}
+
+/// The Director forecast's step times, from the rig's timings.
+fn core_overheads(timing: &TimingValues) -> psf_guard_director_core::schedule::Overheads {
+    psf_guard_director_core::schedule::Overheads {
+        target_change_ms: timing_ms(timing.target_change_seconds),
+        filter_change_ms: timing_ms(timing.filter_change_seconds),
+        dither_ms: timing_ms(timing.dither_seconds),
+        autofocus_ms: timing_ms(timing.autofocus_seconds),
+        autofocus_every_ms: u64::from(timing.autofocus_every_minutes) * 60_000,
+    }
+}
+
+/// The Target Scheduler forecast's step times, from the rig's timings.
+fn planner_overheads(timing: &TimingValues) -> psf_guard_ts_planner::Overheads {
+    psf_guard_ts_planner::Overheads {
+        per_exposure_seconds: timing.download_seconds,
+        target_change_seconds: timing.target_change_seconds,
+        filter_change_seconds: timing.filter_change_seconds,
+        dither_seconds: timing.dither_seconds,
+        autofocus_seconds: timing.autofocus_seconds,
+        autofocus_every_minutes: timing.autofocus_every_minutes,
+    }
+}
+
+/// Time an exposure adds beyond its own length in a night's totals: its
+/// download, its share of a dither every `dither_every` exposures (0 never
+/// dithers), and its share of autofocus runs. Target changes are left to
+/// the schedule, which knows the order.
+fn exposure_overhead_seconds(
+    timing: &TimingValues,
+    exposure_seconds: f64,
+    dither_every: u32,
+) -> f64 {
+    let dither = if dither_every > 0 {
+        timing.dither_seconds / f64::from(dither_every)
+    } else {
+        0.0
+    };
+    let autofocus = if timing.autofocus_every_minutes > 0 {
+        (exposure_seconds + timing.download_seconds) * timing.autofocus_seconds
+            / (f64::from(timing.autofocus_every_minutes) * 60.0)
+    } else {
+        0.0
+    };
+    timing.download_seconds + dither + autofocus
+}
 const MAX_RIGS: usize = 64;
 
 #[derive(Deserialize, Default, Clone)]
@@ -212,7 +263,8 @@ pub(super) struct View {
 struct Assumptions {
     /// Sun altitude below which a summary counts the sky dark.
     dark_below_degrees: f64,
-    /// Seconds each exposure adds to the hours a plan owes.
+    /// Seconds of download each exposure adds when no scope sets a rig's;
+    /// each rig's own timings are in its `timing`.
     overhead_seconds_per_exposure: f64,
     sample_minutes: u64,
 }
@@ -250,6 +302,9 @@ struct RigNights {
     /// Every project of the planned profile, owed or not, for projections.
     #[serde(skip)]
     projects: Vec<KnownProject>,
+    /// How long the rig's steps take in its totals and schedule, and which
+    /// scope set each; a timing no scope sets is the default.
+    timing: ResolvedTiming,
 }
 
 /// A project in the rig's database, as a projection looks it up.
@@ -472,6 +527,8 @@ struct RigInput {
     ts_projects: Vec<super::ts_levers::TsProjectView>,
     ts_save: super::ts_levers::TsSaveView,
     warnings: Vec<String>,
+    /// How long the rig's steps take, and which scope set each.
+    timing: ResolvedTiming,
 }
 
 /// Who picks the rig's work: the mode set in Rig setup, or by pairing a
@@ -814,6 +871,7 @@ async fn compute(
                     ts_projects: Vec::new(),
                     ts_save,
                     warnings: rig_warnings,
+                    timing: store.effective_observing_preferences(rig.id, None)?.timing,
                     rig,
                 });
             }
@@ -1034,6 +1092,7 @@ fn rig_nights(
         ts_projects,
         ts_save,
         mut warnings,
+        timing,
     } = input;
     let location = placed
         .location
@@ -1163,7 +1222,13 @@ fn rig_nights(
                     continue;
                 }
                 frames += left;
-                seconds += f64::from(left) * (plan.exposure_seconds(template) + OVERHEAD_SECONDS);
+                let exposure = plan.exposure_seconds(template);
+                // A template below 0 dithers at the project's interval.
+                let dither_every =
+                    u32::try_from(template.dither_every).unwrap_or(project.dither_every);
+                seconds += f64::from(left)
+                    * (exposure
+                        + exposure_overhead_seconds(&timing.values, exposure, dither_every));
                 if !filters.contains(&template.filter_name) {
                     filters.push(template.filter_name.clone());
                 }
@@ -1353,32 +1418,29 @@ fn rig_nights(
     let schedule = if options.nights == 0 {
         None
     } else {
+        let scope = ScheduleScope {
+            profile: &profile,
+            placed: &placed,
+            location,
+            dates: &dates[..options.nights as usize],
+            available: available.as_deref(),
+            start_ms: options.plan_from_ms,
+            options,
+            timing: &timing.values,
+        };
         match (used, snapshot.as_ref()) {
-            (Runtime::TargetScheduler, Some(snapshot)) => Some(target_scheduler_schedule(
-                snapshot,
-                &profile,
-                &placed,
-                location,
-                &dates[..options.nights as usize],
-                available.as_deref(),
-                options.plan_from_ms,
-                options,
-            )),
+            (Runtime::TargetScheduler, Some(snapshot)) => {
+                Some(target_scheduler_schedule(snapshot, scope))
+            }
             (Runtime::TargetScheduler, None) => None,
             (Runtime::Director, _) => match director {
                 Some(Ok(input)) => match director_schedule(
                     &input,
                     snapshot.as_ref(),
-                    &profile,
-                    &placed,
-                    location,
                     &rig,
-                    &dates[..options.nights as usize],
                     &out[..options.nights as usize],
-                    available.as_deref(),
                     &overrides,
-                    options.plan_from_ms,
-                    options,
+                    scope,
                 ) {
                     Ok(view) => {
                         if input.gathered.preview_configuration {
@@ -1432,23 +1494,40 @@ fn rig_nights(
         ts_save,
         warnings,
         projects,
+        timing,
     })
+}
+
+/// The rig and nights a schedule covers: the rig's profile and site, the
+/// nights, the hours the rig is free in them (all when `None`), when the
+/// schedule starts, and how it is planned.
+#[derive(Clone, Copy)]
+struct ScheduleScope<'a> {
+    profile: &'a RigProfile,
+    placed: &'a RigSite,
+    location: Site,
+    dates: &'a [NightDate],
+    available: Option<&'a [Interval]>,
+    start_ms: u64,
+    options: ScheduleOptions,
+    /// How long the rig's steps take.
+    timing: &'a TimingValues,
 }
 
 /// What Target Scheduler would shoot on the rig over the scheduled nights,
 /// from its database's rows and the rig's N.I.N.A. settings.
-#[allow(clippy::too_many_arguments)]
-fn target_scheduler_schedule(
-    snapshot: &Snapshot,
-    profile: &RigProfile,
-    placed: &RigSite,
-    location: Site,
-    dates: &[NightDate],
-    available: Option<&[Interval]>,
-    start_ms: u64,
-    options: ScheduleOptions,
-) -> ScheduleView {
-    use psf_guard_ts_planner::{simulate, Clock, Estimate, Mode, NinaProfile, Overheads, Request};
+fn target_scheduler_schedule(snapshot: &Snapshot, scope: ScheduleScope<'_>) -> ScheduleView {
+    let ScheduleScope {
+        profile,
+        placed,
+        location,
+        dates,
+        available,
+        start_ms,
+        options,
+        timing,
+    } = scope;
+    use psf_guard_ts_planner::{simulate, Clock, Estimate, Mode, NinaProfile, Request};
     let offset_minutes = options
         .utc_offset_minutes
         .unwrap_or_else(|| (location.longitude_degrees / 15.0 * 60.0).round() as i32);
@@ -1456,7 +1535,7 @@ fn target_scheduler_schedule(
     let mode = match options.fidelity {
         Fidelity::TargetSchedulerPreview => Mode::Preview,
         Fidelity::Estimate => Mode::Estimate(Estimate {
-            overheads: Overheads::default(),
+            overheads: planner_overheads(timing),
             acceptance: acceptance_rates(snapshot),
         }),
     };
@@ -1560,25 +1639,28 @@ fn director_input(
 
 /// What Director would shoot on the rig: its own selection, stepped through
 /// each night's dark hours.
-#[allow(clippy::too_many_arguments)]
 fn director_schedule(
     input: &DirectorInput,
     snapshot: Option<&Snapshot>,
-    profile: &RigProfile,
-    placed: &RigSite,
-    location: Site,
     rig: &NamedIdentity,
-    dates: &[NightDate],
     summaries: &[RigNight],
-    available: Option<&[Interval]>,
     overrides: &BTreeMap<NightDate, AppliedOverrides>,
-    start_ms: u64,
-    options: ScheduleOptions,
+    scope: ScheduleScope<'_>,
 ) -> Result<ScheduleView, String> {
+    let ScheduleScope {
+        profile,
+        placed,
+        location,
+        dates,
+        available,
+        start_ms,
+        options,
+        timing,
+    } = scope;
     use psf_guard_director_core::{
         geometry::{Constraints, GoalLimits, RigConstraints, CONSTRAINTS_VERSION},
         night::planning_orientation,
-        schedule::{simulate, GapReason as CoreGap, Overheads, ScheduleNight, ScheduleRequest},
+        schedule::{simulate, GapReason as CoreGap, ScheduleNight, ScheduleRequest},
     };
     use psf_guard_ts_planner::{
         Block, Decision, DecisionKind, FilterRun, Gap, GapReason, NightSchedule, PlanProgress,
@@ -1638,7 +1720,7 @@ fn director_schedule(
     };
     // Simulation rebinds the assignment to each night but keeps its target
     // tracks. Cover the entire preview so later nights still follow the comet.
-    let program = gathered.program(
+    let mut program = gathered.program(
         rig.id,
         Interval {
             start_ms: first.span.start_ms,
@@ -1646,6 +1728,10 @@ fn director_schedule(
         },
         "night-plan-preview".into(),
     )?;
+    // The rig's download time, in place of the program's fixed allowance.
+    for goal in &mut program.assignment.goals {
+        goal.overhead_ms = timing_ms(timing.download_seconds);
+    }
     // Rows by GUID, for names and ids that match the summaries.
     let rows = snapshot.map(|snapshot| {
         let mut projects = BTreeMap::new();
@@ -1737,7 +1823,7 @@ fn director_schedule(
         .map_err(|_| {
             "No Director schedule: the night's overrides could not be applied.".to_string()
         })?;
-    let overheads = Overheads::default();
+    let overheads = core_overheads(timing);
     let schedule = simulate(&ScheduleRequest {
         program: &program,
         constraints: &constraints,
@@ -1810,6 +1896,7 @@ fn director_schedule(
                 Some(run) if run.exposure_plan_id == plan_id && run.end_ms == exposure.start_ms => {
                     run.frames += 1;
                     run.dithers += u32::from(exposure.dither);
+                    run.autofocus_runs += u32::from(exposure.autofocus);
                     run.end_ms = exposure.end_ms;
                 }
                 _ => {
@@ -1822,6 +1909,7 @@ fn director_schedule(
                         exposure_seconds: exposure.exposure_ms as f64 / 1000.0,
                         frames: 1,
                         dithers: u32::from(exposure.dither),
+                        autofocus_runs: u32::from(exposure.autofocus),
                         start_ms: exposure.start_ms,
                         end_ms: exposure.end_ms,
                         moon: None,
@@ -1892,12 +1980,7 @@ fn director_schedule(
         assumptions: ScheduleAssumptions {
             target_scheduler_version: None,
             fidelity: Fidelity::Estimate,
-            overheads: Some(psf_guard_ts_planner::Overheads {
-                per_exposure_seconds: 15.0,
-                target_change_seconds: overheads.target_change_ms as f64 / 1000.0,
-                filter_change_seconds: overheads.filter_change_ms as f64 / 1000.0,
-                dither_seconds: overheads.dither_ms as f64 / 1000.0,
-            }),
+            overheads: Some(planner_overheads(timing)),
             acceptance: "plan_rate",
             utc_offset_minutes: options
                 .utc_offset_minutes
@@ -2354,6 +2437,7 @@ mod tests {
                 exposure_seconds: 300.0,
                 frames: 1,
                 dithers: 0,
+                autofocus_runs: 0,
                 start_ms: start_h * hour,
                 end_ms: end_h * hour,
                 moon: None,

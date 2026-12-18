@@ -103,6 +103,9 @@ describe('Nights', () => {
     fireEvent.click(cells[1]);
     const detail = screen.getByRole('region', { name: 'Night details' });
     expect(within(detail).getByText(/Rig: Not available/)).toBeInTheDocument();
+    // The step times the forecast used: here every one is the default.
+    expect(within(detail).getByRole('note', { name: 'Forecast timings' })).toHaveTextContent(
+      'Forecast times: download 15 s · dither 15 s · target change 90 s · filter change 10 s · no autofocus. Change them in Rig setup, under Limits and delivery.');
     expect(within(detail).getByText('· dome motor')).toBeInTheDocument();
     // Marked out, the night applies to nothing; the target folds away
     // with its reason.
@@ -331,7 +334,7 @@ describe('Night overrides', () => {
     const block = {
       target: { project_id: 7, project_name: 'Heart Nebula', target_id: 70, target_name: 'IC 1805' },
       start_ms: base.dusk_ms!, end_ms: base.dusk_ms! + 2 * HOUR, slew: true,
-      runs: [{ exposure_plan_id: 700, filter: 'Ha', exposure_seconds: 300, frames: 24, dithers: 0, start_ms: base.dusk_ms!, end_ms: base.dusk_ms! + 2 * HOUR }],
+      runs: [{ exposure_plan_id: 700, filter: 'Ha', exposure_seconds: 300, frames: 24, dithers: 0, autofocus_runs: 0, start_ms: base.dusk_ms!, end_ms: base.dusk_ms! + 2 * HOUR }],
       decision: { kind: 'ranked' as const, candidates: [] },
     };
     return rig({

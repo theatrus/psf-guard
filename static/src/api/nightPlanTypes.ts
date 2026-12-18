@@ -1,3 +1,4 @@
+import type { ResolvedTiming } from './directorPreferences';
 import type { DirectorIdentity, DirectorSite, DirectorSkyPosition, ForecastHour, ForecastProvider } from './directorTypes';
 
 /** Which runtime picks a rig's work on the night. */
@@ -135,6 +136,7 @@ export interface ScheduleRun {
   exposure_seconds: number;
   frames: number;
   dithers: number;
+  autofocus_runs: number;
   start_ms: number;
   end_ms: number;
   /** Absent when the target has no position. */
@@ -275,6 +277,8 @@ export interface RigNights {
   /** Where saving Target Scheduler changes writes, or why it cannot. */
   ts_save: { files: string[]; refused: string | null };
   warnings: string[];
+  /** How long the rig's steps take in its forecast, and which scope set each. */
+  timing: ResolvedTiming;
 }
 
 export type TsProjectState = 'draft' | 'active' | 'inactive' | 'closed';

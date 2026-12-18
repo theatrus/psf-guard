@@ -6,12 +6,14 @@ import { Camera, Check, CloudSun, Download, Layers, Link2, MapPin, Plug, Sliders
 import { apiClient } from '../../api/client';
 import { useAccess } from '../../auth/access';
 import type { DirectorRigProfileView, DirectorRigSite } from '../../api/directorTypes';
-import type { ObservingSettings, SchedulingOverrides } from '../../api/directorPreferences';
+import type { ObservingSettings, SchedulingOverrides, TimingOverrides } from '../../api/directorPreferences';
 import HorizonEditor from './HorizonEditor';
 import CollaborationConnections from './CollaborationConnections';
 import RigSchedulingApply from './RigSchedulingApply';
 import SchedulingFields from './SchedulingFields';
 import { compactOverrides, inheritedLimits, sameOverrides } from './schedulingModel';
+import TimingFields from './TimingFields';
+import { compactTiming, inheritedTimings, sameTiming } from './timingModel';
 import EarlyBeta from './EarlyBeta';
 import RigPluginPanel from './RigPluginPanel';
 import RigExposureTemplates from './RigExposureTemplates';
@@ -131,33 +133,40 @@ export default function RigProfileCard({ slug, syncPlugin, initialTab }: {
   const summaries = useQuery({ queryKey: ['directorRigProfiles'], queryFn: apiClient.getDirectorRigProfiles, refetchOnWindowFocus: false });
   const placed = summaries.data?.find(entry => entry.catalog_slug === slug)?.site;
   const [form, setForm] = useState<RigProfileForm | null>(null);
-  // Edits to the planning site and the rig's Target Scheduler limits, saved
+  // Edits to the planning site, the rig's Target Scheduler limits and its
+  // forecast timings, saved
   // with its observing settings, and the copy of those settings they started
   // from. Without edits (null), the fields show the saved values, so a newer
   // copy reaches them. Save sends the edits with the revision they started
   // from, so the server refuses them if the settings changed since.
-  const [settingsEdit, setSettingsEdit] = useState<{ siteId: string | null; scheduling: SchedulingOverrides; base: ObservingSettings } | null>(null);
+  const [settingsEdit, setSettingsEdit] = useState<{ siteId: string | null; scheduling: SchedulingOverrides; timing: TimingOverrides; base: ObservingSettings } | null>(null);
   const siteId = settingsEdit ? settingsEdit.siteId : rigSettings.data?.site_id ?? null;
   const scheduling = settingsEdit ? settingsEdit.scheduling : rigSettings.data?.scheduling ?? {};
+  const timing = settingsEdit ? settingsEdit.timing : rigSettings.data?.timing ?? {};
   // Edits put back to the values they started from are no edits, while
   // those values are still the saved ones.
-  const editSettings = (patch: { siteId?: string | null; scheduling?: SchedulingOverrides }) => setSettingsEdit(current => {
+  const editSettings = (patch: { siteId?: string | null; scheduling?: SchedulingOverrides; timing?: TimingOverrides }) => setSettingsEdit(current => {
     const base = current?.base ?? rigSettings.data;
     if (!base) return current;
-    const next = { siteId: current ? current.siteId : base.site_id, scheduling: current ? current.scheduling : base.scheduling ?? {}, ...patch, base };
-    const unchanged = next.siteId === base.site_id && sameOverrides(next.scheduling, base.scheduling ?? {});
+    const next = { siteId: current ? current.siteId : base.site_id, scheduling: current ? current.scheduling : base.scheduling ?? {}, timing: current ? current.timing : base.timing ?? {}, ...patch, base };
+    const unchanged = next.siteId === base.site_id && sameOverrides(next.scheduling, base.scheduling ?? {}) && sameTiming(next.timing, base.timing ?? {});
     return unchanged && base.revision === rigSettings.data?.revision ? null : next;
   });
   const [problem, setProblem] = useState('');
   const [notice, setNotice] = useState('');
   useEffect(() => { if (loaded.data) setForm(formFromProfile(loaded.data.profile)); }, [loaded.data]);
   const schedulingChanged = !!rigSettings.data && !sameOverrides(scheduling, rigSettings.data.scheduling ?? {});
+  const timingChanged = !!rigSettings.data && !sameTiming(timing, rigSettings.data.timing ?? {});
   // What the rig inherits: every plan's limits, then its site's.
   const globalSettings = useQuery({ queryKey: ['observingSettings', 'global', sites.data?.global_id], queryFn: () => apiClient.getObservingSettings('global', sites.data!.global_id), enabled: !!sites.data, refetchOnWindowFocus: false });
   const siteSettings = useQuery({ queryKey: ['observingSettings', 'site', siteId], queryFn: () => apiClient.getObservingSettings('site', siteId!), enabled: !!siteId, refetchOnWindowFocus: false });
   const parentLimits = inheritedLimits([
     { overrides: globalSettings.data?.scheduling, from: 'from every plan' },
     siteId ? { overrides: siteSettings.data?.scheduling, from: 'from the site' } : null,
+  ]);
+  const parentTimings = inheritedTimings([
+    { overrides: globalSettings.data?.timing, from: 'from every rig' },
+    siteId ? { overrides: siteSettings.data?.timing, from: 'from the site' } : null,
   ]);
   const save = useMutation({
     mutationKey: SKY_INPUTS_MUTATION,
@@ -173,11 +182,12 @@ export default function RigProfileCard({ slug, syncPlugin, initialTab }: {
       client.setQueryData<DirectorRigProfileView>(queryKey, current => current ? { ...saved, defaults: current.defaults } : saved);
       // The planning site and the Target Scheduler limits live with the
       // rig's observing settings.
-      if (rigSettings.data && (siteId !== rigSettings.data.site_id || schedulingChanged)) {
+      if (rigSettings.data && (siteId !== rigSettings.data.site_id || schedulingChanged || timingChanged)) {
         try {
-          const settings = await apiClient.saveObservingSettings({ ...(settingsEdit?.base ?? rigSettings.data), site_id: siteId, scheduling: compactOverrides(scheduling) });
+          const settings = await apiClient.saveObservingSettings({ ...(settingsEdit?.base ?? rigSettings.data), site_id: siteId, scheduling: compactOverrides(scheduling), timing: compactTiming(timing) });
           client.setQueryData(['observingSettings', 'rig', settings.scope_id], settings);
           void client.invalidateQueries({ queryKey: ['observingEffective'] });
+          void client.invalidateQueries({ queryKey: ['nightPlans'] });
         } catch (error) {
           throw new SettingsNotSaved(`Rig profile saved, but site and limits could not be saved: ${message(error)}`, { cause: error });
         }
@@ -223,7 +233,7 @@ export default function RigProfileCard({ slug, syncPlugin, initialTab }: {
   // The filter names the database's templates and frames use.
   const suggestedFilters = data?.defaults.filters ?? [];
   const unsaved = !!data && !!form && canWrite
-    && (JSON.stringify(form) !== JSON.stringify(formFromProfile(data.profile)) || siteChanged || schedulingChanged);
+    && (JSON.stringify(form) !== JSON.stringify(formFromProfile(data.profile)) || siteChanged || schedulingChanged || timingChanged);
   useUnsavedChanges(`${data?.rig.name ?? slug} setup`, unsaved);
   useEffect(() => { unsavedRef.current = unsaved; }, [unsaved]);
   const disabled = !canWrite || save.isPending || stale;
@@ -352,6 +362,12 @@ export default function RigProfileCard({ slug, syncPlugin, initialTab }: {
           inherited={parentLimits.values} inheritedFrom={limit => parentLimits.from[limit]} disabled={disabled || !rigSettings.data} />
       </fieldset>
       {rigId && <RigSchedulingApply rigId={rigId} unsaved={schedulingChanged} />}
+      <fieldset disabled={disabled} className="scheduling-defaults">
+        <legend>Forecast timings</legend>
+        <p className="director-muted">Night forecasts use these times for this rig. Leave a field blank to use the site's or every rig's time.</p>
+        <TimingFields label="Rig forecast timings" overrides={timing} onChange={next => editSettings({ timing: compactTiming(next) })}
+          inherited={parentTimings.values} inheritedFrom={key => parentTimings.from[key]} disabled={disabled || !rigSettings.data} />
+      </fieldset>
       <fieldset disabled={disabled}>
         <legend>Remote site</legend>
         <p className="director-muted">Activation updates the local copy, then sends the changes to the chosen server through Sync.</p>
