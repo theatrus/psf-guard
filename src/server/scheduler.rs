@@ -41,6 +41,9 @@ pub struct ProjectSchedulerResponse {
     /// 1..N = after every N target sessions, 100 = on target completion,
     /// 200 = immediately after the session.
     pub flats_handling: i32,
+    /// Whether Target Scheduler orders this project's exposures for the
+    /// best conditions; false when its schema has no such column.
+    pub smart_exposure_order: bool,
     /// All shared exposure templates for this project's Target Scheduler
     /// profile, plus any legacy template already linked to this project.
     pub exposure_templates: Vec<ExposureTemplateResponse>,
@@ -174,6 +177,30 @@ fn default_true() -> bool {
     true
 }
 
+/// Each project's flats handling and smart exposure order, as the projects
+/// overview lists them. A column an older Target Scheduler schema lacks
+/// reads as off.
+pub(crate) fn project_scheduling_flags(
+    conn: &Connection,
+) -> rusqlite::Result<std::collections::HashMap<i32, (i32, bool)>> {
+    let column = |name: &str| {
+        if has_column(conn, "project", name) {
+            format!("COALESCE({name}, 0)")
+        } else {
+            "0".to_string()
+        }
+    };
+    let mut statement = conn.prepare(&format!(
+        "SELECT Id, {}, {} FROM project",
+        column("flatsHandling"),
+        column("smartexposureorder")
+    ))?;
+    let rows = statement.query_map([], |row| {
+        Ok((row.get(0)?, (row.get(1)?, row.get::<_, i32>(2)? != 0)))
+    })?;
+    rows.collect()
+}
+
 fn has_column(conn: &Connection, table: &str, column: &str) -> bool {
     conn.prepare(&format!("PRAGMA table_info({table})"))
         .and_then(|mut stmt| {
@@ -202,6 +229,11 @@ fn project_details(
     } else {
         "0"
     };
+    let smart_exposure_order = if has_column(conn, "project", "smartexposureorder") {
+        "COALESCE(smartexposureorder, 0)"
+    } else {
+        "0"
+    };
     let sql = format!(
         "SELECT Id, profileId, name, description, COALESCE(state, 0),
                 COALESCE(priority, 1), createdate, activedate, inactivedate,
@@ -209,7 +241,8 @@ fn project_details(
                 {maximum_altitude}, COALESCE(usecustomhorizon, 0),
                 COALESCE(horizonoffset, 0), COALESCE(meridianwindow, 0),
                 COALESCE(filterswitchfrequency, 0), COALESCE(ditherevery, 0),
-                COALESCE(enablegrader, 1), {is_mosaic}, {flats_handling}
+                COALESCE(enablegrader, 1), {is_mosaic}, {flats_handling},
+                {smart_exposure_order}
          FROM project WHERE Id = ?"
     );
     conn.query_row(&sql, [project_id], |row| {
@@ -234,6 +267,7 @@ fn project_details(
             enable_grader: row.get::<_, i32>(17)? != 0,
             is_mosaic: row.get::<_, i32>(18)? != 0,
             flats_handling: row.get(19)?,
+            smart_exposure_order: row.get::<_, i32>(20)? != 0,
             exposure_templates: Vec::new(),
             targets: Vec::new(),
         })
@@ -544,6 +578,11 @@ pub fn update_project(
             "mosaic projects require a newer Target Scheduler schema".into(),
         ));
     }
+    if req.smart_exposure_order.is_some() && !has_column(&conn, "project", "smartexposureorder") {
+        return Err(AppError::BadRequest(
+            "smart exposure order requires a newer Target Scheduler schema".into(),
+        ));
+    }
     if let Some(flats_handling) = req.flats_handling {
         if !has_column(&conn, "project", "flatsHandling") {
             return Err(AppError::BadRequest(
@@ -623,6 +662,13 @@ pub fn update_project(
         tx.execute(
             "UPDATE project SET flatsHandling = ? WHERE Id = ?",
             params![flats_handling, project_id],
+        )
+        .map_err(AppError::db)?;
+    }
+    if let Some(smart_exposure_order) = req.smart_exposure_order {
+        tx.execute(
+            "UPDATE project SET smartexposureorder = ? WHERE Id = ?",
+            params![i32::from(smart_exposure_order), project_id],
         )
         .map_err(AppError::db)?;
     }
@@ -1104,6 +1150,16 @@ mod tests {
         .unwrap();
         let details = project_details(&old, 1).unwrap().unwrap();
         assert_eq!(details.flats_handling, 0);
+        assert!(!details.smart_exposure_order);
+        // The overview's flags read the same columns, and off when absent.
+        assert_eq!(
+            project_scheduling_flags(&conn).unwrap().get(&1),
+            Some(&(100, false))
+        );
+        assert_eq!(
+            project_scheduling_flags(&old).unwrap().get(&1),
+            Some(&(0, false))
+        );
     }
 }
 
@@ -1181,6 +1237,61 @@ mod template_http_tests {
             "moon_relax_min_altitude": -10.0, "moon_relax_max_altitude": 10.0,
             "moon_down_enabled": true
         })
+    }
+
+    /// Smart exposure order reads and saves like the other project
+    /// settings, and a misspelt setting is refused by name.
+    #[tokio::test]
+    async fn a_project_saves_smart_exposure_order_and_refuses_unknown_settings() {
+        let (_dir, path, app) = rig();
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO project (Id, profileId, name, state, priority, createdate,
+                    minimumtime, minimumaltitude, usecustomhorizon, horizonoffset,
+                    meridianwindow, filterswitchfrequency, ditherevery, enablegrader,
+                    smartexposureorder, guid)
+                 VALUES (1, 'p', 'Veil', 1, 1, 0, 30, 0, 0, 0, 0, 0, 0, 1, 0, 'veil');",
+            )
+            .unwrap();
+        let read = |body: &Value| body["data"]["smart_exposure_order"].clone();
+        let (status, body) =
+            send(&app, "GET", "/api/db/rig/projects/1/scheduler", Value::Null).await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(read(&body), json!(false));
+
+        let (status, body) = send(
+            &app,
+            "PUT",
+            "/api/db/rig/projects/1",
+            json!({ "smart_exposure_order": true }),
+        )
+        .await;
+        assert_eq!(status, 200, "{body}");
+        let (_, body) = send(&app, "GET", "/api/db/rig/projects/1/scheduler", Value::Null).await;
+        assert_eq!(read(&body), json!(true));
+        let flags = super::project_scheduling_flags(&rusqlite::Connection::open(&path).unwrap());
+        assert_eq!(flags.unwrap().get(&1), Some(&(0, true)));
+
+        let request = Request::builder()
+            .method("PUT")
+            .uri("/api/db/rig/projects/1")
+            .header("host", "localhost")
+            .header("content-type", "application/json")
+            .body(Body::from(
+                json!({ "smart_exposure_order": false, "smart_exposure": true }).to_string(),
+            ))
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert!(response.status().is_client_error());
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.contains("unknown field `smart_exposure`"), "{text}");
+        // Nothing changed.
+        let (_, body) = send(&app, "GET", "/api/db/rig/projects/1/scheduler", Value::Null).await;
+        assert_eq!(read(&body), json!(true));
     }
 
     #[tokio::test]
